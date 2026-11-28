@@ -10,26 +10,21 @@ import {
   boardLanes,
   boards,
   entities,
-  integrationSelections,
   integrationSyncState,
   integrations,
   rawEvents,
   teamMembers,
-  teamProviderResourceShares,
   type Db,
 } from '@timeline/db';
-import {
-  BOARD_IMPORT_PROVIDERS,
-  isBoardImportProvider,
-  type BoardImportProvider,
-} from '@timeline/db/integration-providers';
 import { and, arrayOverlaps, desc, eq, exists, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { createBoardScope } from '#src/boards/index.js';
-import { assertBoardObjectType } from '#src/boards/qualification-policy.js';
+import { assertBoardObjectType, boardAcceptsObjectType } from '#src/boards/qualification-policy.js';
 import { recordsForImport, type ImportRecord } from '#src/integrations/import-records.js';
 import {
+  boardImportSources,
+  isBoardImportSource,
   lockBoardImports,
   readableImportSource,
   visibleImportSources,
@@ -56,6 +51,7 @@ type Link = typeof boardImportLinks.$inferSelect;
 interface Candidate {
   id: string;
   name: string;
+  status?: string;
 }
 export interface BoardImportPreviewRow {
   key: string;
@@ -65,17 +61,10 @@ export interface BoardImportPreviewRow {
   reason: string;
   candidates: Candidate[];
   target: string | null;
+  matched?: Candidate;
+  nextStatus?: string;
   eventId: string;
 }
-const sourceKind = {
-  github: 'github.repo',
-  linear: 'linear.team',
-  hubspot: 'hubspot.pipeline',
-} as const satisfies Record<BoardImportProvider, string>;
-function isBoardImportSource(source: { provider: string; kind: string }) {
-  return isBoardImportProvider(source.provider) && source.kind === sourceKind[source.provider];
-}
-
 function eligible(
   record: ImportRecord,
   rule: Pick<Rule, 'importIssues' | 'mergedPrs' | 'mergesSince'>,
@@ -88,77 +77,10 @@ function eligible(
 
 export function createBoardImportScope(db: Db, core: TeamScopeCore) {
   const { teamId, userId } = core;
-  async function sources(query: Db, id?: string) {
-    const selections = await query
-      .select({
-        id: integrations.id,
-        provider: integrations.provider,
-        account: integrations.externalAccountId,
-        kind: integrationSelections.selectionKind,
-        resource: integrationSelections.externalId,
-        label: integrationSelections.externalLabel,
-      })
-      .from(integrations)
-      .innerJoin(integrationSelections, eq(integrationSelections.integrationId, integrations.id))
-      .leftJoin(
-        teamProviderResourceShares,
-        eq(integrationSelections.resourceShareId, teamProviderResourceShares.id),
-      )
-      .where(
-        and(
-          eq(integrations.teamId, teamId),
-          eq(integrations.enabled, true),
-          eq(integrations.visibilityDefault, 'team'),
-          eq(integrationSelections.visibility, 'team'),
-          inArray(integrations.provider, [...BOARD_IMPORT_PROVIDERS]),
-          id ? eq(integrations.id, id) : undefined,
-          or(
-            isNull(integrations.providerConnectionId),
-            and(
-              eq(teamProviderResourceShares.teamId, teamId),
-              eq(
-                teamProviderResourceShares.providerConnectionId,
-                integrations.providerConnectionId,
-              ),
-              eq(teamProviderResourceShares.resourceKind, integrationSelections.selectionKind),
-              eq(teamProviderResourceShares.externalId, integrationSelections.externalId),
-              isNull(teamProviderResourceShares.revokedAt),
-            ),
-          ),
-        ),
-      );
-    const repositories = selections.filter(
-      (s) => s.provider === 'github' && s.kind === 'github.org',
-    );
-    for (const org of repositories) {
-      const repo = sql<string>`${rawEvents.sourceMetadata}->'github'->>'repo'`;
-      const captured = await query
-        .selectDistinct({ repo })
-        .from(rawEvents)
-        .where(
-          and(
-            eq(rawEvents.teamId, teamId),
-            eq(rawEvents.source, 'integration'),
-            eq(rawEvents.visibility, 'team'),
-            rawEventIsActive(),
-            sql`${rawEvents.sourceMetadata}->>'integration_id'=${org.id} and lower(split_part(${repo},'/',1))=lower(${org.resource})`,
-          ),
-        );
-      for (const row of captured)
-        if (
-          row.repo &&
-          !selections.some(
-            (s) => s.id === org.id && s.kind === 'github.repo' && s.resource === row.repo,
-          )
-        )
-          selections.push({ ...org, kind: 'github.repo', resource: row.repo, label: row.repo });
-    }
-    return selections;
-  }
   async function source(query: Db, config: Config) {
-    const selected = (await sources(query, config.integrationId)).find(
-      (s) => s.resource === config.resource && isBoardImportSource(s),
-    );
+    const selected = (
+      await boardImportSources(query, teamId, { integrationId: config.integrationId })
+    ).find((s) => s.resource === config.resource && isBoardImportSource(s));
     if (!selected?.account) throw new Error('Select an active team-visible source.');
     return { ...selected, account: selected.account };
   }
@@ -604,9 +526,41 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
       : [];
     await resolveMergedWork(query, config.integrationId, records, links);
     const rows = await previewRows(query, records, rule, links);
+    const targetIds = rows.flatMap((row) =>
+      row.action === 'Skipped'
+        ? []
+        : [...(row.target ? [row.target] : []), ...row.candidates.map((candidate) => candidate.id)],
+    );
+    const matches = targetIds.length
+      ? await query
+          .select({ id: entities.id, name: entities.canonicalName, status: entities.status })
+          .from(entities)
+          .where(
+            and(
+              eq(entities.teamId, teamId),
+              inArray(entities.id, targetIds),
+              isNull(entities.archivedAt),
+              isNull(entities.mergedIntoId),
+            ),
+          )
+      : [];
+    const byId = new Map(matches.map((match) => [match.id, match]));
     for (const [i, record] of records.entries()) {
       const row = rows[i];
       if (!row) continue;
+      const match = row.target ? byId.get(row.target) : undefined;
+      if (match && row.action !== 'Skipped') row.matched = match;
+      row.candidates = row.candidates.flatMap((candidate) => byId.get(candidate.id) ?? []);
+      if (
+        row.action !== 'Skipped' &&
+        record.active &&
+        record.status &&
+        (record.kind === 'issue' ||
+          (record.kind === 'pr' &&
+            !record.closingIssues?.length &&
+            !links.some((link) => link.recordKey === record.key)))
+      )
+        row.nextStatus = record.status;
       if (
         record.kind === 'pr' &&
         record.closingIssues?.length === 1 &&
@@ -999,7 +953,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
         scope: core,
         objects: createObjectScope(db, core),
       });
-      const available = await sources(db);
+      const available = await boardImportSources(db, teamId);
       const projects = await db
         .select({ id: entities.id, name: entities.canonicalName })
         .from(entities)
@@ -1048,7 +1002,11 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
               : null,
           };
         }),
-        boards: visibleBoards,
+        boards: visibleBoards.map((board) => ({
+          ...board,
+          acceptsTasks: boardAcceptsObjectType(board, 'task'),
+          acceptsDeals: boardAcceptsObjectType(board, 'deal'),
+        })),
         projects,
       };
     },
@@ -1157,7 +1115,9 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
           .orderBy(rawEvents.occurredAt)
           .for('share');
         const managed = new Set<string>();
-        const authorized = rules.length ? await sources(query, integrationId) : [];
+        const authorized = rules.length
+          ? await boardImportSources(query, teamId, { integrationId })
+          : [];
         const delivered = events.flatMap(recordsForImport);
         const current =
           integration.provider === 'linear' && rules.length
@@ -1168,6 +1128,40 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
                 delivered.flatMap((r) => (r.linearIssueId ? [r.linearIssueId] : [])),
               )
             : delivered;
+        // A transfer ends the former team's ownership even when its rule was
+        // authorized by another admin. Destination writes still run as their own author.
+        const selectedTeams = authorized.filter(isBoardImportSource).map((s) => s.resource);
+        if (integration.provider === 'linear' && selectedTeams.length) {
+          for (const record of current) {
+            await query
+              .update(boardImportLinks)
+              .set({ state: 'paused', sourceAt: record.sourceAt })
+              .where(
+                and(
+                  eq(boardImportLinks.teamId, teamId),
+                  eq(boardImportLinks.recordKey, record.key),
+                  eq(boardImportLinks.state, 'active'),
+                  eq(boardImportLinks.field, 'status'),
+                  sql`${boardImportLinks.sourceAt} <= ${record.sourceAt.toISOString()}::timestamptz`,
+                  inArray(
+                    boardImportLinks.ruleId,
+                    query
+                      .select({ id: boardImportRules.id })
+                      .from(boardImportRules)
+                      .where(
+                        and(
+                          eq(boardImportRules.teamId, teamId),
+                          eq(boardImportRules.provider, 'linear'),
+                          eq(boardImportRules.externalAccountId, integration.externalAccountId),
+                          inArray(boardImportRules.resourceId, selectedTeams),
+                          sql`${boardImportRules.resourceId} <> ${record.resource}`,
+                        ),
+                      ),
+                  ),
+                ),
+              );
+          }
+        }
         for (const rule of rules) {
           const config = {
             integrationId,
@@ -1196,14 +1190,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
             .for('share');
           if (!destination) continue;
           const allowedType = rule.provider === 'hubspot' ? 'deal' : 'task';
-          if (
-            destination.strictObjectTypes &&
-            !(
-              Array.isArray(destination.recommendedObjectTypes) &&
-              destination.recommendedObjectTypes.includes(allowedType)
-            )
-          )
-            continue;
+          if (!boardAcceptsObjectType(destination, allowedType)) continue;
           if (rule.projectId) {
             const [project] = await query
               .select({ id: entities.id })
@@ -1279,27 +1266,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
               a.sourceAt.getTime() - b.sourceAt.getTime(),
           );
           for (const record of records) {
-            if (record.resource !== config.resource) {
-              // A team transfer releases the old rule without applying the new team's status.
-              if (
-                record.linearIssueId &&
-                links.some((link) => link.recordKey === record.key && link.state === 'active')
-              ) {
-                await query
-                  .update(boardImportLinks)
-                  .set({ state: 'paused', sourceAt: record.sourceAt })
-                  .where(
-                    and(
-                      eq(boardImportLinks.teamId, teamId),
-                      eq(boardImportLinks.ruleId, rule.id),
-                      eq(boardImportLinks.recordKey, record.key),
-                      eq(boardImportLinks.state, 'active'),
-                      sql`${boardImportLinks.sourceAt} <= ${record.sourceAt.toISOString()}::timestamptz`,
-                    ),
-                  );
-              }
-              continue;
-            }
+            if (record.resource !== config.resource) continue;
             if (!eligible(record, rule)) continue;
             managed.add(record.eventId);
             await resolveMergedWork(query, integrationId, [record], links);

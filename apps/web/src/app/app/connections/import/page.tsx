@@ -24,7 +24,12 @@ export default async function ImportPage({
       <h1 className="text-2xl font-semibold">Import and keep in sync</h1>
       <ImportForm
         sources={options.sources.filter((s) => !provider || s.provider === provider)}
-        boards={options.boards.map((b) => ({ id: b.id, name: b.name }))}
+        boards={options.boards.map((b) => ({
+          id: b.id,
+          name: b.name,
+          acceptsTasks: b.acceptsTasks,
+          acceptsDeals: b.acceptsDeals,
+        }))}
         projects={options.projects}
       />
     </section>

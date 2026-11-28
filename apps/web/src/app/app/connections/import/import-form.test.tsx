@@ -21,6 +21,8 @@ it('previews and confirms Linear issues without requiring a pipeline stage or pr
             title: 'Handle renewal',
             action: 'Link to existing',
             reason: 'Same Linear issue ID',
+            matched: { id: 'existing', name: 'Original local title', status: 'todo' },
+            nextStatus: 'done',
             candidates: [],
           },
         ],
@@ -42,15 +44,28 @@ it('previews and confirms Linear issues without requiring a pipeline stage or pr
           settings: null,
         },
       ]}
-      boards={[{ id: 'board', name: 'Launch' }]}
+      boards={[
+        { id: 'sales', name: 'Deals only', acceptsTasks: false, acceptsDeals: true },
+        { id: 'board', name: 'Launch', acceptsTasks: true, acceptsDeals: false },
+      ]}
       projects={[]}
     />,
   );
+  expect(screen.queryByRole('option', { name: 'Deals only' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Confirm and keep in sync' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Preview import' }));
   expect(await screen.findByText('Same Linear issue ID')).toBeTruthy();
+  expect(screen.getByText(/Timeline record: Original local title/)).toBeTruthy();
+  expect(screen.getByText(/Status: To do → Done/)).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Confirm and keep in sync' }));
   expect(await screen.findByText(/Import saved/)).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: 'Destination board' }).hasAttribute('disabled')).toBe(
+    true,
+  );
+  expect(screen.getByRole('option', { name: 'Engineering · syncing' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Open board' }).getAttribute('href')).toBe(
+    '/app/boards/board',
+  );
   const body = request.mock.calls[1]?.[1]?.body;
   if (typeof body !== 'string') throw new Error('Expected confirmation JSON');
   expect(JSON.parse(body)).toMatchObject({
@@ -65,4 +80,30 @@ it('previews and confirms Linear issues without requiring a pipeline stage or pr
       stageLanes: {},
     },
   });
+});
+
+it('offers project creation when GitHub merged work has no destination project', async () => {
+  const user = userEvent.setup();
+  render(
+    <ImportForm
+      sources={[
+        {
+          id: 'connection',
+          provider: 'github',
+          resource: 'acme/repo',
+          label: null,
+          settings: null,
+        },
+      ]}
+      boards={[{ id: 'board', name: 'Engineering', acceptsTasks: true, acceptsDeals: false }]}
+      projects={[]}
+    />,
+  );
+  await user.click(screen.getByRole('checkbox', { name: 'Track merged PRs as completed work' }));
+  expect(screen.getByRole('link', { name: 'Create a project' }).getAttribute('href')).toContain(
+    'type=project',
+  );
+  expect(screen.getByRole('button', { name: 'Preview import' }).hasAttribute('disabled')).toBe(
+    true,
+  );
 });

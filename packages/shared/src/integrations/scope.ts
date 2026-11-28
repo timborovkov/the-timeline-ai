@@ -63,7 +63,11 @@ import {
   isIntegrationHealthPauseKind,
   type IntegrationHealthPauseKind,
 } from '#src/integrations/health.js';
-import { readableImportSource } from '#src/integrations/import-sources.js';
+import {
+  lockBoardImports,
+  pauseUnavailableImports,
+  readableImportSource,
+} from '#src/integrations/import-sources.js';
 import { getProvider } from '#src/integrations/registry.js';
 import {
   loadIntegrationSelectionLinks,
@@ -637,6 +641,14 @@ export function createIntegrationScope(deps: {
         .for('update');
       if (!owned) throw new Error('Provider connection ownership changed');
       await tx.execute(sql`SELECT set_config('timeline.lifecycle_cleanup', 'on', true)`);
+      const affectedTeams = isBoardImportProvider(connection.provider)
+        ? await tx
+            .selectDistinct({ teamId: integrationsTable.teamId })
+            .from(integrationsTable)
+            .where(eq(integrationsTable.providerConnectionId, id))
+            .orderBy(integrationsTable.teamId)
+        : [];
+      for (const team of affectedTeams) await lockBoardImports(tx, team.teamId);
       const affected = await tx
         .update(integrationsTable)
         .set({
@@ -647,6 +659,13 @@ export function createIntegrationScope(deps: {
         .where(eq(integrationsTable.providerConnectionId, id))
         .returning({ teamId: integrationsTable.teamId, integrationId: integrationsTable.id });
       await tx.delete(providerConnections).where(eq(providerConnections.id, id));
+      for (const team of affectedTeams)
+        await pauseUnavailableImports(
+          tx,
+          team.teamId,
+          connection.provider,
+          connection.externalAccountId,
+        );
       const attentionRecordedAt = new Date();
       for (const row of affected) {
         const [team] = await tx
@@ -864,13 +883,19 @@ export function createIntegrationScope(deps: {
   async function setIntegrationEnabled(id: string, enabled: boolean): Promise<void> {
     await ensureMember('admin');
     await db.transaction(async (tx) => {
+      await lockBoardImports(tx, teamId);
       const rows = await tx
         .update(integrationsTable)
         .set({ enabled, updatedAt: new Date() })
         .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
-        .returning({ id: integrationsTable.id });
+        .returning({
+          id: integrationsTable.id,
+          provider: integrationsTable.provider,
+          externalAccountId: integrationsTable.externalAccountId,
+        });
       const row = rows[0];
       if (!row) return;
+      if (!enabled) await pauseUnavailableImports(tx, teamId, row.provider, row.externalAccountId);
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -894,22 +919,33 @@ export function createIntegrationScope(deps: {
       visibilityDefaultUserIds,
       deps.requireTeamMember,
     );
-    const rows = await db
-      .update(integrationsTable)
-      .set({
-        visibilityDefault,
-        visibilityDefaultUserIds: normalizedUserIds,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
-      .returning({ id: integrationsTable.id });
-    if (!rows[0]) throw new Error('Integration not found');
+    await db.transaction(async (tx) => {
+      await lockBoardImports(tx, teamId);
+      const rows = await tx
+        .update(integrationsTable)
+        .set({
+          visibilityDefault,
+          visibilityDefaultUserIds: normalizedUserIds,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
+        .returning({
+          provider: integrationsTable.provider,
+          externalAccountId: integrationsTable.externalAccountId,
+        });
+      if (!rows[0]) throw new Error('Integration not found');
+      if (visibilityDefault !== 'team')
+        await pauseUnavailableImports(tx, teamId, rows[0].provider, rows[0].externalAccountId);
+    });
   }
 
   async function deleteIntegration(id: string): Promise<void> {
     await ensureMember('admin');
     const existingRows = await db
-      .select({ id: integrationsTable.id, provider: integrationsTable.provider })
+      .select({
+        id: integrationsTable.id,
+        provider: integrationsTable.provider,
+      })
       .from(integrationsTable)
       .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
       .limit(1);
@@ -926,8 +962,13 @@ export function createIntegrationScope(deps: {
       });
     }
     await db.transaction(async (tx) => {
+      if (isBoardImportProvider(existing.provider)) await lockBoardImports(tx, teamId);
       const lockedRows = await tx
-        .select({ id: integrationsTable.id, provider: integrationsTable.provider })
+        .select({
+          id: integrationsTable.id,
+          provider: integrationsTable.provider,
+          externalAccountId: integrationsTable.externalAccountId,
+        })
         .from(integrationsTable)
         .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
         .limit(1);
@@ -968,6 +1009,7 @@ export function createIntegrationScope(deps: {
       await tx
         .delete(integrationsTable)
         .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)));
+      await pauseUnavailableImports(tx, teamId, locked.provider, locked.externalAccountId);
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -1042,6 +1084,7 @@ export function createIntegrationScope(deps: {
     if (!connection) throw new Error('Provider connection not found');
     const revokedForAttention: (typeof teamProviderResourceShares.$inferSelect)[] = [];
     await db.transaction(async (tx) => {
+      if (isBoardImportProvider(connection.provider)) await lockBoardImports(tx, teamId);
       const keepKeys = new Set(resources.map((r) => `${r.kind}\x00${r.externalId}`));
       const existing = await tx
         .select()
@@ -1098,6 +1141,7 @@ export function createIntegrationScope(deps: {
             },
           });
       }
+      await pauseUnavailableImports(tx, teamId, connection.provider, connection.externalAccountId);
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -1163,6 +1207,7 @@ export function createIntegrationScope(deps: {
     const row = rows[0];
     if (!row) throw new Error('Resource share not found');
     await db.transaction(async (tx) => {
+      if (isBoardImportProvider(row.connection.provider)) await lockBoardImports(tx, teamId);
       const previousByIntegration = await snapshotSelectionsForShareIds(tx as unknown as Db, [
         resourceShareId,
       ]);
@@ -1174,6 +1219,12 @@ export function createIntegrationScope(deps: {
         .delete(integrationSelections)
         .where(eq(integrationSelections.resourceShareId, resourceShareId));
       await applyDriveCleanupAfterSelectionMutation(tx as unknown as Db, previousByIntegration);
+      await pauseUnavailableImports(
+        tx,
+        teamId,
+        row.connection.provider,
+        row.connection.externalAccountId,
+      );
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -1721,6 +1772,7 @@ export function createIntegrationScope(deps: {
       }
     }
     const activation = await db.transaction(async (tx) => {
+      if (isBoardImportProvider(connection.provider)) await lockBoardImports(tx, teamId);
       const integrationRows = await tx
         .insert(integrationsTable)
         .values({
@@ -1840,6 +1892,23 @@ export function createIntegrationScope(deps: {
         );
       }
       await applyDriveCleanupAfterSelectionMutation(tx as unknown as Db, previousByIntegration);
+      if (duplicateIntegrationIds.size && isBoardImportProvider(connection.provider)) {
+        const replaced = await tx
+          .select({
+            provider: integrationsTable.provider,
+            account: integrationsTable.externalAccountId,
+          })
+          .from(integrationsTable)
+          .where(
+            and(
+              eq(integrationsTable.teamId, teamId),
+              inArray(integrationsTable.id, [...duplicateIntegrationIds]),
+            ),
+          );
+        for (const prior of replaced)
+          await pauseUnavailableImports(tx, teamId, prior.provider, prior.account);
+      }
+      await pauseUnavailableImports(tx, teamId, connection.provider, connection.externalAccountId);
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -1906,6 +1975,7 @@ export function createIntegrationScope(deps: {
     if (!integration) throw new Error('Integration not found');
     // Replace strategy: simpler than diffing and idempotent on resync.
     await db.transaction(async (tx) => {
+      if (isBoardImportProvider(integration.provider)) await lockBoardImports(tx, teamId);
       const existing = await tx
         .select({
           selectionKind: integrationSelections.selectionKind,
@@ -1946,6 +2016,12 @@ export function createIntegrationScope(deps: {
           })),
         );
       }
+      await pauseUnavailableImports(
+        tx,
+        teamId,
+        integration.provider,
+        integration.externalAccountId,
+      );
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,

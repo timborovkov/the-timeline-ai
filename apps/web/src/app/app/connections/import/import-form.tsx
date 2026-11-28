@@ -6,10 +6,15 @@ import { z } from 'zod';
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
+import { statusLabel } from '@/lib/status-labels';
 
 interface Option {
   id: string;
   name: string;
+}
+interface Destination extends Option {
+  acceptsTasks: boolean;
+  acceptsDeals: boolean;
 }
 interface Source {
   id: string;
@@ -26,6 +31,7 @@ interface Source {
   } | null;
 }
 const option = z.object({ id: z.string(), name: z.string() });
+const match = option.extend({ status: z.string() });
 const previewResponse = z.object({
   revision: z.string(),
   stages: z.record(z.string(), z.string()),
@@ -36,7 +42,9 @@ const previewResponse = z.object({
       title: z.string(),
       action: z.string(),
       reason: z.string(),
-      candidates: z.array(option),
+      matched: match.optional(),
+      nextStatus: z.string().optional(),
+      candidates: z.array(match),
     }),
   ),
 });
@@ -47,22 +55,23 @@ export function ImportForm({
   projects,
 }: {
   sources: Source[];
-  boards: Option[];
+  boards: Destination[];
   projects: Option[];
 }) {
   const [sourceIndex, setSourceIndex] = useState(0);
+  const [saved, setSaved] = useState<Record<string, NonNullable<Source['settings']>>>({});
   const source = sources[sourceIndex];
-  if (!source || !boards.length)
+  if (!source)
     return (
       <p>
-        {source
-          ? 'Create a destination board to import into.'
-          : 'Activate a GitHub repository, Linear team, or HubSpot pipeline for team capture first.'}{' '}
-        <Link href={source ? '/app/boards' : '/app/connections/sources'}>
-          {source ? 'Open boards' : 'Open shared sources'}
-        </Link>
+        Activate a GitHub repository, Linear team, or HubSpot pipeline for team capture first.{' '}
+        <Link href="/app/connections/sources">Open shared sources</Link>
       </p>
     );
+  const key = source.id + source.resource;
+  const currentSettings = saved[key] ?? source.settings;
+  const pipeline = source.provider === 'hubspot';
+  const compatible = boards.filter((board) => (pipeline ? board.acceptsDeals : board.acceptsTasks));
   return (
     <div className="space-y-5">
       <label className="block">
@@ -76,26 +85,41 @@ export function ImportForm({
           {sources.map((s, i) => (
             <option key={s.id + s.resource} value={i}>
               {s.label ?? s.resource}
-              {s.settings ? ' · syncing' : ''}
+              {(saved[s.id + s.resource] ?? s.settings) ? ' · syncing' : ''}
             </option>
           ))}
         </NativeSelect>
       </label>
-      <SourceImport
-        key={source.id + source.resource}
-        source={source}
-        boards={boards}
-        projects={projects}
-      />
+      {compatible.length &&
+      (!currentSettings || compatible.some((board) => board.id === currentSettings.boardId)) ? (
+        <SourceImport
+          key={key}
+          source={{ ...source, settings: currentSettings }}
+          boards={compatible}
+          projects={projects}
+          onSave={(settings) => {
+            setSaved((previous) => ({ ...previous, [key]: settings }));
+          }}
+        />
+      ) : (
+        <p>
+          {currentSettings
+            ? 'The synced board is unavailable for this import.'
+            : `Choose or create a board that accepts ${pipeline ? 'deals' : 'tasks'}.`}{' '}
+          <Link href="/app/boards">Open boards</Link>
+        </p>
+      )}
     </div>
   );
 }
 function SourceImport({
+  onSave,
   source,
   boards,
   projects,
 }: {
   source: Source;
+  onSave: (settings: NonNullable<Source['settings']>) => void;
   boards: Option[];
   projects: Option[];
 }) {
@@ -110,7 +134,7 @@ function SourceImport({
         stageLanes: {},
       },
   );
-  const { boardId, projectId, issues, merges, history, stageLanes: mapping } = settings;
+  const { boardId, projectId, issues, merges, stageLanes: mapping } = settings;
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<Preview | null>(null);
   const [reviewed, setReviewed] = useState('');
@@ -141,6 +165,7 @@ function SourceImport({
       } else {
         setPreview(null);
         setReviewed('');
+        onSave(config);
         setNotice('Import saved. Future changes from this source will sync to the board.');
       }
     } catch (error) {
@@ -152,7 +177,7 @@ function SourceImport({
   }
   return (
     <div className="space-y-5">
-      <fieldset disabled={busy} className="space-y-4">
+      <fieldset disabled={busy} className="min-w-0 space-y-4">
         <label className="block">
           Destination board
           <NativeSelect
@@ -171,58 +196,7 @@ function SourceImport({
           </NativeSelect>
         </label>
         {git ? (
-          <div className="space-y-3">
-            <label className="block">
-              <input
-                type="checkbox"
-                checked={issues}
-                onChange={(e) => {
-                  setSettings({ ...settings, issues: e.target.checked });
-                }}
-              />{' '}
-              Import issues as tasks and sync their status
-            </label>
-            <label className="block">
-              <input
-                type="checkbox"
-                checked={merges}
-                onChange={(e) => {
-                  setSettings({ ...settings, merges: e.target.checked });
-                }}
-              />{' '}
-              Track merged PRs as completed work
-            </label>
-            {merges && (
-              <>
-                <label className="block">
-                  Project for completed work
-                  <NativeSelect
-                    value={projectId ?? ''}
-                    onChange={(e) => {
-                      setSettings({ ...settings, projectId: e.target.value });
-                    }}
-                  >
-                    <option value="">Choose a project</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </label>
-                <label className="block">
-                  <input
-                    type="checkbox"
-                    checked={history}
-                    onChange={(e) => {
-                      setSettings({ ...settings, history: e.target.checked });
-                    }}
-                  />{' '}
-                  Include past merges
-                </label>
-              </>
-            )}
-          </div>
+          <GitHubImportOptions settings={settings} onChange={setSettings} projects={projects} />
         ) : source.provider === 'linear' ? (
           <p>
             Preview this team’s issues and their matching tasks. After confirmation, Linear will
@@ -279,6 +253,7 @@ function SourceImport({
         )}
       </fieldset>
       <p role="status">{busy ? 'Working…' : notice}</p>
+      {source.settings && <Link href={`/app/boards/${source.settings.boardId}`}>Open board</Link>}
     </div>
   );
 }
@@ -322,29 +297,14 @@ function ImportReview({
             </h2>
             <ul>
               {rows.map((row) => (
-                <li className="py-1" key={row.key}>
-                  {row.title}
-                  {row.reason && <span className="ml-2 text-fg-muted">{row.reason}</span>}
-                  {row.candidates.length > 0 && (
-                    <NativeSelect
-                      aria-label={'Match for ' + row.title}
-                      value={choices[row.key] ?? ''}
-                      onChange={(e) => {
-                        setChoices({ ...choices, [row.key]: e.target.value });
-                      }}
-                    >
-                      <option value="">Review later</option>
-                      {row.reason === 'Confirm the matching record' && (
-                        <option value="create">Create a separate record</option>
-                      )}
-                      {row.candidates.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </NativeSelect>
-                  )}
-                </li>
+                <ReviewRow
+                  key={row.key}
+                  row={row}
+                  choice={choices[row.key] ?? ''}
+                  onChoose={(value) => {
+                    setChoices({ ...choices, [row.key]: value });
+                  }}
+                />
               ))}
             </ul>
           </section>
@@ -367,6 +327,129 @@ function ImportReview({
       >
         Confirm and keep in sync
       </Button>
+    </div>
+  );
+}
+
+function ReviewRow({
+  row,
+  choice,
+  onChoose,
+}: {
+  row: Preview['rows'][number];
+  choice: string;
+  onChoose: (choice: string) => void;
+}) {
+  const matched = row.matched ?? row.candidates.find((candidate) => candidate.id === choice);
+  return (
+    <li className="break-words py-1">
+      {row.title}
+      {row.reason && <span className="ml-2 text-fg-muted">{row.reason}</span>}
+      {matched && <p>Timeline record: {matched.name}</p>}
+      {row.nextStatus &&
+        (matched !== undefined || row.action === 'Create' || choice === 'create') && (
+          <p>
+            Status:{' '}
+            {matched && matched.status !== row.nextStatus
+              ? statusLabel(matched.status) + ' → '
+              : ''}
+            {statusLabel(row.nextStatus)}
+          </p>
+        )}
+      {row.candidates.length > 0 && (
+        <NativeSelect
+          aria-label={'Match for ' + row.title}
+          value={choice}
+          onChange={(e) => {
+            onChoose(e.target.value);
+          }}
+        >
+          <option value="">Review later</option>
+          {row.reason === 'Confirm the matching record' && (
+            <option value="create">Create a separate record</option>
+          )}
+          {row.candidates.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </NativeSelect>
+      )}
+    </li>
+  );
+}
+
+function GitHubImportOptions({
+  settings,
+  onChange,
+  projects,
+}: {
+  settings: NonNullable<Source['settings']>;
+  onChange: (settings: NonNullable<Source['settings']>) => void;
+  projects: Option[];
+}) {
+  const { issues, merges, projectId, history } = settings;
+  return (
+    <div className="space-y-3">
+      <label className="block">
+        <input
+          type="checkbox"
+          checked={issues}
+          onChange={(e) => {
+            onChange({ ...settings, issues: e.target.checked });
+          }}
+        />{' '}
+        Import issues as tasks and sync their status
+      </label>
+      <label className="block">
+        <input
+          type="checkbox"
+          checked={merges}
+          onChange={(e) => {
+            onChange({ ...settings, merges: e.target.checked });
+          }}
+        />{' '}
+        Track merged PRs as completed work
+      </label>
+      {merges && (
+        <>
+          {projects.length ? (
+            <label className="block">
+              Project for completed work
+              <NativeSelect
+                value={projectId ?? ''}
+                onChange={(e) => {
+                  onChange({ ...settings, projectId: e.target.value });
+                }}
+              >
+                <option value="">Choose a project</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </label>
+          ) : (
+            <p>
+              Completed pull requests need a project.{' '}
+              <Link href="/app/objects/new?type=project&returnTo=%2Fapp%2Fconnections%2Fimport%3Fprovider%3Dgithub">
+                Create a project
+              </Link>
+            </p>
+          )}
+          <label className="block">
+            <input
+              type="checkbox"
+              checked={history}
+              onChange={(e) => {
+                onChange({ ...settings, history: e.target.checked });
+              }}
+            />{' '}
+            Include past merges
+          </label>
+        </>
+      )}
     </div>
   );
 }

@@ -350,6 +350,10 @@ describe('writeIntegrationEvents visibility', () => {
       stageLanes: {},
     };
     const preview = await scope.boardImports.preview(config);
+    expect(preview.rows[0]).toMatchObject({
+      matched: { id: taskId, name: 'Original local title', status: 'todo' },
+      nextStatus: 'doing',
+    });
     expect(preview.rows.map(({ key, action, target }) => ({ key, action, target }))).toEqual([
       { key: 'issue:issue-A', action: 'Link to existing', target: taskId },
       { key: 'issue:issue-B', action: 'Create', target: null },
@@ -391,6 +395,31 @@ describe('writeIntegrationEvents visibility', () => {
     expect((await scope.objects.getObject(taskId))?.statusSource).toMatchObject({
       provider: 'linear',
     });
+    // Separate admins authorize each board. Move the same issue both ways to
+    // exercise destination-first and source-first processing across those authors.
+    const salesBoard = '44444444-1111-4111-8111-222222222222';
+    await pg.exec(`update team_members set role='admin' where team_id='${TEAM_ID}' and user_id='${USER_B_ID}';
+      insert into integration_selections(integration_id,selection_kind,external_id) values ('${integration.id}','linear.team','sales');
+      insert into boards(id,team_id,name,is_shared,created_by) values ('${salesBoard}','${TEAM_ID}','Sales',true,'${USER_B_ID}');`);
+    const salesScope = withTeam(db as never, TEAM_ID, USER_B_ID);
+    const salesConfig = { ...config, resource: 'sales', boardId: salesBoard };
+    const salesPreview = await salesScope.boardImports.preview(salesConfig);
+    await salesScope.boardImports.confirm(salesConfig, salesPreview.revision, {});
+    await write({ ...moved, state: issue.state, updatedAt: '2026-06-02T12:10:00Z' });
+    expect(
+      (await salesScope.boards.getBoard(salesBoard))?.items.some(
+        (item) => item.entityId === taskId,
+      ),
+    ).toBe(true);
+    expect((await scope.objects.getObject(taskId))?.status).toBe('doing');
+    await write({ ...latest, updatedAt: '2026-06-02T12:20:00Z' });
+    await write(moved);
+    expect((await scope.objects.getObject(taskId))?.status).toBe('done');
+    expect(
+      (await scope.boardImports.ownership({ entityId: taskId }))
+        .filter((item) => item.state === 'active')
+        .map((item) => item.id),
+    ).toEqual([link.id]);
     await write({ ...latest, updatedAt: '2026-06-02T13:00:00Z' }, 'Issue', 'team', 'remove');
     expect((await scope.objects.getObject(taskId))?.statusSource).toBeUndefined();
     await scope.boardImports.unlink(link.id);
@@ -401,6 +430,22 @@ describe('writeIntegrationEvents visibility', () => {
     });
     expect((await scope.objects.getObject(taskId))?.status).toBe('done');
     expect((await scope.objects.getObject(taskId))?.statusSource).toBeUndefined();
+    const newTask = (await scope.boards.getBoard(boardId))?.items.find(
+      (item) => item.entityId !== taskId,
+    );
+    if (!newTask?.entityId) throw new Error('Expected imported task');
+    expect((await scope.objects.getObject(newTask.entityId))?.statusSource).toMatchObject({
+      provider: 'linear',
+    });
+    await scope.integrations.deleteIntegration(integration.id);
+    expect((await scope.boardImports.options()).sources).toHaveLength(0);
+    expect((await scope.objects.getObject(newTask.entityId))?.statusSource).toBeUndefined();
+    await scope.objects.updateObject(
+      newTask.entityId,
+      { status: 'done' },
+      { kind: 'user', userId: USER_ID },
+    );
+    expect((await scope.boards.getBoard(boardId))?.items).toHaveLength(2);
   });
 
   it('syncs GitHub issues and merged work and releases status when source visibility narrows', async () => {

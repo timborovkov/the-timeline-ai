@@ -56,6 +56,7 @@ export default async function NewObjectPage({
       <NewObjectForm
         projects={projects.map((project) => ({ id: project.id, label: project.canonicalName }))}
         defaultProjectId={defaultProjectId}
+        defaultType={query.type === 'project' ? 'project' : 'task'}
         {...(returnTo ? { returnTo } : {})}
       />
     </div>
