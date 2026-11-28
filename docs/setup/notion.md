@@ -4,16 +4,29 @@ Create a public Notion connection with **Read content** and **Read comments**. N
 
 ## Register the webhook
 
-Deploy the receiver before verification. In the same Notion connection, open **Webhooks** and add `https://thetimeline.cc/api/webhooks/notion`. Select page creation, content and property updates, moves, deletion, restoration and permission changes. Also select data source content and schema updates and restoration, and **comment.created**, **comment.updated** and **comment.deleted**. Use the current subscription API version and public connection so deliveries identify the installations with access. One subscription serves the hosted app. For an existing OAuth installation, complete webhook setup as part of the upgrade. Until the receiver has its signing token, only daily recovery can refresh that installation.
+One webhook subscription serves the hosted app. For an existing installation, daily recovery continues while you set up signed notifications.
 
-Notion sends a one-time token to this URL when you create the subscription or click **Resend token**. In a private interactive shell in the deployed application environment, run the first command immediately before creating or resending. Run the second after delivery. The ten-minute window uses the application's Redis and integration encryption key. Keep the terminal output out of service logs.
+1. Deploy the receiver. In a private interactive shell in the deployed application environment, arm it immediately before creating the subscription. This opens a ten-minute window using the application's Redis and integration encryption key.
 
-```sh
-bun -e "const i = await import('@timeline/shared/integrations'); await i.armNotionVerification(); process.exit(0)"
-bun -e "if (!process.stdout.isTTY) throw Error('Use a private terminal'); const i = await import('@timeline/shared/integrations'); console.log(await i.takeNotionVerification()); process.exit(0)"
-```
+   ```sh
+   bun -e "const i = await import('@timeline/shared/integrations'); await i.armNotionVerification(); process.exit(0)"
+   ```
 
-Paste the received token into **Verify** in Notion. Only after Notion accepts it, set the same value as `NOTION_WEBHOOK_VERIFICATION_TOKEN` on web and restart the web service. A failed verification can be retried by arming the receiver and resending. Timeline uses the confirmed token to authenticate deliveries. [Notion webhook setup](https://developers.notion.com/reference/webhooks)
+2. In the same public Notion connection, open **Webhooks**, enter `https://thetimeline.cc/api/webhooks/notion`, and use the current subscription API version. Select all three groups below and create the subscription. Notion sends the verification token to that URL.
+
+   | Group | Events to select |
+   | --- | --- |
+   | Pages | `page.created`, `page.content_updated`, `page.properties_updated`, `page.moved`, `page.deleted`, `page.undeleted`, `page.permissions_updated` |
+   | Data sources | `data_source.content_updated`, `data_source.schema_updated`, `data_source.undeleted` |
+   | Comments | `comment.created`, `comment.updated`, `comment.deleted` |
+
+3. After delivery, retrieve the token in the private terminal. Keep the output out of service logs.
+
+   ```sh
+   bun -e "if (!process.stdout.isTTY) throw Error('Use a private terminal'); const i = await import('@timeline/shared/integrations'); console.log(await i.takeNotionVerification()); process.exit(0)"
+   ```
+
+4. Paste the token into **Verify** in Notion. Once Notion accepts it, set the same value as `NOTION_WEBHOOK_VERIFICATION_TOKEN` on web and restart the web service. To retry verification, arm the receiver again before clicking **Resend token**. [Notion webhook setup](https://developers.notion.com/reference/webhooks)
 
 ## Select sources
 
