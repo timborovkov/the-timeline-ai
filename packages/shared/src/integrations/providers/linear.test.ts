@@ -121,7 +121,7 @@ describe('linearProvider.handleWebhook', () => {
     );
     expect(events).toHaveLength(1);
     const evt = expectFirst(events);
-    expect(evt.dedupKey).toBe('linear:issue:LIN-1:in_progress:eb3d518df1b2898e');
+    expect(evt.dedupKey).toBe('linear:issue:LIN-1:in_progress:8618964b975b6261');
     expect(evt.eventType).toBe('issue.updated');
     expect(evt.actor?.name).toBe('Alice');
     expect(evt.objectMap).toMatchObject({
@@ -171,8 +171,19 @@ describe('linearProvider.handleWebhook', () => {
         },
       }),
     );
-    expect(first[0]?.dedupKey).toBe('linear:issue:LIN-1:in_progress:eb3d518df1b2898e');
+    expect(first[0]?.dedupKey).toBe('linear:issue:LIN-1:in_progress:8618964b975b6261');
     expect(second[0]?.dedupKey).toBe(first[0]?.dedupKey);
+    const transferred = webhookEvents(
+      await handle({
+        integration: { teamId: 't1' } as never,
+        payload: {
+          type: 'Issue',
+          action: 'update',
+          data: { ...baseData, team: { id: 't2', key: 'SALES' } },
+        },
+      }),
+    );
+    expect(transferred[0]?.dedupKey).not.toBe(first[0]?.dedupKey);
   });
 
   it('mints a new issue dedup key when same-state title or assignee fields change', async () => {
@@ -209,8 +220,8 @@ describe('linearProvider.handleWebhook', () => {
         },
       }),
     );
-    expect(first[0]?.dedupKey).toBe('linear:issue:LIN-1:in_progress:eb3d518df1b2898e');
-    expect(edited[0]?.dedupKey).toBe('linear:issue:LIN-1:in_progress:0e863386cb49efc2');
+    expect(first[0]?.dedupKey).toBe('linear:issue:LIN-1:in_progress:8618964b975b6261');
+    expect(edited[0]?.dedupKey).toBe('linear:issue:LIN-1:in_progress:d4ffadbdb6e09dea');
     expect(edited[0]?.dedupKey).not.toBe(first[0]?.dedupKey);
     expect(edited[0]?.contentText).toContain('edited');
   });
@@ -589,8 +600,8 @@ describe('linearProvider.incrementalSync', () => {
     expect(ctx.saveCursor).toHaveBeenCalledWith('linear.issues', {
       updated_after: '2026-06-20T11:00:00.000Z',
       issue_statuses: {
-        'issue-1': 'in_progress',
-        'issue-2': 'in_progress',
+        'issue-1': 'team-1:in_progress',
+        'issue-2': 'team-1:in_progress',
       },
     });
     expect(ctx.saveCursor).toHaveBeenCalledWith('linear.comments', {

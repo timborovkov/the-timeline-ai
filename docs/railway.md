@@ -143,7 +143,7 @@ In hosted production, startup validation accepts only Recall's documented HTTPS 
 
 Keep `ANALYTICS_PSEUDONYMIZATION_KEY` secret and server-only. Leave `NEXT_PUBLIC_POSTHOG_KEY` empty until the consent-gated public-browser path and PostHog account have been reviewed, then pass it as a web Docker build arg together with `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_POSTHOG_UI_HOST`. None of the PostHog variables belong on the credential-thin `document-extract-orchestrator` service.
 
-`CROSS_SOURCE_EVIDENCE_MODE` is a worker rollout switch. Keep production at `off` until generic ingest webhook shadow gates pass. Other proposal adapters do not honor this switch yet. Changing it requires a worker restart or redeploy.
+`CROSS_SOURCE_EVIDENCE_MODE` is a worker rollout switch. Keep production at `off` until generic ingest webhook shadow gates pass. Telegram, Slack and meeting reviews have independent switches in the [evidence rollout contract](relational-memory.md#cross-source-evidence-rollout). Changing it requires a worker restart or redeploy.
 
 Copy `TELEGRAM_BOT_TOKEN` to both `web` and `worker`. The web service authenticates the webhook and keeps initial typing active until the `conversation-agent` queue worker claims the turn. The worker then refreshes typing and delivers durable Telegram answers after the request has returned. Slack worker delivery needs no plaintext bot-token variable because it decrypts the installed workspace token from Postgres with `SECRETS_ENCRYPTION_KEY`. The `chat-delivery` worker resumes encrypted, quota-delayed command responses and never replays ambiguous writes.
 
