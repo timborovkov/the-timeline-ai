@@ -356,11 +356,11 @@ export const HELP_PAGES: HelpPage[] = [
         body: 'Use the single /api/mcp/server URL with Streamable HTTP. Compatible clients discover Timeline OAuth from the endpoint, then open a browser for explicit sign-in, team selection, and scope consent.',
         items: [
           'The default OAuth grant is read plus capture (on by default). Read follows the signed-in member’s current team membership and visibility, including private and specifically shared evidence that member can access. Uncheck capture for a read-only grant.',
-          'Approved AI-app access can be reviewed and revoked from Provider accounts.',
+          'Approved AI-app access can be reviewed and revoked under Connected agents.',
           'Static tla_ team keys remain an Advanced fallback for manual clients and see team-visible data only. Never paste them in chat.',
           'Self-hosted users install the standalone Timeline skill and point their compatible client at their own Timeline origin.',
         ],
-        appLink: { href: '/app/me/connections', label: 'Manage approved AI apps' },
+        appLink: { href: '/app/connect-agent#connected-agents', label: 'Manage approved AI apps' },
         resourceLinks: [
           {
             href: 'https://thetimeline.cc/agents/setup.md',

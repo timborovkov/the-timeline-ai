@@ -4,10 +4,12 @@ import { ChevronRight } from 'lucide-react';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 export function ConnectAgentDisclosure({
+  id,
   title,
   children,
   defaultOpen = false,
 }: {
+  id?: string;
   title: ReactNode;
   children: ReactNode;
   defaultOpen?: boolean;
@@ -19,7 +21,7 @@ export function ConnectAgentDisclosure({
   }, [defaultOpen]);
 
   return (
-    <details ref={detailsRef} className="py-4 [&[open]>summary>svg]:rotate-90">
+    <details id={id} ref={detailsRef} className="py-4 [&[open]>summary>svg]:rotate-90">
       <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-fg marker:content-none [&::-webkit-details-marker]:hidden">
         <ChevronRight
           aria-hidden="true"

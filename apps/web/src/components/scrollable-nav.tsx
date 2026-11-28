@@ -55,7 +55,7 @@ export function ScrollableNav({
       <nav
         ref={navRef}
         aria-label={label}
-        className={cn('max-w-full overflow-x-auto', className)}
+        className={cn('max-w-full overflow-x-auto overflow-y-hidden', className)}
         onFocus={(event) => {
           const nav = event.currentTarget;
           if (nav.scrollWidth <= nav.clientWidth) return;

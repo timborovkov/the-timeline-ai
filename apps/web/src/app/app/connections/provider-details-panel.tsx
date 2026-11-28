@@ -42,7 +42,7 @@ function ProviderPanelSection({
 }) {
   return (
     <section id={id} className="space-y-2">
-      <h3 className="text-xs font-medium text-fg-muted">{title}</h3>
+      <h3 className="text-base font-semibold text-fg">{title}</h3>
       {children}
     </section>
   );
@@ -56,7 +56,7 @@ function ProviderAccountsSection({
   ownedConnections: IntegrationsPageModel['ownedConnections'];
 }) {
   return (
-    <ProviderPanelSection id={`${provider.id}-accounts`} title="Accounts">
+    <ProviderPanelSection id={`${provider.id}-accounts`} title="Your accounts">
       <PersonalConnectionsUi
         compact
         connections={ownedConnections}

@@ -315,7 +315,9 @@ describe('MCP OAuth consent actions', () => {
       userId: USER_ID,
       teamId: TEAM_ID,
     });
-    expect(fakes.revalidatePath).toHaveBeenCalledWith('/app/me/connections');
-    expect(fakes.redirect).toHaveBeenLastCalledWith('/app/me/connections?mcpRevoked=1');
+    expect(fakes.revalidatePath).toHaveBeenCalledWith('/app/connect-agent');
+    expect(fakes.redirect).toHaveBeenLastCalledWith(
+      '/app/connect-agent?mcpRevoked=1#connected-agents',
+    );
   });
 });

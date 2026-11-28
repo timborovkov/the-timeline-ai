@@ -331,7 +331,13 @@ invite, Start export). Select and checkbox preferences may save immediately.
 Connections is a flagship settings directory with Sources, Agent tools, and
 Developer as real routes (`/app/connections/sources`,
 `/app/connections/agent-tools`, `/app/connections/developer`) — the same
-hairline tab chrome as Meetings. `/app/connections` redirects to Sources.
+hairline tab chrome as Meetings. The three labels wrap when needed. Switching
+tabs updates the URL and uses the data already loaded in the directory, preserving
+each tab’s search and supporting Back and Forward. Both `/app/connections` and
+the former `/app/me/connections` provider directory lead to Sources. A successful
+provider sign-in opens Your accounts in that provider’s sheet so the member can
+choose what to share. Agent tools links every member to Connected agents for AI
+app permissions and to personal MCP servers through the Agent MCP servers sheet.
 Inbound Email sits in its own quiet Inbox section at the top of Sources because
 it is Timeline’s team inbox, not a third-party provider. Telegram, Slack, and
 the remaining providers follow as `CollectionGroup` + `CollectionRow` (white

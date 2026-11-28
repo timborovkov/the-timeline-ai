@@ -71,6 +71,7 @@ export function ConnectAgentScreen({
           <ConnectAgentTabs mcpUrl={mcpUrl} teamEmail={teamEmail} />
         </ConnectAgentDisclosure>
         <ConnectAgentDisclosure
+          id="connected-agents"
           title={
             <>
               Connected agents
@@ -79,7 +80,7 @@ export function ConnectAgentScreen({
               ) : null}
             </>
           }
-          defaultOpen={grants.length > 0}
+          defaultOpen
         >
           <ConnectAgentAgents grants={grants} teamId={teamId} isAdmin={isAdmin} />
         </ConnectAgentDisclosure>

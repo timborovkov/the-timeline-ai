@@ -138,7 +138,6 @@ export function ConnectionsWorkspace({
   const connectedRowsRef = useRef(model.connectedRows);
   const integrationIdRef = useRef(integrationId);
   const dismissedIntegrationIdRef = useRef(false);
-  const userTabRef = useRef<ConnectionsTab | null>(null);
 
   useEffect(() => {
     providersRef.current = providers;
@@ -160,28 +159,14 @@ export function ConnectionsWorkspace({
     const applyLocation = (source: 'initial' | 'hash' | 'popstate') => {
       const parsed = read(source);
       const pathTab = connectionsTabFromPathname(window.location.pathname);
+      setTab(parsed.tab);
       setHash(parsed.hash);
       if (parsed.hash && parsed.tab !== pathTab) {
-        userTabRef.current = parsed.tab;
-        setTab(parsed.tab);
         writeConnectionsUrl(parsed.tab, parsed.hash, 'replace');
-        return;
       }
-      if (parsed.hash) {
-        userTabRef.current = parsed.tab;
-        setTab(parsed.tab);
-        return;
-      }
-      if (source === 'hash' && userTabRef.current) {
-        setTab(userTabRef.current);
-        return;
-      }
-      userTabRef.current = parsed.tab;
-      setTab(parsed.tab);
     };
     applyLocation('initial');
     const onPopState = () => {
-      userTabRef.current = null;
       dismissedIntegrationIdRef.current = false;
       applyLocation('popstate');
     };
@@ -212,7 +197,6 @@ export function ConnectionsWorkspace({
       }).tab === next
         ? hash
         : null;
-    userTabRef.current = next;
     setTab(next);
     setHash(keepHash);
     writeConnectionsUrl(next, keepHash);
@@ -225,7 +209,6 @@ export function ConnectionsWorkspace({
       providers,
       connectedRows: model.connectedRows,
     });
-    userTabRef.current = parsed.tab;
     setTab(parsed.tab);
     setHash(parsed.hash);
     writeConnectionsUrl(parsed.tab, parsed.hash);

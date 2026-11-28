@@ -149,7 +149,7 @@ describe('ConnectedIntegrations', () => {
     expect(screen.getByText('Reconnect required:')).toBeTruthy();
     expect(screen.getByText(/Reconnect Monday\.com to grant account:read/i)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Reconnect account' }).getAttribute('href')).toBe(
-      '/app/me/connections',
+      '/app/connections/sources#monday-accounts',
     );
     expect(screen.queryByRole('button', { name: 'Retry sync' })).toBeNull();
     expect(screen.queryByText(/Monday GraphQL 429/)).toBeNull();
@@ -280,7 +280,7 @@ describe('ConnectedIntegrations', () => {
 
     expect(screen.getByText('Paused: GitHub access was revoked.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Reconnect' }).getAttribute('href')).toBe(
-      '/app/me/connections',
+      '/app/connections/sources#github-accounts',
     );
     expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
     expect(screen.queryByText(/403 forbidden/)).toBeNull();

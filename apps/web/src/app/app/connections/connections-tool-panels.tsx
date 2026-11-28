@@ -208,9 +208,15 @@ export function ConnectionsAgentTools({
       })
     );
   });
+  const connectedAgents = {
+    id: 'connected-agents',
+    label: 'Connected agents',
+    description: 'Review approved AI apps and revoke their access.',
+  };
+  const showConnectedAgents = filterByDirectoryQuery([connectedAgents], query).length > 0;
   const visibleComingSoon = filterByDirectoryQuery(comingSoon, query);
 
-  if (visibleAccess.length === 0 && visibleComingSoon.length === 0) {
+  if (!showConnectedAgents && visibleAccess.length === 0 && visibleComingSoon.length === 0) {
     return (
       <ConnectionsEmptyHint>
         {query.trim() ? 'No matching tools.' : 'No agent tools yet.'}
@@ -220,8 +226,21 @@ export function ConnectionsAgentTools({
 
   return (
     <div className="[&>section+section]:-mt-px">
-      {visibleAccess.length > 0 ? (
-        <CollectionGroup count={visibleAccess.length} title="Agent access">
+      {visibleAccess.length > 0 || showConnectedAgents ? (
+        <CollectionGroup
+          count={visibleAccess.length + Number(showConnectedAgents)}
+          title="Agent access"
+        >
+          {showConnectedAgents ? (
+            <ToolRow
+              id={connectedAgents.id}
+              title={connectedAgents.label}
+              description={connectedAgents.description}
+              actionLabel="Manage"
+              href="/app/connect-agent#connected-agents"
+              glyph={<KeyRound aria-hidden="true" className="size-3.5" />}
+            />
+          ) : null}
           {visibleAccess.map((row) => (
             <ToolRow
               key={row.id}
@@ -422,15 +441,18 @@ export function ConnectionsToolSheets({
               glyph={<Server aria-hidden="true" className="size-3.5" />}
             />
             <SheetBody className="space-y-6">
-              {isAdmin ? (
-                <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Link href="/app/me/mcp-servers" className="text-sm underline underline-offset-4">
+                  Manage personal MCP servers
+                </Link>
+                {isAdmin ? (
                   <AddCustomMcpServerLauncher
                     ownership="team"
                     variant="outline"
                     label="Add custom"
                   />
-                </div>
-              ) : null}
+                ) : null}
+              </div>
               {mcpServers.length > 0 ? (
                 <McpServersUi hideAddButton servers={mcpServers} />
               ) : (

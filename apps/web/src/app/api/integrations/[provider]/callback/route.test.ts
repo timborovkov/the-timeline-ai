@@ -126,7 +126,7 @@ describe('GET /api/integrations/[provider]/callback', () => {
 
     expect(response.status).toBe(307);
     expect(response.headers.get('location')).toBe(
-      `${PUBLIC_ORIGIN}/app/me/connections?connected=github&providerConnectionId=${CONNECTION_ID}`,
+      `${PUBLIC_ORIGIN}/app/connections/sources?connected=github#github-accounts`,
     );
     expect(fakes.handleOAuthCallback).toHaveBeenCalledWith({
       code: 'auth-code',

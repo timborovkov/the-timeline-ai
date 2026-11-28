@@ -124,13 +124,22 @@ export function formatHealthPauseNotice(input: {
   return `Paused: ${label} hasn't responded for ${duration}.`;
 }
 
-export function healthPauseAction(kind: IntegrationHealthPauseKind): {
+export function healthPauseAction(
+  kind: IntegrationHealthPauseKind,
+  provider?: string,
+): {
   action: 'reconnect' | 'resume';
   href?: string;
   label: string;
 } {
   if (kind === 'access_revoked' || kind === 'auth') {
-    return { action: 'reconnect', href: '/app/me/connections', label: 'Reconnect' };
+    return {
+      action: 'reconnect',
+      href: provider
+        ? `/app/connections/sources#${encodeURIComponent(provider)}-accounts`
+        : '/app/connections/sources',
+      label: 'Reconnect',
+    };
   }
   return { action: 'resume', label: 'Resume' };
 }

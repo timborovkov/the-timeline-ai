@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 describe('ConnectAgentAgents', () => {
-  it('lists OAuth grants with last used and a revoke form that returns to connect-agent', () => {
+  it('lists OAuth grants with last used and a revoke form for the listed grant', () => {
     render(<ConnectAgentAgents teamId="11111111-1111-4111-8111-111111111111" grants={[GRANT]} />);
 
     expect(screen.getByText('Claude')).toBeTruthy();
@@ -39,9 +39,7 @@ describe('ConnectAgentAgents', () => {
     expect(screen.getByText('Remember')).toBeTruthy();
     const form = screen.getByRole('button', { name: 'Revoke' }).closest('form');
     expect(form?.getAttribute('action')).toBe('/test/revoke-grant');
-    expect(form?.querySelector('input[name="return_to"]')?.getAttribute('value')).toBe(
-      '/app/connect-agent',
-    );
+    expect(form?.querySelector('input[name="grant_id"]')?.getAttribute('value')).toBe(GRANT.id);
     expect(screen.queryByText(/Jordan Member/)).toBeNull();
   });
 

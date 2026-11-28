@@ -57,7 +57,7 @@ const surfacePaths: Record<SupportSurface, string> = {
   sources: '/app/connections/sources',
   inbox: '/app/inbox',
   digests: '/app/digests',
-  personal_connections: '/app/me/connections',
+  personal_connections: '/app/connections/sources',
   personal_mcp: '/app/me/mcp-servers',
   team: '/app/team',
   team_integrations: '/app/connections/sources',

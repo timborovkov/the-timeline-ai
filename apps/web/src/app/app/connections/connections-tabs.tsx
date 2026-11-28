@@ -1,11 +1,14 @@
 'use client';
 
 import { Search } from 'lucide-react';
-import Link from 'next/link';
 import type { KeyboardEvent } from 'react';
 
 import type { ConnectionsTab } from '@/app/app/connections/connection-directory';
-import { CONNECTIONS_TABS, connectionsTabHref } from '@/app/app/connections/connection-directory';
+import {
+  CONNECTIONS_TABS,
+  connectionsTabHref,
+  openConnectionsPanel,
+} from '@/app/app/connections/connection-directory';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
@@ -23,10 +26,10 @@ const CONNECTIONS_SEARCH_LABEL: Record<ConnectionsTab, string | null> = {
 
 function tabClass(active: boolean): string {
   return cn(
-    'inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap rounded-t-sm px-2.5 py-2 text-sm no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal focus-visible:ring-offset-2 sm:px-3',
+    'inline-flex min-h-11 items-center whitespace-nowrap rounded-t-sm border-b-2 px-2.5 py-2 text-sm no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal focus-visible:ring-inset sm:px-3',
     active
-      ? '-mb-px border-b-2 border-signal font-medium text-fg'
-      : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+      ? 'border-signal font-medium text-fg'
+      : 'border-transparent text-fg-muted hover:bg-surface-2 hover:text-fg',
   );
 }
 
@@ -105,35 +108,33 @@ export function ConnectionsTabs({
   }
 
   return (
-    <div className="flex flex-col gap-2 border-b border-border sm:flex-row sm:items-end sm:justify-between sm:gap-3">
+    <div className="flex flex-col gap-2 sm:flex-row sm:border-b sm:border-border sm:items-end sm:justify-between sm:gap-3">
       <div
         role="tablist"
         aria-label="Connections sections"
-        className="flex min-w-0 gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 flex-wrap gap-x-1 border-b border-border sm:border-0"
       >
         {CONNECTIONS_TABS.map((item) => {
           const selected = tab === item;
           return (
-            <Link
+            <a
               key={item}
               href={connectionsTabHref(item)}
-              replace
-              scroll={false}
               role="tab"
               id={`connections-tab-${item}`}
               aria-selected={selected}
               aria-controls={`connections-panel-${item}`}
               tabIndex={selected ? 0 : -1}
               className={tabClass(selected)}
-              onClick={() => {
-                onChange(item);
+              onClick={(event) => {
+                openConnectionsPanel(event, () => onChange(item));
               }}
               onKeyDown={(event) => {
                 onKeyDown(event, item);
               }}
             >
               {TAB_LABEL[item]}
-            </Link>
+            </a>
           );
         })}
       </div>

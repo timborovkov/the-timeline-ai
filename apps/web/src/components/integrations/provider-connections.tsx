@@ -742,8 +742,20 @@ function ConnectionSourcesPanel({
         />
       ) : null}
       <div className="space-y-2.5 border-t border-border px-3 py-3">
-        {compact ? null : <ProviderAccountHint provider={connection.provider} />}
-        {compact ? null : <ProviderSourceHint provider={connection.provider} />}
+        {compact && providerSourceHints[connection.provider] ? (
+          <details className="text-sm text-fg-muted">
+            <summary className="cursor-pointer">Sharing guidance</summary>
+            <div className="mt-2 space-y-2">
+              <ProviderAccountHint provider={connection.provider} />
+              <ProviderSourceHint provider={connection.provider} />
+            </div>
+          </details>
+        ) : (
+          <>
+            <ProviderAccountHint provider={connection.provider} />
+            <ProviderSourceHint provider={connection.provider} />
+          </>
+        )}
         <SourceSearchField
           id={searchInputId}
           inputRef={searchInputRef}
