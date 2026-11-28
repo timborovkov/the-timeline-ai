@@ -171,10 +171,15 @@ export function ConnectionsWorkspace({
       applyLocation('popstate');
     };
     window.addEventListener('popstate', onPopState);
+    let subscribed = true;
     const stop = subscribeToClientUrlChanges(() => {
-      applyLocation('hash');
+      // Next can write history during a React insertion effect.
+      queueMicrotask(() => {
+        if (subscribed) applyLocation('hash');
+      });
     });
     return () => {
+      subscribed = false;
       window.removeEventListener('popstate', onPopState);
       stop();
     };

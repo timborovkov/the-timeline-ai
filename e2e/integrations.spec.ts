@@ -4,7 +4,7 @@ import { encryptJson } from '@timeline/shared/crypto';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { getDbClient } from '@timeline/db';
 
-import { signIn, waitForPost } from './helpers.js';
+import { newSignedInContext, signIn, waitForPost } from './helpers.js';
 import { E2E_PREFIX, e2eTeam, e2eUsers } from './test-data.js';
 
 const SEED_PREFIX = `${E2E_PREFIX} integration health`;
@@ -875,10 +875,12 @@ test('Telegram settings admins can generate tokens, revoke tokens, and unbind gr
 });
 
 test('Connections tabs keep the directory mounted and restore each search through history', async ({
-  page,
+  browser,
 }) => {
-  await signIn(page, e2eUsers.member.email);
-  await page.setViewportSize({ width: 320, height: 720 });
+  const context = await newSignedInContext(browser, 'member', {
+    viewport: { width: 320, height: 720 },
+  });
+  const page = await context.newPage();
   await page.goto('/app/connections/sources');
   const sourceSearch = page.getByRole('searchbox', { name: 'Search sources' });
   await sourceSearch.fill('GitHub');
@@ -904,11 +906,12 @@ test('Connections tabs keep the directory mounted and restore each search throug
   await page.goForward();
   await expect(page.getByText('Agent access')).toBeVisible();
   expect(await mountedTabs?.evaluate((strip) => strip.isConnected)).toBe(true);
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('tab', { name: 'Agent tools' })).toHaveAttribute(
     'aria-selected',
     'true',
   );
+  await context.close();
 });
 
 test.describe.serial('integrations health states', () => {

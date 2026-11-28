@@ -330,7 +330,11 @@ describe('SourcesPageView', () => {
     act(() => {
       window.history.pushState(null, '', '/app/connections/sources');
     });
-    expect(screen.getByRole('tab', { name: 'Sources' }).getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: 'Sources' }).getAttribute('aria-selected')).toBe(
+        'true',
+      );
+    });
   });
 
   it('filters the available provider list by search', async () => {

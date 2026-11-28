@@ -127,7 +127,9 @@ export function ConnectionsTabs({
               tabIndex={selected ? 0 : -1}
               className={tabClass(selected)}
               onClick={(event) => {
-                openConnectionsPanel(event, () => onChange(item));
+                openConnectionsPanel(event, () => {
+                  onChange(item);
+                });
               }}
               onKeyDown={(event) => {
                 onKeyDown(event, item);
