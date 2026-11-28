@@ -95,8 +95,8 @@ describe('PublicShell', () => {
     expect(html).toContain('>Linear<');
     expect(html).toContain('Monday.com');
     expect(html).toContain('Sentry');
-    expect(html).toContain('Connect MCP tools');
-    expect(html).toContain('href="/integrations/mcp"');
+    expect(html).not.toContain('Connect MCP tools');
+    expect(html).not.toContain('href="/integrations/mcp"');
     expect(html).toContain('href="/integrations/sentry"');
     expect(html.indexOf('Slack · Native sync')).toBeLessThan(html.indexOf('Telegram · Capture'));
     expect(html.indexOf('Telegram · Capture')).toBeLessThan(

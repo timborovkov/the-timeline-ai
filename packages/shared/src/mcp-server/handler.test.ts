@@ -1166,9 +1166,9 @@ describe('handleMcpRequest', () => {
       annotations: {
         title: 'Ask Timeline Agent',
         readOnlyHint: false,
-        destructiveHint: true,
+        destructiveHint: false,
         idempotentHint: false,
-        openWorldHint: true,
+        openWorldHint: false,
       },
       securitySchemes: [{ type: 'oauth2', scopes: ['read', 'agent:ask'] }],
       _meta: {

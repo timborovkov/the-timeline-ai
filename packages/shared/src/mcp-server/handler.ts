@@ -756,9 +756,9 @@ const ASK_TOOL: TimelineToolDefinition = {
   annotations: {
     title: 'Ask Timeline Agent',
     readOnlyHint: false,
-    destructiveHint: true,
+    destructiveHint: false,
     idempotentHint: false,
-    openWorldHint: true,
+    openWorldHint: false,
   },
   securitySchemes: AGENT_SECURITY_SCHEMES,
   _meta: { securitySchemes: AGENT_SECURITY_SCHEMES },

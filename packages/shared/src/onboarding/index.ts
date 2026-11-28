@@ -22,7 +22,7 @@ import {
   telegramUserTeams,
   userOnboardingDismissals,
 } from '@timeline/db';
-import { and, count, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 
 import { isActiveComp } from '#src/billing/operator.js';
 import { createFirstRunHandlers } from '#src/onboarding/first-run-scope.js';
@@ -258,7 +258,10 @@ export function createOnboardingScope({
           .select({ total: count() })
           .from(documents)
           .where(and(eq(documents.teamId, teamId), isNull(documents.deletedAt))),
-        db.select({ total: count() }).from(integrations).where(eq(integrations.teamId, teamId)),
+        db
+          .select({ total: count() })
+          .from(integrations)
+          .where(and(eq(integrations.teamId, teamId), ne(integrations.provider, 'mcp'))),
         db
           .select({ total: count() })
           .from(teamMembers)

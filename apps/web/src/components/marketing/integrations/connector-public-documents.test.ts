@@ -34,7 +34,7 @@ describe('connector public documents', () => {
       modified: INTEGRATION_DIRECTORY_REVIEW_DATE,
       reviewed: INTEGRATION_DIRECTORY_REVIEW_DATE,
     });
-    expect(serialized).toContain('/integrations/mcp');
+    expect(serialized).not.toContain('/integrations/mcp');
     for (const surface of CAPTURE_SURFACES) {
       expect(serialized).toContain(surface.name);
     }

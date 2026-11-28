@@ -1,4 +1,4 @@
-import { eventSource, type Db } from '@timeline/db';
+import { eventSource } from '@timeline/db';
 import { BOARD_TEMPLATE_KINDS } from '@timeline/db/contracts/board-kinds';
 import { IDENTITY_FACET_KINDS, RELATIONSHIP_KINDS } from '@timeline/db/contracts/object-kinds';
 import { EVENT_VISIBILITIES } from '@timeline/db/contracts/workspace-access';
@@ -90,7 +90,6 @@ export interface AgentToolOptions {
   sanitizeError?: ((err: unknown) => unknown) | undefined;
   toolMode?: AgentToolMode | undefined;
   proposalOrigin?: AgentProposalOrigin | undefined;
-  db?: Db | undefined;
   classifyTaskCategories?: TaskProposalBatchClassifier | undefined;
   classifyTaskCategory?: TaskProposalClassifier | undefined;
   taskCategoryClassificationEnabled?: boolean | undefined;
