@@ -1135,7 +1135,7 @@ function activeShareToResource(share: ResourceShare | undefined): ProviderResour
 interface TeamShareRow {
   share: ResourceShare;
   connection: ProviderConnection & { ownerLabel: string; ownerUserId: string };
-  driveLink?: {
+  sourceLink?: {
     integrationId: string;
     selectionId: string;
     linkedObjectId: string | null;
@@ -1299,8 +1299,12 @@ export function TeamSourcesUi({
                       />
                       <span className="min-w-0 flex-1 truncate">{shareDisplayName(row.share)}</span>
                     </label>
-                    {isAdmin && row.driveLink ? (
-                      <DriveObjectLinkField link={row.driveLink} disabled={busy !== null} />
+                    {isAdmin && row.sourceLink ? (
+                      <SourceObjectLinkField
+                        link={row.sourceLink}
+                        projectOnly={row.connection.provider === 'notion'}
+                        disabled={busy !== null}
+                      />
                     ) : null}
                     {revoked ? (
                       <>
@@ -1336,24 +1340,27 @@ export function TeamSourcesUi({
   );
 }
 
-function DriveObjectLinkField({
+function SourceObjectLinkField({
   link,
   disabled,
+  projectOnly,
 }: {
   link: { integrationId: string; selectionId: string; linkedObjectId: string | null };
   disabled: boolean;
+  projectOnly: boolean;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const trimmed = query.trim();
   const { data } = useQuery<ObjectSearchResponse>({
-    queryKey: queryKeys.objectSearch(trimmed, ''),
+    queryKey: [...queryKeys.objectSearch(trimmed, ''), projectOnly],
     enabled: trimmed.length >= 2 && !disabled && !busy,
     staleTime: 0,
     gcTime: 30_000,
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({ q: trimmed });
+      if (projectOnly) params.set('type', 'project');
       const payload = await readJson<{
         error?: string;
         results?: ObjectSearchResponse['results'];
@@ -1367,10 +1374,10 @@ function DriveObjectLinkField({
     setBusy(true);
     try {
       const result = await notifyAction({
-        id: `drive-link:${link.selectionId}`,
+        id: `source-link:${link.selectionId}`,
         loading: 'Saving object link…',
-        success: linkedObjectId ? 'Linked Drive source' : 'Cleared Drive object link',
-        error: 'Couldn’t update Drive object link',
+        success: linkedObjectId ? 'Linked source' : 'Cleared source object link',
+        error: 'Couldn’t update source object link',
         run: async () => {
           const res = await fetch(
             `/api/integrations/manage/${link.integrationId}/selections/${link.selectionId}`,
@@ -1397,9 +1404,17 @@ function DriveObjectLinkField({
     <span className="relative min-w-[12rem] max-w-xs">
       <span className="flex items-center gap-1">
         <Input
-          aria-label="Link Drive source to a Timeline object"
+          aria-label={
+            projectOnly ? 'Link page to a Timeline project' : 'Link source to a Timeline object'
+          }
           className="h-8 text-xs"
-          placeholder={link.linkedObjectId ? 'Linked · search to replace' : 'Link object'}
+          placeholder={
+            link.linkedObjectId
+              ? 'Linked · search to replace'
+              : projectOnly
+                ? 'Link project'
+                : 'Link object'
+          }
           value={query}
           disabled={disabled || busy}
           onChange={(event) => {

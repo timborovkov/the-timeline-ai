@@ -99,4 +99,5 @@ export {
   verifyHubSpotSignature,
 } from '#src/integrations/hubspot-webhooks.js';
 export { boardImportConfig } from '#src/integrations/board-imports.js';
+export { notionProvider } from '#src/integrations/providers/notion.js';
 export { hubspotProvider } from '#src/integrations/providers/hubspot.js';

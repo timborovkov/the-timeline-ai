@@ -118,6 +118,11 @@ export function IntegrationDirectory() {
                   </span>
                 </Link>
               ))}
+              {WORKS_WITH_TOOLS.filter(
+                (tool) => tool.status === 'native-sync' && !tool.nativeConnector,
+              ).map((tool) => (
+                <ToolRow key={tool.slug} tool={tool} />
+              ))}
             </div>
           </section>
           <section className={styles.section} aria-labelledby="capture-surfaces">

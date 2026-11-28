@@ -37,6 +37,8 @@ The web build sets `experimental.preloadEntriesOnStart` to `false`, trading cold
 5. Configure variables below, including the **build-time** public origin. Apply migrations using the existing advisory-locked runner. Verify health, worker readiness and a synthetic end-to-end capture before opening traffic.
 6. Configure [scheduled job reconciliation](runbooks/job-recovery.md), backups, alerts and an isolated restore rehearsal. A successful deployment is not proof of a recoverable backup.
 
+For optional native Notion capture, configure the [Notion OAuth credentials](setup/notion.md) on web and worker.
+
 ## Dashboard overrides
 
 This repository does not change the Railway project. After merging, an operator must confirm each app service uses the checked-in config rather than leftover Node/Railpack settings. Repeat for `web`, `worker`, and `document-extract-orchestrator`:

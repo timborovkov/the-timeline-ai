@@ -38,10 +38,10 @@ those assets before claiming a provider-free documentation surface.
 
 Current categories include:
 
-- GitHub, HubSpot, Google Drive, Linear, Monday.com, Slack, and Sentry native
+- GitHub, HubSpot, Google Drive, Linear, Monday.com, Notion, Slack, and Sentry native
   integrations;
 - Telegram and Slack conversation surfaces;
-- Notion, Atlassian Jira/Confluence, Stripe, Figma, and other catalog MCP
+- Atlassian Jira/Confluence, Stripe, Figma, and other catalog MCP
   servers; and
 - arbitrary remote MCP servers supplied by a customer.
 

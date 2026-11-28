@@ -301,6 +301,14 @@ export const PROVIDER_SYNC_POLICIES: Record<NativeProviderId, ProviderSyncPolicy
     supportsTargetedSync: false,
     provisioningModel: 'manual',
   },
+  notion: {
+    reconciliationIntervalMs: HOUR_MS / 4,
+    ingestionPosture: 'reconciliation_first',
+    budgetScopes: ['requests'],
+    supportsWebhookIngress: false,
+    supportsTargetedSync: true,
+    provisioningModel: 'none',
+  },
   hubspot: {
     reconciliationIntervalMs: 6 * HOUR_MS,
     ingestionPosture: 'webhook_wakeup',

@@ -50,11 +50,13 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                       <ArrowRight size={16} aria-hidden="true" />
                     </Link>
                   </div>
-                  <p className={styles.note}>
-                    {live
-                      ? 'Live tool access is separate from native sync.'
-                      : `Native ${tool.name} sync is not available today.`}
-                  </p>
+                  {tool.status !== 'native-sync' && (
+                    <p className={styles.note}>
+                      {live
+                        ? 'Live tool access is separate from native sync.'
+                        : `Native ${tool.name} sync is not available today.`}
+                    </p>
+                  )}
                 </div>
                 <div className={styles.preview}>
                   <div className={styles.status}>

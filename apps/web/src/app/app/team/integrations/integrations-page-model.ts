@@ -184,15 +184,19 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
   const activeShareIds = selectionLists
     .flat()
     .flatMap((selection) => (selection.resourceShareId ? [selection.resourceShareId] : []));
-  const driveSelectionByShareId = new Map<
+  const linkableSelectionByShareId = new Map<
     string,
     { integrationId: string; selectionId: string; linkedObjectId: string | null }
   >();
   for (const integration of connected) {
-    if (integration.provider !== 'google_drive') continue;
+    if (integration.provider !== 'google_drive' && integration.provider !== 'notion') continue;
     for (const selection of selectionsByIntegrationId.get(integration.id) ?? []) {
-      if (!selection.resourceShareId) continue;
-      driveSelectionByShareId.set(selection.resourceShareId, {
+      if (
+        !selection.resourceShareId ||
+        (integration.provider === 'notion' && selection.selectionKind !== 'notion.page')
+      )
+        continue;
+      linkableSelectionByShareId.set(selection.resourceShareId, {
         integrationId: integration.id,
         selectionId: selection.id,
         linkedObjectId: selection.linkedObjectId,
@@ -200,7 +204,7 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
     }
   }
   const teamSourceRows: TeamSourceUiRow[] = resourceShares.map((row) => {
-    const driveLink = driveSelectionByShareId.get(row.share.id);
+    const sourceLink = linkableSelectionByShareId.get(row.share.id);
     return {
       share: {
         id: row.share.id,
@@ -222,7 +226,7 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
         lastError: row.connection.lastError,
         lastConnectedAt: row.connection.lastConnectedAt.toISOString(),
       },
-      ...(driveLink ? { driveLink } : {}),
+      ...(sourceLink ? { sourceLink } : {}),
     };
   });
   const connectedRows: ConnectedIntegrationUiRow[] = connected.map((c, index) => ({

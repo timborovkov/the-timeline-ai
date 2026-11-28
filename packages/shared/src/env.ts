@@ -663,6 +663,8 @@ const baseSchema = z.object({
   LINEAR_CLIENT_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
   LINEAR_CLIENT_SECRET: z.preprocess(emptyStringAsUnset, z.string().optional()),
   LINEAR_WEBHOOK_SECRET: z.preprocess(emptyStringAsUnset, z.string().optional()),
+  NOTION_CLIENT_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
+  NOTION_CLIENT_SECRET: z.preprocess(emptyStringAsUnset, z.string().optional()),
   HUBSPOT_CLIENT_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
   HUBSPOT_CLIENT_SECRET: z.preprocess(emptyStringAsUnset, z.string().optional()),
   GITHUB_APP_CLIENT_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),

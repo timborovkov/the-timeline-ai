@@ -6,6 +6,7 @@ export const NATIVE_PROVIDER_IDS = [
   'slack',
   'sentry',
   'hubspot',
+  'notion',
 ] as const;
 
 export type NativeProviderId = (typeof NATIVE_PROVIDER_IDS)[number];

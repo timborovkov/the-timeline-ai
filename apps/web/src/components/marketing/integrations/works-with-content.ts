@@ -86,26 +86,25 @@ export const WORKS_WITH_TOOLS: readonly WorksWithTool[] = [
     slug: 'notion',
     route: '/integrations/notion',
     name: 'Notion',
-    navLabel: 'Notion · MCP lookup',
+    navLabel: 'Notion · Native sync',
     logo: '/connectors/notion.svg',
-    status: 'mcp-lookup',
-    statusLabel: 'MCP lookup',
-    title: 'Notion context, when you need it.',
-    summary:
-      'Notion stays the wiki. Enable Notion MCP to look up pages, databases and comments live when you ask Timeline.',
-    seoTitle: 'Notion lookup in The Timeline',
+    status: 'native-sync',
+    statusLabel: 'Native sync',
+    title: 'See what changed in your Notion project pages.',
+    summary: 'Capture selected pages and database rows alongside the conversations about them.',
+    seoTitle: 'Notion page and database sync in The Timeline',
     seoDescription:
-      'Connect Notion MCP so the Timeline Agent can look up pages, databases and comments live. Timeline does not sync Notion history.',
+      'Bring selected Notion pages and database rows into Timeline as cited evidence.',
     howItPlugsIn:
-      'Connect Notion MCP from Timeline agent tools. When you ask a question, enabled live tools can search pages, databases and comments. Conversation evidence still comes from Slack, Telegram, email and calls. Notion remains the source of pages and databases.',
+      'Connect Notion, share pages or database sources, and have a team admin activate capture. Ask can cite the captured text and properties.',
     today:
-      'Hosted Notion MCP lookup is available. The Timeline Agent can use a connected Notion tool when you ask. Connecting it does not import Notion history.',
+      'Timeline captures the current text of selected pages and observes later changes. An admin can link an individual project page to its Timeline project.',
     later:
-      'Native Notion capture is unavailable. If you need it, request the connection and tell us what should enter your work record.',
+      'When a linked page’s Launch date changes, review the proposed project due date in Timeline.',
     gettingStarted:
-      'You may not need Notion in Timeline yet. Start with the conversation record. Add Notion MCP later if Ask should search a wiki that already lives in Notion.',
+      'You may not need a whole database. Start with one project page and its launch date.',
     whenAloneBetter:
-      'Stay in Notion alone when pages and databases are the workspace you need, and you do not need a cited conversation record from Slack, Telegram, email and calls.',
+      'Stay in Notion alone when your team only needs to edit and organize the wiki.',
     nativeConnector: false,
   },
   {

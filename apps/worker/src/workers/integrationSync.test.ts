@@ -345,6 +345,7 @@ beforeEach(() => {
     syncSelectionPolicy: {
       github: integrations.githubProvider,
       hubspot: integrations.hubspotProvider,
+      notion: integrations.notionProvider,
       google_drive: integrations.googleDriveProvider,
       linear: integrations.linearProvider,
       monday: integrations.mondayProvider,

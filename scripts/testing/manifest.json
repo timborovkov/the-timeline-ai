@@ -2135,6 +2135,9 @@
     "isolation": "batch",
     "batchSize": 20
   },
+  "packages/shared/src/integrations/providers/notion.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/integrations/providers/sentry.test.ts": {
     "group": "unit"
   },

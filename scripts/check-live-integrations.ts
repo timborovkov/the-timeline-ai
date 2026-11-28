@@ -858,6 +858,12 @@ const oauthAuthorizeCanaries = [
     docs: 'docs/setup/github.md',
   },
   {
+    name: 'Notion OAuth authorize',
+    provider: 'notion',
+    envKeys: ['NOTION_CLIENT_ID', 'NOTION_CLIENT_SECRET'],
+    docs: 'docs/setup/notion.md',
+  },
+  {
     name: 'HubSpot OAuth authorize',
     provider: 'hubspot',
     envKeys: ['HUBSPOT_CLIENT_ID', 'HUBSPOT_CLIENT_SECRET'],

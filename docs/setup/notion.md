@@ -1,0 +1,13 @@
+# Notion pages and databases
+
+Create a public Notion connection with **Read content** capability. Register the exact Timeline redirect URI, for example `https://thetimeline.cc/api/integrations/notion/callback`. Set `NOTION_CLIENT_ID` and `NOTION_CLIENT_SECRET` on web and worker and use the shared [integration encryption key](integrations.md#encryption-key-required-first). Apply the native provider migration before enabling the connector. [Notion authorization guide](https://developers.notion.com/guides/authorization/overview)
+
+Open **Connections → Sources → Notion**, connect the account, and choose the pages accessible to Timeline in Notion’s authorization screen. In Timeline, share individual pages or database data sources. An admin activates team sync and sets visibility. Each selected database source includes its direct page rows. Capture reads page text, nested text blocks and common row properties, including status, owner and dates. Child pages and linked databases need their own selections. Attachments, synced blocks and comments are outside this capture.
+
+The initial sync captures current content. The worker checks for changes every 15 minutes when healthy, and pages through database rows. Ask searches recorded snapshots. Multiple edits between checks can appear as one revision. If a selected page becomes unavailable, Timeline records that observation and a pending date change can no longer use the earlier snapshot. A database query with more than 10,000 rows at the same last-edited timestamp can exceed Notion’s pagination limit. Select smaller sources if the connector reports that limit. Disconnecting stops future reads. Existing custom MCP connections keep their own credentials and require a separate native authorization for background capture.
+
+## Verify the connection
+
+Use a synthetic Notion database with a date property named **Launch date**. Select one populated row as a page in Timeline. Link that page to a Timeline project in the active source list. Check that the initial snapshot cites the page, then rename it and let it sync. The rename should appear as evidence. Change the populated date to a different single date. A team-visible change that differs from the linked project’s due date should produce one review item. Approving that item updates the project. Date-only values use the workspace timezone. Restricted snapshots stay out of team proposals.
+
+Repeat the sync to check deduplication. Confirm that an unselected sibling outside any selected database is absent from Ask. The integration canary checks the OAuth authorization entry point. A full provider check requires authorizing a test workspace and observing a scheduled sync.

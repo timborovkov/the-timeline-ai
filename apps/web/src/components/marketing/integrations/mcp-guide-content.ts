@@ -7,7 +7,7 @@ const REVIEW_DATE = '2026-11-24' as const;
 const CATALOG_NAMES_FORMATTER = new Intl.ListFormat('en-US');
 
 /** Hosted catalog presets currently available for lookup. */
-export const MCP_GUIDE_HOSTED_TOOL_NAMES = ['Notion', 'Stripe'] as const;
+export const MCP_GUIDE_HOSTED_TOOL_NAMES = ['Stripe'] as const;
 /** Local-desktop catalog labels; keep in lockstep with listCatalog `mcp_local`. */
 export const MCP_GUIDE_LOCAL_TOOL_NAMES = ['Figma'] as const;
 

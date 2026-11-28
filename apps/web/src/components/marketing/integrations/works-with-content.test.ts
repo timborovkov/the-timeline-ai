@@ -35,9 +35,9 @@ describe('works-with content', () => {
     expect(linear.today).toMatch(/Native Linear ingest/i);
     expect(jira.status).toBe('coming-soon');
     expect(jira.today).toMatch(/Atlassian retired the endpoint/);
-    expect(notion.status).toBe('mcp-lookup');
-    expect(notion.today).toMatch(/Notion MCP/i);
-    expect(notion.later).toContain('Native Notion capture is unavailable');
+    expect(notion.status).toBe('native-sync');
+    expect(notion.today).toMatch(/selected pages/i);
+    expect(notion.later).toContain('Launch date');
     expect(JSON.stringify(notion)).not.toMatch(/planned|coming soon/iu);
     expect(hubspot.status).toBe('native-sync');
     expect(attio.status).toBe('coming-soon');

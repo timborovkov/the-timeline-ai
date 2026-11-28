@@ -88,6 +88,109 @@ describe('writeIntegrationEvents visibility', () => {
     await pg.close();
   });
 
+  it('proposes a witnessed Notion date change once for its linked project and respects private evidence', async () => {
+    const pageId = crypto.randomUUID(),
+      projectId = crypto.randomUUID();
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: USER_ID,
+        provider: 'notion',
+        externalAccountId: 'bot',
+        displayName: 'Notion',
+        visibilityDefault: 'team',
+      })
+      .returning();
+    if (!integration) throw new Error('Missing Notion integration');
+    await pg.exec(`insert into entities(id,team_id,type,canonical_name) values ('${projectId}','${TEAM_ID}','project','Launch');
+    insert into integration_selections(integration_id,selection_kind,external_id,linked_object_id)
+    values ('${integration.id}','notion.page','${pageId}','${projectId}')`);
+    const event = {
+      provider: 'notion',
+      externalObjectId: pageId,
+      eventType: 'page.snapshot',
+      signalClass: 'finding' as const,
+      occurredAt: new Date(),
+      dedupKey: 'notion:revision',
+      contentText: 'Launch\nLaunch date: 2026-12-18',
+      extra: { notion: { page_id: pageId, launch_date: '2026-12-18', launch_date_changed: true } },
+    };
+    const write = (events: Parameters<typeof writeIntegrationEvents>[0]['events']) =>
+      writeIntegrationEvents({ db: db as never, integration, events });
+    await write([{ ...event, visibility: 'private', dedupKey: 'notion:private' }]);
+    await write([{ ...event, extra: { notion: { page_id: pageId } }, dedupKey: 'notion:rename' }]);
+    const items = () =>
+      pg.query<{ target_id: string; status: string }>(
+        'select target_id,status from agent_suggestion_items',
+      );
+    expect((await items()).rows).toEqual([]);
+    await write([event]);
+    await write([event]);
+    expect((await items()).rows).toEqual([{ target_id: projectId, status: 'pending' }]);
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    expect((await scope.objects.getObject(projectId))?.dueAt).toBeNull();
+    const item = (await pg.query<{ id: string }>('select id from agent_suggestion_items')).rows[0];
+    if (!item) throw new Error('Missing project date proposal');
+    const latest = {
+      ...event,
+      occurredAt: new Date(event.occurredAt.getTime() + 1000),
+      dedupKey: 'notion:later',
+      contentText: 'Launch\nLaunch date: 2026-12-21',
+      extra: { notion: { page_id: pageId, launch_date: '2026-12-21', launch_date_changed: true } },
+    };
+    await write([latest]);
+    expect(await scope.suggestions.acceptSuggestionItemWithOutcome(item.id)).not.toBe('accepted');
+    expect(
+      (
+        await pg.query<{ status: string }>(
+          'select status from agent_suggestion_items where id=$1',
+          [item.id],
+        )
+      ).rows[0]?.status,
+    ).toBe('superseded');
+    const newer = (
+      await pg.query<{ id: string }>("select id from agent_suggestion_items where status='pending'")
+    ).rows[0];
+    if (!newer) throw new Error('Missing latest date update');
+    expect(await scope.suggestions.acceptSuggestionItem(newer.id)).toBe(true);
+    expect((await scope.objects.getObject(projectId))?.dueAt?.toISOString()).toBe(
+      '2026-12-20T22:00:00.000Z',
+    );
+  });
+
+  it('rejects in-flight Notion snapshots after selection revocation or a visibility change', async () => {
+    const pageId = crypto.randomUUID();
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: USER_ID,
+        provider: 'notion',
+        displayName: 'Notion',
+      })
+      .returning();
+    if (!integration) throw new Error('Missing integration');
+    const snapshot = {
+      provider: 'notion',
+      eventType: 'page.snapshot',
+      dedupKey: 'revoked',
+      occurredAt: new Date(),
+      externalObjectId: pageId,
+      contentText: 'restricted',
+      extra: { notion: { page_id: pageId } },
+    };
+    const write = () =>
+      writeIntegrationEvents({ db: db as never, integration, events: [snapshot] });
+    await expect(write()).rejects.toThrow('notion_capture_selection_removed');
+    await db
+      .update(integrations)
+      .set({ visibilityDefault: 'private' })
+      .where(eq(integrations.id, integration.id));
+    await expect(write()).rejects.toThrow('notion_capture_settings_changed');
+    expect(await db.select().from(rawEvents)).toHaveLength(0);
+  });
+
   it('keeps HubSpot deals synced through merges and releases the surviving lane on unlink', async () => {
     const [integration] = await db
       .insert(integrations)
