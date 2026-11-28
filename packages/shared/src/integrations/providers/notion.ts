@@ -66,6 +66,7 @@ const stored = z.object({
 const cursor = z.object({
   digest: z.string(),
   dataSourceId: uuid.nullable().optional(),
+  parentLossGeneration: z.number().int().nonnegative().default(0),
   launchDigest: z.string().nullable(),
   revision: z.string(),
   generation: z.number().int().nonnegative().default(0),
@@ -328,6 +329,18 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
     (wake?.[0] !== 'notion.webhook' || wake[1] !== workspace)
   )
     return;
+  const parentLosses = new Map<string, number>();
+  async function lastParentLoss(id: string) {
+    const cached = parentLosses.get(id);
+    if (cached !== undefined) return cached;
+    const state = availability.safeParse(await ctx.loadCursor('notion.availability:' + id)).data;
+    const loss =
+      state?.workspaceId === workspace && state.botId === account
+        ? state.generation - Number(state.available)
+        : 0;
+    parentLosses.set(id, loss);
+    return loss;
+  }
   async function capture(id: string, parent?: string) {
     const key = 'notion.snapshot:' + id;
     const previous = cursor.safeParse(await ctx.loadCursor(key));
@@ -440,11 +453,18 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
       await ctx.saveCursor(commentKey, commentStates);
     }
     const dataSourceId = verified.parent.data_source_id ?? null;
-    if (prior && !prior.unavailable && prior.digest === digest) {
+    const parentLossGeneration = dataSourceId ? await lastParentLoss(dataSourceId) : 0;
+    // A successful read after parent loss witnesses this page again, even if its contents are identical.
+    const revalidated =
+      prior &&
+      parentLossGeneration > 0 &&
+      (prior.dataSourceId !== dataSourceId || prior.parentLossGeneration !== parentLossGeneration);
+    if (prior && !prior.unavailable && !revalidated && prior.digest === digest) {
       if (prior.revision !== p.last_edited_time || prior.dataSourceId !== dataSourceId)
         await ctx.saveCursor('notion.snapshot:' + id, {
           ...prior,
           dataSourceId,
+          parentLossGeneration,
           revision: p.last_edited_time,
         });
       return;
@@ -460,6 +480,7 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
       previous.data.launchDigest !== null &&
       launchDigest !== null &&
       previous.data.launchDigest !== launchDigest;
+    const snapshotGeneration = revalidated ? generation + 1 : generation;
     const event: IntegrationEvent = {
       provider: 'notion',
       externalObjectId: externalId,
@@ -468,9 +489,14 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
       eventClass: 'artifact',
       signalClass: 'finding',
       occurredAt: new Date(p.last_edited_time),
-      dedupKey: ['notion', integration.id, externalId, generation, p.last_edited_time, digest].join(
-        ':',
-      ),
+      dedupKey: [
+        'notion',
+        integration.id,
+        externalId,
+        snapshotGeneration,
+        p.last_edited_time,
+        digest,
+      ].join(':'),
       contentText,
       objectMap: {
         type: 'document',
@@ -492,7 +518,8 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
       digest,
       dataSourceId,
       launchDigest,
-      generation,
+      parentLossGeneration,
+      generation: snapshotGeneration,
       unavailable: false,
       revision: p.last_edited_time,
     });
@@ -555,6 +582,7 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
           },
         ]);
       }
+      parentLosses.set(id, generation - Number(available));
       await ctx.saveCursor(availabilityKey, {
         workspaceId: workspace,
         botId: account,
