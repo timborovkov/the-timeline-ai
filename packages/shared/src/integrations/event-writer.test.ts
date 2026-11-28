@@ -270,12 +270,31 @@ describe('writeIntegrationEvents visibility', () => {
     ).rejects.toThrow('Both cards have a synced lane');
     expect((await scope.boards.getBoard(boardId))?.items).toHaveLength(2);
     expect((await lookup('55:deal:1'))?.entity?.id).toBe(survivor.id);
+    await scope.boards.removeBoardItem(keeper.id, actor);
+    await write('two', 7);
+    expect(
+      (await scope.boards.getBoard(boardId))?.items.some((card) => card.entityId === survivor.id),
+    ).toBe(false);
+    const replacement = await scope.boards.addBoardItem(boardId, {
+      entityId: survivor.id,
+      laneId: lane1,
+      actor,
+    });
+    await write('two', 8);
+    expect(
+      (await scope.boards.getBoard(boardId))?.items.find((card) => card.id === replacement.id)
+        ?.laneId,
+    ).toBe(lane2);
+    expect((await scope.boardImports.ownership({ itemId: replacement.id }))[0]).toMatchObject({
+      id: link.id,
+      state: 'active',
+    });
     await scope.boardImports.unlink(link.id);
     expect((await lookup('55:deal:1'))?.entity).toBeNull();
-    await scope.boards.updateBoardItem(keeper.id, { laneId: lane2 }, actor);
-    await write('one', 7);
+    await scope.boards.updateBoardItem(replacement.id, { laneId: lane2 }, actor);
+    await write('one', 9);
     board = await scope.boards.getBoard(boardId);
-    expect(board?.items.find((card) => card.id === keeper.id)?.laneId).toBe(lane2);
+    expect(board?.items.find((card) => card.id === replacement.id)?.laneId).toBe(lane2);
   });
 
   it('imports only confirmed Linear team issues, reuses issue IDs and releases status after unlink', async () => {
@@ -437,6 +456,18 @@ describe('writeIntegrationEvents visibility', () => {
     expect((await scope.objects.getObject(newTask.entityId))?.statusSource).toMatchObject({
       provider: 'linear',
     });
+    await scope.boards.archiveBoard(boardId);
+    expect((await scope.objects.getObject(newTask.entityId))?.statusSource).toBeUndefined();
+    const replacementBoard = '55555555-1111-4111-8111-222222222222';
+    await pg.exec(
+      `insert into boards(id,team_id,name,is_shared,created_by) values ('${replacementBoard}','${TEAM_ID}','Replacement',true,'${USER_ID}')`,
+    );
+    const replacementConfig = { ...config, boardId: replacementBoard };
+    const replacementPreview = await scope.boardImports.preview(replacementConfig);
+    await scope.boardImports.confirm(replacementConfig, replacementPreview.revision, {});
+    expect((await scope.objects.getObject(newTask.entityId))?.statusSource).toMatchObject({
+      provider: 'linear',
+    });
     await scope.integrations.deleteIntegration(integration.id);
     expect((await scope.boardImports.options()).sources).toHaveLength(0);
     expect((await scope.objects.getObject(newTask.entityId))?.statusSource).toBeUndefined();
@@ -445,7 +476,7 @@ describe('writeIntegrationEvents visibility', () => {
       { status: 'done' },
       { kind: 'user', userId: USER_ID },
     );
-    expect((await scope.boards.getBoard(boardId))?.items).toHaveLength(2);
+    expect((await scope.boards.getBoard(replacementBoard))?.items).toHaveLength(2);
   });
 
   it('syncs GitHub issues and merged work and releases status when source visibility narrows', async () => {

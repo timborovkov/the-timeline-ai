@@ -4,6 +4,8 @@ import {
   type Db,
   agentSuggestionEvidence,
   agentSuggestionItems,
+  boardImportLinks,
+  boardImportRules,
   boardItemChanges,
   boardItems,
   boardLanes,
@@ -45,7 +47,11 @@ import {
 } from '#src/calendar/due-dates.js';
 import { dueDateRangeConditions } from '#src/due-date-filter.js';
 import { UUID_RE } from '#src/identifiers.js';
-import { visibleImportSources, type ImportSource } from '#src/integrations/import-sources.js';
+import {
+  lockBoardImports,
+  visibleImportSources,
+  type ImportSource,
+} from '#src/integrations/import-sources.js';
 import { childLogger } from '#src/logger.js';
 import { StaleWorkspaceStateError } from '#src/mutation-errors.js';
 import type {
@@ -1512,6 +1518,7 @@ export function createBoardScope({
       await requireBoard(boardId);
       const now = new Date();
       const txResult = await db.transaction(async (tx) => {
+        await lockBoardImports(tx, scope.teamId);
         const [current] = await tx
           .select()
           .from(boards)
@@ -1531,6 +1538,31 @@ export function createBoardScope({
         const archivedBoard = updatedRows[0];
         if (!archivedBoard)
           return { rows: [], dueDateCalendarSync: mergeDueDateCalendarSyncResults([]) };
+        const retired = await tx
+          .update(boardImportRules)
+          .set({ retiredAt: now })
+          .where(
+            and(
+              eq(boardImportRules.teamId, scope.teamId),
+              eq(boardImportRules.boardId, boardId),
+              isNull(boardImportRules.retiredAt),
+            ),
+          )
+          .returning({ id: boardImportRules.id });
+        if (retired.length)
+          await tx
+            .update(boardImportLinks)
+            .set({ state: 'paused' })
+            .where(
+              and(
+                eq(boardImportLinks.teamId, scope.teamId),
+                inArray(
+                  boardImportLinks.ruleId,
+                  retired.map((rule) => rule.id),
+                ),
+                eq(boardImportLinks.state, 'active'),
+              ),
+            );
         const itemRows = await tx
           .select({ item: boardItems, object: entities })
           .from(boardItems)

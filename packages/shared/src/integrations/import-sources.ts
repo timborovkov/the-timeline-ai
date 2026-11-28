@@ -216,6 +216,7 @@ export async function pauseUnavailableImports(
         eq(boardImportRules.teamId, teamId),
         eq(boardImportRules.provider, provider),
         eq(boardImportRules.externalAccountId, account),
+        isNull(boardImportRules.retiredAt),
       ),
     );
   if (!rules.length) return;

@@ -337,7 +337,7 @@ function linearStatus(stateType: string): 'open' | 'in_progress' | 'done' | 'can
 function linearIssueRevisionDigest(
   node: Pick<
     LinearIssueNode,
-    'title' | 'description' | 'priority' | 'assignee' | 'project' | 'parent'
+    'title' | 'description' | 'priority' | 'assignee' | 'project' | 'parent' | 'team'
   >,
 ): string {
   return createHash('sha256')
@@ -349,6 +349,7 @@ function linearIssueRevisionDigest(
         assignee: node.assignee?.id ?? null,
         project: node.project?.id ?? null,
         parent: node.parent?.id ?? null,
+        team: node.team.id,
       }),
     )
     .digest('hex')
@@ -367,6 +368,7 @@ function linearIssueDedupKey(
     | 'assignee'
     | 'project'
     | 'parent'
+    | 'team'
   >,
   opts?: { forceTransition?: boolean },
 ): string {
@@ -826,7 +828,14 @@ export const linearProvider: IntegrationProvider = {
       // sync starts from current state.
       await ctx.persistTokens(linearTokens as unknown as Record<string, unknown>);
     }
-    const issues = await paginateIssues(linearTokens, null, teamIds, ctx, {});
+    const cursor = (await ctx.loadCursor('linear.issues')) as LinearCursor;
+    const issues = await paginateIssues(
+      linearTokens,
+      null,
+      teamIds,
+      ctx,
+      cursor.issue_statuses ?? {},
+    );
     const latestComments = await paginateComments(linearTokens, null, teamIds, ctx);
     const latestProjects = await paginateProjects(linearTokens, null, teamIds, ctx);
     if (issues.latest) {

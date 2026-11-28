@@ -27,6 +27,7 @@ export const boardImportRules = pgTable(
     teamId: uuid('team_id')
       .notNull()
       .references(() => teams.id, { onDelete: 'cascade' }),
+    retiredAt: timestamp('retired_at', { withTimezone: true }),
     authorizedBy: uuid('authorized_by')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -41,7 +42,9 @@ export const boardImportRules = pgTable(
     stageLanes: jsonb('stage_lanes').$type<Record<string, string>>().notNull().default({}),
   },
   (t) => [
-    unique().on(t.teamId, t.provider, t.externalAccountId, t.resourceId),
+    uniqueIndex('board_import_live_source')
+      .on(t.teamId, t.provider, t.externalAccountId, t.resourceId)
+      .where(sql`${t.retiredAt} IS NULL`),
     unique().on(t.teamId, t.id),
     check(
       'board_import_rules_provider_check',

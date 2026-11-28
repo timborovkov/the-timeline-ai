@@ -142,6 +142,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
     }
     const condition = and(
       eq(boardImportRules.teamId, teamId),
+      isNull(boardImportRules.retiredAt),
       eq(boardImportRules.provider, s.provider),
       eq(boardImportRules.externalAccountId, s.account),
       eq(boardImportRules.resourceId, s.resource),
@@ -732,7 +733,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
     if (entity?.type !== record.type || entity.archivedAt) return;
     let itemId = own?.itemId ?? null;
     const lane = record.stage ? rule.stageLanes[record.stage] : undefined;
-    if (record.type !== 'company' && !itemId) {
+    if (record.type !== 'company' && (!itemId || record.kind === 'deal')) {
       const [existing] = await query
         .select({ id: boardItems.id })
         .from(boardItems)
@@ -743,7 +744,18 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
             eq(boardItems.entityId, entity.id),
             isNull(boardItems.archivedAt),
           ),
-        );
+        )
+        .for('update');
+      // Removing a card leaves the object intact. Resume its lane sync on the
+      // live replacement, without recreating a card the user removed.
+      if (own?.itemId && !existing) {
+        await query
+          .update(boardImportLinks)
+          .set({ state: 'paused' })
+          .where(eq(boardImportLinks.id, own.id));
+        own.state = 'paused';
+        return;
+      }
       itemId =
         existing?.id ??
         (
@@ -775,6 +787,10 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
         .returning();
       if (!link) throw new Error('Could not link imported record');
       links.push(link);
+    }
+    if (link.itemId !== itemId) {
+      await query.update(boardImportLinks).set({ itemId }).where(eq(boardImportLinks.id, link.id));
+      link.itemId = itemId;
     }
     await query.execute(sql`select set_config('timeline.import_link',${link.id},true)`);
     if (
@@ -933,6 +949,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
         .where(
           and(
             eq(boardImportRules.teamId, teamId),
+            isNull(boardImportRules.retiredAt),
             eq(boardImportRules.provider, provider),
             eq(boardImportRules.externalAccountId, account),
           ),
@@ -973,6 +990,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
             .where(
               and(
                 eq(boardImportRules.teamId, teamId),
+                isNull(boardImportRules.retiredAt),
                 inArray(
                   boardImportRules.boardId,
                   visibleBoards.map((b) => b.id),
@@ -1089,6 +1107,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
           .where(
             and(
               eq(boardImportRules.teamId, teamId),
+              isNull(boardImportRules.retiredAt),
               eq(boardImportRules.authorizedBy, userId),
               eq(boardImportRules.externalAccountId, integration.externalAccountId),
               eq(boardImportRules.provider, integration.provider),
@@ -1151,6 +1170,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
                       .where(
                         and(
                           eq(boardImportRules.teamId, teamId),
+                          isNull(boardImportRules.retiredAt),
                           eq(boardImportRules.provider, 'linear'),
                           eq(boardImportRules.externalAccountId, integration.externalAccountId),
                           inArray(boardImportRules.resourceId, selectedTeams),
