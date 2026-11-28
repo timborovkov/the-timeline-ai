@@ -282,6 +282,52 @@ it('records loss of a selected page once and restores an unchanged revision when
   expect(events[2]?.extra?.notion).toMatchObject({ launch_date_changed: false });
 });
 
+it.each([true, false])(
+  'witnesses an unchanged page once after parent loss (parent restored: %s)',
+  async (restored) => {
+    const { input, events } = harness();
+    const dataSourceInput = {
+      ...input,
+      selections: [{ kind: 'notion.data_source', externalId: database }],
+    };
+    const page = row('Example', '2026-12-10', '2026-11-01T12:00:00.000Z');
+    let available = true;
+    const batch = (results: unknown[]) =>
+      Response.json({ results, has_more: false, next_cursor: null });
+    transport.mockImplementation((url) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith('/data_sources/' + database))
+        return Promise.resolve(
+          available
+            ? Response.json({ object: 'data_source', id: database, title: [] })
+            : new Response(null, { status: 404 }),
+        );
+      if (path.endsWith('/query')) return Promise.resolve(batch([page]));
+      if (path.endsWith('/pages/' + id)) return Promise.resolve(Response.json(page));
+      if (path.endsWith('/children') || path.endsWith('/comments'))
+        return Promise.resolve(batch([]));
+      throw new Error('unexpected request');
+    });
+    await notionProvider.backfill(dataSourceInput);
+    available = false;
+    await notionProvider.incrementalSync(dataSourceInput);
+    expect(events.map((event) => event.eventType)).toEqual([
+      'page.snapshot',
+      'data_source.unavailable',
+    ]);
+    available = restored;
+    await notionProvider.incrementalSync(restored ? dataSourceInput : input);
+    await notionProvider.incrementalSync(input);
+    const snapshots = events.filter((event) => event.eventType === 'page.snapshot');
+    expect(snapshots).toHaveLength(2);
+    expect(snapshots[1]?.dedupKey).not.toBe(snapshots[0]?.dedupKey);
+    expect(snapshots[1]?.extra?.notion).toMatchObject({
+      launch_date_changed: false,
+      launch_date: '2026-12-10',
+    });
+  },
+);
+
 it('uses the comment notification page to refresh open discussions on selected database rows', async () => {
   const { input, events } = harness('notion.data_source');
   const inline = crypto.randomUUID(),

@@ -112,7 +112,7 @@ target “[competitor] alternatives” on the existing URLs rather than extra
 doorway routes; every competitor fact cites and links that competitor's own
 site. Notion stays under Integrations, never as a vs page.
 Works-with pages live under `/integrations` (Linear, Jira, Notion, HubSpot,
-Attio, Pipedrive). Linear and Notion have native capture. The Notion page links
+Attio, Pipedrive). Linear and Notion have native capture. Both appear in the homepage intake list. The Notion page links
 directly to its source panel in Connections.
 Jira, Confluence, Attio, and Pipedrive remain planned. The retired MCP guide redirects to the integration directory. Retired `/compare/{hubspot,jira,linear,notion}` URLs
 permanent-redirect to the matching integrations page.

@@ -41,6 +41,7 @@ import {
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
 import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
 import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
+import { NATIVE_WORKS_WITH_PAGES } from '@/components/marketing/integrations/works-with-content';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
 import { TRUST_FLOW_CHIPS, TRUST_FLOW_STEPS } from '@/components/marketing/trust-flow-content';
@@ -80,13 +81,15 @@ const HOME_INTAKE_SURFACES = [
     logo: undefined,
     href: '/help/documents',
   },
-  ...CONNECTORS.filter((connector) => connector.slug !== 'slack').map((connector) => ({
-    id: connector.slug,
-    name: connector.name,
-    icon: 'file' as const,
-    logo: connector.logo,
-    href: `/integrations/${connector.slug}`,
-  })),
+  ...[...CONNECTORS, ...NATIVE_WORKS_WITH_PAGES]
+    .filter((connector) => connector.slug !== 'slack')
+    .map((connector) => ({
+      id: connector.slug,
+      name: connector.name,
+      icon: 'file' as const,
+      logo: connector.logo,
+      href: `/integrations/${connector.slug}`,
+    })),
 ];
 const HOME_DOCUMENT = getHomeDocument();
 

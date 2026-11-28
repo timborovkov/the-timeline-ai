@@ -158,7 +158,7 @@ describe('LandingPage', () => {
       lastReviewed: '2026-11-24',
     });
     expect(application?.featureList).toContain(
-      'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, and Sentry',
+      'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, Sentry, Notion, and HubSpot',
     );
     expect(application?.featureList).toContain(
       'Source-linked history for applied changes and a review queue for exceptions',
@@ -192,7 +192,7 @@ describe('LandingPage', () => {
     expect(answer?.querySelector('h2')?.textContent).toBe('Ask where things stand.');
     expect(
       intake?.querySelectorAll('ul[aria-label="Ways to send work to Timeline"] > li'),
-    ).toHaveLength(12);
+    ).toHaveLength(14);
     for (const name of [
       'Websites',
       'Documents',
@@ -201,10 +201,14 @@ describe('LandingPage', () => {
       'Linear',
       'Monday.com',
       'Sentry',
+      'HubSpot',
+      'Notion',
       'Ingest webhooks',
     ]) {
       expect(intake?.textContent).toContain(name);
     }
+    for (const slug of ['hubspot', 'notion'])
+      expect(intake?.querySelector(`a[href="/integrations/${slug}"]`)).toBeTruthy();
     expect(container.querySelector('[data-home-proof] ol')).toBeNull();
     expect(container.querySelector('[data-screenshot-file] a')).toBeNull();
     expect(container.textContent).not.toContain('Select the screenshot');
