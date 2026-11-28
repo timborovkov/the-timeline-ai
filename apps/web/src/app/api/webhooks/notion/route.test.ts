@@ -31,8 +31,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 const secret = 'synthetic-signing-key';
-function request(body: string, signature?: string) {
-  process.env.NOTION_WEBHOOK_VERIFICATION_TOKEN = secret;
+function request(body: string, signature?: string, configuredSecret: string | null = secret) {
+  if (configuredSecret) process.env.NOTION_WEBHOOK_VERIFICATION_TOKEN = configuredSecret;
+  else delete process.env.NOTION_WEBHOOK_VERIFICATION_TOKEN;
   resetEnvForTests();
   return new Request('https://example.test/api/webhooks/notion', {
     method: 'POST',
@@ -81,4 +82,21 @@ it('handles an unsigned one-time challenge without enqueueing or returning the s
   expect(await response.text()).toBe('');
   expect(receive).toHaveBeenCalledWith(secret);
   expect(record).not.toHaveBeenCalled();
+});
+it('accepts a signed setup challenge before the signing key exists and never uses it for events', async () => {
+  const body = JSON.stringify({ verification_token: secret });
+  const sign = (text: string, key: string) =>
+    'sha256=' + createHmac('sha256', key).update(text).digest('hex');
+  expect((await POST(request(body, sign(body, 'other'), null))).status).toBe(401);
+  expect(receive).not.toHaveBeenCalled();
+  const result = await POST(request(body, sign(body, secret), null));
+  expect(result.status).toBe(204);
+  expect(await result.text()).toBe('');
+  expect(receive).toHaveBeenCalledTimes(1);
+  receive.mockResolvedValueOnce(false);
+  expect((await POST(request(body, sign(body, secret), null))).status).toBe(401);
+  const event = JSON.stringify({ verification_token: secret, type: 'comment.created' });
+  expect((await POST(request(event, sign(event, secret), null))).status).toBe(503);
+  expect(record).not.toHaveBeenCalled();
+  expect(enqueue).not.toHaveBeenCalled();
 });
