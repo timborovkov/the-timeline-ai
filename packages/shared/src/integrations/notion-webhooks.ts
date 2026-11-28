@@ -171,7 +171,9 @@ export async function waitForNotionVerification(onReady: () => void, signal: Abo
     return { status: 'busy' } as const;
   // Keep the control connection available to release the lease on interruption.
   const waiter = redis.duplicate({ lazyConnect: true });
-  const interrupt = () => waiter.disconnect();
+  const interrupt = () => {
+    waiter.disconnect();
+  };
   signal.addEventListener('abort', interrupt, { once: true });
   try {
     signal.throwIfAborted();
