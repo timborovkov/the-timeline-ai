@@ -163,20 +163,37 @@ export async function notionWebhookRecipients(
 // Only the private operator command can open a window. Challenges never install a signing key.
 const setupKey = 'notion:webhook:setup';
 const windowSeconds = 600;
-export async function waitForNotionVerification(onReady: () => void) {
+export async function waitForNotionVerification(onReady: () => void, signal: AbortSignal) {
   const redis = getRedisConnection();
   const session = randomUUID();
   const inbox = setupKey + ':' + session;
-  await redis.set(setupKey, session, 'EX', windowSeconds);
-  onReady();
-  const result = await redis.blpop(inbox, windowSeconds);
-  if (!result)
-    throw new Error(
-      'No verification received in ten minutes. Run the command again, then resend in Notion.',
+  if (!(await redis.set(setupKey, session, 'EX', windowSeconds, 'NX')))
+    return { status: 'busy' } as const;
+  // Keep the control connection available to release the lease on interruption.
+  const waiter = redis.duplicate({ lazyConnect: true });
+  const interrupt = () => waiter.disconnect();
+  signal.addEventListener('abort', interrupt, { once: true });
+  try {
+    signal.throwIfAborted();
+    onReady();
+    const result = await waiter.blpop(inbox, windowSeconds);
+    if (!result) return { status: 'timeout' } as const;
+    const [iv, tag, ciphertext] = result[1].split('.').map((part) => Buffer.from(part, 'base64'));
+    if (!iv || !tag || !ciphertext) throw new Error('invalid_verification_envelope');
+    return {
+      status: 'received',
+      token: decryptSecret({ iv, tag, ciphertext }).toString(),
+    } as const;
+  } finally {
+    signal.removeEventListener('abort', interrupt);
+    waiter.disconnect();
+    await redis.eval(
+      "if redis.call('GET',KEYS[1]) == ARGV[1] then return redis.call('DEL',KEYS[1]) end; return 0",
+      1,
+      setupKey,
+      session,
     );
-  const [iv, tag, ciphertext] = result[1].split('.').map((part) => Buffer.from(part, 'base64'));
-  if (!iv || !tag || !ciphertext) throw new Error('invalid_verification_envelope');
-  return decryptSecret({ iv, tag, ciphertext }).toString();
+  }
 }
 
 export async function receiveNotionVerification(token: string) {
