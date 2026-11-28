@@ -320,6 +320,9 @@
   "apps/web/src/app/api/webhooks/monday/route.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/app/api/webhooks/notion/route.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/api/webhooks/polar/route.test.ts": {
     "group": "unit"
   },

@@ -1344,7 +1344,10 @@ describe('runOneIntegration attention classification', () => {
     expect(fakes.reserved.release).toHaveBeenCalledOnce();
   });
 
-  it('requeues a blocked Drive changes watch after a short bounded delay', async () => {
+  it.each([
+    { resourceType: 'drive.changes', reason: 'drive_watch' },
+    { resourceType: 'notion.changed_page', surface: 'notion.webhook/workspace/delivery/' },
+  ])('retains a blocked $resourceType webhook until the lock clears', async (intent) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-25T03:00:00.000Z'));
     fakes.reserved.mockImplementation((strings: TemplateStringsArray) => {
@@ -1357,9 +1360,8 @@ describe('runOneIntegration attention classification', () => {
       integrationId: INTEGRATION_ID,
       teamId: TEAM_ID,
       triggeredBy: 'webhook' as const,
-      resourceType: 'drive.changes',
+      ...intent,
       externalId: INTEGRATION_ID,
-      reason: 'drive_watch',
     };
 
     try {
@@ -1374,7 +1376,7 @@ describe('runOneIntegration attention classification', () => {
         integrationId: INTEGRATION_ID,
         teamId: TEAM_ID,
         triggeredBy: 'webhook',
-        resourceType: 'drive.changes',
+        ...intent,
         externalId: INTEGRATION_ID,
         reason: 'provider_pagination_continuation',
         continuationAttempt: 1,

@@ -153,10 +153,65 @@ describe('writeIntegrationEvents visibility', () => {
       await pg.query<{ id: string }>("select id from agent_suggestion_items where status='pending'")
     ).rows[0];
     if (!newer) throw new Error('Missing latest date update');
+    await write([
+      {
+        ...event,
+        eventType: 'comment.snapshot',
+        dedupKey: 'notion:comment',
+        contentText: 'Comment about launch',
+        extra: { notion: { page_id: pageId } },
+      },
+    ]);
     expect(await scope.suggestions.acceptSuggestionItem(newer.id)).toBe(true);
     expect((await scope.objects.getObject(projectId))?.dueAt?.toISOString()).toBe(
       '2026-12-20T22:00:00.000Z',
     );
+  });
+
+  it('routes Notion notifications only to selected resources in the named installation', async () => {
+    const { notionWebhookHint, notionWebhookRecipients } =
+      await import('#src/integrations/notion-webhooks.js');
+    const bot = crypto.randomUUID(),
+      source = crypto.randomUUID(),
+      page = crypto.randomUUID(),
+      workspace = crypto.randomUUID();
+    const [account] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        provider: 'notion',
+        externalAccountId: bot,
+        displayName: 'Notion',
+      })
+      .returning();
+    if (!account) throw new Error('missing integration');
+    await pg.query(
+      "INSERT INTO integration_selections(integration_id,selection_kind,external_id) VALUES ($1,'notion.data_source',$2)",
+      [account.id, source],
+    );
+    const event = {
+      id: crypto.randomUUID(),
+      workspace_id: workspace,
+      accessible_by: [{ id: bot, type: 'bot' }],
+      type: 'comment.created',
+      entity: { id: crypto.randomUUID(), type: 'comment' },
+      data: { page_id: page },
+    };
+    async function recipients(payload: unknown) {
+      const hint = notionWebhookHint(payload);
+      if (!hint) throw new Error('expected valid hint');
+      return notionWebhookRecipients(db as never, hint);
+    }
+    expect(await recipients(event)).toEqual([]);
+    await pg.query(
+      'INSERT INTO integration_sync_state(integration_id,resource_type,cursor) VALUES ($1,$2,$3)',
+      [account.id, 'notion.snapshot:' + page, JSON.stringify({ dataSourceId: source })],
+    );
+    expect(await recipients(event)).toMatchObject([{ integrationId: account.id }]);
+    expect(await recipients({ ...event, accessible_by: [{ type: 'person', id: bot }] })).toEqual(
+      [],
+    );
+    expect(await recipients({ ...event, data: { page_id: crypto.randomUUID() } })).toEqual([]);
   });
 
   it('rejects in-flight Notion snapshots after selection revocation or a visibility change', async () => {

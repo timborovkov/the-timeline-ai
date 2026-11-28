@@ -31,6 +31,14 @@ export {
   takeConnectionIngestSlot,
 } from '#src/integrations/ingest-processing.js';
 export * from '#src/integrations/webhooks.js';
+export {
+  armNotionVerification,
+  takeNotionVerification,
+  receiveNotionVerification,
+  notionWebhookHint,
+  notionWebhookRecipients,
+  verifyNotionSignature,
+} from '#src/integrations/notion-webhooks.js';
 export * from '#src/integrations/canary.js';
 export * from '#src/integrations/monday-repair.js';
 export * from '#src/integrations/registry.js';

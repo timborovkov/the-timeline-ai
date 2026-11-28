@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { getEnv } from '#src/env.js';
+import { notionTarget } from '#src/integrations/notion-webhooks.js';
 import { providerFetch } from '#src/integrations/request.js';
 import {
   defineResourceAccess,
@@ -64,6 +65,7 @@ const stored = z.object({
 });
 const cursor = z.object({
   digest: z.string(),
+  dataSourceId: uuid.nullable().optional(),
   launchDigest: z.string().nullable(),
   revision: z.string(),
   generation: z.number().int().nonnegative().default(0),
@@ -206,10 +208,45 @@ const content = z.object({
   checked: z.boolean().optional(),
   caption: text.optional(),
 });
+const comment = z.object({
+  id: uuid,
+  discussion_id: uuid,
+  parent: z.union([z.object({ page_id: uuid }), z.object({ block_id: uuid })]),
+  last_edited_time: z.iso.datetime({ offset: true }),
+  created_by: z.object({ id: uuid }),
+  display_name: z.object({ resolved_name: z.string().nullable() }).optional(),
+  rich_text: text,
+  original_content_deleted: z.boolean().optional(),
+});
+const commentState = z.record(
+  uuid,
+  z.object({ digest: z.string(), observed: z.number().int().nonnegative(), open: z.boolean() }),
+);
+async function openComments(read: Read, blockId: string) {
+  const found: z.infer<typeof comment>[] = [];
+  const seen = new Set<string>();
+  let after: string | undefined;
+  do {
+    const params = new URLSearchParams({ block_id: blockId, page_size: '100' });
+    if (after) params.set('start_cursor', after);
+    const batch = parseResponse(results, await read('/comments?' + params.toString()));
+    for (const raw of batch.results) {
+      const item = parseResponse(comment, raw);
+      const parentId = 'page_id' in item.parent ? item.parent.page_id : item.parent.block_id;
+      if (parentId === blockId && !item.original_content_deleted) found.push(item);
+    }
+    after = nextCursor(batch, seen);
+    if (!after && batch.request_status?.type === 'incomplete')
+      throw new Error('notion_incomplete_comment_list');
+  } while (after);
+  return found;
+}
+
 // Page and database references are separate selectable resources. Never expand a
 // synced block, linked page, or attachment into content outside the selection.
 async function bodyText(read: Read, root: string) {
   const lines: string[] = [];
+  const comments = await openComments(read, root);
   const visited = new Set<string>();
   async function walk(id: string) {
     if (visited.has(id)) throw new Error('notion_cyclic_block_tree');
@@ -231,6 +268,7 @@ async function bodyText(read: Read, root: string) {
           )
         )
           continue;
+        for (const entry of await openComments(read, item.id)) comments.push(entry);
         const value = parseResponse(content, item[item.type]);
         const line =
           value.cells?.map(flatten).join(' | ') ?? flatten(value.rich_text ?? value.caption ?? []);
@@ -239,10 +277,12 @@ async function bodyText(read: Read, root: string) {
         if (item.has_children) await walk(item.id);
       }
       after = nextCursor(batch, seen);
+      if (!after && batch.request_status?.type === 'incomplete')
+        throw new Error('notion_incomplete_block_tree');
     } while (after);
   }
   await walk(root);
-  return lines.join('\n');
+  return { body: lines.join('\n'), comments };
 }
 
 function fieldValue(field: z.infer<typeof property>) {
@@ -272,10 +312,16 @@ function fieldValue(field: z.infer<typeof property>) {
 }
 
 type SyncInput = Omit<Parameters<IntegrationProvider['incrementalSync']>[0], 'purpose'>;
-async function sync({ integration, tokens, selections, ctx }: SyncInput) {
+async function sync({ integration, tokens, selections, ctx, target }: SyncInput) {
   const account = integration.externalAccountId;
   const read = client(tokens, account, ctx);
   const workspace = stored.parse(tokens).workspace_id;
+  const wake = target?.surface?.split('/');
+  if (
+    (target?.triggeredBy === 'webhook' || wake?.[0] === 'notion.webhook') &&
+    (wake?.[0] !== 'notion.webhook' || wake[1] !== workspace)
+  )
+    return;
   async function capture(id: string, parent?: string) {
     const key = 'notion.snapshot:' + id;
     const previous = cursor.safeParse(await ctx.loadCursor(key));
@@ -308,23 +354,16 @@ async function sync({ integration, tokens, selections, ctx }: SyncInput) {
     const p = raw === null ? null : parseResponse(page, raw);
     if (p && (p.id !== id || (parent && p.parent.data_source_id !== parent))) return;
     if (!p || p.is_archived || p.in_trash) return observeUnavailable();
-    if (parent && prior && !prior.unavailable && prior.revision === p.last_edited_time) return;
+
     const fields = Object.entries(p.properties).sort(([a], [b]) => a.localeCompare(b));
     const props = fields.map(([name, field]) => {
       const value = fieldValue(field);
       return value ? name + ': ' + value : null;
     });
     const title = titleOf(p);
-    const contentText = [title, ...props, await bodyText(read, id)].filter(Boolean).join('\n');
+    const { body, comments } = await bodyText(read, id);
+    const contentText = [title, ...props, body].filter(Boolean).join('\n');
     const digest = createHash('sha256').update(contentText).digest('hex');
-    if (prior && !prior.unavailable && prior.digest === digest) {
-      if (prior.revision !== p.last_edited_time)
-        await ctx.saveCursor('notion.snapshot:' + id, {
-          ...prior,
-          revision: p.last_edited_time,
-        });
-      return;
-    }
     // Confirm ancestry and revision after reading the block tree.
     const current = await read('/pages/' + id, undefined, true);
     if (!current) return observeUnavailable();
@@ -333,6 +372,77 @@ async function sync({ integration, tokens, selections, ctx }: SyncInput) {
     if (verified.in_trash || verified.is_archived) return observeUnavailable();
     if (verified.last_edited_time !== p.last_edited_time)
       throw new Error('notion_page_changed_during_capture');
+    const commentKey = 'notion.comments:' + id;
+    const commentStates = commentState.parse((await ctx.loadCursor(commentKey)) ?? {});
+    const openIds = new Set<string>();
+    const observations: IntegrationEvent[] = [];
+    for (const item of comments) {
+      openIds.add(item.id);
+      const value = flatten(item.rich_text);
+      const fingerprint = createHash('sha256')
+        .update(JSON.stringify([item.last_edited_time, value]))
+        .digest('hex');
+      const old = commentStates[item.id];
+      if (old?.open && old.digest === fingerprint) continue;
+      const observed = (old?.observed ?? 0) + 1;
+      observations.push({
+        provider: 'notion',
+        externalObjectId: workspace + ':comment:' + item.id,
+        externalEventId: item.last_edited_time,
+        eventType: 'comment.snapshot',
+        occurredAt: new Date(item.last_edited_time),
+        eventClass: 'communication',
+        signalClass: 'communication',
+        actor: {
+          externalId: item.created_by.id,
+          ...(item.display_name?.resolved_name ? { name: item.display_name.resolved_name } : {}),
+        },
+        dedupKey: ['notion', integration.id, id, item.id, observed, fingerprint].join(':'),
+        contentText: value || 'Notion comment without text.',
+        extra: {
+          url:
+            'https://www.notion.so/' + id.replaceAll('-', '') + '#' + item.id.replaceAll('-', ''),
+          notion: {
+            page_id: id,
+            data_source_id: parent ?? null,
+            comment_id: item.id,
+            discussion_id: item.discussion_id,
+          },
+        },
+      });
+      commentStates[item.id] = { digest: fingerprint, observed, open: true };
+    }
+    for (const [commentId, state] of Object.entries(commentStates)) {
+      if (!state.open || openIds.has(commentId)) continue;
+      state.open = false;
+      observations.push({
+        provider: 'notion',
+        externalObjectId: workspace + ':comment:' + commentId,
+        eventType: 'comment.unavailable',
+        eventClass: 'pulse',
+        signalClass: 'pulse',
+        occurredAt: new Date(),
+        dedupKey: ['notion', integration.id, id, commentId, state.observed, 'unavailable'].join(
+          ':',
+        ),
+        contentText: 'This Notion comment is no longer listed as open.',
+        extra: { notion: { page_id: id, data_source_id: parent ?? null, comment_id: commentId } },
+      });
+    }
+    if (observations.length) {
+      await ctx.writeEvents(observations);
+      await ctx.saveCursor(commentKey, commentStates);
+    }
+    const dataSourceId = verified.parent.data_source_id ?? null;
+    if (prior && !prior.unavailable && prior.digest === digest) {
+      if (prior.revision !== p.last_edited_time || prior.dataSourceId !== dataSourceId)
+        await ctx.saveCursor('notion.snapshot:' + id, {
+          ...prior,
+          dataSourceId,
+          revision: p.last_edited_time,
+        });
+      return;
+    }
     const dates = fields.filter(
       ([name, field]) => name.trim().toLowerCase() === 'launch date' && field.type === 'date',
     );
@@ -374,11 +484,34 @@ async function sync({ integration, tokens, selections, ctx }: SyncInput) {
     await ctx.writeEvents([event]);
     await ctx.saveCursor('notion.snapshot:' + id, {
       digest,
+      dataSourceId,
       launchDigest,
       generation,
       unavailable: false,
       revision: p.last_edited_time,
     });
+  }
+  if (target?.resourceType === 'notion.changed_page') {
+    const id = uuid.parse(target.externalId);
+    if (selections.some((s) => s.kind === 'notion.page' && s.externalId === id)) {
+      await capture(id);
+    } else {
+      const prior = cursor.safeParse(await ctx.loadCursor('notion.snapshot:' + id)).data;
+      const parent = uuid.safeParse(wake?.[3]).data ?? prior?.dataSourceId;
+      if (
+        parent &&
+        selections.some((s) => s.kind === 'notion.data_source' && s.externalId === parent)
+      ) {
+        // The row may have moved since its last observation. Check its current parent before reading properties and comments.
+        const raw = await read('/pages/' + id + '?filter_properties=title', undefined, true);
+        const current = z
+          .object({ id: uuid, parent: z.object({ data_source_id: uuid.optional() }) })
+          .safeParse(raw);
+        if (current.data?.id === id && current.data.parent.data_source_id === parent)
+          await capture(id, parent);
+      }
+    }
+    return;
   }
   for (const selection of selections) {
     const id = uuid.parse(selection.externalId);
@@ -390,7 +523,8 @@ async function sync({ integration, tokens, selections, ctx }: SyncInput) {
     }
     if (selection.kind !== 'notion.data_source') throw new Error('notion_unknown_selection');
     const prior = checkpoint.parse((await ctx.loadCursor(key)) ?? {});
-    let since = prior.since;
+    // Comments can change without advancing a row's last_edited_time. A new recovery pass visits every row.
+    let since = prior.next || prior.latest ? prior.since : undefined;
     let next = prior.next;
     let latest = prior.latest ?? since;
     const seen = new Set<string>();
@@ -440,7 +574,7 @@ async function sync({ integration, tokens, selections, ctx }: SyncInput) {
         seen.clear();
       }
       if (!capped && !next) {
-        await ctx.saveCursor(key, { since: latest });
+        await ctx.saveCursor(key, {});
         break;
       }
       if (ctx.saveCursorWithContinuations) {
@@ -457,8 +591,38 @@ async function sync({ integration, tokens, selections, ctx }: SyncInput) {
 export const notionProvider: IntegrationProvider = {
   id: 'notion',
   displayLabel: 'Notion',
-  syncSelectionPolicy: { recovery: 'per_resource', resolveTarget: exactTargetSelections },
+  syncSelectionPolicy: {
+    recovery: 'per_resource',
+    resolveTarget(selections, target) {
+      if (target.resourceType === 'notion.changed_page')
+        return selections.filter(
+          (s) =>
+            s.kind === 'notion.data_source' ||
+            (s.kind === 'notion.page' && s.externalId === target.externalId),
+        );
+      return exactTargetSelections(selections, target);
+    },
+  },
+  handleWebhook({ integration, payload }) {
+    const hint = notionTarget.parse(payload);
+    const rows = hint.changedRows;
+    const parent = rows ? hint.externalId : hint.parentDataSourceId;
+    const surface = ['notion.webhook', hint.workspaceId, hint.eventId, parent ?? ''].join('/');
+    return Promise.resolve({
+      events: [],
+      syncTaskDisposition: 'handled',
+      syncTasks: (rows ?? [hint.externalId]).map((externalId) => ({
+        integrationId: integration.id,
+        teamId: integration.teamId,
+        triggeredBy: 'webhook',
+        resourceType: rows ? 'notion.changed_page' : hint.resourceType,
+        externalId,
+        surface,
+      })),
+    });
+  },
   startOAuth({ redirectUri, state }) {
+    if (!getEnv().NOTION_WEBHOOK_VERIFICATION_TOKEN) throw new Error('notion_webhook_unconfigured');
     const url = new URL('https://api.notion.com/v1/oauth/authorize');
     url.search = new URLSearchParams({
       client_id: credentials().id,

@@ -1,5 +1,5 @@
 import { expect, vi } from '@timeline/test-support';
-import { afterEach, it } from 'bun:test';
+import { afterEach, beforeEach, it, spyOn } from 'bun:test';
 
 import { resetEnvForTests } from '#src/env.js';
 import { isReconnectWithoutRetryFailure } from '#src/integrations/health.js';
@@ -16,7 +16,12 @@ await vi.mock(
 );
 const { notionProvider } = await import('#src/integrations/providers/notion.js');
 const env = { ...process.env };
+let sleep: ReturnType<typeof spyOn<typeof Bun, 'sleep'>>;
+beforeEach(() => {
+  sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+});
 afterEach(() => {
+  sleep.mockRestore();
   process.env = { ...env };
   resetEnvForTests();
   transport.mockReset();
@@ -77,6 +82,7 @@ function harness(kind = 'notion.page') {
 
 it('preserves OAuth state, binds the connection to the bot, and persists rotated credentials', async () => {
   process.env.NOTION_CLIENT_ID = 'fixture-client';
+  process.env.NOTION_WEBHOOK_VERIFICATION_TOKEN = 'fixture-signing';
   process.env.NOTION_CLIENT_SECRET = 'fixture-secret';
   resetEnvForTests();
   const redirectUri = 'https://example.test/api/integrations/notion/callback';
@@ -134,6 +140,8 @@ it('captures text, skips child resources, deduplicates replays and distinguishes
   const { input, events } = harness();
   transport.mockImplementation((url) => {
     if (url.endsWith('/pages/' + id)) return Promise.resolve(Response.json(current));
+    if (new URL(url).pathname === '/v1/comments')
+      return Promise.resolve(Response.json({ results: [], has_more: false, next_cursor: null }));
     if (new URL(url).pathname === '/v1/blocks/' + id + '/children')
       return Promise.resolve(
         Response.json({
@@ -209,7 +217,7 @@ it('restarts an expired cursor at the inclusive committed timestamp', async () =
     last_edited_time: { on_or_after: boundary },
   });
   expect(requestBody.start_cursor).toBeUndefined();
-  expect(saved.get(key)).toEqual({ since: boundary });
+  expect(saved.get(key)).toEqual({});
 });
 
 it('resumes a capped query in a new inclusive timestamp window', async () => {
@@ -244,6 +252,7 @@ it('records loss of a selected page once and restores an unchanged revision when
   transport
     .mockResolvedValueOnce(Response.json(p))
     .mockResolvedValueOnce(children())
+    .mockResolvedValueOnce(children())
     .mockResolvedValueOnce(Response.json(p));
   await notionProvider.backfill(input);
   transport
@@ -257,8 +266,121 @@ it('records loss of a selected page once and restores an unchanged revision when
   transport
     .mockResolvedValueOnce(Response.json(p))
     .mockResolvedValueOnce(children())
+    .mockResolvedValueOnce(children())
     .mockResolvedValueOnce(Response.json(p));
   await notionProvider.incrementalSync(input);
   expect(events[2]?.dedupKey).not.toBe(events[0]?.dedupKey);
   expect(events[2]?.extra?.notion).toMatchObject({ launch_date_changed: false });
+});
+
+it('uses the comment notification page to refresh open discussions on selected database rows', async () => {
+  const { input, events } = harness('notion.data_source');
+  const inline = crypto.randomUUID(),
+    commentId = crypto.randomUUID();
+  const p = row('Launch', '2026-12-10', '2026-11-01T12:00:00.000Z');
+  const target = {
+    externalId: id,
+    resourceType: 'notion.changed_page',
+    surface: ['notion.webhook', workspace, crypto.randomUUID(), database].join('/'),
+    triggeredBy: 'webhook',
+  };
+  let message = 'Ready for review';
+  const batch = (items: unknown[]) =>
+    Promise.resolve(Response.json({ results: items, has_more: false, next_cursor: null }));
+  transport.mockImplementation((url) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname.endsWith('/pages/' + id)) return Promise.resolve(Response.json(p));
+    if (pathname.endsWith('/blocks/' + id + '/children'))
+      return batch([
+        { type: 'paragraph', id: inline, has_children: false, paragraph: { rich_text: [] } },
+      ]);
+    if (pathname.endsWith('/comments') && searchParams.get('block_id') === inline && message)
+      return batch([
+        {
+          id: commentId,
+          parent: { block_id: inline },
+          discussion_id: database,
+          created_by: { id: bot },
+          last_edited_time: p.last_edited_time,
+          rich_text: [{ plain_text: message }],
+        },
+      ]);
+    if (pathname.endsWith('/comments')) return batch([]);
+    throw new Error('unexpected request');
+  });
+  await notionProvider.incrementalSync({
+    ...input,
+    target: { ...target, surface: 'notion.webhook/' + crypto.randomUUID() },
+  });
+  expect(transport).not.toHaveBeenCalled();
+  await notionProvider.incrementalSync({
+    ...input,
+    target,
+    selections: [{ kind: 'notion.data_source', externalId: crypto.randomUUID() }],
+  });
+  expect(transport).not.toHaveBeenCalled();
+  await notionProvider.incrementalSync({ ...input, target });
+  expect(events.find((e) => e.eventType === 'comment.snapshot')).toMatchObject({
+    contentText: message,
+    actor: { externalId: bot },
+    extra: { notion: { page_id: id, data_source_id: database, comment_id: commentId } },
+  });
+  await notionProvider.incrementalSync({ ...input, target });
+  message = 'Ready for launch';
+  await notionProvider.incrementalSync({ ...input, target });
+  const incomplete = Response.json({
+    results: [],
+    has_more: false,
+    next_cursor: null,
+    request_status: { type: 'incomplete' },
+  });
+  transport
+    .mockResolvedValueOnce(Response.json(p))
+    .mockResolvedValueOnce(Response.json(p))
+    .mockResolvedValueOnce(incomplete);
+  await expect(notionProvider.incrementalSync({ ...input, target })).rejects.toThrow(
+    'notion_incomplete_comment_list',
+  );
+  expect(events.filter((e) => e.eventType === 'comment.unavailable')).toHaveLength(0);
+  message = '';
+  await notionProvider.incrementalSync({ ...input, target });
+  expect(events.map((e) => e.eventType)).toEqual([
+    'comment.snapshot',
+    'page.snapshot',
+    'comment.snapshot',
+    'comment.unavailable',
+  ]);
+  expect(new Set(events.map((e) => e.dedupKey)).size).toBe(4);
+});
+
+it('expands a data-source notification into work for only its changed rows', async () => {
+  const { notionWebhookHint } = await import('#src/integrations/notion-webhooks.js');
+  const hint = notionWebhookHint({
+    id: crypto.randomUUID(),
+    workspace_id: workspace,
+    accessible_by: [{ type: 'bot', id: bot }],
+    entity: { type: 'data_source', id: database },
+    type: 'data_source.content_updated',
+    data: {
+      updated_blocks: [
+        { type: 'block', id },
+        { type: 'block', id },
+      ],
+    },
+  });
+  if (!hint || !notionProvider.handleWebhook) throw new Error('Missing Notion hook');
+  const result = await notionProvider.handleWebhook({
+    integration: harness().input.integration,
+    payload: hint.target,
+  });
+  expect(result).toMatchObject({
+    syncTaskDisposition: 'handled',
+    syncTasks: [
+      {
+        resourceType: 'notion.changed_page',
+        externalId: id,
+        surface: ['notion.webhook', workspace, hint.id, database].join('/'),
+      },
+    ],
+  });
 });

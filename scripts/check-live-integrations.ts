@@ -860,7 +860,7 @@ const oauthAuthorizeCanaries = [
   {
     name: 'Notion OAuth authorize',
     provider: 'notion',
-    envKeys: ['NOTION_CLIENT_ID', 'NOTION_CLIENT_SECRET'],
+    envKeys: ['NOTION_CLIENT_ID', 'NOTION_CLIENT_SECRET', 'NOTION_WEBHOOK_VERIFICATION_TOKEN'],
     docs: 'docs/setup/notion.md',
   },
   {

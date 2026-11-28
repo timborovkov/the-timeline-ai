@@ -37,7 +37,7 @@ The web build sets `experimental.preloadEntriesOnStart` to `false`, trading cold
 5. Configure variables below, including the **build-time** public origin. Apply migrations using the existing advisory-locked runner. Verify health, worker readiness and a synthetic end-to-end capture before opening traffic.
 6. Configure [scheduled job reconciliation](runbooks/job-recovery.md), backups, alerts and an isolated restore rehearsal. A successful deployment is not proof of a recoverable backup.
 
-For optional native Notion capture, configure the [Notion OAuth credentials](setup/notion.md) on web and worker.
+For optional native Notion capture, configure the [Notion OAuth credentials and webhook verification token](setup/notion.md).
 
 ## Dashboard overrides
 

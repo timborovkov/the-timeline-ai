@@ -143,6 +143,7 @@ export async function notionDateIsCurrent(
         eq(rawEvents.teamId, teamId),
         eq(rawEvents.source, 'integration'),
         sql`${rawEvents.sourceMetadata}->>'provider'='notion'`,
+        sql`${rawEvents.sourceMetadata}->>'event_type' IN ('page.snapshot','page.unavailable')`,
         sql`${rawEvents.sourceMetadata}->>'integration_id' = ${id}`,
         sql`${rawEvents.sourceMetadata}->'notion'->>'page_id' = ${pageId}`,
       ),

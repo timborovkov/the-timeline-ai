@@ -312,7 +312,12 @@ const CATALOG_SEEDS: CatalogSeed[] = [
     connectablePath: '/app/connections/sources',
     ingestStatus: 'implemented',
     examplePrompt: 'When did the launch date change?',
-    envCheck: () => Boolean(getEnv().NOTION_CLIENT_ID && getEnv().NOTION_CLIENT_SECRET),
+    envCheck: () =>
+      Boolean(
+        getEnv().NOTION_CLIENT_ID &&
+        getEnv().NOTION_CLIENT_SECRET &&
+        getEnv().NOTION_WEBHOOK_VERIFICATION_TOKEN,
+      ),
   },
 
   // MCP-backed connections
