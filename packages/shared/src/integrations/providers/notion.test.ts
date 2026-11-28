@@ -2,6 +2,7 @@ import { expect, vi } from '@timeline/test-support';
 import { afterEach, it } from 'bun:test';
 
 import { resetEnvForTests } from '#src/env.js';
+import { isReconnectWithoutRetryFailure } from '#src/integrations/health.js';
 import type { IntegrationEvent } from '#src/integrations/types.js';
 
 const transport = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
@@ -106,6 +107,26 @@ it('preserves OAuth state, binds the connection to the bot, and persists rotated
   await expect(
     notionProvider.browseResources({ id: 'connection', externalAccountId: workspace }, tokens),
   ).rejects.toThrow('notion_account_mismatch');
+});
+
+it.each(['denied', 'revoked refresh grant'])('signals reconnect for %s', async (failure) => {
+  process.env.NOTION_CLIENT_ID = 'fixture-client';
+  process.env.NOTION_CLIENT_SECRET = 'fixture-secret';
+  resetEnvForTests();
+  if (failure === 'denied') {
+    transport.mockResolvedValueOnce(new Response(null, { status: 403 }));
+  } else {
+    transport
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ error: 'invalid_grant' }, { status: 400 }));
+  }
+  const { input } = harness();
+  const result = await notionProvider.incrementalSync(input).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  expect(result).toBeInstanceOf(Error);
+  expect(isReconnectWithoutRetryFailure(result instanceof Error ? result.message : '')).toBe(true);
 });
 
 it('captures text, skips child resources, deduplicates replays and distinguishes title and launch-date edits', async () => {

@@ -108,8 +108,19 @@ async function exchange(fields: Record<string, string>) {
     },
     body: JSON.stringify(fields),
   });
-  if (!response.ok)
+  if (!response.ok) {
+    if (response.status === 400) {
+      const error = z
+        .object({ error: z.string().optional(), code: z.string().optional() })
+        .safeParse(await response.json().catch(() => null));
+      if (
+        error.success &&
+        (error.data.error === 'invalid_grant' || error.data.code === 'invalid_grant')
+      )
+        throw new ProviderAuthorizationError('notion');
+    }
     throw new Error('Notion OAuth exchange failed: HTTP ' + String(response.status));
+  }
   return parseResponse(stored, await jsonResponse(response));
 }
 
