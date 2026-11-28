@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import { type Db, integrations, integrationSelections, integrationSyncState } from '@timeline/db';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
@@ -160,33 +160,63 @@ export async function notionWebhookRecipients(
     );
 }
 
-// An operator explicitly arms a short window. The unsigned challenge never becomes a trusted signing key automatically.
+// Only the private operator command can open a window. Challenges never install a signing key.
 const setupKey = 'notion:webhook:setup';
-export async function armNotionVerification() {
-  await getRedisConnection().set(setupKey, 'armed', 'EX', 600);
-}
-export async function receiveNotionVerification(token: string) {
+const windowSeconds = 600;
+export async function waitForNotionVerification(onReady: () => void, signal: AbortSignal) {
   const redis = getRedisConnection();
-  if ((await redis.get(setupKey)) !== 'armed') return false;
-  const { ciphertext, iv, tag } = encryptSecret(token);
-  const bytes = [iv, tag, ciphertext].map((b) => b.toString('base64')).join('.');
-  return (
-    (await redis.eval(
-      "if redis.call('GET',KEYS[1]) ~= 'armed' then return 0 end; redis.call('SET',KEYS[1],ARGV[1],'EX',600); return 1",
+  const session = randomUUID();
+  const inbox = setupKey + ':' + session;
+  if (!(await redis.set(setupKey, session, 'EX', windowSeconds, 'NX')))
+    return { status: 'busy' } as const;
+  // Keep the control connection available to release the lease on interruption.
+  const waiter = redis.duplicate({ lazyConnect: true });
+  const interrupt = () => {
+    waiter.disconnect();
+  };
+  signal.addEventListener('abort', interrupt, { once: true });
+  try {
+    signal.throwIfAborted();
+    onReady();
+    const result = await waiter.blpop(inbox, windowSeconds);
+    if (!result) return { status: 'timeout' } as const;
+    const [iv, tag, ciphertext] = result[1].split('.').map((part) => Buffer.from(part, 'base64'));
+    if (!iv || !tag || !ciphertext) throw new Error('invalid_verification_envelope');
+    return {
+      status: 'received',
+      token: decryptSecret({ iv, tag, ciphertext }).toString(),
+    } as const;
+  } finally {
+    signal.removeEventListener('abort', interrupt);
+    waiter.disconnect();
+    await redis.eval(
+      "if redis.call('GET',KEYS[1]) == ARGV[1] then return redis.call('DEL',KEYS[1]) end; return 0",
       1,
       setupKey,
+      session,
+    );
+  }
+}
+
+export async function receiveNotionVerification(token: string) {
+  const redis = getRedisConnection();
+  const session = await redis.get(setupKey);
+  if (!uuid.safeParse(session).success || !session) return false;
+  const { ciphertext, iv, tag } = encryptSecret(token);
+  const bytes = [iv, tag, ciphertext].map((part) => part.toString('base64')).join('.');
+  return (
+    (await redis.eval(
+      `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+     redis.call('DEL', KEYS[1])
+     redis.call('RPUSH', KEYS[2], ARGV[2])
+     redis.call('EXPIRE', KEYS[2], ARGV[3])
+     return 1`,
+      2,
+      setupKey,
+      setupKey + ':' + session,
+      session,
       bytes,
+      windowSeconds,
     )) === 1
   );
-}
-export async function takeNotionVerification() {
-  const value = await getRedisConnection().eval(
-    "local v=redis.call('GET',KEYS[1]); if not v or v == 'armed' then return false end; redis.call('DEL',KEYS[1]); return v",
-    1,
-    setupKey,
-  );
-  if (typeof value !== 'string') throw new Error('notion_verification_not_received');
-  const [iv, tag, ciphertext] = value.split('.').map((part) => Buffer.from(part, 'base64'));
-  if (!iv || !tag || !ciphertext) throw new Error('invalid_verification_envelope');
-  return decryptSecret({ iv, tag, ciphertext }).toString();
 }

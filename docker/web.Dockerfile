@@ -64,7 +64,7 @@ COPY --from=builder --chown=bun:bun /app/packages/shared/dist ./packages/shared/
 COPY --from=builder --chown=bun:bun /app/apps/web/.next/standalone ./
 COPY --from=builder --chown=bun:bun /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=builder --chown=bun:bun /app/apps/web/public ./apps/web/public
-COPY --from=builder --chown=bun:bun /app/apps/web/start.mjs /app/apps/web/redact-request-warnings.mjs ./apps/web/
+COPY --from=builder --chown=bun:bun /app/apps/web/start.mjs /app/apps/web/redact-request-warnings.mjs /app/apps/web/verify-notion.mjs ./apps/web/
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
