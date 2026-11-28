@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { AGENTS_HUB } from '@/components/marketing/agents/content';
 import {
   EDITORIAL_GUIDES,
   HOW_IT_WORKS_SCREENSHOTS,
@@ -61,6 +62,7 @@ export function listMarketingScreenshotReferences(): MarketingScreenshotReferenc
     refs.push(slotRef(`home:${shot.kicker}`, shot));
   }
 
+  refs.push(slotRef('agents', AGENTS_HUB.screenshot));
   refs.push(slotRef('telegram', TELEGRAM_PAGE.screenshot));
 
   for (const shot of HOW_IT_WORKS_SCREENSHOTS) {

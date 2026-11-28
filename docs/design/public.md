@@ -144,7 +144,7 @@ frame. The
 homepage shows proof shots in alternating split rows (screenshot beside the
 copy, stacked on small screens): voice notes, work record, stored cited Ask
 answer, client record, and daily update. On small screens those landscape
-frames retain the same 16×10 aspect ratio. `/agents` illustrates how external agents read and contribute. The use-case hub groups catch-up and decisions, follow-through, and
+frames retain the same 16×10 aspect ratio. `/agents` pairs the Agent tools screen with an example of an external agent reading and contributing. The use-case hub groups catch-up and decisions, follow-through, and
 picking up work. Referenced screenshot files are
 inventory-tested so a missing asset fails CI instead of shipping as a silent
 placeholder. Public screenshot URLs carry a hash of the committed PNG bytes so recaptures invalidate optimized variants. Ask

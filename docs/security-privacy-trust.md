@@ -567,7 +567,7 @@ Every change must preserve these rules:
 - General automatic production tracing remains disabled. [Workspace evaluation tracing](workspace-evaluation-tracing.md) is a separately gated, source-limited opt-in. Explicitly submitted conversation reports follow the separate [diagnostic-report contract](conversation-diagnostics.md); report consent does not authorize background collection.
 - Credentials use the shared secret-encryption or one-way hashing path; no
   plaintext secret persistence.
-- External MCP/integration content is fenced as untrusted, and untrusted URLs
+- Historical MCP evidence and captured integration content are fenced as untrusted, and untrusted URLs
   pass the SSRF guard before network access.
 - Webhooks authenticate signatures or strong shared secrets before processing;
   logs never expose webhook URLs or tokens.

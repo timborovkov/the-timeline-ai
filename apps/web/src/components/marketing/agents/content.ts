@@ -62,4 +62,9 @@ export const AGENTS_HUB = {
     title: 'Start free. Agents can read the record and add notes.',
     body: 'Create your workspace, then connect your agent.',
   },
+  screenshot: {
+    file: '19-agent-tools-dark.png',
+    alt: 'Agent tools in Connections, with access management and the Timeline MCP endpoint.',
+    caption: 'Use the Timeline MCP endpoint to connect an external agent to your workspace.',
+  },
 } as const;

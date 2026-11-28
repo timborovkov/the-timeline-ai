@@ -200,7 +200,8 @@ describe('withTeam namespaced port', () => {
     expect(scope.calendar).toBeDefined();
     expect(scope.integrations).toBeDefined();
     expect(scope.telegram).toBeDefined();
-    expect(scope.mcp).toBeDefined();
+    expect(scope.mcpOAuth).toBeDefined();
+    expect('mcp' in scope).toBe(false);
     expect(scope.billing).toBeDefined();
     expect(scope.billingOperator).toBeDefined();
 

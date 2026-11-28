@@ -8,6 +8,7 @@ import { AGENTS_HUB_DOCUMENT } from '@/components/marketing/agents/public-docume
 import { ClaudeMcpExample } from '@/components/marketing/claude-mcp-example';
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
+import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { TIMELINE_MCP_COMMAND } from '@/lib/agent-install-content';
 import { buildPublicStructuredData } from '@/lib/public-site';
@@ -84,6 +85,11 @@ export function AgentsHubPage() {
           <p className={styles.setupNote}>
             Sign in or create an account, choose your team, and approve access in the browser.
           </p>
+          <MarketingProductScreenshot
+            file={AGENTS_HUB.screenshot.file}
+            alt={AGENTS_HUB.screenshot.alt}
+            caption={AGENTS_HUB.screenshot.caption}
+          />
           <details className={styles.technical}>
             <summary>Manual connection, tools and permissions</summary>
             <p>

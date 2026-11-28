@@ -766,11 +766,10 @@ export async function POST(req: Request): Promise<Response> {
     0,
     Object.keys(nativeTools).length - Object.keys(selectedNativeTools).length,
   );
-  const tools = selectedNativeTools;
   const toolObservations: agent.AgentToolObservation[] = [];
   const answerEvidence = createAnswerEvidenceCollector();
   const observedTools = agent.instrumentAgentTools(
-    tools,
+    selectedNativeTools,
     (observation) => {
       toolObservations.push(observation);
     },

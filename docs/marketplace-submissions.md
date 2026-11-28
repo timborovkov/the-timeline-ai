@@ -204,11 +204,10 @@ longer requires it.
 
 Select **Scan Tools** only after the production gate passes. Review every tool
 name, description, input/output schema, security scheme, imported skill, and
-annotation. In particular, every read tool must remain read-only and closed
-world; `timeline.ask` must remain non-read-only, open-world, non-idempotent,
-and destructive because enabled third-party tools may cause external side
-effects. `timeline.remember` is a non-read-only, non-destructive evidence write
-and must not be described as a canonical-record mutation.
+annotation. Verify the read tools are marked read-only and closed-world.
+`timeline.ask` reads workspace evidence and can add a proposal for approval.
+Its read-only, destructive, idempotent and open-world hints are all false.
+`timeline.remember` adds attributed evidence and leaves canonical records unchanged.
 
 ### Reviewer account
 

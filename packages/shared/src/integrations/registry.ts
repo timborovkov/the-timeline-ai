@@ -13,16 +13,7 @@ import { slackProvider } from '#src/integrations/providers/slack.js';
 import { withProviderRequestContext } from '#src/integrations/request.js';
 import type { IntegrationProvider, NativeProviderId } from '#src/integrations/types.js';
 
-// Phase 11 — Provider registry + integration catalog.
-//
-// Two layers:
-//
-//   - `_registry` maps native-provider ids to their adapter
-//     implementations. The settings flow / worker resolve providers via
-//     `getProvider(id)`. Only natives we actually drive sync for live
-//     here.
-//
-
+// Native adapters drive sync. The settings catalog also includes planned integrations.
 const _registry: Record<NativeProviderId, IntegrationProvider> = {
   google_drive: googleDriveProvider,
   linear: linearProvider,
@@ -552,8 +543,6 @@ export function listFeaturedCatalog(): CatalogEntry[] {
   );
 }
 
-/**
- */
 export interface LegacyCatalogEntry {
   id: NativeProviderId;
   label: string;
