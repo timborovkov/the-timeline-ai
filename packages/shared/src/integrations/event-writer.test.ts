@@ -202,6 +202,31 @@ describe('writeIntegrationEvents visibility', () => {
       if (!hint) throw new Error('expected valid hint');
       return notionWebhookRecipients(db as never, hint);
     }
+    const creation = {
+      id: crypto.randomUUID(),
+      workspace_id: workspace,
+      entity: { type: 'data_source', id: source },
+      type: 'data_source.created',
+    };
+    expect(
+      await recipients({
+        ...creation,
+        accessible_by: [{ id: bot, type: 'bot' }],
+        entity: { type: 'data_source', id: crypto.randomUUID() },
+      }),
+    ).toEqual([]);
+    expect(await recipients(creation)).toEqual([]);
+    await pg.query(
+      'INSERT INTO integration_sync_state(integration_id,resource_type,cursor) VALUES ($1,$2,$3)',
+      [
+        account.id,
+        'notion.availability:' + source,
+        JSON.stringify({ workspaceId: workspace, botId: bot }),
+      ],
+    );
+    expect(await recipients(creation)).toMatchObject([{ integrationId: account.id }]);
+    expect(await recipients({ ...creation, workspace_id: crypto.randomUUID() })).toEqual([]);
+    expect(await recipients({ ...creation, accessible_by: [] })).toEqual([]);
     expect(await recipients(event)).toEqual([]);
     await pg.query(
       'INSERT INTO integration_sync_state(integration_id,resource_type,cursor) VALUES ($1,$2,$3)',

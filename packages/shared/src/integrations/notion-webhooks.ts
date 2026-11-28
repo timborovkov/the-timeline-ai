@@ -66,16 +66,21 @@ export function notionWebhookHint(payload: unknown) {
     target = { resourceType: 'notion.changed_page', externalId: entity.id } as const;
   } else if (
     entity.type === 'data_source' &&
-    ['data_source.content_updated', 'data_source.schema_updated', 'data_source.undeleted'].includes(
-      type,
-    )
+    [
+      'data_source.created',
+      'data_source.content_updated',
+      'data_source.schema_updated',
+      'data_source.moved',
+      'data_source.deleted',
+      'data_source.undeleted',
+    ].includes(type)
   ) {
     target = { resourceType: 'notion.data_source', externalId: entity.id } as const;
   } else return null;
   return {
     id: event.id,
     type,
-    botIds: (event.accessible_by ?? []).filter((a) => a.type === 'bot').map((a) => a.id),
+    botIds: event.accessible_by?.filter((a) => a.type === 'bot').map((a) => a.id),
     target: {
       ...target,
       workspaceId: event.workspace_id,
@@ -104,7 +109,15 @@ export async function notionWebhookRecipients(
   db: Db,
   hint: NonNullable<ReturnType<typeof notionWebhookHint>>,
 ) {
-  if (!hint.botIds.length) return [];
+  const isSource = hint.target.resourceType === 'notion.data_source';
+  // Some lifecycle deliveries omit accessible_by. Only wake an exact selection previously checked with this installation's credentials.
+  const installation =
+    hint.botIds === undefined && isSource
+      ? and(
+          sql`${integrationSyncState.cursor}->>'workspaceId' = ${hint.target.workspaceId}`,
+          sql`${integrationSyncState.cursor}->>'botId' = ${integrations.externalAccountId}`,
+        )
+      : inArray(integrations.externalAccountId, hint.botIds ?? []);
   const selectedDatabase = eq(integrationSelections.selectionKind, 'notion.data_source');
   return db
     .selectDistinct({
@@ -118,14 +131,17 @@ export async function notionWebhookRecipients(
       integrationSyncState,
       and(
         eq(integrationSyncState.integrationId, integrations.id),
-        eq(integrationSyncState.resourceType, 'notion.snapshot:' + hint.target.externalId),
+        eq(
+          integrationSyncState.resourceType,
+          (isSource ? 'notion.availability:' : 'notion.snapshot:') + hint.target.externalId,
+        ),
       ),
     )
     .where(
       and(
         eq(integrations.provider, 'notion'),
         eq(integrations.enabled, true),
-        inArray(integrations.externalAccountId, hint.botIds),
+        installation,
         hint.target.resourceType === 'notion.data_source'
           ? and(selectedDatabase, eq(integrationSelections.externalId, hint.target.externalId))
           : or(

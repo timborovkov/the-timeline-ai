@@ -184,6 +184,9 @@ it('captures text, skips child resources, deduplicates replays and distinguishes
 it('checks current database membership before downloading content and checkpoints a continuation', async () => {
   const { input, events } = harness('notion.data_source');
   const p = row('Launch', '2026-12-10', '2026-11-01T12:00:00.000Z');
+  transport.mockResolvedValueOnce(
+    Response.json({ object: 'data_source', id: database, title: [] }),
+  );
   transport
     .mockResolvedValueOnce(Response.json({ results: [p], has_more: true, next_cursor: 'opaque' }))
     .mockResolvedValueOnce(
@@ -192,7 +195,7 @@ it('checks current database membership before downloading content and checkpoint
   const saveCursorWithContinuations = vi.fn().mockResolvedValue(undefined);
   await notionProvider.backfill({ ...input, ctx: { ...input.ctx, saveCursorWithContinuations } });
   expect(events).toEqual([]);
-  expect(transport.mock.calls).toHaveLength(2);
+  expect(transport.mock.calls).toHaveLength(3);
   expect(saveCursorWithContinuations).toHaveBeenCalledWith(
     'notion.data_source:' + database,
     expect.objectContaining({ next: 'opaque' }),
@@ -205,13 +208,16 @@ it('restarts an expired cursor at the inclusive committed timestamp', async () =
   const key = 'notion.data_source:' + database;
   const boundary = '2026-11-01T12:00:00.000Z';
   saved.set(key, { since: '2026-10-01T00:00:00.000Z', latest: boundary, next: 'expired' });
+  transport.mockResolvedValueOnce(
+    Response.json({ object: 'data_source', id: database, title: [] }),
+  );
   transport
     .mockResolvedValueOnce(
       Response.json({ code: 'validation_error', message: 'Invalid start_cursor' }, { status: 400 }),
     )
     .mockResolvedValueOnce(Response.json({ results: [], has_more: false, next_cursor: null }));
   await notionProvider.incrementalSync(input);
-  const requestBody = sentBody(1);
+  const requestBody = sentBody(2);
   expect(requestBody.filter).toEqual({
     timestamp: 'last_edited_time',
     last_edited_time: { on_or_after: boundary },
@@ -225,6 +231,9 @@ it('resumes a capped query in a new inclusive timestamp window', async () => {
   const key = 'notion.data_source:' + database;
   const latest = '2026-11-01T12:00:00.000Z';
   saved.set(key, { since: '2026-10-01T00:00:00.000Z', latest, next: 'last' });
+  transport.mockResolvedValueOnce(
+    Response.json({ object: 'data_source', id: database, title: [] }),
+  );
   transport.mockResolvedValueOnce(
     Response.json({
       results: [],
@@ -383,4 +392,55 @@ it('expands a data-source notification into work for only its changed rows', asy
       },
     ],
   });
+});
+
+it('rechecks a selected data source on create, delete, move and restore, including duplicate and late notifications', async () => {
+  const { notionWebhookHint } = await import('#src/integrations/notion-webhooks.js');
+  const { input, events } = harness('notion.data_source');
+  let accessible = true;
+  let queries = 0;
+  transport.mockImplementation((url) => {
+    if (url.endsWith('/data_sources/' + database))
+      return Promise.resolve(
+        accessible
+          ? Response.json({ object: 'data_source', id: database, title: [] })
+          : new Response(null, { status: 404 }),
+      );
+    if (url.endsWith('/query')) {
+      queries++;
+      return Promise.resolve(Response.json({ results: [], has_more: false, next_cursor: null }));
+    }
+    throw new Error('unexpected read');
+  });
+  async function notify(type: string) {
+    const hint = notionWebhookHint({
+      id: crypto.randomUUID(),
+      workspace_id: workspace,
+      entity: { type: 'data_source', id: database },
+      type,
+    });
+    if (!hint || !notionProvider.handleWebhook) throw Error('expected data source event');
+    const result = await notionProvider.handleWebhook({
+      integration: input.integration,
+      payload: hint.target,
+    });
+    const target = Array.isArray(result) ? undefined : result.syncTasks[0];
+    if (!target) throw Error('expected refresh');
+    expect(notionProvider.syncSelectionPolicy.resolveTarget([], target)).toEqual([]);
+    await notionProvider.incrementalSync({ ...input, target });
+  }
+  await notify('data_source.created');
+  accessible = false;
+  await notify('data_source.deleted');
+  await notify('data_source.deleted');
+  expect(queries).toBe(1);
+  accessible = true;
+  await notify('data_source.moved');
+  await notify('data_source.undeleted');
+  await notify('data_source.deleted');
+  expect(queries).toBe(4);
+  expect(events.map((e) => e.eventType)).toEqual([
+    'data_source.unavailable',
+    'data_source.available',
+  ]);
 });

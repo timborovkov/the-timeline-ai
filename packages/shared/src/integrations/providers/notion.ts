@@ -71,6 +71,12 @@ const cursor = z.object({
   generation: z.number().int().nonnegative().default(0),
   unavailable: z.boolean().default(false),
 });
+const availability = z.object({
+  workspaceId: uuid,
+  botId: uuid,
+  available: z.boolean(),
+  generation: z.number().int().nonnegative(),
+});
 const checkpoint = z.object({
   since: z.string().optional(),
   next: z.string().optional(),
@@ -522,6 +528,44 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
       continue;
     }
     if (selection.kind !== 'notion.data_source') throw new Error('notion_unknown_selection');
+    const availabilityKey = 'notion.availability:' + id;
+    const last = availability.safeParse(await ctx.loadCursor(availabilityKey)).data;
+    const priorState = last?.workspaceId === workspace && last.botId === account ? last : undefined;
+    const raw = await read('/data_sources/' + id, undefined, true);
+    const dataSource = raw === null ? null : parseResponse(source, raw);
+    if (dataSource && dataSource.id !== id) throw new Error('notion_data_source_mismatch');
+    const available = Boolean(dataSource && !dataSource.in_trash && !dataSource.is_archived);
+    if (priorState?.available !== available) {
+      const generation = (priorState?.generation ?? 0) + 1;
+      if (priorState || !available) {
+        const eventType = available ? 'data_source.available' : 'data_source.unavailable';
+        await ctx.writeEvents([
+          {
+            provider: 'notion',
+            externalObjectId: workspace + ':data_source:' + id,
+            eventType,
+            eventClass: 'pulse',
+            signalClass: 'pulse',
+            occurredAt: new Date(),
+            contentText: available
+              ? 'The selected Notion data source is available again.'
+              : 'The selected Notion data source is no longer available.',
+            dedupKey: ['notion', integration.id, id, eventType, generation].join(':'),
+            extra: { notion: { data_source_id: id } },
+          },
+        ]);
+      }
+      await ctx.saveCursor(availabilityKey, {
+        workspaceId: workspace,
+        botId: account,
+        available,
+        generation,
+      });
+    }
+    if (!available) {
+      await ctx.saveCursor(key, {});
+      continue;
+    }
     const prior = checkpoint.parse((await ctx.loadCursor(key)) ?? {});
     // Comments can change without advancing a row's last_edited_time. A new recovery pass visits every row.
     let since = prior.next || prior.latest ? prior.since : undefined;

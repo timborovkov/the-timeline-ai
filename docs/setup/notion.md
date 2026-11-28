@@ -17,7 +17,7 @@ One webhook subscription serves the hosted app. For an existing installation, da
    | Group | Events to select |
    | --- | --- |
    | Pages | `page.created`, `page.content_updated`, `page.properties_updated`, `page.moved`, `page.deleted`, `page.undeleted`, `page.permissions_updated` |
-   | Data sources | `data_source.content_updated`, `data_source.schema_updated`, `data_source.undeleted` |
+   | Data sources | `data_source.created`, `data_source.content_updated`, `data_source.schema_updated`, `data_source.moved`, `data_source.deleted`, `data_source.undeleted` |
    | Comments | `comment.created`, `comment.updated`, `comment.deleted` |
 
 3. After delivery, retrieve the token in the private terminal. Keep the output out of service logs.
@@ -32,7 +32,7 @@ One webhook subscription serves the hosted app. For an existing installation, da
 
 Open **Connections → Sources → Notion** and choose which pages Notion grants Timeline access to. Share individual pages or database data sources in Timeline. An admin activates team sync and sets visibility. Each selected database source includes its direct page rows. Child pages and linked databases need their own selections. The initial sync captures page text, nested text blocks, common row properties and open comments on pages and supported blocks. Comment text carries its author and source ID. Attachments and synced blocks are outside capture. Notion’s API lists only unresolved comments. [Notion comments API](https://developers.notion.com/reference/list-comments)
 
-Signed notifications wake the worker to read the latest accessible state. A daily reconciliation recovers changes missed in delivery. Multiple edits between reads can collapse into one observation. Resolving or deleting an observed comment can produce an unavailable marker. A comment that opens and closes before the worker reads it can be missed. If a selected page becomes unavailable, Timeline records that observation and a pending date change can no longer use the earlier snapshot. A database with more than 10,000 rows at the same last-edited timestamp can exceed Notion’s pagination limit. Select smaller sources if the connector reports that limit. Disconnecting stops future reads. Existing custom MCP connections require a separate native authorization for background capture.
+Selecting all six data-source events still limits capture to sources the team selected in Timeline. On a move, deletion or restoration, Timeline checks current access and records changes in availability. Previously captured rows retain their history. Signed notifications wake the worker to read the latest accessible state. A daily reconciliation recovers changes missed in delivery. Multiple edits between reads can collapse into one observation. Resolving or deleting an observed comment can produce an unavailable marker. A comment that opens and closes before the worker reads it can be missed. If a selected page becomes unavailable, Timeline records that observation and a pending date change can no longer use the earlier snapshot. A database with more than 10,000 rows at the same last-edited timestamp can exceed Notion’s pagination limit. Select smaller sources if the connector reports that limit. Disconnecting stops future reads. Existing custom MCP connections require a separate native authorization for background capture.
 
 ## Verify the connection
 
