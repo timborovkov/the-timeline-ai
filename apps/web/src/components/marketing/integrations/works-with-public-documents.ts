@@ -2,12 +2,12 @@ import {
   WORKS_WITH_PAGE_TOOLS,
   type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
+import { definePublicDocuments } from '@/lib/public-site/registry';
 import {
   NATIVE_INGESTION_PROVIDERS,
   type PublicCapabilityState,
   type PublicDocument,
 } from '@/lib/public-site/types';
-import { definePublicDocuments } from '@/lib/public-site/registry';
 
 const REVIEW_DATE = '2026-11-24' as const;
 
