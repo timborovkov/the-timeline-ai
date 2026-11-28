@@ -2,6 +2,7 @@ import {
   boards,
   boardImportLinks,
   boardImportRules,
+  boardItems,
   entities,
   rawEvents,
   type Db,
@@ -261,4 +262,47 @@ export async function importedWorkEvents(
     .orderBy(desc(rawEvents.occurredAt), rawEvents.id)
     .limit(1);
   return [...new Set([...rows, ...legacy].map((row) => row.id))];
+}
+
+export async function importTargetsForEvents(
+  db: Pick<Db, 'select'>,
+  scope: { teamId: string; userId: string },
+  ids: string[],
+  sharedOnly: boolean,
+) {
+  if (!ids.length) return [];
+  return db
+    .select({
+      eventId: rawEvents.id,
+      entityId: entities.id,
+      boardId: boards.id,
+      itemId: boardItems.id,
+      field: boardImportLinks.field,
+      state: boardImportLinks.state,
+    })
+    .from(boardImportLinks)
+    .innerJoin(boardImportRules, eq(boardImportRules.id, boardImportLinks.ruleId))
+    .innerJoin(boards, eq(boards.id, boardImportRules.boardId))
+    .innerJoin(entities, eq(entities.id, boardImportLinks.entityId))
+    .innerJoin(rawEvents, eq(rawEvents.id, boardImportLinks.sourceEventId))
+    .leftJoin(
+      boardItems,
+      and(eq(boardItems.id, boardImportLinks.itemId), isNull(boardItems.archivedAt)),
+    )
+    .where(
+      and(
+        eq(boardImportLinks.teamId, scope.teamId),
+        eq(entities.teamId, scope.teamId),
+        eq(rawEvents.teamId, scope.teamId),
+        inArray(rawEvents.id, ids.slice(0, 80)),
+        inArray(boardImportLinks.state, ['active', 'paused']),
+        isNull(boards.archivedAt),
+        isNull(entities.archivedAt),
+        isNull(entities.mergedIntoId),
+        readableImportSource(scope.userId),
+        sharedOnly ? eq(boards.isShared, true) : undefined,
+      ),
+    )
+    .orderBy(desc(rawEvents.occurredAt), boardImportLinks.id)
+    .limit(48);
 }

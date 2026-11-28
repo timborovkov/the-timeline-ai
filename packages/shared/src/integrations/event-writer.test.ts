@@ -634,6 +634,8 @@ describe('writeIntegrationEvents visibility', () => {
       with m as (insert into meetings(team_id,platform,meeting_url) values ('${TEAM_ID}','meet','https://meet.google.com/example') returning id)
       insert into meeting_transcript_chunks(meeting_id,team_id,text,start_ms,end_ms,raw_event_id)
       select id,'${TEAM_ID}','We saw the crash during checkout yesterday',65000,71000,'${meeting}' from m`);
+    expect((await scope.timeline.resolveEvidenceObjectIds([chat])).objectIds).toContain(task.id);
+    expect(await scope.timeline.importTargets([issue], true)).toEqual([]);
     const detail = await scope.objects.getObject(task.id);
     const events = detail?.connectedWork.timelineEvents ?? [];
     expect(events.find((e) => e.id === pr)?.reason).toBe('References ENG-42');

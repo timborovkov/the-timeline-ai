@@ -4556,6 +4556,32 @@ async function runSuggestionExtraction(
       },
     });
   }
+  const importTargets =
+    evidencePackEnforced && evidencePack
+      ? await scope.timeline.importTargets(
+          evidencePack.items
+            .filter((item) => item.source === 'integration')
+            .map((item) => item.rawEventId),
+          true,
+        )
+      : [];
+  const targetIds = [...new Set(importTargets.map((target) => target.entityId))];
+  if (targetIds.length) {
+    const imported = await deps.db
+      .select()
+      .from(entities)
+      .where(
+        and(
+          eq(entities.teamId, teamId),
+          inArray(entities.id, targetIds),
+          isNull(entities.mergedIntoId),
+          isNull(entities.archivedAt),
+        ),
+      );
+    for (const entity of imported)
+      if (!matchingEntityRows.some((row) => row.id === entity.id))
+        matchingEntityRows.push({ ...entity, name: entity.canonicalName });
+  }
   const settings = await scope.calendar.getCalendarSettings();
   const workspaceTime = time.workspaceTimeContext(settings.defaultTimezone, row.occurredAt);
 
@@ -4716,6 +4742,7 @@ async function runSuggestionExtraction(
       .selectPromptObjects({
         mentioned: [
           ...(repairTarget ? [repairTarget] : []),
+          ...matchingEntityRows.filter((entity) => targetIds.includes(entity.id)),
           ...matchingEntityRows.filter((entity) => mentionedHubIds.has(entity.id)),
         ],
         related: relatedOpenWork,
@@ -4842,7 +4869,13 @@ async function runSuggestionExtraction(
     referenceDocuments,
   });
   if (evidencePackEnforced && evidencePack) {
-    promptParts.requiredEvidence = evidencePackPrompt(evidencePack, memberRows);
+    promptParts.requiredEvidence = [
+      evidencePackPrompt(evidencePack, memberRows),
+      ...importTargets.map(
+        (target) =>
+          `Source event ${target.eventId} links to existing object ${target.entityId} on board ${target.boardId}${target.itemId ? ' (card ' + target.itemId + ')' : ''}. Import field: ${target.field} (${target.state}).`,
+      ),
+    ].join('\n');
   }
   let prompt: string;
   try {

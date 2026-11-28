@@ -2171,6 +2171,13 @@ describe('processSuggestionJobForTests', () => {
       source: 'meeting',
       text: 'Please verify the release containing ' + url,
     });
+    const taskId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000099';
+    await pg.exec(`insert into entities(id,team_id,type,canonical_name) values ('${taskId}','${TEAM_ID}','task','Review the payment retry');
+      with b as (insert into boards(team_id,name,is_shared) values ('${TEAM_ID}','Release',true) returning id),
+      r as (insert into board_import_rules(team_id,authorized_by,provider,external_account_id,resource_id,board_id)
+        select '${TEAM_ID}','${OWNER_ID}','github','example','example/work',id from b returning id)
+      insert into board_import_links(team_id,rule_id,record_key,entity_id,field,state,source_at,source_event_id)
+        select '${TEAM_ID}',id,'pr:17','${taskId}','reference','active',now(),'${prId}' from r`);
     const chat = emptyModel();
     await processSuggestionJobForTests(
       { db: db as never },
@@ -2188,7 +2195,7 @@ describe('processSuggestionJobForTests', () => {
     );
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
     expect(prompt).toContain('# Cross-source evidence pack');
-    expect(prompt).toContain(prId);
+    expect(prompt).toContain(`Source event ${prId} links to existing object ${taskId}`);
     expect(prompt).toContain('Merged the checkout fix');
   });
 

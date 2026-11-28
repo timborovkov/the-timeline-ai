@@ -387,7 +387,12 @@ function ReviewRow({
           </p>
         )}
       {row.searchAvailable && (
-        <MatchSearch title={row.title} onSearch={(term) => search(row.key, term)} />
+        <MatchSearch
+          title={row.title}
+          onSearch={(term) => {
+            search(row.key, term);
+          }}
+        />
       )}
       {(row.candidates.length > 0 || row.createOption) && (
         <NativeSelect
@@ -427,14 +432,18 @@ function MatchSearch({ title, onSearch }: { title: string; onSearch: (term: stri
           aria-label={'Find another record for ' + title}
           maxLength={100}
           value={term}
-          onChange={(e) => setTerm(e.target.value)}
+          onChange={(e) => {
+            setTerm(e.target.value);
+          }}
         />
       </label>
       <Button
         type="button"
         variant="outline"
         disabled={term.trim().length < 2}
-        onClick={() => onSearch(term.trim())}
+        onClick={() => {
+          onSearch(term.trim());
+        }}
       >
         Search matches
       </Button>

@@ -49,7 +49,11 @@ import { createDiagnosticScope } from '#src/diagnostics/scope.js';
 import { documentPresentation } from '#src/documents/presentation.js';
 import { createDocumentScope } from '#src/documents/scope.js';
 import { createEvaluationTracingScope } from '#src/evaluation-tracing/scope.js';
-import { importedWorkEvents, relatedWorkReferences } from '#src/evidence-pack/work-references.js';
+import {
+  importedWorkEvents,
+  importTargetsForEvents,
+  relatedWorkReferences,
+} from '#src/evidence-pack/work-references.js';
 import { createGuestAccessScope } from '#src/guest-access/scope.js';
 import { createHandoffScope } from '#src/handoffs.js';
 import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
@@ -977,7 +981,17 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
       .groupBy(entities.id)
       .orderBy(asc(entities.id))
       .limit(6);
-    return { objectIds: rows.map((row) => row.id), truncated: ids.length > 20 || rows.length > 5 };
+    const related = await relatedWorkReferences(db, { teamId, userId }, ids.slice(0, 20), false);
+    const targets = await importTargetsForEvents(
+      db,
+      { teamId, userId },
+      [...ids.slice(0, 20), ...related.map(({ event }) => event.id)],
+      false,
+    );
+    const objectIds = [
+      ...new Set([...targets.map((target) => target.entityId), ...rows.map((row) => row.id)]),
+    ];
+    return { objectIds: objectIds.slice(0, 6), truncated: ids.length > 20 || objectIds.length > 5 };
   }
 
   async function listEvidencePackArtifactClusters(
@@ -2420,6 +2434,15 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
       listArtifactClusters: listTimelineArtifactClusters,
 
       listEvidencePackArtifactClusters,
+      async importTargets(ids: string[], sharedOnly: boolean) {
+        await ensureMember();
+        return importTargetsForEvents(
+          db,
+          { teamId, userId },
+          ids.filter((id) => UUID_RE.test(id)),
+          sharedOnly,
+        );
+      },
       async relatedWork(ids: string[], sharedOnly: boolean, objectId?: string) {
         await ensureMember();
         const scope = { teamId, userId };
