@@ -274,6 +274,8 @@ describe('public integration routes', () => {
     expect(text).toContain('Start with the work you need to keep.');
     expect(text).toContain(`When ${tool.name} is enough.`);
     expect(html).toContain('Start free');
+    if (tool.status === 'native-sync')
+      expect(html).toContain('href="/app/connections/sources#' + tool.slug + '"');
     if (tool.status === 'mcp-lookup') {
       expect(html).toContain('href="/integrations/mcp"');
       expect(text).toContain('Connect MCP tools');

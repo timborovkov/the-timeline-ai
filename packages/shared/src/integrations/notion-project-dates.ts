@@ -1,5 +1,11 @@
-import { type Db, integrations, integrationSelections, rawEvents } from '@timeline/db';
-import { and, eq, desc, sql } from 'drizzle-orm';
+import {
+  type Db,
+  integrations,
+  integrationSelections,
+  integrationSyncState,
+  rawEvents,
+} from '@timeline/db';
+import { and, eq, desc, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';
@@ -130,6 +136,17 @@ export async function notionDateIsCurrent(
     .for('share')
     .limit(1);
   if (!link) return false;
+  // A selected parent can disappear without a page deletion notification for each child.
+  const [pageState] = await db
+    .select({ parent: sql<string | null>`${integrationSyncState.cursor}->>'dataSourceId'` })
+    .from(integrationSyncState)
+    .where(
+      and(
+        eq(integrationSyncState.integrationId, id),
+        eq(integrationSyncState.resourceType, 'notion.snapshot:' + pageId),
+      ),
+    )
+    .limit(1);
   // Restricted or deleted latest evidence can invalidate an approval but may never supply its value.
   const [latest] = await db
     .select({
@@ -143,9 +160,19 @@ export async function notionDateIsCurrent(
         eq(rawEvents.teamId, teamId),
         eq(rawEvents.source, 'integration'),
         sql`${rawEvents.sourceMetadata}->>'provider'='notion'`,
-        sql`${rawEvents.sourceMetadata}->>'event_type' IN ('page.snapshot','page.unavailable')`,
         sql`${rawEvents.sourceMetadata}->>'integration_id' = ${id}`,
-        sql`${rawEvents.sourceMetadata}->'notion'->>'page_id' = ${pageId}`,
+        or(
+          and(
+            sql`${rawEvents.sourceMetadata}->>'event_type' IN ('page.snapshot','page.unavailable')`,
+            sql`${rawEvents.sourceMetadata}->'notion'->>'page_id' = ${pageId}`,
+          ),
+          pageState?.parent
+            ? and(
+                sql`${rawEvents.sourceMetadata}->>'event_type' = 'data_source.unavailable'`,
+                sql`${rawEvents.sourceMetadata}->'notion'->>'data_source_id' = ${pageState.parent}`,
+              )
+            : undefined,
+        ),
       ),
     )
     .orderBy(desc(rawEvents.createdAt), desc(rawEvents.id))

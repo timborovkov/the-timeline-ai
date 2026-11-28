@@ -189,3 +189,7 @@ export function findWorksWithTool(slug: string): WorksWithTool | undefined {
 export function findWorksWithToolByRoute(route: string): WorksWithTool | undefined {
   return WORKS_WITH_TOOLS.find((tool) => tool.route === route);
 }
+
+export const NATIVE_WORKS_WITH_PAGES = WORKS_WITH_PAGE_TOOLS.filter(
+  (tool) => tool.status === 'native-sync',
+);

@@ -19,6 +19,7 @@ export const NATIVE_INGESTION_PROVIDERS = [
   'monday',
   'sentry',
   'hubspot',
+  'notion',
 ] as const;
 
 export const PUBLIC_LLM_SECTIONS = [

@@ -166,6 +166,41 @@ describe('writeIntegrationEvents visibility', () => {
     expect((await scope.objects.getObject(projectId))?.dueAt?.toISOString()).toBe(
       '2026-12-20T22:00:00.000Z',
     );
+    const parent = crypto.randomUUID();
+    await pg.query(
+      'INSERT INTO integration_sync_state(integration_id,resource_type,cursor) VALUES($1,$2,$3)',
+      [integration.id, 'notion.snapshot:' + pageId, JSON.stringify({ dataSourceId: parent })],
+    );
+    await pg.query(
+      "INSERT INTO integration_selections(integration_id,selection_kind,external_id) VALUES($1,'notion.data_source',$2)",
+      [integration.id, parent],
+    );
+    await write([
+      {
+        ...event,
+        dedupKey: 'notion:next-date',
+        contentText: 'Launch date: 2026-12-24',
+        extra: {
+          notion: { page_id: pageId, launch_date: '2026-12-24', launch_date_changed: true },
+        },
+      },
+    ]);
+    const [pending] = (
+      await pg.query<{ id: string }>("SELECT id FROM agent_suggestion_items WHERE status='pending'")
+    ).rows;
+    if (!pending) throw new Error('Missing proposal before parent loss');
+    await write([
+      {
+        ...event,
+        externalObjectId: parent,
+        dedupKey: 'notion:lost-parent',
+        eventType: 'data_source.unavailable',
+        signalClass: 'pulse',
+        contentText: 'The selected Notion data source is no longer available.',
+        extra: { notion: { data_source_id: parent } },
+      },
+    ]);
+    expect(await scope.suggestions.acceptSuggestionItemWithOutcome(pending.id)).toBe('superseded');
   });
 
   it('routes Notion notifications only to selected resources in the named installation', async () => {

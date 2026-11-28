@@ -8,8 +8,6 @@ import type { MarketingScreenshotSlot } from '@/components/marketing/screenshot-
 import { GOOGLE_DRIVE_LIMITED_USE_POLICY } from '@/lib/google-drive-limited-use';
 import type { NativeIngestionProvider as ConnectorSlug } from '@/lib/public-site/types';
 
-export { NATIVE_INGESTION_PROVIDERS as CONNECTOR_SLUGS } from '@/lib/public-site/types';
-
 interface ConnectorRecord {
   label: string;
   detail: string;
@@ -871,3 +869,5 @@ export function findConnector(slug: string): ConnectorContent | undefined {
 export function findConnectorByName(name: string): ConnectorContent | undefined {
   return CONNECTORS.find((connector) => connector.name === name);
 }
+
+export const CONNECTOR_SLUGS = CONNECTORS.map((connector) => connector.slug);
