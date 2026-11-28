@@ -13,6 +13,8 @@ import { db } from '@/lib/db';
 import { getUserLegalAcceptance, hasCurrentLegalAcceptance } from '@/lib/legal';
 import { isLegalPublicationReady } from '@/lib/legal-publication';
 
+export const dynamic = 'force-dynamic';
+
 export const metadata = { title: 'Account settings', robots: { index: false, follow: false } };
 
 export default async function AccountSettingsPage({

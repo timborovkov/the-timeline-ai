@@ -114,7 +114,7 @@ target “[competitor] alternatives” on the existing URLs rather than extra
 doorway routes; every competitor fact cites and links that competitor's own
 site. Notion stays under Integrations, never as a vs page.
 Works-with pages live under `/integrations` (Linear, Jira, Notion, HubSpot,
-Attio, Pipedrive). Linear and Notion have native capture. The Notion page links
+Attio, Pipedrive). Linear and Notion have native capture. Both appear in the homepage intake list. The Notion page links
 directly to its source panel in Connections.
 Jira and Confluence presets use an endpoint Atlassian retired. Identify the
 affected presets as unavailable until a replacement is verified. Native
