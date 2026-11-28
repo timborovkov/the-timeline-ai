@@ -85,18 +85,36 @@ export function ObjectRelatedContext({
             };
           })}
         />
-        <ContextGroup
-          title="Timeline"
-          icon={<MessageSquareText className="size-3.5" aria-hidden="true" />}
-          items={connectedWork.timelineEvents.slice(0, compact ? 3 : 6).map((event) => ({
-            key: event.id,
-            label: timelinePreview(event.contentText),
-            detail: `${event.source} · ${formatDisplayDateTime(event.occurredAt, region)}`,
-            href: `/app/timeline?event=${event.id}#ev-${event.id}`,
-          }))}
-        />
+        <RelatedTimelineEvents events={connectedWork.timelineEvents.slice(0, compact ? 3 : 6)} />
       </div>
     </section>
+  );
+}
+
+function formatOffset(ms: number) {
+  const seconds = Math.floor(ms / 1000);
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+export function RelatedTimelineEvents({ events }: { events: ConnectedWork['timelineEvents'] }) {
+  const region = useRegionalFormat();
+  return (
+    <ContextGroup
+      title="Timeline"
+      icon={<MessageSquareText className="size-3.5" aria-hidden="true" />}
+      items={events.map((event) => ({
+        key: event.id,
+        label: timelinePreview(event.contentText),
+        detail: [
+          event.reason,
+          event.startMs === undefined ? null : formatOffset(event.startMs),
+          event.source,
+          formatDisplayDateTime(event.occurredAt, region),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        href: `/app/timeline?event=${event.id}#ev-${event.id}`,
+      }))}
+    />
   );
 }
 
@@ -153,7 +171,7 @@ function ContextGroup({
                 {displayText(item.label)}
               </span>
             )}
-            <div className="truncate text-xs font-normal text-fg-dim">
+            <div className="break-words text-xs font-normal text-fg-dim">
               {displayText(item.detail)}
             </div>
           </li>

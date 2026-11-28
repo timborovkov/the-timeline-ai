@@ -31,6 +31,7 @@ function makeScope() {
         },
       ]),
       getObject: vi.fn().mockResolvedValue({
+        connectedWork: { timelineEvents: [] },
         updatedAt: new Date('2026-11-11'),
         provenance: { whyThisExists: [], whatChangedIt: [] },
         id: OBJECT_ID,
@@ -144,6 +145,7 @@ function makeScope() {
         })),
       ),
       listArtifactClusters: vi.fn().mockResolvedValue({}),
+      relatedWork: vi.fn().mockResolvedValue([]),
       listEvidencePackArtifactClusters: vi.fn().mockResolvedValue({
         clusters: {},
         truncatedCandidateCount: 0,

@@ -14,13 +14,29 @@ export function isNativeProviderId(provider: string): provider is NativeProvider
   return (NATIVE_PROVIDER_IDS as readonly string[]).includes(provider);
 }
 
-export const BOARD_IMPORT_PROVIDERS = [
-  'github',
-  'linear',
-  'hubspot',
-] as const satisfies readonly NativeProviderId[];
-export type BoardImportProvider = (typeof BOARD_IMPORT_PROVIDERS)[number];
-
+const boardImports = {
+  github: { flow: 'repository', selection: 'github.repo', sourceUrl: 'https://github.com/' },
+  linear: { flow: 'issues', selection: 'linear.team', sourceUrl: 'https://linear.app/' },
+  hubspot: {
+    flow: 'pipeline',
+    selection: 'hubspot.pipeline',
+    sourceUrl: 'https://app.hubspot.com/',
+  },
+} as const satisfies Partial<
+  Record<
+    NativeProviderId,
+    {
+      flow: 'repository' | 'issues' | 'pipeline';
+      selection: string;
+      sourceUrl: string;
+    }
+  >
+>;
+export type BoardImportProvider = keyof typeof boardImports;
+export const BOARD_IMPORT_PROVIDERS = Object.keys(boardImports) as BoardImportProvider[];
 export function isBoardImportProvider(id: string): id is BoardImportProvider {
-  return (BOARD_IMPORT_PROVIDERS as readonly string[]).includes(id);
+  return Object.hasOwn(boardImports, id);
+}
+export function boardImportDefinition(id: string) {
+  return isBoardImportProvider(id) ? boardImports[id] : undefined;
 }

@@ -30,7 +30,7 @@ it('previews and confirms Linear issues without requiring a pipeline stage or pr
         lanes: [],
       }),
     )
-    .mockResolvedValueOnce(Response.json({ id: 'rule' }));
+    .mockResolvedValueOnce(Response.json({ id: 'rule', waiting: 0 }));
   vi.stubGlobal('fetch', request);
   const user = userEvent.setup();
   render(
@@ -106,4 +106,52 @@ it('offers project creation when GitHub merged work has no destination project',
   expect(screen.getByRole('button', { name: 'Preview import' }).hasAttribute('disabled')).toBe(
     true,
   );
+});
+
+it('repairs a missing pipeline lane and reports records still waiting after confirmation', async () => {
+  const response = {
+    revision: 'revision',
+    stages: { won: 'Closed won' },
+    lanes: [{ id: 'replacement', name: 'Completed' }],
+    rows: [],
+  };
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(response))
+    .mockResolvedValueOnce(Response.json(response))
+    .mockResolvedValueOnce(Response.json({ id: 'rule', waiting: 1 }));
+  vi.stubGlobal('fetch', request);
+  const user = userEvent.setup();
+  render(
+    <ImportForm
+      sources={[
+        {
+          id: 'crm',
+          provider: 'hubspot',
+          resource: 'sales',
+          label: 'Sales',
+          settings: {
+            boardId: 'board',
+            issues: false,
+            merges: false,
+            history: false,
+            projectId: null,
+            stageLanes: { won: 'removed' },
+          },
+        },
+      ]}
+      boards={[{ id: 'board', name: 'Deals', acceptsTasks: false, acceptsDeals: true }]}
+      projects={[]}
+    />,
+  );
+  await user.click(screen.getByRole('button', { name: 'Preview import' }));
+  expect(await screen.findByRole('option', { name: /Mapped lane removed/ })).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: 'Confirm and keep in sync' }).hasAttribute('disabled'),
+  ).toBe(true);
+  await user.selectOptions(screen.getByRole('combobox', { name: /Closed won/ }), 'replacement');
+  expect(screen.queryByRole('button', { name: 'Confirm and keep in sync' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Preview import' }));
+  await user.click(await screen.findByRole('button', { name: 'Confirm and keep in sync' }));
+  expect(await screen.findByText(/1 record is waiting/)).toBeTruthy();
 });

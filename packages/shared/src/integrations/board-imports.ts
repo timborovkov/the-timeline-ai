@@ -16,6 +16,7 @@ import {
   teamMembers,
   type Db,
 } from '@timeline/db';
+import { boardImportDefinition } from '@timeline/db/integration-providers';
 import { and, arrayOverlaps, desc, eq, exists, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -43,6 +44,7 @@ export const boardImportConfig = z.object({
   issues: z.boolean().default(false),
   merges: z.boolean().default(false),
   history: z.boolean().default(false),
+  matchSearch: z.record(z.string().max(400), z.string().trim().min(2).max(100)).optional(),
   stageLanes: z.record(z.string(), z.uuid()).default({}),
 });
 type Config = z.output<typeof boardImportConfig>;
@@ -63,6 +65,8 @@ export interface BoardImportPreviewRow {
   target: string | null;
   matched?: Candidate;
   nextStatus?: string;
+  searchAvailable?: boolean;
+  createOption?: 'separate' | 'completed';
   eventId: string;
 }
 function eligible(
@@ -98,7 +102,11 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
         ),
       )
       .for('share');
-    if (board) assertBoardObjectType(board, s.provider === 'hubspot' ? 'deal' : 'task');
+    if (board)
+      assertBoardObjectType(
+        board,
+        boardImportDefinition(s.provider)?.flow === 'pipeline' ? 'deal' : 'task',
+      );
     if (!board) throw new Error('Destination board is unavailable.');
     const lanes = await query
       .select()
@@ -110,14 +118,15 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
           isNull(boardLanes.archivedAt),
         ),
       );
-    if (Object.values(config.stageLanes).some((id) => !lanes.some((l) => l.id === id)))
-      throw new Error('A mapped lane is unavailable.');
     if (
       s.provider === 'github' &&
       ((!config.issues && !config.merges) || (config.merges && !config.projectId))
     )
       throw new Error('Select a GitHub import option and a project for merged work.');
-    if (s.provider === 'hubspot' && (config.issues || config.merges || config.projectId))
+    if (
+      boardImportDefinition(s.provider)?.flow === 'pipeline' &&
+      (config.issues || config.merges || config.projectId)
+    )
       throw new Error('Invalid pipeline options.');
     if (
       s.provider === 'linear' &&
@@ -180,7 +189,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
             ? sql`${metadata}->'github'->>'repo'=${config.resource} and ${metadata}->>'event_type' in ('pr.merged','issue.reopened','issue.closed','issue.updated')`
             : provider === 'linear'
               ? sql`${metadata} #>> '{linear,kind}'='issue'`
-              : sql`${metadata}->'hubspot'->>'pipeline_id'=${config.resource}`,
+              : sql`${metadata}->${provider}::text->>'pipeline_id'=${config.resource}`,
         ),
       )
       .orderBy(
@@ -242,7 +251,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
   async function previewRows(
     query: Db,
     records: ImportRecord[],
-    rule: Pick<Rule, 'stageLanes' | 'provider' | 'externalAccountId'>,
+    rule: Pick<Rule, 'stageLanes' | 'provider' | 'externalAccountId' | 'importIssues'>,
     links: Link[],
   ) {
     const rows: BoardImportPreviewRow[] = [];
@@ -286,9 +295,31 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
         continue;
       }
       if (record.kind === 'pr' && record.closingIssues?.length) {
-        const hits = links.filter(
-          (l) => l.state === 'active' && record.closingIssues?.includes(l.recordKey),
+        const linked = links.filter(
+          (link) => link.state !== 'unlinked' && record.closingIssues?.includes(link.recordKey),
         );
+        const hits = linked.length
+          ? await query
+              .select({ entityId: entities.id })
+              .from(boardImportLinks)
+              .innerJoin(rawEvents, eq(rawEvents.id, boardImportLinks.sourceEventId))
+              .innerJoin(entities, eq(entities.id, boardImportLinks.entityId))
+              .where(
+                and(
+                  eq(boardImportLinks.teamId, teamId),
+                  eq(rawEvents.teamId, teamId),
+                  eq(rawEvents.visibility, 'team'),
+                  rawEventIsActive(),
+                  eq(entities.teamId, teamId),
+                  isNull(entities.mergedIntoId),
+                  isNull(entities.archivedAt),
+                  inArray(
+                    boardImportLinks.id,
+                    linked.map((link) => link.id),
+                  ),
+                ),
+              )
+          : [];
         if (
           hits.length === record.closingIssues.length &&
           new Set(hits.map((l) => l.entityId)).size === 1 &&
@@ -300,6 +331,10 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
         } else {
           entry.action = 'Review possible matches';
           entry.reason = 'Review linked issues';
+          if (!hits.length && !rule.importIssues) {
+            entry.reason = 'No linked task for the closing issues';
+            entry.createOption = 'completed';
+          }
           if (hits.length)
             entry.candidates = await query
               .select({ id: entities.id, name: entities.canonicalName })
@@ -469,6 +504,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
       if (candidates.length || pending) {
         entry.action = 'Review possible matches';
         entry.candidates = candidates;
+        if (!pending) entry.createOption = 'separate';
         entry.reason = pending ? 'A task is awaiting approval' : 'Confirm the matching record';
       } else if (
         await query
@@ -545,20 +581,117 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
             ),
           )
       : [];
+    const owners = targetIds.length
+      ? await query
+          .select({
+            id: boardImportLinks.id,
+            field: boardImportLinks.field,
+            entityId: boardImportLinks.entityId,
+          })
+          .from(boardImportLinks)
+          .innerJoin(boardImportRules, eq(boardImportRules.id, boardImportLinks.ruleId))
+          .where(
+            and(
+              eq(boardImportLinks.teamId, teamId),
+              eq(boardImportLinks.state, 'active'),
+              inArray(boardImportLinks.entityId, targetIds),
+              or(
+                eq(boardImportLinks.field, 'status'),
+                and(
+                  eq(boardImportLinks.field, 'lane'),
+                  eq(boardImportRules.boardId, config.boardId),
+                ),
+              ),
+            ),
+          )
+      : [];
     const byId = new Map(matches.map((match) => [match.id, match]));
     for (const [i, record] of records.entries()) {
       const row = rows[i];
       if (!row) continue;
+      const field =
+        record.kind === 'deal'
+          ? 'lane'
+          : record.kind === 'issue' || (record.kind === 'pr' && !record.closingIssues?.length)
+            ? 'status'
+            : null;
+      const own = links.find((link) => link.recordKey === record.key);
+      const occupied = new Set(
+        owners
+          .filter((owner) => owner.field === field && owner.id !== own?.id)
+          .map((owner) => owner.entityId),
+      );
+      if (record.active && own?.state === 'paused' && occupied.has(own.entityId)) {
+        row.action = 'Review possible matches';
+        row.reason = 'Paused · another source controls this field';
+        row.candidates = [];
+        continue;
+      }
+      if (
+        row.action !== 'Skipped' &&
+        !own &&
+        (occupied.has(row.target ?? '') || row.candidates.some((c) => occupied.has(c.id)))
+      ) {
+        const fieldName = field === 'lane' ? 'lane' : 'status';
+        const occupiedMatch = [row.target, ...row.candidates.map((candidate) => candidate.id)].find(
+          (id) => id && occupied.has(id),
+        );
+        const name = occupiedMatch ? byId.get(occupiedMatch)?.name : undefined;
+        row.reason = (name ?? 'A matching record') + ' already has a synced ' + fieldName;
+        row.candidates = row.candidates.filter((c) => !occupied.has(c.id));
+        row.target = null;
+        row.action = 'Review possible matches';
+        row.createOption = 'separate';
+        row.searchAvailable = true;
+        const search = config.matchSearch?.[row.key];
+        if (search) {
+          row.candidates = await query
+            .select({ id: entities.id, name: entities.canonicalName, status: entities.status })
+            .from(entities)
+            .where(
+              and(
+                eq(entities.teamId, teamId),
+                eq(entities.type, record.type),
+                isNull(entities.archivedAt),
+                isNull(entities.mergedIntoId),
+                sql`strpos(lower(${entities.canonicalName}), lower(${search})) > 0`,
+                sql`not ${exists(
+                  query
+                    .select({ id: boardImportLinks.id })
+                    .from(boardImportLinks)
+                    .innerJoin(boardImportRules, eq(boardImportRules.id, boardImportLinks.ruleId))
+                    .where(
+                      and(
+                        eq(boardImportLinks.teamId, teamId),
+                        eq(boardImportLinks.entityId, entities.id),
+                        eq(boardImportLinks.state, 'active'),
+                        field === 'lane'
+                          ? and(
+                              eq(boardImportLinks.field, 'lane'),
+                              eq(boardImportRules.boardId, config.boardId),
+                            )
+                          : eq(boardImportLinks.field, 'status'),
+                      ),
+                    ),
+                )}`,
+              ),
+            )
+            .orderBy(entities.canonicalName, entities.id)
+            .limit(20);
+        }
+      }
       const match = row.target ? byId.get(row.target) : undefined;
       if (match && row.action !== 'Skipped') row.matched = match;
-      row.candidates = row.candidates.flatMap((candidate) => byId.get(candidate.id) ?? []);
+      row.candidates = row.candidates.flatMap((candidate) =>
+        candidate.status ? candidate : (byId.get(candidate.id) ?? []),
+      );
       if (
         row.action !== 'Skipped' &&
         record.active &&
         record.status &&
         (record.kind === 'issue' ||
           (record.kind === 'pr' &&
-            !record.closingIssues?.length &&
+            (!record.closingIssues?.length || row.createOption === 'completed') &&
             !links.some((link) => link.recordKey === record.key)))
       )
         row.nextStatus = record.status;
@@ -581,14 +714,14 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
       }
     }
     const [syncState] =
-      ctx.s.provider === 'hubspot'
+      boardImportDefinition(ctx.s.provider)?.flow === 'pipeline'
         ? await query
             .select({ cursor: integrationSyncState.cursor })
             .from(integrationSyncState)
             .where(
               and(
                 eq(integrationSyncState.integrationId, config.integrationId),
-                eq(integrationSyncState.resourceType, 'hubspot.pipeline:' + config.resource),
+                eq(integrationSyncState.resourceType, ctx.s.kind + ':' + config.resource),
               ),
             )
         : [];
@@ -655,15 +788,15 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
     if (
       entry.action === 'Review possible matches' &&
       !entry.candidates.some((c) => c.id === choice) &&
-      !(entry.reason === 'Confirm the matching record' && choice === 'create')
+      !(entry.createOption && choice === 'create')
     )
       return;
     const objectScope = createObjectScope(query, txCore);
     const boardScope = createBoardScope({ db: query, scope: txCore, objects: objectScope });
     const actor = { kind: 'system' as const, userId };
     const existingId = entry.target ?? entry.candidates.find((c) => c.id === choice)?.id;
-    const canonicalName =
-      choice === 'create'
+    let canonicalName =
+      choice === 'create' && entry.createOption !== 'completed'
         ? record.title + ' (' + rule.provider + ' ' + record.key + ')'
         : record.title;
     if (
@@ -701,7 +834,22 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
           ),
         )
         .limit(1);
-      if (collision) return;
+      if (collision && entry.createOption === 'completed' && choice === 'create') {
+        canonicalName += ' (' + rule.provider + ' ' + record.key + ')';
+        const duplicate = await query
+          .select({ id: entities.id })
+          .from(entities)
+          .where(
+            and(
+              eq(entities.teamId, teamId),
+              eq(entities.type, record.type),
+              isNull(entities.mergedIntoId),
+              sql`lower(${entities.canonicalName})=lower(${canonicalName})`,
+            ),
+          )
+          .limit(1);
+        if (duplicate.length) return;
+      } else if (collision) return;
     }
     const entity = existingId
       ? (
@@ -850,7 +998,9 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
       entry.action === 'Skipped' ||
       (link && link.sourceAt > record.sourceAt)
         ? 'skipped'
-        : link?.sourceEventId === record.eventId && !missingCompanies?.length
+        : link?.sourceEventId === record.eventId &&
+            (link.state === 'active' || !record.active) &&
+            !missingCompanies?.length
           ? 'applied'
           : 'waiting';
     const values = {
@@ -879,6 +1029,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
         set: values,
         setWhere: eq(boardImportEffects.state, 'waiting'),
       });
+    return state;
   }
   async function transaction<T>(work: (query: Db, txCore: TeamScopeCore) => Promise<T>) {
     const effects: NonNullable<TeamScopeCore['postCommitEffects']> = [];
@@ -1038,10 +1189,20 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
         const prepared = await prepare(query, config);
         if (prepared.revision !== revision)
           throw new Error('The preview changed. Review it again.');
-        if (prepared.s.provider === 'hubspot') {
+        if (boardImportDefinition(prepared.s.provider)?.flow === 'pipeline') {
           const stages = Object.keys(prepared.stages);
-          if (!stages.length || stages.some((stage) => !config.stageLanes[stage]))
+          if (
+            !stages.length ||
+            stages.some(
+              (stage) => !prepared.lanes.some((lane) => lane.id === config.stageLanes[stage]),
+            )
+          )
             throw new Error('Map each pipeline stage before confirming.');
+          prepared.rule.stageLanes = Object.fromEntries(
+            Object.entries(config.stageLanes).filter(([, id]) =>
+              prepared.lanes.some((lane) => lane.id === id),
+            ),
+          );
         }
         const values = {
           authorizedBy: userId,
@@ -1073,15 +1234,25 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
               ),
             );
         }
+        let waiting = 0;
         for (const [i, record] of prepared.records.entries()) {
           const entry =
             record.kind === 'pr' && record.closingIssues?.length
               ? (await previewRows(query, [record], rule, prepared.links))[0]
               : prepared.rows[i];
           if (!entry) throw new Error('The preview changed. Review it again.');
-          await apply(query, txCore, rule, record, entry, prepared.links, choices[record.key]);
+          const state = await apply(
+            query,
+            txCore,
+            rule,
+            record,
+            entry,
+            prepared.links,
+            choices[record.key],
+          );
+          if (state === 'waiting') waiting++;
         }
-        return rule.id;
+        return { id: rule.id, waiting };
       });
     },
     async applyEvents(integrationId: string, eventIds: string[]): Promise<string[]> {
@@ -1209,7 +1380,8 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
             )
             .for('share');
           if (!destination) continue;
-          const allowedType = rule.provider === 'hubspot' ? 'deal' : 'task';
+          const allowedType =
+            boardImportDefinition(rule.provider)?.flow === 'pipeline' ? 'deal' : 'task';
           if (!boardAcceptsObjectType(destination, allowedType)) continue;
           if (rule.projectId) {
             const [project] = await query

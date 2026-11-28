@@ -71,9 +71,9 @@ export async function POST(req: Request) {
       await team.boardImports.unlink(value.id);
       return Response.json({ ok: true });
     }
-    return Response.json({
-      id: await team.boardImports.confirm(value.config, value.revision, value.choices),
-    });
+    return Response.json(
+      await team.boardImports.confirm(value.config, value.revision, value.choices),
+    );
   } catch (error) {
     const messages = [
       'Map each pipeline stage before confirming.',

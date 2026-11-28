@@ -967,6 +967,13 @@
       "when": 1795660500000,
       "tag": "0130_retire_archived_board_imports",
       "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1795660600000,
+      "tag": "0131_board_import_registered_providers",
+      "breakpoints": true
     }
   ]
 }

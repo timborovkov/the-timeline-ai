@@ -113,6 +113,7 @@ interface SuggestionWorkerDeps {
   db: Db;
 }
 
+type EvidenceMode = 'off' | 'shadow' | 'enforced';
 interface SuggestionWorkerIO {
   maintenanceLease?: { id: string; token: string };
   dispatchGlobalCleanup?: boolean;
@@ -127,7 +128,8 @@ interface SuggestionWorkerIO {
   classifyTaskCategories?: typeof taskCategories.classifyTaskCategories;
   classifyTaskCategory?: typeof taskCategories.classifyTaskCategory;
   taskCategoryClassificationEnabled?: boolean;
-  evidencePackMode?: 'off' | 'shadow' | 'enforced';
+  evidencePackMode?: EvidenceMode;
+  communicationPackModes?: Partial<Record<'telegram' | 'slack' | 'meeting', EvidenceMode>>;
   buildEvidencePack?: typeof evidencePacks.buildEvidencePack;
   takeIngestProcessingSlot?: typeof integrations.takeConnectionIngestSlot;
   /** Test seam for object-cleanup identity re-extract evidence. */
@@ -1554,6 +1556,11 @@ export async function processSuggestionJobForTests(
     ...io,
     taskCategoryClassificationEnabled: env.TASK_CATEGORY_CLASSIFICATION_ENABLED,
     evidencePackMode: env.CROSS_SOURCE_EVIDENCE_MODE,
+    communicationPackModes: {
+      telegram: env.TELEGRAM_EVIDENCE_MODE,
+      slack: env.SLACK_EVIDENCE_MODE,
+      meeting: env.MEETING_EVIDENCE_MODE,
+    },
   };
 
   if ('scope' in data) {
@@ -4505,13 +4512,19 @@ async function runSuggestionExtraction(
     }
   }
 
-  const evidencePackMode = row.source === 'ingest_webhook' ? (io.evidencePackMode ?? 'off') : 'off';
+  const evidencePackMode =
+    row.source === 'ingest_webhook'
+      ? (io.evidencePackMode ?? 'off')
+      : row.source === 'telegram' || row.source === 'slack' || row.source === 'meeting'
+        ? (io.communicationPackModes?.[row.source] ?? 'off')
+        : 'off';
   const evidencePackEnforced = evidencePackMode === 'enforced';
   let evidencePack: evidencePacks.EvidencePack | null = null;
   if (evidencePackMode !== 'off') {
     try {
       evidencePack = await (io.buildEvidencePack ?? evidencePacks.buildEvidencePack)(scope, {
         purpose: 'proposal',
+        ...(args.repairObjectId ? { objectId: args.repairObjectId } : {}),
         anchorRawEventIds: [rawEventId],
         coreRawEventIds: args.conversation?.window.map((event) => event.id) ?? [],
       });

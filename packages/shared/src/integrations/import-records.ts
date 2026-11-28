@@ -1,3 +1,4 @@
+import { boardImportDefinition } from '@timeline/db/integration-providers';
 import { z } from 'zod';
 
 const namedCompany = z.object({
@@ -35,7 +36,7 @@ const linearTaskStatuses = {
   done: 'done',
   cancelled: 'cancelled',
 } as const;
-const hubspot = z.object({
+const pipelineDeal = z.object({
   id: z.string(),
   pipeline_id: z.string(),
   title: z.string().optional(),
@@ -45,7 +46,7 @@ const hubspot = z.object({
   active: z.boolean(),
   url: z.string().optional(),
 });
-const envelope = z.object({
+const envelope = z.looseObject({
   provider: z.string(),
   integration_id: z.string(),
   event_type: z.string(),
@@ -57,7 +58,6 @@ const envelope = z.object({
     .nullish(),
   linear: z.unknown().optional(),
   github: z.unknown().optional(),
-  hubspot: z.unknown().optional(),
 });
 export interface ImportRecord {
   key: string;
@@ -168,8 +168,8 @@ export function recordsForImport(row: {
       },
     ];
   }
-  if (meta.provider !== 'hubspot') return [];
-  const value = hubspot.safeParse(meta.hubspot);
+  if (boardImportDefinition(meta.provider)?.flow !== 'pipeline') return [];
+  const value = pipelineDeal.safeParse(meta[meta.provider]);
   if (!value.success) return [];
   const h = value.data;
   const companies = h.companies.flatMap((c) =>

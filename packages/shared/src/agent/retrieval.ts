@@ -278,6 +278,19 @@ export async function retrieveWorkspaceContext(
       evidencePack = { status: 'failed', errorReason };
     }
   }
+  const relatedWork = (objectDetail?.connectedWork.timelineEvents ?? []).map((event) => ({
+    citation: artifactRefCitation({ kind: 'timeline_event', id: event.id }),
+    reason: fenceExternalContent(event.reason ?? 'Related evidence', {
+      source: 'relationship',
+      eventId: event.id,
+    }),
+    excerpt: fenceExternalContent((event.contentText ?? '').slice(0, 500), {
+      source: event.source,
+      eventId: event.id,
+    }),
+    start_ms: event.startMs,
+    occurred_at: event.occurredAt,
+  }));
   const objects = [
     ...objectCandidates.map((object) => ({
       id: object.id,
@@ -287,7 +300,9 @@ export async function retrieveWorkspaceContext(
       status: object.status,
       stage: object.stage,
       due_at: object.dueAt?.toISOString() ?? null,
-      ...(objectDetail?.id === object.id ? { summary: objectDetailSummary } : {}),
+      ...(objectDetail?.id === object.id
+        ? { summary: objectDetailSummary, related_work: relatedWork }
+        : {}),
     })),
     ...(objectDetail && !objectCandidates.some((object) => object.id === objectDetail.id)
       ? [
@@ -300,6 +315,7 @@ export async function retrieveWorkspaceContext(
             stage: objectDetail.stage,
             due_at: objectDetail.dueAt?.toISOString() ?? null,
             summary: objectDetailSummary,
+            related_work: relatedWork,
           },
         ]
       : []),

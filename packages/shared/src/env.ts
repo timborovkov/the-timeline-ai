@@ -23,6 +23,8 @@ function emptyStringAsUnset(value: unknown): unknown {
   return value === '' ? undefined : value;
 }
 
+const evidenceMode = z.enum(['off', 'shadow', 'enforced']).default('off');
+
 /** Production and default Firecrawl Cloud origin for website scans. */
 export const DEFAULT_FIRECRAWL_API_ORIGIN = 'https://api.firecrawl.dev';
 
@@ -465,7 +467,10 @@ const baseSchema = z.object({
   TASK_CATEGORY_WORKER_ENABLED: z.preprocess(booleanString, z.boolean().default(true)),
   TASK_CATEGORY_BACKFILL_ENABLED: z.preprocess(booleanString, z.boolean().default(false)),
   TASK_CATEGORY_UI_ENABLED: z.preprocess(booleanString, z.boolean().default(true)),
-  CROSS_SOURCE_EVIDENCE_MODE: z.enum(['off', 'shadow', 'enforced']).default('off'),
+  CROSS_SOURCE_EVIDENCE_MODE: evidenceMode,
+  TELEGRAM_EVIDENCE_MODE: evidenceMode,
+  SLACK_EVIDENCE_MODE: evidenceMode,
+  MEETING_EVIDENCE_MODE: evidenceMode,
   E2E_DETERMINISTIC_EMBEDDINGS: z.preprocess(booleanString, z.boolean().default(false)),
 
   // LangSmith LLM observability (optional)

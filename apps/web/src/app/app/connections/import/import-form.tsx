@@ -1,10 +1,12 @@
 'use client';
 
+import { boardImportDefinition } from '@timeline/db/integration-providers';
 import Link from 'next/link';
 import { useState } from 'react';
 import { z } from 'zod';
 
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { statusLabel } from '@/lib/status-labels';
 
@@ -42,6 +44,8 @@ const previewResponse = z.object({
       title: z.string(),
       action: z.string(),
       reason: z.string(),
+      searchAvailable: z.boolean().optional(),
+      createOption: z.enum(['separate', 'completed']).optional(),
       matched: match.optional(),
       nextStatus: z.string().optional(),
       candidates: z.array(match),
@@ -64,13 +68,13 @@ export function ImportForm({
   if (!source)
     return (
       <p>
-        Activate a GitHub repository, Linear team, or HubSpot pipeline for team capture first.{' '}
+        Activate a repository, issue team, or CRM pipeline for team capture first.{' '}
         <Link href="/app/connections/sources">Open shared sources</Link>
       </p>
     );
   const key = source.id + source.resource;
   const currentSettings = saved[key] ?? source.settings;
-  const pipeline = source.provider === 'hubspot';
+  const pipeline = boardImportDefinition(source.provider)?.flow === 'pipeline';
   const compatible = boards.filter((board) => (pipeline ? board.acceptsDeals : board.acceptsTasks));
   return (
     <div className="space-y-5">
@@ -140,18 +144,24 @@ function SourceImport({
   const [reviewed, setReviewed] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const git = source.provider === 'github';
+  const git = boardImportDefinition(source.provider)?.flow === 'repository';
   const config = importConfig(source, settings);
   const key = JSON.stringify(config);
   const canConfirm = preview && reviewed === key;
-  async function submit(action: 'preview' | 'confirm') {
+  const [matchSearch, setMatchSearch] = useState<Record<string, string>>({});
+  async function submit(action: 'preview' | 'confirm', searches = matchSearch) {
     setBusy(true);
     setNotice('');
     try {
       const response = await fetch('/api/team/board-imports', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action, config, revision: preview?.revision, choices }),
+        body: JSON.stringify({
+          action,
+          config: { ...config, matchSearch: searches },
+          revision: preview?.revision,
+          choices,
+        }),
       });
       const data: unknown = await response.json();
       if (!response.ok) {
@@ -161,12 +171,19 @@ function SourceImport({
       if (action === 'preview') {
         setPreview(previewResponse.parse(data));
         setReviewed(key);
-        setChoices({});
+        if (searches === matchSearch) setChoices({});
+        setMatchSearch(searches);
       } else {
         setPreview(null);
+        setMatchSearch({});
         setReviewed('');
         onSave(config);
-        setNotice('Import saved. Future changes from this source will sync to the board.');
+        const { waiting } = z.object({ waiting: z.number().int().nonnegative() }).parse(data);
+        if (waiting)
+          setNotice(
+            `Import saved. ${waiting} ${waiting === 1 ? 'record is' : 'records are'} waiting. Preview again to review outstanding matches.`,
+          );
+        else setNotice('Import saved. Future changes from this source will sync to the board.');
       }
     } catch (error) {
       setReviewed('');
@@ -197,7 +214,7 @@ function SourceImport({
         </label>
         {git ? (
           <GitHubImportOptions settings={settings} onChange={setSettings} projects={projects} />
-        ) : source.provider === 'linear' ? (
+        ) : boardImportDefinition(source.provider)?.flow === 'issues' ? (
           <p>
             Preview this team’s issues and their matching tasks. After confirmation, Linear will
             control the linked tasks’ status.
@@ -205,16 +222,16 @@ function SourceImport({
         ) : (
           <p>
             Preview the pipeline, choose a lane for each stage, then preview your matches. Future
-            stage changes in HubSpot will move the linked cards here.
+            stage changes in the CRM will move the linked cards here.
           </p>
         )}
         {preview &&
-          source.provider === 'hubspot' &&
+          boardImportDefinition(source.provider)?.flow === 'pipeline' &&
           Object.entries(preview.stages).map(([id, label]) => (
             <label key={id} className="block">
               {label}
               <NativeSelect
-                value={mapping[id] ?? ''}
+                value={preview.lanes.some((lane) => lane.id === mapping[id]) ? mapping[id] : ''}
                 onChange={(e) => {
                   const stageLanes = Object.fromEntries(
                     Object.entries({ ...mapping, [id]: e.target.value }).filter(
@@ -224,7 +241,11 @@ function SourceImport({
                   setSettings({ ...settings, stageLanes });
                 }}
               >
-                <option value="">Choose a destination lane</option>
+                <option value="">
+                  {mapping[id] && !preview.lanes.some((lane) => lane.id === mapping[id])
+                    ? 'Mapped lane removed · choose a replacement'
+                    : 'Choose a destination lane'}
+                </option>
                 {preview.lanes.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name}
@@ -244,10 +265,11 @@ function SourceImport({
         {canConfirm && (
           <ImportReview
             preview={preview}
-            pipeline={source.provider === 'hubspot'}
+            pipeline={boardImportDefinition(source.provider)?.flow === 'pipeline'}
             mapping={mapping}
             choices={choices}
             setChoices={setChoices}
+            search={(row, term) => void submit('preview', { ...matchSearch, [row]: term })}
             confirm={() => void submit('confirm')}
           />
         )}
@@ -259,16 +281,17 @@ function SourceImport({
 }
 
 function importConfig(source: Source, settings: NonNullable<Source['settings']>) {
-  const git = source.provider === 'github';
+  const git = boardImportDefinition(source.provider)?.flow === 'repository';
   return {
     integrationId: source.id,
     resource: source.resource,
     boardId: settings.boardId,
     projectId: git && settings.merges ? settings.projectId : null,
-    issues: source.provider === 'linear' || (git && settings.issues),
+    issues: boardImportDefinition(source.provider)?.flow === 'issues' || (git && settings.issues),
     merges: git && settings.merges,
     history: git && settings.merges && settings.history,
-    stageLanes: source.provider === 'hubspot' ? settings.stageLanes : {},
+    stageLanes:
+      boardImportDefinition(source.provider)?.flow === 'pipeline' ? settings.stageLanes : {},
   };
 }
 function ImportReview({
@@ -277,6 +300,7 @@ function ImportReview({
   mapping,
   choices,
   setChoices,
+  search,
   confirm,
 }: {
   preview: Preview;
@@ -284,6 +308,7 @@ function ImportReview({
   mapping: Record<string, string>;
   choices: Record<string, string>;
   setChoices: (choices: Record<string, string>) => void;
+  search: (row: string, term: string) => void;
   confirm: () => void;
 }) {
   return (
@@ -300,6 +325,7 @@ function ImportReview({
                 <ReviewRow
                   key={row.key}
                   row={row}
+                  search={search}
                   choice={choices[row.key] ?? ''}
                   onChoose={(value) => {
                     setChoices({ ...choices, [row.key]: value });
@@ -321,7 +347,9 @@ function ImportReview({
         disabled={
           pipeline &&
           (!Object.keys(preview.stages).length ||
-            Object.keys(preview.stages).some((stage) => !mapping[stage]))
+            Object.keys(preview.stages).some(
+              (stage) => !preview.lanes.some((lane) => lane.id === mapping[stage]),
+            ))
         }
         onClick={confirm}
       >
@@ -334,10 +362,12 @@ function ImportReview({
 function ReviewRow({
   row,
   choice,
+  search,
   onChoose,
 }: {
   row: Preview['rows'][number];
   choice: string;
+  search: (row: string, term: string) => void;
   onChoose: (choice: string) => void;
 }) {
   const matched = row.matched ?? row.candidates.find((candidate) => candidate.id === choice);
@@ -356,7 +386,10 @@ function ReviewRow({
             {statusLabel(row.nextStatus)}
           </p>
         )}
-      {row.candidates.length > 0 && (
+      {row.searchAvailable && (
+        <MatchSearch title={row.title} onSearch={(term) => search(row.key, term)} />
+      )}
+      {(row.candidates.length > 0 || row.createOption) && (
         <NativeSelect
           aria-label={'Match for ' + row.title}
           value={choice}
@@ -365,8 +398,12 @@ function ReviewRow({
           }}
         >
           <option value="">Review later</option>
-          {row.reason === 'Confirm the matching record' && (
-            <option value="create">Create a separate record</option>
+          {row.createOption && (
+            <option value="create">
+              {row.createOption === 'completed'
+                ? 'Create completed task'
+                : 'Create a separate record'}
+            </option>
           )}
           {row.candidates.map((c) => (
             <option key={c.id} value={c.id}>
@@ -376,6 +413,32 @@ function ReviewRow({
         </NativeSelect>
       )}
     </li>
+  );
+}
+
+function MatchSearch({ title, onSearch }: { title: string; onSearch: (term: string) => void }) {
+  const [term, setTerm] = useState('');
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="min-w-0">
+        Find another record
+        <Input
+          type="search"
+          aria-label={'Find another record for ' + title}
+          maxLength={100}
+          value={term}
+          onChange={(e) => setTerm(e.target.value)}
+        />
+      </label>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={term.trim().length < 2}
+        onClick={() => onSearch(term.trim())}
+      >
+        Search matches
+      </Button>
+    </div>
   );
 }
 

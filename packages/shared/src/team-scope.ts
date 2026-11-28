@@ -49,6 +49,7 @@ import { createDiagnosticScope } from '#src/diagnostics/scope.js';
 import { documentPresentation } from '#src/documents/presentation.js';
 import { createDocumentScope } from '#src/documents/scope.js';
 import { createEvaluationTracingScope } from '#src/evaluation-tracing/scope.js';
+import { importedWorkEvents, relatedWorkReferences } from '#src/evidence-pack/work-references.js';
 import { createGuestAccessScope } from '#src/guest-access/scope.js';
 import { createHandoffScope } from '#src/handoffs.js';
 import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
@@ -2419,6 +2420,16 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
       listArtifactClusters: listTimelineArtifactClusters,
 
       listEvidencePackArtifactClusters,
+      async relatedWork(ids: string[], sharedOnly: boolean, objectId?: string) {
+        await ensureMember();
+        const scope = { teamId, userId };
+        const imports = objectId ? await importedWorkEvents(db, scope, objectId, sharedOnly) : [];
+        const references = await relatedWorkReferences(db, scope, [...imports, ...ids], sharedOnly);
+        return [
+          ...imports.map((id) => ({ id, reason: 'Imported source record' })),
+          ...references.map(({ event, reason }) => ({ id: event.id, reason })),
+        ];
+      },
       resolveEvidenceObjectIds,
 
       async rankEvidencePackSupportByStoredVectors(

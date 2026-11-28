@@ -35,6 +35,7 @@ import {
   textHasLinks,
 } from '#src/conversational/link-artifacts.js';
 import { classifyCapturedEvent, type TimelineEventClass } from '#src/event-class.js';
+import { referencedSentryIssues } from '#src/evidence-pack/work-references.js';
 import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import {
   enqueueGithubTaskProposalJob,
@@ -1470,7 +1471,12 @@ async function reconcileIntegrationArtifacts(deps: {
       role,
       strength,
       authoritative,
-      anchors: artifactAnchorsForIntegrationEvent(event),
+      anchors: artifactAnchorsForIntegrationEvent(
+        event,
+        event.provider === 'github'
+          ? await referencedSentryIssues(deps.db, deps.integration.teamId, event.contentText)
+          : [],
+      ),
       metadata: {
         provider: event.provider,
         event_type: event.eventType,
@@ -1899,7 +1905,10 @@ function driveInheritanceAnchorMetadata(
   return drive ? driveInheritanceAnchorMetadataFromSource(drive) : undefined;
 }
 
-function artifactAnchorsForIntegrationEvent(event: IntegrationEvent): ArtifactAnchorInput[] {
+function artifactAnchorsForIntegrationEvent(
+  event: IntegrationEvent,
+  incidentRefs: string[],
+): ArtifactAnchorInput[] {
   const inheritance = driveInheritanceAnchorMetadata(event);
   const anchors: ArtifactAnchorInput[] = [
     {
@@ -1968,7 +1977,7 @@ function artifactAnchorsForIntegrationEvent(event: IntegrationEvent): ArtifactAn
   const sentryShortId = metadataString(event.extra, 'sentry_short_id');
   if (sentryShortId)
     anchors.push({ type: 'sentry_short_id', value: sentryShortId, strength: 'structured' });
-  for (const shortId of sentryShortIds(event.contentText)) {
+  for (const shortId of incidentRefs) {
     anchors.push({ type: 'sentry_short_id', value: shortId, strength: 'structured' });
   }
 
@@ -1979,14 +1988,6 @@ function githubIssueRefs(text: string): string[] {
   const refs = new Set<string>();
   for (const match of text.matchAll(/(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)?\s+#(\d+)\b/gi)) {
     if (match[1]) refs.add(match[1]);
-  }
-  return [...refs];
-}
-
-function sentryShortIds(text: string): string[] {
-  const refs = new Set<string>();
-  for (const match of text.matchAll(/\b[A-Z][A-Z0-9_-]+-\d+\b/g)) {
-    if (match[0]) refs.add(match[0]);
   }
   return [...refs];
 }

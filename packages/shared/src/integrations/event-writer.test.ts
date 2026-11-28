@@ -152,6 +152,24 @@ describe('writeIntegrationEvents visibility', () => {
     const company = preview.rows.find((r) => r.kind === 'company')?.candidates[0];
     if (!company) throw new Error('Expected existing company in preview');
     await scope.boardImports.confirm(config, preview.revision, { 'company:3': company.id });
+    await pg.exec(
+      `insert into integration_sync_state(integration_id,resource_type,cursor) values ('${integration.id}','hubspot.pipeline:sales','{"stages":{"one":"Open","two":"Won"}}')`,
+    );
+    await scope.boards.updateBoardSettings({
+      id: boardId,
+      lanes: [{ id: lane1, name: 'Open' }, { name: 'Replacement' }],
+    });
+    const missing = await scope.boardImports.preview(config);
+    expect(missing.stages.two).toBe('Won');
+    expect(missing.lanes.find((lane) => lane.id === lane2)).toBeUndefined();
+    await expect(scope.boardImports.confirm(config, missing.revision, {})).rejects.toThrow(
+      'Map each pipeline stage',
+    );
+    const replacementLane = missing.lanes.find((lane) => lane.name === 'Replacement');
+    if (!replacementLane) throw new Error('Expected a replacementLane lane');
+    config.stageLanes.two = replacementLane.id;
+    const repaired = await scope.boardImports.preview(config);
+    await scope.boardImports.confirm(config, repaired.revision, {});
     await scope.objects.updateObject(
       company.id,
       { canonicalName: 'Example Company' },
@@ -174,7 +192,7 @@ describe('writeIntegrationEvents visibility', () => {
     await write('one', 0);
     let board = await scope.boards.getBoard(boardId);
     expect(board?.items).toHaveLength(1);
-    expect(board?.items[0]?.laneId).toBe(lane2);
+    expect(board?.items[0]?.laneId).toBe(replacementLane.id);
     expect(await db.select().from(entities)).toHaveLength(3);
     const item = board?.items[0];
     if (!item) throw new Error('Expected imported deal card');
@@ -230,7 +248,7 @@ describe('writeIntegrationEvents visibility', () => {
       { kind: 'user', userId: USER_ID },
     );
     await write('two', 4);
-    expect((await scope.boards.getBoard(boardId))?.items[0]?.laneId).toBe(lane2);
+    expect((await scope.boards.getBoard(boardId))?.items[0]?.laneId).toBe(replacementLane.id);
     const actor = { kind: 'user' as const, userId: USER_ID };
     const survivor = await scope.objects.createObject({
       type: 'deal',
@@ -248,7 +266,7 @@ describe('writeIntegrationEvents visibility', () => {
       actor,
     });
     expect((await scope.boards.getBoard(boardId))?.items).toMatchObject([
-      { id: keeper.id, laneId: lane2 },
+      { id: keeper.id, laneId: replacementLane.id },
     ]);
     await write('one', 5);
     expect((await scope.boards.getBoard(boardId))?.items).toMatchObject([
@@ -284,17 +302,19 @@ describe('writeIntegrationEvents visibility', () => {
     expect(
       (await scope.boards.getBoard(boardId))?.items.find((card) => card.id === replacement.id)
         ?.laneId,
-    ).toBe(lane2);
+    ).toBe(replacementLane.id);
     expect((await scope.boardImports.ownership({ itemId: replacement.id }))[0]).toMatchObject({
       id: link.id,
       state: 'active',
     });
     await scope.boardImports.unlink(link.id);
     expect((await lookup('55:deal:1'))?.entity).toBeNull();
-    await scope.boards.updateBoardItem(replacement.id, { laneId: lane2 }, actor);
+    await scope.boards.updateBoardItem(replacement.id, { laneId: replacementLane.id }, actor);
     await write('one', 9);
     board = await scope.boards.getBoard(boardId);
-    expect(board?.items.find((card) => card.id === replacement.id)?.laneId).toBe(lane2);
+    expect(board?.items.find((card) => card.id === replacement.id)?.laneId).toBe(
+      replacementLane.id,
+    );
   });
 
   it('imports only confirmed Linear team issues, reuses issue IDs and releases status after unlink', async () => {
@@ -479,7 +499,7 @@ describe('writeIntegrationEvents visibility', () => {
     expect((await scope.boards.getBoard(replacementBoard))?.items).toHaveLength(2);
   });
 
-  it('syncs GitHub issues and merged work and releases status when source visibility narrows', async () => {
+  async function githubImportFixture() {
     const [integration] = await db
       .insert(integrations)
       .values({
@@ -549,6 +569,166 @@ describe('writeIntegrationEvents visibility', () => {
         ],
       });
     };
+    return { write, scope, config, boardId, projectId };
+  }
+
+  it('connects an imported task, incident, PR, chat and timestamped possible discussion with scoped evidence', async () => {
+    const { scope, boardId } = await githubImportFixture();
+    const insert = async (
+      source: 'integration' | 'telegram' | 'meeting',
+      contentText: string,
+      sourceMetadata: Record<string, unknown>,
+      visibility: 'team' | 'private' = 'team',
+    ) => {
+      const [event] = await db
+        .insert(rawEvents)
+        .values({
+          teamId: TEAM_ID,
+          source,
+          contentText,
+          sourceMetadata,
+          visibility,
+          authorUserId: USER_ID,
+          visibilityOwnerUserId: visibility === 'private' ? USER_ID : null,
+        })
+        .returning({ id: rawEvents.id });
+      if (!event) throw new Error('Missing event');
+      return event.id;
+    };
+    const linear = {
+      provider: 'linear',
+      external_object_id: 'issue-a',
+      linear: {
+        kind: 'issue',
+        identifier: 'ENG-42',
+        url: 'https://linear.app/example/issue/ENG-42',
+      },
+    };
+    const issue = await insert('integration', 'Linear ENG-42: Checkout crash', linear);
+    const url = 'https://github.com/example/app/pull/17';
+    const sentry = await insert('integration', 'Sentry issue APP-99', {
+      provider: 'sentry',
+      external_object_id: 'incident-a',
+      sentry_issue_id: '123',
+      sentry_short_id: 'APP-99',
+      external_url: 'https://example.sentry.io/issues/123/',
+    });
+    const pr = await insert('integration', 'Merged the fix for ENG-42 and APP-99', {
+      provider: 'github',
+      external_object_id: 'example/app#17',
+      github: { type: 'pull_request', url },
+    });
+    const chat = await insert('telegram', 'Shipped ' + url, {});
+    const privateChat = await insert('telegram', 'Personal discussion ' + url, {}, 'private');
+    const nearMiss = await insert('telegram', 'Another fix ' + url + '0', {});
+    const meeting = await insert('meeting', 'A captured discussion', {});
+    const task = await scope.objects.createObject({
+      type: 'task',
+      canonicalName: 'Checkout crash',
+      actor: { kind: 'user', userId: USER_ID },
+    });
+    await pg.exec(`with r as (insert into board_import_rules(team_id,authorized_by,provider,external_account_id,resource_id,board_id)
+      values ('${TEAM_ID}','${USER_ID}','linear','org','eng','${boardId}') returning id)
+      insert into board_import_links(team_id,rule_id,record_key,entity_id,field,state,source_at,source_event_id)
+      select '${TEAM_ID}',id,'issue:issue-a','${task.id}','status','active',now(),'${issue}' from r;
+      with m as (insert into meetings(team_id,platform,meeting_url) values ('${TEAM_ID}','meet','https://meet.google.com/example') returning id)
+      insert into meeting_transcript_chunks(meeting_id,team_id,text,start_ms,end_ms,raw_event_id)
+      select id,'${TEAM_ID}','We saw the crash during checkout yesterday',65000,71000,'${meeting}' from m`);
+    const detail = await scope.objects.getObject(task.id);
+    const events = detail?.connectedWork.timelineEvents ?? [];
+    expect(events.find((e) => e.id === pr)?.reason).toBe('References ENG-42');
+    expect(events.find((e) => e.id === chat)?.reason).toBe('References ' + url);
+    expect(events.find((e) => e.id === sentry)?.reason).toContain('APP-99');
+    expect(events.find((e) => e.id === meeting)).toMatchObject({
+      reason: 'Possible discussion · matching wording',
+      startMs: 65000,
+      contentText: 'We saw the crash during checkout yesterday',
+    });
+    expect(events.some((e) => e.id === nearMiss)).toBe(false);
+    const { buildEvidencePack } = await import('#src/evidence-pack/index.js');
+    const packScope = withTeam(db as never, TEAM_ID, USER_ID, {
+      qdrantStoredEventSearch: () => Promise.resolve([]),
+    });
+    for (const purpose of ['answer', 'proposal'] as const) {
+      const pack = await buildEvidencePack(packScope, { purpose, anchorRawEventIds: [issue] });
+      expect(
+        pack.items.find((item) => item.rawEventId === chat)?.relationshipSignals,
+      ).toContainEqual({
+        kind: 'work_reference',
+        strength: 'structured',
+        reason: 'References ' + url,
+      });
+      expect(pack.items.some((item) => item.rawEventId === privateChat)).toBe(purpose === 'answer');
+      expect(pack.items.some((item) => item.rawEventId === meeting)).toBe(false);
+    }
+    await insert('integration', 'Linear ENG-42: Unrelated', {
+      ...linear,
+      external_object_id: 'issue-b',
+      linear: { ...linear.linear, url: 'https://linear.app/other/issue/ENG-42' },
+    });
+    const ambiguous = await scope.timeline.relatedWork([issue], false);
+    expect(ambiguous.some((e) => e.id === pr)).toBe(false);
+  });
+
+  it('reports conflicting ownership and offers a separate task', async () => {
+    const { write, scope, config } = await githubImportFixture();
+    await write(1, 'issue.closed', 1);
+    const first = await scope.boardImports.preview(config);
+    const task = first.rows[0]?.candidates[0];
+    if (!task) throw new Error('Missing match');
+    await scope.boardImports.confirm(config, first.revision, { 'issue:1': task.id });
+    await scope.objects.updateObject(
+      task.id,
+      { aliases: ['Merged work 2'] },
+      { kind: 'user', userId: USER_ID },
+    );
+    await write(2, 'issue.reopened', 2);
+    const conflict = await scope.boardImports.preview(config);
+    expect(conflict.rows.find((row) => row.key === 'issue:2')).toMatchObject({
+      action: 'Review possible matches',
+      reason: 'Fix sync already has a synced status',
+      createOption: 'separate',
+      candidates: [],
+    });
+    expect(
+      await scope.boardImports.confirm(config, conflict.revision, { 'issue:2': task.id }),
+    ).toMatchObject({ waiting: 1 });
+    expect((await scope.objects.getObject(task.id))?.status).toBe('done');
+    const alternative = await scope.objects.createObject({
+      type: 'task',
+      canonicalName: 'Another fix',
+      actor: { kind: 'user', userId: USER_ID },
+    });
+    const search = await scope.boardImports.preview({
+      ...config,
+      matchSearch: { 'issue:2': 'fix' },
+    });
+    expect(search.rows.find((row) => row.key === 'issue:2')?.candidates.map((c) => c.id)).toEqual([
+      alternative.id,
+    ]);
+    expect(
+      await scope.boardImports.confirm(config, conflict.revision, { 'issue:2': 'create' }),
+    ).toMatchObject({ waiting: 0 });
+  });
+
+  it('creates one completed task for a merge with verified closing issues outside the import', async () => {
+    const { write, scope, config, boardId } = await githubImportFixture();
+    const mergesOnly = { ...config, issues: false };
+    await write(8, 'issue.closed', 1);
+    await write(9, 'pr.merged', 2, ['issue:8']);
+    const preview = await scope.boardImports.preview(mergesOnly);
+    expect(preview.rows).toMatchObject([{ key: 'pr:9', createOption: 'completed' }]);
+    expect(
+      await scope.boardImports.confirm(mergesOnly, preview.revision, { 'pr:9': 'create' }),
+    ).toMatchObject({ waiting: 0 });
+    const again = await scope.boardImports.preview(mergesOnly);
+    await scope.boardImports.confirm(mergesOnly, again.revision, {});
+    const board = await scope.boards.getBoard(boardId);
+    expect(board?.items.map((item) => item.object.status)).toEqual(['done']);
+  });
+
+  it('syncs GitHub issues and merged work and releases status when source visibility narrows', async () => {
+    const { write, scope, config, boardId, projectId } = await githubImportFixture();
     await write(1, 'issue.closed', 1);
     await write(2, 'pr.merged', 2, ['issue:1']);
     expect(

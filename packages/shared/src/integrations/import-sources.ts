@@ -10,6 +10,7 @@ import {
 } from '@timeline/db';
 import {
   BOARD_IMPORT_PROVIDERS,
+  boardImportDefinition,
   isBoardImportProvider,
   type BoardImportProvider,
 } from '@timeline/db/integration-providers';
@@ -23,12 +24,6 @@ export function lockBoardImports(db: Pick<Db, 'execute'>, teamId: string) {
     sql`select pg_advisory_xact_lock(hashtextextended(${'board-import:' + teamId},0))`,
   );
 }
-
-const sourceUrlPrefixes = {
-  github: 'https://github.com/',
-  hubspot: 'https://app.hubspot.com/',
-  linear: 'https://linear.app/',
-} satisfies Record<BoardImportProvider, string>;
 
 export interface ImportSource {
   id: string;
@@ -79,14 +74,14 @@ async function readImportSources(
       desc(sql`${boardImportLinks.field}<>'reference'`),
       boardImportLinks.id,
     );
-  return rows.map((row) => ({
-    ...row,
-    canManage: role === 'owner' || role === 'admin',
-    url:
-      isBoardImportProvider(row.provider) && row.url?.startsWith(sourceUrlPrefixes[row.provider])
-        ? row.url
-        : null,
-  }));
+  return rows.map((row) => {
+    const definition = boardImportDefinition(row.provider);
+    return {
+      ...row,
+      canManage: role === 'owner' || role === 'admin',
+      url: definition && row.url?.startsWith(definition.sourceUrl) ? row.url : null,
+    };
+  });
 }
 
 export function readableImportSource(userId: string) {
@@ -119,13 +114,8 @@ export async function taskStatusSources(
   return new Map(rows.map((row) => [row.entityId, row.readable ? row : ('locked' as const)]));
 }
 
-const sourceKind = {
-  github: 'github.repo',
-  linear: 'linear.team',
-  hubspot: 'hubspot.pipeline',
-} as const satisfies Record<BoardImportProvider, string>;
 export function isBoardImportSource(source: { provider: string; kind: string }) {
-  return isBoardImportProvider(source.provider) && source.kind === sourceKind[source.provider];
+  return source.kind === boardImportDefinition(source.provider)?.selection;
 }
 
 export async function boardImportSources(

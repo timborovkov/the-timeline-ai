@@ -65,6 +65,7 @@ export const WORKSPACE_OPERATOR_POLICY = {
   'timeline.currentUserIdentityContext': write,
   'timeline.listImpactItems': read,
   'timeline.listArtifactClusters': read,
+  'timeline.relatedWork': read,
   'timeline.listEvidencePackArtifactClusters': read,
   'timeline.resolveEvidenceObjectIds': read,
   'timeline.rankEvidencePackSupportByStoredVectors': write,

@@ -249,6 +249,8 @@ export interface ObjectDetail extends ObjectRow {
       showAs: string;
     }[];
     timelineEvents: {
+      reason?: string;
+      startMs?: number | undefined;
       id: string;
       source: string;
       contentText: string | null;

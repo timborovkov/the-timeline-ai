@@ -28,7 +28,11 @@ import {
   users,
 } from '@timeline/db';
 import type { EventVisibility, TeamRole } from '@timeline/db/contracts/workspace-access';
-import { isBoardImportProvider, type NativeProviderId } from '@timeline/db/integration-providers';
+import {
+  boardImportDefinition,
+  isBoardImportProvider,
+  type NativeProviderId,
+} from '@timeline/db/integration-providers';
 import { and, desc, eq, exists, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
 import { decryptJson, encryptJson } from '#src/crypto/secrets.js';
@@ -2324,7 +2328,7 @@ export function createIntegrationScope(deps: {
                     eq(boardImportRules.provider, input.provider),
                     inArray(boardImportLinks.state, ['active', 'paused']),
                     readableImportSource(userId),
-                    input.provider === 'hubspot'
+                    boardImportDefinition(input.provider)?.flow === 'pipeline'
                       ? sql`${boardImportRules.externalAccountId} || ':' || ${boardImportLinks.recordKey} = ${input.externalObjectId}`
                       : sql`(${rawEvents.sourceMetadata} ->> 'external_object_id') = ${input.externalObjectId}`,
                   ),

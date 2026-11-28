@@ -1,4 +1,4 @@
-import { inArray, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
@@ -14,7 +14,6 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-import { BOARD_IMPORT_PROVIDERS } from '#src/integration-providers.js';
 import { boards, boardItems } from '#src/schema/boards.js';
 import { entities } from '#src/schema/entities.js';
 import { rawEvents } from '#src/schema/raw-events.js';
@@ -46,10 +45,7 @@ export const boardImportRules = pgTable(
       .on(t.teamId, t.provider, t.externalAccountId, t.resourceId)
       .where(sql`${t.retiredAt} IS NULL`),
     unique().on(t.teamId, t.id),
-    check(
-      'board_import_rules_provider_check',
-      inArray(t.provider, [...BOARD_IMPORT_PROVIDERS]).inlineParams(),
-    ),
+    check('board_import_rules_provider_check', sql`${t.provider}::integration_provider <> 'mcp'`),
     foreignKey({
       columns: [t.teamId, t.boardId],
       foreignColumns: [boards.teamId, boards.id],

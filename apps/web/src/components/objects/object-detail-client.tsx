@@ -76,6 +76,7 @@ import { ObjectOrigin, ObjectProvenanceGroups } from '@/components/objects/objec
 import { ObjectPinButton } from '@/components/objects/object-pin-button';
 import { ObjectRailRow, ObjectRailSection } from '@/components/objects/object-rail-chrome';
 import { RAIL_FIELD_VALUE } from '@/components/objects/object-rail-tokens';
+import { RelatedTimelineEvents } from '@/components/objects/object-related-context';
 import {
   type ObjectSearchResponse,
   type ObjectSearchResult,
@@ -2091,6 +2092,7 @@ function ObjectConnectedWorkSection({
     connectedWork.calendarEvents.length > 0 ||
     connectedWork.objects.length > 0 ||
     boards.length > 0 ||
+    connectedWork.timelineEvents.length > 0 ||
     connectedWork.documents.length > 0 ||
     connectedWork.links.length > 0 ||
     connectedWork.capturedFiles.length > 0;
@@ -2121,6 +2123,7 @@ function ObjectConnectedWorkSection({
           onLinkRelatedObject={onLinkRelatedObject}
         />
         <ConnectedBoardList boards={boards} />
+        <RelatedTimelineEvents events={connectedWork.timelineEvents} />
         <ConnectedLinkList links={connectedWork.links} />
         <ConnectedCapturedFileList files={connectedWork.capturedFiles} />
         <ConnectedDocumentList documents={connectedWork.documents} />

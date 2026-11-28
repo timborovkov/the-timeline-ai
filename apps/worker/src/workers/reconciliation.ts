@@ -735,9 +735,18 @@ async function scopedRawEventIds(
       ...mentionedRawEventRows.map((row) => row.rawEventId),
     ]),
   ].sort();
+  if (input.viewerUserId) {
+    const scope = withTeam(db as Db, input.teamId, input.viewerUserId);
+    const references = await scope.timeline.relatedWork(
+      entityRawEventRows.map((row) => row.rawEventId),
+      true,
+      input.scope === 'object' ? (input.targetId ?? undefined) : undefined,
+    );
+    rawEventIds.push(...references.map((reference) => reference.id));
+  }
   return filterVisibleRawEventIds(db, {
     teamId: input.teamId,
-    rawEventIds,
+    rawEventIds: [...new Set(rawEventIds)],
     ...(input.viewerUserId === undefined ? {} : { viewerUserId: input.viewerUserId }),
   });
 }

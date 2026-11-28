@@ -655,13 +655,13 @@ path shipping.
 
 Timeline accumulates raw events, extracted facts, workspace objects, embeddings,
 artifact associations, and reconciliation outputs. The code can build shared
-proposal and answer packs. Proposal behavior remains on the legacy path while
-`CROSS_SOURCE_EVIDENCE_MODE=off`, which is the default.
+proposal and answer packs. Each proposal adapter uses its legacy behavior until its own rollout setting changes.
 
 | Path | What happens today |
 | --- | --- |
 | Generic ingest webhooks | `off`: the existing event-local proposal remains unchanged. `shadow`: pack metrics only; pack failures are recorded without interrupting legacy extraction. `enforced`: recent time-only chronology is replaced by the anchor plus directly related pack evidence, and every proposed change requires exact citations. The existing proposal-generation source gate remains an inner gate. |
-| Slack, Telegram, email, meetings, and documents | Existing conversation-review and event-local proposal behavior remains unchanged regardless of the global rollout setting. These adapters must migrate and pass their own gates separately. |
+| Slack, Telegram and meetings | Each capture adapter has its own mode. Shadow builds a team-visible pack for evaluation. Enforced reviews reserve prompt space for that pack and require per-item citations. |
+| Email and documents | Continue to use their conversation-review and document extraction paths. |
 | GitHub, Linear, Monday, and Sentry | Classified in [`relational-memory.md`](./relational-memory.md). Structured captured work and pulses persist, embed, and reconcile without the extract or suggestion models. GitHub PR and issue lifecycle fields enqueue a coalesced approval-backed Timeline task `done`/assignee job keyed by `repo#number`. Current GitHub issue closure, Linear completion, and a Monday item mapped as done can automatically update a single definitively matched Timeline task under workspace policy. Monday requires the connected item identity on the task. Qualified merged PRs can also propose new completed tasks as described above. Comments, reviews, commits, CI, and Sentry events are pulses or communication-lite: they are not proposal sources. Per-connection ingest processing is rate-limited. |
 | Agent Ask | Broad workspace retrieval returns a viewer-visible answer-policy pack for raw-event evidence while keeping objects, notes, tasks, boards, documents, and calendar results as typed adjacent context. Semantic matches are labeled as retrieval provenance, pack-only citations are included in the packet's top-level reference index, and partial packets disclose failed source adapters. |
 
@@ -700,6 +700,8 @@ include canonical artifact associations, provider or external IDs, canonical
 URLs and explicit references, and human-curated object links. A model-extracted
 fact or entity association may generate a candidate, but it cannot qualify that
 candidate by itself.
+
+Task details and board cards show the evidence behind a connection. A visible native Linear issue, GitHub issue or PR, or Sentry incident supplies its identifier or URL. A uniquely resolved reference can lead through a second native record to a message linking to it. An imported task also shows matching meeting excerpts with their transcript offset as possible discussions. Each read applies the viewer’s visibility. Shared proposals and object repairs use team-visible references; a private board’s import cannot supply a shared repair anchor. Wording alone can suggest a discussion on the task. A source reference establishes context and each proposed change still needs its own supporting citations and approval.
 
 Semantic relevance ranks already eligible evidence. It never admits evidence
 into a proposal pack. Proposal ranking averages the current-model vectors
@@ -779,6 +781,8 @@ The implementation order is:
 3. Migrate event-local email, meeting, and document proposal paths.
 4. Adapt the raw-event portion of Agent Ask while retaining typed workspace
    retrieval for objects, notes, tasks, boards, documents, and calendar state.
+
+The worker reads `CROSS_SOURCE_EVIDENCE_MODE` for generic webhooks and independent `TELEGRAM_EVIDENCE_MODE`, `SLACK_EVIDENCE_MODE` and `MEETING_EVIDENCE_MODE` settings for captured communications. Each accepts `off`, `shadow` or `enforced` and defaults to `off`.
 
 Every adapter starts disabled, runs in shadow mode, passes its own fixtures and
 negative-link cases, and earns explicit enforcement. An adapter never inherits

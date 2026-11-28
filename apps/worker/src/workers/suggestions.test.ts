@@ -2152,6 +2152,46 @@ describe('processSuggestionJobForTests', () => {
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
   });
 
+  it('includes an explicitly referenced PR in a meeting review with its own enforcement setting', async () => {
+    const rawEventId = '99999999-6767-4767-8767-676767676767';
+    const prId = '99999999-6767-4767-8767-676767676768';
+    const url = 'https://github.com/example/work/pull/17';
+    await seedRawEvent(db as never, {
+      id: prId,
+      source: 'integration',
+      text: 'Merged the checkout fix',
+      sourceMetadata: {
+        provider: 'github',
+        external_object_id: 'example/work#17',
+        github: { type: 'pull_request', url },
+      },
+    });
+    await seedRawEvent(db as never, {
+      id: rawEventId,
+      source: 'meeting',
+      text: 'Please verify the release containing ' + url,
+    });
+    const chat = emptyModel();
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { rawEventId, teamId: TEAM_ID },
+      {
+        getEnv: () =>
+          ({
+            OPENROUTER_API_KEY: 'test-key',
+            TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
+            MEETING_EVIDENCE_MODE: 'enforced',
+          }) as never,
+        chatStructured: chat,
+        modelId: MODEL_ID,
+      },
+    );
+    const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
+    expect(prompt).toContain('# Cross-source evidence pack');
+    expect(prompt).toContain(prId);
+    expect(prompt).toContain('Merged the checkout fix');
+  });
+
   it('keeps non-webhook proposal adapters on legacy behavior when the global mode is enforced', async () => {
     const rawEventId = '99999999-6767-4767-8767-676767676767';
     await seedRawEvent(db as never, {

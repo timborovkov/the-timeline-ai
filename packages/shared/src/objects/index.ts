@@ -34,6 +34,8 @@ import {
   factEntities,
   facts as factsTable,
   notifications,
+  meetingTranscriptChunks,
+  meetings,
   objectChanges,
   objectIdentityFacets,
   objectNoteMentions,
@@ -93,11 +95,13 @@ import { reconcileLinkArtifactsForRawEvent } from '#src/conversational/link-arti
 import { documentSummarySourcesAreCurrent } from '#src/documents/visibility.js';
 import { dueDateRangeConditions } from '#src/due-date-filter.js';
 import { getEnv } from '#src/env.js';
+import { importedWorkEvents, relatedWorkReferences } from '#src/evidence-pack/work-references.js';
 import { UUID_RE } from '#src/identifiers.js';
 import { lockBoardImports, taskStatusSources } from '#src/integrations/import-sources.js';
 import { remapIntegrationSelectionObjectLinks } from '#src/integrations/selection-links.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
+import { meetingVisibleToUser } from '#src/meetings/visibility.js';
 import { ObjectNotFoundError, StaleWorkspaceStateError } from '#src/mutation-errors.js';
 import { createChatTurnScope } from '#src/objects/chat-turns.js';
 import {
@@ -140,7 +144,7 @@ import {
   type MaintainedRecordField,
   type MaintainedTaskField,
 } from '#src/objects/types.js';
-import type { UpdateActor } from '#src/objects/types.js';
+import type { UpdateActor, ObjectDetail as ObjectDetailContract } from '#src/objects/types.js';
 import { decodeCursor, pageWindow } from '#src/pagination.js';
 import { getQdrantClient } from '#src/qdrant/client.js';
 import { buildPointId } from '#src/qdrant/point-id.js';
@@ -185,7 +189,7 @@ import {
 } from '#src/task-categories/types.js';
 import type { TaskCategoryFilterKey } from '#src/task-categories/types.js';
 import type { TeamScopeCore } from '#src/team-scope.js';
-import { rawEventVisibleToUser } from '#src/visibility.js';
+import { rawEventIsActive, rawEventVisibleToUser } from '#src/visibility.js';
 
 export type { UpdateActor } from '#src/objects/types.js';
 export {
@@ -1635,12 +1639,7 @@ export interface ObjectDetail extends ObjectRow {
       timezone?: string;
       showAs: string;
     }[];
-    timelineEvents: {
-      id: string;
-      source: string;
-      contentText: string | null;
-      occurredAt: Date;
-    }[];
+    timelineEvents: ObjectDetailContract['connectedWork']['timelineEvents'];
     objects: {
       id: string;
       canonicalName: string;
@@ -2694,6 +2693,49 @@ async function appliedCompletionTimes(
   return completedAtById;
 }
 
+async function relatedMeetingExcerpts(db: Db, scope: TeamScopeCore, object: ObjectRow) {
+  const excerpts = new Map<string, { text: string; startMs: number; reason: string }>();
+  const titleTokens = objectEvidenceTokens({ canonicalName: object.canonicalName, aliases: [] });
+  const terms = titleTokens.slice(0, 3);
+  if (terms.length < 2) return excerpts;
+  const chunks = await db
+    .select({
+      id: rawEvents.id,
+      text: meetingTranscriptChunks.text,
+      startMs: meetingTranscriptChunks.startMs,
+    })
+    .from(meetingTranscriptChunks)
+    .innerJoin(rawEvents, eq(rawEvents.id, meetingTranscriptChunks.rawEventId))
+    .innerJoin(meetings, eq(meetings.id, meetingTranscriptChunks.meetingId))
+    .where(
+      and(
+        eq(meetingTranscriptChunks.teamId, scope.teamId),
+        eq(meetings.teamId, scope.teamId),
+        eq(rawEvents.teamId, scope.teamId),
+        eq(rawEvents.source, 'meeting'),
+        rawEventIsActive(),
+        rawEventVisibility(scope),
+        meetingVisibleToUser(scope.userId),
+        sql`to_tsvector('simple',${meetingTranscriptChunks.text}) @@ plainto_tsquery('simple',${terms.join(' ')})`,
+      ),
+    )
+    .orderBy(
+      desc(rawEvents.occurredAt),
+      rawEvents.id,
+      meetingTranscriptChunks.startMs,
+      meetingTranscriptChunks.id,
+    )
+    .limit(24);
+  for (const chunk of chunks)
+    if (!excerpts.has(chunk.id))
+      excerpts.set(chunk.id, {
+        text: chunk.text,
+        startMs: chunk.startMs,
+        reason: 'Possible discussion · matching wording',
+      });
+  return excerpts;
+}
+
 async function getConnectedWork(
   db: Db,
   scope: TeamScopeCore,
@@ -2718,6 +2760,14 @@ async function getConnectedWork(
     .limit(300);
   const factIds = Array.from(new Set(factIdRows.map((row) => row.factId)));
   const factRawEventIds = Array.from(new Set(factIdRows.map((row) => row.rawEventId)));
+  const imported = await importedWorkEvents(db, scope, object.id);
+  const explicit = await relatedWorkReferences(db, scope, [...imported, ...factRawEventIds], false);
+  const reasons = new Map([
+    ...imported.map((id) => [id, 'Imported source record'] as const),
+    ...explicit.map(({ event, reason }) => [event.id, reason] as const),
+  ]);
+  const excerpts = await relatedMeetingExcerpts(db, scope, object);
+  for (const [id, excerpt] of excerpts) if (!reasons.has(id)) reasons.set(id, excerpt.reason);
 
   const [
     linkedTaskIds,
@@ -3046,6 +3096,7 @@ async function getConnectedWork(
   if (artifactRawEventIds.length > 0) {
     timelineConditions.push(inArray(rawEvents.id, artifactRawEventIds));
   }
+  if (reasons.size) timelineConditions.push(inArray(rawEvents.id, [...reasons.keys()]));
   const eventContentMatch = objectContentMatchCondition(rawEvents.contentText, names, tokens);
   if (eventContentMatch) timelineConditions.push(eventContentMatch);
   const timelineRows =
@@ -3068,7 +3119,11 @@ async function getConnectedWork(
               or(...timelineConditions),
             ),
           )
-          .orderBy(desc(rawEvents.occurredAt), desc(rawEvents.id))
+          .orderBy(
+            ...(reasons.size ? [desc(inArray(rawEvents.id, [...reasons.keys()]))] : []),
+            desc(rawEvents.occurredAt),
+            desc(rawEvents.id),
+          )
           .limit(24)
       : [];
   const factRawEventIdSet = new Set(factRawEventIds);
@@ -3076,6 +3131,7 @@ async function getConnectedWork(
   const filteredTimelineRows = timelineRows
     .filter((row) => {
       if (
+        reasons.has(row.id) ||
         row.sourceEntityId === object.id ||
         factRawEventIdSet.has(row.id) ||
         artifactRawEventIdSet.has(row.id)
@@ -3084,7 +3140,19 @@ async function getConnectedWork(
       }
       return textMatchesObjectSearch(row.contentText ?? '', names, tokens);
     })
-    .slice(0, 12);
+    .slice(0, 12)
+    .map((row) => ({
+      ...row,
+      contentText: excerpts.get(row.id)?.text ?? row.contentText,
+      reason:
+        reasons.get(row.id) ??
+        (row.sourceEntityId === object.id ||
+        factRawEventIdSet.has(row.id) ||
+        artifactRawEventIdSet.has(row.id)
+          ? 'Linked evidence'
+          : 'Possible match from the wording'),
+      ...(excerpts.has(row.id) ? { startMs: excerpts.get(row.id)?.startMs } : {}),
+    }));
 
   const calendarConditions = [];
   const linkedCalendarIds = linkedCalendarRows.map((row) => row.calendarEventId);
