@@ -83,11 +83,9 @@ updates its own indicator.
 The complete four-stage loop lives on `/how-it-works`. Its inputs group
 conversations, meetings and documents, and delivery and incidents. Three
 representative events lead to a record and a compact assistant exchange across
-web, Slack, Telegram, and a connected AI agent. Proposal review and separate
-permissions for external tools remain visible. Wide layouts
+web, Slack, Telegram, and a connected AI agent. Proposal review remains visible. Wide layouts
 use one row, medium layouts a 2 × 2 grid without decorative connectors, and
-narrow layouts stack stages. One-shot source-to-answer, external-agent and
-inbound-MCP diagrams retain their complete static paths without JavaScript.
+narrow layouts stack stages. One-shot source-to-answer and external-agent diagrams retain their complete static paths without JavaScript.
 
 ## Navigation and destinations
 
@@ -116,11 +114,7 @@ site. Notion stays under Integrations, never as a vs page.
 Works-with pages live under `/integrations` (Linear, Jira, Notion, HubSpot,
 Attio, Pipedrive). Linear and Notion have native capture. The Notion page links
 directly to its source panel in Connections.
-Jira and Confluence presets use an endpoint Atlassian retired. Identify the
-affected presets as unavailable until a replacement is verified. Native
-capture for Jira, Attio, and Pipedrive remains planned. `/integrations/mcp` is the general
-guide for connecting third-party MCP servers to The Timeline Agent, distinct
-from `/agents`. Retired `/compare/{hubspot,jira,linear,notion}` URLs
+Jira, Confluence, Attio, and Pipedrive remain planned. The retired MCP guide redirects to the integration directory. Retired `/compare/{hubspot,jira,linear,notion}` URLs
 permanent-redirect to the matching integrations page.
 
 The Features hub links to timeline, cited questions, daily updates, boards,
@@ -150,11 +144,7 @@ frame. The
 homepage shows proof shots in alternating split rows (screenshot beside the
 copy, stacked on small screens): voice notes, work record, stored cited Ask
 answer, client record, and daily update. On small screens those landscape
-frames retain the same 16×10 aspect ratio. `/agents` pairs the current Agent
-tools screen with a read-out / write-in diagram for external agents.
-`/integrations/mcp` has a
-separate inbound live-lookup diagram for The Timeline Agent calling third-party
-MCP tools. The use-case hub groups catch-up and decisions, follow-through, and
+frames retain the same 16×10 aspect ratio. `/agents` illustrates how external agents read and contribute. The use-case hub groups catch-up and decisions, follow-through, and
 picking up work. Referenced screenshot files are
 inventory-tested so a missing asset fails CI instead of shipping as a silent
 placeholder. Public screenshot URLs carry a hash of the committed PNG bytes so recaptures invalidate optimized variants. Ask
@@ -171,31 +161,20 @@ separate page jobs without repeating the authenticated application's density. Mo
 hierarchy, use transforms and opacity, and opt in only under
 `prefers-reduced-motion: no-preference`; the default HTML is a complete static
 narrative. Public pages still use one lime signal, hairline structure, and no
-decorative AI gradients. Connector references distinguish native ingestion
-(GitHub, Linear, Google Drive, Monday.com, Slack, and Sentry), hosted live MCP
-access, local-desktop MCP access, and planned support. Local-desktop entries
-must never imply they connect from hosted Timeline; planned integrations remain clearly unavailable; links to explanatory pages
-must not suggest that the connection itself can be enabled. The landing claim owns the largest display
+decorative AI gradients. Connector references distinguish native ingestion and planned support. Links to explanatory pages must not suggest that the connection itself can be enabled. The landing claim owns the largest display
 scale. Integration directory and connector-detail titles use a subordinate,
 capped display scale so long provider headlines preserve the first viewport's
 explanation and evidence.
 Review dates, implementation labels and indexing state belong in metadata and
 the typed content manifest. Visible capability labels explain the available
-connection: native sync, live lookup, local-only access or coming later.
-Public copy explains the same truth through customer actions and constraints:
-what enters the record, what is looked up only on request, what requires local
-setup, and what cannot be connected yet.
-The integration directory is a chooser before a guide. Three prominent local
-links lead to capture, native sync and live lookup, with a subordinate link
-to planned integrations. Telegram
+connection and its capture scope. The directory links to capture, native sync and planned integrations. Telegram
 and Slack conversation capture lead the compact capture rows; email forwarding,
 meeting transcripts, ingest webhooks and websites remain available with their
 existing boundaries. Capture details and limits stay in closed native
 disclosures. Six native provider connectors have descriptive rows with visible
-Native sync labels. Live lookup and planned integrations have distinct groups;
-Local-desktop and complete provider lists use disclosures. Provider detail pages
+Native sync labels. Planned integrations have a separate disclosure. Provider detail pages
 supply the specific evidence examples; the directory prioritizes finding a source.
-The capability overview gives native sync, activity capture, and live lookup
+The capability overview gives native sync and activity capture
 one short column each on wider screens, with coverage and permission details
 grouped below. On phones both groups stack in reading order. Keep the provider
 limits one link away and explain that connected Slack channels and Telegram
@@ -378,30 +357,26 @@ remain separate. Source entries may arrive once with a brief transform/opacity
 sequence; content is visible by default and reduced motion is static.
 
 Integration details use short benefit headlines, explicit capability labels and
-provider-specific evidence previews. Native sync, deliberate capture, live MCP
-lookup and planned integrations must be distinguishable in the first viewport.
+provider-specific evidence previews. Native sync, deliberate capture and planned integrations must be distinguishable in the first viewport.
 Provider setup and recovery belong in anchored sections after the value and
 example; do not duplicate raw errors or OAuth prerequisites in the hero.
 Native pages preserve captured-record lists, provider ownership, permissions,
 limits, recipes and FAQ content. Questions are one way to use the work record,
 not the whole pitch. Planned integrations show Today and Planned alongside the
 introduction and link to available sources, never an unavailable connect flow.
-MCP introduces live lookup beside the hero and keeps inbound tools separate
-from external agents reading Timeline. Websites shows capture history before
+Websites shows capture history before
 its concrete scan price. Related tools use compact rows with readable status.
 
 The use-case hub pairs its introduction with an illustrative shared record,
 then groups six distinct outcomes by the visitor’s job. The integrations hub
-leads with capture, native history and live-lookup choices, followed by a
+leads with capture, native history choices, followed by a
 compact two-column directory that stacks on mobile. Planned support is
 subordinate and explicitly unavailable. Keep complete capture boundaries in
 native disclosures; do not use long connector introductions as directory copy.
 
 Agents keeps its copyable setup command visible beside the introduction and a
-read/contribute example. Notes add evidence, not canonical changes. The
-connection screenshot supports access instructions below; manual commands,
-scopes and key details belong in an optional disclosure. Keep the distinction
-between external agents reading Timeline and Timeline looking up external tools.
+read/contribute example. Notes add evidence, not canonical changes. Manual commands,
+scopes and key details belong in an optional disclosure. Show how external agents can read and contribute to Timeline.
 Native connector pages retain local section links. Telegram, MCP guides,
 works-with pages and Trust keep a compact reading rhythm. Keep one idea per paragraph and
 avoid repeating capture, approval and citation explanations. Policy detail uses

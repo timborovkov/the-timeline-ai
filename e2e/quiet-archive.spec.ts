@@ -272,7 +272,6 @@ const headingRouteGroups = {
     '/app/team/audit',
     '/app/team/integrations',
     '/app/team/integrations/audit',
-    '/app/team/mcp-servers',
     '/app/team/mcp-share',
     '/app/connect-agent',
   ],

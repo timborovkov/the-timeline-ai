@@ -58,7 +58,7 @@ export function CompareHubPage() {
           >
             Integrations
           </Link>
-          , with native sync, MCP lookup, and coming-soon tools labelled for what ships today.
+          , with native sync and coming-soon tools labelled for what ships today.
         </p>
       </section>
 

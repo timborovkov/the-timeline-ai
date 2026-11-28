@@ -114,8 +114,6 @@ function summary(
     meetingMinutesUsed: 0,
     nativeIntegrations: 0,
     integrationErrors: 0,
-    mcpServers: 0,
-    mcpErrors: 0,
     ...overrides,
   };
 }
@@ -161,7 +159,7 @@ function model(
         available: true,
       },
     ],
-    mcpCatalogAvailable: [],
+    plannedCatalog: [],
     ingestWebhookList: [],
     activeShareIds: [],
     teamSourceRows: [
@@ -224,7 +222,6 @@ function model(
         lastConnectedAt: '2026-06-01T00:00:00.000Z',
       },
     ],
-    mcpServerRows: [],
     ...overrides,
   };
 }
@@ -325,6 +322,7 @@ describe('SourcesPageView', () => {
     expect(window.location.pathname).toBe('/app/connections/agent-tools');
     expect(window.location.search).toBe('');
     expect(screen.getByText('Agent access')).toBeTruthy();
+    expect(screen.queryByText('Agent MCP servers')).toBeNull();
     expect(screen.queryByText('Connected providers')).toBeNull();
 
     act(() => {
@@ -368,7 +366,7 @@ describe('SourcesPageView', () => {
       />,
     );
     await openTab('Agent tools');
-    const opener = screen.getByRole('link', { name: 'Open Agent MCP servers details' });
+    const opener = screen.getByRole('link', { name: 'Open Timeline MCP endpoint details' });
     const modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
     opener.dispatchEvent(modified);
     expect(modified.defaultPrevented).toBe(false);
@@ -382,9 +380,9 @@ describe('SourcesPageView', () => {
     try {
       opener.focus();
       await user.keyboard('{Enter}');
-      expect(await screen.findByRole('dialog', { name: 'Agent MCP servers' })).toBeTruthy();
+      expect(await screen.findByRole('dialog', { name: 'Timeline MCP endpoint' })).toBeTruthy();
       expect(prevented).toBe(true);
-      expect(window.location.hash).toBe('#agent-mcp');
+      expect(window.location.hash).toBe('#timeline-mcp');
       await user.keyboard('{Escape}');
       await waitFor(() => {
         expect(document.activeElement).toBe(opener);
@@ -392,106 +390,6 @@ describe('SourcesPageView', () => {
     } finally {
       document.removeEventListener('click', recordDefault);
     }
-  });
-
-  it('keeps native-named MCP catalog entries off the page until that provider sheet opens', async () => {
-    const user = userEvent.setup();
-    renderPage(
-      <SourcesPageView
-        params={{}}
-        active={{ teamName: 'Acme Labs' }}
-        isAdmin
-        summary={summary()}
-        model={model({
-          mcpCatalogAvailable: [
-            {
-              id: 'linear',
-              label: 'Linear',
-              description: 'Linear MCP tools.',
-              logo: '/connectors/linear.svg',
-              category: 'project-management',
-              kind: 'mcp',
-              status: 'mcp_available',
-              ingestStatus: 'coming_soon',
-              featured: false,
-              examplePrompt: 'What is blocked in Linear?',
-            },
-            {
-              id: 'notion',
-              label: 'Notion',
-              description: 'Notion MCP tools.',
-              logo: '/connectors/notion.svg',
-              category: 'productivity',
-              kind: 'mcp',
-              status: 'mcp_available',
-              ingestStatus: 'coming_soon',
-              featured: false,
-              examplePrompt: 'What is in the runbook?',
-            },
-          ],
-        })}
-      />,
-    );
-
-    expect(document.querySelectorAll('#linear')).toHaveLength(1);
-    expect(screen.queryByText('Notion')).toBeNull();
-
-    await openTab('Agent tools');
-    await user.click(screen.getByRole('link', { name: 'Open Agent MCP servers details' }));
-    const agent = await screen.findByRole('dialog', { name: 'Agent MCP servers' });
-    expect(within(agent).getByText('Notion')).toBeTruthy();
-    expect(within(agent).queryByText('Linear')).toBeNull();
-    await user.keyboard('{Escape}');
-
-    await openTab('Sources');
-    await user.click(screen.getByRole('link', { name: 'Open Linear details' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Linear' });
-    expect(within(dialog).getByText('MCP')).toBeTruthy();
-  });
-
-  it('keeps an MCP-only native-named server manageable from the provider sheet', async () => {
-    const user = userEvent.setup();
-    const pageModel = model({
-      blockingAttentionCount: 0,
-      connectedRows: [],
-      ownedConnections: [],
-      teamSourceRows: [],
-      mcpServerRows: [
-        {
-          id: 'mcp-linear',
-          name: 'Linear',
-          url: 'https://mcp.linear.app',
-          authType: 'oauth',
-          enabled: true,
-          cachedTools: [],
-          disabledTools: [],
-          toolsCachedAt: null,
-          lastError: null,
-        },
-      ],
-    });
-    renderPage(
-      <SourcesPageView
-        params={{}}
-        active={{ teamName: 'Acme Labs' }}
-        isAdmin
-        summary={summary({ attention: 0 })}
-        model={pageModel}
-      />,
-    );
-
-    expect(document.querySelectorAll('#linear')).toHaveLength(1);
-    expect(screen.getByRole('link', { name: 'Open Linear details' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Connect: linear' })).toBeNull();
-
-    await openTab('Agent tools');
-    expect(screen.queryByText('https://mcp.linear.app')).toBeNull();
-    await openTab('Sources');
-
-    await user.click(screen.getByRole('link', { name: 'Open Linear details' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Linear' });
-    expect(within(dialog).getByText('MCP')).toBeTruthy();
-    expect(within(dialog).getByText('https://mcp.linear.app')).toBeTruthy();
   });
 
   it('opens and switches provider sheets on fragment-only navigation', async () => {
@@ -537,16 +435,10 @@ describe('SourcesPageView', () => {
     expect(within(github).getByText('Your accounts')).toBeTruthy();
 
     act(() => {
-      window.history.pushState(null, '', '/app/connections/sources#agent-mcp');
+      window.history.pushState(null, '', '/app/connections/sources#timeline-mcp');
     });
-    const agent = await screen.findByRole('dialog', { name: 'Agent MCP servers' });
-    expect(within(agent).getByText(/live tool access/i)).toBeTruthy();
-    expect(within(agent).getByText(/team-visible evidence/i)).toBeTruthy();
-    expect(
-      within(agent).getByText(/personal-server results stay private to the owner/i),
-    ).toBeTruthy();
-    expect(within(agent).queryByText(/captured as private evidence/i)).toBeNull();
-    expect(within(agent).queryByText(/team-server results are captured as private/i)).toBeNull();
+    const agent = await screen.findByRole('dialog', { name: 'Timeline MCP endpoint' });
+    expect(within(agent).getByRole('link', { name: 'Agent install guide' })).toBeTruthy();
     expect(
       screen.getByRole('tab', { name: 'Agent tools', hidden: true }).getAttribute('aria-selected'),
     ).toBe('true');
@@ -557,127 +449,6 @@ describe('SourcesPageView', () => {
     const githubSection = await screen.findByRole('dialog', { name: 'GitHub' });
     expect(within(githubSection).getByRole('heading', { name: 'Team sync' })).toBeTruthy();
     expect(document.getElementById('github-team-sources')).toBeTruthy();
-  });
-
-  it('lists Figma and other local-only MCP entries as Coming soon without a connect action', async () => {
-    renderPage(
-      <SourcesPageView
-        params={{}}
-        active={{ teamName: 'Acme Labs' }}
-        isAdmin
-        summary={summary()}
-        model={model({
-          mcpCatalogAvailable: [
-            {
-              id: 'figma',
-              label: 'Figma',
-              description: 'Design file activity.',
-              logo: '/connectors/figma.svg',
-              category: 'productivity',
-              kind: 'mcp',
-              status: 'mcp_local',
-              ingestStatus: 'coming_soon',
-              featured: true,
-              examplePrompt: 'Show recent design changes.',
-            },
-            {
-              id: 'hubspot',
-              label: 'HubSpot',
-              description: 'CRM ingestion is planned.',
-              logo: '/connectors/hubspot.svg',
-              category: 'crm',
-              kind: 'mcp',
-              status: 'coming_soon',
-              ingestStatus: 'coming_soon',
-              featured: true,
-              examplePrompt: 'Which deals slipped?',
-            },
-          ],
-        })}
-      />,
-    );
-
-    expect(screen.queryByText('Figma')).toBeNull();
-    expect(screen.queryByText('Local setup only')).toBeNull();
-    const user = await openTab('Agent tools');
-    expect(screen.getByLabelText('Search agent tools')).toBeTruthy();
-    expect(screen.getAllByText('Coming soon').length).toBeGreaterThan(0);
-    expect(screen.getByText('Figma')).toBeTruthy();
-    expect(screen.getByText('HubSpot')).toBeTruthy();
-    await user.type(screen.getByLabelText('Search agent tools'), 'figma');
-    expect(screen.getByText('Figma')).toBeTruthy();
-    expect(screen.queryByText('HubSpot')).toBeNull();
-    await user.clear(screen.getByLabelText('Search agent tools'));
-    expect(screen.queryByText('Local setup only')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Local setup only' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
-
-    await user.click(screen.getByRole('link', { name: 'Open Agent MCP servers details' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Agent MCP servers' });
-    expect(within(dialog).queryByText('Figma')).toBeNull();
-    expect(within(dialog).queryByText('Local setup only')).toBeNull();
-  });
-
-  it('keeps Agent MCP servers when search matches a catalog tool or connected server', async () => {
-    const user = userEvent.setup();
-    renderPage(
-      <SourcesPageView
-        params={{}}
-        active={{ teamName: 'Acme Labs' }}
-        isAdmin
-        summary={summary({ attention: 0 })}
-        model={model({
-          blockingAttentionCount: 0,
-          mcpCatalogAvailable: [
-            {
-              id: 'notion',
-              label: 'Notion',
-              description: 'Workspace pages and databases.',
-              logo: '/connectors/notion.svg',
-              category: 'productivity',
-              kind: 'mcp',
-              status: 'mcp_available',
-              ingestStatus: 'coming_soon',
-              featured: false,
-              examplePrompt: 'What is in the runbook?',
-            },
-          ],
-          mcpServerRows: [
-            {
-              id: 'mcp-stripe',
-              name: 'Stripe MCP',
-              url: 'https://mcp.stripe.com',
-              authType: 'oauth',
-              enabled: true,
-              cachedTools: [],
-              disabledTools: [],
-              toolsCachedAt: null,
-              lastError: null,
-            },
-          ],
-        })}
-      />,
-    );
-
-    await openTab('Agent tools');
-    expect(screen.getByText('Agent MCP servers')).toBeTruthy();
-    expect(screen.getByText('Timeline MCP endpoint')).toBeTruthy();
-
-    await user.type(screen.getByLabelText('Search agent tools'), 'notion');
-    expect(screen.getByText('Agent MCP servers')).toBeTruthy();
-    expect(screen.queryByText('Timeline MCP endpoint')).toBeNull();
-    expect(screen.queryByText('No matching tools.')).toBeNull();
-
-    await user.clear(screen.getByLabelText('Search agent tools'));
-    await user.type(screen.getByLabelText('Search agent tools'), 'stripe');
-    expect(screen.getByText('Agent MCP servers')).toBeTruthy();
-    expect(screen.queryByText('Timeline MCP endpoint')).toBeNull();
-    expect(screen.queryByText('No matching tools.')).toBeNull();
-
-    await user.clear(screen.getByLabelText('Search agent tools'));
-    await user.type(screen.getByLabelText('Search agent tools'), 'figma-not-a-tool');
-    expect(screen.getByText('No matching tools.')).toBeTruthy();
-    expect(screen.queryByText('Agent MCP servers')).toBeNull();
   });
 
   it('opens a provider details sheet with accounts, team sync, and visibility', async () => {
@@ -1051,21 +822,6 @@ describe('SourcesPageView', () => {
     const dialog = await screen.findByRole('dialog', { name: 'GitHub' });
     expect(within(dialog).getByText(/Paused: GitHub hasn't responded/)).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Resume' })).toBeTruthy();
-  });
-
-  it('toasts MCP OAuth success instead of a page banner', () => {
-    renderPage(
-      <SourcesPageView
-        params={{ connected: '1' }}
-        active={{ teamName: 'Acme' }}
-        isAdmin
-        summary={summary()}
-        model={model()}
-      />,
-    );
-
-    expect(notify.notifySuccess).toHaveBeenCalledWith('integrations:oauth', 'MCP server connected');
-    expect(screen.queryByText(/MCP server connected successfully/i)).toBeNull();
   });
 
   it('toasts connection errors without a page banner', () => {

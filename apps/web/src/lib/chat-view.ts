@@ -37,14 +37,12 @@ const PAGE_LABELS: Record<string, string> = {
   'team/integrations': 'Connections',
   'team/slack': 'Slack',
   'team/telegram': 'Telegram',
-  'team/mcp-servers': 'MCP servers',
   'team/mcp-share': 'Connect your agent',
   'connect-agent': 'Connect your agent',
   'team/audit': 'Audit',
   'team/jobs': 'Job recovery',
   'team/reconciliation': 'Reconciliation',
   'me/connections': 'Provider accounts',
-  'me/mcp-servers': 'Personal MCP',
 };
 
 const CHAT_VIEW_LABEL_MAX = 80;

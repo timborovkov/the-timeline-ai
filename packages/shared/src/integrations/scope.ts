@@ -459,7 +459,7 @@ export function createIntegrationScope(deps: {
     return db
       .select()
       .from(integrationsTable)
-      .where(eq(integrationsTable.teamId, teamId))
+      .where(and(eq(integrationsTable.teamId, teamId), ne(integrationsTable.provider, 'mcp')))
       .orderBy(desc(integrationsTable.createdAt));
   }
 

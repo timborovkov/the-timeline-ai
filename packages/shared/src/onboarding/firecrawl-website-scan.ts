@@ -1,5 +1,5 @@
 import { getEnv } from '#src/env.js';
-import { validateMcpUrl } from '#src/mcp/auth.js';
+import { validatePublicUrl } from '#src/http/public-url.js';
 import {
   parsePublicWebsiteUrl,
   WEBSITE_SCAN_PAGE_CAP,
@@ -138,7 +138,7 @@ function canonicalizePublicHref(raw: string): URL | null {
   const parsed = parsePublicWebsiteUrl(raw);
   if ('error' in parsed) return null;
   const url = new URL(parsed.href);
-  if (validateMcpUrl(url.toString())) return null;
+  if (validatePublicUrl(url.toString())) return null;
   url.hash = '';
   return url;
 }

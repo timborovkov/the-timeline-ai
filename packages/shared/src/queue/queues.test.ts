@@ -91,6 +91,7 @@ class FakeQueue {
     this.schedulerCalls.push({ id, repeatOpts, template });
     return Promise.resolve();
   });
+  removeJobScheduler = vi.fn(() => Promise.resolve(true));
   removeRepeatable = vi.fn(() => Promise.resolve(true));
   getJob = vi.fn((jobId: string) =>
     Promise.resolve(this.jobs.has(jobId) ? new FakeJob(this, jobId) : null),
@@ -1539,7 +1540,9 @@ describe('queue wrappers', () => {
     await queues.scheduleOverdueScan();
     await queues.scheduleCalendarRecurrenceMaterialization();
     await queues.scheduleJanitorSweep();
-    await queues.scheduleMcpHealthPing();
+    await queues.retireMcpHealthSchedule();
+    expect(fakes.queues[3]?.removeJobScheduler).toHaveBeenCalledWith('mcp-health-tick-5min');
+    expect(fakes.queues[3]?.schedulerCalls).toEqual([]);
     await queues.scheduleDailyDigest();
 
     expect(fakes.queues[0]?.schedulerCalls[0]).toMatchObject({
@@ -1556,11 +1559,6 @@ describe('queue wrappers', () => {
       id: 'janitor-tick',
       repeatOpts: { pattern: '*/5 * * * *' },
       template: { name: 'sweep', data: {} },
-    });
-    expect(fakes.queues[3]?.schedulerCalls[0]).toMatchObject({
-      id: 'mcp-health-tick-5min',
-      repeatOpts: { pattern: '*/5 * * * *' },
-      template: { name: 'mcp-health-tick', data: {} },
     });
     expect(fakes.queues[4]?.schedulerCalls[0]).toMatchObject({
       id: 'daily-digest-1200-utc',

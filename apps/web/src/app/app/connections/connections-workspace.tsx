@@ -16,9 +16,6 @@ import {
   directoryHashOwnerId,
   isConnectionsToolSheet,
   parseConnectionsLocation,
-  partitionAdvancedMcpCatalog,
-  partitionMcpCatalog,
-  partitionMcpServers,
 } from '@/app/app/connections/connection-directory';
 import { ConnectionsDirectory } from '@/app/app/connections/connections-directory';
 import { ConnectionsTabs } from '@/app/app/connections/connections-tabs';
@@ -110,18 +107,6 @@ export function ConnectionsWorkspace({
   const providers = useMemo(
     () => [email, ...connected, ...available],
     [available, connected, email],
-  );
-  const mcpByProvider = useMemo(
-    () => partitionMcpCatalog(model.mcpCatalogAvailable, model.nativeCatalog),
-    [model.mcpCatalogAvailable, model.nativeCatalog],
-  );
-  const mcpServers = useMemo(
-    () => partitionMcpServers(model.mcpServerRows, model.nativeCatalog),
-    [model.mcpServerRows, model.nativeCatalog],
-  );
-  const advancedCatalog = useMemo(
-    () => partitionAdvancedMcpCatalog(mcpByProvider.advanced),
-    [mcpByProvider.advanced],
   );
   const [tab, setTab] = useState<ConnectionsTab>(initialTab ?? 'sources');
   const [hash, setHash] = useState<string | null>(initialHash ?? null);
@@ -255,9 +240,7 @@ export function ConnectionsWorkspace({
         {tab === 'agent' ? (
           <ConnectionsAgentTools
             isAdmin={isAdmin}
-            mcpServers={mcpServers.advanced}
-            connectable={advancedCatalog.connectable}
-            comingSoon={advancedCatalog.comingSoon}
+            comingSoon={model.plannedCatalog}
             query={query}
             selectedId={openToolSheet}
             onOpenSheet={openHash}
@@ -286,8 +269,6 @@ export function ConnectionsWorkspace({
             ? model.ownedConnections.filter((row) => row.provider === openProvider.id)
             : []
         }
-        mcpCatalog={openProvider ? (mcpByProvider.byProviderId.get(openProvider.id) ?? []) : []}
-        mcpServers={openProvider ? (mcpServers.byProviderId.get(openProvider.id) ?? []) : []}
         inboundEmail={inboundEmail}
         telegramSetup={telegramSetup}
       />
@@ -297,8 +278,6 @@ export function ConnectionsWorkspace({
           if (!nextOpen) closeSheet();
         }}
         isAdmin={isAdmin}
-        mcpServers={mcpServers.advanced}
-        mcpCatalog={advancedCatalog.connectable}
         webhooks={model.ingestWebhookList}
       />
     </div>

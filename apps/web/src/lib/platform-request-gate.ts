@@ -15,7 +15,7 @@ import { ACCOUNT_SETTINGS_PATH } from '@/lib/auth-redirect';
 import { db } from '@/lib/db';
 
 const PERSONAL_PATHS =
-  /\/(?:oauth|auth|mcp-keys|ingest-webhooks|calendar-subscription|integrations|connections|mcp-servers|mcp-share|connect-agent|agent-provisioning|telegram|slack|legal|billing)(?:\/|$)/;
+  /\/(?:oauth|auth|mcp-keys|ingest-webhooks|calendar-subscription|integrations|connections|mcp-share|connect-agent|agent-provisioning|telegram|slack|legal|billing)(?:\/|$)/;
 
 export function isPersonalAccountPath(path: string): boolean {
   return path === ACCOUNT_SETTINGS_PATH || PERSONAL_PATHS.test(path);

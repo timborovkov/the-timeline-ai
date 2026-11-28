@@ -13,8 +13,6 @@ import { IntegrationsCatalog } from '@/components/integrations/catalog';
 import { ConnectedIntegrations } from '@/components/integrations/connected';
 import type { IngestWebhookRow } from '@/components/integrations/ingest-webhooks';
 import { IngestWebhooksUi } from '@/components/integrations/ingest-webhooks';
-import { McpCatalog } from '@/components/integrations/mcp-catalog';
-import { AddCustomMcpServerLauncher, McpServersUi } from '@/components/integrations/mcp-servers';
 import { TeamSourcesUi } from '@/components/integrations/provider-connections';
 import { PageHeader } from '@/components/page-header';
 import { RedirectActionToast } from '@/components/redirect-action-toast';
@@ -27,7 +25,6 @@ type ConnectedIntegrationUiRow = Parameters<typeof ConnectedIntegrations>[0]['co
 type ConnectedMemberOption = NonNullable<
   Parameters<typeof ConnectedIntegrations>[0]['members']
 >[number];
-type McpServerUiRow = Parameters<typeof McpServersUi>[0]['servers'][number];
 
 interface IntegrationsPageParams {
   connected?: string;
@@ -65,7 +62,7 @@ export function IntegrationsPageView({
       <RedirectActionToast
         id="integrations:oauth"
         error={params.error ? connectionErrorMessage(params.error) : null}
-        success={params.connected ? 'MCP server connected' : null}
+        success={params.connected ? 'Source connected' : null}
       />
 
       {model.blockingAttentionCount > 0 ? (
@@ -96,12 +93,7 @@ export function IntegrationsPageView({
         <NativeIntegrationsSection catalog={model.nativeCatalog} />
       ) : null}
 
-      <AdvancedIntegrationSection
-        isAdmin={model.isAdmin}
-        webhooks={model.ingestWebhookList}
-        mcpServerRows={model.mcpServerRows}
-        mcpCatalog={model.mcpCatalogAvailable}
-      />
+      <AdvancedIntegrationSection isAdmin={model.isAdmin} webhooks={model.ingestWebhookList} />
 
       {!model.hasAnything ? <NoSourcesState isAdmin={model.isAdmin} /> : null}
     </div>
@@ -114,7 +106,6 @@ function IntegrationPageActions({ isAdmin }: { isAdmin: boolean }) {
       <ActionChip href="/app/connections/sources" label="Provider accounts →" />
       <ActionChip href="/app/team/integrations/audit" label="Audit log →" />
       {isAdmin ? <ActionChip href="/app/team/jobs" label="Job recovery →" /> : null}
-      <ActionChip href="/app/me/mcp-servers" label="Personal MCP →" />
     </div>
   );
 }
@@ -250,54 +241,21 @@ function IngestWebhookSection({ webhooks }: { webhooks: IngestWebhookRow[] }) {
   );
 }
 
-function McpCatalogSection({ catalog }: { catalog: IntegrationsPageModel['mcpCatalogAvailable'] }) {
-  return (
-    <section className="space-y-3 pt-4 first:pt-0">
-      <h3 className="text-sm font-medium text-fg">MCP servers</h3>
-      <p className="text-sm text-fg-muted">
-        MCP servers give the agent live tool access. Successful tool results are captured as private
-        evidence for reconciliation; passive provider activity still needs native sync or custom
-        ingestion.
-      </p>
-      <McpCatalog
-        localConnectionsEnabled={process.env.NODE_ENV !== 'production'}
-        entries={catalog.map((c) => ({
-          id: c.id,
-          label: c.label,
-          description: c.description,
-          logo: c.logo,
-          category: c.category,
-          authType: c.mcpAuthType ?? null,
-          authHint: c.mcpAuthHint ?? null,
-          status: c.status,
-          ingestStatus: c.ingestStatus,
-        }))}
-      />
-    </section>
-  );
-}
-
 function AdvancedIntegrationSection({
   isAdmin,
   webhooks,
-  mcpServerRows,
-  mcpCatalog,
   hideHeading = false,
 }: {
   isAdmin: boolean;
   webhooks: IngestWebhookRow[];
-  mcpServerRows: McpServerUiRow[];
-  mcpCatalog: IntegrationsPageModel['mcpCatalogAvailable'];
   hideHeading?: boolean;
 }) {
-  const hasContent =
-    isAdmin || webhooks.length > 0 || mcpServerRows.length > 0 || mcpCatalog.length > 0;
-  if (!hasContent) return null;
+  if (!isAdmin) return null;
   return (
     <section className="space-y-4" aria-labelledby="advanced-integration-tools">
       {hideHeading ? (
         <h3 id="advanced-integration-tools" className="sr-only">
-          Agent MCP servers and webhooks
+          Timeline MCP and webhooks
         </h3>
       ) : (
         <>
@@ -310,16 +268,9 @@ function AdvancedIntegrationSection({
           </p>
         </>
       )}
-      {isAdmin ? (
-        <div className="space-y-2">
-          <AddCustomMcpServerLauncher ownership="team" />
-        </div>
-      ) : null}
       <div className="space-y-5 py-5">
-        {isAdmin ? <McpEndpointSection /> : null}
-        {mcpServerRows.length > 0 ? <McpServersUi hideAddButton servers={mcpServerRows} /> : null}
-        {isAdmin ? <IngestWebhookSection webhooks={webhooks} /> : null}
-        {mcpCatalog.length > 0 ? <McpCatalogSection catalog={mcpCatalog} /> : null}
+        <McpEndpointSection />
+        <IngestWebhookSection webhooks={webhooks} />
       </div>
     </section>
   );
@@ -330,7 +281,7 @@ function NoSourcesState({ isAdmin }: { isAdmin: boolean }) {
     <EmptyState
       icon={Plug}
       title="No sources connected yet"
-      body="Connect a native provider to sync work into the timeline, or add an MCP-compatible server for live agent tool access."
+      body="Connect a native provider to sync work into the timeline."
     >
       {isAdmin ? (
         <Button asChild variant="outline" size="sm">

@@ -30,7 +30,7 @@ Fill in at minimum:
 - `AUTH_SECRET` — `openssl rand -base64 32`
 - `OPENROUTER_API_KEY` — a funded development key for demo indexing, semantic search, and AI features.
 - `FIRECRAWL_API_KEY` — enables website scanning with Firecrawl Cloud. Firecrawl Local accepts a loopback origin outside production (see below).
-- `SECRETS_ENCRYPTION_KEY` — 32-byte base64 key required as soon as you connect any integration or custom MCP server. Generate with `openssl rand -base64 32`. See [integrations setup](integrations.md).
+- `SECRETS_ENCRYPTION_KEY` — 32-byte base64 key required as soon as you connect any integration. Generate with `openssl rand -base64 32`. See [integrations setup](integrations.md).
 
 Other third-party service keys can stay empty for the demo.
 

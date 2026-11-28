@@ -30,14 +30,14 @@ return 1
 `;
 
 export function requestBudgetIdentity(
-  provider: NativeProviderId | 'telegram' | 'mcp',
+  provider: NativeProviderId | 'telegram',
   identity: string,
 ): string {
   return `provider-request:${provider}:${createHash('sha256').update(identity).digest('hex')}`;
 }
 
 export async function reserveProviderRequest(
-  provider: NativeProviderId | 'telegram' | 'mcp',
+  provider: NativeProviderId | 'telegram',
   key: string,
   intervalMs = 0,
   externalAccountId?: string,
@@ -59,11 +59,11 @@ export async function reserveProviderRequest(
       intervalMs,
     ),
   );
-  if (retry > now && (provider === 'telegram' || provider === 'mcp'))
+  if (retry > now && provider === 'telegram')
     throw Object.assign(new Error(`${provider} request budget paused`), {
       retryAt: new Date(retry),
     });
-  if (retry > now && provider !== 'telegram' && provider !== 'mcp')
+  if (retry > now && provider !== 'telegram')
     throw new ProviderRateLimitError({
       provider,
       scope: 'requests',

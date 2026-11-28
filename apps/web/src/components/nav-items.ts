@@ -100,11 +100,9 @@ const NAV_ITEMS: readonly NavItem[] = [
       '/app/team/telegram',
       '/app/team/slack',
       '/app/team/integrations',
-      '/app/team/mcp-servers',
       '/app/team/mcp-share',
       '/app/connect-agent',
       '/app/me/connections',
-      '/app/me/mcp-servers',
     ],
   },
   {

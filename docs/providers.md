@@ -43,7 +43,6 @@ Current categories include:
 - Telegram and Slack conversation surfaces;
 - Atlassian Jira/Confluence, Stripe, Figma, and other catalog MCP
   servers; and
-- arbitrary remote MCP servers supplied by a customer.
 
 Before connection, the product must show the operator or server URL, requested
 permissions/auth method, personal-versus-team sharing, selected resources,

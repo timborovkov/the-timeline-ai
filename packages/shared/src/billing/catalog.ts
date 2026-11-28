@@ -176,7 +176,6 @@ export interface CapacityEntitlements {
   semanticSearchesPerMonth: number | null;
   recallMinutesPerMonth: number | null;
   concurrentRecallBots: number | null;
-  customMcpServers: number | null;
   costlyWorkerConcurrency: number | null;
 }
 
@@ -192,7 +191,6 @@ export const CAPACITY_BY_PLAN: Record<BillingPlanId, CapacityEntitlements> = {
     semanticSearchesPerMonth: 2_000,
     recallMinutesPerMonth: 60,
     concurrentRecallBots: 1,
-    customMcpServers: 0,
     costlyWorkerConcurrency: 1,
   },
   payg: {
@@ -206,7 +204,6 @@ export const CAPACITY_BY_PLAN: Record<BillingPlanId, CapacityEntitlements> = {
     semanticSearchesPerMonth: 20_000,
     recallMinutesPerMonth: 3_000,
     concurrentRecallBots: 2,
-    customMcpServers: 5,
     costlyWorkerConcurrency: 5,
   },
   team: {
@@ -220,7 +217,6 @@ export const CAPACITY_BY_PLAN: Record<BillingPlanId, CapacityEntitlements> = {
     semanticSearchesPerMonth: 50_000,
     recallMinutesPerMonth: 6_000,
     concurrentRecallBots: 3,
-    customMcpServers: 10,
     costlyWorkerConcurrency: 10,
   },
   business: {
@@ -234,7 +230,6 @@ export const CAPACITY_BY_PLAN: Record<BillingPlanId, CapacityEntitlements> = {
     semanticSearchesPerMonth: 100_000,
     recallMinutesPerMonth: 30_000,
     concurrentRecallBots: 5,
-    customMcpServers: 50,
     costlyWorkerConcurrency: 25,
   },
   enterprise: {
@@ -248,7 +243,6 @@ export const CAPACITY_BY_PLAN: Record<BillingPlanId, CapacityEntitlements> = {
     semanticSearchesPerMonth: null,
     recallMinutesPerMonth: null,
     concurrentRecallBots: null,
-    customMcpServers: null,
     costlyWorkerConcurrency: null,
   },
 };

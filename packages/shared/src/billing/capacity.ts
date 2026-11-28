@@ -3,7 +3,6 @@ import {
   billingUsageReservations,
   documentChunks,
   documents,
-  mcpServers,
   meetings,
   teamBillingAccounts,
   teamInvites,
@@ -198,7 +197,7 @@ export async function assertTeamWriteCapacity(input: {
  * Serialize concurrent member-seat count+claim on one DB client.
  * Callers must invoke this inside the membership/invite write transaction so
  * the advisory lock covers the subsequent insert. Hash key 4 is reserved for
- * member seats (0 Recall, 1 document writes, 2 chunks, 3 MCP).
+ * member seats (0 Recall, 1 document writes, 2 chunks).
  */
 /**
  * A pending invite holds a seat only while it is unexpired. Reactivating an
@@ -518,30 +517,6 @@ export async function assertTeamMemberSeatCapacity(input: {
     .where(eq(teams.id, input.teamId));
 }
 
-export async function assertTeamCustomMcpCapacity(input: {
-  db: Db;
-  teamId: string;
-  additionalServers?: number;
-}): Promise<void> {
-  const additionalServers = input.additionalServers ?? 1;
-  if (additionalServers <= 0) return;
-  const billing = billingScopeForDb(input.db, input.teamId);
-  const account = await billing.getAccount();
-  const entitlementsPlanId = effectiveBillingPlanId(account);
-  const cap = CAPACITY_BY_PLAN[entitlementsPlanId].customMcpServers;
-  if (cap === null) return;
-  const [row] = await input.db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(mcpServers)
-    .where(eq(mcpServers.teamId, input.teamId));
-  if ((row?.n ?? 0) + additionalServers > cap) {
-    throw new BillingAdmissionError(
-      admissionCodeForPlan(entitlementsPlanId),
-      'Custom MCP server limit reached for this plan',
-    );
-  }
-}
-
 function utcMonthStart(date = new Date()): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 }
@@ -563,7 +538,7 @@ export async function getTeamCapacityUsage(input: {
   const cap = CAPACITY_BY_PLAN[input.planId];
   const maxMembers = PLAN_CATALOG[input.planId].maxActiveMembers;
   const periodStart = utcMonthStart();
-  const [documentRow, storedBytes, chunkRow, memberRow, inviteRow, mcpRow, recallRow, turnRow] =
+  const [documentRow, storedBytes, chunkRow, memberRow, inviteRow, recallRow, turnRow] =
     await Promise.all([
       input.db
         .select({ n: sql<number>`count(*)::int` })
@@ -603,11 +578,6 @@ export async function getTeamCapacityUsage(input: {
         .then((rows) => rows[0]),
       input.db
         .select({ n: sql<number>`count(*)::int` })
-        .from(mcpServers)
-        .where(eq(mcpServers.teamId, input.teamId))
-        .then((rows) => rows[0]),
-      input.db
-        .select({ n: sql<number>`count(*)::int` })
         .from(meetings)
         .where(
           and(eq(meetings.teamId, input.teamId), inArray(meetings.status, ['joining', 'active'])),
@@ -641,12 +611,6 @@ export async function getTeamCapacityUsage(input: {
       label: 'Concurrent meeting notetakers',
       used: countOrZero(recallRow),
       limit: cap.concurrentRecallBots,
-    },
-    {
-      kind: 'custom_mcp_servers',
-      label: 'Custom MCP servers',
-      used: countOrZero(mcpRow),
-      limit: cap.customMcpServers,
     },
     {
       kind: 'documents',

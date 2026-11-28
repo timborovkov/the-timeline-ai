@@ -23,7 +23,6 @@ import {
   integrations,
   integrationSelections,
   legalAcceptances,
-  mcpServers,
   meetings,
   meetingTranscriptChunks,
   rawEvents,
@@ -451,7 +450,6 @@ async function readExpandedDemoCorpusSnapshot(): Promise<
     webhookCount,
     webhookRows,
     integrationRows,
-    mcpRows,
     onboardingCount,
     polarDealflowCount,
     corpusEventCount,
@@ -547,10 +545,6 @@ async function readExpandedDemoCorpusSnapshot(): Promise<
       .select({ provider: integrations.provider, enabled: integrations.enabled })
       .from(integrations)
       .where(eq(integrations.teamId, DEMO_IDS.team)),
-    db
-      .select({ enabled: mcpServers.enabled })
-      .from(mcpServers)
-      .where(eq(mcpServers.teamId, DEMO_IDS.team)),
     db
       .select({ value: count() })
       .from(teamOnboardingCompletions)
@@ -704,8 +698,6 @@ async function readExpandedDemoCorpusSnapshot(): Promise<
     disabledIntegrationProviders: integrationRows
       .filter((row) => row.enabled === false)
       .map((row) => row.provider),
-    mcpEnabled: mcpRows.some((row) => row.enabled),
-    mcpServerCount: mcpRows.length,
     corpusRawEventCount: Number(corpusEventCount[0]?.value ?? 0),
     northstarRawEventCount: Number(northstarEventCount[0]?.value ?? 0),
     corpusFactCount: Number(corpusFactCount[0]?.value ?? 0),

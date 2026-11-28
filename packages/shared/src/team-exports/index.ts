@@ -12,8 +12,6 @@ import {
   integrationSyncState,
   integrations,
   mcpOutboundKeys,
-  mcpOauthTokens,
-  mcpServers,
   meetingTranscriptChunks,
   meetings,
   objectChanges,
@@ -428,11 +426,6 @@ export async function buildTeamExportArchive(
           .from(integrationSelections)
           .where(inArray(integrationSelections.integrationId, integrationIds))
       : [];
-  const mcpRows = await input.db
-    .select()
-    .from(mcpServers)
-    .where(eq(mcpServers.teamId, input.teamId))
-    .orderBy(asc(mcpServers.createdAt), asc(mcpServers.id));
   const outboundKeyRows = await input.db
     .select()
     .from(mcpOutboundKeys)
@@ -446,11 +439,6 @@ export async function buildTeamExportArchive(
     })),
     ...syncRows.map((row) => ({ kind: 'integration_sync_state', ...row })),
     ...selectionRows.map((row) => ({ kind: 'integration_selection', ...row })),
-    ...mcpRows.map((row) => ({
-      kind: 'mcp_server',
-      ...omitKeys(row, ['authConfigCiphertext', 'authConfigIv', 'authConfigTag']),
-      secrets_omitted: Boolean(row.authConfigCiphertext),
-    })),
     ...outboundKeyRows.map((row) => ({
       kind: 'mcp_outbound_key',
       ...omitKeys(row, ['keyHash']),
@@ -560,10 +548,6 @@ export async function buildTeamExportArchive(
     .select({ value: count() })
     .from(calendarEvents)
     .where(hiddenCalendarEventFilter(input.teamId, input.requestedByUserId));
-  const oauthRows = await input.db
-    .select({ value: count() })
-    .from(mcpOauthTokens)
-    .where(eq(mcpOauthTokens.teamId, input.teamId));
   const hiddenFileCount =
     (hiddenDocVersionRows[0]?.value ?? 0) +
     hiddenEventFileRows.reduce(
@@ -580,10 +564,7 @@ export async function buildTeamExportArchive(
     calendar_events: hiddenCalendarRows[0]?.value ?? 0,
     files: hiddenFileCount,
     integration_secrets:
-      integrationRows.filter((row) => row.authSecretCiphertext).length +
-      mcpRows.filter((row) => row.authConfigCiphertext).length +
-      outboundKeyRows.length +
-      (oauthRows[0]?.value ?? 0),
+      integrationRows.filter((row) => row.authSecretCiphertext).length + outboundKeyRows.length,
   };
 
   const readme = [

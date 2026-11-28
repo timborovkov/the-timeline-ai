@@ -1152,7 +1152,6 @@ describe('POST /api/chat', () => {
               selectedToolGroups?: string[];
               omittedToolGroups?: string[];
               selectedNativeToolCount?: number;
-              mcpDiscoverySkipped?: boolean;
             };
           },
         ]
@@ -1169,7 +1168,6 @@ describe('POST /api/chat', () => {
         'pins',
       ],
       selectedNativeToolCount: 11,
-      mcpDiscoverySkipped: true,
     });
 
     await finishUi('I can update this once you confirm the exact status.');
@@ -1236,7 +1234,7 @@ describe('POST /api/chat', () => {
     });
   });
 
-  it('discovers MCP tools only for connected-source turns', async () => {
+  it('uses captured evidence tools for connected-source turns', async () => {
     const sourceMessage = {
       id: 'm-source',
       role: 'user',
@@ -1250,12 +1248,11 @@ describe('POST /api/chat', () => {
     const response = await POST(request(validBody({ messages: [sourceMessage] })));
 
     expect(response.status).toBe(200);
-    expect(fakes.fakeBuildMcpTools).toHaveBeenCalled();
+    expect(fakes.fakeBuildMcpTools).not.toHaveBeenCalled();
     const streamCall = fakes.fakeStreamChat.mock.calls.at(-1) as unknown as
       [{ tools?: Record<string, unknown> }] | undefined;
     expect(streamCall?.[0].tools).toMatchObject({
       search_timeline: { type: 'native' },
-      external_tool: { type: 'mcp' },
     });
   });
 
@@ -1535,9 +1532,8 @@ describe('POST /api/chat', () => {
     );
   });
 
-  it('tolerates new-session creation and MCP discovery failures by streaming without persistence', async () => {
+  it('tolerates new-session creation failures by streaming without persistence', async () => {
     fakes.fakeCreateChatSession.mockRejectedValue(new Error('bad pinned object'));
-    fakes.fakeBuildMcpTools.mockRejectedValue(new Error('mcp down'));
     const sourceMessage = {
       id: 'm-source',
       role: 'user',
@@ -1567,10 +1563,6 @@ describe('POST /api/chat', () => {
       (call) => call[1] === 'chat session create failed',
     )?.[0] as { err?: unknown } | undefined;
     expect(createSessionWarning?.err).toBeInstanceOf(Error);
-    expect(fakes.fakeLoggerWarn).toHaveBeenCalledWith(
-      matchingObject({ teamId: TEAM_ID }),
-      'mcp tool discovery failed; chat continues with native tools only',
-    );
   });
 
   it('retries a streamed turn with the same payload and no second generation', async () => {
@@ -1602,8 +1594,6 @@ describe('POST /api/chat', () => {
         ],
         selectedNativeToolCount: 1,
         omittedNativeToolCount: 0,
-        mcpToolCount: 0,
-        mcpDiscoverySkipped: true,
       },
       totalResultCount: 1,
       topArtifactRefs: [{ kind: 'timeline_event', id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' }],

@@ -71,7 +71,11 @@ const auditMetadataFields = [
   ['expires_at', 'Expires at'],
 ] as const;
 
-function auditActionLabel(action: string): string {
+function auditActionLabel(action: string, targetType: string): string {
+  if (targetType === 'mcp_outbound_key') {
+    if (action === 'mcp.connect') return 'Timeline MCP key created';
+    if (action === 'mcp.disconnect') return 'Timeline MCP key revoked';
+  }
   if (auditActionLabels[action]) return auditActionLabels[action];
   return action
     .split(/[._:-]+/)
@@ -83,8 +87,8 @@ function auditActionLabel(action: string): string {
     .join(' ');
 }
 
-function auditSummary(action: string, metadata: Record<string, unknown>) {
-  const label = auditActionLabel(action);
+function auditSummary(action: string, targetType: string, metadata: Record<string, unknown>) {
+  const label = auditActionLabel(action, targetType);
   const outcome = typeof metadata.outcome === 'string' ? metadata.outcome : null;
 
   switch (outcome) {
@@ -185,7 +189,7 @@ export default async function TrustAuditPage({
             {rows.map((row) => {
               const summary = row.redacted
                 ? { label: 'Restricted activity', outcome: null, danger: false }
-                : auditSummary(row.action, row.metadata);
+                : auditSummary(row.action, row.targetType, row.metadata);
               const metadataDetails = row.redacted ? [] : auditMetadataDetails(row.metadata);
               const technicalItems = row.redacted
                 ? [{ label: 'Audit ID', value: row.id, copyValue: row.id }]

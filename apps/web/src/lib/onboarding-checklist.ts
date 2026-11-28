@@ -21,7 +21,7 @@ const ONBOARDING_STEP_LABELS: Record<OnboardingStep, string> = {
   first_meeting: 'Invite the agent to a call',
   review_proposal: 'Review a proposal',
   daily_digest: 'Set up daily digests',
-  first_integration: 'Connect a source, webhook, or MCP',
+  first_integration: 'Connect a source or webhook',
 };
 
 export interface OnboardingChecklistView {

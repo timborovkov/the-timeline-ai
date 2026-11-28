@@ -8,8 +8,8 @@ import { BillingUsageSummary } from '@/components/billing-usage-summary';
 
 const capacityUsage: PlanCapacityUsageRow[] = [
   { kind: 'agent_turns', label: 'Ask turns', used: 12, limit: 100 },
+  { kind: 'concurrent_recall_bots', label: 'Concurrent meeting notetakers', used: 0, limit: 0 },
   { kind: 'indexed_chunks', label: 'Indexed chunks', used: 23, limit: 50_000 },
-  { kind: 'custom_mcp_servers', label: 'Custom MCP servers', used: 0, limit: 0 },
 ];
 
 describe('BillingUsageSummary', () => {

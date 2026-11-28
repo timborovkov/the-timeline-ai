@@ -4,6 +4,8 @@
 
 Accepted; amended 2026-08-26 for member-authorized OAuth and scope-upgrade discovery.
 
+The third-party tool execution portions of this historical decision have been superseded by the [current integration contract](../integration-surfaces.md). Historical evidence retains the visibility recorded at capture.
+
 ## Context
 
 Timeline exposes retrieval through static team bearer keys and member-authorized

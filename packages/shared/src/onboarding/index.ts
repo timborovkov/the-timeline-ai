@@ -8,7 +8,6 @@ import {
   integrations,
   mcpOutboundKeys,
   mcpOutboundOAuthGrants,
-  mcpServers,
   meetings,
   rawEvents,
   slackConversationBindings,
@@ -134,7 +133,6 @@ export interface OnboardingChecklistState {
     slackConversationBindings: number;
     slackUserTeams: number;
     nativeIntegrations: number;
-    teamMcpServers: number;
     activeMembers: number;
     pendingInvites: number;
     userChatMessages: number;
@@ -193,7 +191,6 @@ export function createOnboardingScope({
         slackUsers,
         uploadedDocuments,
         nativeIntegrations,
-        teamMcpServers,
         activeMembers,
         pendingInvites,
         userChatMessages,
@@ -264,10 +261,6 @@ export function createOnboardingScope({
         db.select({ total: count() }).from(integrations).where(eq(integrations.teamId, teamId)),
         db
           .select({ total: count() })
-          .from(mcpServers)
-          .where(and(eq(mcpServers.teamId, teamId), isNull(mcpServers.userId))),
-        db
-          .select({ total: count() })
           .from(teamMembers)
           .where(and(eq(teamMembers.teamId, teamId), isNull(teamMembers.removedAt))),
         db
@@ -329,7 +322,6 @@ export function createOnboardingScope({
         slackConversationBindings: firstCount(slackBindings),
         slackUserTeams: firstCount(slackUsers),
         nativeIntegrations: firstCount(nativeIntegrations),
-        teamMcpServers: firstCount(teamMcpServers),
         activeMembers: firstCount(activeMembers),
         pendingInvites: firstCount(pendingInvites),
         userChatMessages: firstCount(userChatMessages),
@@ -381,13 +373,7 @@ export function createOnboardingScope({
       if (connectionCounts.meetings > 0) inferred.add('first_meeting');
       if (connectionCounts.reviewedProposals > 0) inferred.add('review_proposal');
       if (connectionCounts.dailyDigests > 0) inferred.add('daily_digest');
-      if (
-        connectionCounts.nativeIntegrations +
-          connectionCounts.teamMcpServers +
-          connectionCounts.ingestWebhooks +
-          connectionCounts.outboundMcpKeys >
-        0
-      ) {
+      if (connectionCounts.nativeIntegrations + connectionCounts.ingestWebhooks > 0) {
         inferred.add('first_integration');
       }
 

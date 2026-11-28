@@ -53,7 +53,6 @@ type Db = ReturnType<typeof drizzle>;
 
 function makeAgentDeps(observability: AgentTurnObservability[]) {
   return {
-    includeMcpTools: false,
     model: makeAskAgentToolRoundModel({
       toolName: 'search_timeline',
       toolInput: { query: 'Acme renewal' },

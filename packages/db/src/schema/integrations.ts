@@ -25,7 +25,7 @@ import { users } from '#src/schema/users.js';
 // Phase 11 — Third-party integrations.
 //
 // One row per connected external account (e.g. one Drive workspace, one
-// Linear org, one GitHub installation, or one custom MCP server). All
+// Linear org, or one GitHub installation). All
 // auth material is AES-256-GCM encrypted at rest via
 // `packages/shared/src/crypto/secrets.ts` — `auth_secret_ciphertext`,
 // `auth_secret_iv`, and `auth_secret_tag` together form one
@@ -94,14 +94,14 @@ export const integrations = pgTable(
     displayName: text('display_name').notNull(),
     /**
      * Provider-issued account identifier (Google sub, Linear org id,
-     * GitHub installation id, MCP server URL). Drives the per-team
+     * GitHub installation id). Drives the per-team
      * uniqueness check that prevents the same external account from
      * being connected twice. Nullable for providers that don't surface
      * one until after first sync.
      */
     externalAccountId: text('external_account_id'),
     scopes: text('scopes').array(),
-    /** Encrypted refresh + access tokens JSON. Null for custom MCP entries — those store auth on `mcp_servers` instead. */
+    /** Encrypted refresh + access tokens JSON. Legacy MCP rows may have no native credentials. */
     authSecretCiphertext: bytea('auth_secret_ciphertext'),
     authSecretIv: bytea('auth_secret_iv'),
     authSecretTag: bytea('auth_secret_tag'),

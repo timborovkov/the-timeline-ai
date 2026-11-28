@@ -1,14 +1,12 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { AGENTS_HUB } from '@/components/marketing/agents/content';
 import {
   EDITORIAL_GUIDES,
   HOW_IT_WORKS_SCREENSHOTS,
 } from '@/components/marketing/editorial/content';
 import { HOME_PROOF_SHOTS } from '@/components/marketing/home/proof';
 import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
-import { MCP_GUIDE_PAGE } from '@/components/marketing/integrations/mcp-guide-content';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
 import { PRODUCT_TOUR } from '@/components/marketing/product-tour/content';
 import type { MarketingScreenshotSlot } from '@/components/marketing/screenshot-slot';
@@ -63,9 +61,7 @@ export function listMarketingScreenshotReferences(): MarketingScreenshotReferenc
     refs.push(slotRef(`home:${shot.kicker}`, shot));
   }
 
-  refs.push(slotRef('agents', AGENTS_HUB.screenshot));
   refs.push(slotRef('telegram', TELEGRAM_PAGE.screenshot));
-  refs.push(slotRef('mcp-guide', MCP_GUIDE_PAGE.screenshot));
 
   for (const shot of HOW_IT_WORKS_SCREENSHOTS) {
     refs.push(slotRef(`how-it-works:${shot.file}`, shot));

@@ -152,7 +152,7 @@ describe('TimelineFlowDiagram', () => {
     expect(
       screen.getByText('History records applied changes. Exceptions go to review.'),
     ).toBeTruthy();
-    expect(screen.getByText('Enabled external tools have their own permissions.')).toBeTruthy();
+    expect(screen.queryByText('Enabled external tools have their own permissions.')).toBeNull();
     expect(container.querySelectorAll('[data-flow-packet]')).toHaveLength(5);
   });
 });

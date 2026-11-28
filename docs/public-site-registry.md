@@ -79,7 +79,7 @@ The Integrations header link opens the directory. The footer retains native and
 capture destinations, including native HubSpot pipeline sync. Slack and Telegram retain dedicated pages. Notion covers selected pages and database sources. Jira and the planned CRM pages follow the
 planned-page discovery policy below. The Features hub is registered with the
 public product pages. The integration directory's capability table and both LLM files share the same answers for
-native sync, deliberate capture, live lookup, historical coverage, and
+native sync, deliberate capture, historical coverage, and
 permissions. The agents hub and product-tour documents
 are registered with the core public pages. Outcome-led solution documents remain under
 [`components/marketing/solutions`](../apps/web/src/components/marketing/solutions)
@@ -108,11 +108,7 @@ without removing its entry.
   `dates.reviewed` is the date a person last checked it against product truth.
   Both are explicit `YYYY-MM-DD` source values. Never derive either from request
   time or build time.
-- `capability` is product truth. Native ingestion is restricted to GitHub,
-  Linear, Google Drive, Monday.com, Slack, and Sentry. `mcp-access` means live
-  approved tool access from hosted Timeline, not passive ingestion. Local-only
-  MCP catalog entries remain a separate directory tier and must not be described
-  as hosted access. `planned` pages are forced to remain noindex and absent from
+- `capability` is product truth. The provider registry identifies native ingestion. `planned` pages are forced to remain noindex and absent from
   sitemap and LLM discovery.
 - `sitemap` supplies frequency and a finite priority from `0` through `1` for
   indexable HTML documents, or is `false` for machine documents and noindex

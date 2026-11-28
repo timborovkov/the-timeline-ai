@@ -1656,6 +1656,31 @@ describe('withTeam namespaced port', () => {
     await expect(ownerScope.timeline.getEvent(event.id)).resolves.toMatchObject({ id: event.id });
   });
 
+  it('retains the visibility of historical MCP evidence after server retirement', async () => {
+    const [event] = await db
+      .insert(rawEvents)
+      .values({
+        teamId: TEAM_A,
+        source: 'integration',
+        visibility: 'private',
+        visibilityOwnerUserId: USER_A,
+        contentText: 'Captured issue resolution',
+        sourceMetadata: { provider: 'mcp', event_type: 'mcp.tool_result' },
+      })
+      .returning();
+    if (!event) throw new Error('Missing legacy fixture');
+    const owner = withTeam(db as never, TEAM_A, USER_A);
+    await expect(owner.timeline.getEvent(event.id)).resolves.toMatchObject({
+      id: event.id,
+      contentText: 'Captured issue resolution',
+    });
+    for (const userId of [USER_B, USER_C]) {
+      await expect(
+        withTeam(db as never, TEAM_A, userId).timeline.getEvent(event.id),
+      ).resolves.toBeNull();
+    }
+  });
+
   it('lets a private source-owned event be read and edited by its visibility owner', async () => {
     const ownerScope = withTeam(db as never, TEAM_A, USER_A);
     const teammateScope = withTeam(db as never, TEAM_A, USER_B);

@@ -64,7 +64,6 @@ export const CORPUS_SECRETS = {
   slackBot: 'xoxb-demo-seed-acme-labs',
   ingestWebhook: 'tli_demo_seed_ledger_billing_0001',
   mcpOutbound: 'tla_demo_seed_read_key_000000000000000000000000',
-  mcpInboundBearer: 'mcp_demo_seed_ledger_bearer_0001',
 } as const;
 
 type EventSource = CadenceEventSource;

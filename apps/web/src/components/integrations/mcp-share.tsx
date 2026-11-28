@@ -164,7 +164,7 @@ function McpRetrievalSummary() {
           ['Docs and integrations', 'semantic and structured document plus integration search.'],
           [
             'Timeline agent',
-            'Optional stateless agent turns with citations, team MCP tools, and reviewable proposals.',
+            'Optional stateless agent turns with citations and reviewable proposals.',
           ],
         ].map(([title, description]) => (
           <div key={title} className="rounded-sm border border-border bg-surface p-3">
@@ -581,8 +581,8 @@ function McpCreateKeyForm({
         <span className="space-y-1">
           <span className="block text-sm font-medium text-fg">Allow Timeline agent</span>
           <span className="block text-xs leading-5 text-fg-muted">
-            This key can start paid agent turns, use enabled team MCP tools, and create team-visible
-            proposals. A teammate must still approve every proposal.
+            This key can start paid agent turns and create team-visible proposals. A teammate must
+            still approve every proposal.
           </span>
         </span>
       </label>

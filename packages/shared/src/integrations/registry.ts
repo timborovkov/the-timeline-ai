@@ -22,24 +22,6 @@ import type { IntegrationProvider, NativeProviderId } from '#src/integrations/ty
 //     `getProvider(id)`. Only natives we actually drive sync for live
 //     here.
 //
-//   - `CATALOG` is the marketing + UX surface. It includes the natives
-//     above PLUS featured MCP-backed integrations the team can connect
-//     via the custom-MCP path on `/app/team/mcp-servers`. The landing
-//     page renders an `<IntegrationCloud />` over the `featured: true`
-//     subset. The settings catalog grid renders `nativeOnly` entries
-//     because those are the only ones with a Connect button wired to
-//     the OAuth flow today.
-//
-// Status taxonomy:
-//   - `native_available`  — adapter implemented, env credentials configured.
-//   - `native_unconfigured` — adapter implemented, env credentials missing.
-//   - `mcp_available`     — connectable today via the custom-MCP flow.
-//   - `mcp_local`         — usable only when Timeline and the MCP server share a machine.
-//   - `coming_soon`       — listed on the landing page; not yet routable.
-//
-// `ingestStatus` is intentionally separate from `status`: an integration can
-// be queryable through MCP today while its first-party timeline ingestion
-// adapter is still on the roadmap.
 
 const _registry: Record<NativeProviderId, IntegrationProvider> = {
   google_drive: googleDriveProvider,
@@ -147,10 +129,9 @@ export type IntegrationCategory =
   | 'analytics'
   | 'other';
 
-export type IntegrationKind = 'native' | 'mcp';
+export type IntegrationKind = 'native' | 'planned';
 
-export type IntegrationStatus =
-  'native_available' | 'native_unconfigured' | 'mcp_available' | 'mcp_local' | 'coming_soon';
+export type IntegrationStatus = 'native_available' | 'native_unconfigured' | 'coming_soon';
 
 export type IntegrationIngestStatus = 'implemented' | 'coming_soon';
 
@@ -168,17 +149,7 @@ export interface CatalogEntry {
   /** True when shown on the landing-page integration cloud. */
   featured: boolean;
   /** Native adapters expose Connect on `/app/connections/sources`. */
-  connectablePath?: '/app/connections/sources' | '/app/connections/agent-tools';
-  /** MCP server URL for `mcp_available` and `mcp_local` entries. */
-  mcpUrl?: string;
-  /**
-   * MCP auth mode. `oauth` kicks off /api/mcp/oauth/start after creation.
-   * `bearer` / `header` prompts the admin for the token. `none` for
-   * public servers.
-   */
-  mcpAuthType?: 'none' | 'oauth' | 'bearer' | 'header';
-  /** Hint shown next to the auth prompt for bearer/header mode. */
-  mcpAuthHint?: string;
+  connectablePath?: '/app/connections/sources';
   /**
    * One example prompt the agent could answer once this is connected.
    * Shown under the cloud on the landing page; gives the visitor a
@@ -191,7 +162,7 @@ interface CatalogSeed extends Omit<CatalogEntry, 'status'> {
   /** When set, status flips between native_available / native_unconfigured
    *  based on whether the env returns true. */
   envCheck?: () => boolean;
-  /** For MCP/coming_soon entries — explicit status. */
+  /** For planned entries — explicit status. */
   staticStatus?: Exclude<IntegrationStatus, 'native_available' | 'native_unconfigured'>;
 }
 
@@ -320,56 +291,41 @@ const CATALOG_SEEDS: CatalogSeed[] = [
       ),
   },
 
-  // MCP-backed connections
   {
     id: 'jira',
     label: 'Jira',
-    description:
-      'Issues, sprints, project status, and Confluence pages are queryable through Atlassian MCP today; native Jira issue, sprint, comment, and workflow ingestion is planned.',
+    description: 'Native Jira issue, sprint, comment, and workflow ingestion is planned.',
     logo: '/connectors/jira.svg',
     category: 'project-management',
-    kind: 'mcp',
+    kind: 'planned',
     featured: true,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
-    mcpUrl: 'https://mcp.atlassian.com/v1/sse',
-    mcpAuthType: 'oauth',
     examplePrompt: 'How many P0 bugs are open for the mobile team?',
-    staticStatus: 'mcp_available',
+    staticStatus: 'coming_soon',
   },
   {
     id: 'confluence',
     label: 'Confluence',
-    description:
-      'Native page, blog, comment, label, and space activity ingestion is planned; Atlassian MCP can provide live tool access meanwhile.',
+    description: 'Native page, blog, comment, label, and space activity ingestion is planned.',
     logo: '/connectors/confluence.svg',
     category: 'productivity',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
-    mcpUrl: 'https://mcp.atlassian.com/v1/sse',
-    mcpAuthType: 'oauth',
     ingestStatus: 'coming_soon',
     examplePrompt: 'What changed in the enterprise onboarding space?',
-    staticStatus: 'mcp_available',
+    staticStatus: 'coming_soon',
   },
   {
     id: 'figma',
     label: 'Figma',
-    description:
-      'Recent design changes and shared file activity are queryable through MCP today; native durable design-event ingestion is planned.',
+    description: 'Native capture of design changes and shared file activity is planned.',
     logo: '/connectors/figma.svg',
     category: 'productivity',
-    kind: 'mcp',
+    kind: 'planned',
     featured: true,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
-    mcpUrl: 'http://127.0.0.1:3845/sse',
-    mcpAuthType: 'none',
-    mcpAuthHint:
-      'Figma ships an MCP server inside the desktop app. Enable it in Preferences → MCP, then connect from a local Timeline development instance on the same machine (no token needed).',
     examplePrompt: 'Show me the latest design iterations on the checkout flow.',
-    staticStatus: 'mcp_local',
+    staticStatus: 'coming_soon',
   },
   {
     id: 'stripe',
@@ -377,15 +333,11 @@ const CATALOG_SEEDS: CatalogSeed[] = [
     description: 'Recent payments, refunds, subscription changes, and dispute activity.',
     logo: '/connectors/stripe.svg',
     category: 'analytics',
-    kind: 'mcp',
+    kind: 'planned',
     featured: true,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
-    mcpUrl: 'https://mcp.stripe.com',
-    mcpAuthType: 'bearer',
-    mcpAuthHint: 'Stripe restricted key (read-only). Generate at dashboard.stripe.com → API keys.',
     examplePrompt: 'How many subscriptions churned this month?',
-    staticStatus: 'mcp_available',
+    staticStatus: 'coming_soon',
   },
 
   {
@@ -409,9 +361,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
     description: 'Account history, opportunity stage changes, and contact notes.',
     logo: '/connectors/salesforce.svg',
     category: 'crm',
-    kind: 'mcp',
+    kind: 'planned',
     featured: true,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'What did we discuss with Acme on our last call?',
     staticStatus: 'coming_soon',
@@ -423,9 +374,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
       'Native people, company, list, note, task, and pipeline-event ingestion is planned.',
     logo: '/connectors/attio.svg',
     category: 'crm',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'List all customers we onboarded in May.',
     staticStatus: 'coming_soon',
@@ -437,9 +387,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
       'Native task, project, comment, assignee, status, and custom-field ingestion is planned.',
     logo: '/connectors/asana.svg',
     category: 'project-management',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'What’s blocking the launch checklist?',
     staticStatus: 'coming_soon',
@@ -450,9 +399,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
     description: 'Native board, card, checklist, comment, and lane-move ingestion is planned.',
     logo: '/connectors/trello.svg',
     category: 'project-management',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'What cards moved to Done yesterday?',
     staticStatus: 'coming_soon',
@@ -464,9 +412,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
       'Native project, message-board, to-do, schedule, document, and comment ingestion is planned.',
     logo: '/connectors/basecamp.svg',
     category: 'project-management',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'What changed in the client rollout project?',
     staticStatus: 'coming_soon',
@@ -477,9 +424,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
     description: 'Merge requests, pipelines, and releases for self-hosted teams.',
     logo: '/connectors/gitlab.svg',
     category: 'dev-tools',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'Which MRs are awaiting review on the infra team?',
     staticStatus: 'coming_soon',
@@ -491,9 +437,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
       'Native repository, pull request, commit, pipeline, and deployment ingestion is planned.',
     logo: '/connectors/bitbucket.svg',
     category: 'dev-tools',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'Which Bitbucket pull requests are blocked?',
     staticStatus: 'coming_soon',
@@ -505,9 +450,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
       'Native incident, monitor, alert, deployment marker, and service-event ingestion is planned.',
     logo: '/connectors/datadog.svg',
     category: 'dev-tools',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'What incidents affected checkout this month?',
     staticStatus: 'coming_soon',
@@ -519,9 +463,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
       'Native server, channel, thread, message, attachment, and voice-summary ingestion is planned.',
     logo: '/connectors/discord.svg',
     category: 'communication',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'What did the community moderators decide last week?',
     staticStatus: 'coming_soon',
@@ -533,9 +476,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
       'Native deal, person, organization, activity, note, and pipeline-stage ingestion is planned.',
     logo: '/connectors/pipedrive.svg',
     category: 'crm',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'Which deals moved stages this week?',
     staticStatus: 'coming_soon',
@@ -546,9 +488,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
     description: 'Native lead, opportunity, call, email, note, and task ingestion is planned.',
     logo: '/connectors/close.svg',
     category: 'crm',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'Which prospects need follow-up after recent calls?',
     staticStatus: 'coming_soon',
@@ -560,9 +501,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
       'Native ticket, comment, status, priority, requester, and SLA-event ingestion is planned.',
     logo: '/connectors/zendesk.svg',
     category: 'other',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'Which support tickets mention onboarding friction?',
     staticStatus: 'coming_soon',
@@ -574,9 +514,8 @@ const CATALOG_SEEDS: CatalogSeed[] = [
       'Native conversation, ticket, user, company, note, and assignment ingestion is planned.',
     logo: '/connectors/intercom.svg',
     category: 'communication',
-    kind: 'mcp',
+    kind: 'planned',
     featured: false,
-    connectablePath: '/app/connections/agent-tools',
     ingestStatus: 'coming_soon',
     examplePrompt: 'What are customers asking about billing this week?',
     staticStatus: 'coming_soon',
@@ -597,7 +536,7 @@ function resolveStatus(seed: CatalogSeed): IntegrationStatus {
       return 'native_unconfigured';
     }
   }
-  return 'mcp_available';
+  return 'coming_soon';
 }
 
 export function listCatalog(): CatalogEntry[] {
@@ -614,9 +553,6 @@ export function listFeaturedCatalog(): CatalogEntry[] {
 }
 
 /**
- * Settings-page native catalog. MCP entries land in the cloud and the
- * `/app/team/mcp-servers` flow; unconfigured native providers remain in
- * this list with `available: false` so the UI can disclose them quietly.
  */
 export interface LegacyCatalogEntry {
   id: NativeProviderId;

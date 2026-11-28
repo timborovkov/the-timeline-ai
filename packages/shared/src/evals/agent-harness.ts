@@ -128,7 +128,6 @@ export async function createAgentHarness() {
         },
         {
           ...modelDeps,
-          includeMcpTools: false,
           currentDate: new Date('2026-11-14T12:00:00Z'),
           abortSignal: AbortSignal.timeout(120000),
           sanitizeError: () => new Error('Synthetic benchmark dependency failure'),

@@ -77,7 +77,7 @@ describe('Privacy Policy analytics disclosures', () => {
     expect(html).toContain('authorizing member&#x27;s private content');
     expect(html).toContain('content shared specifically with that member');
     expect(html).toContain('agent:ask');
-    expect(html).toContain('external side effects');
+    expect(html).toContain('Earlier custom MCP configurations');
     expect(html).toContain('own terms and privacy policy');
     expect(html).toContain('does not delete copies the app already received');
     expect(html).toContain('digests instead of plaintext');

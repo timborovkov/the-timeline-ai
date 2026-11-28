@@ -1102,7 +1102,7 @@ describe('Slack dispatcher routing', () => {
         proposalOrigin: { surface: 'slack', actorKind: 'team_agent' },
         question: 'what changed?',
       }),
-      expect.objectContaining({ includeMcpTools: true }),
+      expect.anything(),
     );
   });
 
@@ -1601,7 +1601,7 @@ describe('Slack dispatcher routing', () => {
         proposalOrigin: { surface: 'slack', actorKind: 'team_agent' },
         question: 'what changed?',
       }),
-      expect.objectContaining({ includeMcpTools: true }),
+      expect.anything(),
     );
     expect(fetchBodyContaining(fetchMock, 'answer')).not.toBeNull();
     expect(deliveryPrincipal).toMatchObject({ teamId: TEAM_A });

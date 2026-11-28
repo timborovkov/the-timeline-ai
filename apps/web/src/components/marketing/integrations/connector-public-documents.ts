@@ -20,7 +20,7 @@ export const INTEGRATION_DIRECTORY_DOCUMENT = {
   kind: 'product',
   title: 'Integrations and capture surfaces',
   description:
-    'Connect selected sources to build your work record. Capture messages, files and tool activity with native integrations, or connect MCP for live tool access.',
+    'Connect selected sources to build your work record. Capture messages, files and tool activity with native integrations.',
   indexability: 'index',
   dates: {
     modified: INTEGRATION_DIRECTORY_REVIEW_DATE,

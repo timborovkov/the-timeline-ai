@@ -766,26 +766,7 @@ export async function POST(req: Request): Promise<Response> {
     0,
     Object.keys(nativeTools).length - Object.keys(selectedNativeTools).length,
   );
-  // Phase 11 — custom MCP tools can be numerous and provider-shaped, so only
-  // discover/include them when the turn asks for connected/external sources.
-  // Failures here (discovery failed, OAuth expired, server down) MUST NOT crash
-  // the chat, but we log/report them so operators can inspect the degraded turn.
-  const mcpTools = toolSelection.includeMcp
-    ? await agent
-        .buildMcpTools(scope, { onToolError: reportChatAgentToolError })
-        .catch((err: unknown) => {
-          log.warn(
-            { err, teamId: active.teamId },
-            'mcp tool discovery failed; chat continues with native tools only',
-          );
-          reportCaughtError(err, { surface: 'api', operation: 'chat_mcp_tool_discovery' });
-          return {};
-        })
-    : {};
-  const tools = {
-    ...selectedNativeTools,
-    ...mcpTools,
-  };
+  const tools = selectedNativeTools;
   const toolObservations: agent.AgentToolObservation[] = [];
   const answerEvidence = createAnswerEvidenceCollector();
   const observedTools = agent.instrumentAgentTools(
@@ -925,8 +906,6 @@ export async function POST(req: Request): Promise<Response> {
       toolGroups: toolSelection.groups,
       selectedNativeToolCount: Object.keys(selectedNativeTools).length,
       omittedNativeToolCount,
-      mcpToolCount: Object.keys(mcpTools).length,
-      mcpDiscoverySkipped: !toolSelection.includeMcp,
     },
     'chat agent tools selected',
   );
@@ -996,8 +975,6 @@ export async function POST(req: Request): Promise<Response> {
           omittedToolGroups: omittedNativeToolGroups(toolSelection.groups),
           selectedNativeToolCount: Object.keys(selectedNativeTools).length,
           omittedNativeToolCount,
-          mcpToolCount: Object.keys(mcpTools).length,
-          mcpDiscoverySkipped: !toolSelection.includeMcp,
         },
       });
       log.info(

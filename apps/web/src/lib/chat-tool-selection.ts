@@ -102,7 +102,6 @@ interface ChatToolDashboardContext {
 
 interface ToolSelection {
   groups: NativeToolGroup[];
-  includeMcp: boolean;
 }
 
 function matchesAny(value: string, patterns: RegExp[]): boolean {
@@ -266,11 +265,7 @@ export function selectAgentToolGroups(input: {
 
   addGroupsForNamedNativeTools(`${input.question} ${pendingNames.join(' ')}`, groups);
 
-  const includeMcp = matchesAny(text, [
-    /\b(external tool|connected tool|custom tool|mcp|mcp__|github|linear|drive|jira|notion|slack|telegram|source|sentry|monday\.com)\b/,
-  ]);
-
-  return { groups: [...groups], includeMcp };
+  return { groups: [...groups] };
 }
 
 export function hasExplicitPinMutationIntent(question: string): boolean {

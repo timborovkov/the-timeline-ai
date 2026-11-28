@@ -33,7 +33,7 @@ interface Props {
 }
 
 function isMcpTool(name: string): { serverIdCompact: string; tool: string } | null {
-  // mcp__<serverIdCompact>__<toolName> (see packages/shared/src/mcp/tool-namespace.ts).
+  // mcp__<serverIdCompact>__<toolName> in historical chat transcripts.
   if (!name.startsWith('mcp__')) return null;
   const rest = name.slice('mcp__'.length);
   const sep = rest.indexOf('__');
@@ -519,61 +519,6 @@ function InlineApprovalCard({ suggestion }: { suggestion: SuggestionBundle }) {
   );
 }
 
-/**
- * Reconnect button rendered when an MCP tool call returns `needs_reauth`.
- * Kicks /api/mcp/oauth/start which redirects through the MCP server's
- * authorize endpoint; the callback flips the server back to enabled and
- * the cache invalidates so the next agent turn picks up fresh tokens.
- */
-function ReconnectButton({ serverId, serverName }: { serverId: string; serverName: string }) {
-  const [busy, setBusy] = useState(false);
-  // Non-admin path: /api/mcp/oauth/start requires admin; surface that
-  // inline rather than letting the user click into a generic failure
-  // toast. Re-renders the row with an "ask an admin" hint.
-  const [forbidden, setForbidden] = useState(false);
-  if (forbidden) {
-    return (
-      <p className="mt-1 text-xs text-fg-muted">
-        {serverName} needs reconnecting. Ask a team admin to visit /app/team/mcp-servers
-      </p>
-    );
-  }
-  return (
-    <button
-      type="button"
-      disabled={busy}
-      onClick={() => {
-        setBusy(true);
-        void fetch('/api/mcp/oauth/start', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ mcpServerId: serverId }),
-        })
-          .then(async (r) => {
-            if (r.status === 403) {
-              setForbidden(true);
-              setBusy(false);
-              return;
-            }
-            if (!r.ok) {
-              setBusy(false);
-              return;
-            }
-            const data = (await r.json()) as { url?: string };
-            if (data.url) window.location.href = data.url;
-            else setBusy(false);
-          })
-          .catch(() => {
-            setBusy(false);
-          });
-      }}
-      className="mt-1 rounded-sm border border-danger/40 bg-danger/10 px-2 py-1 text-xs text-danger hover:bg-danger/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg-muted focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-50"
-    >
-      {busy ? 'Opening…' : `Reconnect ${serverName}`}
-    </button>
-  );
-}
-
 function formatApprovalValue(value: unknown): string {
   if (value === null || value === undefined) return 'empty';
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
@@ -712,8 +657,6 @@ export function ToolStep({
     stateClassName,
     summary,
     toolStateLabel,
-    reauthServerId,
-    reauthServerName,
     needsApproval,
     approvalResponse,
     suggestion,
@@ -737,9 +680,6 @@ export function ToolStep({
           <span className="sr-only">{`${summary}: ${toolStateLabel}`}</span>
         </output>
       </div>
-      {reauthServerId ? (
-        <ReconnectButton serverId={reauthServerId} serverName={reauthServerName} />
-      ) : null}
       {needsApproval && approvalResponse ? (
         <ToolApprovalCard
           name={name}
@@ -783,12 +723,6 @@ function toolStepPresentation(
     state === 'partial-call' ||
     state === 'approval-responded';
   const isApprovalPending = state === 'approval-requested';
-  const out =
-    output &&
-    typeof output === 'object' &&
-    (output as Record<string, unknown>).error === 'needs_reauth'
-      ? (output as Record<string, unknown>)
-      : null;
   const isError =
     state === 'output-error' ||
     state === 'error' ||
@@ -796,9 +730,6 @@ function toolStepPresentation(
       output !== null &&
       'error' in (output as Record<string, unknown>));
   const summary = summarize(name, input, output, state, region);
-  const reauthServerId = out && typeof out.mcp_server_id === 'string' ? out.mcp_server_id : null;
-  const reauthServerName =
-    out && typeof out.mcp_server_name === 'string' ? out.mcp_server_name : 'MCP server';
   const suggestion = name === 'suggest_object_memory' ? suggestionFromOutput(output) : null;
   const needsApproval =
     state === 'approval-requested' && approval && onApprovalResponse ? approval : null;
@@ -846,8 +777,6 @@ function toolStepPresentation(
     stateClassName,
     summary,
     toolStateLabel,
-    reauthServerId,
-    reauthServerName,
     needsApproval,
     approvalResponse,
     suggestion,

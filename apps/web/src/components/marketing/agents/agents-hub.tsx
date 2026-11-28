@@ -8,7 +8,6 @@ import { AGENTS_HUB_DOCUMENT } from '@/components/marketing/agents/public-docume
 import { ClaudeMcpExample } from '@/components/marketing/claude-mcp-example';
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
-import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { TIMELINE_MCP_COMMAND } from '@/lib/agent-install-content';
 import { buildPublicStructuredData } from '@/lib/public-site';
@@ -79,24 +78,12 @@ export function AgentsHubPage() {
             <div data-agent-setup-prerequisites>
               <h3>{AGENTS_HUB.setupPrerequisite.title}</h3>
               <p>{AGENTS_HUB.setupPrerequisite.body}</p>
-              <p>
-                {AGENTS_HUB.setupPrerequisite.distinction}{' '}
-                <Link href={AGENTS_HUB.setupPrerequisite.mcpHref}>
-                  {AGENTS_HUB.setupPrerequisite.mcpLabel}
-                </Link>
-                .
-              </p>
             </div>
           </div>
           <AgentSetupCard compact className={styles.setup} />
           <p className={styles.setupNote}>
             Sign in or create an account, choose your team, and approve access in the browser.
           </p>
-          <MarketingProductScreenshot
-            file={AGENTS_HUB.screenshot.file}
-            alt={AGENTS_HUB.screenshot.alt}
-            caption={AGENTS_HUB.screenshot.caption}
-          />
           <details className={styles.technical}>
             <summary>Manual connection, tools and permissions</summary>
             <p>

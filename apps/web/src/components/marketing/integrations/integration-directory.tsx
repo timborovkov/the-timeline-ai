@@ -86,11 +86,6 @@ export function IntegrationDirectory() {
                 <span>Native integrations, with source records kept together.</span>
                 <ArrowRight aria-hidden="true" size={20} />
               </a>
-              <a href="#live-lookup">
-                <strong>Look up live tools</strong>
-                <span>Current information through MCP, without importing history.</span>
-                <ArrowRight aria-hidden="true" size={20} />
-              </a>
               <Link href="/help/contact" className={styles.plannedLink}>
                 Request an integration <ArrowRight aria-hidden="true" size={16} />
               </Link>
@@ -139,38 +134,13 @@ export function IntegrationDirectory() {
               ))}
             </div>
           </section>
-          <section className={styles.section} aria-labelledby="live-lookup">
-            <h2 id="live-lookup">Look up live tools</h2>
-            <p>
-              Enabled MCP tools answer questions from the source. They do not import or sync tool
-              history into Timeline.
-            </p>
-            <p>
-              To let an external AI agent read or contribute to your workspace, see{' '}
-              <Link href="/agents" className={styles.textLink}>
-                For AI agents
-              </Link>
-              .
-            </p>
-            <Link href="/integrations/mcp" className={styles.textLink}>
-              Connect MCP tools
-              <ArrowRight aria-hidden="true" className="size-4" />
+          <p>
+            To let an external AI agent read or contribute to your workspace, see{' '}
+            <Link href="/agents" className={styles.textLink}>
+              For AI agents
             </Link>
-            <div className={styles.rows}>
-              {WORKS_WITH_TOOLS.filter((tool) => tool.status === 'mcp-lookup').map((tool) => (
-                <ToolRow key={tool.slug} tool={tool} />
-              ))}
-            </div>
-            <details className={styles.context}>
-              <summary>All live and local tool connections</summary>
-              <p>{tiers.mcpAccess.join(', ')}</p>
-              <h3>Use a local desktop connection</h3>
-              <p>
-                {tiers.localDesktopAccess.join(', ')}. Available only when Timeline runs on the same
-                machine; not connectable from hosted Timeline.
-              </p>
-            </details>
-          </section>
+            .
+          </p>
           <section className={styles.section} aria-labelledby="meeting-capture">
             <h2 id="meeting-capture">{MEETING_CAPTURE_FAQ.question}</h2>
             <p>{MEETING_CAPTURE_FAQ.answer}</p>
@@ -180,10 +150,7 @@ export function IntegrationDirectory() {
           </section>
           <section className={styles.section} aria-labelledby="planned">
             <h2 id="planned">Coming later</h2>
-            <p>
-              These planned native integrations cannot be connected yet. Where live lookup is
-              available, it is listed separately above.
-            </p>
+            <p>Native capture is planned for these sources.</p>
             <div className={styles.rows}>
               {WORKS_WITH_TOOLS.filter((tool) => tool.status === 'coming-soon').map((tool) => (
                 <ToolRow key={tool.slug} tool={tool} />

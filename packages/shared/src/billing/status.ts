@@ -46,7 +46,6 @@ export interface SpendCapUtilization {
 export type PlanCapacityKind =
   | 'agent_turns'
   | 'concurrent_recall_bots'
-  | 'custom_mcp_servers'
   | 'documents'
   | 'storage_gb'
   | 'indexed_chunks'

@@ -60,7 +60,7 @@ Track active maintainer work in its GitHub issue. External proposals use the con
 - Account provisioning and platform administration have separate verified privilege boundaries. Preserve real-actor attribution during impersonation and jobs; scoped operation capabilities are explicit.
 - Captured source content is immutable. Derived calendar mirrors follow the calendar contract. Canonical proposals remain approval-backed; pulse signals cannot originate proposals.
 - Use the shared inference layer. No direct provider SDK calls from app/worker code. Preserve evidence fencing, tool authorization and surface-specific answer presentation.
-- Encrypt integration/OAuth secrets through `crypto/secrets.ts`. Validate external URLs through the MCP SSRF guard. Never place secrets or customer content in logs, fixtures or docs.
+- Encrypt integration/OAuth secrets through `crypto/secrets.ts`. Validate external URLs through the shared HTTP SSRF guard. Never place secrets or customer content in logs, fixtures or docs.
 - Before changing providers, data flows, telemetry, retention, access or legal/trust claims, apply [the security standard](docs/security-privacy-trust.md). Public claims cannot exceed evidenced controls.
 - Follow [domain ownership](docs/architecture/ownership.md) for lifecycle/transaction boundaries and [the memory engine](docs/relational-memory.md) for signal/authority rules.
 - Follow [design.md](design.md) and its relevant component/screen references for UI. Intentional design changes update that owner in the same change.

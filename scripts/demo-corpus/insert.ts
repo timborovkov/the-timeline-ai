@@ -27,7 +27,6 @@ import {
   integrations,
   integrationSyncState,
   mcpOutboundKeys,
-  mcpServers,
   meetingTranscriptChunks,
   meetings,
   messageDeliveries,
@@ -308,7 +307,6 @@ async function insertConnections(tx: SeedTx): Promise<void> {
     refresh_token: '1//dev_seed_drive_refresh',
     expires_at: isoAt(DEMO_TOKEN_EXPIRY_DAYS, '23:59:59'),
   });
-  const mcpAuth = encryptJson({ token: CORPUS_SECRETS.mcpInboundBearer });
 
   await tx
     .insert(providerConnections)
@@ -485,32 +483,6 @@ async function insertConnections(tx: SeedTx): Promise<void> {
       },
     ])
     .onConflictDoNothing();
-
-  await tx
-    .insert(mcpServers)
-    .values({
-      id: CORPUS_MCP.inbound,
-      teamId: TEAM_ID,
-      addedByUserId: DEMO_IDS.owner,
-      name: 'Ledger MCP',
-      url: 'https://mcp.ledger.example.com/mcp',
-      authType: 'bearer',
-      authConfigCiphertext: mcpAuth.ciphertext,
-      authConfigIv: mcpAuth.iv,
-      authConfigTag: mcpAuth.tag,
-      enabled: false,
-      cachedTools: [{ name: 'ledger.list_invoices', description: 'List fictional invoices' }],
-      toolsCachedAt: seedNow(),
-      lastConnectedAt: dateAt(-21, '06:00:00'),
-      lastError: null,
-    })
-    .onConflictDoUpdate({
-      target: mcpServers.id,
-      set: {
-        enabled: sql`excluded.enabled`,
-        lastError: sql`excluded.last_error`,
-      },
-    });
 
   await tx
     .insert(mcpOutboundKeys)

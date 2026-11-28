@@ -63,16 +63,16 @@ function TermsFormationSections() {
       <p>
         Timeline is an evidence-backed team memory product. It can capture, import, store, organize,
         search, transcribe, summarize, and cite information from web entry, Telegram, Slack, email,
-        documents, meetings, calendars, selected third-party integrations, webhooks, and connected
-        MCP servers. A team may add a public website as a source and request manual or scheduled
-        scans. Timeline uses Firecrawl (SideGuide Technologies, Inc.) to fetch up to five public
-        pages of that site. By submitting a website, you confirm that you may submit it for this
-        processing, including any public information about other people. Website scans count toward
-        source fair-use limits. Ordinary capture and storage are included subject to plan and
-        fair-use limits. AI processing of captured pages draws from Included usage. Scheduled scans
-        continue until paused, removed, or blocked by applicable limits. Removing a website source
-        stops future scans and retains captured history. Only public pages are read; we do not
-        access pages behind a login. Features and supported providers may change over time.
+        documents, meetings, calendars, selected third-party integrations, and webhooks. A team may
+        add a public website as a source and request manual or scheduled scans. Timeline uses
+        Firecrawl (SideGuide Technologies, Inc.) to fetch up to five public pages of that site. By
+        submitting a website, you confirm that you may submit it for this processing, including any
+        public information about other people. Website scans count toward source fair-use limits.
+        Ordinary capture and storage are included subject to plan and fair-use limits. AI processing
+        of captured pages draws from Included usage. Scheduled scans continue until paused, removed,
+        or blocked by applicable limits. Removing a website source stops future scans and retains
+        captured history. Only public pages are read; we do not access pages behind a login.
+        Features and supported providers may change over time.
       </p>
 
       <h2>4. Accounts and credentials</h2>
@@ -167,23 +167,21 @@ function TermsContentAndAiSections() {
 
       <h2>9. Integrations, agents, and external actions</h2>
       <p>
-        You may connect third-party accounts, shared sources, webhooks, and MCP servers. You direct
-        us to exchange the data necessary to use them. Their services are governed by their own
-        terms, availability, and privacy practices. You are responsible for permissions, resource
+        You may connect third-party accounts, shared sources, and webhooks. You direct us to
+        exchange the data necessary to use them. Their services are governed by their own terms,
+        availability, and privacy practices. You are responsible for permissions, resource
         selection, credentials, and charges on those services.
       </p>
       <p>
         A member may authorize ChatGPT, Claude, Codex, or another MCP-compatible client to request
         data from one selected team. The default <strong>read</strong> scope follows that
         member&apos;s current membership and visibility. The optional <strong>agent:ask</strong>{' '}
-        scope requires a current owner or admin, can create proposals for human review, and may use
-        enabled team tools with external side effects. Revoking the app stops future Timeline
-        requests; it does not delete copies the app already received under its own terms.
+        scope requires a current owner or admin, and can create proposals for human review. Revoking
+        the app stops future Timeline requests; it does not delete copies the app already received
+        under its own terms.
       </p>
       <p>
-        Tools made available to an agent may cause external side effects, including creating or
-        changing records outside Timeline. Review scopes and approval settings before enabling a
-        tool. A member disconnecting a personal provider account removes Timeline&apos;s stored
+        A member disconnecting a personal provider account removes Timeline&apos;s stored
         credentials for that account and may disable workspace sources that depended on it. An admin
         removing a workspace source stops future capture and, where implemented, cancels
         provider-managed watches or webhooks; Google Drive source removal also deletes Drive change

@@ -13,7 +13,7 @@ import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 const SITE_URL = 'https://thetimeline.cc';
 
 describe('works-with public documents', () => {
-  it('discovers live lookup pages and keeps Coming soon pages out of discovery', () => {
+  it('keeps planned integrations out of discovery', () => {
     expect(WORKS_WITH_PUBLIC_DOCUMENTS.documents.map((document) => document.canonicalPath)).toEqual(
       WORKS_WITH_PAGE_TOOLS.map((tool) => tool.route),
     );
@@ -36,7 +36,7 @@ describe('works-with public documents', () => {
         expect(full).not.toContain(url);
       } else {
         expect(document.capability).toEqual({
-          kind: tool.status === 'native-sync' ? 'native-ingestion' : 'mcp-access',
+          kind: 'native-ingestion',
           provider: tool.slug,
         });
         expect(sitemapUrls).toContain(url);

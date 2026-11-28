@@ -110,7 +110,6 @@ describe('onboarding checklist scope', () => {
     expect(state.connectionCounts).toMatchObject({
       telegramUserTeams: 1,
       slackWorkspaceTeams: 1,
-      teamMcpServers: 1,
       activeMembers: 2,
     });
     expect(ensureMemberMock).toHaveBeenCalled();
@@ -241,7 +240,7 @@ describe('onboarding checklist scope', () => {
       VALUES ('${TEAM_ID}', 'Claude Desktop', 'abc123hash', 'tla_abc');
     `);
 
-    expect(completedKeys(await scope().getChecklistState())).toContain('first_integration');
+    expect(completedKeys(await scope().getChecklistState())).not.toContain('first_integration');
     expect(completedKeys(await scope().getChecklistState())).toContain('connect_agent');
     expect((await scope().getChecklistState()).connectionCounts.outboundMcpKeys).toBe(1);
   });

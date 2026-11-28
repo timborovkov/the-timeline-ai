@@ -325,7 +325,6 @@ describe('reconciliation cutover contracts', () => {
       'packages/shared/src/ingest-webhooks/accept.ts',
       'packages/shared/src/integrations/event-writer.ts',
       'packages/shared/src/objects/index.ts',
-      'packages/shared/src/reconciliation/mcp-capture.ts',
       'packages/shared/src/slack/dispatcher.ts',
       'packages/shared/src/team-scope.ts',
       'packages/shared/src/telegram/dispatcher.ts',

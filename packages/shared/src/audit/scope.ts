@@ -3,7 +3,6 @@ import {
   type Db,
   documents,
   integrations as integrationsTable,
-  mcpServers,
   rawEvents,
   users,
 } from '@timeline/db';
@@ -82,7 +81,7 @@ function unavailableLabel(targetType: string): string {
   if (targetType === 'raw_event') return 'Unavailable event';
   if (targetType === 'document') return 'Unavailable document';
   if (targetType === 'integration') return 'Deleted integration';
-  if (targetType === 'mcp_server') return 'Deleted MCP server';
+  if (targetType === 'mcp_server') return 'Retired MCP server';
   return `Unavailable ${targetType.replace(/_/g, ' ')}`;
 }
 
@@ -221,22 +220,6 @@ export function createAuditScope(deps: {
         integrationLabels.set(integration.id, integration.provider);
     }
 
-    const mcpLabels = new Map<string, string>();
-    const mcpIds = idsByType.get('mcp_server') ?? [];
-    if (mcpIds.length > 0) {
-      const servers = await db
-        .select({ id: mcpServers.id, name: mcpServers.name })
-        .from(mcpServers)
-        .where(
-          and(
-            eq(mcpServers.teamId, teamId),
-            inArray(mcpServers.id, mcpIds),
-            or(isNull(mcpServers.userId), eq(mcpServers.userId, userId)),
-          ),
-        );
-      for (const server of servers) mcpLabels.set(server.id, server.name);
-    }
-
     return rows.map((row) => {
       const visible = canSeeAuditTarget(userId, {
         targetVisibility: row.targetVisibility,
@@ -250,9 +233,7 @@ export function createAuditScope(deps: {
             ? documentLabels.get(row.targetId)
             : visible && row.targetId && row.targetType === 'integration'
               ? integrationLabels.get(row.targetId)
-              : visible && row.targetId && row.targetType === 'mcp_server'
-                ? mcpLabels.get(row.targetId)
-                : undefined;
+              : undefined;
       const presentation = auditTargetPresentation({
         targetType: row.targetType,
         targetId: row.targetId,

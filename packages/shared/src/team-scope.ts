@@ -71,7 +71,6 @@ import type { chatStructured } from '#src/llm/chat.js';
 import { embed as defaultEmbed, type EmbedResult } from '#src/llm/embed.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
-import { createMcpScope } from '#src/mcp/scope.js';
 import type { McpAuthPrincipal } from '#src/mcp-server/oauth-core.js';
 import { createMcpOAuthScope } from '#src/mcp-server/oauth-scope.js';
 import { createMcpOutboundScope } from '#src/mcp-server/outbound.js';
@@ -1652,13 +1651,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     userId,
     ensureMember,
     requireTeamMember,
-  });
-
-  const mcpScope = createMcpScope({
-    db,
-    teamId,
-    userId,
-    ensureMember,
   });
 
   const mcpOAuthScope = createMcpOAuthScope({
@@ -3664,7 +3656,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     engineMaintenance: createEngineMaintenanceScope(db, core),
     reconciliation: createReconciliationScope({ db, scope: core }),
     integrations: integrationScope,
-    mcp: mcpScope,
     mcpOAuth: mcpOAuthScope,
     mcpOutbound: mcpOutboundScope,
     evaluationTracing: createEvaluationTracingScope({ db, teamId, userId, ensureMember }),

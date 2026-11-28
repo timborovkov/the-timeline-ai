@@ -1041,7 +1041,6 @@ function scopeFor(
       getIntegrationSyncQueue: () => fakeQueue([]),
       getOverdueScanQueue: () => fakeQueue([], 'overdue-scan'),
       getJanitorQueue: () => fakeQueue([], 'janitor'),
-      getMcpHealthQueue: () => fakeQueue([], 'mcp-health'),
       getTeamExportQueue: () => fakeQueue([], 'team-export'),
       getSuggestionQueue: () => fakeQueue([], 'suggestions'),
       ...queues,

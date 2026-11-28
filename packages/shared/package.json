@@ -299,12 +299,6 @@
       "import": "./dist/llm/privacy-attestation.js",
       "default": "./dist/llm/privacy-attestation.js"
     },
-    "./mcp": {
-      "types": "./src/mcp/index.ts",
-      "development": "./src/mcp/index.ts",
-      "import": "./dist/mcp/index.js",
-      "default": "./dist/mcp/index.js"
-    },
     "./mcp-server": {
       "types": "./src/mcp-server/index.ts",
       "development": "./src/mcp-server/index.ts",
