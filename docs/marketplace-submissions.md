@@ -74,8 +74,8 @@ Long description:
 > changed, reconstruct a chronology, inspect current work, and expand material
 > claims to their source evidence. OAuth access follows the consenting member's
 > current team membership and visibility. The optional owner/admin-approved
-> agent scope can create proposals for human review and use enabled team-shared
-> tools, but it cannot approve or apply canonical Timeline changes directly.
+> agent scope reads team-visible workspace evidence and creates proposals for
+> human review. Applying a change requires approval in Timeline.
 
 Initial release notes:
 
