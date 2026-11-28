@@ -731,6 +731,8 @@ describe('ObjectDetailClient', () => {
               id: 'event-1',
               source: 'web',
               contentText: 'Jonne from DFK discussed the pilot scope.',
+              reason: 'Possible discussion · matching wording',
+              startMs: 65000,
               occurredAt: new Date('2026-06-16T10:00:00.000Z'),
             },
           ],
@@ -801,7 +803,8 @@ describe('ObjectDetailClient', () => {
 
     expect(html).toContain('Send message to DFK with proposed meeting times');
     expect(html).toContain('Meeting with DFK Finland Oy');
-    expect(html).not.toContain('Jonne from DFK discussed the pilot scope.');
+    expect(html).toContain('Jonne from DFK discussed the pilot scope.');
+    expect(html).toContain('Possible discussion · matching wording · 1:05');
     expect(html).not.toContain('Timeline moments');
     expect(html).toContain('Jonne Granqvist');
     expect(html).toContain('Pilot pipeline');

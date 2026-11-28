@@ -48,8 +48,14 @@ export const EVIDENCE_PACK_POLICIES: Record<EvidencePackPurpose, EvidencePackPol
 };
 
 export interface EvidenceRelationshipSignal {
-  kind: 'anchor' | 'conversation_core' | 'artifact_association' | 'semantic_retrieval';
+  kind:
+    | 'anchor'
+    | 'conversation_core'
+    | 'work_reference'
+    | 'artifact_association'
+    | 'semantic_retrieval';
   strength: 'hard' | 'human' | 'provider' | 'structured' | 'semantic';
+  reason?: string;
   clusterId?: string;
   authoritative?: boolean;
 }
@@ -95,6 +101,7 @@ export interface EvidencePack {
 }
 
 export interface BuildEvidencePackInput {
+  objectId?: string;
   purpose: EvidencePackPurpose;
   anchorRawEventIds: string[];
   coreRawEventIds?: string[];
@@ -319,6 +326,7 @@ function canonicalRelationshipSignals(
       signal.strength,
       signal.clusterId ?? null,
       signal.authoritative ?? null,
+      signal.reason ?? null,
     ]);
     byKey.set(key, signal);
   }
@@ -404,6 +412,16 @@ export async function buildEvidencePack(
   );
   const clusters = clusterDiscovery.clusters;
   const relatedSignals = new Map<string, EvidenceRelationshipSignal[]>();
+  for (const reference of await scope.timeline.relatedWork(
+    coreIds,
+    policy.requireTeamVisibility,
+    input.objectId,
+  )) {
+    if (!coreIds.includes(reference.id))
+      relatedSignals.set(reference.id, [
+        { kind: 'work_reference', strength: 'structured', reason: reference.reason },
+      ]);
+  }
   for (const cluster of Object.values(clusters)) {
     for (const evidence of cluster.relatedEvidence) {
       const signal = candidateSignal(evidence, cluster.id);
@@ -488,7 +506,9 @@ export async function buildEvidencePack(
         rankReasons: core
           ? ['protected_core']
           : [
-              'direct_artifact_relationship',
+              relationshipSignals.some((signal) => signal.kind === 'work_reference')
+                ? 'explicit_work_reference'
+                : 'direct_artifact_relationship',
               ...(relationshipSignals.some((signal) => signal.authoritative)
                 ? ['authoritative_source']
                 : []),

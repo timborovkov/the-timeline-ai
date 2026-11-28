@@ -14,6 +14,8 @@ import {
   slackConversationBindings,
   slackWorkspaces,
 } from '@timeline/db';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
+import { isBoardImportProvider } from '@timeline/db/integration-providers';
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import {
@@ -33,6 +35,8 @@ import {
   textHasLinks,
 } from '#src/conversational/link-artifacts.js';
 import { classifyCapturedEvent, type TimelineEventClass } from '#src/event-class.js';
+import { referencedSentryIssues } from '#src/evidence-pack/work-references.js';
+import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import {
   enqueueGithubTaskProposalJob,
   capturedWorkItemFromIntegrationEvent,
@@ -100,12 +104,12 @@ const INTEGRATION_DIRECT_WRITE_PLANNER_VERSION = 'integration-object-map-2026-06
 const INTEGRATION_OBSERVED_ASSOCIATION_RUN_VERSION = 'integration-observed-association-2026-06';
 const INTEGRATION_OBSERVED_ASSOCIATION_PLANNER_VERSION = 'integration-association-2026-06';
 const INTEGRATION_SOURCE_SNAPSHOT_VERSION = 'integration-source-snapshot-2026-06';
-const TOMBSTONE_SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
+const TOMBSTONE_SYSTEM_ACTOR_ID = NIL_UUID;
 
 interface IntegrationProjectionEvidence {
   id: string;
   sourcePayloadRef: string | null;
-  visibility: 'team' | 'private' | 'specific_users';
+  visibility: EventVisibility;
   visibilityOwnerUserId: string | null;
   visibilityUserIds: string[] | null;
 }
@@ -158,11 +162,11 @@ interface IntegrationProjectionOutputConfig {
 }
 
 function resolveEventVisibility(args: {
-  requestedVisibility: 'team' | 'private' | 'specific_users';
-  integrationDefault: 'team' | 'private' | 'specific_users';
+  requestedVisibility: EventVisibility;
+  integrationDefault: EventVisibility;
   hasSpecificUsers: boolean;
   hasVisibilityOwner: boolean;
-}): 'team' | 'private' | 'specific_users' {
+}): EventVisibility {
   if (args.requestedVisibility === 'specific_users') {
     if (args.hasSpecificUsers) return 'specific_users';
     if (args.integrationDefault === 'private' && args.hasVisibilityOwner) return 'private';
@@ -478,6 +482,28 @@ export async function writeIntegrationEvents(deps: {
     rawEventIdsByDedupKey,
   });
 
+  const managedEvents = new Set<string>();
+  const { provider, externalAccountId, connectedByUserId } = deps.integration;
+  if (
+    isBoardImportProvider(provider) &&
+    externalAccountId &&
+    connectedByUserId &&
+    activeWritableEvents.length
+  ) {
+    const owners = await withTeam(
+      deps.db,
+      teamId,
+      connectedByUserId,
+    ).boardImports.authorizedWorkers(provider, externalAccountId);
+    for (const owner of owners) {
+      const handled = await withTeam(deps.db, teamId, owner).boardImports.applyEvents(
+        deps.integration.id,
+        [...rawEventIdsByDedupKey.values()],
+      );
+      for (const id of handled) managedEvents.add(id);
+    }
+  }
+
   const artifactEvents = activeWritableEvents.filter(
     (evt): evt is IntegrationEvent & { objectMap: ObjectMapping } =>
       Boolean(evt.objectMap) && integrationEventClass(evt) !== 'pulse',
@@ -521,6 +547,7 @@ export async function writeIntegrationEvents(deps: {
     const capturedWorkItems = [
       ...new Set(
         repairableArtifactEvents
+          .filter((event) => !managedEvents.has(rawEventIdsByDedupKey.get(event.dedupKey) ?? ''))
           .map((event) => capturedWorkItemFromIntegrationEvent(event)?.externalId)
           .filter((externalId): externalId is string => typeof externalId === 'string'),
       ),
@@ -1025,8 +1052,6 @@ export async function flushDeferredAcceptedSourceEnrichment(db: Db, limit = 50):
   return flushed;
 }
 
-const PARENT_EVENT_ID_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-
 function metadataRecord(metadata: unknown): Record<string, unknown> {
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return {};
   return metadata as Record<string, unknown>;
@@ -1066,7 +1091,7 @@ async function deferredEmailParentBlocksAudio(
   metadata: unknown,
 ): Promise<boolean> {
   const parentId = metadataRecord(metadata).parent_event_id;
-  if (typeof parentId !== 'string' || !PARENT_EVENT_ID_UUID.test(parentId)) return false;
+  if (typeof parentId !== 'string' || !UUID_RE.test(parentId)) return false;
   const [parent] = await db
     .select({ teamId: rawEvents.teamId, sourceMetadata: rawEvents.sourceMetadata })
     .from(rawEvents)
@@ -1364,13 +1389,11 @@ function slackBindingKeyParts(slackTeamId: string, channelId: string): string {
   return `${slackTeamId}:${channelId}`;
 }
 
-const ENTITY_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 function driveLinkedObjectId(event: IntegrationEvent): string | null {
   const drive = event.extra?.drive;
   if (!drive || typeof drive !== 'object' || Array.isArray(drive)) return null;
   const id = (drive as Record<string, unknown>).linked_object_id;
-  return typeof id === 'string' && ENTITY_ID_RE.test(id) ? id : null;
+  return typeof id === 'string' && UUID_RE.test(id) ? id : null;
 }
 
 async function loadExistingWorkspaceObjectLinks(
@@ -1448,7 +1471,12 @@ async function reconcileIntegrationArtifacts(deps: {
       role,
       strength,
       authoritative,
-      anchors: artifactAnchorsForIntegrationEvent(event),
+      anchors: artifactAnchorsForIntegrationEvent(
+        event,
+        event.provider === 'github'
+          ? await referencedSentryIssues(deps.db, deps.integration.teamId, event.contentText)
+          : [],
+      ),
       metadata: {
         provider: event.provider,
         event_type: event.eventType,
@@ -1877,7 +1905,10 @@ function driveInheritanceAnchorMetadata(
   return drive ? driveInheritanceAnchorMetadataFromSource(drive) : undefined;
 }
 
-function artifactAnchorsForIntegrationEvent(event: IntegrationEvent): ArtifactAnchorInput[] {
+function artifactAnchorsForIntegrationEvent(
+  event: IntegrationEvent,
+  incidentRefs: string[],
+): ArtifactAnchorInput[] {
   const inheritance = driveInheritanceAnchorMetadata(event);
   const anchors: ArtifactAnchorInput[] = [
     {
@@ -1946,7 +1977,7 @@ function artifactAnchorsForIntegrationEvent(event: IntegrationEvent): ArtifactAn
   const sentryShortId = metadataString(event.extra, 'sentry_short_id');
   if (sentryShortId)
     anchors.push({ type: 'sentry_short_id', value: sentryShortId, strength: 'structured' });
-  for (const shortId of sentryShortIds(event.contentText)) {
+  for (const shortId of incidentRefs) {
     anchors.push({ type: 'sentry_short_id', value: shortId, strength: 'structured' });
   }
 
@@ -1957,14 +1988,6 @@ function githubIssueRefs(text: string): string[] {
   const refs = new Set<string>();
   for (const match of text.matchAll(/(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)?\s+#(\d+)\b/gi)) {
     if (match[1]) refs.add(match[1]);
-  }
-  return [...refs];
-}
-
-function sentryShortIds(text: string): string[] {
-  const refs = new Set<string>();
-  for (const match of text.matchAll(/\b[A-Z][A-Z0-9_-]+-\d+\b/g)) {
-    if (match[0]) refs.add(match[0]);
   }
   return [...refs];
 }

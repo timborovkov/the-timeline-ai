@@ -36,6 +36,7 @@ import {
 } from '@timeline/shared';
 import { isBillingAdmissionError } from '@timeline/shared/billing';
 import { documentProposalEvidenceIsCurrent } from '@timeline/shared/documents';
+import { NIL_UUID } from '@timeline/shared/identifiers';
 import {
   activeWorkspaceCondition,
   isInactiveWorkspaceError,
@@ -87,7 +88,7 @@ import {
 import { evidenceNamePattern, repairEvidencePassages } from '#src/workers/proposal-evidence.js';
 
 const log = childLogger('worker:suggestions');
-const PSEUDO_USER = '00000000-0000-0000-0000-000000000000';
+const PSEUDO_USER = NIL_UUID;
 
 const SUGGESTION_CODE_VERSION = '2026-11-engine-v4-evidence';
 const CONVERSATION_NO_ACTION_RECONCILIATION_VERSION = 'conversation-no-action-2026-06';
@@ -112,6 +113,7 @@ interface SuggestionWorkerDeps {
   db: Db;
 }
 
+type EvidenceMode = 'off' | 'shadow' | 'enforced';
 interface SuggestionWorkerIO {
   maintenanceLease?: { id: string; token: string };
   dispatchGlobalCleanup?: boolean;
@@ -126,7 +128,8 @@ interface SuggestionWorkerIO {
   classifyTaskCategories?: typeof taskCategories.classifyTaskCategories;
   classifyTaskCategory?: typeof taskCategories.classifyTaskCategory;
   taskCategoryClassificationEnabled?: boolean;
-  evidencePackMode?: 'off' | 'shadow' | 'enforced';
+  evidencePackMode?: EvidenceMode;
+  communicationPackModes?: Partial<Record<'telegram' | 'slack' | 'meeting', EvidenceMode>>;
   buildEvidencePack?: typeof evidencePacks.buildEvidencePack;
   takeIngestProcessingSlot?: typeof integrations.takeConnectionIngestSlot;
   /** Test seam for object-cleanup identity re-extract evidence. */
@@ -1553,6 +1556,11 @@ export async function processSuggestionJobForTests(
     ...io,
     taskCategoryClassificationEnabled: env.TASK_CATEGORY_CLASSIFICATION_ENABLED,
     evidencePackMode: env.CROSS_SOURCE_EVIDENCE_MODE,
+    communicationPackModes: {
+      telegram: env.TELEGRAM_EVIDENCE_MODE,
+      slack: env.SLACK_EVIDENCE_MODE,
+      meeting: env.MEETING_EVIDENCE_MODE,
+    },
   };
 
   if ('scope' in data) {
@@ -4504,13 +4512,19 @@ async function runSuggestionExtraction(
     }
   }
 
-  const evidencePackMode = row.source === 'ingest_webhook' ? (io.evidencePackMode ?? 'off') : 'off';
+  const evidencePackMode =
+    row.source === 'ingest_webhook'
+      ? (io.evidencePackMode ?? 'off')
+      : row.source === 'telegram' || row.source === 'slack' || row.source === 'meeting'
+        ? (io.communicationPackModes?.[row.source] ?? 'off')
+        : 'off';
   const evidencePackEnforced = evidencePackMode === 'enforced';
   let evidencePack: evidencePacks.EvidencePack | null = null;
   if (evidencePackMode !== 'off') {
     try {
       evidencePack = await (io.buildEvidencePack ?? evidencePacks.buildEvidencePack)(scope, {
         purpose: 'proposal',
+        ...(args.repairObjectId ? { objectId: args.repairObjectId } : {}),
         anchorRawEventIds: [rawEventId],
         coreRawEventIds: args.conversation?.window.map((event) => event.id) ?? [],
       });
@@ -4541,6 +4555,32 @@ async function runSuggestionExtraction(
         metrics: evidencePack.metrics,
       },
     });
+  }
+  const importTargets =
+    evidencePackEnforced && evidencePack
+      ? await scope.timeline.importTargets(
+          evidencePack.items
+            .filter((item) => item.source === 'integration')
+            .map((item) => item.rawEventId),
+          true,
+        )
+      : [];
+  const targetIds = [...new Set(importTargets.map((target) => target.entityId))];
+  if (targetIds.length) {
+    const imported = await deps.db
+      .select()
+      .from(entities)
+      .where(
+        and(
+          eq(entities.teamId, teamId),
+          inArray(entities.id, targetIds),
+          isNull(entities.mergedIntoId),
+          isNull(entities.archivedAt),
+        ),
+      );
+    for (const entity of imported)
+      if (!matchingEntityRows.some((row) => row.id === entity.id))
+        matchingEntityRows.push({ ...entity, name: entity.canonicalName });
   }
   const settings = await scope.calendar.getCalendarSettings();
   const workspaceTime = time.workspaceTimeContext(settings.defaultTimezone, row.occurredAt);
@@ -4702,6 +4742,7 @@ async function runSuggestionExtraction(
       .selectPromptObjects({
         mentioned: [
           ...(repairTarget ? [repairTarget] : []),
+          ...matchingEntityRows.filter((entity) => targetIds.includes(entity.id)),
           ...matchingEntityRows.filter((entity) => mentionedHubIds.has(entity.id)),
         ],
         related: relatedOpenWork,
@@ -4828,7 +4869,13 @@ async function runSuggestionExtraction(
     referenceDocuments,
   });
   if (evidencePackEnforced && evidencePack) {
-    promptParts.requiredEvidence = evidencePackPrompt(evidencePack, memberRows);
+    promptParts.requiredEvidence = [
+      evidencePackPrompt(evidencePack, memberRows),
+      ...importTargets.map(
+        (target) =>
+          `Source event ${target.eventId} links to existing object ${target.entityId} on board ${target.boardId}${target.itemId ? ' (card ' + target.itemId + ')' : ''}. Import field: ${target.field} (${target.state}).`,
+      ),
+    ].join('\n');
   }
   let prompt: string;
   try {
