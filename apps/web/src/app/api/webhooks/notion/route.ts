@@ -32,8 +32,7 @@ export async function POST(request: Request) {
   }
   if (!signature) {
     const challenge = z
-      .object({ verification_token: z.string().min(1).max(512) })
-      .strict()
+      .strictObject({ verification_token: z.string().min(1).max(512) })
       .safeParse(raw);
     if (!challenge.success || !(await receiveNotionVerification(challenge.data.verification_token)))
       return new Response(null, { status: 401 });
