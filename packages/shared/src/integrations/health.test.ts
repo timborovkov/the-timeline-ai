@@ -139,7 +139,7 @@ describe('integration health pause copy', () => {
     ).toBe("Paused: GitHub hasn't responded for 3 days.");
     expect(healthPauseAction('access_revoked')).toEqual({
       action: 'reconnect',
-      href: '/app/me/connections',
+      href: '/app/connections/sources',
       label: 'Reconnect',
     });
     expect(healthPauseAction('connectivity')).toEqual({

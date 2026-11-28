@@ -24,7 +24,7 @@ GitHub is a native Timeline integration. It is optional for non-engineering team
 
 8.  Subscribe the GitHub App webhook to `push`, `pull_request`, `pull_request_review`, `pull_request_review_comment`, `issues`, `issue_comment`, `release`, and `workflow_run`. Timeline still reconciles selected repos slowly, but these events carry normal day-to-day activity and review conversation without waiting for the reconciliation tick.
 
-9.  Any team member can connect GitHub from `/app/me/connections` or the native catalog. The member then chooses which repos or organizations are shared with the current Timeline team.
+9.  Any team member can connect GitHub in Connections → Sources (`/app/connections/sources#github`). The member then chooses which repos or organizations are shared with the current Timeline team.
 
 10. A team admin activates shared sources from `/app/connections/sources`. A GitHub organization scope means all repos in that org the connection owner can access, including future repos; choose individual repos instead for a fixed list.
 

@@ -18,7 +18,7 @@ Timeline uses Linear OAuth plus an optional signed webhook. OAuth grants the con
 
 6.  For real-time updates, turn on **Webhooks** in the Linear OAuth application's settings. Use `https://thetimeline.cc/api/webhooks/linear` and select only **Issues**, **Issue comments**, and **Projects** (`Issue`, `Comment`, and `Project` in Linear's manifest). Set `LINEAR_WEBHOOK_SECRET` in Timeline's environment to the webhook signing secret. Configure this before connecting a workspace so Linear can create its webhook on authorization. [Linear webhook setup](https://linear.app/developers/webhooks)
 
-7.  Any team member can connect Linear from `/app/me/connections` or the native catalog. The member chooses which Linear teams are shared with the current Timeline team.
+7.  Any team member can connect Linear in Connections → Sources (`/app/connections/sources#linear`). The member chooses which Linear teams are shared with the current Timeline team.
 
 8.  A team admin activates shared Linear teams from `/app/connections/sources`. Issue and project dedup keys are lifecycle-stable (status/state, not `updatedAt`), and comments key by id, so description or timestamp churn reuses the same raw event instead of minting another embed job. Envelope `signalClass` decides extract vs parse: Linear issues are captured work; comments are findings. Timeline `event_class` is presentation only and does not skip extract.
 

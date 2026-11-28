@@ -4,7 +4,7 @@ import { encryptJson } from '@timeline/shared/crypto';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { getDbClient } from '@timeline/db';
 
-import { newSignedInPage, signIn, waitForPost } from './helpers.js';
+import { newSignedInContext, newSignedInPage, signIn, waitForPost } from './helpers.js';
 import { E2E_PREFIX, e2eTeam, e2eUsers } from './test-data.js';
 
 const SEED_PREFIX = `${E2E_PREFIX} integration health`;
@@ -874,6 +874,46 @@ test('Telegram settings admins can generate tokens, revoke tokens, and unbind gr
   await expect.poll(telegramBoundGroupTitles).toEqual([]);
 });
 
+test('Connections tabs keep the directory mounted and restore each search through history', async ({
+  browser,
+}) => {
+  const context = await newSignedInContext(browser, 'member', {
+    viewport: { width: 320, height: 720 },
+  });
+  const page = await context.newPage();
+  await page.goto('/app/connections/sources');
+  const sourceSearch = page.getByRole('searchbox', { name: 'Search sources' });
+  await sourceSearch.fill('GitHub');
+  const tabs = page.getByRole('tablist', { name: 'Connections sections' });
+  expect(await tabs.evaluate((strip) => strip.scrollHeight - strip.clientHeight)).toBe(0);
+  const mountedTabs = await tabs.elementHandle();
+
+  await page.getByRole('tab', { name: 'Agent tools' }).click();
+  await expect(page).toHaveURL(/\/app\/connections\/agent-tools$/);
+  await expect(page.getByRole('link', { name: 'Open Connected agents' })).toHaveAttribute(
+    'href',
+    '/app/connect-agent#connected-agents',
+  );
+  await page.getByRole('tab', { name: 'Agent tools' }).press('ArrowRight');
+  await expect(page.getByText('Developer tools are admin-only')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('tab', { name: 'Agent tools' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.goBack();
+  await expect(sourceSearch).toHaveValue('GitHub');
+  await page.goForward();
+  await expect(page.getByText('Agent access')).toBeVisible();
+  expect(await mountedTabs?.evaluate((strip) => strip.isConnected)).toBe(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('tab', { name: 'Agent tools' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await context.close();
+});
+
 test.describe.serial('integrations health states', () => {
   test.beforeAll(async () => {
     await seedIntegrationHealthState();
@@ -1102,12 +1142,15 @@ test.describe.serial('provider-backed source listing', () => {
 
     await signIn(page, e2eUsers.owner.email);
     await page.goto('/app/me/connections');
+    await expect(page).toHaveURL(/\/app\/connections\/sources$/);
+    await page.getByRole('link', { name: 'Open GitHub details' }).click();
 
     const accountCard = page.getByRole('region', {
       name: `GitHub account ${SOURCE_LISTING_PREFIX} GitHub account`,
       exact: true,
     });
-    await expect(accountCard.getByText('Choose individual repositories')).toBeVisible();
+    await accountCard.getByText('Sharing guidance').click();
+    await expect(accountCard.getByText(/Choose individual repositories/)).toBeVisible();
     await expect(accountCard.getByText(`${SOURCE_LISTING_PREFIX} organization`)).toBeVisible();
     await expect(accountCard.getByText(sourceLabel)).toBeVisible();
 
@@ -1174,7 +1217,7 @@ test.describe.serial('provider-backed source listing', () => {
     });
 
     await signIn(page, e2eUsers.owner.email);
-    await page.goto('/app/me/connections');
+    await page.goto('/app/connections/sources#monday');
 
     const accountCard = page.getByRole('region', {
       name: `Monday.com account ${accountLabel}`,
@@ -1479,18 +1522,16 @@ test.describe.serial('provider OAuth callback success', () => {
       )}`,
     );
 
-    await expect(page).toHaveURL(
-      /\/app\/me\/connections\?connected=github&providerConnectionId=[0-9a-f-]+$/,
-    );
-    await expect(page.getByRole('heading', { name: 'Provider accounts', level: 1 })).toBeVisible();
+    await expect(page).toHaveURL(/\/app\/connections\/sources\?connected=github#github-accounts$/);
+    await expect(page.getByRole('dialog', { name: 'GitHub' })).toBeVisible();
     await expect(
-      page.getByText('Connected github. Choose which sources this team may use.'),
+      page.getByText('Connected GitHub. Choose which sources to share with this team.'),
     ).toBeVisible();
     const accountCard = page.getByRole('region', {
       name: 'GitHub account GitHub - Timeline E2E',
     });
     await expect(accountCard.getByText('GitHub - Timeline E2E')).toBeVisible();
-    await expect(accountCard.getByText('Personal provider account')).toBeVisible();
+    await expect(accountCard.getByText(/Personal provider account/)).toBeVisible();
   });
 });
 

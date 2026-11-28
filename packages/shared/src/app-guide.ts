@@ -269,7 +269,7 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
       'set up a source',
     ],
     guide:
-      'Use Connections to see capture sources, native providers, and linked accounts. Sources lists Timeline Email in its own Inbox section, then Telegram, Slack, and the remaining providers. Each opens a details sheet. Documents and Meetings live on their own sidebar pages. Person-owned provider logins live under Provider accounts. Admins activate shared team sources on the same Connections page. Slack chat capture has its own setup page. Agent tools holds MCP servers, the Timeline MCP endpoint, and coming-soon catalog rows. Developer holds ingest webhooks, integration audit, and job recovery. MCP servers give the agent live tools without turning every call into timeline evidence.',
+      'Use Connections to see capture sources, native providers, and linked accounts. Sources lists Timeline Email in its own Inbox section, then Telegram, Slack, and the remaining providers. Each opens a details sheet. Documents and Meetings live on their own sidebar pages. Open a provider to manage your accounts and choose shared resources. Admins activate shared team sources on the same Connections page. Slack chat capture has its own setup page. Agent tools holds MCP servers, the Timeline MCP endpoint, and coming-soon catalog rows. Developer holds ingest webhooks, integration audit, and job recovery. MCP servers give the agent live tools without turning every call into timeline evidence.',
     relatedRouteIds: [
       'me/connections',
       'team/integrations',
@@ -283,7 +283,7 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
     id: 'me/connections',
     title: 'Provider Accounts',
     description: 'Connect your Google, GitHub, Linear, Monday.com, or other provider login.',
-    href: '/app/me/connections',
+    href: '/app/connections/sources',
     group: 'dashboard',
     minRole: 'member',
     intents: [
@@ -295,7 +295,7 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
       'linear account',
     ],
     guide:
-      'Use Provider accounts to connect a personal login for Drive, GitHub, Linear, Monday.com, or Sentry. Connecting an account does not share it with the team until an admin activates a resource on Connections.',
+      'Open a provider in Connections → Sources to connect a personal login for Drive, GitHub, Linear, Monday.com, or Sentry. Connecting an account does not share it with the team until an admin activates a resource on Connections.',
     relatedRouteIds: ['connections', 'team/integrations', 'help/integrations'],
   },
   {

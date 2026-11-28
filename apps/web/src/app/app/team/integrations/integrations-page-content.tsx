@@ -111,7 +111,7 @@ export function IntegrationsPageView({
 function IntegrationPageActions({ isAdmin }: { isAdmin: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-x-1 gap-y-1 py-1.5">
-      <ActionChip href="/app/me/connections" label="Provider accounts →" />
+      <ActionChip href="/app/connections/sources" label="Provider accounts →" />
       <ActionChip href="/app/team/integrations/audit" label="Audit log →" />
       {isAdmin ? <ActionChip href="/app/team/jobs" label="Job recovery →" /> : null}
       <ActionChip href="/app/me/mcp-servers" label="Personal MCP →" />

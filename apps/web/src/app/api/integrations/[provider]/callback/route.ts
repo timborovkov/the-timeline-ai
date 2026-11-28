@@ -6,7 +6,7 @@ import { NextResponse } from 'next/server';
 
 import { trackProductEventBestEffort } from '@/lib/analytics';
 import { auth } from '@/lib/auth';
-import { connectionsHref } from '@/lib/connections';
+import { connectedProviderHref, connectionsHref } from '@/lib/connections';
 import { db } from '@/lib/db';
 import { integrationOAuthRedirectUri, verifyIntegrationOAuthState } from '@/lib/integration-oauth';
 import { publicApiError } from '@/lib/public-error';
@@ -52,7 +52,7 @@ export async function GET(
   const redirectUri = integrationOAuthRedirectUri(provider);
   try {
     const result = await p.handleOAuthCallback({ code, redirectUri });
-    const created = await scope.integrations.upsertProviderConnection({
+    await scope.integrations.upsertProviderConnection({
       provider,
       displayName: result.displayName,
       externalAccountId: result.externalAccountId,
@@ -76,9 +76,7 @@ export async function GET(
       'integration_management_action_completed',
       { action: 'connect', kind: 'native', provider },
     );
-    return NextResponse.redirect(
-      appUrl(`/app/me/connections?connected=${provider}&providerConnectionId=${created.id}`),
-    );
+    return NextResponse.redirect(appUrl(connectedProviderHref(provider)));
   } catch (err) {
     log.warn({ err, provider }, 'oauth callback failed');
     const failure = publicApiError(err, {

@@ -137,7 +137,10 @@ export function AgentInstallGuide() {
             </article>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <HelpAppLink href="/app/me/connections" label="Manage approved AI apps" />
+            <HelpAppLink
+              href="/app/connect-agent#connected-agents"
+              label="Manage approved AI apps"
+            />
           </div>
         </ConnectAgentDisclosure>
 

@@ -168,6 +168,9 @@ export function SourcesPageView({
     inboundEmail: emailSettings,
   });
   const providers = directoryProviderList(directory);
+  const connectedProvider = model.nativeCatalog.find(
+    (provider) => provider.id === params.connected,
+  );
   const connectedCount = directory.connected.length + (directory.email.connected ? 1 : 0);
   const availableCount = directory.available.length + (directory.email.connected ? 0 : 1);
   const attentionCount = providers.filter((provider) => provider.status === 'attention').length;
@@ -203,7 +206,13 @@ export function SourcesPageView({
       <RedirectActionToast
         id="integrations:oauth"
         error={params.error ? connectionErrorMessage(params.error) : null}
-        success={params.connected ? 'MCP server connected' : null}
+        success={
+          connectedProvider
+            ? `Connected ${connectedProvider.label}. Choose which sources to share with this team.`
+            : params.connected
+              ? 'MCP server connected'
+              : null
+        }
       />
 
       <ConnectionsWorkspace

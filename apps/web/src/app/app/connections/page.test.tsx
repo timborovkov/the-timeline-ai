@@ -326,6 +326,15 @@ describe('SourcesPageView', () => {
     expect(window.location.search).toBe('');
     expect(screen.getByText('Agent access')).toBeTruthy();
     expect(screen.queryByText('Connected providers')).toBeNull();
+
+    act(() => {
+      window.history.pushState(null, '', '/app/connections/sources');
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: 'Sources' }).getAttribute('aria-selected')).toBe(
+        'true',
+      );
+    });
   });
 
   it('filters the available provider list by search', async () => {
@@ -525,7 +534,7 @@ describe('SourcesPageView', () => {
       window.dispatchEvent(new Event('hashchange'));
     });
     const github = await screen.findByRole('dialog', { name: 'GitHub' });
-    expect(within(github).getByText('Accounts')).toBeTruthy();
+    expect(within(github).getByText('Your accounts')).toBeTruthy();
 
     act(() => {
       window.history.pushState(null, '', '/app/connections/sources#agent-mcp');
@@ -685,7 +694,7 @@ describe('SourcesPageView', () => {
 
     await user.click(screen.getByRole('link', { name: 'Open Linear details' }));
     const dialog = await screen.findByRole('dialog', { name: 'Linear' });
-    expect(within(dialog).getByText('Accounts')).toBeTruthy();
+    expect(within(dialog).getByText('Your accounts')).toBeTruthy();
     expect(within(dialog).getByText('Team sync')).toBeTruthy();
     expect(
       within(dialog).getByRole('combobox', { name: 'Default visibility for Linear' }),
@@ -761,7 +770,7 @@ describe('SourcesPageView', () => {
 
       await user.click(screen.getByRole('link', { name: 'Open Google Drive details' }));
       const dialog = await screen.findByRole('dialog', { name: 'Google Drive' });
-      expect(within(dialog).getByText('Accounts')).toBeTruthy();
+      expect(within(dialog).getByText('Your accounts')).toBeTruthy();
       expect(within(dialog).getByText('Team sync')).toBeTruthy();
       expect(
         within(dialog).getByRole('combobox', { name: 'Default visibility for Google Drive' }),

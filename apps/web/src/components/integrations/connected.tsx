@@ -108,6 +108,7 @@ function hasOnlyWebhookDegradedAttention(attention: ConnectedAttention[]): boole
 }
 
 function blockingAttentionAction(
+  provider: string,
   attention: ConnectedAttention[],
   sourceRecoveryHref: string,
 ): { href: string; label: string } | null {
@@ -116,7 +117,10 @@ function blockingAttentionAction(
       (item) => item.category === 'needs_reconnect' || item.category === 'access_revoked',
     )
   ) {
-    return { href: '/app/me/connections', label: 'Reconnect account' };
+    return {
+      href: `/app/connections/sources#${encodeURIComponent(provider)}-accounts`,
+      label: 'Reconnect account',
+    };
   }
   if (attention.some((item) => item.category === 'needs_new_owner')) {
     return { href: sourceRecoveryHref, label: 'Choose replacement' };
@@ -223,7 +227,7 @@ export function ConnectedIntegrations({
                 firstFailedAt: c.healthPause.firstFailedAt,
                 providerLabel: providerLabel(c.provider),
               }),
-              action: healthPauseAction(c.healthPause.kind),
+              action: healthPauseAction(c.healthPause.kind, c.provider),
             }
           : null;
         const attention = dedupeAttention(c.attention);
@@ -233,7 +237,7 @@ export function ConnectedIntegrations({
           (healthPause?.action.action === 'reconnect' && healthPause.action.href
             ? { href: healthPause.action.href, label: healthPause.action.label }
             : null) ??
-          blockingAttentionAction(attention, sourceRecoveryHref) ??
+          blockingAttentionAction(c.provider, attention, sourceRecoveryHref) ??
           (needsReplacement ? { href: sourceRecoveryHref, label: 'Choose replacement' } : null);
         const syncDisabled =
           busy !== null ||

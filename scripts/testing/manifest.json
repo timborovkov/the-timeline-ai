@@ -425,9 +425,6 @@
   "apps/web/src/app/app/layout.test.tsx": {
     "group": "unit"
   },
-  "apps/web/src/app/app/me/connections/page-states.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/app/app/me/mcp-servers/page-states.test.tsx": {
     "group": "dom"
   },
@@ -1021,9 +1018,6 @@
   },
   "apps/web/src/components/marketing/use-cases/public-documents.test.ts": {
     "group": "unit"
-  },
-  "apps/web/src/components/mcp-oauth-grants.test.tsx": {
-    "group": "dom"
   },
   "apps/web/src/components/meeting-forms.test.tsx": {
     "group": "dom"
