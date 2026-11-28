@@ -294,15 +294,18 @@ it.each([true, false])(
     let available = true;
     const batch = (results: unknown[]) =>
       Response.json({ results, has_more: false, next_cursor: null });
-    transport.mockImplementation(async (url) => {
+    transport.mockImplementation((url) => {
       const path = new URL(url).pathname;
       if (path.endsWith('/data_sources/' + database))
-        return available
-          ? Response.json({ object: 'data_source', id: database, title: [] })
-          : new Response(null, { status: 404 });
-      if (path.endsWith('/query')) return batch([page]);
-      if (path.endsWith('/pages/' + id)) return Response.json(page);
-      if (path.endsWith('/children') || path.endsWith('/comments')) return batch([]);
+        return Promise.resolve(
+          available
+            ? Response.json({ object: 'data_source', id: database, title: [] })
+            : new Response(null, { status: 404 }),
+        );
+      if (path.endsWith('/query')) return Promise.resolve(batch([page]));
+      if (path.endsWith('/pages/' + id)) return Promise.resolve(Response.json(page));
+      if (path.endsWith('/children') || path.endsWith('/comments'))
+        return Promise.resolve(batch([]));
       throw new Error('unexpected request');
     });
     await notionProvider.backfill(dataSourceInput);
