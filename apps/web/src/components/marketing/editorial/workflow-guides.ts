@@ -992,9 +992,9 @@ export const WORKFLOW_GUIDES = [
     seoTitle: 'Telegram vs Slack for work',
     shortTitle: 'Telegram vs Slack for work',
     summary:
-      'Telegram vs Slack for work depends on where people already talk. Compare the messengers, then capture the groups and channels you can share. The Timeline does not replace either app.',
+      "Most teams don't have to choose. Keep people in the app they already use, and let The Timeline keep one record across both.",
     machineSummary:
-      'Telegram vs Slack for work is a fit question: Telegram for mobile and voice-note work already happening there, Slack for threads, workflow apps and admin controls, or both. The Timeline keeps one cited record across linked Telegram groups and selected Slack channels.',
+      'Telegram for mobile and voice-note work already happening there, Slack for threads, workflow apps and admin controls, or both. The Timeline keeps one cited record across linked Telegram groups and selected Slack channels.',
     nativeConnectors: ['Telegram', 'Slack'],
     topics: ['telegram vs slack', 'telegram for work', 'telegram work group'],
     answer: {

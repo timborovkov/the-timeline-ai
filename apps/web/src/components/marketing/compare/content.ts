@@ -72,14 +72,14 @@ export const COMPARE_HUB = {
 export const COMPARE_PAGES: readonly ComparePageContent[] = [
   {
     slug: 'the-timeline-vs-day-ai',
-    dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
+    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-day-ai',
     name: 'Day AI',
     navLabel: 'The Timeline vs Day AI',
     title: 'The Timeline vs Day AI',
     summary:
-      'Day AI is a go-to-market context graph and agent control plane. The Timeline is a Day AI alternative only as a cited work record from Slack, Telegram, email and calls, not as a GTM control plane.',
+      'Day AI is a go-to-market context graph and agent control plane. The Timeline builds a cited work record from Slack, Telegram, email and calls, with a source on every fact.',
     seoTitle: 'Day AI alternatives: The Timeline vs Day AI',
     seoDescription:
       'Looking for Day AI alternatives? Compare The Timeline vs Day AI. Day AI publishes a GTM context graph and agent control plane. The Timeline is a cited work record. Facts from day.ai.',
@@ -108,14 +108,14 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   },
   {
     slug: 'the-timeline-vs-folk',
-    dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
+    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-folk',
     name: 'Folk',
     navLabel: 'The Timeline vs Folk',
     title: 'The Timeline vs Folk',
     summary:
-      'Folk is an AI CRM for the sales motion. The Timeline is a Folk alternative only as a cited work record from conversations, not as a prospecting CRM.',
+      'Folk is an AI CRM for the sales motion. The Timeline keeps a cited work record from conversations, with a source on every fact.',
     seoTitle: 'Folk alternatives: The Timeline vs Folk',
     seoDescription:
       'Looking for Folk alternatives? Compare The Timeline vs Folk. Folk publishes an AI CRM for the sales motion. The Timeline is a cited work record, not a prospecting CRM. Facts from folk.app.',
@@ -147,14 +147,14 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   },
   {
     slug: 'the-timeline-vs-glean',
-    dates: { modified: '2026-11-06', reviewed: '2026-11-06' },
+    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-glean',
     name: 'Glean',
     navLabel: 'The Timeline vs Glean',
     title: 'The Timeline vs Glean',
     summary:
-      'Glean is enterprise AI over company knowledge at scale. The Timeline is a Glean alternative only as a deliberate work record from the conversations and tools you choose to capture, not as search across hundreds of apps.',
+      'Glean is enterprise AI over company knowledge at scale. The Timeline builds a work record from the conversations and tools you choose to capture, with a source on every fact.',
     seoTitle: 'Glean alternatives: The Timeline vs Glean',
     seoDescription:
       'Looking for Glean alternatives? Compare The Timeline vs Glean. Glean publishes enterprise AI over company knowledge. The Timeline is a cited work record from selected conversations. Facts from glean.com.',
@@ -182,14 +182,14 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   },
   {
     slug: 'the-timeline-vs-geekbot',
-    dates: { modified: '2026-11-06', reviewed: '2026-11-06' },
+    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-geekbot',
     name: 'Geekbot',
     navLabel: 'The Timeline vs Geekbot',
     title: 'The Timeline vs Geekbot',
     summary:
-      'Geekbot runs async standups, polls and surveys in Slack and Microsoft Teams. The Timeline is a Geekbot alternative that writes down what was already said, then answers from that record, rather than running standup questionnaires.',
+      'Geekbot runs async standups, polls and surveys in Slack and Microsoft Teams. The Timeline writes down what was already said, then answers from that record.',
     seoTitle: 'Geekbot alternatives: The Timeline vs Geekbot',
     seoDescription:
       'Looking for Geekbot alternatives? Compare The Timeline vs Geekbot. Geekbot publishes async standups, polls and surveys in Slack and Teams. The Timeline is a cited work record. Facts from geekbot.com.',
@@ -217,14 +217,14 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   },
   {
     slug: 'the-timeline-vs-suda',
-    dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
+    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-suda',
     name: 'Suda',
     navLabel: 'The Timeline vs Suda',
     title: 'The Timeline vs Suda',
     summary:
-      'Suda publishes a company brain: a permissioned context graph from tools such as Notion, Slack and Linear that people and AI agents query over MCP. The Timeline is a Suda alternative only as a cited work record from Slack, Telegram, email and calls, with cited answers and a review queue, not as a 700-source context graph.',
+      'Suda publishes a company brain: a permissioned context graph from tools such as Notion, Slack and Linear that people and AI agents query over MCP. The Timeline keeps a cited work record from Slack, Telegram, email and calls, with cited answers and a review queue.',
     seoTitle: 'Suda alternatives: The Timeline vs Suda',
     seoDescription:
       'Looking for Suda alternatives? Compare The Timeline vs Suda. Suda publishes a permissioned company-brain context graph for people and AI agents. The Timeline is a cited work record. Facts from suda.so.',
@@ -264,14 +264,14 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   },
   {
     slug: 'the-timeline-vs-memorycrow',
-    dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
+    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-memorycrow',
     name: 'MemoryCrow',
     navLabel: 'The Timeline vs MemoryCrow',
     title: 'The Timeline vs MemoryCrow',
     summary:
-      'MemoryCrow is a permission-safe memory layer: Claude, ChatGPT, Cursor and MCP clients recall current, cited answers only from sources the asker can see. The Timeline is a MemoryCrow alternative only as a dated work record of decisions, promises and handoffs from chat-led work, with a daily update and a review queue, not as a memory layer whose main job is recall inside those AI clients.',
+      'MemoryCrow is a permission-safe memory layer: Claude, ChatGPT, Cursor and MCP clients recall current, cited answers only from sources the asker can see. The Timeline keeps a dated work record of decisions, promises and handoffs from chat-led work, with a daily update and a review queue.',
     seoTitle: 'MemoryCrow alternatives: The Timeline vs MemoryCrow',
     seoDescription:
       'Looking for MemoryCrow alternatives? Compare The Timeline vs MemoryCrow. MemoryCrow publishes a permission-safe memory layer for Claude, ChatGPT, Cursor and MCP. The Timeline is a cited work record. Facts from memorycrow.com.',
@@ -310,14 +310,14 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   },
   {
     slug: 'the-timeline-vs-achiral',
-    dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
+    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-achiral',
     name: 'Achiral',
     navLabel: 'The Timeline vs Achiral',
     title: 'The Timeline vs Achiral',
     summary:
-      'Achiral publishes ACT-R-inspired emergent memory for teams of people and agents, with org-wide Chiro, personal assistants, and human confirmation before a memory becomes durable. The Timeline is an Achiral alternative only as a cited work record from Slack, Telegram, email and calls, not as an emergent-memory platform of personal assistants and Chiro.',
+      'Achiral publishes ACT-R-inspired emergent memory for teams of people and agents, with org-wide Chiro, personal assistants, and human confirmation before a memory becomes durable. The Timeline builds a cited work record from Slack, Telegram, email and calls, with a source on every fact.',
     seoTitle: 'Achiral alternatives: The Timeline vs Achiral',
     seoDescription:
       'Looking for Achiral alternatives? Compare The Timeline vs Achiral. Achiral publishes ACT-R-inspired emergent memory for people and agents, with Chiro and personal assistants. The Timeline is a cited work record. Facts from achiral.ai.',
@@ -363,7 +363,7 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
     navLabel: 'The Timeline vs GBrain',
     title: 'The Timeline vs GBrain',
     summary:
-      'GBrain is an open-source Markdown company brain that agents search before they answer, with optional hosted gbrain.io. The Timeline is a GBrain alternative only as a cited work record from Slack, Telegram, email, calls, Notion and HubSpot, with sources and Approvals, not as a self-hosted facts.md folder.',
+      'GBrain is an open-source company brain: you write Markdown files and your agents search them. The Timeline builds the record for you from Slack, Telegram, email, calls, Notion and HubSpot, with a source on every fact.',
     seoTitle: 'GBrain alternatives: The Timeline vs GBrain',
     seoDescription:
       'Looking for GBrain alternatives? Compare The Timeline vs GBrain. GBrain publishes a Markdown company brain agents search before they answer. The Timeline is a cited work record. Facts from github.com/garrytan/gbrain and gbrain.io.',
@@ -405,7 +405,7 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'The Timeline captures selected Slack, Telegram, email, calls, Notion pages and HubSpot pipeline changes as the work happens, then keeps objects current with sources and Approvals. It does not ask the team to maintain Markdown folders as the source of truth, and it is not a self-hosted Claude Code or Codex plugin.',
+      'The Timeline captures selected Slack, Telegram, email, calls, Notion pages and HubSpot pipeline changes as the work happens, then keeps objects current with sources and Approvals.',
     more: { href: '/guides/what-is-a-company-brain', label: 'What is a company brain' },
     whenCompetitorBetter:
       'Choose GBrain when you want a Markdown company brain you can self-host, or the hosted gbrain.io product that puts one team memory inside the AI each person already uses, and you are willing to write and keep those files current. That is the product documented on github.com/garrytan/gbrain.',
@@ -419,7 +419,7 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
     navLabel: 'The Timeline vs Granola',
     title: 'The Timeline vs Granola',
     summary:
-      'Granola is an AI notepad for back-to-back meetings: notes, transcripts and action items from calls, without a meeting bot. The Timeline is a Granola alternative only as a cited work record that stays current from Slack, Telegram, email, calls, Notion and HubSpot, with sources and Approvals, not as a meeting notepad.',
+      "Granola is an AI notepad for meetings. The Timeline keeps the whole team's work record current from Slack, Telegram, email, calls, Notion and HubSpot, meetings included, with a source on every fact.",
     seoTitle: 'Granola alternatives: The Timeline vs Granola',
     seoDescription:
       'Looking for Granola alternatives? Compare The Timeline vs Granola. Granola publishes an AI notepad for meeting notes and transcripts from calls. The Timeline is a cited work record from Slack, Telegram, email, calls, Notion and HubSpot. Facts from granola.ai.',
@@ -447,7 +447,7 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      "The Timeline keeps a team's whole work record current from selected Slack, Telegram, email, calls, Notion pages and HubSpot pipeline changes, with sources on every line and Approvals for proposed canonical writes. Meeting capture is one source among those, not the product. It is not an AI notepad that transcribes device audio in Zoom, Google Meet or Teams without inviting a meeting bot.",
+      "The Timeline keeps a team's whole work record current from selected Slack, Telegram, email, calls, Notion pages and HubSpot pipeline changes, with sources on every line and Approvals for proposed canonical writes. Meeting capture is one source among those.",
     more: { href: '/guides/what-is-a-company-brain', label: 'What is a company brain' },
     whenCompetitorBetter:
       'Choose Granola when you want an AI notepad for back-to-back meetings that transcribes from device audio without inviting a meeting bot, with calendar briefs, notes and action items after the call. That is the product Granola publishes on granola.ai.',

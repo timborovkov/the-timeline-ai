@@ -50,7 +50,9 @@ describe('compare content', () => {
       expect(page.navLabel).toBe(`The Timeline vs ${page.name}`);
       expect(page.seoTitle).toBe(`${page.name} alternatives: The Timeline vs ${page.name}`);
       expect(page.seoDescription.toLowerCase()).toContain(`${alternative.toLowerCase()}s`);
-      expect(page.summary.toLowerCase()).toContain(alternative.toLowerCase());
+      expect(page.summary.toLowerCase()).not.toContain('alternative only as');
+      expect(page.summary.toLowerCase()).not.toMatch(/\bis an? .+ alternative\b/u);
+      expect(page.summary.toLowerCase()).not.toMatch(/does not replace/u);
     }
   });
 
@@ -98,6 +100,12 @@ describe('compare content', () => {
 
     const gbrain = findComparePage('the-timeline-vs-gbrain');
     const granola = findComparePage('the-timeline-vs-granola');
+    expect(gbrain?.summary).toBe(
+      'GBrain is an open-source company brain: you write Markdown files and your agents search them. The Timeline builds the record for you from Slack, Telegram, email, calls, Notion and HubSpot, with a source on every fact.',
+    );
+    expect(granola?.summary).toBe(
+      "Granola is an AI notepad for meetings. The Timeline keeps the whole team's work record current from Slack, Telegram, email, calls, Notion and HubSpot, meetings included, with a source on every fact.",
+    );
     expect(
       gbrain?.facts.some((fact) => fact.source.href.includes('github.com/garrytan/gbrain')),
     ).toBe(true);

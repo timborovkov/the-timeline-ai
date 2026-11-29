@@ -142,8 +142,12 @@ describe('editorial content model', () => {
       'Telegram or Slack for work? Keep both, with one record of the work',
     );
     expect(vsSlack?.seoTitle).toBe('Telegram vs Slack for work');
-    expect(vsSlack?.summary).toContain('Telegram vs Slack for work');
-    expect(vsText).toContain('does not replace either app');
+    expect(vsSlack?.summary).toBe(
+      "Most teams don't have to choose. Keep people in the app they already use, and let The Timeline keep one record across both.",
+    );
+    expect(vsText).not.toMatch(/does not replace/iu);
+    expect(vsSlack?.summary).not.toContain(vsSlack?.answer.title);
+    expect(vsSlack?.summary).not.toContain('Neither app is better');
     expect(vsText).toContain('workspace daily update');
     expect(vsText).toContain('mobile and desktop messenger');
     expect(vsText).toContain('Sources to the answer');

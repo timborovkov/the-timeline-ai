@@ -507,8 +507,7 @@ export const SEO_GUIDES = [
       },
       {
         question: 'How does The Timeline compare with GBrain?',
-        answer:
-          'The cited comparison is on The Timeline vs GBrain. This guide does not repeat that page.',
+        answer: 'Read The Timeline vs GBrain for the cited comparison.',
         more: { href: '/compare/the-timeline-vs-gbrain', label: 'The Timeline vs GBrain' },
       },
       {

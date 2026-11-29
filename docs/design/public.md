@@ -110,9 +110,9 @@ the hero starts at 40px and stacks its evidence example below the opening copy.
 `/compare` is a
 thin hub for head-to-head pages versus Day AI, Folk, Glean, Geekbot, Suda,
 MemoryCrow, Achiral, GBrain, and Granola. Those pages keep the honest “vs” framing and also
-target “[competitor] alternatives” on the existing URLs rather than extra
-doorway routes; every competitor fact cites and links that competitor's own
-site. Notion stays under Integrations, never as a vs page.
+target “[competitor] alternatives” in the document title and meta description
+on the existing URLs rather than extra doorway routes or stuffed hero copy;
+every competitor fact cites and links that competitor's own site. Notion stays under Integrations, never as a vs page.
 Works-with pages live under `/integrations` (Linear, Jira, Notion, HubSpot,
 Attio, Pipedrive). Linear and Notion have native capture. Both appear in the homepage intake list. The Notion page links
 directly to its source panel in Connections.

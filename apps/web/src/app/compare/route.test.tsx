@@ -63,12 +63,13 @@ describe('compare routes', () => {
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain(page.title);
-    expect(html).toContain(`${page.name} alternative`);
     expect(html).toContain('Start free');
     expect(html).toContain(`data-compare-route="${page.route}"`);
     expect(html).toContain(`When ${page.name} is the better pick`);
     expect(html).toContain(`Last reviewed <time dateTime="${page.dates.reviewed}">`);
     const decoded = html.replaceAll('&#x27;', "'");
+    expect(decoded).toContain(page.summary);
+    expect(decoded.toLowerCase()).not.toContain('alternative only as');
     for (const fact of page.facts) {
       expect(decoded).toContain(fact.claim);
       expect(html).toContain(`href="${fact.source.href}"`);
