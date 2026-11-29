@@ -62,7 +62,7 @@ export default function HowItWorksPage() {
               ],
               [
                 'Ask or explore',
-                'Ask “What did I work on this week?” or “What still needs following up?” Answers draw on captured activity you have permission to see. Read a daily update or open a board when you need it.',
+                'Ask “What did Maria work on this week?” or “What still needs following up?” Answers draw on captured activity you have permission to see. Read a daily update or open a board when you need it.',
               ],
               [
                 'Review or correct',

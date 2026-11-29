@@ -129,7 +129,19 @@ describe('editorial content model', () => {
     expect(JSON.stringify(dailyUpdates)).toContain('Slack channel');
     expect(JSON.stringify(dailyUpdates)).toContain('Slack DM');
     expect(JSON.stringify(dailyUpdates)).toContain('Telegram group');
-    expect(JSON.stringify(slackSummaries)).toContain('Slack recap');
-    expect(JSON.stringify(slackSummaries)).toContain('Slack AI summary');
+    expect(JSON.stringify(dailyUpdates)).toContain('Telegram DM');
+    expect(JSON.stringify(dailyUpdates)).toContain('email');
+    expect(JSON.stringify(dailyUpdates)).toContain('conversation summaries');
+    expect(JSON.stringify(dailyUpdates)).toContain('Recaps');
+    expect(JSON.stringify(dailyUpdates)).not.toContain('Slack AI summary');
+    expect(JSON.stringify(slackSummaries)).toContain('Summarize channel');
+    expect(JSON.stringify(slackSummaries)).toContain('Summarize conversation');
+    expect(JSON.stringify(slackSummaries)).toContain('conversation summaries');
+    expect(JSON.stringify(slackSummaries)).toContain('Business+');
+    expect(JSON.stringify(slackSummaries)).toContain('sidebar');
+    expect(JSON.stringify(slackSummaries)).not.toContain('Slack AI summary');
+    expect(JSON.stringify(slackSummaries)).not.toContain(
+      'conversation menu and choose the Slack recap',
+    );
   });
 });

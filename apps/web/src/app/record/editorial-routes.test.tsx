@@ -80,7 +80,7 @@ describe('how-it-works and guide routes', () => {
     expect(html).toContain('How Timeline works');
     expect(html).not.toContain('Last reviewed');
     expect(html).not.toContain('product overview');
-    expect(html).toContain('What did I work on this week?');
+    expect(html).toContain('What did Maria work on this week?');
     expect(html).toContain('How scattered work becomes useful context.');
     expect(html).toContain('Trace one answer to its evidence.');
     expect(html).toContain('What Timeline preserves');
