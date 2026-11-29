@@ -4,7 +4,8 @@ export const WORKFLOW_GUIDES = [
   {
     slug: 'automate-daily-team-updates-in-slack',
     route: '/guides/automate-daily-team-updates-in-slack',
-    title: 'Get a daily work update in Slack',
+    title: 'Daily Slack updates for your async standup',
+    seoTitle: 'Async standup in Slack: daily updates from captured work',
     shortTitle: 'Automate daily team updates',
     summary:
       'Read the highlights, blockers and follow-ups from captured activity without asking everyone to rewrite their day.',
@@ -14,11 +15,11 @@ export const WORKFLOW_GUIDES = [
     topics: ['Automate daily team updates', 'cited work records'],
     answer: {
       title: 'An update you can act on',
-      body: 'A standup is useful when you need people’s judgement, plans or help requests. A captured-work update handles a different job: catching everyone up on activity already recorded.',
+      body: 'An async standup lets teammates share progress, plans and blockers without meeting at the same time. Start with a daily update from captured work, then ask people to add what it cannot know: their plans, judgement and requests for help.',
       checklist: [],
     },
     context: [
-      'A standup is useful when you need people’s judgement, plans or help requests. A captured-work update handles a different job: catching everyone up on activity already recorded.',
+      'An async standup lets teammates share progress, plans and blockers without meeting at the same time. Start with a daily update from captured work, then ask people to add what it cannot know: their plans, judgement and requests for help.',
       'Use personal updates for your own briefing. Workspace admins manage the daily update sent to shared Slack channels or Telegram chats.',
     ],
     contextHeading: 'An update you can act on',
@@ -87,9 +88,9 @@ export const WORKFLOW_GUIDES = [
           'No. It summarizes the captured workspace activity available to that update. A channel recap stays within a conversation; choose the one that fits your question.',
       },
       {
-        question: 'Can it replace a standup?',
+        question: 'How do we use it for an async standup?',
         answer:
-          'It can reduce the reporting part. Keep a check-in when people need to discuss plans, uncertainty or help that has not been captured elsewhere.',
+          'Read the daily update in your Slack channel, then reply with today’s plans, corrections and requests for help. Agree when people should respond and take a discussion live if it needs a decision. Timeline supplies the captured progress; it does not collect standup-form responses.',
       },
     ],
     relatedRoutes: [
@@ -342,12 +343,13 @@ export const WORKFLOW_GUIDES = [
   {
     slug: 'summarize-slack-channels',
     route: '/guides/summarize-slack-channels',
-    title: 'Catch up on Slack—and the work around it',
+    title: 'Summarize Slack channels and the work around them',
+    seoTitle: 'Slack AI summaries, Slack recaps and cross-tool updates',
     shortTitle: 'Summarize Slack channels',
     summary:
-      'Use a channel recap for the conversation. Connect captured work when your question also depends on a customer email, issue or release.',
+      'Use a Slack recap for the conversation. Connect captured work when your question also depends on a customer email, issue or release.',
     machineSummary:
-      'Use a channel recap for the conversation. Connect captured work when your question also depends on a customer email, issue or release.',
+      'Use a Slack recap for the conversation. Connect captured work when your question also depends on a customer email, issue or release.',
     nativeConnectors: ['Slack', 'GitHub'],
     topics: ['Summarize Slack channels', 'cited work records'],
     answer: {

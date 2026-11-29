@@ -58,7 +58,7 @@ describe('connector public documents', () => {
         ]),
       );
       expect(document.llms && document.llms.section).toBe('integrations');
-      expect(JSON.stringify(document.llms)).toContain(connector.limitations[0]);
+      expect(JSON.stringify(document.llms)).toContain(connector.captureLimits[0]);
     }
   });
 });

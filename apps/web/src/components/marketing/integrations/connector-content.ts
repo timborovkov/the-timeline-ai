@@ -57,6 +57,7 @@ export interface ConnectorContent {
   recipes: readonly ConnectorRecipe[];
   setup: readonly string[];
   permissions: readonly string[];
+  captureLimits: readonly string[];
   limitations: readonly string[];
   faqs: readonly ConnectorFaq[];
   related: readonly ConnectorSlug[];
@@ -132,16 +133,21 @@ export const CONNECTORS: readonly ConnectorContent[] = [
       },
     ],
     setup: [
-      'Connect the Slack workspace with a person-owned OAuth connection.',
-      'Choose from channels returned to the Slack bot, then invite the app to every selected public or private channel before syncing. A listed public channel can still fail with not_in_channel when the bot is not a member.',
+      'Connect your Slack workspace in Connections.',
+      'Choose the channels to share, then invite the app to every selected public or private channel before syncing.',
       'Have a team admin activate the shared channel sources.',
-      'Let daily reconciliation capture history; configure the separate Slack app flow for /ask and conversational capture.',
+      'Wait for selected history to sync. To ask from Slack, configure the conversation connection using Slack help.',
     ],
     permissions: [
       'Timeline requests channel and group read/history access, plus file, reaction, and user read access.',
       'A selected public or private channel is readable only when the Slack app is a member; the native connector does not intersect bot access with the authorizing person’s own channel membership.',
       'The OAuth installation is initiated by a person, but native history sync uses the workspace bot token. Only channels the connection owner has shared with the team can be activated, and every selected channel still requires bot membership for history reads.',
       'Previously captured evidence remains team-scoped if a connection later needs attention.',
+    ],
+    captureLimits: [
+      'Only selected channels where the app is a member are captured. File shares include metadata, not attachment contents.',
+      'History sync runs daily. After the initial import, it looks back 48 hours; older edits, reactions and replies to older threads can be missed.',
+      'Large channels and threads take multiple jobs. Captured reaction counts are snapshots, not live totals.',
     ],
     limitations: [
       'Slack file shares contribute the title, filename, MIME type, and private source URL. This native history path does not download or inspect attachment bodies.',
@@ -237,16 +243,21 @@ export const CONNECTORS: readonly ConnectorContent[] = [
       },
     ],
     setup: [
-      'Connect GitHub through the configured GitHub App OAuth flow.',
+      'Connect GitHub in Connections and authorize the repositories you want included.',
       'Choose individual repositories for a fixed scope. Use an organization scope only when the GitHub App installation covers every repository you expect Timeline to sync.',
       'Have a team admin activate the shared sources.',
-      'Use signed GitHub App webhooks for prompt activity; scheduled reconciliation runs daily as a bounded recovery path.',
+      'Check that activity from a selected repository appears on Timeline.',
     ],
     permissions: [
       'Timeline requests repo and read:org OAuth scopes.',
       'The GitHub App needs read access to Contents, Issues, Pull requests, Actions, and Metadata for the complete record.',
       'Organization discovery uses the connection owner’s access. Repository capture requires a matching GitHub App installation and uses its repository permissions; missing installation access stops capture.',
       'OAuth tokens and GitHub App credentials are encrypted at rest.',
+    ],
+    captureLimits: [
+      'Capture follows the GitHub App’s repository access and the sources your team activates.',
+      'Webhooks capture new activity; daily recovery is bounded. Busy repositories can exceed scan limits, and recovery does not reconstruct every missed review or status transition.',
+      'A merged pull request or published release does not prove deployment or customer acceptance.',
     ],
     limitations: [
       'Board imports are opt-in. A completed GitHub issue can complete its linked task, a closure marked not planned cancels it, and reopening returns it to To do. Enable merged PR tracking to record standalone merges as completed project tasks.',
@@ -343,16 +354,21 @@ export const CONNECTORS: readonly ConnectorContent[] = [
       },
     ],
     setup: [
-      'Connect Linear with a person-owned OAuth connection.',
-      'Choose the Linear teams that person is allowed to share.',
+      'Connect your Linear account in Connections.',
+      'Choose the Linear teams you are allowed to share.',
       'Have a Timeline team admin activate the selected sources.',
-      'Configure the signed Linear webhook for exact workflow-state transitions; scheduled reconciliation runs daily as a bounded recovery path for polled snapshots.',
+      'Check that a selected issue and its activity appear on Timeline.',
     ],
     permissions: [
       'Timeline requests Linear’s read scope.',
       'The connection owner can share only Linear teams they are allowed to access.',
       'Non-owners cannot browse unshared provider resources through Timeline.',
       'Connection tokens are encrypted at rest and team activation is separate from personal authorization.',
+    ],
+    captureLimits: [
+      'Capture is limited to selected teams and the connected account’s access.',
+      'Webhooks record changes as they arrive. Daily recovery captures current snapshots and can miss intermediate workflow states.',
+      'Large histories and comments have scan limits. Timeline cannot guarantee a complete audit of every past change.',
     ],
     limitations: [
       'The first sync captures current issue and project fields, not their earlier field transitions. Status, assignee, priority, and project-change history begins when Timeline starts observing the selected team.',
@@ -406,7 +422,7 @@ export const CONNECTORS: readonly ConnectorContent[] = [
     capability: 'Native integration',
     lastReviewed: LAST_REVIEWED,
     captureStatement:
-      'Timeline records selected Drive changes as cited events after a quiet editing window. It keeps the latest extracted text to detect later edits, then deletes that text on disconnect or when the file leaves the selection. It does not copy Drive files into the document drive.',
+      'Timeline records selected Drive changes as cited events after a quiet editing window. It keeps the latest extracted text to detect later edits, then deletes that text when the team disconnects the Drive source or the file leaves the selection. It does not copy Drive files into the document drive.',
     providerStatement:
       'Google Drive remains the place where files are authored, shared, organized, and permissioned. Stay in Drive alone for day-to-day editing, comments, and sharing. Timeline reads selected project-relevant changes into the cited work record beside Slack and Linear; it is not a second Docs editor and does not rewrite source files.',
     diagram: DEMO_CONNECTORS.googleDrive.diagram,
@@ -443,10 +459,10 @@ export const CONNECTORS: readonly ConnectorContent[] = [
       },
     ],
     setup: [
-      'Connect Google Drive with a person-owned OAuth connection.',
+      'Connect your Google Drive account in Connections.',
       'Pick My Drive, folders, shared drives, and/or specific Docs, Sheets, Slides, PDF, or Word files to share with the team.',
       'Have a Timeline team admin activate those sources, and optionally link a watched folder or file to a Timeline object.',
-      'Register the Drive push-notification domain for `/api/webhooks/google-drive`. Timeline uses `changes.watch`; file capture waits for a quiet editing window of about 15 minutes and at most one hour. A scheduled `changes.list` pass recovers missed notifications about once a day.',
+      'After the initial baseline, make a relevant change in a watched file and allow processing to finish before looking for it on Timeline.',
     ],
     permissions: [
       'OAuth requests `openid`, `email`, and `https://www.googleapis.com/auth/drive.readonly`. Google’s stable subject identifier anchors the provider account identity, and its primary email labels the connection. Sign-in with Google is a separate `openid email profile` request and never includes Drive scopes.',
@@ -457,12 +473,18 @@ export const CONNECTORS: readonly ConnectorContent[] = [
       `${GOOGLE_DRIVE_LIMITED_USE_POLICY} Drive content is used only to provide and improve the user-facing capture features described here. A small billed model may read changed passages to judge changes to project facts such as owners, deadlines, scope and decisions. PDF, Word, and Slides text is extracted then deleted. Timeline does not use Google user data to train general-purpose models.`,
       'Removing your personal Google connection deletes its credentials and disables dependent sources, but retains snapshots and captured history. Disconnecting a team’s Drive source cleans up its snapshots and temporary extracts. Request deletion of captured history through Help → Support; requests are handled manually after identity and workspace authority checks. You can also remove Timeline in Google Account permissions.',
     ],
+    captureLimits: [
+      'Connecting starts a changes cursor; it does not import your archive. The first observation of a selected file establishes a baseline without creating a Timeline event.',
+      'Later relevant changes are captured after an editing pause, usually about 15 minutes and at most an hour. Missed notifications may wait for daily recovery.',
+      'Timeline keeps the latest extracted text for change detection, not every file version. That text is deleted when the team disconnects the Drive source or the file leaves the selection; captured events remain.',
+      'Only supported, selected files are processed. A changed file can be skipped when no project link or relevance match is found.',
+    ],
     limitations: [
       'Activation sets a Drive changes cursor and registers `changes.watch`. Historical files are not enumerated. Changes before that cursor are never returned. The first time Timeline sees a selected file after that cursor, it stores a baseline snapshot without writing an event.',
       'Drive push notifications do not include file ids. The webhook-delivery worker records the channel ping, then a targeted `drive.changes` job lists changes and enqueues one delayed `drive.file` job per in-scope file, coalesced by BullMQ job id. Trailing debounce extends that delayed job up to one hour from the first notification.',
       'A scheduled `changes.list` pass recovers missed push notifications about once a day. Without a matching push notification or another targeted sync, a recoverable edit can remain stale for nearly a day. The changes feed is processed in bounded pages; unfinished scans continue on a later job.',
       'Formatting-only and tiny edits are skipped before any LLM call. Remaining hunks go to a small billed model that first judges changes to project facts such as owners, deadlines, scope and decisions. At most 8 judged files per document per day and 200 judged files per connection per day. Paid PDF, Word, and Slides extraction is separately capped at 4 per file per day and 40 per connection per day. Exhausted budgets reschedule instead of dropping the pending edit.',
-      'Timeline hashes the full extracted text and keeps the latest extracted text to detect later changes, plus a truncated prefix and suffix. Older retained states keep hashes only. That latest extracted text is deleted on disconnect, when the file is removed, or when remaining selections no longer cover it. Timeline does not harvest Drive files into the document drive. PDF, Word, and Slides text is extracted transiently by the document-extract service.',
+      'Timeline hashes the full extracted text and keeps the latest extracted text to detect later changes, plus a truncated prefix and suffix. Older retained states keep hashes only. That latest extracted text is deleted when the team disconnects the Drive source, when the file is removed, or when remaining selections no longer cover it. Timeline does not harvest Drive files into the document drive. PDF, Word, and Slides text is extracted transiently by the document-extract service.',
       'Files over 20 MB and unsupported Google-native formats are skipped. Pending suggested inserts in Google Docs are not treated as committed text until they are accepted. Comments and replies are snapshotted for change detection and packed into events when they change; Timeline is not a Drive comments archive. Timeline does not edit files, change sharing, or replace Google Docs collaboration.',
       'The folder picker lists at most 1,000 children per folder. Name search returns at most 50 matching files. The top-level shared-drive list is capped at 100.',
     ],
@@ -543,16 +565,21 @@ export const CONNECTORS: readonly ConnectorContent[] = [
       },
     ],
     setup: [
-      'Connect a Monday.com account through Timeline’s OAuth app flow.',
-      'Choose the boards and WorkDocs to share; classic helper boards for subitems stay hidden because the parent selection already includes them.',
+      'Connect your Monday.com account in Connections.',
+      'Choose the boards and WorkDocs to share. Selecting a board includes its subitems.',
       'Have a Timeline team admin activate the shared sources.',
-      'Timeline provisions board webhooks when allowed and continues daily reconciliation independently for history and recovery.',
+      'Check that a selected board’s activity appears on Timeline.',
     ],
     permissions: [
       'Timeline requests read scopes for boards, users, updates, WorkDocs, and account metadata.',
       'Webhook read and write scopes allow Timeline to provision selected-board webhooks.',
       'The connection owner exposes only boards and WorkDocs they deliberately share with the Timeline team.',
       'OAuth tokens are encrypted at rest and captured events remain team-scoped.',
+    ],
+    captureLimits: [
+      'Capture covers selected boards, their subitems and selected WorkDocs. Provider access and content limits still apply.',
+      'Board webhooks provide prompt updates; daily recovery can lag by a day. Missed owner, date or other changes that leave the status unchanged may remain absent.',
+      'WorkDocs refresh daily and can be incomplete when they exceed the content limit. Timeline does not replace editing in Monday.com.',
     ],
     limitations: [
       'Initial board activity-log backfill requests the preceding 30 days. Activity-log pages are processed with saved continuation progress; busy boards can require multiple jobs. Older changes are not imported by that backfill.',
@@ -643,10 +670,10 @@ export const CONNECTORS: readonly ConnectorContent[] = [
       },
     ],
     setup: [
-      'Connect Sentry using a confidential server-side OAuth application.',
+      'Connect your Sentry account in Connections.',
       'Choose individual projects or an organization for all accessible projects there. Timeline applies that choice to polling and webhook delivery.',
       'Have a Timeline team admin activate the shared sources.',
-      'Configure the signed Sentry integration webhook for issue, alert, and release delivery. Daily reconciliation can recover release creation and issue state only when a newer occurrence advances the polling cursor; it cannot recover webhook-only alerts or deployment records.',
+      'Check that activity from a selected project appears on Timeline.',
     ],
     permissions: [
       'Timeline requests org:read, project:read, event:read, event:admin, and team:read.',
@@ -654,6 +681,12 @@ export const CONNECTORS: readonly ConnectorContent[] = [
       'The integration sees only organizations and projects available to the authorizing Sentry account.',
       'Activated organization/project selections scope capture. Webhook processing rechecks the selection, including queued retries; ambiguous deliveries are ignored.',
       'These credentials are separate from the DSN used to report Timeline’s own application errors.',
+    ],
+    captureLimits: [
+      'Capture follows the selected organization or projects. Ambiguous deliveries are ignored.',
+      'Issue and release recovery runs daily. Missed alerts and deployment events cannot be recovered by these checks.',
+      'A missed resolve or ignore change may stay absent if the issue has no newer occurrence. Receipt time is not the exact time someone changed an issue.',
+      'An error following a release is useful context, not proof that the release caused it.',
     ],
     limitations: [
       'Alert-trigger and release-deployment records are webhook-only. Reconciliation polls issues and release creation, so it cannot recover a missed alert or deployment delivery.',
@@ -773,6 +806,11 @@ export const CONNECTORS: readonly ConnectorContent[] = [
       'The connection owner selects which pipelines to share.',
       'A team admin enables a board import.',
       'Timeline writes synced fields inside the selected workspace.',
+    ],
+    captureLimits: [
+      'Only selected deal pipelines and authorized company context are included.',
+      'Synchronization is one-way: Timeline reads HubSpot and does not write deal changes back.',
+      'Imports require matching deals and mapping pipeline stages to board lanes. Review those choices before confirming.',
     ],
     limitations: [
       'The first import covers current deals and stages. History starts when Timeline observes the pipeline.',

@@ -391,6 +391,12 @@ native disclosures; do not use long connector introductions as directory copy.
 Agents keeps its copyable setup command visible beside the introduction and a
 read/contribute example. Notes add evidence, not canonical changes. Manual commands,
 scopes and key details belong in an optional disclosure. Show how external agents can read and contribute to Timeline.
+How it works follows one reported problem from capture to a linked task, a cited
+answer and a later correction. The product tour follows one demo project through
+source, project, task and handoff views; captions describe the evidence actually
+shown. Native connector pages lead with one worked scenario. Keep supported-record
+inventories and customer-relevant limits in disclosures beside concise setup steps.
+Put detailed recovery mechanics in the Help reference and link directly to each provider. Do not repeat the scenario in recipe grids or question lists.
 Native connector pages retain local section links. Telegram, MCP guides,
 works-with pages and Trust keep a compact reading rhythm. Keep one idea per paragraph and
 avoid repeating capture, approval and citation explanations. Policy detail uses

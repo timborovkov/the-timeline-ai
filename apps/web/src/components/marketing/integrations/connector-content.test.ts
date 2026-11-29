@@ -113,7 +113,6 @@ describe('connector content manifest', () => {
     expect(slack.setup.join(' ')).toContain(
       'invite the app to every selected public or private channel before syncing',
     );
-    expect(slack.setup.join(' ')).toContain('fail with not_in_channel');
     expect(limitations).toContain('does not preserve Slack’s membership flag');
     expect(limitations).toContain('A listed public channel still requires the bot to be invited');
     expect(slack.permissions.join(' ')).toContain(
@@ -162,7 +161,7 @@ describe('connector content manifest', () => {
     );
     expect(githubClaims).toContain('returns to a previously captured combination');
     expect(githubClaims).toContain('reuses the earlier immutable row');
-    expect(githubClaims).toContain('scheduled reconciliation runs daily');
+    expect(githubClaims).toContain('Scheduled GitHub reconciliation runs daily');
     expect(githubClaims).toContain('GitHub App installation discovery is paginated');
     expect(githubClaims).toContain('No broader OAuth credential is substituted');
 
@@ -304,8 +303,8 @@ describe('connector content manifest', () => {
     expect(publicClaims).toContain('keeps the latest extracted text to detect later changes');
     expect(publicClaims).toContain('remaining selections no longer cover it');
     expect(publicClaims).toContain('does not harvest Drive files into the document drive');
-    expect(publicClaims).toContain('quiet editing window of about 15 minutes');
-    expect(publicClaims).toContain('at most one hour');
+    expect(publicClaims).toContain('quiet for about 15 minutes');
+    expect(publicClaims).toContain('up to one hour');
     expect(publicClaims).toContain('webhook-delivery worker');
     expect(publicClaims).toContain('delayed `drive.file` job');
     expect(publicClaims).toContain('changes.list');

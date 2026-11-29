@@ -11,11 +11,7 @@ import {
   parseEnterpriseTopicPrefill,
 } from '@/lib/enterprise-enquiry';
 import { publicMetadata } from '@/lib/public-metadata';
-import {
-  GITHUB_LICENSE_URL,
-  GITHUB_REPOSITORY_URL,
-  GITHUB_SELF_HOSTING_URL,
-} from '@/lib/support-links';
+import { GITHUB_LICENSE_URL, GITHUB_SELF_HOSTING_URL } from '@/lib/support-links';
 
 export const metadata: Metadata = publicMetadata({
   title: 'Enterprise enquiry',
@@ -50,8 +46,8 @@ export default async function EnterpriseContactPage({
               Enterprise enquiry
             </h1>
             <p className="text-lg text-fg-muted">
-              Discuss custom pricing, volume, support and deployment needs. For routine product
-              support, use{' '}
+              Discuss deployment, support, procurement and pricing for your team. For routine
+              product support, use{' '}
               <Link
                 href="/help/support"
                 className="text-fg underline decoration-border underline-offset-4 hover:decoration-fg"
@@ -77,16 +73,7 @@ export default async function EnterpriseContactPage({
               environment you need.
             </p>
             <p>
-              Anyone can also deploy The Timeline themselves from the{' '}
-              <a
-                href={GITHUB_REPOSITORY_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-fg underline decoration-border underline-offset-4 hover:decoration-fg"
-              >
-                public GitHub repository
-              </a>
-              . It is source-available under the{' '}
+              Prefer to manage your own deployment? The Timeline is source-available under the{' '}
               <a
                 href={GITHUB_LICENSE_URL}
                 target="_blank"
@@ -95,10 +82,7 @@ export default async function EnterpriseContactPage({
               >
                 Elastic License 2.0
               </a>
-              : you may use, modify, and self-host it for your own organisation, but not offer it to
-              third parties as a hosted or managed service, and not remove licensing notices.
-              Self-hosted operators configure their own connectors and AI providers (LLM calls go
-              through an OpenAI-compatible endpoint). See the{' '}
+              . See the license terms and{' '}
               <a
                 href={GITHUB_SELF_HOSTING_URL}
                 target="_blank"

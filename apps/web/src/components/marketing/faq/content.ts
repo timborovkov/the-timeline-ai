@@ -62,6 +62,12 @@ export const FAQ_GROUPS = [
           'Eligible routine changes apply under workspace policy and appear in history. Changes that need a decision wait in Approvals, with supporting sources.',
       },
       {
+        question: 'How do I connect an AI agent to Slack?',
+        answer:
+          'For The Timeline, an owner or admin installs the Slack conversation connection, invites the bot and binds a channel to the workspace. Use /ask or @Timeline in that channel to ask about captured work. Native channel-history sync is a separate setup. To let an external agent such as Claude Code read that same work, connect it separately to Timeline through MCP. That gives it permitted Timeline context; it does not install Claude Code in Slack.',
+        more: { href: '/help/slack', label: 'Set up Slack and agent access' },
+      },
+      {
         question: 'Can an agent use the same context?',
         answer:
           'Yes. Connect a supported MCP client to the intended workspace. It can read permitted context and, with capture permission, save progress notes for the next person or agent.',

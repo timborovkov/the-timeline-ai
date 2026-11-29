@@ -54,6 +54,14 @@ export function FaqHubPage() {
                         </summary>
                         <div className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
                           <p>{entry.answer}</p>
+                          {'more' in entry ? (
+                            <Link
+                              href={entry.more.href}
+                              className="mt-3 inline-flex underline underline-offset-4"
+                            >
+                              {entry.more.label}
+                            </Link>
+                          ) : null}
                         </div>
                       </details>
                     ))}

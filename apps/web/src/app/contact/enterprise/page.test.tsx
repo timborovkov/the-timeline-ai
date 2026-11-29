@@ -37,13 +37,12 @@ describe('enterprise contact page', () => {
     });
     const html = renderToStaticMarkup(element);
     expect(html).toContain('Enterprise enquiry');
-    expect(html).toContain('We reply within one business day.');
+    expect(html).toContain('We’ll reply to the work email you provide.');
     expect(html).toContain('data-testid="enterprise-enquiry-form"');
     expect(html).toContain('data-enterprise-deployment');
     expect(html).toContain('an on-premise or private-cloud deployment');
     expect(html).toContain('source-available');
     expect(html).toContain('Elastic License 2.0');
-    expect(html).toContain('OpenAI-compatible');
     expect(html).toContain(
       'href="https://github.com/timborovkov/the-timeline-ai/blob/main/docs/self-hosting.md"',
     );

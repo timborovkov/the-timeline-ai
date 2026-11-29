@@ -100,17 +100,12 @@ describe('how-it-works and guide routes', () => {
     expect(html).toContain('How Timeline works');
     expect(html).not.toContain('Last reviewed');
     expect(html).not.toContain('product overview');
-    expect(html).toContain('What did Maria work on this week?');
+    expect(html).toContain('What changed with the login issue?');
     expect(html).toContain('How scattered work becomes useful context.');
-    expect(html).toContain('Trace one answer to its evidence.');
+    expect(html).toContain('The next change belongs to the same story.');
     expect(html).toContain('What Timeline preserves');
-    expect(html).toContain('Placed on one chronology');
-    expect(html).toContain('Three source records become one answer you can verify.');
-    expect(html).toMatch(
-      /<h2[^>]*>The review date and owner are set; pricing is still unresolved\.<\/h2>/,
-    );
+    expect(html).toContain('Release and customer verification are still open.');
     expect(html).toContain('data-screenshot-file="11-timeline-dark.png"');
-    expect(html).toContain('data-screenshot-file="15-timeline-meeting-dark.png"');
     expect(html).toContain('data-screenshot-present="true"');
     expect(html).not.toContain('Screenshot placeholder');
     expect(html).toContain('Start with one channel.');

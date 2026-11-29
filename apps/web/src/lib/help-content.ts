@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
+import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
+
 type HelpSlug =
   | 'capture'
   | 'work'
@@ -22,7 +24,8 @@ type HelpSlug =
   | 'billing'
   | 'slack'
   | 'telegram'
-  | 'updates';
+  | 'updates'
+  | 'capture-limits';
 
 interface HelpLink {
   href: string;
@@ -31,6 +34,7 @@ interface HelpLink {
 }
 
 interface HelpSection {
+  id?: string;
   title: string;
   body: string;
   items?: string[];
@@ -506,16 +510,18 @@ export const HELP_PAGES: HelpPage[] = [
     description: 'Capture selected conversations, ask questions and receive updates.',
     sections: [
       {
-        title: 'Choose the Slack workflow',
-        body: 'In Connections, connect Slack and select the channels you want to share. A workspace admin activates sources. Invite the bot to each selected channel, including private channels.',
+        title: 'Ask and capture in a Slack channel',
+        body: 'An owner or admin opens Slack chat capture, installs the Slack app and uses Bind a conversation to choose a channel for this workspace. Invite the bot to the channel, including private channels.',
         items: [
-          'The Slack conversation connection supports /ask, @Timeline and explicit note capture. Bound channels capture subsequent messages.',
-          'Native workspace ingestion captures selected channel history and supported changes. Its history and recovery limits differ from live conversation capture.',
+          'Bound channels capture subsequent messages. Use /ask or @Timeline to ask a question; use /timeline note for explicit note capture.',
+          'Members use Connect identity for direct messages and user-scoped actions. An unlinked sender in a bound channel can ask against team-visible workspace history, so only bind a channel whose participants should receive that context.',
         ],
-        appLink: {
-          href: '/app/connections/sources#slack',
-          label: 'Open Slack connections',
-        },
+        appLink: { href: '/app/team/slack', label: 'Open Slack chat capture' },
+      },
+      {
+        title: 'Import selected channel history',
+        body: 'For native history sync, connect Slack under Connections, share selected channels and have a workspace admin activate them. The app must be a member of each channel. This setup captures history; it does not by itself enable chat commands.',
+        appLink: { href: '/app/connections/sources#slack', label: 'Open Slack history sources' },
       },
       {
         title: 'Confirm capture',
@@ -530,11 +536,16 @@ export const HELP_PAGES: HelpPage[] = [
         ],
       },
       {
+        title: 'Give an external agent access to captured Slack work',
+        body: 'Connect your agent to Timeline through MCP and authorize the intended workspace. It can retrieve Slack activity already captured there, subject to its permissions. This does not give the agent direct Slack access or install it as a Slack bot.',
+        resourceLinks: [{ href: '/help/agents', label: 'Connect an agent to Timeline' }],
+      },
+      {
         title: 'Ask and receive updates',
         body: 'Use /ask or mention @Timeline in a configured channel. Direct chats require your linked identity. For personal schedules or shared channel delivery, follow updates help.',
       },
     ],
-    related: ['updates', 'integrations'],
+    related: ['updates', 'agents', 'integrations'],
     updatedAt: '2026-11-29',
     icon: PlugZap,
   },
@@ -572,7 +583,7 @@ export const HELP_PAGES: HelpPage[] = [
         body: 'Check that the group is still linked and the bot remains present with the required permissions. For daily delivery, confirm the selected workspace destination. Unlinking stops future capture; it does not delete the existing record.',
       },
     ],
-    related: ['updates', 'integrations'],
+    related: ['updates', 'agents', 'integrations'],
     updatedAt: '2026-11-29',
     icon: Inbox,
   },
@@ -617,6 +628,26 @@ export const HELP_PAGES: HelpPage[] = [
     related: ['work', 'slack', 'telegram'],
     updatedAt: '2026-11-29',
     icon: ClipboardList,
+  },
+  {
+    slug: 'capture-limits',
+    title: 'History and recovery limits',
+    description: 'Check what each native connector can recover when activity is delayed or missed.',
+    icon: PlugZap,
+    updatedAt: '2026-11-29',
+    related: ['integrations', 'slack', 'capture'],
+    sections: CONNECTORS.map((connector) => ({
+      id: connector.slug,
+      title: connector.name,
+      body: connector.captureLimits.join(' '),
+      items: [...connector.limitations],
+      resourceLinks: [
+        {
+          href: `/integrations/${connector.slug}`,
+          label: `${connector.name} setup and permissions`,
+        },
+      ],
+    })),
   },
 ];
 

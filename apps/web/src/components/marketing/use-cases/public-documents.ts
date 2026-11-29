@@ -12,7 +12,7 @@ import type { PublicDocument, PublicLlmsContentSection } from '@/lib/public-site
 import { definePublicDocuments } from '@/lib/public-site/registry';
 
 const REVIEW_DATE = '2026-11-24' as const;
-const PRODUCT_TOUR_REVIEW_DATE = '2026-11-24' as const;
+const PRODUCT_TOUR_REVIEW_DATE = '2026-11-29' as const;
 
 function useCaseLlmsSections(useCase: UseCaseContent): readonly PublicLlmsContentSection[] {
   return [

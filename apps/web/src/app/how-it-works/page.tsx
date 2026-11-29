@@ -7,7 +7,6 @@ import {
   EDITORIAL_GUIDES,
   findEditorialGuideByRoute,
   GUIDE_ROUTES,
-  HOW_IT_WORKS_EVIDENCE_SHOT,
   HOW_IT_WORKS_FLOW_SHOT,
 } from '@/components/marketing/editorial/content';
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
@@ -15,7 +14,6 @@ import {
   buildHowItWorksStructuredData,
   createHowItWorksMetadata,
 } from '@/components/marketing/editorial/metadata';
-import { ProvenanceDiagram } from '@/components/marketing/editorial/provenance-diagram';
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
 import { MarketingContainer, MarketingSectionGrid } from '@/components/marketing/marketing-layout';
 import { PreservesStrip } from '@/components/marketing/preserves-strip';
@@ -49,31 +47,30 @@ export default function HowItWorksPage() {
 
       <div data-how-it-works-flow className="border-b border-border">
         <MarketingContainer className="py-12 sm:py-16">
-          <ol className="mb-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
+          <h2 className={`${heading.h2} mb-4 text-3xl sm:text-4xl`}>
+            Follow one reported problem.
+          </h2>
+          <p className="mb-10 max-w-2xl leading-relaxed text-fg-muted">
+            A customer reports a broken login in Slack. Priya takes the investigation in a meeting.
+            A related pull request merges on Friday. Here is how those pieces stay connected.
+          </p>
+          <ol className="mb-12 grid gap-8 sm:grid-cols-3">
             {[
               [
-                'Connect',
-                'Select the channels or resources you want to include. History depends on the connector and your permissions.',
+                'Capture the evidence',
+                'Connect the relevant Slack channel and repository, and add the meeting. Captured messages, transcripts and code activity retain their source and time.',
               ],
               [
-                'Capture',
-                'New activity from configured Slack channels and linked Telegram groups arrives automatically. Use direct chats to ask, or add a note explicitly.',
+                'Keep the work current',
+                'The report can become a task. Later evidence adds an owner, a plan and implementation progress. Eligible changes apply under workspace policy; exceptions go to Approvals.',
               ],
               [
-                'Maintain',
-                'Source evidence keeps its author, time and visibility. Eligible routine record changes can apply automatically under workspace policy and appear in history.',
-              ],
-              [
-                'Ask or explore',
-                'Ask “What did Maria work on this week?” or “What still needs following up?” Answers draw on captured activity you have permission to see. Read a daily update or open a board when you need it.',
-              ],
-              [
-                'Review or correct',
-                'Changes that need a decision go to Approvals. You can check their sources or correct the record while preserving the original captured evidence.',
+                'Ask before the customer call',
+                'Ask “What changed with the login issue?” Follow the answer to its sources, or open the task to see what still needs doing.',
               ],
             ].map(([title, body]) => (
               <li key={title}>
-                <strong>{title}</strong>
+                <h3 className={heading.cardTitle}>{title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-fg-muted">{body}</p>
               </li>
             ))}
@@ -97,21 +94,42 @@ export default function HowItWorksPage() {
           <MarketingSectionGrid>
             <div>
               <h2 className={`${heading.h2} max-w-[18ch] text-3xl sm:text-4xl`}>
-                Trace one answer to its evidence.
+                The next change belongs to the same story.
               </h2>
               <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-fg-muted">
-                Three source records become one answer you can verify.
+                A merge tells you the code changed. Release and customer verification are still
+                open. When the customer reports back, that new evidence can update the work without
+                erasing the original report.
               </p>
-              <div className="mt-10">
-                <ProvenanceDiagram diagram={featuredGuide.diagram} answerHeadingLevel={2} />
-              </div>
-              <div className="mt-12">
-                <MarketingProductScreenshot
-                  file={HOW_IT_WORKS_EVIDENCE_SHOT.file}
-                  alt={HOW_IT_WORKS_EVIDENCE_SHOT.alt}
-                  caption={HOW_IT_WORKS_EVIDENCE_SHOT.caption}
-                />
-              </div>
+              <ol className="mt-8 grid gap-px border border-border bg-border sm:grid-cols-2">
+                <li className="bg-bg p-6 sm:p-8">
+                  <p className="text-sm font-medium text-fg-muted">Before verification</p>
+                  <h3 className={`${heading.cardTitle} mt-3 text-xl`}>
+                    Change merged. Follow-up still open.
+                  </h3>
+                  <p className="mt-3 leading-relaxed text-fg-muted">
+                    Ask identifies the merged change and the missing confirmation. The task still
+                    needs a follow-up.
+                  </p>
+                </li>
+                <li className="bg-bg p-6 sm:p-8">
+                  <p className="text-sm font-medium text-fg-muted">When new evidence arrives</p>
+                  <h3 className={`${heading.cardTitle} mt-3 text-xl`}>
+                    Check the result. Keep the history.
+                  </h3>
+                  <p className="mt-3 leading-relaxed text-fg-muted">
+                    Capture the customer’s confirmation or the continuing problem. Review any
+                    proposed change that needs a decision, with its sources attached.
+                  </p>
+                </li>
+              </ol>
+              <p className="mt-6 max-w-[64ch] leading-relaxed text-fg-muted">
+                Your connected agent can read the same permitted context and leave a progress note
+                after its work. The next person starts from that record.
+              </p>
+              <Link href="/help/agents" className="mt-4 inline-flex underline underline-offset-4">
+                Connect your agent
+              </Link>
             </div>
           </MarketingSectionGrid>
         </MarketingContainer>

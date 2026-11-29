@@ -56,10 +56,10 @@ describe('editorial public documents', () => {
     expect(document.llms.summary).toBe(expected);
   });
 
-  it('dates reviewed guides independently from the how-it-works overview', () => {
+  it('dates the reviewed overview and guides', () => {
     expect(findEditorialPublicDocument(HOW_IT_WORKS_ROUTE).dates).toEqual({
-      modified: '2026-11-24',
-      reviewed: '2026-11-24',
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
     });
     for (const guide of EDITORIAL_GUIDES) {
       expect(findEditorialPublicDocument(guide.route).dates).toEqual({

@@ -11,7 +11,7 @@ import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 
 const GUIDE_REVIEW_DATE = '2026-11-29' as const;
-const HOW_IT_WORKS_REVIEW_DATE = '2026-11-24' as const;
+const HOW_IT_WORKS_REVIEW_DATE = '2026-11-29' as const;
 const GUIDES_INDEX_REVIEW_DATE = '2026-11-29' as const;
 
 const GUIDE_DATES = { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE } as const;

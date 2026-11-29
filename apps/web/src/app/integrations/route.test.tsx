@@ -219,12 +219,12 @@ describe('public integration routes', () => {
     expect(html).not.toMatch(/font-mono[^>]*>Last reviewed/u);
     expect(html).toContain('Timeline captures');
     expect(html).toContain('GitHub remains');
-    expect(html).toContain('What enters the Timeline');
-    expect(html).toContain('Read capture limits, history coverage and recovery behaviour');
+    expect(html).toContain('See supported records');
+    expect(html).toContain('Detailed history and recovery limits');
     expect(html).toContain('Questions, answered');
     expect(html).not.toContain('02 / Questions');
     expect(html).not.toContain('09 / Related');
-    for (const id of ['truth-boundary', 'how-it-works', 'setup', 'limitations']) {
+    for (const id of ['truth-boundary', 'how-it-works', 'setup']) {
       expect(html).toContain(`href="#${id}"`);
       expect(html).toContain(`id="${id}"`);
     }
@@ -311,7 +311,7 @@ describe('public integration routes', () => {
     expect(text).toContain('Stay in Drive alone');
     expect(text).toContain('changes.watch');
     expect(text).toContain('remaining selections no longer cover it');
-    expect(text).toContain('Pending suggested inserts');
+    expect(html).toContain('href="/help/capture-limits#google-drive"');
     expect(text).not.toContain('When Google Drive alone is the better pick');
     expect(html).not.toContain('data-works-with-route');
   });
