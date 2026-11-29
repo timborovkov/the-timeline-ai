@@ -25,6 +25,7 @@ import {
 } from '@/components/marketing/editorial/content';
 import { EditorialShell } from '@/components/marketing/editorial/editorial-shell';
 import { findEditorialPublicDocument } from '@/components/marketing/editorial/public-documents';
+import { moreList } from '@/components/marketing/editorial-more';
 const route = { pathname: '/how-it-works' };
 await vi.mock(
   import.meta.resolve('next/navigation'),
@@ -185,7 +186,7 @@ describe('how-it-works and guide routes', () => {
       expect(html).toContain('See the evidence path');
       expect(html).toContain(`>${guide.diagram.answerTitle}</h3>`);
       expect(html).toContain('What each source contributes');
-      expect(html).toContain('What this cannot prove');
+      expect(html).toContain('Limits');
       expect(html).not.toContain('Fictional Acme example, not customer data.');
       for (const shot of guide.screenshots ?? []) {
         expect(html).toContain(`data-screenshot-file="${shot.file}"`);
@@ -197,15 +198,15 @@ describe('how-it-works and guide routes', () => {
       for (const boundary of guide.boundaries) {
         expect(html).toContain(renderToStaticMarkup(<>{boundary.role}</>));
         expect(html).toContain(renderToStaticMarkup(<>{boundary.boundary}</>));
-        if (boundary.more) {
-          expect(html).toContain(`href="${boundary.more.href}"`);
-          expect(html).toContain(boundary.more.label);
+        for (const item of moreList(boundary.more)) {
+          expect(html).toContain(`href="${item.href}"`);
+          expect(html).toContain(item.label);
         }
       }
       for (const step of guide.workflow) {
-        if (step.more) {
-          expect(html).toContain(`href="${step.more.href}"`);
-          expect(html).toContain(step.more.label);
+        for (const item of moreList(step.more)) {
+          expect(html).toContain(`href="${item.href}"`);
+          expect(html).toContain(item.label);
         }
       }
       expect(html).not.toMatch(/Native \/|Prompt pattern|Source boundaries/u);

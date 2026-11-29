@@ -11,6 +11,7 @@ import { GuideClosingSections } from '@/components/marketing/editorial/guide-clo
 import { GuideComparison } from '@/components/marketing/editorial/guide-comparison';
 import { GuideExampleTable, GuideFieldCards } from '@/components/marketing/editorial/guide-example';
 import { GuideMethodSections } from '@/components/marketing/editorial/guide-method-sections';
+import { TelegramGroupIllustration } from '@/components/marketing/editorial/telegram-group-illustration';
 import { findConnectorByName } from '@/components/marketing/integrations/connector-content';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
 import { MarketingScreenshotBlock } from '@/components/marketing/product-screenshot';
@@ -109,6 +110,10 @@ export function EditorialGuidePage({ guide }: { guide: EditorialGuide }) {
         </section>
 
         <GuideComparison comparison={guide.comparison} />
+
+        {guide.illustration?.kind === 'telegram-group' ? (
+          <TelegramGroupIllustration illustration={guide.illustration} />
+        ) : null}
 
         {guide.screenshots && guide.screenshots.length > 0 ? (
           <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">

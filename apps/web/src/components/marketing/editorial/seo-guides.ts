@@ -104,41 +104,41 @@ export const SEO_GUIDES = [
     ],
     contextHeading: 'The log dies when nobody updates it.',
     comparison: {
-      title: 'A sheet you maintain versus a record that keeps its source',
+      title: 'Decision log versus decision register versus ADR',
       intro:
-        'Keep a running list of product and delivery choices in The Timeline. Write an architecture decision record when the choice is a software design with a longer life than a chat thread.',
-      columns: ['Hand-maintained log', 'Architecture decision record', 'The Timeline'],
+        'A decision log records what was settled. A decision register records who may decide. An architecture decision record records a software design with context and consequences.',
+      columns: ['Decision log', 'Decision register', 'Architecture decision record'],
       rows: [
         {
-          feature: 'How it updates',
+          feature: 'Question',
           cells: [
-            'Someone remembers to paste the next row',
-            'People edit the document on purpose',
-            'Captured conversations and selected tools land with a source link',
+            'What did we decide, and why?',
+            'Who may decide, and under what policy?',
+            'Why does this architecture look this way?',
           ],
         },
         {
-          feature: 'Source',
+          feature: 'Typical home',
           cells: [
-            'A pasted link, if someone kept it',
-            'The document itself',
-            'Slack, Telegram, email, a call, a selected Notion page, or a HubSpot pipeline change',
+            'A sheet, a wiki, or Timeline decision objects',
+            'Project-governance documents',
+            'An ADR file in the repository, as on adr.github.io',
           ],
         },
         {
-          feature: 'Canonical writes',
+          feature: 'Updates',
           cells: [
-            'Whoever can edit the sheet',
-            'The architecture review path you already use',
-            'Eligible updates apply under policy; the rest wait in Approvals',
+            'Every settled product, vendor, or delivery choice',
+            'When authority or policy changes',
+            'When the architecture choice changes',
           ],
         },
         {
-          feature: 'Ask later',
+          feature: 'On The Timeline',
           cells: [
-            'Search the document, if it is current',
-            'Read the ADR set',
-            'Ask what we decided about X and why, then open every citation',
+            'Decision objects with a source and a status',
+            'Not this. Keep the register in your governance docs',
+            'Write the ADR in the repo; cite it from the decision object',
           ],
         },
       ],
@@ -186,8 +186,7 @@ export const SEO_GUIDES = [
         provider: 'Slack',
         role: 'Where many choices are spoken',
         includes: 'Messages and threads captured from selected channels.',
-        boundary:
-          'Connect and activate only sources you can share. After capture, Timeline visibility governs access; it does not mirror every reader’s Slack membership.',
+        boundary: 'Selected channels. After capture, Timeline visibility applies.',
         more: { href: '/integrations/slack', label: 'Slack capture setup' },
       },
       {
@@ -195,7 +194,7 @@ export const SEO_GUIDES = [
         role: 'Work-group capture',
         includes:
           'Bound group messages, files, images, audio, and voice memos sent after the group is linked.',
-        boundary: 'Capture starts after the group is linked. Telegram channels cannot be bound.',
+        boundary: 'Bound work groups only, after /link.',
         more: {
           href: '/guides/telegram-summary-bot-for-work-groups',
           label: 'Telegram bind steps',
@@ -205,15 +204,15 @@ export const SEO_GUIDES = [
         provider: 'Meetings',
         role: 'Spoken decisions on calls',
         includes: 'Captured meeting transcripts and notes.',
-        boundary:
-          'Use an authorized transcript or a consent-gated meeting bot. A transcript can misattribute a speaker or miss a later correction.',
+        boundary: 'Use an authorized transcript or a consent-gated meeting bot.',
+        more: { href: '/help/capture', label: 'How capture works' },
       },
       {
         provider: 'Email',
         role: 'Written commitments that settle a choice',
         includes: 'Email deliberately forwarded, CCed or BCCed to the team address.',
-        boundary:
-          'Timeline does not automatically read your whole inbox. Check recipients and source visibility before forwarding.',
+        boundary: 'Forward, CC, or BCC the team address.',
+        more: { href: '/help/capture', label: 'How capture works' },
       },
       {
         provider: 'Notion',
@@ -271,10 +270,8 @@ export const SEO_GUIDES = [
       ],
     },
     limitations: [
-      'Uncaptured Slack threads, Telegram groups, email, and calls never appear in Timeline.',
       'A decision object is not a project-governance register and not an ADR.',
-      'Timeline statuses are draft, proposed, accepted, and rejected. Owner is a field on the object, separate from the review queue.',
-      'A cited answer can list decisions; it does not approve a proposed change by itself. Notion and HubSpot contribute evidence; they do not silently rewrite the decision object.',
+      'Notion and HubSpot contribute evidence; they do not silently rewrite the decision object.',
     ],
     faqs: [
       {
@@ -324,8 +321,8 @@ export const SEO_GUIDES = [
       },
     ],
     cta: {
-      title: 'Ask one decision you already know.',
-      body: 'Connect a channel you can share, ask what you decided about it and why, then open the source behind the answer.',
+      title: 'Ask one decision from the record.',
+      body: 'Connect a channel you can share, then ask what you decided about the last vendor choice and why.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -359,7 +356,7 @@ export const SEO_GUIDES = [
     },
     context: [
       'People looking for a company brain, or company brain AI, usually want one place agents can read. The product shape still matters.',
-      'Build from sources you can share. Visibility and review are part of the design. The Timeline is that work-record shape. It is not a wiki and not a search layer across hundreds of apps.',
+      'Build from sources you can share. Visibility and review are part of the design.',
     ],
     contextHeading: 'A company brain has to answer with sources.',
     comparison: {
@@ -409,13 +406,17 @@ export const SEO_GUIDES = [
       {
         index: '01',
         title: 'Pick the shape you actually need',
-        body: 'Use a wiki when people should maintain durable pages. Use enterprise search when the job is finding material across a large app catalog. Use The Timeline when you need what changed and who decided, with the message behind it.',
+        body: 'Pick wiki, search, or a work record.',
+        more: [
+          { href: '/compare/the-timeline-vs-suda', label: 'The Timeline vs Suda' },
+          { href: '/compare/the-timeline-vs-glean', label: 'The Timeline vs Glean' },
+        ],
         output: 'A chosen shape, not a blend of all three.',
       },
       {
         index: '02',
         title: 'Give agents the facts they cannot invent',
-        body: 'Agents need owners, decisions, and recent changes, each with a source. A wiki page can state a policy. Search can find a file. A work record can show when the policy changed and which message settled it.',
+        body: 'Agents need owners, decisions, and recent changes, each with a source they can open.',
         output: 'A short list of questions the brain must answer.',
       },
       {
@@ -453,8 +454,8 @@ export const SEO_GUIDES = [
         provider: 'Slack',
         role: 'Conversation and decision trail',
         includes: 'Messages and threads captured from selected channels.',
-        boundary:
-          'Connect and activate only sources you can share. After capture, Timeline visibility governs access; it does not mirror every reader’s Slack membership.',
+        boundary: 'Selected channels. After capture, Timeline visibility applies.',
+        more: { href: '/integrations/slack', label: 'Slack capture' },
       },
       {
         provider: 'Documents',
@@ -468,8 +469,8 @@ export const SEO_GUIDES = [
         provider: 'Email',
         role: 'Written commitments',
         includes: 'Email deliberately forwarded, CCed or BCCed to the team address.',
-        boundary:
-          'The Timeline does not automatically read your whole inbox. Check recipients and source visibility before forwarding.',
+        boundary: 'Forward, CC, or BCC the team address.',
+        more: { href: '/help/capture', label: 'How capture works' },
       },
     ],
     diagram: {
@@ -505,13 +506,11 @@ export const SEO_GUIDES = [
     interpretation: {
       title: 'Choose the shape that matches the question.',
       body: [
-        'If people need to edit a durable page, use a wiki. If they need to find a file across many apps, use enterprise search. If they need what changed and who decided, with the message behind it, use The Timeline.',
+        'Use a wiki for durable pages, search to find files, and The Timeline for what changed and who decided.',
       ],
     },
     limitations: [
       'The Timeline does not replace a documentation wiki or an enterprise search product.',
-      'Capture is limited to sources you activate and evidence the reader can see.',
-      'Suda and Glean publish different products; read the cited compare pages before treating them as interchangeable.',
       'An agent with a Timeline connection does not automatically import Slack, email, or other tools.',
     ],
     faqs: [
@@ -523,7 +522,11 @@ export const SEO_GUIDES = [
       {
         question: 'Is The Timeline a company brain AI?',
         answer:
-          'It is a shared work record that people and agents can ask, with citations. That is one way to build a company brain. It is not a wiki and not a search layer across hundreds of apps.',
+          'It is a cited work record people and agents can ask. That is one company-brain shape. It is not a wiki and not a search layer across hundreds of apps.',
+        more: [
+          { href: '/compare/the-timeline-vs-suda', label: 'The Timeline vs Suda' },
+          { href: '/compare/the-timeline-vs-glean', label: 'The Timeline vs Glean' },
+        ],
       },
       {
         question: 'How do I build a company brain?',
@@ -542,7 +545,7 @@ export const SEO_GUIDES = [
     ],
     cta: {
       title: 'Start with one project’s record.',
-      body: 'Connect a channel you can share, ask who owns the current work and what was decided, and open every citation.',
+      body: 'Connect a channel you can share, then ask who owns the current work and what was decided last week.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -621,7 +624,11 @@ export const SEO_GUIDES = [
       {
         index: '01',
         title: 'See what Claude Code remembers',
-        body: 'Each session starts with a fresh context window. CLAUDE.md files are instructions you write: user-level, project-level in git, or local. Claude can read AGENTS.md in place of CLAUDE.md. Auto memory is notes Claude writes for itself, stored per repository under ~/.claude/projects, shared across worktrees of that repo, loaded from MEMORY.md up to the first 200 lines or 25KB. Anthropic’s current memory docs own those details.',
+        body: 'Claude Code stores auto memory per repository on that machine. It is not shared team memory.',
+        more: {
+          href: 'https://code.claude.com/docs/en/memory',
+          label: 'Claude Code memory docs',
+        },
         output: 'A clear split between instructions, local auto memory, and team work context.',
       },
       {
@@ -639,7 +646,8 @@ export const SEO_GUIDES = [
       {
         index: '04',
         title: 'Connect Claude Code and Codex to The Timeline',
-        body: 'Install the bundled Timeline plugin from this repository. For Claude Code: claude plugin marketplace add timborovkov/the-timeline-ai then claude plugin install timeline@timeline. Restart, start a new conversation, and complete browser OAuth: sign in, choose the team, review scopes. Codex uses the matching marketplace plugin and the same hosted MCP URL. Repository install is not an Anthropic or OpenAI marketplace listing.',
+        body: 'Install the Timeline plugin from this repository, then complete browser OAuth.',
+        more: { href: '/help/agents', label: 'Install commands for Claude Code and Codex' },
         output: 'Two coding agents authorized on the same workspace.',
       },
       {
@@ -660,22 +668,22 @@ export const SEO_GUIDES = [
         provider: 'Slack',
         role: 'Team conversation the agent may retrieve',
         includes: 'Messages and threads captured from selected channels.',
-        boundary:
-          'Connect and activate only sources you can share. After capture, Timeline visibility governs access; it does not mirror every reader’s Slack membership.',
+        boundary: 'Selected channels. After capture, Timeline visibility applies.',
+        more: { href: '/integrations/slack', label: 'Slack capture' },
       },
       {
         provider: 'Meetings',
         role: 'Spoken decisions and owners',
         includes: 'Captured meeting transcripts and notes.',
-        boundary:
-          'Use an authorized transcript or a consent-gated meeting bot. A transcript can misattribute a speaker or miss a correction.',
+        boundary: 'Use an authorized transcript or a consent-gated meeting bot.',
+        more: { href: '/help/capture', label: 'How capture works' },
       },
       {
         provider: 'Email',
         role: 'Written commitments',
         includes: 'Email deliberately forwarded, CCed or BCCed to the team address.',
-        boundary:
-          'The Timeline does not automatically read your whole inbox. Connecting Claude Code does not import email by itself.',
+        boundary: 'Forward, CC, or BCC the team address.',
+        more: { href: '/help/capture', label: 'How capture works' },
       },
     ],
     diagram: {
@@ -715,9 +723,7 @@ export const SEO_GUIDES = [
       ],
     },
     limitations: [
-      'Claude Code auto memory is per repository on that machine. It is not shared team memory.',
       'Installing the repository plugin is not publication in Anthropic’s public marketplace.',
-      'Connecting an agent does not import Slack, email, or other sources by itself.',
       'timeline.remember stores cited evidence. It does not update decision objects, tasks, or other canonical records.',
     ],
     faqs: [
@@ -751,7 +757,7 @@ export const SEO_GUIDES = [
     ],
     cta: {
       title: 'Give Claude Code the same record Codex will read.',
-      body: 'Install the bundled plugin, complete OAuth for one team, and ask who owns the current work. Inspect the citations before you treat it as team memory.',
+      body: 'Install the bundled plugin, complete OAuth for one team, and ask Claude Code who owns the current work.',
       label: 'Start free',
       href: '/sign-up',
     },

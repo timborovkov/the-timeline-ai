@@ -1,6 +1,6 @@
 import { SEO_GUIDES } from '@/components/marketing/editorial/seo-guides';
 import { WORKFLOW_GUIDES } from '@/components/marketing/editorial/workflow-guides';
-import type { MarketingMoreLink } from '@/components/marketing/editorial-more';
+import type { MarketingMore } from '@/components/marketing/editorial-more';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
 import type { MarketingScreenshotSlot } from '@/components/marketing/screenshot-slot';
 
@@ -68,7 +68,7 @@ interface EditorialSourceBoundary {
   role: string;
   includes: string;
   boundary: string;
-  more?: MarketingMoreLink;
+  more?: MarketingMore;
 }
 
 interface EditorialWorkflowStep {
@@ -76,7 +76,7 @@ interface EditorialWorkflowStep {
   title: string;
   body: string;
   output: string;
-  more?: MarketingMoreLink;
+  more?: MarketingMore;
 }
 
 interface EditorialDiagramSource {
@@ -98,7 +98,7 @@ export interface EditorialDiagram {
 interface EditorialFaq {
   question: string;
   answer: string;
-  more?: MarketingMoreLink;
+  more?: MarketingMore;
 }
 
 export interface EditorialComparison {
@@ -157,6 +157,16 @@ export interface EditorialGuide {
   faqs: readonly EditorialFaq[];
   relatedRoutes: readonly GuideRoute[];
   screenshots?: readonly MarketingScreenshotSlot[];
+  illustration?: {
+    kind: 'telegram-group';
+    title: string;
+    caption: string;
+    messages: readonly {
+      from: string;
+      role: 'member' | 'bot';
+      text: string;
+    }[];
+  };
   cta: {
     title: string;
     body: string;
@@ -245,7 +255,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       {
         index: '02',
         title: 'Check the captured work record',
-        body: 'Slack messages, threads, edits, reactions, and shared-file signals from selected channels become source events. Drive contributes selected CRM-relevant changes after a quiet editing window. Activation starts a changes cursor; historical files are not enumerated, and the first observation establishes a baseline without writing an event. It is not a document archive or a record of every intermediate edit.',
+        body: 'Slack messages, threads, edits, reactions, and shared-file signals from selected channels become source events. Drive contributes selected relevant changes after a quiet editing window. Activation starts a changes cursor; historical files are not enumerated, and the first observation establishes a baseline without writing an event. It is not a document archive or a record of every intermediate edit.',
         output: 'Separate, time-addressable evidence captured after activation.',
       },
       {
@@ -274,16 +284,17 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
         role: 'Conversation and decision trail',
         includes:
           'Messages, threads, edits, reactions, and file-sharing signals from selected channels.',
-        boundary:
-          'A connection owner shares channels and a team admin activates them. After capture, Timeline event visibility, not each viewer’s Slack membership, controls who can retrieve the evidence.',
+        boundary: 'Selected channels. After capture, Timeline visibility applies.',
+        more: { href: '/integrations/slack', label: 'Slack capture' },
       },
       {
         provider: 'Google Drive',
         role: 'Durable document context',
         includes:
-          'Selected CRM-relevant edits to Docs, Sheets, Slides, PDF, and Word files, plus captured comment, reply, and sharing signals.',
+          'Selected edits to Docs, Sheets, Slides, PDF, and Word files, plus captured comment, reply, and sharing signals.',
         boundary:
-          'Drive capture waits for about 15 minutes of quiet editing, at most one hour per burst; missed notifications are recovered about once a day. Unsupported files and files over 20 MB are skipped. Check the connector page for selection and relevance limits; upload a needed document directly if its content is missing.',
+          'Drive capture waits for about 15 minutes of quiet editing. Unsupported files and files over 20 MB are skipped.',
+        more: { href: '/integrations/google-drive', label: 'Google Drive capture' },
       },
     ],
     interpretation: {
@@ -294,10 +305,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       ],
     },
     limitations: [
-      'Ask searches captured, visible sources, not every Slack channel or Drive folder.',
       'Drive does not backfill older files. Upload a needed document if it is missing.',
-      'A cited answer can show disagreement. It cannot approve a change.',
-      'Sync can lag the moment a message or file changes.',
+      'Ask searches captured, visible sources, not every Slack channel or Drive folder.',
     ],
     faqs: [
       {
@@ -312,8 +321,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       },
       {
         question: 'What if Slack and the document disagree?',
-        answer:
-          'Ask the answer to show the conflict, the timestamps, and the source of each claim. Do not ask the model to choose an authority rule that your team has not defined.',
+        answer: 'Treat the conflict as evidence, not as an automatic edit.',
+        more: { href: '/how-it-works', label: 'How The Timeline handles disagreement' },
       },
     ],
     relatedRoutes: [GUIDE_ROUTES.weeklyEngineeringUpdates, GUIDE_ROUTES.slackSummaries],
@@ -327,7 +336,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
     ],
     cta: {
       title: 'Ask Slack and Drive as one record.',
-      body: 'Connect one channel and one Drive source, ask a question you can already verify, and open every citation.',
+      body: 'Connect one channel and one Drive folder you can share, then ask which document is current and who agreed to the last change.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -336,7 +345,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
   {
     slug: 'weekly-engineering-updates-from-slack-linear-and-github',
     route: GUIDE_ROUTES.weeklyEngineeringUpdates,
-    title: 'Engineering status update template: examples from Slack, Linear, and GitHub',
+    title: 'How to write a weekly engineering update from Slack, Linear, and GitHub',
     shortTitle: 'Build engineering updates',
     summary:
       'Compile a weekly engineering update from Slack, Linear, and GitHub in four sections: outcomes, decisions, blockers, and next commitments. The Timeline drafts it from captured evidence; the project owner still reviews it.',
@@ -448,8 +457,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
         role: 'Implementation and delivery evidence',
         includes:
           'Pull requests, reviews, review comments, issues, conversation comments, default-branch commits, releases, and workflow runs from selected repositories.',
-        boundary:
-          'Native commit polling follows the repository’s default branch; feature- or release-branch commits may be absent until they reach another captured surface. A merge or passing workflow is not automatically a production deployment, customer outcome, or completed rollout.',
+        boundary: 'A merge is not a production deployment.',
+        more: { href: '/integrations/github', label: 'GitHub capture' },
       },
     ],
     interpretation: {
@@ -460,12 +469,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       ],
     },
     limitations: [
-      'The update is only as complete as the selected channels, Linear teams, and repositories; project names narrow retrieval inside that source boundary.',
-      'Timeline can show that an event occurred; it cannot infer customer impact without customer-impact evidence.',
-      'Naming and linking conventions improve cross-system retrieval, but the guide does not assume automatic one-to-one issue and pull-request linkage.',
-      'Commit polling follows each selected repository’s default branch; use pull-request, release, workflow, or discussion evidence for changes that have not reached it.',
-      'Late comments, delayed sync, and work recorded after the reporting cutoff belong in the next update or a clearly marked revision.',
-      'A generated update remains a draft until a human owner confirms the interpretation and audience.',
+      'Commit polling follows each selected repository’s default branch.',
+      'A generated update remains a draft until a human owner confirms it.',
     ],
     faqs: [
       {
@@ -610,16 +615,17 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
         provider: 'GitHub',
         role: 'Change, review, and delivery trail',
         includes:
-          'Pull requests, reviews, review comments, default-branch commits, releases, and workflow runs from selected repositories.',
-        boundary:
-          'Native commit polling follows the repository’s default branch. The selected history may also omit feature-branch, infrastructure, configuration, feature-flag, or third-party changes captured nowhere else.',
+          'Pull requests, reviews, review comments, commits on the default branch, releases, and workflow runs from selected repositories.',
+        boundary: 'A merge is not a production deployment.',
+        more: { href: '/integrations/github', label: 'GitHub capture' },
       },
       {
         provider: 'Slack',
         role: 'Human observation and response decisions',
         includes: 'Messages and threads from selected incident or engineering channels.',
         boundary:
-          'Responder statements are valuable evidence of what the team believed and did. They are not automatically verified technical facts.',
+          'Responder statements are evidence of what the team believed, not verified technical facts.',
+        more: { href: '/integrations/slack', label: 'Slack capture' },
       },
     ],
     interpretation: {
@@ -630,10 +636,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       ],
     },
     limitations: [
-      'The Timeline organizes captured evidence. It is not a debugger.',
       'Polled Sentry issues use last-seen time, not a separately preserved first observation.',
       'A release next to an issue is correlation, not proof of cause.',
-      'GitHub commit polling follows the selected repository’s default branch.',
     ],
     faqs: [
       {
@@ -669,7 +673,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
     ],
     cta: {
       title: 'Rebuild one incident on the chronology.',
-      body: 'Connect a Sentry project, its repository, and the response channel. Start with an incident you already understand, then compare the dossier with the original evidence.',
+      body: 'Connect a Sentry project, its repository, and the response channel. Ask what changed around the last-seen time, then check the release next to the issue.',
       label: 'Start free',
       href: '/sign-up',
     },

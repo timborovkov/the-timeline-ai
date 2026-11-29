@@ -68,8 +68,9 @@ describe('editorial content model', () => {
       expect(guide.workflow.length).toBeGreaterThanOrEqual(5);
       expect(guide.diagram.sources.length).toBeGreaterThanOrEqual(3);
       expect(guide.boundaries.length).toBeGreaterThanOrEqual(guide.nativeConnectors.length);
-      expect(guide.limitations.length).toBeGreaterThanOrEqual(4);
-      expect(guide.faqs.length).toBeGreaterThanOrEqual(3);
+      expect(guide.limitations.length).toBeGreaterThan(0);
+      expect(guide.limitations.length).toBeLessThanOrEqual(2);
+      expect(guide.faqs.length).toBeGreaterThanOrEqual(2);
       expect(guide.relatedRoutes.length).toBeGreaterThan(0);
       expect(guide.cta.href).toBe('/sign-up');
     }
@@ -115,16 +116,17 @@ describe('editorial content model', () => {
       'After /link, send a new message and confirm it appears on the timeline.',
     );
     expect(summaryText).toContain('after the bot joins and the group is linked');
+    expect(summaryText).toContain('Telegram channels cannot be bound');
     expect(summaryText).toContain(
-      'Telegram channels cannot be bound. Telegram’s AI summaries of channel posts stay in Telegram.',
+      'Anyone in the group can /ask, even before linking a Timeline account',
     );
-    expect(summaryText).toContain('cannot revise or approve them, or change canonical records');
     expect(summaryText).toContain('Illustrative example · fictional team');
     expect(summaryText).toContain('channel posts and Instant View');
     expect(summaryText).toContain('workspace daily update');
     expect(summaryBot?.ctaSourceIntent).toBe('telegram');
     expect(summaryBot?.contextHeading).toBe('Work is lost in busy Telegram groups.');
-    expect(summaryBot?.comparison.columns).toEqual(['Telegram AI Summaries', 'The Timeline']);
+    expect(summaryBot?.comparison.columns).toEqual(['Channel recap', 'The Timeline']);
+    expect(summaryBot?.illustration?.kind).toBe('telegram-group');
     expect(summaryText).not.toContain('the group summary');
     expect(summaryText).not.toContain('WhatsApp');
     expect(summaryText).not.toMatch(/works today/i);
@@ -152,7 +154,8 @@ describe('editorial content model', () => {
     const text = JSON.stringify(guide);
     expect(text).toContain('historical files are not enumerated');
     expect(text).toContain('baseline without writing an event');
-    expect(text).toContain('CRM-relevant');
+    expect(text).toContain('selected relevant changes');
+    expect(text).toContain('Selected edits');
     expect(text).toContain('20 MB');
     expect(text).not.toContain('Supported file snapshots');
   });

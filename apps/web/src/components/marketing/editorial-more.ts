@@ -3,6 +3,15 @@ export interface MarketingMoreLink {
   label: string;
 }
 
-export function moreLinkText(more?: MarketingMoreLink): string {
-  return more ? ` ${more.label}: ${more.href}` : '';
+export type MarketingMore = MarketingMoreLink | readonly MarketingMoreLink[];
+
+export function moreList(more?: MarketingMore): readonly MarketingMoreLink[] {
+  if (!more) return [];
+  return 'href' in more ? [more] : more;
+}
+
+export function moreLinkText(more?: MarketingMore): string {
+  return moreList(more)
+    .map((item) => ` ${item.label}: ${item.href}`)
+    .join('');
 }
