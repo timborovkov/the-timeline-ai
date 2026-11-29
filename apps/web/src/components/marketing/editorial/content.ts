@@ -588,7 +588,7 @@ export const EDITORIAL_MACHINE_SUMMARIES = [
     title: 'Guides',
     kind: 'guide-index',
     summary:
-      'Practical guides and templates for daily updates, action items, project handovers, Slack and Telegram summaries, engineering reports and incident reviews.',
+      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, engineering reports and incident reviews.',
     topics: ['guides', 'cited answers', 'cross-tool workflows'],
   },
   ...EDITORIAL_GUIDES.map((guide) => ({

@@ -83,9 +83,19 @@ describe('editorial content model', () => {
     const summaryText = JSON.stringify(summaryBot);
     const vsText = JSON.stringify(vsSlack);
 
+    expect(summaryBot?.title).toBe('How to set up a Telegram summary bot for work groups');
+    expect(summaryBot?.shortTitle).toBe('Telegram work-group capture');
     expect(summaryText).toContain('no /summary command');
-    expect(summaryText).toContain('after the bot joins');
-    expect(summaryText).toContain('group is linked');
+    expect(summaryText).toContain(
+      'After /link, send a new message and confirm it appears on the timeline.',
+    );
+    expect(summaryText).toContain('after the bot joins and the group is linked');
+    expect(summaryText).toContain(
+      'Telegram channels cannot be bound. Telegram’s AI summaries of channel posts stay in Telegram.',
+    );
+    expect(summaryText).toContain('cannot revise or approve them, or change canonical records');
+    expect(summaryText).toContain('Illustrative recap: Acme launch group');
+    expect(summaryText).not.toContain('Illustrative recap — Acme launch group');
     expect(summaryText).toContain('channel posts and Instant View');
     expect(summaryText).toContain('workspace daily update');
     expect(summaryText).not.toContain('the group summary');
@@ -94,9 +104,16 @@ describe('editorial content model', () => {
     expect(vsText).toContain('/integrations/telegram');
     expect(vsText).toContain('does not replace either app');
     expect(vsText).toContain('workspace daily update');
+    expect(vsText).toContain('Telegram’s mobile and voice-message features');
+    expect(vsText).toContain('Illustrative brief: Acme launch');
+    expect(vsText).not.toContain('Illustrative brief — Acme launch');
     expect(vsText).not.toContain('WhatsApp');
     expect(vsText).not.toMatch(/works today/i);
     expect(vsText).not.toMatch(/\bCRM\b/);
+    const guidesIndex = EDITORIAL_MACHINE_SUMMARIES.find((entry) => entry.route === GUIDES_ROUTE);
+    expect(guidesIndex?.summary).toBe(
+      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, engineering reports and incident reviews.',
+    );
   });
 
   it('uses a plain-language name for the public explanation', () => {

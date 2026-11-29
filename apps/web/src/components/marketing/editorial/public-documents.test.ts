@@ -5,6 +5,7 @@ import {
   EDITORIAL_CANONICAL_ROUTES,
   EDITORIAL_GUIDES,
   EDITORIAL_PUBLICATION_NAME,
+  GUIDES_ROUTE,
   HOW_IT_WORKS_ROUTE,
 } from '@/components/marketing/editorial/content';
 import {
@@ -41,10 +42,18 @@ describe('editorial public documents', () => {
     );
   });
 
+  it('uses one guides-index sentence for description and llms summary', () => {
+    const expected =
+      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, engineering reports and incident reviews.';
+    const document = findEditorialPublicDocument(GUIDES_ROUTE);
+    expect(document.description).toBe(expected);
+    expect(document.llms.summary).toBe(expected);
+  });
+
   it('dates reviewed guides independently from the how-it-works overview', () => {
     expect(findEditorialPublicDocument(HOW_IT_WORKS_ROUTE).dates).toEqual({
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-11-24',
+      reviewed: '2026-11-24',
     });
     for (const guide of EDITORIAL_GUIDES) {
       const telegramGuide =

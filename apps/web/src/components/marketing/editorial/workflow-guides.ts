@@ -718,7 +718,7 @@ export const WORKFLOW_GUIDES = [
     slug: 'telegram-summary-bot-for-work-groups',
     route: '/guides/telegram-summary-bot-for-work-groups',
     title: 'How to set up a Telegram summary bot for work groups',
-    shortTitle: 'Telegram summary bot',
+    shortTitle: 'Telegram work-group capture',
     summary:
       'Telegram’s AI summaries recap long channel posts. Bind a work group to capture later messages and voice notes, post the workspace digest there, and answer /ask from the work record.',
     machineSummary:
@@ -730,7 +730,7 @@ export const WORKFLOW_GUIDES = [
       body: 'Telegram’s documented AI Summaries recap long channel posts and Instant View pages. They are not a digest of a work group. Bind a Telegram group to The Timeline to capture messages sent after the group is linked and transcribe voice notes. A scheduled digest posted to that group is the workspace daily update from team-visible captured work, not a recap of that chat alone. Use /ask to ask a question against team-visible history.',
       checklist: [
         'Bind one work group you can share.',
-        'Confirm a new message appears on the timeline after the bot joins.',
+        'After /link, send a new message and confirm it appears on the timeline.',
         'Enable digest delivery to that bound group.',
         'Ask with /ask, then inspect citations in the web app.',
       ],
@@ -767,7 +767,7 @@ export const WORKFLOW_GUIDES = [
       {
         index: '05',
         title: 'Ask from the group',
-        body: 'Anyone in the bound group can /ask against team-visible history. Telegram replies are compact plain text. Open the web app to inspect citations. Unlinked senders run as a team agent: they may create new team-visible proposals, but cannot revise them or change canonical records.',
+        body: 'Anyone in the bound group can /ask against team-visible history. Telegram replies are compact plain text. Open the web app to inspect citations. Unlinked senders run as a team agent: they may create new team-visible proposals, but cannot revise or approve them, or change canonical records.',
         output: 'A checked question path.',
       },
       {
@@ -796,7 +796,7 @@ export const WORKFLOW_GUIDES = [
       template:
         'Group / project: [name]\nWindow and timezone: [start → end]\nDecisions: [what was agreed + source]\nActions: [owner + next step + date / unknown]\nVoice or file evidence: [transcript or file, or not captured]\nUnresolved questions: [question + who can resolve]\nMissing context: [messages before the bot joined, private chats]\nReview: [claims checked + intended audience]',
       example:
-        'Illustrative recap — Acme launch group\nDiscussion: Friday customer update was promised [Telegram group].\nVoice note: SSO is still the blocker [transcribed voice memo].\nConclusion: Friday is a commitment with a dependency, not a confirmed send.\nNext question: Who will confirm validation before the update?',
+        'Illustrative recap: Acme launch group\nDiscussion: Friday customer update was promised [Telegram group].\nVoice note: SSO is still the blocker [transcribed voice memo].\nConclusion: Friday is a commitment with a dependency, not a confirmed send.\nNext question: Who will confirm validation before the update?',
       links: [
         {
           label: 'Telegram capture limits',
@@ -855,6 +855,7 @@ export const WORKFLOW_GUIDES = [
     limitations: [
       'There is no /summary command. The scheduled digest is the workspace daily update. Use /ask for a question about that group or any other team-visible captured work.',
       'Only messages sent after the bot joins and the group is linked are captured.',
+      'Telegram channels cannot be bound. Telegram’s AI summaries of channel posts stay in Telegram.',
       'Unlinked senders can /ask team-visible history. They cannot see private or specific-user events, revise proposals, or change canonical records.',
       'Telegram replies omit raw citation ids. Inspect citations in the web app.',
       'The digest posted to a bound group is not filtered to that group. If other sources are captured, they can appear in the same update.',
@@ -899,7 +900,7 @@ export const WORKFLOW_GUIDES = [
     title: 'Telegram vs Slack for work',
     shortTitle: 'Telegram vs Slack for work',
     summary:
-      'A factual comparison for work: Telegram’s mobile messenger strengths, Slack’s threads, workflow apps and admin controls, and how The Timeline keeps one work record across both.',
+      'A factual comparison for work: Telegram’s mobile and voice-message features, Slack’s threads, workflow apps and admin controls, and how The Timeline keeps one work record across both.',
     machineSummary:
       'Compare Telegram and Slack for work using each product’s own docs: mobile speed and voice messages on Telegram; threads, Workflow Builder and admin roles on Slack. The Timeline captures selected conversations from both into one cited work record, with the same digest and /ask.',
     nativeConnectors: ['Telegram', 'Slack'],
@@ -976,7 +977,7 @@ export const WORKFLOW_GUIDES = [
       template:
         'Project: [name]\nWindow and timezone: [start → end]\nTelegram: [decisions / voice notes + source]\nSlack: [decisions / threads + source]\nConflicts: [where the two chats disagree]\nNext steps: [action + owner + date, or unknown]\nReview: [claims checked]',
       example:
-        'Illustrative brief — Acme launch\nTelegram: Friday customer update promised; SSO named as blocker [group + voice note].\nSlack: Rollout held pending validation [launch thread].\nConflict: none; both chats record the same dependency.\nNext step: Priya to confirm validation; date not recorded.\nReview: Do not describe Friday as a confirmed send.',
+        'Illustrative brief: Acme launch\nTelegram: Friday customer update promised; SSO named as blocker [group + voice note].\nSlack: Rollout held pending validation [launch thread].\nConflict: none; both chats record the same dependency.\nNext step: Priya to confirm validation; date not recorded.\nReview: Do not describe Friday as a confirmed send.',
       links: [
         {
           label: 'Telegram capture',
