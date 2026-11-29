@@ -558,7 +558,7 @@ describe('SourcesPageView', () => {
     }
   });
 
-  it('moves Telegram and Email setup into provider sheets and keeps agent MCP, webhooks, audit, and jobs on their tabs', async () => {
+  it('moves Telegram and Email setup into provider sheets and keeps the Timeline MCP endpoint, webhooks, audit, and jobs on their tabs', async () => {
     const user = userEvent.setup();
     renderPage(
       <SourcesPageView
