@@ -122,7 +122,7 @@ export const PUBLIC_DEMO_STORY = {
           'The Acme rollout changes across a channel message, a reply thread, and a shared risk document. Two days later, leadership asks for the final decision.',
         chronology: [
           'Timeline syncs #acme-rollout and keeps the message and reply context together.',
-          'The shared launch-risk file remains adjacent evidence without implying that Timeline read its attachment body.',
+          'The record keeps the shared file’s name and link beside the discussion. Its attachment contents are not imported.',
           'The answer resolves the staged-launch decision in time order and links to the exact Slack records.',
         ],
         result:
@@ -151,7 +151,7 @@ export const PUBLIC_DEMO_STORY = {
           'Release v2.8.0 closes the publication sequence while citations preserve the route back to GitHub.',
         ],
         result:
-          'The release summary reflects review and verification without claiming when or where the change was deployed.',
+          'The summary shows the review and verification recorded in GitHub. Deployment status needs separate evidence.',
       },
     },
     linear: {
