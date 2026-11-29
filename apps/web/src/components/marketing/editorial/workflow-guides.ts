@@ -7,9 +7,9 @@ export const WORKFLOW_GUIDES = [
     title: 'How to automate daily team updates in Slack',
     shortTitle: 'Automate daily team updates',
     summary:
-      'Set up daily team updates from captured work, choose a Slack delivery destination, and check blockers and follow-ups without asking everyone to rewrite their day.',
+      'Set up daily team updates from captured work, choose a Slack channel, a Slack DM or a Telegram group, and check blockers without running an async standup by hand.',
     machineSummary:
-      'Set up daily team updates from captured work, choose a Slack delivery destination, and check blockers and follow-ups without asking everyone to rewrite their day.',
+      'Set up daily team updates from captured work, deliver them to a Slack channel, Slack DM or Telegram group, and check blockers and follow-ups without asking everyone to rewrite their day.',
     nativeConnectors: ['Slack', 'GitHub'],
     topics: ['Automate daily team updates', 'templates', 'cited work records'],
     answer: {
@@ -24,13 +24,13 @@ export const WORKFLOW_GUIDES = [
     },
     context: [
       'A daily update should answer what changed, what needs attention, and who owns the next step. Message counts do not answer those questions.',
-      'You can begin manually: ask people to post progress, blockers and next steps in a shared thread, then have a coordinator consolidate it. Slack recaps help with conversation catch-up where available. Timeline adds a workspace update assembled from captured work.',
+      'An async standup asks teammates to rewrite progress, blockers and next steps. A Slack recap or Slack AI summary helps you catch up on a channel. Timeline assembles a workspace update from captured work instead of collecting a new round of answers.',
     ],
     workflow: [
       {
         index: '01',
         title: 'Pick the right kind of update',
-        body: 'For a personal channel catch-up, try Slack’s recap features. For a team check-in, collect answers to a consistent prompt. For an update spanning conversations and delivery records, use Timeline’s captured work. Do not treat these three outputs as interchangeable.',
+        body: 'For a personal channel catch-up, try Slack’s recap or Slack AI summary where your plan allows it. For an async standup, collect answers to a consistent prompt. For an update spanning conversations and delivery records, use Timeline’s captured work. Do not treat these outputs as interchangeable.',
         output: 'An audience and a chosen method.',
       },
       {
@@ -42,7 +42,7 @@ export const WORKFLOW_GUIDES = [
       {
         index: '03',
         title: 'Configure delivery',
-        body: 'On Home, open Customize updates to preview a daily brief or weekly overview and choose where to receive it. For a shared Slack channel, ask a team admin to add the channel under Digest destinations and confirm the team time zone.',
+        body: 'On Home, open Customize updates to preview a daily brief or weekly overview and choose where to receive it. A workspace admin can send the shared update to a Slack channel, a Slack DM for each linked member, or a Telegram group. Confirm the team time zone.',
         output: 'A schedule and a delivery destination for the intended audience.',
       },
       {
@@ -163,7 +163,7 @@ export const WORKFLOW_GUIDES = [
       {
         question: 'Is an automated daily update the same as an async standup?',
         answer:
-          'No. An async standup normally collects fresh answers from people. A generated update uses recorded activity. Use human check-ins to cover work or concerns that have not been captured.',
+          'No. An async standup collects fresh answers from people. A generated update uses recorded activity. A Slack recap or Slack AI summary is a channel catch-up, not a team update. Use human check-ins for work that has not been captured.',
       },
       {
         question: 'Can I customize the scheduled digest with this prompt?',
@@ -541,17 +541,17 @@ export const WORKFLOW_GUIDES = [
   {
     slug: 'summarize-slack-channels',
     route: '/guides/summarize-slack-channels',
-    title: 'How to summarize Slack channels: native summaries and cross-tool updates',
+    title: 'How to summarize Slack channels: Slack recap, AI summary, and cited updates',
     shortTitle: 'Summarize Slack channels',
     summary:
-      'Choose native Slack summaries, a manual recap or a cited cross-tool answer. Use a reusable summary prompt and check decisions, owners and unresolved questions.',
+      'Choose a Slack recap, a Slack AI summary, a manual recap or a cited cross-tool answer. Check decisions, owners and unresolved questions before you share it.',
     machineSummary:
-      'Choose native Slack summaries, a manual recap or a cited cross-tool answer. Use a reusable summary prompt and check decisions, owners and unresolved questions.',
+      'Choose a Slack recap, a Slack AI summary, a manual recap or a cited cross-tool answer. Use a reusable summary prompt and check decisions, owners and unresolved questions.',
     nativeConnectors: ['Slack', 'GitHub'],
     topics: ['Summarize Slack channels', 'templates', 'cited work records'],
     answer: {
       title: 'Start with the source boundary of your question.',
-      body: 'For a conversation catch-up, try Slack’s built-in summary where your plan and administrator settings allow it. Review its source details. For a question that also needs email, call or delivery evidence, first check which sources your available tools can access, then generate a bounded answer and verify its citations.',
+      body: 'For a conversation catch-up, try Slack’s recap or Slack AI summary where your plan and administrator settings allow it. Review its source details. For a question that also needs email, call or delivery evidence, first check which sources your available tools can access, then generate a bounded answer and verify its citations.',
       checklist: [
         'Decide whether you need a channel recap or a project answer.',
         'Choose a date range and include relevant threads.',
@@ -560,14 +560,14 @@ export const WORKFLOW_GUIDES = [
       ],
     },
     context: [
-      'A channel summary explains a conversation; a project update may need evidence that never appeared there. Slack offers native summaries and recaps, and some Slack features can also search connected sources. Check your workspace’s actual capabilities before adding another tool.',
+      'A channel summary explains a conversation; a project update may need evidence that never appeared there. Slack’s recap and Slack AI summary cover catch-up in that channel, and some Slack features can also search connected sources. Check your workspace’s actual capabilities before adding another tool.',
       'Without AI summaries, read a bounded window and its threads, then write decisions, actions and unresolved questions with message links. The template below works for that manual method too.',
     ],
     workflow: [
       {
         index: '01',
-        title: 'Try Slack’s native summary',
-        body: 'On desktop, open the channel, use the conversation menu and choose the summary action if it is available. Choose the reporting period and inspect More details for sources. See Slack’s official guide for current controls and plan availability.',
+        title: 'Try Slack’s recap or AI summary',
+        body: 'On desktop, open the channel, use the conversation menu and choose the Slack recap or Slack AI summary action if it is available. Choose the reporting period and inspect More details for sources. See Slack’s official guide for current controls and plan availability.',
         output: 'A native recap with source context.',
       },
       {
@@ -690,7 +690,7 @@ export const WORKFLOW_GUIDES = [
       {
         question: 'Can Slack summarize channels without another app?',
         answer:
-          'Slack provides native conversation summaries and recaps on eligible plans, subject to role and administrator settings. Check its current feature guide for your workspace’s availability.',
+          'Slack provides a Slack recap and Slack AI summary on eligible plans, subject to role and administrator settings. Check its current feature guide for your workspace’s availability. Those tools recap the channel; they are not a cross-tool project update.',
       },
       {
         question: 'Can Slack search beyond messages?',

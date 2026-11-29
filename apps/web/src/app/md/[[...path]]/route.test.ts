@@ -34,10 +34,22 @@ describe('public markdown twin route', () => {
     const history = await getTwin(['use-cases', 'work-history']);
     expect(history.status).toBe(200);
     const historyBody = await history.text();
-    expect(historyBody).toContain('# See what you worked on.');
+    expect(historyBody).toContain('# See captured work by person.');
     expect(historyBody).toContain('not a timesheet');
     expect(historyBody).not.toContain('# See what you worked on this week');
     expect(historyBody).not.toContain('## Direct answer');
+
+    const decisionLog = await getTwin(['guides', 'decision-log-template']);
+    expect(decisionLog.status).toBe(200);
+    expect(await decisionLog.text()).toContain('decision object');
+
+    const companyBrain = await getTwin(['guides', 'what-is-a-company-brain']);
+    expect(companyBrain.status).toBe(200);
+    expect(await companyBrain.text()).toContain('not a wiki and not a search layer');
+
+    const claudeMemory = await getTwin(['guides', 'shared-team-memory-for-claude-code']);
+    expect(claudeMemory.status).toBe(200);
+    expect(await claudeMemory.text()).toContain('Uncheck it for a read-only grant');
 
     const faq = await getTwin(['faq']);
     expect(faq.status).toBe(200);

@@ -5,6 +5,7 @@ import {
   EDITORIAL_CANONICAL_ROUTES,
   EDITORIAL_GUIDES,
   EDITORIAL_PUBLICATION_NAME,
+  GUIDES_ROUTE,
   HOW_IT_WORKS_ROUTE,
 } from '@/components/marketing/editorial/content';
 import {
@@ -42,12 +43,24 @@ describe('editorial public documents', () => {
       modified: '2026-11-24',
       reviewed: '2026-11-24',
     });
+    const refreshed = new Set([
+      'automate-daily-team-updates-in-slack',
+      'summarize-slack-channels',
+      'decision-log-template',
+      'what-is-a-company-brain',
+      'shared-team-memory-for-claude-code',
+    ]);
     for (const guide of EDITORIAL_GUIDES) {
+      const date = refreshed.has(guide.slug) ? '2026-11-29' : '2026-11-14';
       expect(findEditorialPublicDocument(guide.route).dates).toEqual({
-        modified: '2026-11-14',
-        reviewed: '2026-11-14',
+        modified: date,
+        reviewed: date,
       });
     }
+    expect(findEditorialPublicDocument(GUIDES_ROUTE).dates).toEqual({
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
+    });
   });
 
   it('publishes curated editorial summaries and source boundaries to both LLM documents', () => {

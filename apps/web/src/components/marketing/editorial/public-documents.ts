@@ -10,7 +10,21 @@ import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 
 const GUIDE_REVIEW_DATE = '2026-11-14' as const;
+const GUIDE_REFRESH_DATE = '2026-11-29' as const;
 const HOW_IT_WORKS_REVIEW_DATE = '2026-11-24' as const;
+
+const REFRESHED_GUIDE_SLUGS = new Set([
+  'automate-daily-team-updates-in-slack',
+  'summarize-slack-channels',
+  'decision-log-template',
+  'what-is-a-company-brain',
+  'shared-team-memory-for-claude-code',
+]);
+
+function guideDocumentDates(slug: string) {
+  const date = REFRESHED_GUIDE_SLUGS.has(slug) ? GUIDE_REFRESH_DATE : GUIDE_REVIEW_DATE;
+  return { modified: date, reviewed: date } as const;
+}
 
 const howItWorksDocument = {
   canonicalPath: HOW_IT_WORKS_ROUTE,
@@ -60,7 +74,7 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
   title: guide.title,
   description: guide.summary,
   indexability: 'index',
-  dates: { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE },
+  dates: guideDocumentDates(guide.slug),
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
   structuredData: [
@@ -129,9 +143,9 @@ const guidesDocument = {
   kind: 'guide-index',
   title: 'Guides',
   description:
-    'Practical guides and templates for daily updates, action items, project handovers, Slack summaries, engineering reports and incident reviews.',
+    'Practical guides and templates for daily updates, Slack recaps, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
   indexability: 'index',
-  dates: { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE },
+  dates: { modified: GUIDE_REFRESH_DATE, reviewed: GUIDE_REFRESH_DATE },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
   structuredData: [
@@ -148,7 +162,7 @@ const guidesDocument = {
     section: 'how-it-works',
     order: 1,
     summary:
-      'Browse guides and reusable templates for daily updates, action items, project handovers, Slack summaries, engineering reports and incident reviews.',
+      'Browse guides and reusable templates for daily updates, Slack recaps, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
     sections: [
       {
         title: 'Available guides',
