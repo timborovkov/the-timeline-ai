@@ -53,6 +53,7 @@ describe('public marketing copy', () => {
       '/integrations/jira',
       '/integrations/attio',
       '/integrations/pipedrive',
+      '/integrations/granola',
     ]);
     const navHrefs = new Set<string>(INTEGRATION_NAV_ITEMS.map((item) => item.href));
     for (const route of comingSoonRoutes) {

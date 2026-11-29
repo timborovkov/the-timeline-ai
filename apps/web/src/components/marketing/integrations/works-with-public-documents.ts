@@ -27,7 +27,10 @@ export const WORKS_WITH_PUBLIC_DOCUMENTS = definePublicDocuments(
     title: tool.seoTitle,
     description: tool.seoDescription,
     indexability: tool.status === 'coming-soon' ? 'noindex' : 'index',
-    dates: { modified: REVIEW_DATE, reviewed: REVIEW_DATE },
+    dates: {
+      modified: tool.reviewedOn ?? REVIEW_DATE,
+      reviewed: tool.reviewedOn ?? REVIEW_DATE,
+    },
     capability: worksWithCapability(tool),
     sitemap: tool.status === 'coming-soon' ? false : { changeFrequency: 'monthly', priority: 0.7 },
     structuredData: [
@@ -60,6 +63,12 @@ export const WORKS_WITH_PUBLIC_DOCUMENTS = definePublicDocuments(
               },
               { title: 'Just getting started', body: tool.gettingStarted },
               { title: `When ${tool.name} alone is the better pick`, body: tool.whenAloneBetter },
+              ...(tool.setupSections ?? []).map((section) => ({
+                title: section.title,
+                body: section.body,
+                ...(section.steps ? { items: section.steps } : {}),
+                ...(section.links ? { links: section.links } : {}),
+              })),
             ],
           },
   })),

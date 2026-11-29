@@ -119,7 +119,9 @@ describe('public integration routes', () => {
     }
     expect(html.indexOf('<h3>Telegram')).toBeLessThan(html.indexOf('<h3>Websites'));
     expect(html.match(/<h3>Linear<\/h3>/g)).toHaveLength(1);
-    expect(text).toContain('Native capture is planned for these sources.');
+    expect(text).toContain(
+      'These integrations are planned or being validated before general availability.',
+    );
     expect(html).not.toMatch(/font-mono[^>]*>Integrations \/ capability directory/u);
     expect(html).not.toContain('Available now');
     expect(html).toContain('max-w-6xl');
@@ -236,7 +238,7 @@ describe('public integration routes', () => {
   });
 
   it('generates static parameters and provider metadata from the manifest', async () => {
-    expect(connectorRoute.generateStaticParams()).toHaveLength(11);
+    expect(connectorRoute.generateStaticParams()).toHaveLength(12);
     expect(connectorRoute.dynamicParams).toBe(false);
 
     const github = await connectorRoute.generateMetadata({
@@ -264,6 +266,36 @@ describe('public integration routes', () => {
       types: { 'text/markdown': '/integrations/hubspot.md' },
     });
     expect(hubspot.robots).toMatchObject({ googleBot: { 'max-image-preview': 'large' } });
+  });
+
+  it('renders Granola setup with sharing boundaries and a gated call to action', async () => {
+    const html = renderToStaticMarkup(
+      await connectorRoute.default({ params: Promise.resolve({ slug: 'granola' }) }),
+    );
+    const text = visibleText(html);
+    expect(text).toContain('Not generally available yet');
+    expect(text).toContain('Settings → Connectors → Workspace API keys');
+    expect(text).toContain('Notes by ID');
+    expect(text).toContain('A Timeline workspace admin');
+    expect(text).toContain('team-visible evidence');
+    expect(text).toContain('summaries can include information from your private notes');
+    expect(text).toContain('note’s creation date');
+    expect(text).toContain('You do not paste a callback URL or signing secret');
+    expect(text).toContain('it does not erase captured history');
+    expect(html).not.toContain('href="/app/connections/sources#granola"');
+    for (const id of ['setup', 'sharing', 'history', 'webhooks', 'manage']) {
+      expect(html).toContain(`href="#${id}"`);
+      expect(html).toContain(`id="${id}"`);
+    }
+    expect(html).toContain('href="/help/support"');
+    expect(html).toContain('application/ld+json');
+    const meta = await connectorRoute.generateMetadata({
+      params: Promise.resolve({ slug: 'granola' }),
+    });
+    expect(meta.alternates).toEqual({ canonical: '/integrations/granola' });
+    expect(meta.robots).toEqual({ index: false, follow: false });
+    expect(meta.openGraph?.images).toBeDefined();
+    expect(meta.twitter).toBeDefined();
   });
 
   it.each(WORKS_WITH_PAGE_TOOLS)('renders $route with honest status and guidance', async (tool) => {

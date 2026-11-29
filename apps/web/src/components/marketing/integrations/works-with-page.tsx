@@ -9,7 +9,10 @@ import {
   type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
 import { findWorksWithPublicDocument } from '@/components/marketing/integrations/works-with-public-documents';
-import { WorksWithGuidance } from '@/components/marketing/integrations/works-with-sections';
+import {
+  WorksWithGuidance,
+  WorksWithSetup,
+} from '@/components/marketing/integrations/works-with-sections';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { ProviderLogo } from '@/components/provider-logo';
@@ -55,7 +58,9 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                     </Link>
                   </div>
                   {tool.status !== 'native-sync' && (
-                    <p className={styles.note}>Native {tool.name} capture is planned.</p>
+                    <p className={styles.note}>
+                      {tool.availabilityNote ?? `Native ${tool.name} capture is planned.`}
+                    </p>
                   )}
                 </div>
                 <div className={styles.preview}>
@@ -71,6 +76,15 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                   </div>
                 </div>
               </div>
+              {tool.setupSections?.length ? (
+                <nav aria-label="On this integration page" className={styles.nav}>
+                  {tool.setupSections.map((section) => (
+                    <a key={section.id} href={`#${section.id}`}>
+                      {section.title}
+                    </a>
+                  ))}
+                </nav>
+              ) : null}
             </MarketingContainer>
           </header>
           <MarketingContainer>
@@ -83,6 +97,7 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
               </div>
             </section>
             <WorksWithGuidance tool={tool} />
+            <WorksWithSetup tool={tool} />
             <section className={styles.section} aria-labelledby="related-tools">
               <h2 id="related-tools">The rest of your stack.</h2>
               <div className="mt-6 divide-y divide-border">

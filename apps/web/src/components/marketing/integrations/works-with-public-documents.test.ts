@@ -12,10 +12,23 @@ import {
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
 import { metadataForPublicDocument, PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
 import { buildPublicSitemap } from '@/lib/public-site/sitemap';
+import { HELP_PAGES } from '@/lib/help-content';
+import { findComparePage } from '@/components/marketing/compare/content';
+import { findPublicSocialCardByPath } from '@/lib/public-social-cards';
 
 const SITE_URL = 'https://thetimeline.cc';
 
 describe('works-with public documents', () => {
+  it('links to the Granola setup owner and gives its preview a distinct social card', () => {
+    expect(findComparePage('the-timeline-vs-granola')?.more.href).toBe('/integrations/granola');
+    expect(JSON.stringify(HELP_PAGES.find((guide) => guide.slug === 'integrations'))).toContain(
+      '/integrations/granola',
+    );
+    expect(findPublicSocialCardByPath('/integrations/granola')).toMatchObject({
+      id: 'integrations-granola',
+      title: 'Granola integration: setup, sharing and capture limits',
+    });
+  });
   it('keeps planned integrations out of discovery', () => {
     expect(WORKS_WITH_PUBLIC_DOCUMENTS.documents.map((document) => document.canonicalPath)).toEqual(
       WORKS_WITH_PAGE_TOOLS.map((tool) => tool.route),
@@ -36,8 +49,8 @@ describe('works-with public documents', () => {
         expect(metadataForPublicDocument(document).robots).toEqual({ index: false, follow: false });
         expect(metadataForPublicDocument(document).alternates).toEqual({ canonical: tool.route });
         expect(sitemapUrls).not.toContain(url);
-        expect(compact).not.toContain(url);
-        expect(full).not.toContain(url);
+        expect(compact).not.toContain(`](${url})`);
+        expect(full).not.toContain(`URL: ${url}\n`);
       } else {
         expect(document.capability).toEqual({
           kind: 'native-ingestion',

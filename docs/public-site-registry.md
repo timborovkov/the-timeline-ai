@@ -98,7 +98,7 @@ Integrations footer, after Google Drive.
 The Integrations header link opens the directory. The footer retains native and
 capture destinations, including native HubSpot pipeline sync and Notion page
 and database capture. Slack and Telegram retain dedicated pages. Notion covers selected pages and database sources. Jira and the planned CRM pages follow the
-planned-page discovery policy below. The Features hub is registered with the
+planned-page discovery policy below. Granola’s setup preview follows that policy while live validation is pending: it has canonical metadata and a social card, but remains noindex and excluded as a destination from the sitemap and LLM document lists. Help and comparison content can link to the preview with its availability caveat. The Features hub is registered with the
 public product pages. The integration directory's capability table and both LLM files share the same answers for
 native sync, deliberate capture, historical coverage, and
 permissions. The agents hub and product-tour documents

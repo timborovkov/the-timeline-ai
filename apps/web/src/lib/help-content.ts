@@ -252,7 +252,7 @@ export const HELP_PAGES: HelpPage[] = [
     description: 'Connect sources and choose which records to capture in your workspace.',
     icon: PlugZap,
     related: ['capture', 'work', 'agents'],
-    updatedAt: '2026-11-09',
+    updatedAt: '2026-11-29',
     sections: [
       {
         title: 'Connected sources',
@@ -266,7 +266,12 @@ export const HELP_PAGES: HelpPage[] = [
           'Slack, Telegram, email, and meeting bots are capture surfaces for conversations and calls.',
         ],
         appLink: { href: '/app/connections', label: 'Open connections' },
-        resourceLinks: [],
+        resourceLinks: [
+          {
+            href: '/integrations/granola',
+            label: 'Granola capture: setup preview and limits (not generally available yet)',
+          },
+        ],
       },
       {
         title: 'Security model',

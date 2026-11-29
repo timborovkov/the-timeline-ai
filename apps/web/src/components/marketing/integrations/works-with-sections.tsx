@@ -17,3 +17,31 @@ export function WorksWithGuidance({ tool }: { tool: WorksWithTool }) {
     </section>
   );
 }
+import Link from 'next/link';
+
+export function WorksWithSetup({ tool }: { tool: WorksWithTool }) {
+  return tool.setupSections?.map((section) => (
+    <section key={section.id} className={styles.section} aria-labelledby={section.id}>
+      <div className={styles.split}>
+        <h2 id={section.id} className="scroll-mt-24">
+          {section.title}
+        </h2>
+        <div className="space-y-5 text-base leading-7 text-fg-muted">
+          <p>{section.body}</p>
+          {section.steps ? (
+            <ol className="list-decimal space-y-3 pl-5">
+              {section.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          ) : null}
+          {section.links?.map((link) => (
+            <Link key={link.href} href={link.href} className="block underline underline-offset-4">
+              {link.label}
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
+  ));
+}

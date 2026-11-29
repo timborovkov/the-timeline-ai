@@ -1,3 +1,5 @@
+import { GRANOLA_WORKS_WITH } from '@/components/marketing/integrations/granola-content';
+
 export const WORKS_WITH_SLUGS = [
   'linear',
   'jira',
@@ -5,6 +7,7 @@ export const WORKS_WITH_SLUGS = [
   'hubspot',
   'attio',
   'pipedrive',
+  'granola',
 ] as const;
 
 type WorksWithSlug = (typeof WORKS_WITH_SLUGS)[number];
@@ -29,6 +32,15 @@ export interface WorksWithTool {
   gettingStarted: string;
   whenAloneBetter: string;
   nativeConnector: boolean;
+  reviewedOn?: `${number}-${number}-${number}`;
+  availabilityNote?: string;
+  setupSections?: readonly {
+    id: string;
+    title: string;
+    body: string;
+    steps?: readonly string[];
+    links?: readonly { label: string; href: string }[];
+  }[];
 }
 
 export function worksWithStatusHeadings(tool: Pick<WorksWithTool, 'name' | 'status'>): {
@@ -186,6 +198,7 @@ export const WORKS_WITH_TOOLS: readonly WorksWithTool[] = [
       'Stay in Pipedrive alone when the sales pipeline is the whole job. The Timeline is the conversation record around that work, and it does not sync Pipedrive today.',
     nativeConnector: false,
   },
+  GRANOLA_WORKS_WITH,
 ];
 
 export const WORKS_WITH_PAGE_TOOLS = WORKS_WITH_TOOLS.filter((tool) => !tool.nativeConnector);

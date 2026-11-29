@@ -150,7 +150,7 @@ export function IntegrationDirectory() {
           </section>
           <section className={styles.section} aria-labelledby="planned">
             <h2 id="planned">Coming later</h2>
-            <p>Native capture is planned for these sources.</p>
+            <p>These integrations are planned or being validated before general availability.</p>
             <div className={styles.rows}>
               {WORKS_WITH_TOOLS.filter((tool) => tool.status === 'coming-soon').map((tool) => (
                 <ToolRow key={tool.slug} tool={tool} />

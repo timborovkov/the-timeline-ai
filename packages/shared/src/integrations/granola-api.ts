@@ -15,7 +15,6 @@ export const granolaCredentials = z
         : !value.scopes.includes('workspace'),
     'Scopes must match the key type',
   );
-export type GranolaCredentials = z.infer<typeof granolaCredentials>;
 
 export function granolaParse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
@@ -70,7 +69,7 @@ export async function granolaRequest(
   }
 }
 
-export const granolaFolder = z.object({
+const granolaFolder = z.object({
   id: z.string().regex(/^fol_[a-zA-Z0-9]+$/),
   name: z.string(),
   parent_folder_id: z.string().nullable(),
@@ -126,7 +125,7 @@ const transcriptItem = z.object({
   }),
 });
 
-export function granolaNextPage(
+function granolaNextPage(
   value: { hasMore: boolean; cursor: string | null },
   seen: Set<string>,
 ): string | undefined {

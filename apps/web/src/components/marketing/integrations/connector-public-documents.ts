@@ -13,7 +13,7 @@ import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 import { CANONICAL_PUBLIC_ORIGIN } from '@/lib/site-url';
 
-export const INTEGRATION_DIRECTORY_REVIEW_DATE = '2026-11-24' as const;
+export const INTEGRATION_DIRECTORY_REVIEW_DATE = '2026-11-29' as const;
 
 export const INTEGRATION_DIRECTORY_DOCUMENT = {
   canonicalPath: '/integrations',

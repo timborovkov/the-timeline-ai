@@ -11,7 +11,7 @@ import {
 } from '@/components/marketing/integrations/works-with-content';
 
 describe('works-with content', () => {
-  it('publishes six integrations works-with pages with honest status', () => {
+  it('publishes integrations works-with pages with honest status', () => {
     expect(WORKS_WITH_TOOLS.map((tool) => tool.slug)).toEqual([...WORKS_WITH_SLUGS]);
     expect(WORKS_WITH_SLUGS).not.toContain('google-drive');
     expect(findWorksWithTool('google-drive')).toBeUndefined();
@@ -20,6 +20,7 @@ describe('works-with content', () => {
       'notion',
       'attio',
       'pipedrive',
+      'granola',
     ]);
 
     const linear = findWorksWithTool('linear');
