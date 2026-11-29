@@ -64,6 +64,8 @@ const additionalPublicPages = new Set([
   '/guides/automate-daily-team-updates-in-slack',
   '/guides/software-project-handover-checklist-template',
   '/guides/summarize-slack-channels',
+  '/guides/telegram-summary-bot-for-work-groups',
+  '/guides/telegram-vs-slack-for-work',
   '/guides/track-action-items-meetings-slack-email',
   '/guides/decision-log-template',
   '/guides/what-is-a-company-brain',

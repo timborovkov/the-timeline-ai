@@ -13,7 +13,11 @@ import {
   findEditorialPublicDocument,
 } from '@/components/marketing/editorial/public-documents';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
-import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
+import {
+  documentHasMarkdownTwin,
+  markdownTwinPath,
+  PUBLIC_DOCUMENT_REGISTRY,
+} from '@/lib/public-site';
 import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 const SITE_URL = 'https://thetimeline.cc';
 
@@ -38,6 +42,16 @@ describe('editorial public documents', () => {
     );
   });
 
+  it('uses one guides-index sentence for description and llms summary', () => {
+    const expected =
+      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.';
+    const document = findEditorialPublicDocument(GUIDES_ROUTE);
+    expect(document.description).toBe(expected);
+    expect(document.llms).not.toBe(false);
+    if (document.llms === false) throw new Error('guides index must publish llms content');
+    expect(document.llms.summary).toBe(expected);
+  });
+
   it('dates reviewed guides independently from the how-it-works overview', () => {
     expect(findEditorialPublicDocument(HOW_IT_WORKS_ROUTE).dates).toEqual({
       modified: '2026-11-24',
@@ -49,6 +63,8 @@ describe('editorial public documents', () => {
       'decision-log-template',
       'what-is-a-company-brain',
       'shared-team-memory-for-claude-code',
+      'telegram-summary-bot-for-work-groups',
+      'telegram-vs-slack-for-work',
     ]);
     for (const guide of EDITORIAL_GUIDES) {
       const date = refreshed.has(guide.slug) ? '2026-11-29' : '2026-11-14';
@@ -100,6 +116,8 @@ describe('editorial public documents', () => {
       ]);
       expect(document.description).toBe(guide.summary);
       expect(document.capability).toEqual({ kind: 'current-product' });
+      expect(documentHasMarkdownTwin(document)).toBe(true);
+      expect(markdownTwinPath(guide.route)).toBe(`${guide.route}.md`);
     }
   });
 });

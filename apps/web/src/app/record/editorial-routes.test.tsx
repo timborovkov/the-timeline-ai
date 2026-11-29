@@ -12,6 +12,8 @@ import SlackAndDriveGuidePage from '@/app/guides/search-slack-and-google-drive-t
 import ClaudeCodeMemoryGuidePage from '@/app/guides/shared-team-memory-for-claude-code/page';
 import ProjectHandoverGuidePage from '@/app/guides/software-project-handover-checklist-template/page';
 import SlackSummariesGuidePage from '@/app/guides/summarize-slack-channels/page';
+import TelegramSummaryBotGuidePage from '@/app/guides/telegram-summary-bot-for-work-groups/page';
+import TelegramVsSlackGuidePage from '@/app/guides/telegram-vs-slack-for-work/page';
 import ActionItemsGuidePage from '@/app/guides/track-action-items-meetings-slack-email/page';
 import WeeklyEngineeringUpdatesGuidePage from '@/app/guides/weekly-engineering-updates-from-slack-linear-and-github/page';
 import CompanyBrainGuidePage from '@/app/guides/what-is-a-company-brain/page';
@@ -38,6 +40,14 @@ const GUIDE_PAGES = [
     Page: ProjectHandoverGuidePage,
   },
   { guide: findEditorialGuideByRoute(GUIDE_ROUTES.slackSummaries), Page: SlackSummariesGuidePage },
+  {
+    guide: findEditorialGuideByRoute(GUIDE_ROUTES.telegramSummaryBot),
+    Page: TelegramSummaryBotGuidePage,
+  },
+  {
+    guide: findEditorialGuideByRoute(GUIDE_ROUTES.telegramVsSlack),
+    Page: TelegramVsSlackGuidePage,
+  },
   {
     guide: findEditorialGuideByRoute(GUIDE_ROUTES.slackAndDrive),
     Page: SlackAndDriveGuidePage,

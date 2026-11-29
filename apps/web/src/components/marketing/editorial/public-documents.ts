@@ -12,6 +12,7 @@ import type { PublicDocument } from '@/lib/public-site/types';
 const GUIDE_REVIEW_DATE = '2026-11-14' as const;
 const GUIDE_REFRESH_DATE = '2026-11-29' as const;
 const HOW_IT_WORKS_REVIEW_DATE = '2026-11-24' as const;
+const GUIDES_INDEX_REVIEW_DATE = '2026-11-29' as const;
 
 const REFRESHED_GUIDE_SLUGS = new Set([
   'automate-daily-team-updates-in-slack',
@@ -19,6 +20,8 @@ const REFRESHED_GUIDE_SLUGS = new Set([
   'decision-log-template',
   'what-is-a-company-brain',
   'shared-team-memory-for-claude-code',
+  'telegram-summary-bot-for-work-groups',
+  'telegram-vs-slack-for-work',
 ]);
 
 function guideDocumentDates(slug: string) {
@@ -143,9 +146,9 @@ const guidesDocument = {
   kind: 'guide-index',
   title: 'Guides',
   description:
-    'Practical guides and templates for daily updates, Slack recaps, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
+    'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
   indexability: 'index',
-  dates: { modified: GUIDE_REFRESH_DATE, reviewed: GUIDE_REFRESH_DATE },
+  dates: { modified: GUIDES_INDEX_REVIEW_DATE, reviewed: GUIDES_INDEX_REVIEW_DATE },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
   structuredData: [
@@ -162,7 +165,7 @@ const guidesDocument = {
     section: 'how-it-works',
     order: 1,
     summary:
-      'Browse guides and reusable templates for daily updates, Slack recaps, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
+      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
     sections: [
       {
         title: 'Available guides',

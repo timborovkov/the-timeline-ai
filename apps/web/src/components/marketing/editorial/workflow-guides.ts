@@ -714,4 +714,382 @@ export const WORKFLOW_GUIDES = [
       href: '/sign-up',
     },
   },
+  {
+    slug: 'telegram-summary-bot-for-work-groups',
+    route: '/guides/telegram-summary-bot-for-work-groups',
+    title: 'How to set up a Telegram summary bot for work groups',
+    shortTitle: 'Telegram work-group capture',
+    summary:
+      'Telegram’s AI summaries recap long channel posts. Bind a work group to capture later messages and voice notes, post the workspace digest there, and answer /ask from the work record.',
+    machineSummary:
+      'Telegram’s AI summaries recap long channel posts and Instant View pages. Bind a work group so later messages and voice notes join the work record. The scheduled digest posted there is the workspace daily update; use /ask for a focused question. There is no /summary command.',
+    nativeConnectors: ['Telegram'],
+    topics: ['telegram summary bot', 'telegram ai summary', 'telegram chat summary bot'],
+    answer: {
+      title: 'Telegram recaps channel posts. Capture the group; the digest is workspace-wide.',
+      body: 'Telegram’s documented AI Summaries recap long channel posts and Instant View pages. They are not a digest of a work group. Bind a Telegram group to The Timeline to capture messages sent after the group is linked and transcribe voice notes. A scheduled digest posted to that group is the workspace daily update from team-visible captured work, not a recap of that chat alone. Use /ask to ask a question against team-visible history.',
+      checklist: [
+        'Bind one work group you can share.',
+        'After /link, send a new message and confirm it appears on the timeline.',
+        'Enable digest delivery to that bound group.',
+        'Ask with /ask, then inspect citations in the web app.',
+      ],
+    },
+    context: [
+      'Work groups mix decisions, voice notes and later corrections. Without a record, a follow-up has to reconstruct who agreed, who owns the next step, and whether a voice note changed the plan.',
+      'Telegram documents AI summaries for long channel posts and Instant View articles. A Timeline digest is the workspace daily update from team-visible captured work. A bound group is a delivery destination for that same update.',
+    ],
+    workflow: [
+      {
+        index: '01',
+        title: 'Match the tool to the question',
+        body: 'Telegram’s AI summary recaps a long channel post or Instant View page. For decisions and tasks in a work group, bind the group so later messages join the work record. Use /ask for a focused question. Use the digest only if you want the workspace daily update posted into the group. Do not treat those outputs as interchangeable.',
+        output: 'A chosen method.',
+      },
+      {
+        index: '02',
+        title: 'Bind the group',
+        body: 'In Connections, a team admin generates a group link. Add the Timeline bot to the Telegram group. A group admin runs /link <token> in that group. Tokens expire in 15 minutes.',
+        output: 'One bound group.',
+      },
+      {
+        index: '03',
+        title: 'Confirm capture',
+        body: 'Send a new message after the group is linked. Check that it appears on the timeline. Voice notes are transcribed. Messages sent before the bot joined, or before /link, are not captured. The whole Telegram account is not synced.',
+        output: 'Verified coverage for new activity.',
+      },
+      {
+        index: '04',
+        title: 'Schedule the digest',
+        body: 'In Team settings → General → Digest destinations, enable delivery to the bound group and confirm the team timezone. That destination receives the workspace daily update from team-visible captured work, not a recap of that group only. There is no /summary command.',
+        output: 'A scheduled destination.',
+      },
+      {
+        index: '05',
+        title: 'Ask from the group',
+        body: 'Anyone in the bound group can /ask against team-visible history. Telegram replies are compact plain text. Open the web app to inspect citations. Unlinked senders run as a team agent: they may create new team-visible proposals, but cannot revise or approve them, or change canonical records.',
+        output: 'A checked question path.',
+      },
+      {
+        index: '06',
+        title: 'Keep corrections in the group',
+        body: 'Correct a missed or wrong item in the source conversation, then ask again. A digest can mention a pending proposal without applying it.',
+        output: 'A repeatable review habit.',
+      },
+    ],
+    boundaries: [
+      {
+        provider: 'Telegram',
+        role: 'Conversation and capture',
+        includes:
+          'Linked group messages, files, images, audio, and voice memos sent after the group is linked.',
+        boundary:
+          'Capture is the bound group, not the whole Telegram account. Plain text in a DM asks the agent; use /note for an explicit personal note. Unlinked DMs stay blocked.',
+      },
+    ],
+    prompt:
+      'For [project], summarize captured Telegram group messages from [start] to [end] in [timezone]. Return decisions, owners, blockers and next steps. Cite claims and label missing evidence.',
+    toolkit: {
+      title: 'Template and worked example',
+      introduction:
+        'Copy this template into a document or message. The filled example is illustrative; replace its source labels with links to your own evidence.',
+      template:
+        'Group / project: [name]\nWindow and timezone: [start → end]\nDecisions: [what was agreed + source]\nActions: [owner + next step + date / unknown]\nVoice or file evidence: [transcript or file, or not captured]\nUnresolved questions: [question + who can resolve]\nMissing context: [messages before the bot joined, private chats]\nReview: [claims checked + intended audience]',
+      example:
+        'Illustrative recap: Acme launch group\nDiscussion: Friday customer update was promised [Telegram group].\nVoice note: SSO is still the blocker [transcribed voice memo].\nConclusion: Friday is a commitment with a dependency, not a confirmed send.\nNext question: Who will confirm validation before the update?',
+      links: [
+        {
+          label: 'Telegram capture limits',
+          href: '/integrations/telegram',
+        },
+        {
+          label: 'Telegram vs Slack for work',
+          href: '/guides/telegram-vs-slack-for-work',
+        },
+        {
+          label: 'Telegram’s AI Summaries (channel posts and Instant View)',
+          href: 'https://telegram.org/blog/new-design-ai-summaries',
+        },
+        {
+          label: 'Work and digests',
+          href: '/help/work',
+        },
+      ],
+    },
+    diagram: {
+      label: 'Illustrative example · fictional team',
+      query: 'What did the launch group decide about Friday?',
+      sources: [
+        {
+          provider: 'Telegram',
+          stamp: 'Monday',
+          signal: 'Friday customer update is promised.',
+        },
+        {
+          provider: 'Telegram',
+          stamp: 'Tuesday',
+          signal: 'Voice note: SSO is still the blocker.',
+        },
+        {
+          provider: 'Telegram',
+          stamp: 'Wednesday',
+          signal: 'Hold the send until validation is confirmed.',
+        },
+      ],
+      chronology: [
+        'Friday customer update is promised.',
+        'Voice note: SSO is still the blocker.',
+        'Hold the send until validation is confirmed.',
+      ],
+      answerTitle: 'A promised update still has a blocker.',
+      answerBody:
+        'The group committed to Friday, then recorded SSO as a dependency. The later message qualifies the earlier promise.',
+      citations: ['01', '02', '03'],
+    },
+    interpretation: {
+      title: 'A recap of a channel post is not a record of the group.',
+      body: [
+        'Telegram’s AI summary helps you catch up on a long public post. Capture preserves who said what after the group was linked, including voice notes, within that chat’s permission boundary. The digest posted back to the group is still the workspace update.',
+      ],
+    },
+    limitations: [
+      'There is no /summary command. The scheduled digest is the workspace daily update. Use /ask for a question about that group or any other team-visible captured work.',
+      'Only messages sent after the bot joins and the group is linked are captured.',
+      'Telegram channels cannot be bound. Telegram’s AI summaries of channel posts stay in Telegram.',
+      'Unlinked senders can /ask team-visible history. They cannot see private or specific-user events, revise proposals, or change canonical records.',
+      'Telegram replies omit raw citation ids. Inspect citations in the web app.',
+      'The digest posted to a bound group is not filtered to that group. If other sources are captured, they can appear in the same update.',
+      'Telegram’s AI summaries cover channel posts and Instant View pages, not this digest.',
+    ],
+    faqs: [
+      {
+        question: 'Does Telegram summarize work groups itself?',
+        answer:
+          'Telegram documents AI summaries for long channel posts and Instant View articles. Check its current blog and FAQ for availability. Those summaries are not a workspace digest of captured work.',
+      },
+      {
+        question: 'Is there a /summary command?',
+        answer:
+          'No. Enable the workspace daily update on that bound group, or /ask a question. Open the web app when you need citations.',
+      },
+      {
+        question: 'Does binding a group import older messages?',
+        answer:
+          'No. Capture starts after the bot joins and the group is linked. Messages from before that point are not in the record.',
+      },
+    ],
+    relatedRoutes: ['/guides/telegram-vs-slack-for-work'],
+    screenshots: [
+      {
+        file: '17-timeline-voice-dark.png',
+        alt: 'A Telegram voice memo on the timeline with its transcript and original audio.',
+        caption:
+          'A Telegram voice memo joins the work record with its transcript and the original audio, linked to its source.',
+      },
+    ],
+    cta: {
+      title: 'Try this with one group.',
+      body: 'Bind a group you can share, send a message you already know, and inspect /ask against that source. Treat the digest as the workspace update, not a recap of that chat.',
+      label: 'Start free',
+      href: '/sign-up',
+    },
+  },
+  {
+    slug: 'telegram-vs-slack-for-work',
+    route: '/guides/telegram-vs-slack-for-work',
+    title: 'Telegram vs Slack for work',
+    shortTitle: 'Telegram vs Slack for work',
+    summary:
+      'A factual comparison for work: Telegram’s mobile and voice-message features, Slack’s threads, workflow apps and admin controls, and how The Timeline keeps one work record across both.',
+    machineSummary:
+      'Compare Telegram and Slack for work using each product’s own docs: mobile speed and voice messages on Telegram; threads, Workflow Builder and admin roles on Slack. The Timeline captures selected conversations from both into one cited work record, with the same digest and /ask.',
+    nativeConnectors: ['Telegram', 'Slack'],
+    topics: ['telegram vs slack', 'telegram for work', 'telegram work group'],
+    answer: {
+      title: 'Keep the messenger people already use. Keep one work record either way.',
+      body: 'Telegram describes itself as a cloud-based mobile and desktop messenger with a focus on speed and security, and documents voice messages as a send type. Slack documents threads, Workflow Builder (paid plans), and workspace or organization admin roles. The Timeline captures linked Telegram groups and selected Slack channels into one chronology, with the same digest and /ask. It does not replace either app.',
+      checklist: [
+        'Note who already messages on Telegram versus Slack.',
+        'Check whether you need threads, workflow apps, or admin roles.',
+        'Bind or activate only the conversations you can share.',
+        'Ask from either surface against the same captured record.',
+      ],
+    },
+    context: [
+      'Work often splits: counterparts already on Telegram, internal discussion on Slack. Searching either app alone hides the other half.',
+      'Official docs should decide the comparison. Feature names and plan availability change; the links below point at current help and blog pages.',
+    ],
+    workflow: [
+      {
+        index: '01',
+        title: 'Compare the surfaces from their own docs',
+        body: 'Telegram describes itself as a cloud-based mobile and desktop messenger with a focus on speed and security, and documents voice messages on phones, desktops and watches. Slack documents threads to organize replies, Workflow Builder to automate tasks (paid plans), and workspace owner, admin, and Enterprise org roles.',
+        output: 'A short list of needs.',
+      },
+      {
+        index: '02',
+        title: 'Keep both if the work already lives in both',
+        body: 'Do not move a counterpart off Telegram to match an internal Slack habit, or the reverse. Capture the conversations that contain decisions.',
+        output: 'The chats that belong in the record.',
+      },
+      {
+        index: '03',
+        title: 'Connect Telegram',
+        body: 'A team admin generates a group link in Connections. Add the bot to the group. A group admin runs /link <token>. Capture starts after the group is linked. The whole Telegram account is not synced.',
+        output: 'A linked Telegram group.',
+      },
+      {
+        index: '04',
+        title: 'Connect Slack',
+        body: 'Install Slack and bind the channels you can share. Slack also has a native history connector for selected channels, separate from the conversational bot. After capture, Timeline visibility governs retrieval; it does not mirror every reader’s Slack membership.',
+        output: 'Activated Slack sources.',
+      },
+      {
+        index: '05',
+        title: 'Use the same digest and /ask',
+        body: 'Enable digest delivery to a Slack channel, a bound Telegram group, or both. Each destination receives the same workspace daily update from team-visible captured work. /ask works in a bound Telegram group and in a bound Slack channel. Replies in both messengers are compact; inspect citations in the web app.',
+        output: 'One record, two surfaces.',
+      },
+    ],
+    boundaries: [
+      {
+        provider: 'Telegram',
+        role: 'Mobile conversation and capture',
+        includes:
+          'Linked group messages, files, images, audio, and voice memos sent after the group is linked.',
+        boundary:
+          'Telegram is a deliberate capture surface, not a passive account-history sync. Unlinked DMs stay blocked. Unlinked group senders can /ask team-visible history only.',
+      },
+      {
+        provider: 'Slack',
+        role: 'Workplace discussion and capture',
+        includes: 'Messages and threads captured from selected channels.',
+        boundary:
+          'Connect and activate only sources you can share. After capture, Timeline visibility governs access; it does not mirror every reader’s Slack membership. Native Slack history sync is a separate connector from the conversational bot.',
+      },
+    ],
+    prompt:
+      'For [project], review captured Telegram and Slack evidence from [start] to [end] in [timezone]. Return decisions, owners, blockers and next steps. Cite each claim and list conflicts instead of resolving them.',
+    toolkit: {
+      title: 'Template and worked example',
+      introduction:
+        'Copy this template into a document or message. The filled example is illustrative; replace its source labels with links to your own evidence.',
+      template:
+        'Project: [name]\nWindow and timezone: [start → end]\nTelegram: [decisions / voice notes + source]\nSlack: [decisions / threads + source]\nConflicts: [where the two chats disagree]\nNext steps: [action + owner + date, or unknown]\nReview: [claims checked]',
+      example:
+        'Illustrative brief: Acme launch\nTelegram: Friday customer update promised; SSO named as blocker [group + voice note].\nSlack: Rollout held pending validation [launch thread].\nConflict: none; both chats record the same dependency.\nNext step: Priya to confirm validation; date not recorded.\nReview: Do not describe Friday as a confirmed send.',
+      links: [
+        {
+          label: 'Telegram capture',
+          href: '/integrations/telegram',
+        },
+        {
+          label: 'Telegram FAQ (what Telegram is, voice messages)',
+          href: 'https://telegram.org/faq',
+        },
+        {
+          label: 'Slack connection and capture limits',
+          href: '/integrations/slack',
+        },
+        {
+          label: 'Telegram summary bot for work groups',
+          href: '/guides/telegram-summary-bot-for-work-groups',
+        },
+        {
+          label: 'Telegram’s AI Summaries',
+          href: 'https://telegram.org/blog/new-design-ai-summaries',
+        },
+        {
+          label: 'Slack threads',
+          href: 'https://slack.com/help/articles/115000769927-Use-threads-to-organize-discussions',
+        },
+        {
+          label: 'Slack Workflow Builder',
+          href: 'https://slack.com/help/articles/360035692513-Guide-to-Slack-Workflow-Builder',
+        },
+        {
+          label: 'Slack admin roles',
+          href: 'https://slack.com/help/articles/360018112273-Types-of-roles-in-Slack',
+        },
+      ],
+    },
+    diagram: {
+      label: 'Illustrative example · fictional team',
+      query: 'Is the Friday customer update still on?',
+      sources: [
+        {
+          provider: 'Telegram',
+          stamp: '08:40',
+          signal: 'Friday update promised to the customer.',
+        },
+        {
+          provider: 'Telegram',
+          stamp: '09:15',
+          signal: 'Voice note: SSO is still blocking.',
+        },
+        {
+          provider: 'Slack',
+          stamp: '10:30',
+          signal: 'Launch thread holds the rollout pending validation.',
+        },
+      ],
+      chronology: [
+        'Friday update promised to the customer.',
+        'Voice note: SSO is still blocking.',
+        'Launch thread holds the rollout pending validation.',
+      ],
+      answerTitle: 'The promise and the hold are both on the record.',
+      answerBody:
+        'Telegram captured the customer commitment and the voice-note blocker. Slack recorded the same hold in the launch thread. Neither source proves the update was sent.',
+      citations: ['01', '02', '03'],
+    },
+    interpretation: {
+      title: 'The Timeline is not a third messenger.',
+      body: [
+        'Keep Telegram and Slack as the places people already talk. Use Timeline to put selected conversations from both on one chronology, then ask with citations instead of reconstructing the thread by hand.',
+      ],
+    },
+    limitations: [
+      'Telegram capture is not an account-history sync and does not import messages from before the group is linked.',
+      'Slack native history sync and Slack conversation capture are separate surfaces.',
+      'Neither app’s own recap covers evidence that never appeared in that app.',
+      'Slack threads, Workflow Builder and admin roles depend on plan and administrator settings. Check Slack’s current help articles for your workspace.',
+      'The digest posted to Slack or Telegram is the workspace daily update from team-visible captured work, not a recap of that one chat.',
+    ],
+    faqs: [
+      {
+        question: 'Should we move work from Telegram to Slack?',
+        answer:
+          'Only if Slack’s threads, workflow apps or admin controls are the reason. If counterparts already message on Telegram, keep that group and capture it.',
+      },
+      {
+        question: 'Does The Timeline replace Telegram or Slack?',
+        answer:
+          'No. It records selected conversations from both. People still talk in the original apps.',
+      },
+      {
+        question: 'Can /ask see both Telegram and Slack?',
+        answer:
+          'A question retrieves captured, visible evidence from connected sources, including a bound Telegram group and selected Slack channels. Private and specific-user events stay hidden from viewers who cannot see them.',
+      },
+    ],
+    relatedRoutes: [
+      '/guides/telegram-summary-bot-for-work-groups',
+      '/guides/summarize-slack-channels',
+    ],
+    screenshots: [
+      {
+        file: '11-timeline-dark.png',
+        alt: 'Work record mixing Slack and Telegram conversation on one chronology.',
+        caption:
+          'Slack and Telegram conversation sit on the same chronology, so an answer can cite both instead of treating either app as the whole record.',
+      },
+    ],
+    cta: {
+      title: 'Try this with one conversation on each side.',
+      body: 'Bind a Telegram group you can share and a Slack channel you can share. Ask a question whose answer you already know, and inspect every citation.',
+      label: 'Start free',
+      href: '/sign-up',
+    },
+  },
 ] as const satisfies readonly EditorialGuide[];

@@ -409,7 +409,8 @@ persistent button with the footer links' typography and treatment.
 
 ### Guides directory
 
-`/guides` is the public directory for cross-tool walkthroughs. Use the shared
+`/guides` is the public directory for cross-tool walkthroughs, including Slack
+and Telegram capture workflows. Use the shared
 editorial shell, a short introduction and a responsive guide-card grid. Each
 card draws its title, outcome and integrations from the editorial guide model,
 and its visible last-reviewed date from the public-document metadata. No search

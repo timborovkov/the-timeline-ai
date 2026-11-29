@@ -3,6 +3,7 @@ import { describe, it } from 'bun:test';
 
 import {
   EDITORIAL_CANONICAL_ROUTES,
+  EDITORIAL_CAPTURE_SURFACES,
   EDITORIAL_GUIDES,
   EDITORIAL_MACHINE_SUMMARIES,
   EDITORIAL_PUBLICATION_NAME,
@@ -22,6 +23,8 @@ describe('editorial content model', () => {
     ]);
     expect(EDITORIAL_CANONICAL_ROUTES).toEqual(
       expect.arrayContaining([
+        GUIDE_ROUTES.telegramSummaryBot,
+        GUIDE_ROUTES.telegramVsSlack,
         GUIDE_ROUTES.decisionLog,
         GUIDE_ROUTES.companyBrain,
         GUIDE_ROUTES.claudeCodeMemory,
@@ -33,9 +36,11 @@ describe('editorial content model', () => {
   });
 
   it('publishes substantial walkthroughs', () => {
-    expect(EDITORIAL_GUIDES.length).toBeGreaterThanOrEqual(10);
+    expect(EDITORIAL_GUIDES.length).toBeGreaterThanOrEqual(12);
     expect(EDITORIAL_GUIDES.map((guide) => guide.route)).toEqual(
       expect.arrayContaining([
+        GUIDE_ROUTES.telegramSummaryBot,
+        GUIDE_ROUTES.telegramVsSlack,
         GUIDE_ROUTES.decisionLog,
         GUIDE_ROUTES.companyBrain,
         GUIDE_ROUTES.claudeCodeMemory,
@@ -64,20 +69,61 @@ describe('editorial content model', () => {
       'Slack',
       'Sentry',
     ]);
-    const nativeProviders = new Set(NATIVE_EDITORIAL_PROVIDERS);
+    const nativeProviders = new Set<string>(NATIVE_EDITORIAL_PROVIDERS);
+    const captureSurfaces = new Set<string>(EDITORIAL_CAPTURE_SURFACES);
+    const claimedSources = new Set([...nativeProviders, ...captureSurfaces]);
 
     for (const guide of EDITORIAL_GUIDES) {
       for (const connector of guide.nativeConnectors) {
-        expect(nativeProviders.has(connector)).toBe(true);
+        expect(claimedSources.has(connector)).toBe(true);
       }
       expect(
         guide.boundaries
-          .filter((boundary) =>
-            NATIVE_EDITORIAL_PROVIDERS.some((provider) => provider === boundary.provider),
-          )
+          .filter((boundary) => claimedSources.has(boundary.provider))
           .map((boundary) => boundary.provider),
       ).toEqual(guide.nativeConnectors);
     }
+  });
+
+  it('states Telegram capture and command boundaries in the Telegram guides', () => {
+    const summaryBot = findEditorialGuide('telegram-summary-bot-for-work-groups');
+    const vsSlack = findEditorialGuide('telegram-vs-slack-for-work');
+    expect(summaryBot).toBeDefined();
+    expect(vsSlack).toBeDefined();
+    const summaryText = JSON.stringify(summaryBot);
+    const vsText = JSON.stringify(vsSlack);
+
+    expect(summaryBot?.title).toBe('How to set up a Telegram summary bot for work groups');
+    expect(summaryBot?.shortTitle).toBe('Telegram work-group capture');
+    expect(summaryText).toContain('no /summary command');
+    expect(summaryText).toContain(
+      'After /link, send a new message and confirm it appears on the timeline.',
+    );
+    expect(summaryText).toContain('after the bot joins and the group is linked');
+    expect(summaryText).toContain(
+      'Telegram channels cannot be bound. Telegram’s AI summaries of channel posts stay in Telegram.',
+    );
+    expect(summaryText).toContain('cannot revise or approve them, or change canonical records');
+    expect(summaryText).toContain('Illustrative recap: Acme launch group');
+    expect(summaryText).not.toContain('Illustrative recap — Acme launch group');
+    expect(summaryText).toContain('channel posts and Instant View');
+    expect(summaryText).toContain('workspace daily update');
+    expect(summaryText).not.toContain('the group summary');
+    expect(summaryText).not.toContain('WhatsApp');
+    expect(summaryText).not.toMatch(/works today/i);
+    expect(vsText).toContain('/integrations/telegram');
+    expect(vsText).toContain('does not replace either app');
+    expect(vsText).toContain('workspace daily update');
+    expect(vsText).toContain('Telegram’s mobile and voice-message features');
+    expect(vsText).toContain('Illustrative brief: Acme launch');
+    expect(vsText).not.toContain('Illustrative brief — Acme launch');
+    expect(vsText).not.toContain('WhatsApp');
+    expect(vsText).not.toMatch(/works today/i);
+    expect(vsText).not.toMatch(/\bCRM\b/);
+    const guidesIndex = EDITORIAL_MACHINE_SUMMARIES.find((entry) => entry.route === GUIDES_ROUTE);
+    expect(guidesIndex?.summary).toBe(
+      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
+    );
   });
 
   it('uses a plain-language name for the public explanation', () => {
