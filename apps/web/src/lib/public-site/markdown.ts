@@ -1,3 +1,4 @@
+import { withLlmsOrigin } from '@/lib/llms-url-references';
 import { markdownTwinPath } from '@/lib/public-site/markdown-path';
 import { canonicalPublicUrl } from '@/lib/public-site/registry';
 import type { PublicDocument, PublicLlmsContentSection } from '@/lib/public-site/types';
@@ -59,7 +60,7 @@ export function renderPublicDocumentMarkdown(document: PublicDocument, siteUrl: 
   } else {
     lines.push(`HTML: ${htmlUrl}`, '');
   }
-  return `${lines.join('\n').trimEnd()}\n`;
+  return withLlmsOrigin(`${lines.join('\n').trimEnd()}\n`, siteUrl);
 }
 
 export function escapeLinkText(value: string): string {

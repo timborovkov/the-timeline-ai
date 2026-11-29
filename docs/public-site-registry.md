@@ -169,8 +169,8 @@ a rebuild to update them. `robots.txt` remains generated at request time using
 the runtime `AUTH_URL`. The web Docker image defaults `AUTH_URL` to
 `https://thetimeline.cc` for that build so production pages do not ship
 `http://localhost:3000`. Override the build arg for a non-canonical origin.
-Both LLM files use the configured public origin for first-party URLs and retain
-the original destinations of external citations. Run the [Railway origin check](railway.md#deploy-flow)
+Both LLM files and the Markdown twins use the configured public origin for
+first-party URLs and retain the original destinations of external citations. Run the [Railway origin check](railway.md#deploy-flow)
 from the deployed revision once the web release is healthy.
 
 Request-time values that can differ from the Docker build (`SUPPORT_EMAIL`,

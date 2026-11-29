@@ -46,4 +46,17 @@ describe('public markdown twins', () => {
     if (!setup) throw new Error('setup document missing');
     expect(documentHasMarkdownTwin(setup)).toBe(false);
   });
+
+  it('rebases first-party URLs onto the configured origin and keeps external citations', () => {
+    const agents = PUBLIC_DOCUMENT_REGISTRY.get('/help/agents');
+    if (!agents) throw new Error('help/agents document missing');
+    const siteUrl = 'https://preview.example.test';
+    const markdown = renderPublicDocumentMarkdown(agents, siteUrl);
+    expect(markdown).toContain(`HTML: ${siteUrl}/help/agents`);
+    expect(markdown).toContain(`${siteUrl}/agents/setup.md`);
+    expect(markdown).toContain(
+      'https://github.com/timborovkov/the-timeline-ai/tree/main/plugins/timeline/skills#install-in-codex',
+    );
+    expect(markdown).not.toContain('https://thetimeline.cc/');
+  });
 });
