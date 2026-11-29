@@ -1,6 +1,11 @@
-.container h1,
+.container h1 {
+  font-weight: var(--public-h1-weight);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
 .container h2 {
-  font-weight: 500;
+  font-weight: var(--public-h2-weight);
   letter-spacing: -0.025em;
   line-height: 1.15;
 }
@@ -65,7 +70,7 @@
 .ctaPanel h2 {
   margin-top: 0;
   font-size: clamp(1.75rem, 2.8vw, 2.75rem);
-  font-weight: 500;
+  font-weight: var(--public-h2-weight);
   letter-spacing: -0.025em;
   line-height: 1.15;
   text-wrap: balance;

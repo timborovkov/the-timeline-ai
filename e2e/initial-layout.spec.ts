@@ -105,7 +105,7 @@ for (const path of ['/', '/pricing', '/app', '/app/timeline']) {
     await page.waitForFunction(
       () => performance.getEntriesByName('first-contentful-paint').length > 0,
     );
-    // Let font-display's short block period expire after the first paint.
+    // Let font-display: swap paint the metric-adjusted fallback after first paint.
     await page.waitForTimeout(300);
     const selector =
       'h1, [data-public-header], main figure, aside[aria-label="Application sidebar"], main';

@@ -86,6 +86,8 @@ export const PUBLIC_ANALYTICS_SURFACES = [
   'compare_suda',
   'compare_memorycrow',
   'compare_achiral',
+  'compare_gbrain',
+  'compare_granola',
   'agents',
   'use_case_work_record',
   'use_case_team_daily_log',

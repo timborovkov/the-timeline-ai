@@ -15,6 +15,7 @@ import {
   guideHasSourceCards,
 } from '@/components/marketing/editorial/content';
 import { moreList } from '@/components/marketing/editorial-more';
+
 describe('editorial content model', () => {
   it('exports stable canonical routes and machine-readable summaries', () => {
     expect(EDITORIAL_PUBLICATION_NAME).toBe('How Timeline works');
@@ -137,7 +138,16 @@ describe('editorial content model', () => {
     expect(summaryText).not.toContain('WhatsApp');
     expect(summaryText).not.toMatch(/works today/i);
     expect(vsSlack?.nativeConnectors).toEqual(['Telegram', 'Slack']);
-    expect(vsText).toContain('does not replace either app');
+    expect(vsSlack?.title).toBe(
+      'Telegram or Slack for work? Keep both, with one record of the work',
+    );
+    expect(vsSlack?.seoTitle).toBe('Telegram vs Slack for work');
+    expect(vsSlack?.summary).toBe(
+      "Most teams don't have to choose. Keep people in the app they already use, and let The Timeline keep one record across both.",
+    );
+    expect(vsText).not.toMatch(/does not replace/iu);
+    expect(vsSlack?.summary).not.toContain(vsSlack?.answer.title);
+    expect(vsSlack?.summary).not.toContain('Neither app is better');
     expect(vsText).toContain('workspace daily update');
     expect(vsText).toContain('mobile and desktop messenger');
     expect(vsText).toContain('Sources to the answer');
@@ -193,6 +203,13 @@ describe('editorial content model', () => {
     expect(copy).not.toMatch(/\bCRM\b/);
     expect(copy).not.toMatch(/small team|team size|for teams of/iu);
 
+    expect(decisionLog?.seoTitle).toBe(
+      'Decision log template: why keep one and how to keep it current',
+    );
+    expect(decisionLog?.title).toBe('Why keep a decision log, and how to keep it current');
+    expect(decisionLog?.summary).toContain('Keep a decision log so the next person can see');
+    expect(JSON.stringify(decisionLog)).toContain('nobody updates them');
+    expect(JSON.stringify(decisionLog)).toContain('Log a row when a choice is settled');
     expect(JSON.stringify(decisionLog)).toContain('draft, proposed, accepted, and rejected');
     expect(JSON.stringify(decisionLog)).toContain('what did we decide about X and why');
     expect(JSON.stringify(decisionLog)).toContain('Notion');
@@ -227,6 +244,14 @@ describe('editorial content model', () => {
     );
     expect(JSON.stringify(decisionLog)).not.toMatch(/\bCRM\b/);
     expect(JSON.stringify(companyBrain)).toContain('not a wiki and not a search layer');
+    expect(JSON.stringify(companyBrain)).toContain('every company should have a brain');
+    expect(JSON.stringify(companyBrain)).toContain('/compare/the-timeline-vs-gbrain');
+    expect(JSON.stringify(companyBrain)).toContain('/compare/the-timeline-vs-granola');
+    expect(JSON.stringify(companyBrain)).not.toContain('facts.md');
+    expect(JSON.stringify(companyBrain)).not.toContain('gbrain sync');
+    expect(JSON.stringify(companyBrain)).toContain(
+      'instead of relying on people writing those docs',
+    );
     expect(JSON.stringify(claudeCode)).toContain('Uncheck it for a read-only grant');
     expect(JSON.stringify(claudeCode)).toContain('consenting member');
     expect(JSON.stringify(dailyUpdates)).toContain('Team → General → Digest destinations');
@@ -299,6 +324,19 @@ describe('editorial content model', () => {
           expect(workflowText).toContain(item.label);
         }
       }
+    }
+
+    for (const slug of [
+      'telegram-vs-slack-for-work',
+      'decision-log-template',
+      'what-is-a-company-brain',
+    ] as const) {
+      const guide = findEditorialGuide(slug);
+      expect(guide).toBeDefined();
+      if (!guide) continue;
+      expect(guideHasSourceCards(guide)).toBe(true);
+      expect(guide.cta.title.length).toBeGreaterThan(0);
+      expect(guide.cta.body.length).toBeGreaterThan(0);
     }
   });
 

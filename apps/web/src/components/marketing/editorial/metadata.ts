@@ -42,7 +42,15 @@ export function buildGuidesStructuredData(): PublicStructuredDataGraph {
 }
 
 export function createGuideMetadata(guide: EditorialGuide): Metadata {
-  return createEditorialMetadata(findEditorialPublicDocument(guide.route), 'article');
+  const metadata = createEditorialMetadata(findEditorialPublicDocument(guide.route), 'article');
+  const title = guide.seoTitle ?? guide.title;
+  if (title === metadata.title) return metadata;
+  return {
+    ...metadata,
+    title,
+    openGraph: { ...metadata.openGraph, title },
+    twitter: { ...metadata.twitter, title },
+  };
 }
 
 function createEditorialMetadata(

@@ -20,6 +20,7 @@ import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-d
 import { MarketingContainer, MarketingSectionGrid } from '@/components/marketing/marketing-layout';
 import { PreservesStrip } from '@/components/marketing/preserves-strip';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
+import heading from '@/components/marketing/public-heading.module.css';
 
 export const metadata: Metadata = createHowItWorksMetadata();
 
@@ -32,7 +33,9 @@ export default function HowItWorksPage() {
       <section data-how-it-works-hero className="border-b border-border">
         <MarketingContainer className="py-16 sm:py-24 lg:py-28">
           <div className="grid items-end gap-10 lg:grid-cols-[1.25fr_0.75fr]">
-            <h1 className="max-w-[13ch] break-words text-balance text-[3rem] font-semibold leading-[0.95] tracking-[-0.05em] text-fg sm:text-[clamp(3.5rem,5vw,5.5rem)]">
+            <h1
+              className={`${heading.h1} max-w-[13ch] break-words text-[3rem] leading-[0.95] tracking-[-0.05em] text-fg sm:text-[clamp(3.5rem,5vw,5.5rem)]`}
+            >
               From activity to a shared work record.
             </h1>
             <p className="max-w-[44ch] text-base leading-relaxed text-fg-muted sm:text-lg">
@@ -93,7 +96,7 @@ export default function HowItWorksPage() {
         <MarketingContainer className="py-16 sm:py-20">
           <MarketingSectionGrid>
             <div>
-              <h2 className="max-w-[18ch] text-3xl font-semibold tracking-tight sm:text-4xl">
+              <h2 className={`${heading.h2} max-w-[18ch] text-3xl sm:text-4xl`}>
                 Trace one answer to its evidence.
               </h2>
               <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-fg-muted">
@@ -118,7 +121,7 @@ export default function HowItWorksPage() {
         <MarketingContainer className="py-16 sm:py-20">
           <MarketingSectionGrid>
             <div>
-              <h2 className="max-w-[20ch] text-3xl font-semibold tracking-tight sm:text-4xl">
+              <h2 className={`${heading.h2} max-w-[20ch] text-3xl sm:text-4xl`}>
                 Start with a question your team already knows how to verify.
               </h2>
               <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-fg-muted">
@@ -139,7 +142,7 @@ export default function HowItWorksPage() {
                       <p className="font-mono text-[0.62rem] tracking-[0.1em] text-fg-dim uppercase">
                         {guide.nativeConnectors.join(' + ')}
                       </p>
-                      <h3 className="mt-3 max-w-3xl text-balance text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">
+                      <h3 className={`${heading.cardTitle} mt-3 max-w-3xl text-2xl sm:text-3xl`}>
                         {guide.title}
                       </h3>
                       <p className="mt-3 max-w-3xl text-sm leading-7 text-fg-muted sm:text-base">
@@ -165,7 +168,7 @@ export default function HowItWorksPage() {
         <MarketingContainer className="grid gap-8 py-16 sm:py-20 lg:grid-cols-[1fr_auto] lg:items-end">
           <div>
             <p className="text-sm font-medium text-fg-muted">Start with the answer</p>
-            <h2 className="mt-5 max-w-3xl text-balance text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
+            <h2 className={`${heading.h2} mt-5 max-w-3xl text-3xl sm:text-4xl`}>
               Start with one channel.
             </h2>
             <p className="mt-5 max-w-2xl text-base leading-7 text-fg-muted sm:text-lg">
@@ -201,7 +204,7 @@ export default function HowItWorksPage() {
       </section>
       <section className="border-t border-border" aria-labelledby="evidence-faq">
         <MarketingContainer className="py-16 sm:py-20">
-          <h2 id="evidence-faq" className="text-3xl font-semibold tracking-tight">
+          <h2 id="evidence-faq" className={`${heading.h2} text-3xl`}>
             When evidence changes
           </h2>
           <div className="mt-8 max-w-3xl">

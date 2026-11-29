@@ -6,6 +6,7 @@ import { EditorialStructuredData } from '@/components/marketing/editorial/editor
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
+import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
 import {
   findUseCaseByRoute,
@@ -30,9 +31,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
     <aside className={styles.example} aria-label={useCase.example.label}>
       <div>
         {useCase.example.title ? (
-          <h3 className="max-w-2xl text-balance text-xl font-medium tracking-[-0.025em]">
-            {useCase.example.title}
-          </h3>
+          <h3 className={`${heading.cardTitle} max-w-2xl text-xl`}>{useCase.example.title}</h3>
         ) : null}
         <ol className={styles.exampleSteps}>
           {useCase.example.lines.map((line, index) => (
@@ -88,7 +87,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
           <section className="border-t border-border" aria-labelledby="how-it-works-title">
             <MarketingContainer className={styles.process}>
               <div>
-                <h2 id="how-it-works-title" className="text-2xl font-medium tracking-[-0.025em]">
+                <h2 id="how-it-works-title" className={`${heading.h2} text-2xl`}>
                   {USE_CASE_PROCESS_HEADINGS[useCase.slug]}
                 </h2>
               </div>
@@ -129,7 +128,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
               <div className={styles.cards}>
                 {useCase.blocks.map((block) => (
                   <article key={block.title} className={styles.featureCard}>
-                    <h2 className="text-xl font-semibold tracking-[-0.025em]">{block.title}</h2>
+                    <h2 className={`${heading.cardTitle} text-xl`}>{block.title}</h2>
                     <p className="mt-4 text-sm leading-7 text-fg-muted">{block.body}</p>
                   </article>
                 ))}
@@ -141,13 +140,13 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
         <section className="border-t border-border">
           <MarketingContainer className={styles.walkthrough}>
             <div>
-              <h2 className="text-2xl font-medium tracking-[-0.025em]">Put it to work.</h2>
+              <h2 className={`${heading.h2} text-2xl`}>Put it to work.</h2>
               {afterHowItWorks.length > 0 ? (
                 <div className={styles.exampleBelow}>{exampleCard}</div>
               ) : null}
               {useCase.needs ? (
                 <div className={styles.contextItem}>
-                  <h3 className="text-lg font-semibold tracking-[-0.02em]">What it needs</h3>
+                  <h3 className={`${heading.cardTitle} text-lg`}>What it needs</h3>
                   <p className="mt-3 text-sm leading-7 text-fg-muted sm:text-base">
                     {useCase.needs}
                   </p>
@@ -155,7 +154,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
               ) : null}
               {useCase.whoItsFor ? (
                 <div className={styles.contextItem}>
-                  <h3 className="text-lg font-semibold tracking-[-0.02em]">Who it’s for</h3>
+                  <h3 className={`${heading.cardTitle} text-lg`}>Who it’s for</h3>
                   <p className="mt-3 text-sm leading-7 text-fg-muted sm:text-base">
                     {useCase.whoItsFor}
                   </p>
@@ -163,7 +162,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
               ) : null}
               {useCase.boundary ? (
                 <div className={styles.contextItem}>
-                  <h3 className="text-lg font-semibold tracking-[-0.02em]">What to know</h3>
+                  <h3 className={`${heading.cardTitle} text-lg`}>What to know</h3>
                   <p className="mt-3 text-sm leading-7 text-fg-muted sm:text-base">
                     {useCase.boundary}
                   </p>
@@ -188,7 +187,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
 
         <section>
           <MarketingContainer className={styles.faq}>
-            <h2 className="text-2xl font-medium tracking-[-0.025em]">Common questions.</h2>
+            <h2 className={`${heading.h2} text-2xl`}>Common questions.</h2>
             <div className="divide-y divide-border border-y border-border">
               {useCase.faqs.map((faq) => (
                 <details key={faq.question} className="group py-1">
@@ -211,7 +210,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
 
         <section className="border-t border-border">
           <MarketingContainer className={styles.section}>
-            <h2 className="text-2xl font-medium tracking-[-0.025em]">Related use cases.</h2>
+            <h2 className={`${heading.h2} text-2xl`}>Related use cases.</h2>
             <div className={styles.related}>
               {related.map((item) => (
                 <Link
@@ -219,7 +218,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
                   href={item.route}
                   className={`${styles.relatedCard} group outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}
                 >
-                  <h3 className="text-xl font-medium tracking-[-0.025em]">{item.cardTitle}</h3>
+                  <h3 className={`${heading.cardTitle} text-xl`}>{item.cardTitle}</h3>
                   <p className="mt-3 text-sm leading-7 text-fg-muted">{item.cardBody}</p>
                   <span className="mt-6 inline-flex items-center gap-2 text-sm font-medium">
                     Read the use case

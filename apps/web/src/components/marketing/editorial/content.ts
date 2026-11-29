@@ -129,6 +129,8 @@ export interface EditorialGuide {
   slug: GuideSlug;
   route: GuideRoute;
   title: string;
+  /** Search <title> when it should keep a query phrase the on-page H1 does not repeat. */
+  seoTitle?: string;
   shortTitle: string;
   summary: string;
   machineSummary: string;

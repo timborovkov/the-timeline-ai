@@ -9,6 +9,7 @@ import {
 } from '@/components/marketing/editorial/content';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
+import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { SupportMailto } from '@/components/support-email-provider';
 import {
@@ -25,7 +26,7 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
     <>
       {guide.limitations.length > 0 ? (
         <section className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-20">
-          <h2 className="text-xl font-semibold tracking-[-0.025em]">Limits</h2>
+          <h2 className={`${heading.h2} text-xl`}>Limits</h2>
           <ul className="mt-6 grid max-w-3xl gap-0">
             {guide.limitations.map((limitation, index) => (
               <li
@@ -87,7 +88,7 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
                 <p className="font-mono text-[0.62rem] tracking-[0.12em] text-signal uppercase">
                   {related.nativeConnectors.join(' + ')}
                 </p>
-                <h3 className="mt-5 max-w-xl text-xl font-semibold tracking-[-0.025em] sm:text-2xl">
+                <h3 className={`${heading.cardTitle} mt-5 max-w-xl text-xl sm:text-2xl`}>
                   {related.title}
                 </h3>
                 <span className="mt-7 inline-flex items-center gap-2 text-sm font-semibold">
@@ -107,7 +108,7 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
             <p className="font-mono text-[0.62rem] tracking-[0.12em] text-signal uppercase">
               Trust and data privacy
             </p>
-            <h3 className="mt-5 max-w-xl text-xl font-semibold tracking-[-0.025em] sm:text-2xl">
+            <h3 className={`${heading.cardTitle} mt-5 max-w-xl text-xl sm:text-2xl`}>
               See where data goes, who can access it, and how AI routing stays private.
             </h3>
             <span className="mt-7 inline-flex items-center gap-2 text-sm font-semibold">
@@ -122,7 +123,7 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
             <p className="font-mono text-[0.62rem] tracking-[0.12em] text-signal uppercase">
               How Timeline works
             </p>
-            <h3 className="mt-5 max-w-xl text-xl font-semibold tracking-[-0.025em] sm:text-2xl">
+            <h3 className={`${heading.cardTitle} mt-5 max-w-xl text-xl sm:text-2xl`}>
               See how source records become a cited answer.
             </h3>
             <span className="mt-7 inline-flex items-center gap-2 text-sm font-semibold">
@@ -136,7 +137,7 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
       <section className="border-t border-border">
         <div className="mx-auto grid max-w-5xl gap-5 px-4 py-10 sm:px-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
           <div>
-            <h2 className="text-lg font-semibold tracking-[-0.02em]">Need help with this guide?</h2>
+            <h2 className={`${heading.h2} text-lg`}>Need help with this guide?</h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-fg-muted">
               Keep account details and sensitive reports private. Public issues must not contain
               customer content, personal data, credentials, or private URLs. How AI routing stays

@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
+import heading from '@/components/marketing/public-heading.module.css';
 import type { SolutionContent } from '@/components/marketing/solutions/content';
 
 const focusLink =
@@ -11,10 +12,7 @@ export function SolutionPageCta({ cta }: { cta: SolutionContent['cta'] }) {
     <section className="border-t border-border bg-surface" aria-labelledby="cta-title">
       <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-14 sm:px-6 sm:py-20 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-2xl">
-          <h2
-            id="cta-title"
-            className="text-balance text-3xl font-semibold tracking-[-0.04em] sm:text-4xl"
-          >
+          <h2 id="cta-title" className={`${heading.h2} text-3xl sm:text-4xl`}>
             {cta.title}
           </h2>
           <p className="mt-5 text-base leading-7 text-fg-muted">{cta.body}</p>

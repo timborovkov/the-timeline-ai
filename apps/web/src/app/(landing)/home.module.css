@@ -142,7 +142,6 @@
 .heroTitle,
 .sceneHeading h2,
 .ctaInner h2 {
-  font-weight: 500;
   letter-spacing: -0.035em;
   text-wrap: balance;
 }
@@ -151,8 +150,13 @@
   max-width: 18ch;
   margin: 0 0 1.75rem;
   font-size: clamp(3rem, 7.7vw, 7.5rem);
-  font-weight: 600;
+  font-weight: var(--public-h1-weight);
   line-height: 1.02;
+}
+
+.sceneHeading h2,
+.ctaInner h2 {
+  font-weight: var(--public-h2-weight);
 }
 
 .heroIntro {

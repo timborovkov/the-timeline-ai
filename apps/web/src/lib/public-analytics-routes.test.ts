@@ -33,6 +33,8 @@ describe('public analytics route registry', () => {
       'compare_memorycrow',
     );
     expect(classifyPublicAnalyticsPath('/compare/the-timeline-vs-achiral')).toBe('compare_achiral');
+    expect(classifyPublicAnalyticsPath('/compare/the-timeline-vs-gbrain')).toBe('compare_gbrain');
+    expect(classifyPublicAnalyticsPath('/compare/the-timeline-vs-granola')).toBe('compare_granola');
     expect(classifyPublicAnalyticsPath('/integrations/hubspot')).toBe('integration_hubspot');
     expect(classifyPublicAnalyticsPath('/integrations/notion')).toBe('integration_notion');
     expect(classifyPublicAnalyticsPath('/integrations/mcp')).toBeUndefined();
@@ -42,7 +44,7 @@ describe('public analytics route registry', () => {
     expect(classifyPublicAnalyticsPath('/use-cases/customer-context')).toBe('use_case_crm');
     expect(classifyPublicAnalyticsPath('/product-tour')).toBe('product_tour');
     expect(classifyPublicAnalyticsPath('/integrations/telegram')).toBe('integration_telegram');
-    expect(Object.keys(PUBLIC_ANALYTICS_ROUTES)).toHaveLength(53);
+    expect(Object.keys(PUBLIC_ANALYTICS_ROUTES)).toHaveLength(55);
   });
 
   it.each([

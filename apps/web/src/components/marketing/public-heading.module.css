@@ -1,0 +1,20 @@
+.h1 {
+  font-weight: var(--public-h1-weight);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.h2 {
+  font-weight: var(--public-h2-weight);
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.cardTitle {
+  font-weight: var(--public-card-heading-weight);
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  text-wrap: balance;
+}

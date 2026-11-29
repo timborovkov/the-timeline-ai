@@ -17,12 +17,13 @@ describe('compare routes', () => {
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain('See how The Timeline sits next to other tools.');
     expect(html).toContain(
-      'Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow or Achiral alternatives',
+      'Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow, Achiral, GBrain or Granola alternatives',
     );
     expect(html).toContain('when that tool is the better pick');
     expect(html).toContain('data-compare-hub');
     expect(html).toContain('Start free');
     expect(html).toContain('Head to head');
+    expect(html).toContain('sm:[&amp;&gt;:last-child:nth-child(odd)]:col-span-2');
     expect(html).toContain('href="/integrations"');
     expect(html).not.toContain('Works with');
     for (const page of COMPARE_PAGES) {
@@ -34,7 +35,7 @@ describe('compare routes', () => {
     }
   });
 
-  it('publishes alternatives-targeted metadata on the hub and seven vs pages', async () => {
+  it('publishes alternatives-targeted metadata on the hub and nine vs pages', async () => {
     expect(compareHubMetadata.title).toBe(COMPARE_HUB.seoTitle);
     expect(compareHubMetadata.description).toBe(COMPARE_HUB.seoDescription);
     expect(compareHubMetadata.alternates).toEqual({
@@ -62,12 +63,13 @@ describe('compare routes', () => {
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain(page.title);
-    expect(html).toContain(`${page.name} alternative`);
     expect(html).toContain('Start free');
     expect(html).toContain(`data-compare-route="${page.route}"`);
     expect(html).toContain(`When ${page.name} is the better pick`);
     expect(html).toContain(`Last reviewed <time dateTime="${page.dates.reviewed}">`);
     const decoded = html.replaceAll('&#x27;', "'");
+    expect(decoded).toContain(page.summary);
+    expect(decoded.toLowerCase()).not.toContain('alternative only as');
     for (const fact of page.facts) {
       expect(decoded).toContain(fact.claim);
       expect(html).toContain(`href="${fact.source.href}"`);

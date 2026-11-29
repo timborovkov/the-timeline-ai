@@ -51,6 +51,8 @@ export const COMPARE_NAV_ITEMS = [
   { href: '/compare/the-timeline-vs-suda', label: 'The Timeline vs Suda' },
   { href: '/compare/the-timeline-vs-memorycrow', label: 'The Timeline vs MemoryCrow' },
   { href: '/compare/the-timeline-vs-achiral', label: 'The Timeline vs Achiral' },
+  { href: '/compare/the-timeline-vs-gbrain', label: 'The Timeline vs GBrain' },
+  { href: '/compare/the-timeline-vs-granola', label: 'The Timeline vs Granola' },
 ] as const;
 
 const NATIVE_AND_CAPTURE_NAV_ITEMS = [

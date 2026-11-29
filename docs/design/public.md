@@ -109,10 +109,10 @@ columns on phones, with 44px-tall link and cookie-setting targets. Mobile homepa
 the hero starts at 40px and stacks its evidence example below the opening copy.
 `/compare` is a
 thin hub for head-to-head pages versus Day AI, Folk, Glean, Geekbot, Suda,
-MemoryCrow, and Achiral. Those pages keep the honest “vs” framing and also
-target “[competitor] alternatives” on the existing URLs rather than extra
-doorway routes; every competitor fact cites and links that competitor's own
-site. Notion stays under Integrations, never as a vs page.
+MemoryCrow, Achiral, GBrain, and Granola. Those pages keep the honest “vs” framing and also
+target “[competitor] alternatives” in the document title and meta description
+on the existing URLs rather than extra doorway routes or stuffed hero copy;
+every competitor fact cites and links that competitor's own site. Notion stays under Integrations, never as a vs page.
 Works-with pages live under `/integrations` (Linear, Jira, Notion, HubSpot,
 Attio, Pipedrive). Linear and Notion have native capture. Both appear in the homepage intake list. The Notion page links
 directly to its source panel in Connections.
@@ -161,7 +161,14 @@ changes can apply under workspace policy and appear in history. Changes that
 need a decision go to Approvals. Do not claim WhatsApp, Teams chat, or Slack Connect.
 
 Public pages use responsive Switzer display headings, readable body copy and
-Commit Mono for source metadata. Plain warm surfaces and deliberate whitespace
+Commit Mono for source metadata. The root layout preloads `/fonts/switzer`
+with `font-display: swap` so marketing heroes can paint in Switzer instead of
+the system fallback. Acquisition pages share one heading scale:
+H1 is Switzer 600, section H2 is Switzer 500, and card headings are Switzer
+500. Those weights live in `--public-h1-weight`, `--public-h2-weight`, and
+`--public-card-heading-weight`, applied through `public-heading.module.css`
+(`.h1`, `.h2`, `.cardTitle`) and the matching CSS-module title classes. Do not
+override them with one-off `font-semibold` or `font-medium` on headings. Plain warm surfaces and deliberate whitespace
 separate page jobs without repeating the authenticated application's density. Motion must explain provenance or
 hierarchy, use transforms and opacity, and opt in only under
 `prefers-reduced-motion: no-preference`; the default HTML is a complete static
@@ -445,11 +452,12 @@ Specialized pages retain their own search intent and capability boundaries in th
 [public document registry](../public-site-registry.md).
 
 OG and Twitter cards share the 1200 × 630 format, the official mark, Switzer,
-near-black background, and lime emphasis. The default artwork presents the
-living record. Pricing, Product tour, and selected guides use their own
-headlines and show the options or steps covered on the page. Static social
-font subsets and their generation instructions live
-in `apps/web/public/fonts/switzer/SOCIAL-FONTS.md`.
+near-black background, and lime emphasis. Every public HTML page sets `og:image`
+and `twitter:image` to a unique `/social/<id>` PNG that shows that page's title
+and section label. Pricing, Product tour, and selected guides also show the
+options or steps covered on the page. `/opengraph-image` remains the fallback
+for routes without a public document. Static social font subsets and their
+generation instructions live in `apps/web/public/fonts/switzer/SOCIAL-FONTS.md`.
 
 ## Invitation recovery
 

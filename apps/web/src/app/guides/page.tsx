@@ -11,6 +11,7 @@ import {
   createGuidesMetadata,
 } from '@/components/marketing/editorial/metadata';
 import { findEditorialPublicDocument } from '@/components/marketing/editorial/public-documents';
+import heading from '@/components/marketing/public-heading.module.css';
 
 export const metadata = createGuidesMetadata();
 
@@ -39,7 +40,7 @@ export default function GuidesPage() {
           </ol>
         </nav>
         <header className="max-w-3xl">
-          <h1 className="text-4xl font-semibold tracking-tight sm:text-6xl">{document.title}</h1>
+          <h1 className={`${heading.h1} text-4xl sm:text-6xl`}>{document.title}</h1>
           <p className="mt-7 text-lg leading-8 text-fg-muted">{document.description}</p>
           <p className="mt-5 leading-7 text-fg-muted">
             New to The Timeline?{' '}
@@ -63,7 +64,7 @@ export default function GuidesPage() {
                 <p className="text-sm leading-6 text-fg-muted">
                   {guide.nativeConnectors.join(' + ')}
                 </p>
-                <h2 className="mt-4 text-2xl font-semibold tracking-tight">
+                <h2 className={`${heading.cardTitle} mt-4 text-2xl`}>
                   <Link
                     href={guide.route}
                     className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"

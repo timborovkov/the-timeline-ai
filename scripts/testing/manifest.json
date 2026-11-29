@@ -974,6 +974,9 @@
   "apps/web/src/components/marketing/product-screenshot.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/components/marketing/public-heading.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/components/marketing/screenshot-inventory.test.ts": {
     "group": "unit"
   },
@@ -1442,6 +1445,9 @@
     "group": "unit"
   },
   "apps/web/src/lib/public-metadata.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/public-social-cards.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/public-runtime.test.tsx": {

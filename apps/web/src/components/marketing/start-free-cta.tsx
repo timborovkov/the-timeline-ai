@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { CTA_MICROCOPY_LEAD, START_FREE_HREF, START_FREE_LABEL } from '@/components/marketing/copy';
 import { FirstRunPath } from '@/components/marketing/first-run-path';
+import heading from '@/components/marketing/public-heading.module.css';
 import styles from '@/components/marketing/public-page.module.css';
 import { PublicSessionBranch } from '@/components/public-session-branch';
 import { cn } from '@/lib/utils';
@@ -88,10 +89,7 @@ export function MarketingCtaBand({
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <div className={styles.ctaPanel}>
           <div className="max-w-2xl">
-            <h2
-              id="cta-title"
-              className="text-balance text-3xl font-semibold tracking-[-0.04em] sm:text-4xl"
-            >
+            <h2 id="cta-title" className={`${heading.h2} text-3xl sm:text-4xl`}>
               {title}
             </h2>
             <p className="mt-5 text-base leading-7 text-fg-muted">{body}</p>
