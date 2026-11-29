@@ -36,7 +36,7 @@ describe('connector content manifest', () => {
     const serializedRoutes = JSON.stringify(INDEXABLE_CONNECTOR_ROUTES);
     expect(serializedRoutes).not.toContain('notion');
     expect(serializedRoutes).not.toContain('jira');
-    expect(capabilityTiers.mcpAccess).toContain('Notion');
+    expect(capabilityTiers.mcpAccess).not.toContain('Notion');
     expect(capabilityTiers.mcpAccess).not.toContain('Figma');
     expect(capabilityTiers.localDesktopAccess).toEqual(['Figma']);
     expect(capabilityTiers.nativeProviders).toEqual([
@@ -46,6 +46,7 @@ describe('connector content manifest', () => {
       'Monday.com',
       'Slack',
       'Sentry',
+      'Notion',
       'HubSpot',
     ]);
     expect(capabilityTiers.plannedProviders).not.toContain('HubSpot');

@@ -79,6 +79,7 @@ import {
 import { documentProposalEvidenceIsCurrent } from '#src/documents/visibility.js';
 import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import { verifyNativeTrackerCompletion } from '#src/integrations/github-task-proposals.js';
+import { notionDateIsCurrent } from '#src/integrations/notion-project-dates.js';
 import { chatStructured as defaultChatStructured } from '#src/llm/chat.js';
 import { childLogger } from '#src/logger.js';
 import { isObjectNotFoundError, StaleWorkspaceStateError } from '#src/mutation-errors.js';
@@ -4382,6 +4383,11 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       .where(and(eq(agentSuggestions.id, item.suggestionId), eq(agentSuggestions.teamId, teamId)))
       .limit(1);
     const documentMeta = recordFromUnknown(parentSuggestion?.metadata);
+    if (
+      documentMeta.kind === 'notion_launch_date' &&
+      !(await notionDateIsCurrent(db, teamId, item.targetId, documentMeta))
+    )
+      return 'The linked Notion launch date is no longer current.';
     if (typeof documentMeta.document_version_id === 'string') {
       const [current] = await db
         .select({ id: documents.id })

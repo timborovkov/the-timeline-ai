@@ -35,7 +35,10 @@ describe('works-with public documents', () => {
         expect(compact).not.toContain(url);
         expect(full).not.toContain(url);
       } else {
-        expect(document.capability).toEqual({ kind: 'mcp-access', provider: tool.slug });
+        expect(document.capability).toEqual({
+          kind: tool.status === 'native-sync' ? 'native-ingestion' : 'mcp-access',
+          provider: tool.slug,
+        });
         expect(sitemapUrls).toContain(url);
         expect(compact).toContain(url);
         expect(full).toContain(url);

@@ -96,6 +96,15 @@ export const rawEvents = pgTable(
     uniqueIndex('raw_events_integration_dedup_unq')
       .on(table.teamId, sql`((${table.sourceMetadata} ->> 'dedup_key'))`)
       .where(sql`${table.sourceMetadata} ? 'dedup_key'`),
+    index('raw_events_notion_page_observed_idx')
+      .on(
+        table.teamId,
+        sql`((${table.sourceMetadata} ->> 'integration_id'))`,
+        sql`((${table.sourceMetadata} -> 'notion' ->> 'page_id'))`,
+        table.createdAt.desc(),
+        table.id.desc(),
+      )
+      .where(sql`${table.sourceMetadata} ->> 'provider' = 'notion'`),
     uniqueIndex('raw_events_slack_event_id_unq')
       .on(sql`((${table.sourceMetadata} ->> 'slack_event_id'))`)
       .where(sql`${table.sourceMetadata} ? 'slack_event_id'`),

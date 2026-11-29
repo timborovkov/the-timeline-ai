@@ -13,6 +13,8 @@ export interface ResourceShareLike {
 const KIND_LABELS: Record<string, string> = {
   'github.org': 'GitHub organization',
   'github.repo': 'GitHub repository',
+  'notion.page': 'Notion page',
+  'notion.data_source': 'Notion database source',
   'hubspot.pipeline': 'HubSpot pipeline',
   'linear.team': 'Linear team',
   'drive.folder': 'Google Drive folder',

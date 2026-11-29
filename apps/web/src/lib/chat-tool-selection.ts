@@ -254,7 +254,7 @@ export function selectAgentToolGroups(input: {
   if (
     onSetupSurface ||
     matchesAny(text, [
-      /\b(integration|source|slack|telegram|tg|github|linear|drive|email|connected|external|mcp|invite|setup|sentry|monday\.com)\b/,
+      /\b(integration|source|slack|telegram|tg|github|linear|notion|drive|email|connected|external|mcp|invite|setup|sentry|monday\.com)\b/,
     ])
   ) {
     groups.add('integrations');

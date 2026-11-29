@@ -320,6 +320,9 @@
   "apps/web/src/app/api/webhooks/monday/route.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/app/api/webhooks/notion/route.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/api/webhooks/polar/route.test.ts": {
     "group": "unit"
   },
@@ -2134,6 +2137,9 @@
     "group": "unit",
     "isolation": "batch",
     "batchSize": 20
+  },
+  "packages/shared/src/integrations/providers/notion.test.ts": {
+    "group": "unit"
   },
   "packages/shared/src/integrations/providers/sentry.test.ts": {
     "group": "unit"

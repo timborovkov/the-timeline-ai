@@ -6,7 +6,7 @@
 | Applies to | Hosted Timeline, public Timeline surfaces, development, support, and vendor operations |
 | Service operator | Nyxone OÜ, Estonian registry code 16172329 |
 | Control owner | **TBD: named security/privacy owner** |
-| Version | 2026-11-15 |
+| Version | 2026-11-28 |
 | Last evidence review | 2026-08-27 |
 | Next scheduled review | **TBD: no later than 2026-11-27** |
 | Evidence memo | [Provider privacy and data-handling research](evidence/provider-privacy-research.md) |
@@ -145,6 +145,8 @@ customer profiles unrelated to Timeline, used to train or fine-tune any
 Timeline or third-party model, or assembled into a model-training dataset.
 Product improvement may use content-free aggregate metrics, synthetic data, or
 public data whose license permits that use; real customer content is excluded.
+
+Native Notion capture requires its own OAuth authorization, member-selected sources and team activation. The worker stores the selected page text, properties and open comments as immutable source evidence with the integration’s visibility. A project date proposal requires a team-visible observation and an explicit page link. Approval rechecks the link and latest observed date. Existing MCP credentials do not grant native capture. [Notion capture and verification](setup/notion.md)
 
 Connections are opt-in and resource-scoped. Connecting an account does not
 authorize importing every resource. Disconnecting stops future access where the

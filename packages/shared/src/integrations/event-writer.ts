@@ -4,6 +4,7 @@ import {
   type Db,
   documentVersions,
   integrations,
+  integrationSelections,
   meetingTranscriptChunks,
   mondayConversationTombstoneInvalidations,
   mondayConversationTombstones,
@@ -47,6 +48,7 @@ import {
   integrationExtractSkipReason,
   integrationSkipsExtract,
 } from '#src/integrations/ingest-processing.js';
+import { proposeNotionProjectDate } from '#src/integrations/notion-project-dates.js';
 import { compactObjectMap, resolveSignalClassForEvent } from '#src/integrations/signal-class.js';
 import type { IntegrationEvent, IntegrationRow, ObjectMapping } from '#src/integrations/types.js';
 import { childLogger } from '#src/logger.js';
@@ -232,7 +234,14 @@ export async function writeIntegrationEvents(deps: {
   // across workers rather than merely within one in-memory batch.
   const writeResult = await deps.db.transaction(async (tx) => {
     const lockedIntegration = await tx
-      .select({ id: integrations.id })
+      .select({
+        id: integrations.id,
+        enabled: integrations.enabled,
+        visibility: integrations.visibilityDefault,
+        users: integrations.visibilityDefaultUserIds,
+        owner: integrations.connectedByUserId,
+        connection: integrations.providerConnectionId,
+      })
       .from(integrations)
       .where(
         and(
@@ -244,6 +253,43 @@ export async function writeIntegrationEvents(deps: {
       .limit(1);
     if (!lockedIntegration[0]) {
       throw new Error('Integration is no longer available for event writing');
+    }
+
+    if (deps.integration.provider === 'notion') {
+      const current = lockedIntegration[0];
+      if (
+        !current.enabled ||
+        current.visibility !== visibility ||
+        current.owner !== authorUserId ||
+        current.connection !== deps.integration.providerConnectionId ||
+        JSON.stringify(current.users) !==
+          JSON.stringify(deps.integration.visibilityDefaultUserIds) ||
+        (visibility === 'private' && !current.owner) ||
+        (visibility === 'specific_users' && !current.users?.length)
+      )
+        throw new Error('notion_capture_settings_changed');
+      for (const event of writableEvents) {
+        const notion = metadataRecord(event.extra?.notion);
+        const parent = typeof notion.data_source_id === 'string' ? notion.data_source_id : null;
+        const selected = parent ?? notion.page_id;
+        if (typeof selected !== 'string') throw new Error('notion_capture_selection_missing');
+        const [selection] = await tx
+          .select({ id: integrationSelections.id })
+          .from(integrationSelections)
+          .where(
+            and(
+              eq(integrationSelections.integrationId, current.id),
+              eq(
+                integrationSelections.selectionKind,
+                parent ? 'notion.data_source' : 'notion.page',
+              ),
+              eq(integrationSelections.externalId, selected),
+            ),
+          )
+          .for('share')
+          .limit(1);
+        if (!selection) throw new Error('notion_capture_selection_removed');
+      }
     }
 
     const tombstones = mondayConversationTombstonesFromEvents(deps.integration, writableEvents);
@@ -481,6 +527,15 @@ export async function writeIntegrationEvents(deps: {
     events: activeWritableEvents,
     rawEventIdsByDedupKey,
   });
+
+  if (deps.integration.provider === 'notion') {
+    const scope = withTeam(deps.db, teamId, NIL_UUID, { skipMembershipCheck: true });
+    for (const event of activeWritableEvents) {
+      const change = metadataRecord(event.extra?.notion);
+      const id = rawEventIdsByDedupKey.get(event.dedupKey);
+      if (change.launch_date_changed === true && id) await proposeNotionProjectDate(scope, id);
+    }
+  }
 
   const managedEvents = new Set<string>();
   const { provider, externalAccountId, connectedByUserId } = deps.integration;

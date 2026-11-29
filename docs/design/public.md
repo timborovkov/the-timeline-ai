@@ -114,11 +114,11 @@ target “[competitor] alternatives” on the existing URLs rather than extra
 doorway routes; every competitor fact cites and links that competitor's own
 site. Notion stays under Integrations, never as a vs page.
 Works-with pages live under `/integrations` (Linear, Jira, Notion, HubSpot,
-Attio, Pipedrive). Linear has native capture. Notion explains hosted MCP lookup
-and how to request native capture.
+Attio, Pipedrive). Linear and Notion have native capture. Both appear in the homepage intake list. The Notion page links
+directly to its source panel in Connections.
 Jira and Confluence presets use an endpoint Atlassian retired. Identify the
 affected presets as unavailable until a replacement is verified. Native
-capture for Jira, HubSpot, Attio, and Pipedrive remains planned. `/integrations/mcp` is the general
+capture for Jira, Attio, and Pipedrive remains planned. `/integrations/mcp` is the general
 guide for connecting third-party MCP servers to The Timeline Agent, distinct
 from `/agents`. Retired `/compare/{hubspot,jira,linear,notion}` URLs
 permanent-redirect to the matching integrations page.

@@ -2163,7 +2163,13 @@ export function createIntegrationScope(deps: {
       const [object] = await db
         .select({ id: entities.id })
         .from(entities)
-        .where(and(eq(entities.id, objectId), eq(entities.teamId, teamId)))
+        .where(
+          and(
+            eq(entities.id, objectId),
+            eq(entities.teamId, teamId),
+            integration.provider === 'notion' ? eq(entities.type, 'project') : undefined,
+          ),
+        )
         .limit(1);
       if (!object) throw new ObjectNotFoundError();
     }
@@ -2533,6 +2539,8 @@ function configuredBudgetAppKey(value: string | undefined): string | undefined {
 export function providerBudgetAppKey(provider: NativeProviderId): string {
   const env = getEnv();
   switch (provider) {
+    case 'notion':
+      return configuredBudgetAppKey(env.NOTION_CLIENT_ID) ?? 'notion';
     case 'hubspot':
       return configuredBudgetAppKey(env.HUBSPOT_CLIENT_ID) ?? 'hubspot';
     case 'github':

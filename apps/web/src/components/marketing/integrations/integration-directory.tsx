@@ -16,7 +16,10 @@ import {
 } from '@/components/marketing/integrations/connector-content';
 import { DirectoryStructuredData } from '@/components/marketing/integrations/connector-seo';
 import styles from '@/components/marketing/integrations/integration-directory.module.css';
-import { WORKS_WITH_TOOLS } from '@/components/marketing/integrations/works-with-content';
+import {
+  NATIVE_WORKS_WITH_PAGES,
+  WORKS_WITH_TOOLS,
+} from '@/components/marketing/integrations/works-with-content';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PublicSessionBranch } from '@/components/public-session-branch';
@@ -117,6 +120,9 @@ export function IntegrationDirectory() {
                     <ArrowRight aria-hidden="true" className="size-4" />
                   </span>
                 </Link>
+              ))}
+              {NATIVE_WORKS_WITH_PAGES.map((tool) => (
+                <ToolRow key={tool.slug} tool={tool} />
               ))}
             </div>
           </section>

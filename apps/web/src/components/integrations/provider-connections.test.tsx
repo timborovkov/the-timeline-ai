@@ -87,7 +87,7 @@ function row(input: {
   provider?: string;
   resourceKind?: string;
   externalLabel?: string;
-  driveLink?: {
+  sourceLink?: {
     integrationId: string;
     selectionId: string;
     linkedObjectId: string | null;
@@ -109,7 +109,7 @@ function row(input: {
       ownerLabel: input.ownerLabel,
       ownerUserId: `${input.connectionId}-owner`,
     },
-    ...(input.driveLink ? { driveLink: input.driveLink } : {}),
+    ...(input.sourceLink ? { sourceLink: input.sourceLink } : {}),
   };
 }
 
@@ -1068,7 +1068,7 @@ describe('PersonalConnectionsUi', () => {
             resourceKind: 'drive.file',
             sourceExternalId: 'file-1',
             externalLabel: 'SOW',
-            driveLink: {
+            sourceLink: {
               integrationId: 'integration-drive',
               selectionId: 'selection-drive',
               linkedObjectId: null,
@@ -1079,7 +1079,7 @@ describe('PersonalConnectionsUi', () => {
     );
 
     await user.type(
-      screen.getByRole('textbox', { name: 'Link Drive source to a Timeline object' }),
+      screen.getByRole('textbox', { name: 'Link source to a Timeline object' }),
       'North',
     );
     expect(await screen.findByRole('button', { name: 'Northstar' })).toBeTruthy();

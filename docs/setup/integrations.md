@@ -6,6 +6,7 @@ For help choosing between chat, evidence capture and a one-way board import, see
 | --- | --- |
 | Google sign-in | [Google sign-in](google-sign-in.md) |
 | Google Drive | [Google Drive](google-drive.md) |
+| Notion pages and databases | [Notion](notion.md) |
 | Linear | [Linear](linear.md) |
 | GitHub | [GitHub](github.md) |
 | HubSpot deal pipelines | [HubSpot](hubspot.md) |

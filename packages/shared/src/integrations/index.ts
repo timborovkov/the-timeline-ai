@@ -31,6 +31,11 @@ export {
   takeConnectionIngestSlot,
 } from '#src/integrations/ingest-processing.js';
 export * from '#src/integrations/webhooks.js';
+export {
+  notionWebhookHint,
+  notionWebhookRecipients,
+  verifyNotionSignature,
+} from '#src/integrations/notion-webhooks.js';
 export * from '#src/integrations/canary.js';
 export * from '#src/integrations/monday-repair.js';
 export * from '#src/integrations/registry.js';
@@ -99,4 +104,5 @@ export {
   verifyHubSpotSignature,
 } from '#src/integrations/hubspot-webhooks.js';
 export { boardImportConfig } from '#src/integrations/board-imports.js';
+export { notionProvider } from '#src/integrations/providers/notion.js';
 export { hubspotProvider } from '#src/integrations/providers/hubspot.js';

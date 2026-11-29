@@ -7,6 +7,7 @@ import { googleDriveProvider } from '#src/integrations/providers/google-drive.js
 import { hubspotProvider } from '#src/integrations/providers/hubspot.js';
 import { linearProvider } from '#src/integrations/providers/linear.js';
 import { mondayProvider } from '#src/integrations/providers/monday.js';
+import { notionProvider } from '#src/integrations/providers/notion.js';
 import { sentryProvider } from '#src/integrations/providers/sentry.js';
 import { slackProvider } from '#src/integrations/providers/slack.js';
 import { withProviderRequestContext } from '#src/integrations/request.js';
@@ -45,6 +46,7 @@ const _registry: Record<NativeProviderId, IntegrationProvider> = {
   linear: linearProvider,
   github: githubProvider,
   hubspot: hubspotProvider,
+  notion: notionProvider,
   monday: mondayProvider,
   slack: slackProvider,
   sentry: sentryProvider,
@@ -62,6 +64,7 @@ export function getProvider(id: string): IntegrationProvider {
       google_drive: env.GOOGLE_CLIENT_ID,
       linear: env.LINEAR_CLIENT_ID,
       hubspot: env.HUBSPOT_CLIENT_ID,
+      notion: env.NOTION_CLIENT_ID,
       github: env.GITHUB_APP_ID ?? env.GITHUB_APP_CLIENT_ID,
       monday: env.MONDAY_CLIENT_ID,
       slack: env.SLACK_CLIENT_ID,
@@ -297,23 +300,27 @@ const CATALOG_SEEDS: CatalogSeed[] = [
     },
   },
 
-  // ─────────────────────── MCP-backed (hosted or local) ──────────────
   {
     id: 'notion',
-    label: 'Notion',
+    label: NATIVE_PROVIDER_LABELS.notion,
     description:
-      'Search pages, databases, and wiki content through MCP today; native page, database, comment, and revision ingestion is planned.',
+      'Capture selected Notion pages and database entries for cited answers and project updates.',
     logo: '/connectors/notion.svg',
     category: 'productivity',
-    kind: 'mcp',
+    kind: 'native',
     featured: true,
-    connectablePath: '/app/connections/agent-tools',
-    ingestStatus: 'coming_soon',
-    mcpUrl: 'https://mcp.notion.com/mcp',
-    mcpAuthType: 'oauth',
-    examplePrompt: 'What’s in our incident response runbook?',
-    staticStatus: 'mcp_available',
+    connectablePath: '/app/connections/sources',
+    ingestStatus: 'implemented',
+    examplePrompt: 'When did the launch date change?',
+    envCheck: () =>
+      Boolean(
+        getEnv().NOTION_CLIENT_ID &&
+        getEnv().NOTION_CLIENT_SECRET &&
+        getEnv().NOTION_WEBHOOK_VERIFICATION_TOKEN,
+      ),
   },
+
+  // MCP-backed connections
   {
     id: 'jira',
     label: 'Jira',

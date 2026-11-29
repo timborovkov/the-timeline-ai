@@ -7,7 +7,6 @@ import { MCP_GUIDE_HOSTED_TOOL_NAMES } from '@/components/marketing/integrations
 import { MotionFigure } from '@/components/marketing/motion-figure';
 
 const TOOL_MARKS: Record<(typeof MCP_GUIDE_HOSTED_TOOL_NAMES)[number], string> = {
-  Notion: '/connectors/notion.svg',
   Stripe: '/connectors/stripe.svg',
 };
 

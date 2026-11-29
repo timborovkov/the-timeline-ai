@@ -66,10 +66,18 @@ function isProviderPaginationContinuation(
   return target?.reason === 'provider_pagination_continuation';
 }
 
-function isRetainedDriveTarget(
+function isNotionWebhookTarget(target: { resourceType: string; surface?: string } | undefined) {
+  return (
+    (target?.resourceType === 'notion.changed_page' ||
+      target?.resourceType === 'notion.data_source') &&
+    target.surface?.startsWith('notion.webhook/') === true
+  );
+}
+
+function isRetainedWebhookTarget(
   target: TargetedIntegrationSyncJob | undefined,
 ): target is TargetedIntegrationSyncJob {
-  return driveSyncIntentKind(target) !== null;
+  return driveSyncIntentKind(target) !== null || isNotionWebhookTarget(target);
 }
 
 async function rescheduleLockBlockedTarget(
@@ -77,7 +85,7 @@ async function rescheduleLockBlockedTarget(
   integrationId: string,
   target: TargetedIntegrationSyncJob | undefined,
 ): Promise<void> {
-  if (!isProviderPaginationContinuation(target) && !isRetainedDriveTarget(target)) return;
+  if (!isProviderPaginationContinuation(target) && !isRetainedWebhookTarget(target)) return;
   const attempt = target.continuationAttempt ?? 0;
   const continuationAttempt = attempt < MAX_PAGINATION_LOCK_RETRY_ATTEMPTS ? attempt + 1 : attempt;
   const retryDelayMs =
@@ -110,7 +118,7 @@ async function rescheduleLockBlockedTarget(
         claim.continuation.retryAt,
         claim,
       );
-      if (isRetainedDriveTarget(target) && isMatchingContinuation(target, claim.continuation)) {
+      if (isRetainedWebhookTarget(target) && isMatchingContinuation(target, claim.continuation)) {
         return {
           ...job,
           data: {
@@ -140,7 +148,7 @@ function includeCurrentContinuationWhenMissing(
   target: TargetedIntegrationSyncJob | undefined,
 ): void {
   if (
-    (isProviderPaginationContinuation(target) || isRetainedDriveTarget(target)) &&
+    (isProviderPaginationContinuation(target) || isRetainedWebhookTarget(target)) &&
     !continuations.some((continuation) => isMatchingContinuation(target, continuation))
   ) {
     continuations.push({
@@ -162,7 +170,7 @@ function continuationJob(
       kind: 'targeted',
       integrationId: integration.id,
       teamId: integration.teamId,
-      triggeredBy: 'reconcile',
+      triggeredBy: isNotionWebhookTarget(continuation) ? 'webhook' : 'reconcile',
       resourceType: continuation.resourceType,
       externalId: continuation.externalId,
       ...(continuation.surface ? { surface: continuation.surface } : {}),
@@ -197,18 +205,26 @@ function retainPausedMondayTarget(
   );
 }
 
-function retainPausedDriveTarget(
+function retainPausedWebhookTarget(
   integration: Pick<integrationsLib.IntegrationRow, 'id' | 'teamId' | 'provider'>,
   target: TargetedIntegrationSyncJob | undefined,
   continuationJobs: ContinuationJob[],
   retryAt?: Date,
 ): void {
-  if (integration.provider !== 'google_drive' || !target) return;
-  if (driveSyncIntentKind(target) === null) return;
+  if (
+    !target ||
+    !(
+      (integration.provider === 'google_drive' && driveSyncIntentKind(target) !== null) ||
+      (integration.provider === 'notion' && isNotionWebhookTarget(target))
+    )
+  )
+    return;
   if (
     continuationJobs.some(
       (job) =>
-        job.data.resourceType === target.resourceType && job.data.externalId === target.externalId,
+        job.data.resourceType === target.resourceType &&
+        job.data.externalId === target.externalId &&
+        (integration.provider !== 'notion' || job.data.surface === target.surface),
     )
   ) {
     return;
@@ -722,7 +738,7 @@ export async function runOneIntegration(
       // here loses the capture until the next change. Retain the same way
       // those pause paths do, with a short retry so resume/retry can pick up.
       integrationForHandoff = integration;
-      retainPausedDriveTarget(
+      retainPausedWebhookTarget(
         integration,
         target,
         continuationJobs,
@@ -825,7 +841,7 @@ export async function runOneIntegration(
           continuationJobs,
           latestRetryAt(pause?.retryAt, providerBudgetPause?.retryAt),
         );
-        retainPausedDriveTarget(
+        retainPausedWebhookTarget(
           integration,
           target,
           continuationJobs,
@@ -852,7 +868,7 @@ export async function runOneIntegration(
         continuationJobs,
         latestRetryAt(pause?.retryAt, providerBudgetPause?.retryAt),
       );
-      retainPausedDriveTarget(
+      retainPausedWebhookTarget(
         integration,
         target,
         continuationJobs,
@@ -891,7 +907,7 @@ export async function runOneIntegration(
           retryAt: pause.retryAt,
         });
       }
-      retainPausedDriveTarget(integration, target, continuationJobs, pause.retryAt);
+      retainPausedWebhookTarget(integration, target, continuationJobs, pause.retryAt);
       return;
     }
     if (providerBudgetPause) {
@@ -939,7 +955,7 @@ export async function runOneIntegration(
           retryAt: providerBudgetPause.retryAt,
         });
       }
-      retainPausedDriveTarget(integration, target, continuationJobs, providerBudgetPause.retryAt);
+      retainPausedWebhookTarget(integration, target, continuationJobs, providerBudgetPause.retryAt);
       return;
     }
     if (integration.provider === 'slack') {

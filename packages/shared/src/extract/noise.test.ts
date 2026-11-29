@@ -15,6 +15,7 @@ function fact(statement: string): ExtractedFact {
 describe('isNoisyExtractedFact', () => {
   it('drops message transmission mechanics', () => {
     expect(isNoisyExtractedFact(fact('Otto shared a link to an X post.'))).toBe(true);
+    expect(isNoisyExtractedFact(fact('Otto shared a link to an X post by @sam_5.'))).toBe(true);
     expect(isNoisyExtractedFact(fact('Mia forwarded the screenshot in Telegram.'))).toBe(true);
     expect(isNoisyExtractedFact(fact('Taylor reacted to the LinkedIn post.'))).toBe(true);
   });
@@ -23,6 +24,7 @@ describe('isNoisyExtractedFact', () => {
     for (const statement of [
       'Northwind approved the purchase and sent the signed order as a file.',
       'Mira shared a file and approved the purchase.',
+      'Mira shared a link to a post by Sam confirming the purchase.',
       'Mira shared a file confirming the purchase.',
     ])
       expect(isNoisyExtractedFact(fact(statement))).toBe(false);

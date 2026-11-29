@@ -8,6 +8,7 @@ export const NATIVE_PROVIDER_LABELS = {
   slack: 'Slack',
   sentry: 'Sentry',
   hubspot: 'HubSpot',
+  notion: 'Notion',
 } as const satisfies Record<NativeProviderId, string>;
 
 export function nativeProviderLabel(provider: string): string {

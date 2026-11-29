@@ -19,6 +19,11 @@ import { getSiteUrl } from '@/lib/site-url';
 export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
   const related = WORKS_WITH_TOOLS.filter((candidate) => candidate.slug !== tool.slug);
   const live = tool.status === 'mcp-lookup';
+  const action = {
+    'native-sync': { href: `/app/connections/sources#${tool.slug}`, label: `Connect ${tool.name}` },
+    'mcp-lookup': { href: '/integrations/mcp', label: 'Explore MCP setup' },
+    'coming-soon': { href: '/integrations#capture-surfaces', label: 'Explore available sources' },
+  }[tool.status];
   return (
     <PublicShell footerLabel={`${tool.name} and The Timeline`} currentSection="integrations">
       <EditorialStructuredData
@@ -43,18 +48,20 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                   <p className={styles.intro}>{tool.summary}</p>
                   <div className={styles.actions}>
                     <Link
-                      href={live ? '/integrations/mcp' : '/integrations#capture-surfaces'}
+                      href={action.href}
                       className="inline-flex min-h-12 items-center gap-3 rounded-sm bg-signal px-5 font-semibold text-signal-fg"
                     >
-                      {live ? 'Explore MCP setup' : 'Explore available sources'}
+                      {action.label}
                       <ArrowRight size={16} aria-hidden="true" />
                     </Link>
                   </div>
-                  <p className={styles.note}>
-                    {live
-                      ? 'Live tool access is separate from native sync.'
-                      : `Native ${tool.name} sync is not available today.`}
-                  </p>
+                  {tool.status !== 'native-sync' && (
+                    <p className={styles.note}>
+                      {live
+                        ? 'Live tool access is separate from native sync.'
+                        : `Native ${tool.name} sync is not available today.`}
+                    </p>
+                  )}
                 </div>
                 <div className={styles.preview}>
                   <div className={styles.status}>

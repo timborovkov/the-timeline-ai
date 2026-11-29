@@ -154,3 +154,5 @@ Browser verification covers approval evidence links, revision/acceptance and the
 subsequent answer, plus Help/FAQ navigation and responsive themes. Missing live
 prerequisites or a failed quality/latency gate remain unverified release evidence;
 offline tests and screenshots do not substitute for them.
+
+For native Notion capture, use the [synthetic workspace check](../setup/notion.md#verify-the-connection) to verify provider authorization and signed webhook delivery.
