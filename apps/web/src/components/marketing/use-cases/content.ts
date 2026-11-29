@@ -78,7 +78,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
       'Read highlights and follow-ups from captured activity, then ask about a project, customer or time window.',
     howItWorks: [
       'Preview a daily brief or weekly overview in Customize updates on Home. Choose workspace activity or new matches from saved views you follow.',
-      'Ask “What did I work on this week?” for a personal recap, or ask what changed for a specific customer or project. Both draw on captured activity you have permission to see.',
+      'Ask what a person worked on in a date range, or what changed for a customer or project. Both draw on captured activity you have permission to see.',
     ],
     example: {
       label: 'Example',
@@ -133,34 +133,34 @@ export const USE_CASES: readonly UseCaseContent[] = [
     route: USE_CASE_ROUTES.workHistory,
     navLabel: 'Work history',
     cardTitle: 'Work history',
-    cardBody:
-      'Ask what you worked on this week. See your captured activity next to the team update.',
-    seoTitle: 'See what you worked on this week',
+    cardBody: 'Filter the record by person, or ask what they worked on. Not a timesheet.',
+    seoTitle: 'See captured work by person',
     seoDescription:
-      'Ask “What did I work on this week?” for a personal recap from captured activity you can see, next to the team’s daily update.',
+      'Filter the chronology by person, or ask what someone worked on in a date range. Both use captured activity you can see. Not a timesheet.',
     eyebrow: 'Use case · Work history',
-    title: 'See what you worked on.',
+    title: 'See captured work by person.',
     summary:
-      'Ask “What did I work on this week?” for a personal recap from captured activity you have permission to see. The team daily update sits beside it.',
+      'Filter the chronology by person, or ask what they worked on in a date range. Both use captured activity you have permission to see. There is no separate personal work-history product.',
     howItWorks: [
-      'Ask “What did I work on this week?” in the web app, Slack, or Telegram. The answer cites captured activity you can see.',
-      'Read the team daily update on Home for what the workspace shipped. Open Work → Digests for past days.',
+      'On the chronology, filter by person. Ask in the web app, Slack, or Telegram what that person worked on in a date range. The answer cites captured activity you can see.',
+      'Read the team daily update on Home. Email and Slack or Telegram DMs of that update follow the member’s visibility. They are still a workspace update, not a timesheet.',
     ],
     example: {
       label: 'Example',
-      title: 'What did I work on this week?',
+      title: 'What did Priya work on this week?',
       lines: [
-        'You: “What did I work on this week?”',
-        'The Timeline: “You merged the migration callback [01]. Onboarding copy was approved [02]. SSO validation is still the launch blocker [03].”',
+        'You: “What did Priya work on this week?”',
+        'The Timeline: “Priya merged the migration callback [01]. Onboarding copy was approved [02]. SSO validation is still the launch blocker [03].”',
         '[01] GitHub · PR #482 · [02] Slack · #acme-rollout · [03] Meeting · launch review',
       ],
     },
-    boundary: 'The Timeline records captured work, not hours. It is not a timesheet.',
+    boundary:
+      'The Timeline records captured work, not hours. Filtering by person is not a timesheet.',
     faqs: [
       {
         question: 'Does this track hours?',
         answer:
-          'No. Answers list captured activity you can see. They do not record time spent or billable hours.',
+          'No. Filters and answers list captured activity you can see. They do not record time spent or billable hours.',
       },
       {
         question: 'Can the team see my private notes?',
@@ -171,14 +171,14 @@ export const USE_CASES: readonly UseCaseContent[] = [
       {
         file: '31-ask-status-dark.png',
         alt: 'Ask answer about recent work, with each claim linked to its source.',
-        caption: 'A personal recap, with each claim linked to its source.',
+        caption: 'Ask about a person’s captured activity, with each claim linked to its source.',
         reshoot: RESHOOT_CITATION_SEED,
         placement: 'after-subhead',
       },
       {
         file: '33-digest-dark.png',
         alt: 'Daily workspace update with highlights, status, follow-ups, new tasks and upcoming calendar.',
-        caption: 'The team update sits beside that personal recap, with linked sources.',
+        caption: 'The team daily update sits beside that filtered view, with linked sources.',
         reshoot: `${RESHOOT_CITATION_SEED} Capture from the top of the page.`,
         placement: 'after-how-it-works',
       },
@@ -429,7 +429,7 @@ export const USE_CASE_HUB = {
 
 export const USE_CASE_PROCESS_HEADINGS = {
   'team-daily-log': 'Keep the team in the loop.',
-  'work-history': 'See your week next to the team’s.',
+  'work-history': 'Filter the record or ask by person.',
   'communication-trail': 'Follow the agreement back to its source.',
   'customer-context': 'Keep the relationship in context.',
   'task-board': 'From commitment to next step.',
@@ -441,7 +441,7 @@ export const USE_CASE_JOB_OUTCOMES = {
   'customer-context': 'Keep the customer context together.',
   'task-board': 'Turn a commitment into a proposed task.',
   'team-daily-log': 'See what moved, and what needs attention.',
-  'work-history': 'Ask what you worked on this week.',
+  'work-history': 'Filter the record or ask by person.',
   'onboarding-and-repeat-questions': 'Give the next person a running start.',
 } as const satisfies Record<UseCaseSlug, string>;
 

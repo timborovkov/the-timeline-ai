@@ -24,6 +24,8 @@ describe('use-case content', () => {
     expect(dailyLog?.howItWorks?.join(' ')).toContain('daily brief or weekly overview');
     expect(dailyLog?.faqs[0]?.answer).toContain('A workspace admin manages delivery');
     expect(workHistory?.boundary).toContain('not a timesheet');
+    expect(workHistory?.summary).toContain('no separate personal work-history product');
+    expect(JSON.stringify(workHistory)).not.toContain('personal recap');
     expect(copy).not.toMatch(/Small teams/u);
     expect(findUseCase('customer-context')?.boundary).toContain(
       'Teams without a separate CRM can use Timeline’s people, company and deal records directly.',

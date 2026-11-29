@@ -62,7 +62,7 @@ export default function HowItWorksPage() {
               ],
               [
                 'Ask or explore',
-                'Ask “What did I work on this week?” or “What still needs following up?” Answers draw on captured activity you have permission to see. Read a daily update or open a board when you need it.',
+                'Ask “What did Maria work on this week?” or “What still needs following up?” Answers draw on captured activity you have permission to see. Read a daily update or open a board when you need it.',
               ],
               [
                 'Review or correct',
@@ -122,8 +122,8 @@ export default function HowItWorksPage() {
                 Start with a question your team already knows how to verify.
               </h2>
               <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-fg-muted">
-                These examples show the method on three common cross-tool questions. The sources
-                stay distinct, and every conclusion keeps its evidence attached.
+                These examples show the method on common cross-tool questions. The sources stay
+                distinct, and every conclusion keeps its evidence attached.
               </p>
               <div className="mt-10 border-y border-border">
                 {EDITORIAL_GUIDES.map((guide, index) => (

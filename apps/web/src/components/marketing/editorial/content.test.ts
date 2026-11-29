@@ -18,21 +18,29 @@ describe('editorial content model', () => {
     expect(EDITORIAL_CANONICAL_ROUTES).toEqual([
       HOW_IT_WORKS_ROUTE,
       GUIDES_ROUTE,
-      GUIDE_ROUTES.slackAndDrive,
-      GUIDE_ROUTES.weeklyEngineeringUpdates,
-      GUIDE_ROUTES.sentryReleaseIncidents,
-      GUIDE_ROUTES.dailyUpdates,
-      GUIDE_ROUTES.actionItems,
-      GUIDE_ROUTES.projectHandover,
-      GUIDE_ROUTES.slackSummaries,
+      ...EDITORIAL_GUIDES.map((guide) => guide.route),
     ]);
-    expect(new Set(EDITORIAL_CANONICAL_ROUTES).size).toBe(9);
-    expect(EDITORIAL_MACHINE_SUMMARIES).toHaveLength(9);
+    expect(EDITORIAL_CANONICAL_ROUTES).toEqual(
+      expect.arrayContaining([
+        GUIDE_ROUTES.decisionLog,
+        GUIDE_ROUTES.companyBrain,
+        GUIDE_ROUTES.claudeCodeMemory,
+      ]),
+    );
+    expect(new Set(EDITORIAL_CANONICAL_ROUTES).size).toBe(EDITORIAL_CANONICAL_ROUTES.length);
+    expect(EDITORIAL_MACHINE_SUMMARIES).toHaveLength(EDITORIAL_CANONICAL_ROUTES.length);
     expect(EDITORIAL_MACHINE_SUMMARIES.every((entry) => entry.summary.length > 80)).toBe(true);
   });
 
-  it('publishes seven substantial walkthroughs', () => {
-    expect(EDITORIAL_GUIDES).toHaveLength(7);
+  it('publishes substantial walkthroughs', () => {
+    expect(EDITORIAL_GUIDES.length).toBeGreaterThanOrEqual(10);
+    expect(EDITORIAL_GUIDES.map((guide) => guide.route)).toEqual(
+      expect.arrayContaining([
+        GUIDE_ROUTES.decisionLog,
+        GUIDE_ROUTES.companyBrain,
+        GUIDE_ROUTES.claudeCodeMemory,
+      ]),
+    );
 
     for (const guide of EDITORIAL_GUIDES) {
       expect(findEditorialGuide(guide.slug)).toBe(guide);
@@ -97,5 +105,43 @@ describe('editorial content model', () => {
     expect(JSON.stringify(weeklyGuide)).toContain('default branch');
     expect(JSON.stringify(incidentGuide)).toContain('last-seen');
     expect(JSON.stringify(incidentGuide)).toContain('default branch');
+  });
+
+  it('keeps new SEO guides and Slack refreshes inside product truth', () => {
+    const decisionLog = findEditorialGuide('decision-log-template');
+    const companyBrain = findEditorialGuide('what-is-a-company-brain');
+    const claudeCode = findEditorialGuide('shared-team-memory-for-claude-code');
+    const dailyUpdates = findEditorialGuide('automate-daily-team-updates-in-slack');
+    const slackSummaries = findEditorialGuide('summarize-slack-channels');
+    const copy = JSON.stringify({ decisionLog, companyBrain, claudeCode });
+
+    expect(copy).not.toContain('—');
+    expect(copy).not.toMatch(/seamless|unlock|supercharge|works today/iu);
+    expect(copy).not.toMatch(/\bCRM\b/);
+    expect(copy).not.toMatch(/small team|team size|for teams of/iu);
+
+    expect(JSON.stringify(decisionLog)).toContain('decision object');
+    expect(JSON.stringify(decisionLog)).toContain('draft, proposed, accepted and rejected');
+    expect(JSON.stringify(companyBrain)).toContain('not a wiki and not a search layer');
+    expect(JSON.stringify(claudeCode)).toContain('Uncheck it for a read-only grant');
+    expect(JSON.stringify(claudeCode)).toContain('consenting member');
+    expect(JSON.stringify(dailyUpdates)).toContain('async standup');
+    expect(JSON.stringify(dailyUpdates)).toContain('Slack channel');
+    expect(JSON.stringify(dailyUpdates)).toContain('Slack DM');
+    expect(JSON.stringify(dailyUpdates)).toContain('Telegram group');
+    expect(JSON.stringify(dailyUpdates)).toContain('Telegram DM');
+    expect(JSON.stringify(dailyUpdates)).toContain('email');
+    expect(JSON.stringify(dailyUpdates)).toContain('conversation summaries');
+    expect(JSON.stringify(dailyUpdates)).toContain('Recaps');
+    expect(JSON.stringify(dailyUpdates)).not.toContain('Slack AI summary');
+    expect(JSON.stringify(slackSummaries)).toContain('Summarize channel');
+    expect(JSON.stringify(slackSummaries)).toContain('Summarize conversation');
+    expect(JSON.stringify(slackSummaries)).toContain('conversation summaries');
+    expect(JSON.stringify(slackSummaries)).toContain('Business+');
+    expect(JSON.stringify(slackSummaries)).toContain('sidebar');
+    expect(JSON.stringify(slackSummaries)).not.toContain('Slack AI summary');
+    expect(JSON.stringify(slackSummaries)).not.toContain(
+      'conversation menu and choose the Slack recap',
+    );
   });
 });

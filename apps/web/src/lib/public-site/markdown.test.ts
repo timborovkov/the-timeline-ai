@@ -33,6 +33,18 @@ describe('public markdown twins', () => {
     expect(htmlMarkdownAlternatePath('/')).toBeNull();
     expect(markdownAlternateForPath('/pricing')).toBe('/pricing.md');
     expect(markdownAlternateForPath('/use-cases/work-history')).toBe('/use-cases/work-history.md');
+    expect(markdownTwinPath('/guides/decision-log-template')).toBe(
+      '/guides/decision-log-template.md',
+    );
+    expect(markdownTwinPath('/guides/what-is-a-company-brain')).toBe(
+      '/guides/what-is-a-company-brain.md',
+    );
+    expect(markdownTwinPath('/guides/shared-team-memory-for-claude-code')).toBe(
+      '/guides/shared-team-memory-for-claude-code.md',
+    );
+    expect(markdownAlternateForPath('/guides/decision-log-template')).toBe(
+      '/guides/decision-log-template.md',
+    );
     expect(markdownAlternateForPath('/integrations/notion')).toBe('/integrations/notion.md');
     expect(markdownAlternateForPath('/integrations/jira')).toBeNull();
     expect(markdownAlternateForPath('/integrations/attio')).toBeNull();
@@ -77,9 +89,9 @@ describe('public markdown twins', () => {
     const workHistoryCopy = findUseCase('work-history');
     if (!workHistoryCopy) throw new Error('work-history copy missing');
 
-    expect(workHistoryMarkdown).toContain('# See what you worked on.');
+    expect(workHistoryMarkdown).toContain('# See captured work by person.');
     expect(workHistoryMarkdown).toContain(workHistoryCopy.summary);
-    expect(workHistoryMarkdown).toContain('## See your week next to the team’s.');
+    expect(workHistoryMarkdown).toContain('## Filter the record or ask by person.');
     expect(workHistoryMarkdown).toContain('## What to know');
     expect(workHistoryMarkdown).toContain('## Common questions.');
     expect(workHistoryMarkdown).not.toContain('# See what you worked on this week');

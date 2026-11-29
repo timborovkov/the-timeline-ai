@@ -63,7 +63,12 @@ their own stable sections in both LLM files. Empty contribution sections are
 omitted, so adding the first document is what makes its section appear.
 The FAQ hub at `/faq` reuses pricing, how-it-works, and use-case answers; it
 does not invent a second FAQ list. Work history is a use-case document beside
-the team daily log.
+the team daily log; it describes filtering the record or Ask by person, not a
+dedicated personal recap product. Guide pages under `/guides` are generated from
+`EDITORIAL_GUIDES` in
+[`components/marketing/editorial`](../apps/web/src/components/marketing/editorial).
+Adding a walkthrough there (a dedicated module is fine) is enough for the hub,
+sitemap, JSON-LD, Markdown twins, and `llms.txt`.
 
 Use-case documents live beside their shared page content under
 [`components/marketing/use-cases`](../apps/web/src/components/marketing/use-cases)
