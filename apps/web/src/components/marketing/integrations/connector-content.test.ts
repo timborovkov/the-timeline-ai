@@ -1,3 +1,4 @@
+import { listCatalog } from '@timeline/shared/integrations/registry';
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
@@ -32,7 +33,7 @@ describe('connector content manifest', () => {
   });
 
   it('keeps planned integrations out of the canonical connector route export', () => {
-    const capabilityTiers = getConnectorCapabilityTiers();
+    const capabilityTiers = getConnectorCapabilityTiers(listCatalog());
     const serializedRoutes = JSON.stringify(INDEXABLE_CONNECTOR_ROUTES);
     expect(serializedRoutes).not.toContain('notion');
     expect(serializedRoutes).not.toContain('jira');

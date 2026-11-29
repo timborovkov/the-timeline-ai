@@ -1,6 +1,5 @@
 import type { NativeProviderId } from '@timeline/db/integration-providers';
 import { NATIVE_PROVIDER_LABELS } from '@timeline/shared/integrations/provider-labels';
-import { listCatalog } from '@timeline/shared/integrations/registry';
 import type { CatalogEntry } from '@timeline/shared/integrations/registry';
 
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
@@ -865,7 +864,7 @@ export const CONNECTOR_DIRECTORY_SUMMARY = {
   },
 };
 
-export function getConnectorCapabilityTiers(catalog: readonly CatalogEntry[] = listCatalog()): {
+export function getConnectorCapabilityTiers(catalog: readonly CatalogEntry[]): {
   nativeProviders: string[];
   plannedProviders: string[];
 } {

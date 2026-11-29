@@ -1,3 +1,4 @@
+import { listCatalog } from '@timeline/shared/integrations/registry';
 import { ArrowRight, Globe, Mail, Video, Webhook } from 'lucide-react';
 import Link from 'next/link';
 
@@ -42,7 +43,7 @@ const surfaces = [...CAPTURE_SURFACES].sort(
 );
 
 export function IntegrationDirectory() {
-  const tiers = getConnectorCapabilityTiers();
+  const tiers = getConnectorCapabilityTiers(listCatalog());
   return (
     <PublicShell width="wide" footerLabel="The Timeline integrations" currentSection="integrations">
       <DirectoryStructuredData />
