@@ -18,7 +18,7 @@ export const WORKFLOW_GUIDES = [
       checklist: [
         'Choose the audience and the reporting window.',
         'Connect the Slack channels and tools that already hold the work.',
-        'On Home, select Manage updates (or Work → Updates) and pick the delivery destination.',
+        'On Home, select Manage updates (or Work → Updates) to set the schedule.',
         'Open Update history after the first run and check a highlight against its source.',
       ],
     },
@@ -90,7 +90,7 @@ export const WORKFLOW_GUIDES = [
       {
         index: '03',
         title: 'Configure delivery',
-        body: 'On Home, select Manage updates (or Work → Updates) to preview a daily brief or weekly overview. A workspace admin can send the shared update to a Slack channel, Slack DMs for linked members, a Telegram group, Telegram DMs for linked members, or email. Confirm the team timezone.',
+        body: 'On Home, select Manage updates (or Work → Updates) to preview a daily brief or weekly overview. A workspace admin adds shared Slack channels and bound Telegram groups under Team → General → Digest destinations, including Slack DMs, Telegram DMs, and email. Confirm the team timezone there.',
         output: 'A schedule and a destination.',
       },
       {
@@ -895,7 +895,7 @@ export const WORKFLOW_GUIDES = [
       {
         index: '05',
         title: 'Post the daily update',
-        body: 'Enable digest delivery to the bound group. That destination receives the workspace daily update from team-visible captured work, not a recap of that group only.',
+        body: 'A workspace admin adds the bound group in Digest destinations. That destination receives the workspace daily update from team-visible captured work, not a recap of that group only.',
         more: {
           href: '/guides/automate-daily-team-updates-in-slack',
           label: 'Automate daily team updates',

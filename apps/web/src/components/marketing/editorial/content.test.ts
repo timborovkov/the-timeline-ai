@@ -227,6 +227,7 @@ describe('editorial content model', () => {
     expect(JSON.stringify(companyBrain)).toContain('not a wiki and not a search layer');
     expect(JSON.stringify(claudeCode)).toContain('Uncheck it for a read-only grant');
     expect(JSON.stringify(claudeCode)).toContain('consenting member');
+    expect(JSON.stringify(dailyUpdates)).toContain('Team → General → Digest destinations');
     expect(JSON.stringify(dailyUpdates)).toContain('async standup');
     expect(JSON.stringify(dailyUpdates)).toContain('Slack channel');
     expect(JSON.stringify(dailyUpdates)).toContain('Slack DM');
