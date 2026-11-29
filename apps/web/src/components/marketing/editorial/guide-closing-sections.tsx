@@ -23,36 +23,24 @@ const supportLinkClass =
 export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
   return (
     <>
-      <section className="mx-auto grid max-w-5xl gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-16">
-        <div>
-          <h2 className="border-t border-border pt-5 text-balance text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
-            {guide.interpretation.title}
-          </h2>
-          <div className="mt-7 space-y-5 text-base leading-8 text-fg-muted">
-            {guide.interpretation.body.map((paragraph) => (
-              <p key={paragraph}>{paragraph}</p>
+      {guide.limitations.length > 0 ? (
+        <section className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-20">
+          <h2 className="text-xl font-semibold tracking-[-0.025em]">Limits</h2>
+          <ul className="mt-6 grid max-w-3xl gap-0">
+            {guide.limitations.map((limitation, index) => (
+              <li
+                key={limitation}
+                className="grid grid-cols-[2.5rem_1fr] gap-3 border-b border-border py-4 text-sm leading-7"
+              >
+                <span className="font-mono text-[0.62rem] tracking-[0.1em] text-signal">
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+                <span>{limitation}</span>
+              </li>
             ))}
-          </div>
-        </div>
-        {guide.limitations.length > 0 ? (
-          <div className="border-t border-border pt-6 lg:mt-0">
-            <h2 className="text-xl font-semibold tracking-[-0.025em]">Limits</h2>
-            <ul className="mt-6 grid gap-0">
-              {guide.limitations.map((limitation, index) => (
-                <li
-                  key={limitation}
-                  className="grid grid-cols-[2.5rem_1fr] gap-3 border-b border-border py-4 text-sm leading-7"
-                >
-                  <span className="font-mono text-[0.62rem] tracking-[0.1em] text-signal">
-                    {String(index + 1).padStart(2, '0')}
-                  </span>
-                  <span>{limitation}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </section>
+          </ul>
+        </section>
+      ) : null}
 
       <section className="border-y border-border bg-surface/45">
         <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-20">

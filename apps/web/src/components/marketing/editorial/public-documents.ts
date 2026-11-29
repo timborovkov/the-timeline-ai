@@ -2,8 +2,11 @@ import {
   EVIDENCE_FRESHNESS_FAQS,
   EDITORIAL_GUIDES,
   EDITORIAL_PUBLICATION_NAME,
+  GUIDE_SOURCE_SECTION_INTRO,
+  GUIDE_SOURCE_SECTION_TITLE,
   HOW_IT_WORKS_ROUTE,
   GUIDES_ROUTE,
+  guideHasSourceCards,
   type GuideRoute,
 } from '@/components/marketing/editorial/content';
 import { moreLinkText } from '@/components/marketing/editorial-more';
@@ -130,14 +133,18 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
             `${step.index}. ${step.title}: ${step.body}${moreLinkText(step.more)} Output: ${step.output}`,
         ),
       },
-      {
-        title: 'Source boundaries',
-        body: 'Each provider contributes a distinct kind of evidence and keeps an explicit capability boundary.',
-        items: guide.boundaries.map(
-          (boundary) =>
-            `${boundary.provider}: ${boundary.role}. Includes: ${boundary.includes} Boundary: ${boundary.boundary}${moreLinkText(boundary.more)}`,
-        ),
-      },
+      ...(guideHasSourceCards(guide)
+        ? [
+            {
+              title: GUIDE_SOURCE_SECTION_TITLE,
+              body: GUIDE_SOURCE_SECTION_INTRO,
+              items: guide.boundaries.map(
+                (boundary) =>
+                  `${boundary.provider}: ${boundary.role}. Includes: ${boundary.includes} Boundary: ${boundary.boundary}${moreLinkText(boundary.more)}`,
+              ),
+            },
+          ]
+        : []),
       {
         title: guide.comparison.title,
         body: guide.comparison.intro,
@@ -161,6 +168,10 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
         title: faq.question,
         body: `${faq.answer}${moreLinkText(faq.more)}`,
       })),
+      {
+        title: guide.cta.title,
+        body: guide.cta.body,
+      },
     ],
   },
 }));

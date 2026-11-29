@@ -22,6 +22,9 @@ import {
   EDITORIAL_GUIDES,
   findEditorialGuideByRoute,
   GUIDE_ROUTES,
+  GUIDE_SOURCE_SECTION_INTRO,
+  GUIDE_SOURCE_SECTION_TITLE,
+  guideHasSourceCards,
 } from '@/components/marketing/editorial/content';
 import { EditorialShell } from '@/components/marketing/editorial/editorial-shell';
 import { findEditorialPublicDocument } from '@/components/marketing/editorial/public-documents';
@@ -185,7 +188,23 @@ describe('how-it-works and guide routes', () => {
       }
       expect(html).toContain('See the evidence path');
       expect(html).toContain(`>${guide.diagram.answerTitle}</h3>`);
-      expect(html).toContain('What each source contributes');
+      expect(html).toContain(`>${guide.cta.title}</h2>`);
+      expect(html).toContain(guide.cta.body);
+      expect(html).not.toContain(
+        'Each source contributes a different part of the answer. Timeline keeps those roles distinct instead of flattening everything into one activity feed.',
+      );
+      expect(html).not.toContain('lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]');
+      expect(html).not.toContain('lg:grid-cols-3');
+      expect(html).not.toContain('lg:grid-cols-2');
+      if (guideHasSourceCards(guide)) {
+        expect(html).toContain(GUIDE_SOURCE_SECTION_TITLE);
+        expect(html).toContain(GUIDE_SOURCE_SECTION_INTRO);
+        expect(html).toContain('flex flex-wrap');
+        expect(html).toContain('sm:basis-[min(100%,20rem)]');
+      } else {
+        expect(html).not.toContain(GUIDE_SOURCE_SECTION_TITLE);
+        expect(html).not.toContain(GUIDE_SOURCE_SECTION_INTRO);
+      }
       if (guide.limitations.length > 0) {
         expect(html).toContain('Limits');
       } else {
@@ -202,12 +221,21 @@ describe('how-it-works and guide routes', () => {
       expect(html).not.toContain('Try this question');
       expect(html).not.toContain('Reusable template');
       expect(html).not.toContain('Worked example · fictional');
-      for (const boundary of guide.boundaries) {
-        expect(html).toContain(renderToStaticMarkup(<>{boundary.role}</>));
-        expect(html).toContain(renderToStaticMarkup(<>{boundary.boundary}</>));
-        for (const item of moreList(boundary.more)) {
-          expect(html).toContain(`href="${item.href}"`);
-          expect(html).toContain(item.label);
+      if (guideHasSourceCards(guide)) {
+        for (const boundary of guide.boundaries) {
+          expect(html).toContain(renderToStaticMarkup(<>{boundary.role}</>));
+          expect(html).toContain(renderToStaticMarkup(<>{boundary.boundary}</>));
+          for (const item of moreList(boundary.more)) {
+            expect(html).toContain(`href="${item.href}"`);
+            expect(html).toContain(item.label);
+          }
+        }
+      } else {
+        for (const boundary of guide.boundaries) {
+          for (const item of moreList(boundary.more)) {
+            expect(html).toContain(`href="${item.href}"`);
+            expect(html).toContain(item.label);
+          }
         }
       }
       for (const step of guide.workflow) {

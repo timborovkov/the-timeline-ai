@@ -421,9 +421,14 @@ search intent. `/how-it-works` owns capture, Ask, and Approvals. `/integrations/
 own connector setup. When the query is a worked example, field cards and a styled
 example table sit immediately after the hero; the rows show filled example data and
 never a copy-paste fill-in form. Then the problem, a comparison table that ends
-on The Timeline, product screenshots, numbered setup steps, and a closing call
-to action. Limits stay in one short section near the end, at most two
-page-specific items, and may be omitted. How AI routing stays private belongs on Trust, linked from
+on The Timeline, product screenshots, numbered setup steps, source cards only
+when the walkthrough has two or more sources, and a closing call to action.
+Source cards fill the row so an odd last count is still a complete row, not an
+empty panel. A single source’s unique capture limit and integration link belong
+in a setup step or Limits, not a one-card grid. The closing block is the
+walkthrough’s tagline, supporting sentence, and Start free; do not render that
+tagline as a separate full-width section. Limits stay in one short section near
+the end, at most two page-specific items, and may be omitted. How AI routing stays private belongs on Trust, linked from
 the guide footer, not copied into every FAQ. Telegram work-group capture may
 include a bot mock of an /ask reply in a bound group, with a plain caption describing
 what the reply shows. Guide visuals do not carry illustrative or not-a-screenshot

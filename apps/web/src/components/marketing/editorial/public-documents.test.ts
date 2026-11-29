@@ -5,8 +5,11 @@ import {
   EDITORIAL_CANONICAL_ROUTES,
   EDITORIAL_GUIDES,
   EDITORIAL_PUBLICATION_NAME,
+  GUIDE_SOURCE_SECTION_INTRO,
+  GUIDE_SOURCE_SECTION_TITLE,
   GUIDES_ROUTE,
   HOW_IT_WORKS_ROUTE,
+  guideHasSourceCards,
 } from '@/components/marketing/editorial/content';
 import {
   EDITORIAL_PUBLIC_DOCUMENTS,
@@ -17,6 +20,7 @@ import {
   documentHasMarkdownTwin,
   markdownTwinPath,
   PUBLIC_DOCUMENT_REGISTRY,
+  renderPublicDocumentMarkdown,
 } from '@/lib/public-site';
 import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 const SITE_URL = 'https://thetimeline.cc';
@@ -84,10 +88,25 @@ describe('editorial public documents', () => {
 
       expect(compact).toContain(`[${guide.title}](${SITE_URL}${guide.route}.md)`);
       expect(full).toContain(`URL: ${SITE_URL}${guide.route}`);
-      expect(full).toContain(firstBoundary.boundary);
       expect(full).toContain(guide.comparison.title);
       expect(full).toContain(guide.workflowHeading);
       expect(full).toContain(guide.contextHeading);
+      expect(full).toContain(guide.cta.title);
+      expect(full).toContain(guide.cta.body);
+      const twin = renderPublicDocumentMarkdown(findEditorialPublicDocument(guide.route), SITE_URL);
+      expect(twin).toContain(guide.cta.title);
+      expect(twin).toContain(guide.cta.body);
+      if (guideHasSourceCards(guide)) {
+        expect(full).toContain(GUIDE_SOURCE_SECTION_TITLE);
+        expect(full).toContain(GUIDE_SOURCE_SECTION_INTRO);
+        expect(full).toContain(firstBoundary.boundary);
+        expect(twin).toContain(GUIDE_SOURCE_SECTION_TITLE);
+        expect(twin).toContain(GUIDE_SOURCE_SECTION_INTRO);
+        expect(twin).toContain(firstBoundary.boundary);
+      } else {
+        expect(twin).not.toContain(GUIDE_SOURCE_SECTION_TITLE);
+        expect(twin).not.toContain(GUIDE_SOURCE_SECTION_INTRO);
+      }
       if (guide.exampleTable) {
         expect(full).toContain(guide.exampleTable.heading);
       }
