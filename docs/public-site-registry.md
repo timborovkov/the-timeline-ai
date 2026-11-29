@@ -123,7 +123,8 @@ without removing its entry.
   SoftwareApplication `name` to the product entity (`The Timeline`) when a
   document's discovery title describes a page or solution. Optional USD
   `offers` on SoftwareApplication become an `Offer` or `AggregateOffer` using
-  the same Free $0 and Team $10 figures as `/pricing`. Help index and topic
+  the same Free $0 and Team $10 figures as `/pricing`. Team also carries a
+  `UnitPriceSpecification` with `unitText` `member / month`. Help index and topic
   pages render their registry JSON-LD. The registry does
   not accept arbitrary JSON-LD blobs.
 - `llms` supplies a discovery section, stable order, short summary, optional
@@ -152,8 +153,12 @@ hand-authored agent links in `llms.txt` / `llms-full.txt` provide discovery.
 Indexable HTML public documents also have Markdown twins at the same path plus
 `.md` (`/pricing.md`, `/help/agents.md`, `/faq.md`). Those twins are generated
 from the same registry `llms.sections` as `llms-full.txt`, rewritten internally
-to `/md/...`, advertised with `rel="alternate" type="text/markdown"`, and linked
-from compact `llms.txt`. The homepage has no twin. `/.well-known/llms.txt`
+to `/md/...`, advertised with `rel="alternate" type="text/markdown"` only when
+`documentHasMarkdownTwin` is true, and linked from compact `llms.txt`. Planned
+noindex pages such as `/integrations/jira` do not advertise a `.md` URL. When
+`llms.fullLabel` is set, the twin H1 is the visible page heading and the lead
+is the page summary, not the SEO title or meta description. The homepage has no
+twin. `/.well-known/llms.txt`
 aliases `/llms.txt`. The compact index starts with product context and routes research, existing-account
 setup, new-account setup, and already-connected agents separately. Installation
 steps belong in `setup.md`; tool selection and operating rules belong in `SKILL.md`.

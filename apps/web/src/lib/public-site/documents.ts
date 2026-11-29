@@ -216,7 +216,12 @@ const coreDocuments = definePublicDocuments('public-core', [
         ],
         offers: [
           { name: 'Free', price: '0', priceCurrency: 'USD' },
-          { name: 'Team', price: String(TEAM_MONTHLY_SEAT_CENTS / 100), priceCurrency: 'USD' },
+          {
+            name: 'Team',
+            price: String(TEAM_MONTHLY_SEAT_CENTS / 100),
+            priceCurrency: 'USD',
+            unitText: 'member / month',
+          },
         ],
       },
     ],

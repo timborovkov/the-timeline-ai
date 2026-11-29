@@ -34,7 +34,7 @@ export function renderPublicLlmsSections(
 ): string[] {
   return sections.flatMap((section) => [
     `${'#'.repeat(headingLevel)} ${escapeHeading(section.title)}`,
-    escapeInline(section.body),
+    ...(section.body ? [escapeInline(section.body)] : []),
     ...(section.items ?? []).map((item) => `- ${escapeInline(item)}`),
     ...(section.links ?? []).map(
       (sectionLink) =>
@@ -47,18 +47,23 @@ export function renderPublicLlmsSections(
 
 export function renderPublicDocumentMarkdown(document: PublicDocument, siteUrl: string): string {
   const htmlUrl = canonicalPublicUrl(siteUrl, document.canonicalPath);
-  const lines = [`# ${escapeHeading(document.title)}`, '', escapeInline(document.description), ''];
-  if (document.llms) {
-    const summary = document.llms.fullSummary ?? document.llms.summary;
-    if (summary && summary !== document.description) {
-      lines.push(escapeInline(summary), '');
-    }
-    lines.push(`HTML: ${htmlUrl}`, '');
-    if (document.llms.sections?.length) {
-      lines.push(...renderPublicLlmsSections(document.llms.sections, 2));
-    }
+  const llms = document.llms;
+  const heading = llms && llms.fullLabel ? llms.fullLabel : document.title;
+  const lines = [`# ${escapeHeading(heading)}`, ''];
+  if (llms && llms.fullLabel) {
+    lines.push(escapeInline(llms.fullSummary ?? llms.summary), '');
   } else {
-    lines.push(`HTML: ${htmlUrl}`, '');
+    lines.push(escapeInline(document.description), '');
+    if (llms) {
+      const summary = llms.fullSummary ?? llms.summary;
+      if (summary && summary !== document.description) {
+        lines.push(escapeInline(summary), '');
+      }
+    }
+  }
+  lines.push(`HTML: ${htmlUrl}`, '');
+  if (llms && llms.sections?.length) {
+    lines.push(...renderPublicLlmsSections(llms.sections, 2));
   }
   return withLlmsOrigin(`${lines.join('\n').trimEnd()}\n`, siteUrl);
 }

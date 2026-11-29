@@ -24,6 +24,10 @@ describe('use-case content', () => {
     expect(dailyLog?.howItWorks?.join(' ')).toContain('daily brief or weekly overview');
     expect(dailyLog?.faqs[0]?.answer).toContain('A workspace admin manages delivery');
     expect(workHistory?.boundary).toContain('not a timesheet');
+    expect(copy).not.toMatch(/Small teams/u);
+    expect(findUseCase('customer-context')?.boundary).toContain(
+      'Teams without a separate CRM can use Timeline’s people, company and deal records directly.',
+    );
     expect(workHistory?.faqs[0]?.answer).toContain('billable hours');
     expect(JSON.stringify(workHistory)).not.toMatch(
       /seamless|unlock|supercharge|game-changer|fast-paced|whether you're|whether you’re/iu,

@@ -27,6 +27,7 @@ export const FAQ_PUBLIC_DOCUMENTS = definePublicDocuments('faq', [
       section: 'primary',
       order: 22,
       label: 'Questions',
+      fullLabel: FAQ_HUB.title,
       summary: FAQ_HUB.seoDescription,
       fullSummary: FAQ_HUB.summary,
       sections: FAQ_GROUPS.map((group) => ({

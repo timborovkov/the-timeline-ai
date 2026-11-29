@@ -94,13 +94,23 @@ function structuredDataNode(
 }
 
 function softwareOffersNode(
-  offers: readonly { name: string; price: string; priceCurrency: 'USD' }[],
+  offers: readonly { name: string; price: string; priceCurrency: 'USD'; unitText?: string }[],
 ): JsonLdNode {
   const offerNodes = offers.map((offer) => ({
     '@type': 'Offer',
     name: offer.name,
     price: offer.price,
     priceCurrency: offer.priceCurrency,
+    ...(offer.unitText
+      ? {
+          priceSpecification: {
+            '@type': 'UnitPriceSpecification',
+            price: offer.price,
+            priceCurrency: offer.priceCurrency,
+            unitText: offer.unitText,
+          },
+        }
+      : {}),
   }));
   if (offerNodes.length === 1) return offerNodes[0] ?? {};
   const prices = offers

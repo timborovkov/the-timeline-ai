@@ -5,6 +5,7 @@ import { EditorialStructuredData } from '@/components/marketing/editorial/editor
 import styles from '@/components/marketing/integrations/integration-detail.module.css';
 import {
   WORKS_WITH_TOOLS,
+  worksWithStatusHeadings,
   type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
 import { findWorksWithPublicDocument } from '@/components/marketing/integrations/works-with-public-documents';
@@ -60,19 +61,11 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                 <div className={styles.preview}>
                   <div className={styles.status}>
                     <div>
-                      <h2>
-                        {tool.status === 'native-sync'
-                          ? 'What Timeline captures'
-                          : 'Without native capture'}
-                      </h2>
+                      <h2>{worksWithStatusHeadings(tool).today}</h2>
                       <p>{tool.today}</p>
                     </div>
                     <div>
-                      <h2>
-                        {tool.status === 'native-sync'
-                          ? `What stays in ${tool.name}`
-                          : 'Native capture'}
-                      </h2>
+                      <h2>{worksWithStatusHeadings(tool).later}</h2>
                       <p>{tool.later}</p>
                     </div>
                   </div>

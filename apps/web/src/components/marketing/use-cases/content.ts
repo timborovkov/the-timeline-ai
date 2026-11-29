@@ -268,7 +268,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
       },
     ],
     boundary:
-      'Small teams can use Timeline’s people, company and deal records directly. If you already use a CRM, keep it as your operational system and check the integration directory for supported access. A selected HubSpot pipeline can sync to a Timeline board.',
+      'Teams without a separate CRM can use Timeline’s people, company and deal records directly. If you already use a CRM, keep it as your operational system and check the integration directory for supported access. A selected HubSpot pipeline can sync to a Timeline board.',
     example: {
       label: 'Example',
       lines: [
@@ -423,7 +423,36 @@ export const USE_CASE_HUB = {
   title: 'Keep up with the work that matters.',
   summary:
     'The Timeline turns context from your tools and sources into a connected work record. Here’s what teams do with it.',
+  directoryHeading: 'What do you need to move forward?',
+  directoryBody: 'Start with the job. Each view keeps the evidence connected.',
 } as const;
+
+export const USE_CASE_PROCESS_HEADINGS = {
+  'team-daily-log': 'Keep the team in the loop.',
+  'work-history': 'See your week next to the team’s.',
+  'communication-trail': 'Follow the agreement back to its source.',
+  'customer-context': 'Keep the relationship in context.',
+  'task-board': 'From commitment to next step.',
+  'onboarding-and-repeat-questions': 'Give the next person a head start.',
+} as const satisfies Record<UseCaseSlug, string>;
+
+export const USE_CASE_JOB_OUTCOMES = {
+  'communication-trail': 'Find the promise. See where it was made.',
+  'customer-context': 'Keep the customer context together.',
+  'task-board': 'Turn a commitment into a proposed task.',
+  'team-daily-log': 'See what moved, and what needs attention.',
+  'work-history': 'Ask what you worked on this week.',
+  'onboarding-and-repeat-questions': 'Give the next person a running start.',
+} as const satisfies Record<UseCaseSlug, string>;
+
+export const USE_CASE_JOB_GROUPS = [
+  {
+    title: 'Understand what happened',
+    slugs: ['team-daily-log', 'work-history', 'communication-trail'],
+  },
+  { title: 'Keep work moving', slugs: ['customer-context', 'task-board'] },
+  { title: 'Share the context', slugs: ['onboarding-and-repeat-questions'] },
+] as const satisfies readonly { title: string; slugs: readonly UseCaseSlug[] }[];
 
 export const USE_CASE_CANONICAL_ROUTES = USE_CASES.map((useCase) => useCase.route);
 

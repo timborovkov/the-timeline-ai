@@ -13,10 +13,8 @@ import {
 } from '@/lib/onboarding-source-intent';
 import { platformRequestGate } from '@/lib/platform-request-gate';
 import { classifyPublicAnalyticsPath } from '@/lib/public-analytics-routes';
-import {
-  htmlMarkdownAlternatePath,
-  publicDiscoveryRewritePath,
-} from '@/lib/public-site/markdown-path';
+import { markdownAlternateForPath } from '@/lib/public-site/markdown-alternate';
+import { publicDiscoveryRewritePath } from '@/lib/public-site/markdown-path';
 import {
   hasOversizedContentLength,
   payloadTooLargeResponse,
@@ -115,12 +113,8 @@ export const proxy: ProxyHandler = async (request, context) => {
     for (const { key, value } of contentSecurityPolicyHeaders(process.env)) {
       response.headers.set(key, value);
     }
-    const markdownTwin = htmlMarkdownAlternatePath(request.nextUrl.pathname);
-    if (
-      markdownTwin &&
-      isCookieIndependentPublicRead(request) &&
-      !request.nextUrl.pathname.endsWith('.md')
-    ) {
+    const markdownTwin = markdownAlternateForPath(request.nextUrl.pathname);
+    if (markdownTwin && isCookieIndependentPublicRead(request)) {
       response.headers.append('Link', `<${markdownTwin}>; rel="alternate"; type="text/markdown"`);
     }
   }

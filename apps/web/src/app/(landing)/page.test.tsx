@@ -169,6 +169,19 @@ describe('LandingPage', () => {
       lowPrice: '0',
       highPrice: '10',
       offerCount: 2,
+      offers: [
+        { '@type': 'Offer', name: 'Free', price: '0', priceCurrency: 'USD' },
+        {
+          '@type': 'Offer',
+          name: 'Team',
+          price: '10',
+          priceCurrency: 'USD',
+          priceSpecification: {
+            '@type': 'UnitPriceSpecification',
+            unitText: 'member / month',
+          },
+        },
+      ],
     });
     expect(metadata).toMatchObject({
       title: 'A shared work record for teams and their AI agents',

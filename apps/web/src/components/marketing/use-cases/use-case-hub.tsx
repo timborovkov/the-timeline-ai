@@ -7,8 +7,10 @@ import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-fr
 import {
   findUseCase,
   findUseCaseByRoute,
-  USE_CASE_ROUTES,
   USE_CASE_HUB,
+  USE_CASE_JOB_GROUPS,
+  USE_CASE_JOB_OUTCOMES,
+  USE_CASE_ROUTES,
 } from '@/components/marketing/use-cases/content';
 import { USE_CASE_PUBLIC_DOCUMENTS } from '@/components/marketing/use-cases/public-documents';
 import styles from '@/components/marketing/use-cases/use-case-hub.module.css';
@@ -26,22 +28,6 @@ function getHubDocument() {
 
 const hubDocument = getHubDocument();
 const record = findUseCaseByRoute(USE_CASE_ROUTES.communicationTrail);
-const JOB_OUTCOMES: Record<string, string> = {
-  'communication-trail': 'Find the promise. See where it was made.',
-  'customer-context': 'Keep the customer context together.',
-  'task-board': 'Turn a commitment into a proposed task.',
-  'team-daily-log': 'See what moved, and what needs attention.',
-  'work-history': 'Ask what you worked on this week.',
-  'onboarding-and-repeat-questions': 'Give the next person a running start.',
-};
-const JOB_GROUPS = [
-  {
-    title: 'Understand what happened',
-    slugs: ['team-daily-log', 'work-history', 'communication-trail'],
-  },
-  { title: 'Keep work moving', slugs: ['customer-context', 'task-board'] },
-  { title: 'Share the context', slugs: ['onboarding-and-repeat-questions'] },
-] as const;
 
 export function UseCaseHubPage() {
   return (
@@ -65,10 +51,10 @@ export function UseCaseHubPage() {
 
       <MarketingContainer className={styles.directory}>
         <div id="choose-your-job" className={styles.directoryHeading}>
-          <h2>What do you need to move forward?</h2>
-          <p>Start with the job. Each view keeps the evidence connected.</p>
+          <h2>{USE_CASE_HUB.directoryHeading}</h2>
+          <p>{USE_CASE_HUB.directoryBody}</p>
         </div>
-        {JOB_GROUPS.map((group) => (
+        {USE_CASE_JOB_GROUPS.map((group) => (
           <section key={group.title} className={styles.group} aria-label={group.title}>
             <h3>{group.title}</h3>
             <div className={styles.jobs}>
@@ -78,7 +64,7 @@ export function UseCaseHubPage() {
                 return (
                   <Link key={useCase.route} href={useCase.route} className={styles.job}>
                     <span className={styles.jobName}>{useCase.cardTitle}</span>
-                    <h4>{JOB_OUTCOMES[slug]}</h4>
+                    <h4>{USE_CASE_JOB_OUTCOMES[slug]}</h4>
                     <p>{useCase.cardBody}</p>
                     <ArrowRight aria-hidden="true" className="size-5" />
                   </Link>

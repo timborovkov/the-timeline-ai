@@ -91,6 +91,7 @@ export type PublicStructuredDataInput =
         name: string;
         price: string;
         priceCurrency: 'USD';
+        unitText?: string;
       }[];
     };
 

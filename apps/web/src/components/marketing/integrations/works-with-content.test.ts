@@ -7,6 +7,7 @@ import {
   WORKS_WITH_TOOLS,
   findWorksWithTool,
   findWorksWithToolByRoute,
+  worksWithStatusHeadings,
 } from '@/components/marketing/integrations/works-with-content';
 
 describe('works-with content', () => {
@@ -34,7 +35,7 @@ describe('works-with content', () => {
     expect(linear.status).toBe('native-sync');
     expect(linear.today).toMatch(/Native Linear ingest/i);
     expect(jira.status).toBe('coming-soon');
-    expect(jira.today).toMatch(/Atlassian retired the endpoint/);
+    expect(jira.today).toMatch(/captured discussions about Jira work/);
     expect(notion.status).toBe('native-sync');
     expect(notion.today).toMatch(/selected pages/i);
     expect(notion.later).toContain('Launch date');
@@ -49,6 +50,14 @@ describe('works-with content', () => {
     const copy = JSON.stringify(WORKS_WITH_TOOLS);
     expect(copy).not.toMatch(/\bvs\.?\b|switch from/iu);
 
+    expect(worksWithStatusHeadings(linear)).toEqual({
+      today: 'What Timeline captures',
+      later: 'What stays in Linear',
+    });
+    expect(worksWithStatusHeadings(jira)).toEqual({
+      today: 'Without native capture',
+      later: 'Native capture',
+    });
     expect(hubspot.statusLabel).toBe('Native sync');
     expect(jira.statusLabel).toBe('Native capture planned');
     expect(linear.statusLabel).toBe('Native sync');

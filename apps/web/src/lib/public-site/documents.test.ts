@@ -26,6 +26,21 @@ describe('core public documents', () => {
         lowPrice: '0',
         highPrice: '10',
         offerCount: 2,
+        offers: [
+          { '@type': 'Offer', name: 'Free', price: '0', priceCurrency: 'USD' },
+          {
+            '@type': 'Offer',
+            name: 'Team',
+            price: '10',
+            priceCurrency: 'USD',
+            priceSpecification: {
+              '@type': 'UnitPriceSpecification',
+              price: '10',
+              priceCurrency: 'USD',
+              unitText: 'member / month',
+            },
+          },
+        ],
       },
     });
   });

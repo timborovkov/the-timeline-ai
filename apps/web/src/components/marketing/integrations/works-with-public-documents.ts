@@ -1,5 +1,6 @@
 import {
   WORKS_WITH_PAGE_TOOLS,
+  worksWithStatusHeadings,
   type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
 import { definePublicDocuments } from '@/lib/public-site/registry';
@@ -50,11 +51,11 @@ export const WORKS_WITH_PUBLIC_DOCUMENTS = definePublicDocuments(
             sections: [
               { title: 'How it plugs in', body: tool.howItPlugsIn },
               {
-                title: 'What Timeline captures',
+                title: worksWithStatusHeadings(tool).today,
                 body: tool.today,
               },
               {
-                title: `What stays in ${tool.name}`,
+                title: worksWithStatusHeadings(tool).later,
                 body: tool.later,
               },
               { title: 'Just getting started', body: tool.gettingStarted },

@@ -45,6 +45,7 @@ describe('llms text files', () => {
     expect(text).toContain('[Landing page](https://thetimeline.cc/)');
     expect(text).toContain('[Questions](https://thetimeline.cc/faq.md)');
     expect(text).toContain('[Work history](https://thetimeline.cc/use-cases/work-history.md)');
+    expect(text).toContain('VS Code / GitHub Copilot');
     expect(text).toContain('[Trust and security](https://thetimeline.cc/trust.md)');
     expect(text).toContain('[Cookies and similar technologies](https://thetimeline.cc/cookies.md)');
     expect(text).toContain('[llms-full.txt](https://thetimeline.cc/llms-full.txt)');

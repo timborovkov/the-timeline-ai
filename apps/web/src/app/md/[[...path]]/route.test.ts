@@ -33,14 +33,22 @@ describe('public markdown twin route', () => {
     process.env.AUTH_URL = 'https://thetimeline.cc';
     const history = await getTwin(['use-cases', 'work-history']);
     expect(history.status).toBe(200);
-    expect(await history.text()).toContain('not a timesheet');
+    const historyBody = await history.text();
+    expect(historyBody).toContain('# See what you worked on.');
+    expect(historyBody).toContain('not a timesheet');
+    expect(historyBody).not.toContain('# See what you worked on this week');
+    expect(historyBody).not.toContain('## Direct answer');
 
     const faq = await getTwin(['faq']);
     expect(faq.status).toBe(200);
     const faqBody = await faq.text();
+    expect(faqBody).toContain('# Common questions.');
     expect(faqBody).toContain('What counts as a paid member?');
     expect(faqBody).toContain('Open Pricing');
     expect(faqBody).not.toContain('Answers from the Pricing page');
+    expect(faqBody).not.toContain(
+      'Answers about pricing, evidence, and use cases, taken from those pages.',
+    );
   });
 
   it('returns 404 for unknown or machine documents', async () => {

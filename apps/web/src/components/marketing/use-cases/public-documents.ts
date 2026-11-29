@@ -1,6 +1,9 @@
 import { PRODUCT_TOUR } from '@/components/marketing/product-tour/content';
 import {
+  findUseCase,
   USE_CASE_HUB,
+  USE_CASE_JOB_GROUPS,
+  USE_CASE_PROCESS_HEADINGS,
   USE_CASES,
   type UseCaseContent,
 } from '@/components/marketing/use-cases/content';
@@ -12,21 +15,20 @@ const PRODUCT_TOUR_REVIEW_DATE = '2026-11-24' as const;
 
 function useCaseLlmsSections(useCase: UseCaseContent): readonly PublicLlmsContentSection[] {
   return [
-    {
-      title: 'Direct answer',
-      body: `${useCase.title} ${useCase.summary}`,
-    },
-    ...(useCase.howItWorks ? [{ title: 'How it works', body: useCase.howItWorks.join(' ') }] : []),
+    ...(useCase.howItWorks
+      ? [{ title: USE_CASE_PROCESS_HEADINGS[useCase.slug], body: useCase.howItWorks.join(' ') }]
+      : []),
     {
       title: 'Example',
       body: useCase.example.title ?? useCase.example.label,
       items: [...useCase.example.lines],
     },
     ...(useCase.needs ? [{ title: 'What it needs', body: useCase.needs }] : []),
-    ...(useCase.boundary ? [{ title: 'Boundary', body: useCase.boundary }] : []),
+    ...(useCase.whoItsFor ? [{ title: 'Who it’s for', body: useCase.whoItsFor }] : []),
+    ...(useCase.boundary ? [{ title: 'What to know', body: useCase.boundary }] : []),
     {
       title: 'Common questions.',
-      body: useCase.faqs.map((faq) => `${faq.question} ${faq.answer}`).join(' '),
+      body: '',
       items: useCase.faqs.map((faq) => `${faq.question} ${faq.answer}`),
     },
   ];
@@ -56,18 +58,28 @@ export const USE_CASE_PUBLIC_DOCUMENTS = definePublicDocuments('use-cases', [
       section: 'use-cases',
       order: 0,
       label: 'Use cases',
+      fullLabel: USE_CASE_HUB.title,
       summary: USE_CASE_HUB.seoDescription,
       fullSummary: USE_CASE_HUB.summary,
       sections: [
         {
-          title: 'Ways to keep up with work',
-          body: USE_CASE_HUB.summary,
-          items: USE_CASES.map((useCase) => `${useCase.cardTitle}: ${useCase.cardBody}`),
-          links: USE_CASES.map((useCase) => ({
-            label: useCase.navLabel,
-            href: useCase.route,
-          })),
+          title: USE_CASE_HUB.directoryHeading,
+          body: USE_CASE_HUB.directoryBody,
         },
+        ...USE_CASE_JOB_GROUPS.map((group) => ({
+          title: group.title,
+          body: '',
+          items: group.slugs.map((slug) => {
+            const useCase = findUseCase(slug);
+            if (!useCase) throw new Error(`Missing use case: ${slug}`);
+            return `${useCase.cardTitle}: ${useCase.cardBody}`;
+          }),
+          links: group.slugs.map((slug) => {
+            const useCase = findUseCase(slug);
+            if (!useCase) throw new Error(`Missing use case: ${slug}`);
+            return { label: useCase.navLabel, href: useCase.route };
+          }),
+        })),
       ],
     },
   },
@@ -106,6 +118,7 @@ export const USE_CASE_PUBLIC_DOCUMENTS = definePublicDocuments('use-cases', [
       section: 'use-cases',
       order: (index + 1) * 10,
       label: useCase.navLabel,
+      fullLabel: useCase.title,
       summary: useCase.seoDescription,
       fullSummary: useCase.summary,
       sections: useCaseLlmsSections(useCase),

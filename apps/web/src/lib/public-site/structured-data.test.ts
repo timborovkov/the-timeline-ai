@@ -71,7 +71,7 @@ describe('public structured data', () => {
             operatingSystem: 'Web',
             offers: [
               { name: 'Free', price: '0', priceCurrency: 'USD' },
-              { name: 'Team', price: '10', priceCurrency: 'USD' },
+              { name: 'Team', price: '10', priceCurrency: 'USD', unitText: 'member / month' },
             ],
           },
         ],
@@ -90,7 +90,18 @@ describe('public structured data', () => {
         offerCount: 2,
         offers: [
           { '@type': 'Offer', name: 'Free', price: '0', priceCurrency: 'USD' },
-          { '@type': 'Offer', name: 'Team', price: '10', priceCurrency: 'USD' },
+          {
+            '@type': 'Offer',
+            name: 'Team',
+            price: '10',
+            priceCurrency: 'USD',
+            priceSpecification: {
+              '@type': 'UnitPriceSpecification',
+              price: '10',
+              priceCurrency: 'USD',
+              unitText: 'member / month',
+            },
+          },
         ],
       },
     });

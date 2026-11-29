@@ -1,5 +1,6 @@
 export { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 export { metadataForPublicDocument } from '@/lib/public-site/metadata';
+export { markdownAlternateForPath } from '@/lib/public-site/markdown-alternate';
 export {
   documentHasMarkdownTwin,
   htmlMarkdownAlternatePath,
