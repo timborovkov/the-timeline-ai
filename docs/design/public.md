@@ -109,7 +109,7 @@ columns on phones, with 44px-tall link and cookie-setting targets. Mobile homepa
 the hero starts at 40px and stacks its evidence example below the opening copy.
 `/compare` is a
 thin hub for head-to-head pages versus Day AI, Folk, Glean, Geekbot, Suda,
-MemoryCrow, and Achiral. Those pages keep the honest “vs” framing and also
+MemoryCrow, Achiral, GBrain, and Granola. Those pages keep the honest “vs” framing and also
 target “[competitor] alternatives” on the existing URLs rather than extra
 doorway routes; every competitor fact cites and links that competitor's own
 site. Notion stays under Integrations, never as a vs page.
@@ -445,11 +445,12 @@ Specialized pages retain their own search intent and capability boundaries in th
 [public document registry](../public-site-registry.md).
 
 OG and Twitter cards share the 1200 × 630 format, the official mark, Switzer,
-near-black background, and lime emphasis. The default artwork presents the
-living record. Pricing, Product tour, and selected guides use their own
-headlines and show the options or steps covered on the page. Static social
-font subsets and their generation instructions live
-in `apps/web/public/fonts/switzer/SOCIAL-FONTS.md`.
+near-black background, and lime emphasis. Every public HTML page sets `og:image`
+and `twitter:image` to a unique `/social/<id>` PNG that shows that page's title
+and section label. Pricing, Product tour, and selected guides also show the
+options or steps covered on the page. `/opengraph-image` remains the fallback
+for routes without a public document. Static social font subsets and their
+generation instructions live in `apps/web/public/fonts/switzer/SOCIAL-FONTS.md`.
 
 ## Invitation recovery
 

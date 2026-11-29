@@ -275,7 +275,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
       },
     ],
     boundary:
-      'Teams without a separate CRM can use Timeline’s people, company and deal records directly. If you already use a CRM, keep it as your operational system and check the integration directory for supported access. A selected HubSpot pipeline can sync to a Timeline board.',
+      'People, company and deal records live in the same work record, so contacts stay current without a separate tool. If those records already live in another system, keep that system as the operational source and check the integration directory for supported access. A selected HubSpot pipeline can sync to a Timeline board.',
     example: {
       label: 'Example',
       lines: [

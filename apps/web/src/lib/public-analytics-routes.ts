@@ -27,6 +27,8 @@ export const PUBLIC_ANALYTICS_ROUTES = Object.freeze({
   '/compare/the-timeline-vs-suda': 'compare_suda',
   '/compare/the-timeline-vs-memorycrow': 'compare_memorycrow',
   '/compare/the-timeline-vs-achiral': 'compare_achiral',
+  '/compare/the-timeline-vs-gbrain': 'compare_gbrain',
+  '/compare/the-timeline-vs-granola': 'compare_granola',
   '/agents': 'agents',
   '/use-cases/team-daily-log': 'use_case_team_daily_log',
   '/use-cases/work-history': 'use_case_work_history',

@@ -58,7 +58,7 @@ describe('editorial metadata', () => {
   it.each(EDITORIAL_GUIDES)('publishes Article metadata for $route', (guide) => {
     const metadata = createGuideMetadata(guide);
 
-    expect(metadata.title).toBe(guide.title);
+    expect(metadata.title).toBe(guide.seoTitle ?? guide.title);
     expect(metadata.description).toBe(guide.summary);
     expect(metadata.alternates).toEqual({
       canonical: guide.route,

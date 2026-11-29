@@ -114,6 +114,8 @@ describe('PublicShell', () => {
     expect(html).toContain('vs Suda');
     expect(html).toContain('vs MemoryCrow');
     expect(html).toContain('vs Achiral');
+    expect(html).toContain('vs GBrain');
+    expect(html).toContain('vs Granola');
     expect(html).not.toContain('HubSpot · Coming soon');
     expect(html).not.toContain('Attio · Coming soon');
     expect(html).not.toContain('Pipedrive · Coming soon');

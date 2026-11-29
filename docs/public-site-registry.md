@@ -7,8 +7,9 @@ single source for canonical public paths, sitemap discovery, `llms.txt`,
 Public route content and UI remain owned by their feature modules. The homepage
 uses shared positioning from `apps/web/src/lib/product-positioning.ts`, also used
 by root metadata defaults and the manifest. Keep specialized page descriptions
-specific to their supported capabilities; shared social artwork follows the
-[public-site design patterns](design/public.md#search-and-social-previews).
+specific to their supported capabilities. Each public HTML page gets its own
+Open Graph and Twitter image from the social card catalog; the layout follows
+the [public-site design patterns](design/public.md#search-and-social-previews).
 
 ## Contribution interface
 
@@ -86,7 +87,7 @@ and appear in the footer Use cases column. Compare documents live beside
 their shared page content under
 [`components/marketing/compare`](../apps/web/src/components/marketing/compare)
 and appear under Resources in the footer as head-to-head pages versus Day AI,
-Folk, Glean, Geekbot, Suda, MemoryCrow, and Achiral. SEO titles and
+Folk, Glean, Geekbot, Suda, MemoryCrow, Achiral, GBrain, and Granola. SEO titles and
 descriptions on those vs URLs also name each as a competitor alternative so
 people searching `[competitor] alternatives` can land on the cited comparison.
 Each comparison owns its page review date and its baseline claim check date.

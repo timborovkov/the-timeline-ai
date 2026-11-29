@@ -28,7 +28,7 @@ describe('use-case content', () => {
     expect(JSON.stringify(workHistory)).not.toContain('personal recap');
     expect(copy).not.toMatch(/Small teams/u);
     expect(findUseCase('customer-context')?.boundary).toContain(
-      'Teams without a separate CRM can use Timeline’s people, company and deal records directly.',
+      'People, company and deal records live in the same work record, so contacts stay current without a separate tool.',
     );
     expect(workHistory?.faqs[0]?.answer).toContain('billable hours');
     expect(JSON.stringify(workHistory)).not.toMatch(

@@ -11,6 +11,8 @@ export const COMPARE_SLUGS = [
   'the-timeline-vs-suda',
   'the-timeline-vs-memorycrow',
   'the-timeline-vs-achiral',
+  'the-timeline-vs-gbrain',
+  'the-timeline-vs-granola',
 ] as const;
 
 type CompareSlug = (typeof COMPARE_SLUGS)[number];
@@ -45,6 +47,8 @@ export interface ComparePageContent {
   seoTitle: string;
   seoDescription: string;
   competitorUrl: `https://${string}`;
+  /** Extra first-party hosts besides the competitor URL host, such as GitHub plus a hosted product. */
+  citationHosts?: readonly string[];
   dates: PublicDocumentDates;
   factsReviewedOn: PublicIsoDate;
   facts: readonly CompareFact[];
@@ -53,15 +57,16 @@ export interface ComparePageContent {
   whenCompetitorBetter: string;
 }
 
+export const COMPARE_ALTERNATIVES_PHRASE =
+  'Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow, Achiral, GBrain or Granola alternatives';
+
 export const COMPARE_HUB = {
   route: COMPARE_HUB_ROUTE,
-  dates: { modified: '2026-11-06', reviewed: '2026-11-06' },
+  dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
   title: 'See how The Timeline sits next to other tools.',
-  summary:
-    "Looking for Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow or Achiral alternatives? Head-to-head pages cite each competitor's own site. Unverified claims are left out. How existing tools plug in lives under Integrations.",
+  summary: `Looking for ${COMPARE_ALTERNATIVES_PHRASE}? Head-to-head pages cite each competitor's own site. Unverified claims are left out. How existing tools plug in lives under Integrations.`,
   seoTitle: 'Compare The Timeline',
-  seoDescription:
-    "Looking for Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow or Achiral alternatives? Compare each with The Timeline. Facts cite each company's own site.",
+  seoDescription: `Looking for ${COMPARE_ALTERNATIVES_PHRASE}? Compare each with The Timeline. Facts cite each company's own site.`,
 } as const;
 
 export const COMPARE_PAGES: readonly ComparePageContent[] = [
@@ -348,6 +353,104 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       'The Timeline builds a cited chronology of decisions, promises and handoffs from Slack, Telegram, email, calls and docs. People ask with citations and review changes that need a decision. Eligible routine changes apply under workspace policy and appear in history. Agents read and contribute to that same record through MCP, remember, email or webhook. It is not an emergent-memory platform of personal executive assistants plus org-wide Chiro, and it does not model memory as ACT-R decay and activation.',
     whenCompetitorBetter:
       'Choose Achiral when you want organic org memory plus collaborative assistants (shared Chiro and a personal assistant per member), a decay and activation lifecycle, and connectors across Slack, Teams, Notion, HubSpot and more. That is the product Achiral publishes on achiral.ai.',
+  },
+  {
+    slug: 'the-timeline-vs-gbrain',
+    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    factsReviewedOn: '2026-11-29',
+    route: '/compare/the-timeline-vs-gbrain',
+    name: 'GBrain',
+    navLabel: 'The Timeline vs GBrain',
+    title: 'The Timeline vs GBrain',
+    summary:
+      'GBrain is an open-source Markdown company brain that agents search before they answer, with optional hosted gbrain.io. The Timeline is a GBrain alternative only as a cited work record from Slack, Telegram, email, calls, Notion and HubSpot, with sources and Approvals, not as a self-hosted facts.md folder.',
+    seoTitle: 'GBrain alternatives: The Timeline vs GBrain',
+    seoDescription:
+      'Looking for GBrain alternatives? Compare The Timeline vs GBrain. GBrain publishes a Markdown company brain agents search before they answer. The Timeline is a cited work record. Facts from github.com/garrytan/gbrain and gbrain.io.',
+    competitorUrl: 'https://github.com/garrytan/gbrain',
+    citationHosts: ['gbrain.io'],
+    facts: [
+      {
+        claim:
+          'GBrain describes itself as one brain for you and your company, read by every agent you use. Put notes and company docs in one place: a facts page, a decisions log, and call transcripts. Claude Code, Codex and other agents look there before they answer.',
+        source: { href: 'https://github.com/garrytan/gbrain', label: 'github.com/garrytan/gbrain' },
+      },
+      {
+        claim:
+          'GBrain is MIT-licensed and free to self-host, and it starts with no API keys. gbrain.io is optional paid hosting.',
+        source: { href: 'https://github.com/garrytan/gbrain', label: 'github.com/garrytan/gbrain' },
+      },
+      {
+        claim:
+          'You point GBrain at Markdown folders: facts.md for numbers and statements agents may repeat, decisions.md for each decision with its date, reason and who made it, and call transcripts saved as .md files. Then you run gbrain sync --all after edits.',
+        source: { href: 'https://github.com/garrytan/gbrain', label: 'github.com/garrytan/gbrain' },
+      },
+      {
+        claim:
+          'GBrain says it is not a data warehouse or analytics store, and to keep ads, analytics, CRM and payment data in the warehouse and connect the agent separately.',
+        source: { href: 'https://github.com/garrytan/gbrain', label: 'github.com/garrytan/gbrain' },
+      },
+      {
+        claim:
+          'The company-brain tutorial describes shared institutional memory with each person seeing only what they are allowed to see, including per-user OAuth scoping. It also presents gbrain.io as hosted GBrain: one brain the whole team prompts together, accounts connected once with a permission level for each AI, and pricing per workspace rather than per person.',
+        source: {
+          href: 'https://github.com/garrytan/gbrain/blob/master/docs/tutorials/company-brain.md',
+          label: 'github.com/garrytan/gbrain company-brain tutorial',
+        },
+      },
+      {
+        claim:
+          "gbrain.io describes the hosted product as the whole team's memory, skills and accounts, in every AI the team uses: one memory in the AI each person already uses, as plain files the team owns.",
+        source: { href: 'https://gbrain.io', label: 'gbrain.io' },
+      },
+    ],
+    timelineSide:
+      'The Timeline captures selected Slack, Telegram, email, calls, Notion pages and HubSpot pipeline changes as the work happens, then keeps objects current with sources and Approvals. It does not ask the team to maintain Markdown folders as the source of truth, and it is not a self-hosted Claude Code or Codex plugin.',
+    more: { href: '/guides/what-is-a-company-brain', label: 'What is a company brain' },
+    whenCompetitorBetter:
+      'Choose GBrain when you want a Markdown company brain you can self-host, or the hosted gbrain.io product that puts one team memory inside the AI each person already uses, and you are willing to write and keep those files current. That is the product documented on github.com/garrytan/gbrain.',
+  },
+  {
+    slug: 'the-timeline-vs-granola',
+    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    factsReviewedOn: '2026-11-29',
+    route: '/compare/the-timeline-vs-granola',
+    name: 'Granola',
+    navLabel: 'The Timeline vs Granola',
+    title: 'The Timeline vs Granola',
+    summary:
+      'Granola is an AI notepad for back-to-back meetings: notes, transcripts and action items from calls, without a meeting bot. The Timeline is a Granola alternative only as a cited work record that stays current from Slack, Telegram, email, calls, Notion and HubSpot, with sources and Approvals, not as a meeting notepad.',
+    seoTitle: 'Granola alternatives: The Timeline vs Granola',
+    seoDescription:
+      'Looking for Granola alternatives? Compare The Timeline vs Granola. Granola publishes an AI notepad for meeting notes and transcripts from calls. The Timeline is a cited work record from Slack, Telegram, email, calls, Notion and HubSpot. Facts from granola.ai.',
+    competitorUrl: 'https://www.granola.ai',
+    facts: [
+      {
+        claim:
+          'Granola describes itself as the AI notepad for back-to-back meetings: notes, actions and memory, without a meeting bot. It uses computer audio so it does not invite a bot, and it works with Zoom, Google Meet, Teams and other meeting apps.',
+        source: { href: 'https://www.granola.ai', label: 'granola.ai' },
+      },
+      {
+        claim:
+          'Granola syncs with the calendar and prepares a Brief before every external meeting. After the meeting, notes, action items and follow-ups are ready. Notes are private by default and can be shared.',
+        source: { href: 'https://www.granola.ai', label: 'granola.ai' },
+      },
+      {
+        claim:
+          'Granola publishes an MCP connector so AI apps can use meeting notes without copy-pasting transcripts.',
+        source: { href: 'https://www.granola.ai', label: 'granola.ai' },
+      },
+      {
+        claim:
+          'Granola publishes Basic at $0 per user per month with 30-day meeting history; Business at $14 per user per month with unlimited history, advanced integrations with Attio, Notion, HubSpot, Affinity and Zapier, MCP in apps, and API access; and Enterprise at $35 per user per month with SSO, org-wide admin controls, and HIPAA-compliant workspaces. Slack integrations are included on every plan. Granola states it is SOC 2 Type II certified on every plan.',
+        source: { href: 'https://www.granola.ai/pricing', label: 'granola.ai/pricing' },
+      },
+    ],
+    timelineSide:
+      "The Timeline keeps a team's whole work record current from selected Slack, Telegram, email, calls, Notion pages and HubSpot pipeline changes, with sources on every line and Approvals for proposed canonical writes. Meeting capture is one source among those, not the product. It is not an AI notepad that transcribes device audio in Zoom, Google Meet or Teams without inviting a meeting bot.",
+    more: { href: '/guides/what-is-a-company-brain', label: 'What is a company brain' },
+    whenCompetitorBetter:
+      'Choose Granola when you want an AI notepad for back-to-back meetings that transcribes from device audio without inviting a meeting bot, with calendar briefs, notes and action items after the call. That is the product Granola publishes on granola.ai.',
   },
 ];
 

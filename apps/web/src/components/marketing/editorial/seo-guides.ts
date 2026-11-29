@@ -4,12 +4,13 @@ export const SEO_GUIDES = [
   {
     slug: 'decision-log-template',
     route: '/guides/decision-log-template',
-    title: 'Decision log template: what a decision log is, with examples',
+    title: 'Why keep a decision log, and how to keep it current',
+    seoTitle: 'Decision log template: why keep one and how to keep it current',
     shortTitle: 'Decision log',
     summary:
-      'A decision log is a dated list of choices, each with a source. Spreadsheets die when nobody updates them. The Timeline keeps the log as a decision object linked to captured Slack, Telegram, email, calls, Notion, and HubSpot.',
+      'Keep a decision log so the next person can see the choice, owner, reason, and a source. Log a row when a choice is settled. The Timeline keeps decision objects current from captured Slack, Telegram, email and calls, with sources and status.',
     machineSummary:
-      'A decision log records the decision, date, owner, rationale, alternatives, source, and status. The Timeline stores that as a decision object with statuses draft, proposed, accepted, and rejected, linked to captured Slack, Telegram, email, calls, selected Notion pages, and selected HubSpot pipeline changes. Ask: what did we decide about X and why.',
+      'Why keep a decision log: the next person inherits the reason, not only the outcome. How: log when a choice is settled, name the owner, keep the log next to the work, and review it when the work changes. Record decision, date, owner, rationale, alternatives, source, and status once. Logs die when nobody updates them. The Timeline keeps decision objects current from captured Slack, Telegram, email and calls, with sources and status draft, proposed, accepted, and rejected. Ask: what did we decide about X and why.',
     nativeConnectors: ['Slack', 'Telegram'],
     topics: [
       'decision log template',
@@ -18,13 +19,13 @@ export const SEO_GUIDES = [
       'what is a decision log',
     ],
     answer: {
-      title: 'A dated list of choices, each with a source.',
-      body: 'A decision log is the memory of what was settled, not a task list. The Timeline stores each choice as a decision object whose status is draft, proposed, accepted, or rejected, with a link back to the captured evidence.',
+      title: 'So the next person inherits the reason, not only the outcome.',
+      body: 'A decision log is the memory of what was settled, not a task list. Without it, a later owner reconstructs the debate from chat, and the same argument starts again.',
       checklist: [
-        'Capture the conversation that settled the choice.',
-        'Keep a source the next person can open.',
-        'Use draft, proposed, accepted, or rejected.',
-        'Ask what you decided about X and why.',
+        'The next owner should not have to reconstruct the debate from chat.',
+        'The reason belongs with the choice, not in someone’s head.',
+        'It should be obvious whether the choice is still open, settled, or reversed.',
+        'There should be a source the next person can open.',
       ],
     },
     fields: {
@@ -98,10 +99,10 @@ export const SEO_GUIDES = [
       ],
     },
     context: [
-      'A spreadsheet starts complete and then goes stale. The next person inherits the outcome without the reason, then reopens the same debate.',
-      'The Timeline captures later Slack, Telegram, email, and calls onto the chronology with a source link. Selected Notion pages and HubSpot pipeline changes join as cited evidence. Explicit decision language can become a decision object. Ask: what did we decide about X and why.',
+      'Log a row when a choice is settled, not while it is still being argued. The owner of the choice owns the row. Keep the log next to the work, where people already look, not in a sheet nobody opens. Reopen it when the work changes, not on a ritual that nobody keeps.',
+      'Decision logs die when nobody updates them. A complete sheet goes stale, the next person inherits the outcome without the reason, and the debate restarts in a new thread.',
     ],
-    contextHeading: 'The log dies when nobody updates it.',
+    contextHeading: 'How to keep a decision log, and why logs die.',
     comparison: {
       title: 'Decision log versus ADR',
       intro:
@@ -135,42 +136,41 @@ export const SEO_GUIDES = [
         },
       ],
     },
-    workflowHeading: 'Keep the log on the chronology.',
+    workflowHeading: 'How The Timeline keeps the log current.',
     workflowIntro:
-      'Capture the conversations, add the written or deal evidence, ask the question, then review canonical writes.',
+      'Decision objects stay on the chronology. Later Slack, Telegram, email and calls attach with a source and a status, so you are not maintaining a second sheet.',
     workflow: [
       {
         index: '01',
-        title: 'Capture where the choice was spoken',
+        title: 'Capture the conversation that settled the choice',
         body: 'Connect Slack, bind Telegram, forward email, or use an authorized transcript. Confirm a known message appears. Older threads are not imported.',
         more: { href: '/how-it-works', label: 'How capture works' },
-        output: 'A source the next person can open.',
+        output: 'Captured Slack, Telegram, email, or a call on the chronology.',
       },
       {
         index: '02',
-        title: 'Add the written brief or the deal evidence',
-        body: 'Selected Notion pages and HubSpot pipeline changes join as cited evidence. They do not invent the decision row.',
-        more: { href: '/integrations/notion', label: 'Notion capture' },
-        output: 'The extra sources the spoken decision still needs.',
+        title: 'Keep a decision object with a source and a status',
+        body: 'Explicit decision language can become a decision object. Selected Notion pages and HubSpot pipeline changes can join as cited evidence; they do not invent the row.',
+        output: 'A decision object linked to evidence.',
       },
       {
         index: '03',
-        title: 'Ask what you decided, and why',
-        body: 'In Ask, use a question such as “what did we decide about X and why.” Name the project and the dates. Require the decision, owner, alternatives, status, and a citation. Mark unknown fields instead of guessing.',
-        output: 'A draft list with gaps visible.',
+        title: 'Let later messages update the same object',
+        body: 'A later Slack thread, Telegram voice note, email, or call can reverse or qualify the earlier call. The object stays current because those sources land on the same chronology.',
+        output: 'New evidence on the existing decision.',
       },
       {
         index: '04',
-        title: 'Open the source behind each row',
-        body: 'A later message can reverse the earlier call. Rejected alternatives belong with the decision so the debate does not restart from scratch.',
-        output: 'A checked reason, not a rumour.',
+        title: 'Ask what you decided about X, and why',
+        body: 'In Ask, name the project and the dates. Require a citation. Mark unknown fields instead of guessing.',
+        output: 'A cited answer you can check.',
       },
       {
         index: '05',
         title: 'Let Approvals hold canonical writes',
-        body: 'A decision object has owner and status draft, proposed, accepted, or rejected. A cited answer does not approve a proposed change by itself.',
+        body: 'A cited answer does not approve a proposed change by itself. Review writes to owner or status in Approvals.',
         more: { href: '/how-it-works', label: 'How Approvals work' },
-        output: 'A decision object with cited activity.',
+        output: 'A decision object whose changes are reviewed.',
       },
     ],
     boundaries: [
@@ -263,19 +263,13 @@ export const SEO_GUIDES = [
       {
         question: 'What is a decision log?',
         answer:
-          'A dated list of choices, each with a source. It is the memory of what was settled, not a task list. The seven fields above are the log.',
+          'The memory of what was settled: a dated list of choices. The seven fields above are the log.',
       },
       {
-        question: 'Does The Timeline fill the log from Slack and Telegram automatically?',
+        question: 'Does The Timeline keep the log current from Slack and Telegram?',
         answer:
-          'After selected Slack channels or a bound Telegram group are linked, later messages land with a source link. Explicit decision language can become a decision-object proposal.',
+          'After selected Slack channels or a bound Telegram group are linked, later messages land with a source link. Explicit decision language can become a decision-object proposal. Forwarded email and authorized call transcripts join the same chronology.',
         more: { href: '/how-it-works', label: 'How capture and review work' },
-      },
-      {
-        question: 'Do Notion and HubSpot write the decision row?',
-        answer:
-          'Selected Notion pages and selected HubSpot pipeline changes land as cited evidence with source links. They do not silently write the decision object.',
-        more: { href: '/integrations/notion', label: 'Notion capture' },
       },
       {
         question: 'When should I write an ADR instead?',
@@ -329,6 +323,7 @@ export const SEO_GUIDES = [
       'company brain ai',
       'what is a company brain',
       'how to build a company brain',
+      'gbrain',
     ],
     answer: {
       title: 'Shared context with owners, decisions, and sources.',
@@ -341,8 +336,8 @@ export const SEO_GUIDES = [
       ],
     },
     context: [
-      'People looking for a company brain, or company brain AI, usually want one place agents can read. The product shape still matters.',
-      'Build from sources you can share. Visibility and review are part of the design.',
+      'People looking for a company brain, or company brain AI, usually want one place agents can read. Garry Tan of Y Combinator popularized the idea that every company should have a brain, and open-sourced GBrain as one Markdown shape of that idea.',
+      'The Timeline captures Slack, Telegram, email, calls, selected Notion pages, and selected HubSpot pipeline changes as the work happens, then keeps objects (tasks, people, projects, decisions, deals) current with sources and Approvals, instead of relying on people writing those docs. Visibility and review are part of the design.',
     ],
     contextHeading: 'A company brain has to answer with sources.',
     comparison: {
@@ -394,6 +389,8 @@ export const SEO_GUIDES = [
         title: 'Pick the shape you actually need',
         body: 'Pick wiki, search, or a work record.',
         more: [
+          { href: '/compare/the-timeline-vs-gbrain', label: 'The Timeline vs GBrain' },
+          { href: '/compare/the-timeline-vs-granola', label: 'The Timeline vs Granola' },
           { href: '/compare/the-timeline-vs-suda', label: 'The Timeline vs Suda' },
           { href: '/compare/the-timeline-vs-glean', label: 'The Timeline vs Glean' },
         ],
@@ -507,6 +504,18 @@ export const SEO_GUIDES = [
           { href: '/compare/the-timeline-vs-suda', label: 'The Timeline vs Suda' },
           { href: '/compare/the-timeline-vs-glean', label: 'The Timeline vs Glean' },
         ],
+      },
+      {
+        question: 'How does The Timeline compare with GBrain?',
+        answer:
+          'The cited comparison is on The Timeline vs GBrain. This guide does not repeat that page.',
+        more: { href: '/compare/the-timeline-vs-gbrain', label: 'The Timeline vs GBrain' },
+      },
+      {
+        question: 'How does The Timeline compare with meeting notes from calls?',
+        answer:
+          'Meeting notes and transcripts from calls are a different job from a work record that stays current from Slack, Telegram, email, calls, Notion and HubSpot. The cited comparison is on The Timeline vs Granola.',
+        more: { href: '/compare/the-timeline-vs-granola', label: 'The Timeline vs Granola' },
       },
       {
         question: 'How do I build a company brain?',

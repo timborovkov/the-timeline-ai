@@ -2,6 +2,7 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import {
+  COMPARE_ALTERNATIVES_PHRASE,
   COMPARE_HUB,
   COMPARE_PAGES,
   COMPARE_SLUGS,
@@ -13,9 +14,9 @@ import {
 import { COMPARE_NAV_ITEMS } from '@/components/marketing/copy';
 
 describe('compare content', () => {
-  it('publishes a hub, seven cited head-to-head pages, and legacy works-with redirects', () => {
+  it('publishes a hub, nine cited head-to-head pages, and legacy works-with redirects', () => {
     expect(COMPARE_HUB.route).toBe('/compare');
-    expect(COMPARE_PAGES).toHaveLength(7);
+    expect(COMPARE_PAGES).toHaveLength(9);
     expect(COMPARE_PAGES.map((page) => page.slug)).toEqual([...COMPARE_SLUGS]);
     expect(COMPARE_NAV_ITEMS.map((item) => item.href)).toEqual(
       COMPARE_PAGES.map((page) => page.route),
@@ -54,7 +55,7 @@ describe('compare content', () => {
   });
 
   it('does not invent Telegram gaps or developer-memory vs pages', () => {
-    expect(COMPARE_HUB.summary).toContain('Suda, MemoryCrow or Achiral alternatives');
+    expect(COMPARE_HUB.summary).toContain(COMPARE_ALTERNATIVES_PHRASE);
     expect(COMPARE_HUB.seoTitle).toBe('Compare The Timeline');
 
     for (const page of COMPARE_PAGES) {
@@ -77,9 +78,32 @@ describe('compare content', () => {
       for (const fact of page.facts) {
         const sourceHost = new URL(fact.source.href).hostname.replace(/^www\./u, '');
         const competitorHost = new URL(page.competitorUrl).hostname.replace(/^www\./u, '');
+        const allowedHosts = new Set([
+          competitorHost,
+          ...(page.citationHosts ?? []).map((host) => host.replace(/^www\./u, '')),
+        ]);
         expect(fact.source.href.startsWith('https://')).toBe(true);
-        expect(sourceHost).toBe(competitorHost);
+        expect(allowedHosts.has(sourceHost)).toBe(true);
       }
     }
+  });
+
+  it('keeps GBrain and Granola pages inside first-party, fair-tone copy rules', () => {
+    for (const page of COMPARE_PAGES) {
+      const text = `${page.summary} ${page.seoDescription} ${page.timelineSide} ${page.whenCompetitorBetter} ${page.facts.map((fact) => fact.claim).join(' ')}`;
+      expect(text).not.toContain('—');
+      expect(text).not.toMatch(/works today/i);
+      expect(text).not.toMatch(/\bThe Timeline is (?:an |a )?CRM\b/i);
+    }
+
+    const gbrain = findComparePage('the-timeline-vs-gbrain');
+    const granola = findComparePage('the-timeline-vs-granola');
+    expect(
+      gbrain?.facts.some((fact) => fact.source.href.includes('github.com/garrytan/gbrain')),
+    ).toBe(true);
+    expect(gbrain?.facts.some((fact) => fact.source.href === 'https://gbrain.io')).toBe(true);
+    expect(
+      granola?.facts.every((fact) => new URL(fact.source.href).hostname.endsWith('granola.ai')),
+    ).toBe(true);
   });
 });
