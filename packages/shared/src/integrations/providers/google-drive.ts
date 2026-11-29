@@ -78,7 +78,7 @@ import {
 } from '#src/integrations/types.js';
 import type {
   IntegrationEvent,
-  IntegrationProvider,
+  OAuthIntegrationProvider,
   IntegrationRow,
   OAuthCallbackInput,
   OAuthStartInput,
@@ -1749,7 +1749,7 @@ async function refreshForSync(tokens: unknown, ctx: DriveSyncContext): Promise<D
   return refreshed;
 }
 
-export const googleDriveProvider: IntegrationProvider = {
+export const googleDriveProvider: OAuthIntegrationProvider = {
   id: 'google_drive',
   displayLabel: NATIVE_PROVIDER_LABELS.google_drive,
   syncSelectionPolicy: {

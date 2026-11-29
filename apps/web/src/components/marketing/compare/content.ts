@@ -447,7 +447,7 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      "The Timeline keeps a team's whole work record current from selected Slack, Telegram, email, calls, Notion pages and HubSpot pipeline changes, with sources on every line and Approvals for proposed canonical writes. Meeting capture is one source among those.",
+      "The Timeline keeps a team's whole work record current from selected Slack, Telegram, email, calls, Notion pages and HubSpot pipeline changes, with sources on every line and Approvals for proposed canonical writes. Meeting capture is one source among those. Granola users can keep Granola for their meetings and bring selected meeting context alongside the rest of their work. Native API-key capture is being validated and is not generally available yet.",
     more: { href: '/guides/what-is-a-company-brain', label: 'What is a company brain' },
     whenCompetitorBetter:
       'Choose Granola when you want an AI notepad for back-to-back meetings that transcribes from device audio without inviting a meeting bot, with calendar briefs, notes and action items after the call. That is the product Granola publishes on granola.ai.',

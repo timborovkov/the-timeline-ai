@@ -40,6 +40,7 @@ Current categories include:
 
 - GitHub, HubSpot, Google Drive, Linear, Monday.com, Notion, Slack, and Sentry native
   integrations;
+- [Granola API-key capture](setup/granola.md), conditional on the rollout gate and live verification;
 - Telegram and Slack conversation surfaces;
 - Atlassian Jira/Confluence, Stripe, Figma, and other catalog MCP
   servers; and

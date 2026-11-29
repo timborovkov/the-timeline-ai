@@ -9,6 +9,7 @@ export const NATIVE_PROVIDER_LABELS = {
   sentry: 'Sentry',
   hubspot: 'HubSpot',
   notion: 'Notion',
+  granola: 'Granola',
 } as const satisfies Record<NativeProviderId, string>;
 
 export function nativeProviderLabel(provider: string): string {

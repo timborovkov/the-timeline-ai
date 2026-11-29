@@ -6,7 +6,7 @@ import { exactTargetSelections } from '#src/integrations/selection-policy.js';
 import { attachSyncContinuation } from '#src/integrations/types.js';
 import type {
   IntegrationEvent,
-  IntegrationProvider,
+  OAuthIntegrationProvider,
   ObjectMapping,
   OAuthCallbackInput,
   ProviderResource,
@@ -854,7 +854,7 @@ async function selectedProjects(
 }
 
 async function syncSentryResources(
-  { tokens, selections, ctx }: Parameters<IntegrationProvider['backfill']>[0],
+  { tokens, selections, ctx }: Parameters<OAuthIntegrationProvider['backfill']>[0],
   full: boolean,
 ) {
   const sentryTokens = await ensureAccessToken(tokens as SentryTokens, ctx);
@@ -873,7 +873,7 @@ async function syncSentryResources(
   return continuations.length ? { continuations } : undefined;
 }
 
-export const sentryProvider: IntegrationProvider = {
+export const sentryProvider: OAuthIntegrationProvider = {
   id: 'sentry',
   displayLabel: NATIVE_PROVIDER_LABELS.sentry,
   syncSelectionPolicy: {

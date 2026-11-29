@@ -237,6 +237,7 @@ export async function writeIntegrationEvents(deps: {
       .select({
         id: integrations.id,
         enabled: integrations.enabled,
+        captureGeneration: integrations.captureGeneration,
         visibility: integrations.visibilityDefault,
         users: integrations.visibilityDefaultUserIds,
         owner: integrations.connectedByUserId,
@@ -253,6 +254,41 @@ export async function writeIntegrationEvents(deps: {
       .limit(1);
     if (!lockedIntegration[0]) {
       throw new Error('Integration is no longer available for event writing');
+    }
+
+    if (deps.integration.provider === 'granola') {
+      const current = lockedIntegration[0];
+      if (
+        !current.enabled ||
+        current.captureGeneration !== deps.integration.captureGeneration ||
+        current.visibility !== visibility ||
+        current.owner !== authorUserId ||
+        current.connection !== deps.integration.providerConnectionId ||
+        JSON.stringify(current.users) !== JSON.stringify(deps.integration.visibilityDefaultUserIds)
+      )
+        throw new Error('granola_capture_settings_changed');
+      for (const event of writableEvents) {
+        const folders = event.extra?.granola_selected_folders;
+        if (
+          !Array.isArray(folders) ||
+          !folders.length ||
+          !folders.every((id) => typeof id === 'string')
+        )
+          throw new Error('granola_capture_selection_missing');
+        const [selection] = await tx
+          .select({ id: integrationSelections.id })
+          .from(integrationSelections)
+          .where(
+            and(
+              eq(integrationSelections.integrationId, current.id),
+              eq(integrationSelections.selectionKind, 'granola.folder'),
+              inArray(integrationSelections.externalId, folders),
+            ),
+          )
+          .for('share')
+          .limit(1);
+        if (!selection) throw new Error('granola_capture_selection_removed');
+      }
     }
 
     if (deps.integration.provider === 'notion') {

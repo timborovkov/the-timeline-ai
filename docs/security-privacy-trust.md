@@ -148,6 +148,8 @@ public data whose license permits that use; real customer content is excluded.
 
 Native Notion capture requires its own OAuth authorization, member-selected sources and team activation. The worker stores the selected page text, properties and open comments as immutable source evidence with the integration’s visibility. A project date proposal requires a team-visible observation and an explicit page link. Approval rechecks the link and latest observed date. Existing MCP credentials do not grant native capture. [Notion capture and verification](setup/notion.md)
 
+Granola capture requires an encrypted user-supplied API key, explicit folder sharing consent and team activation. Selected summaries and available transcripts enter the existing immutable evidence and inference path; separate private-note fields and attachments are excluded, but Granola summaries may incorporate private notes and the sharing confirmation discloses this. Granola-side deletion does not delete retained Timeline evidence. API availability and live webhook lifecycle remain provider-side verification requirements. [Granola capture and rollout](setup/granola.md)
+
 Connections are opt-in and resource-scoped. Connecting an account does not
 authorize importing every resource. Disconnecting stops future access where the
 provider permits it, but it does not by itself prove deletion of copies already

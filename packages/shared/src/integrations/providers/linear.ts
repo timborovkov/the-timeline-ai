@@ -14,7 +14,7 @@ import {
 } from '#src/integrations/types.js';
 import type {
   IntegrationEvent,
-  IntegrationProvider,
+  OAuthIntegrationProvider,
   OAuthCallbackInput,
   OAuthStartInput,
   ProviderResource,
@@ -708,7 +708,7 @@ export function verifyLinearSignature(body: string, signature: string | null): b
   return timingSafeEqual(Buffer.from(expected, 'utf8'), Buffer.from(signature, 'utf8'));
 }
 
-export const linearProvider: IntegrationProvider = {
+export const linearProvider: OAuthIntegrationProvider = {
   id: 'linear',
   displayLabel: NATIVE_PROVIDER_LABELS.linear,
   syncSelectionPolicy: {

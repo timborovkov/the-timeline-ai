@@ -368,6 +368,8 @@ export const WORKSPACE_OPERATOR_POLICY = {
   'integrations.getProviderConnectionTokens': read,
   'integrations.upsertProviderConnection': write,
   'integrations.deleteOwnedProviderConnection': write,
+  'integrations.prepareGranolaConnectionChange': write,
+  'integrations.changeGranolaConnection': write,
   'integrations.createIntegration': write,
   'integrations.updateIntegrationTokens': write,
   'integrations.setIntegrationEnabled': write,
