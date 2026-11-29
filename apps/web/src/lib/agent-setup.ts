@@ -84,11 +84,13 @@ Tell the human to add a custom MCP connector, then stop.
 
 **Grok Bot:** add a custom MCP server named "timeline" at ${TIMELINE_MCP_SERVER_URL} using Streamable HTTP and start its OAuth sign-in card. After the human approves, save the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into the bot's skill store.
 
-**Local coding agent (Claude Code, Codex, Cursor):**
+**Local coding agent (Claude Code, Codex, Cursor, Gemini CLI, VS Code / GitHub Copilot):**
 
 - Claude Code: \`claude plugin marketplace add timborovkov/the-timeline-ai\` then \`claude plugin install timeline@timeline\`. Or MCP only: \`claude mcp add --transport http timeline ${TIMELINE_MCP_SERVER_URL}\`.
 - Codex: \`codex plugin marketplace add timborovkov/the-timeline-ai --ref main --sparse .agents/plugins --sparse plugins/timeline\` then \`codex plugin add timeline@timeline\`. Or MCP only: \`codex mcp add timeline --url "${TIMELINE_MCP_SERVER_URL}"\`.
 - Cursor: add \`{"mcpServers":{"timeline":{"url":"${TIMELINE_MCP_SERVER_URL}"}}}\` to \`~/.cursor/mcp.json\`, or open ${TIMELINE_CURSOR_INSTALL_DEEPLINK}. Copy the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into \`.cursor/skills/timeline/SKILL.md\`.
+- Gemini CLI: \`gemini mcp add --transport http timeline ${TIMELINE_MCP_SERVER_URL}\`. Complete Timeline OAuth. Copy the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into the client's skill store.
+- VS Code / GitHub Copilot: Command Palette → MCP: Add Server → HTTP. URL: ${TIMELINE_MCP_SERVER_URL}. Name it timeline. Complete Timeline OAuth. Copy the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into the client's skill store.
 
 Complete the client's OAuth login. For Codex CLI, use \`codex mcp login timeline\` if authentication is still needed. If tools require a client restart or new conversation, give this continuation: "Resume Timeline setup: verify the connection, confirm my reporting preference, and help me make a first useful contribution." Resume after restart; do not claim success before a tool call succeeds.
 
@@ -160,7 +162,7 @@ export function buildLlmsForAgentsSection(siteUrl: string): string[] {
     `- [Agent setup](${agentPublicUrl(siteUrl, TIMELINE_AGENT_SETUP_PATH)}): connect over MCP, install the skill, push new memory`,
     `- [MCP endpoint](${agentPublicUrl(siteUrl, '/api/mcp/server')}): Streamable HTTP, OAuth (read; optional capture and agent:ask)`,
     `- [Timeline skill](${agentPublicUrl(siteUrl, TIMELINE_AGENT_SKILL_PATH)}): how to recall with citations and add notes`,
-    `- [Agents help](${agentPublicUrl(siteUrl, '/help/agents')}): human install guide for Codex, Claude Code, and other MCP clients`,
+    `- [Agents help](${agentPublicUrl(siteUrl, '/help/agents.md')}): human install guide for Codex, Claude Code, and other MCP clients`,
     '',
   ];
 }

@@ -1,5 +1,17 @@
 export { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 export { metadataForPublicDocument } from '@/lib/public-site/metadata';
+export { markdownAlternateForPath } from '@/lib/public-site/markdown-alternate';
+export {
+  documentHasMarkdownTwin,
+  htmlMarkdownAlternatePath,
+  htmlPathFromMarkdownPath,
+  markdownTwinPath,
+  PUBLIC_MARKDOWN_HEADERS,
+  publicDiscoveryRewritePath,
+  publicDocumentMarkdownUrl,
+  renderPublicDocumentMarkdown,
+  renderPublicLlmsSections,
+} from '@/lib/public-site/markdown';
 export {
   canonicalPublicUrl,
   createPublicDocumentRegistry,

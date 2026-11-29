@@ -88,8 +88,43 @@ function structuredDataNode(
         applicationCategory: input.applicationCategory,
         operatingSystem: input.operatingSystem,
         ...(input.features ? { featureList: input.features } : {}),
+        ...(input.offers ? { offers: softwareOffersNode(input.offers) } : {}),
       };
   }
+}
+
+function softwareOffersNode(
+  offers: readonly { name: string; price: string; priceCurrency: 'USD'; unitText?: string }[],
+): JsonLdNode {
+  const offerNodes = offers.map((offer) => ({
+    '@type': 'Offer',
+    name: offer.name,
+    price: offer.price,
+    priceCurrency: offer.priceCurrency,
+    ...(offer.unitText
+      ? {
+          priceSpecification: {
+            '@type': 'UnitPriceSpecification',
+            price: offer.price,
+            priceCurrency: offer.priceCurrency,
+            unitText: offer.unitText,
+          },
+        }
+      : {}),
+  }));
+  if (offerNodes.length === 1) return offerNodes[0] ?? {};
+  const prices = offers
+    .map((offer) => Number(offer.price))
+    .filter((price) => Number.isFinite(price));
+  return {
+    '@type': 'AggregateOffer',
+    priceCurrency: 'USD',
+    ...(prices.length > 0
+      ? { lowPrice: String(Math.min(...prices)), highPrice: String(Math.max(...prices)) }
+      : {}),
+    offerCount: offers.length,
+    offers: offerNodes,
+  };
 }
 
 function pageNode(

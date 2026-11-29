@@ -32,6 +32,7 @@ export const FIRST_RUN_NOTE =
 
 export const USE_CASE_NAV_ITEMS = [
   { href: '/use-cases/team-daily-log', label: 'Team daily log' },
+  { href: '/use-cases/work-history', label: 'Work history' },
   { href: '/use-cases/communication-trail', label: 'Communication trail' },
   { href: '/use-cases/customer-context', label: 'Customer context' },
   { href: '/use-cases/task-board', label: 'Task board' },
@@ -64,6 +65,7 @@ const NATIVE_AND_CAPTURE_NAV_ITEMS = [
     statusLabel: 'Capture' as const,
   },
   { href: '/integrations/google-drive' as const, label: 'Google Drive' },
+  { href: '/integrations/notion' as const, label: 'Notion' },
   { href: '/integrations/github' as const, label: 'GitHub' },
   { href: '/integrations/hubspot' as const, label: 'HubSpot' },
   { href: '/integrations/linear' as const, label: 'Linear' },

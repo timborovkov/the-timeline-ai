@@ -61,6 +61,9 @@ with `stringifyJsonLdForHtml` before embedding it in a script element.
 `use-cases`, `compare`, `solutions`, `integrations`, and `how-it-works` contributions receive
 their own stable sections in both LLM files. Empty contribution sections are
 omitted, so adding the first document is what makes its section appear.
+The FAQ hub at `/faq` reuses pricing, how-it-works, and use-case answers; it
+does not invent a second FAQ list. Work history is a use-case document beside
+the team daily log.
 
 Use-case documents live beside their shared page content under
 [`components/marketing/use-cases`](../apps/web/src/components/marketing/use-cases)
@@ -74,9 +77,11 @@ people searching `[competitor] alternatives` can land on the cited comparison.
 Each comparison owns its page review date and its baseline claim check date.
 Set a claim's `reviewedOn` when checking that claim independently. The
 comparison page and expanded LLM entry show the same check date.
-Notion remains integrations-only.
+Notion remains compare-page-free. It is a native sync destination in the
+Integrations footer, after Google Drive.
 The Integrations header link opens the directory. The footer retains native and
-capture destinations, including native HubSpot pipeline sync. Slack and Telegram retain dedicated pages. Notion covers selected pages and database sources. Jira and the planned CRM pages follow the
+capture destinations, including native HubSpot pipeline sync and Notion page
+and database capture. Slack and Telegram retain dedicated pages. Notion covers selected pages and database sources. Jira and the planned CRM pages follow the
 planned-page discovery policy below. The Features hub is registered with the
 public product pages. The integration directory's capability table and both LLM files share the same answers for
 native sync, deliberate capture, historical coverage, and
@@ -116,7 +121,11 @@ without removing its entry.
 - `structuredData` contains typed inputs for WebPage, CollectionPage,
   TechArticle, breadcrumbs, FAQ, and SoftwareApplication nodes. Set the
   SoftwareApplication `name` to the product entity (`The Timeline`) when a
-  document's discovery title describes a page or solution. The registry does
+  document's discovery title describes a page or solution. Optional USD
+  `offers` on SoftwareApplication become an `Offer` or `AggregateOffer` using
+  the same Free $0 and Team $10 figures as `/pricing`. Team also carries a
+  `UnitPriceSpecification` with `unitText` `member / month`. Help index and topic
+  pages render their registry JSON-LD. The registry does
   not accept arbitrary JSON-LD blobs.
 - `llms` supplies a discovery section, stable order, short summary, optional
   full summary, and optional long-form sections with labeled links or fenced
@@ -141,7 +150,16 @@ names when its source module loads.
 `/agents/setup.md` and `/agents/SKILL.md` are machine-readable Markdown routes.
 They are registered as public machine documents with `llms: false` so the
 hand-authored agent links in `llms.txt` / `llms-full.txt` provide discovery.
-The compact index starts with product context and routes research, existing-account
+Indexable HTML public documents also have Markdown twins at the same path plus
+`.md` (`/pricing.md`, `/help/agents.md`, `/faq.md`). Those twins are generated
+from the same registry `llms.sections` as `llms-full.txt`, rewritten internally
+to `/md/...`, advertised with `rel="alternate" type="text/markdown"` only when
+`documentHasMarkdownTwin` is true, and linked from compact `llms.txt`. Planned
+noindex pages such as `/integrations/jira` do not advertise a `.md` URL. When
+`llms.fullLabel` is set, the twin H1 is the visible page heading and the lead
+is the page summary, not the SEO title or meta description. The homepage has no
+twin. `/.well-known/llms.txt`
+aliases `/llms.txt`. The compact index starts with product context and routes research, existing-account
 setup, new-account setup, and already-connected agents separately. Installation
 steps belong in `setup.md`; tool selection and operating rules belong in `SKILL.md`.
 Product, guide, integration, pricing, trust, and support links come from the registry.
@@ -156,8 +174,8 @@ a rebuild to update them. `robots.txt` remains generated at request time using
 the runtime `AUTH_URL`. The web Docker image defaults `AUTH_URL` to
 `https://thetimeline.cc` for that build so production pages do not ship
 `http://localhost:3000`. Override the build arg for a non-canonical origin.
-Both LLM files use the configured public origin for first-party URLs and retain
-the original destinations of external citations. Run the [Railway origin check](railway.md#deploy-flow)
+Both LLM files and the Markdown twins use the configured public origin for
+first-party URLs and retain the original destinations of external citations. Run the [Railway origin check](railway.md#deploy-flow)
 from the deployed revision once the web release is healthy.
 
 Request-time values that can differ from the Docker build (`SUPPORT_EMAIL`,
@@ -171,12 +189,14 @@ cannot freeze the unpublished placeholder into static HTML.
 `NEXT_PUBLIC_*` analytics and Sentry values are inlined into the client bundle
 and must be passed as web image build args.
 
-`robots.txt` allows public search indexing and user-directed retrieval. The
-default, search, and retrieval groups exclude APIs, the authenticated app, and
-token-bearing invite and verification routes. The training and bulk collection
-group disallows all paths for its listed agents. Some providers bundle uses
-under a single token. For example, `Google-Extended` covers Gemini training
-and some grounding, while `Googlebot` governs Google Search crawling.
+`robots.txt` allows public search indexing, user-directed retrieval, and the
+named public AI crawlers GPTBot, ClaudeBot, Claude-Web, Google-Extended,
+Applebot-Extended, and CCBot. Those groups exclude APIs, the authenticated app,
+token-bearing invite and verification routes, and the internal `/md/` rewrite
+prefix. The remaining bulk collectors `anthropic-ai` and `Bytespider` are
+disallowed on all paths. Some providers bundle uses under a single token. For
+example, `Google-Extended` covers Gemini training and some grounding, while
+`Googlebot` governs Google Search crawling.
 
 Pages that declare `noindex` stay crawlable so search engines can read the
 directive and follow redirects. Set canonicals and preview directives on real

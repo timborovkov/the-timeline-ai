@@ -22,7 +22,7 @@ export function mcpProtectedResourceMetadata() {
     scopes_supported: [...MCP_OAUTH_SCOPES],
     bearer_methods_supported: ['header'],
     resource_name: 'Timeline MCP',
-    resource_documentation: `${issuer}/help`,
+    resource_documentation: `${issuer}/help/agents`,
     resource_policy_uri: `${issuer}/privacy`,
     resource_tos_uri: `${issuer}/terms`,
   };
@@ -44,7 +44,7 @@ export function mcpAuthorizationServerMetadata() {
     code_challenge_methods_supported: ['S256'],
     authorization_response_iss_parameter_supported: true,
     client_id_metadata_document_supported: true,
-    service_documentation: `${issuer}/help`,
+    service_documentation: `${issuer}/help/agents`,
     op_policy_uri: `${issuer}/privacy`,
     op_tos_uri: `${issuer}/terms`,
   };

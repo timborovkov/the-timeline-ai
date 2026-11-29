@@ -59,6 +59,9 @@
   "apps/web/src/app/(landing)/route-states.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/app/.well-known/llms.txt/route.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/.well-known/openai-apps-challenge/route.test.ts": {
     "group": "unit"
   },
@@ -138,6 +141,12 @@
     "group": "unit"
   },
   "apps/web/src/app/agents/route.test.tsx": {
+    "group": "unit"
+  },
+  "apps/web/src/app/faq/page.test.tsx": {
+    "group": "unit"
+  },
+  "apps/web/src/app/md/[[...path]]/route.test.ts": {
     "group": "unit"
   },
   "apps/web/src/app/api/artifacts/preview/route.test.ts": {
@@ -1442,6 +1451,9 @@
     "group": "dom"
   },
   "apps/web/src/lib/public-site/documents.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/public-site/markdown.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/public-site/metadata.test.ts": {

@@ -9,6 +9,7 @@ import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-fr
 import {
   findUseCaseByRoute,
   USE_CASE_HUB,
+  USE_CASE_PROCESS_HEADINGS,
   type UseCaseContent,
 } from '@/components/marketing/use-cases/content';
 import { findUseCasePublicDocument } from '@/components/marketing/use-cases/public-documents';
@@ -16,14 +17,6 @@ import styles from '@/components/marketing/use-cases/use-case-page.module.css';
 import { UseCasePreview } from '@/components/marketing/use-cases/use-case-preview';
 import { buildPublicStructuredData } from '@/lib/public-site';
 import { getSiteUrl } from '@/lib/site-url';
-
-const processHeadings: Record<UseCaseContent['slug'], string> = {
-  'team-daily-log': 'Keep the team in the loop.',
-  'communication-trail': 'Follow the agreement back to its source.',
-  'customer-context': 'Keep the relationship in context.',
-  'task-board': 'From commitment to next step.',
-  'onboarding-and-repeat-questions': 'Give the next person a head start.',
-};
 
 export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
   const related = useCase.relatedRoutes.map(findUseCaseByRoute);
@@ -95,7 +88,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
             <MarketingContainer className={styles.process}>
               <div>
                 <h2 id="how-it-works-title" className="text-2xl font-medium tracking-[-0.025em]">
-                  {processHeadings[useCase.slug]}
+                  {USE_CASE_PROCESS_HEADINGS[useCase.slug]}
                 </h2>
               </div>
               <ol className={styles.steps}>

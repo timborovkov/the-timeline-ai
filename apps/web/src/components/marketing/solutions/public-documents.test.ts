@@ -48,7 +48,7 @@ describe('solution public documents', () => {
     expect(compact).toContain('## Solutions');
     for (const solution of SOLUTIONS) {
       expect(compact).toContain(
-        `[${solution.shortTitle}](${SITE_URL}${solution.route}): ${solution.seoDescription}`,
+        `[${solution.shortTitle}](${SITE_URL}${solution.route}.md): ${solution.seoDescription}`,
       );
       expect(full).toContain(`URL: ${SITE_URL}${solution.route}`);
       expect(full).toContain(solution.limitations[0]);

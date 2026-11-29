@@ -11,17 +11,28 @@ import {
 } from '@/components/marketing/use-cases/content';
 
 describe('use-case content', () => {
-  it('publishes five distinct jobs plus a hub without inventing customers', () => {
-    expect(USE_CASES).toHaveLength(5);
+  it('publishes six distinct jobs plus a hub without inventing customers', () => {
+    expect(USE_CASES).toHaveLength(6);
     expect(USE_CASE_CANONICAL_ROUTES).toEqual(USE_CASES.map((useCase) => useCase.route));
-    expect(new Set(USE_CASES.map((useCase) => useCase.seoTitle)).size).toBe(5);
+    expect(new Set(USE_CASES.map((useCase) => useCase.seoTitle)).size).toBe(6);
     expect(USE_CASE_HUB.route).toBe('/use-cases');
 
     const copy = JSON.stringify({ hub: USE_CASE_HUB, useCases: USE_CASES });
     expect(copy).not.toMatch(/WhatsApp|Slack Connect|Teams chat/iu);
     const dailyLog = findUseCase('team-daily-log');
+    const workHistory = findUseCase('work-history');
     expect(dailyLog?.howItWorks?.join(' ')).toContain('daily brief or weekly overview');
     expect(dailyLog?.faqs[0]?.answer).toContain('A workspace admin manages delivery');
+    expect(workHistory?.boundary).toContain('not a timesheet');
+    expect(copy).not.toMatch(/Small teams/u);
+    expect(findUseCase('customer-context')?.boundary).toContain(
+      'Teams without a separate CRM can use Timeline’s people, company and deal records directly.',
+    );
+    expect(workHistory?.faqs[0]?.answer).toContain('billable hours');
+    expect(JSON.stringify(workHistory)).not.toMatch(
+      /seamless|unlock|supercharge|game-changer|fast-paced|whether you're|whether you’re/iu,
+    );
+    expect(JSON.stringify(workHistory)).not.toContain('—');
     expect(copy).not.toMatch(/testimonial|customer data|Northline/iu);
 
     for (const useCase of USE_CASES) {
