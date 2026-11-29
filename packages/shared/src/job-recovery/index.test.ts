@@ -663,6 +663,35 @@ describe('job recovery scope', () => {
     expect(items[0]?.artifactId).toBe(INTEGRATION_ID);
   });
 
+  it('rejects stale retry and dismissal IDs for retired integrations', async () => {
+    await pg.exec(`
+      INSERT INTO integrations (id, team_id, provider, display_name)
+      VALUES ('${INTEGRATION_ID}', '${TEAM_ID}', 'mcp', 'Retired integration');
+      INSERT INTO integration_sync_state (integration_id, resource_type, last_status, last_error)
+      VALUES ('${INTEGRATION_ID}', 'legacy', 'failed', 'old sync error');
+    `);
+    const enqueueIntegrationSyncJob = vi.fn().mockResolvedValue(undefined);
+    const scope = scopeFor(ADMIN_ID, 'admin', { enqueueIntegrationSyncJob });
+    const staleId = Buffer.from(
+      JSON.stringify({
+        kind: 'integration_sync',
+        artifactKind: 'integration',
+        artifactId: INTEGRATION_ID,
+        syncKind: 'incremental',
+      }),
+    ).toString('base64url');
+
+    await expect(scope.retryRecoverableJob(staleId)).rejects.toThrow('not_found');
+    await expect(scope.dismissRecoverableJob(staleId)).rejects.toThrow('not_found');
+
+    expect(enqueueIntegrationSyncJob).not.toHaveBeenCalled();
+    const state = await pg.query(
+      'SELECT last_error FROM integration_sync_state WHERE integration_id = $1',
+      [INTEGRATION_ID],
+    );
+    expect(state.rows).toEqual([{ last_error: 'old sync error' }]);
+  });
+
   it('preserves failed integration backfill kind when DB and queue candidates overlap', async () => {
     await pg.exec(`
       INSERT INTO integrations (

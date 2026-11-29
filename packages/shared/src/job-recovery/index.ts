@@ -1490,13 +1490,7 @@ async function prepareRetryParsed(
         await db
           .update(integrations)
           .set({ lastError: null, updatedAt: new Date() })
-          .where(
-            and(
-              eq(integrations.teamId, teamId),
-              ne(integrations.provider, 'mcp'),
-              eq(integrations.id, parsed.artifactId),
-            ),
-          );
+          .where(and(eq(integrations.teamId, teamId), eq(integrations.id, parsed.artifactId)));
         await db
           .update(integrationSyncState)
           .set({ lastError: null, updatedAt: new Date() })
@@ -1661,7 +1655,13 @@ async function assertArtifactVisible(
     const rows = await db
       .select({ id: integrations.id })
       .from(integrations)
-      .where(and(eq(integrations.teamId, teamId), eq(integrations.id, parsed.artifactId)))
+      .where(
+        and(
+          eq(integrations.teamId, teamId),
+          ne(integrations.provider, 'mcp'),
+          eq(integrations.id, parsed.artifactId),
+        ),
+      )
       .limit(1);
     if (!rows[0]) throw new Error('not_found');
     return;
