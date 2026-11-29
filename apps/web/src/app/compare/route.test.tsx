@@ -23,6 +23,7 @@ describe('compare routes', () => {
     expect(html).toContain('data-compare-hub');
     expect(html).toContain('Start free');
     expect(html).toContain('Head to head');
+    expect(html).toContain('sm:[&amp;&gt;:last-child:nth-child(odd)]:col-span-2');
     expect(html).toContain('href="/integrations"');
     expect(html).not.toContain('Works with');
     for (const page of COMPARE_PAGES) {

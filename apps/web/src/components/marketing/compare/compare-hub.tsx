@@ -31,7 +31,7 @@ export function CompareHubPage() {
           title="Head to head"
           intro="Each page cites the competitor's own site and says when that tool is the better pick. Unverified claims are left out."
         />
-        <div className="mt-10 grid gap-px bg-border sm:grid-cols-2">
+        <div className="mt-10 grid gap-px bg-border sm:grid-cols-2 sm:[&>:last-child:nth-child(odd)]:col-span-2">
           {COMPARE_PAGES.map((page) => (
             <Link
               key={page.route}
