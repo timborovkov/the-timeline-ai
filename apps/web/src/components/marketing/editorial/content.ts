@@ -16,17 +16,7 @@ export const HOW_IT_WORKS_FLOW_SHOT = {
     'Selected conversations, email, calls and synced tools land on one chronology, each with who said it, where and when.',
 } as const satisfies MarketingScreenshotSlot;
 
-export const HOW_IT_WORKS_EVIDENCE_SHOT = {
-  file: '15-timeline-meeting-dark.png',
-  alt: 'A captured meeting on the chronology with its transcript attached.',
-  caption:
-    'A call joins the same record as chat and email, so an answer can cite the transcript beside the messages that followed it.',
-} as const satisfies MarketingScreenshotSlot;
-
-export const HOW_IT_WORKS_SCREENSHOTS = [
-  HOW_IT_WORKS_FLOW_SHOT,
-  HOW_IT_WORKS_EVIDENCE_SHOT,
-] as const;
+export const HOW_IT_WORKS_SCREENSHOTS = [HOW_IT_WORKS_FLOW_SHOT] as const;
 
 export const NATIVE_EDITORIAL_PROVIDERS = [
   'GitHub',
