@@ -30,11 +30,15 @@ describe('robots', () => {
       '/guest/',
       '/accept-invite/',
       '/verify-email/',
+      '/md/',
     ];
     const search = ruleFor('Googlebot');
     const retrieval = ruleFor('ChatGPT-User');
-    const training = ruleFor('GPTBot');
+    const publicAi = ruleFor('GPTBot');
+    const blocked = ruleFor('Bytespider');
     expect(search).not.toBe(retrieval);
+    expect(publicAi).not.toBe(search);
+    expect(publicAi).not.toBe(blocked);
     for (const agent of ['*', 'Googlebot', 'OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot']) {
       expect(ruleFor(agent)).toMatchObject({ allow: '/', disallow: privatePaths });
     }
@@ -42,8 +46,18 @@ describe('robots', () => {
       expect(ruleFor(agent)).toBe(retrieval);
       expect(ruleFor(agent)).toMatchObject({ allow: '/', disallow: privatePaths });
     }
-    for (const agent of ['GPTBot', 'ClaudeBot', 'Google-Extended', 'Applebot-Extended', 'CCBot']) {
-      expect(ruleFor(agent)).toBe(training);
+    for (const agent of [
+      'GPTBot',
+      'ClaudeBot',
+      'Claude-Web',
+      'Google-Extended',
+      'Applebot-Extended',
+      'CCBot',
+    ]) {
+      expect(ruleFor(agent)).toMatchObject({ allow: '/', disallow: privatePaths });
+    }
+    for (const agent of ['anthropic-ai', 'Bytespider']) {
+      expect(ruleFor(agent)).toBe(blocked);
       expect(ruleFor(agent)?.disallow).toBe('/');
       expect(ruleFor(agent)?.allow).toBeUndefined();
     }

@@ -49,8 +49,14 @@ export const WORKS_WITH_PUBLIC_DOCUMENTS = definePublicDocuments(
             summary: tool.seoDescription,
             sections: [
               { title: 'How it plugs in', body: tool.howItPlugsIn },
-              { title: 'What works today', body: tool.today },
-              { title: 'Native capture', body: tool.later },
+              {
+                title: 'What Timeline captures',
+                body: tool.today,
+              },
+              {
+                title: `What stays in ${tool.name}`,
+                body: tool.later,
+              },
               { title: 'Just getting started', body: tool.gettingStarted },
               { title: `When ${tool.name} alone is the better pick`, body: tool.whenAloneBetter },
             ],

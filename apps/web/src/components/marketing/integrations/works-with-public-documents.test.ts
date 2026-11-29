@@ -31,6 +31,7 @@ describe('works-with public documents', () => {
       if (tool.status === 'coming-soon') {
         expect(document.capability).toEqual({ kind: 'planned', provider: tool.slug });
         expect(metadataForPublicDocument(document).robots).toEqual({ index: false, follow: false });
+        expect(metadataForPublicDocument(document).alternates).toEqual({ canonical: tool.route });
         expect(sitemapUrls).not.toContain(url);
         expect(compact).not.toContain(url);
         expect(full).not.toContain(url);

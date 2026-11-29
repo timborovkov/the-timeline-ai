@@ -163,6 +163,13 @@ describe('LandingPage', () => {
     expect(application?.featureList).toContain(
       'Source-linked history for applied changes and a review queue for exceptions',
     );
+    expect(application?.offers).toMatchObject({
+      '@type': 'AggregateOffer',
+      priceCurrency: 'USD',
+      lowPrice: '0',
+      highPrice: '10',
+      offerCount: 2,
+    });
     expect(metadata).toMatchObject({
       title: 'A shared work record for teams and their AI agents',
       description:

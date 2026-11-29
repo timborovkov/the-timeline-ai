@@ -22,6 +22,7 @@ interface PublicMetadataInput {
   title: string;
   description: string;
   path: string;
+  markdownAlternate?: string;
   robots?: Metadata['robots'];
 }
 
@@ -29,6 +30,7 @@ export function publicMetadata({
   title,
   description,
   path,
+  markdownAlternate,
   robots,
 }: PublicMetadataInput): Metadata {
   const socialCard = PUBLIC_SOCIAL_CARDS.find((card) => card.path === path);
@@ -38,7 +40,10 @@ export function publicMetadata({
   return {
     title,
     description,
-    alternates: { canonical: path },
+    alternates: {
+      canonical: path,
+      ...(markdownAlternate ? { types: { 'text/markdown': markdownAlternate } } : {}),
+    },
     openGraph: {
       title,
       description,

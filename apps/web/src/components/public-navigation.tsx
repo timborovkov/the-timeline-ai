@@ -328,6 +328,7 @@ export function PublicFooterColumns({
             { href: '/docs', label: 'Documentation' },
             { href: '/guides', label: 'Guides' },
             { href: '/help', label: 'Help' },
+            { href: '/faq', label: 'Questions' },
             { href: '/contact/enterprise', label: 'Enterprise contact' },
             { href: GITHUB_SELF_HOSTING_URL, label: 'Self-hosting' },
             { href: '/help/support', label: 'Contact and support' },

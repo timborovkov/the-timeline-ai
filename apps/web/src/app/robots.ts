@@ -11,6 +11,7 @@ const DISALLOWED_PATHS = [
   '/guest/',
   '/accept-invite/',
   '/verify-email/',
+  '/md/',
 ];
 
 const SEARCH_BOTS = [
@@ -26,16 +27,16 @@ const SEARCH_BOTS = [
 
 const USER_RETRIEVAL_BOTS = ['Perplexity-User', 'ChatGPT-User', 'Claude-User'];
 
-const TRAINING_AND_BULK_BOTS = [
+const PUBLIC_AI_CRAWLERS = [
   'GPTBot',
   'ClaudeBot',
   'Claude-Web',
-  'anthropic-ai',
   'Google-Extended',
   'Applebot-Extended',
   'CCBot',
-  'Bytespider',
 ];
+
+const BLOCKED_TRAINING_AND_BULK_BOTS = ['anthropic-ai', 'Bytespider'];
 
 export default function robots(): MetadataRoute.Robots {
   const siteUrl = getSiteUrl();
@@ -44,7 +45,8 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: '*', allow: '/', disallow: DISALLOWED_PATHS },
       { userAgent: SEARCH_BOTS, allow: '/', disallow: DISALLOWED_PATHS },
       { userAgent: USER_RETRIEVAL_BOTS, allow: '/', disallow: DISALLOWED_PATHS },
-      { userAgent: TRAINING_AND_BULK_BOTS, disallow: '/' },
+      { userAgent: PUBLIC_AI_CRAWLERS, allow: '/', disallow: DISALLOWED_PATHS },
+      { userAgent: BLOCKED_TRAINING_AND_BULK_BOTS, disallow: '/' },
     ],
     sitemap: `${siteUrl}/sitemap.xml`,
     host: siteUrl,

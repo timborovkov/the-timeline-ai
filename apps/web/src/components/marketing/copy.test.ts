@@ -12,6 +12,7 @@ describe('public marketing copy', () => {
       'Slack',
       'Telegram',
       'Google Drive',
+      'Notion',
       'GitHub',
       'HubSpot',
       'Linear',
@@ -22,6 +23,7 @@ describe('public marketing copy', () => {
       '/integrations/slack',
       TELEGRAM_PAGE.route,
       '/integrations/google-drive',
+      '/integrations/notion',
       '/integrations/github',
       '/integrations/hubspot',
       '/integrations/linear',
@@ -57,7 +59,7 @@ describe('public marketing copy', () => {
       expect(navHrefs.has(route)).toBe(false);
     }
     expect(navHrefs.has('/integrations/jira')).toBe(false);
-    expect(navHrefs.has('/integrations/notion')).toBe(false);
+    expect(navHrefs.has('/integrations/notion')).toBe(true);
 
     for (const connector of CONNECTORS) {
       const item = INTEGRATION_NAV_ITEMS.find(

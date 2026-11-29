@@ -25,8 +25,8 @@ function useCaseLlmsSections(useCase: UseCaseContent): readonly PublicLlmsConten
     ...(useCase.needs ? [{ title: 'What it needs', body: useCase.needs }] : []),
     ...(useCase.boundary ? [{ title: 'Boundary', body: useCase.boundary }] : []),
     {
-      title: 'Questions',
-      body: 'Current product boundaries for this use case.',
+      title: 'Common questions.',
+      body: useCase.faqs.map((faq) => `${faq.question} ${faq.answer}`).join(' '),
       items: useCase.faqs.map((faq) => `${faq.question} ${faq.answer}`),
     },
   ];
@@ -39,7 +39,7 @@ export const USE_CASE_PUBLIC_DOCUMENTS = definePublicDocuments('use-cases', [
     title: USE_CASE_HUB.seoTitle,
     description: USE_CASE_HUB.seoDescription,
     indexability: 'index',
-    dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
+    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.9 },
     structuredData: [
@@ -78,8 +78,8 @@ export const USE_CASE_PUBLIC_DOCUMENTS = definePublicDocuments('use-cases', [
     description: useCase.seoDescription,
     indexability: 'index',
     dates: {
-      modified: REVIEW_DATE,
-      reviewed: REVIEW_DATE,
+      modified: useCase.slug === 'work-history' ? '2026-11-29' : REVIEW_DATE,
+      reviewed: useCase.slug === 'work-history' ? '2026-11-29' : REVIEW_DATE,
     },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'monthly', priority: 0.8 },

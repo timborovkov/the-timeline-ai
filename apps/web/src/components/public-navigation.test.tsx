@@ -233,11 +233,12 @@ describe('PublicFooterColumns', () => {
         href: link.getAttribute('href'),
       }));
 
-    expect(links.slice(0, 4)).toEqual([
+    expect(links.slice(0, 5)).toEqual([
       { name: 'Integrations hub', href: '/integrations' },
       { name: 'Slack · Native sync', href: '/integrations/slack' },
       { name: 'Telegram · Capture', href: '/integrations/telegram' },
       { name: 'Google Drive', href: '/integrations/google-drive' },
+      { name: 'Notion', href: '/integrations/notion' },
     ]);
     expect(links).toContainEqual({ name: 'GitHub', href: '/integrations/github' });
     expect(links).toContainEqual({ name: 'Linear', href: '/integrations/linear' });

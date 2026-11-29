@@ -19,6 +19,7 @@ import { getSiteUrl } from '@/lib/site-url';
 
 const processHeadings: Record<UseCaseContent['slug'], string> = {
   'team-daily-log': 'Keep the team in the loop.',
+  'work-history': 'See your week next to the team’s.',
   'communication-trail': 'Follow the agreement back to its source.',
   'customer-context': 'Keep the relationship in context.',
   'task-board': 'From commitment to next step.',

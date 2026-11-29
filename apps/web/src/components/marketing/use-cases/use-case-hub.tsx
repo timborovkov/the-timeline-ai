@@ -31,10 +31,14 @@ const JOB_OUTCOMES: Record<string, string> = {
   'customer-context': 'Keep the customer context together.',
   'task-board': 'Turn a commitment into a proposed task.',
   'team-daily-log': 'See what moved, and what needs attention.',
+  'work-history': 'Ask what you worked on this week.',
   'onboarding-and-repeat-questions': 'Give the next person a running start.',
 };
 const JOB_GROUPS = [
-  { title: 'Understand what happened', slugs: ['team-daily-log', 'communication-trail'] },
+  {
+    title: 'Understand what happened',
+    slugs: ['team-daily-log', 'work-history', 'communication-trail'],
+  },
   { title: 'Keep work moving', slugs: ['customer-context', 'task-board'] },
   { title: 'Share the context', slugs: ['onboarding-and-repeat-questions'] },
 ] as const;

@@ -5,10 +5,16 @@ import { notFound } from 'next/navigation';
 
 import { AgentInstallGuide } from '@/components/help/agent-install-guide';
 import { HelpAppLink } from '@/components/help/app-link';
+import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { SupportMailto } from '@/components/support-email-provider';
 import { Button } from '@/components/ui/button';
 import { findHelpPage, HELP_PAGES } from '@/lib/help-content';
-import { publicMetadata } from '@/lib/public-metadata';
+import {
+  PUBLIC_DOCUMENT_REGISTRY,
+  buildPublicStructuredData,
+  metadataForPublicDocument,
+} from '@/lib/public-site';
+import { getSiteUrl } from '@/lib/site-url';
 import {
   GITHUB_BUG_REPORT_URL,
   GITHUB_CONTRIBUTING_URL,
@@ -30,11 +36,8 @@ export async function generateMetadata({ params }: HelpPageProps): Promise<Metad
   const { slug } = await params;
   const page = findHelpPage(slug);
   if (!page) return {};
-  return publicMetadata({
-    title: page.title,
-    description: page.description,
-    path: `/help/${page.slug}`,
-  });
+  const document = PUBLIC_DOCUMENT_REGISTRY.get(`/help/${page.slug}`);
+  return document ? metadataForPublicDocument(document) : {};
 }
 
 export default async function HelpTopicPage({ params }: HelpPageProps) {
@@ -42,9 +45,15 @@ export default async function HelpTopicPage({ params }: HelpPageProps) {
   const page = findHelpPage(slug);
   if (!page) notFound();
 
+  const document = PUBLIC_DOCUMENT_REGISTRY.get(`/help/${page.slug}`);
+  const structuredData = document ? (
+    <EditorialStructuredData data={buildPublicStructuredData(document, getSiteUrl())} />
+  ) : null;
+
   if (page.slug === 'agents') {
     return (
       <article className="space-y-8">
+        {structuredData}
         <AgentInstallGuide />
         <RelatedGuides related={page.related} />
       </article>
@@ -53,6 +62,7 @@ export default async function HelpTopicPage({ params }: HelpPageProps) {
 
   return (
     <article className="space-y-10">
+      {structuredData}
       <header className="max-w-[70ch] space-y-4">
         <Link
           href="/help"

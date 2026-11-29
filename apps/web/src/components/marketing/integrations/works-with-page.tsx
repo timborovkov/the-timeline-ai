@@ -60,11 +60,19 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                 <div className={styles.preview}>
                   <div className={styles.status}>
                     <div>
-                      <h2>What works today</h2>
+                      <h2>
+                        {tool.status === 'native-sync'
+                          ? 'What Timeline captures'
+                          : 'Without native capture'}
+                      </h2>
                       <p>{tool.today}</p>
                     </div>
                     <div>
-                      <h2>Native capture</h2>
+                      <h2>
+                        {tool.status === 'native-sync'
+                          ? `What stays in ${tool.name}`
+                          : 'Native capture'}
+                      </h2>
                       <p>{tool.later}</p>
                     </div>
                   </div>

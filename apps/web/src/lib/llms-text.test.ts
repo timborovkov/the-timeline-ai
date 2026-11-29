@@ -43,8 +43,10 @@ describe('llms text files', () => {
     expect(text).toContain('[Timeline skill](https://thetimeline.cc/agents/SKILL.md)');
     expect(text).toContain('[Agent setup](https://thetimeline.cc/agents/setup.md)');
     expect(text).toContain('[Landing page](https://thetimeline.cc/)');
-    expect(text).toContain('[Trust and security](https://thetimeline.cc/trust)');
-    expect(text).toContain('[Cookies and similar technologies](https://thetimeline.cc/cookies)');
+    expect(text).toContain('[Questions](https://thetimeline.cc/faq.md)');
+    expect(text).toContain('[Work history](https://thetimeline.cc/use-cases/work-history.md)');
+    expect(text).toContain('[Trust and security](https://thetimeline.cc/trust.md)');
+    expect(text).toContain('[Cookies and similar technologies](https://thetimeline.cc/cookies.md)');
     expect(text).toContain('[llms-full.txt](https://thetimeline.cc/llms-full.txt)');
     expect(text).toContain('Integration capabilities');
     expect(text).toContain('does not automatically import');
@@ -55,7 +57,7 @@ describe('llms text files', () => {
     expect(text).not.toContain('human approval before anything changes');
     expect(text).toContain('Signed-in app routes, auth routes, invite routes, and API routes');
     for (const page of HELP_PAGES) {
-      expect(text).toContain(`[${page.title}](https://thetimeline.cc/help/${page.slug})`);
+      expect(text).toContain(`[${page.title}](https://thetimeline.cc/help/${page.slug}.md)`);
     }
   });
 
@@ -71,7 +73,7 @@ describe('llms text files', () => {
     expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('## Use cases'));
     expect(text.indexOf('## Use cases')).toBeLessThan(text.indexOf('## Solutions'));
     expect(text.indexOf('## Solutions')).toBeLessThan(text.indexOf('## Compare'));
-    expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('/compare)'));
+    expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('/compare.md)'));
   });
 
   it('builds an expanded llms-full.txt with help page bodies', () => {
@@ -95,7 +97,7 @@ describe('llms text files', () => {
     );
     expect(text).not.toContain('buckets remain non-public');
     expect(text).toContain(
-      '[Cookies and similar technologies](https://thetimeline.cc/cookies): Cookie, local-storage, and session-storage inventory',
+      '[Cookies and similar technologies](https://thetimeline.cc/cookies.md): Cookie, local-storage, and session-storage inventory',
     );
     expect(text).toContain('notice-versus-consent boundary');
     for (const route of TRUST_AI_ROUTES) {
@@ -143,16 +145,16 @@ describe('llms text files', () => {
 
   it('tracks machine-document changes in their registry dates', () => {
     expect(PUBLIC_DOCUMENT_REGISTRY.get('/llms-full.txt')?.dates).toEqual({
-      modified: '2026-11-19',
-      reviewed: '2026-11-19',
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
     });
     expect(PUBLIC_DOCUMENT_REGISTRY.get('/sitemap.xml')?.dates).toEqual({
       modified: '2026-11-03',
       reviewed: '2026-11-03',
     });
     expect(PUBLIC_DOCUMENT_REGISTRY.get('/agents/setup.md')?.dates).toEqual({
-      modified: '2026-11-07',
-      reviewed: '2026-11-07',
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
     });
     expect(PUBLIC_DOCUMENT_REGISTRY.get('/agents/SKILL.md')?.dates).toEqual({
       modified: '2026-11-07',
@@ -211,7 +213,7 @@ describe('llms text files', () => {
     const text = buildLlmsTxt({ registry, siteUrl: 'https://canonical.example/base' });
 
     expect(text).toContain(
-      '[Guide \\[one\\] \\\\ path](https://canonical.example/safe-guide): Use &lt;script&gt;globalThis.evil()&lt;/script&gt; safely.',
+      '[Guide \\[one\\] \\\\ path](https://canonical.example/safe-guide.md): Use &lt;script&gt;globalThis.evil()&lt;/script&gt; safely.',
     );
     expect(text).not.toContain('wrong.example');
   });
@@ -241,11 +243,11 @@ describe('llms text files', () => {
 
     expect(compact).toContain('## Integrations');
     expect(compact).toContain(
-      `[GitHub integration](https://thetimeline.cc/integrations/github): ${github.llms.summary}`,
+      `[GitHub integration](https://thetimeline.cc/integrations/github.md): ${github.llms.summary}`,
     );
     expect(compact).toContain('## How Timeline works');
     expect(compact).toContain(
-      '[Why citations matter](https://thetimeline.cc/how-it-works/why-citations-matter): An editorial note about evidence-backed answers.',
+      '[Why citations matter](https://thetimeline.cc/how-it-works/why-citations-matter.md): An editorial note about evidence-backed answers.',
     );
     expect(full).toContain('## Integrations');
     expect(full).toContain('URL: https://thetimeline.cc/integrations/github');

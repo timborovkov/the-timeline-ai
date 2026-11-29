@@ -19,13 +19,14 @@ describe('public document metadata', () => {
 
     expect(metadata).toMatchObject({
       title: 'Guide',
-      alternates: { canonical: '/guide' },
+      alternates: { canonical: '/guide', types: { 'text/markdown': '/guide.md' } },
       openGraph: { url: '/guide' },
     });
     expect(metadata.robots).toMatchObject({
       googleBot: { 'max-image-preview': 'large' },
     });
     expect(draftMetadata.robots).toEqual({ index: false, follow: false });
+    expect(draftMetadata.alternates).toEqual({ canonical: '/future' });
   });
 });
 

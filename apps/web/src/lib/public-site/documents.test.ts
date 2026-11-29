@@ -20,6 +20,13 @@ describe('core public documents', () => {
       '@type': 'SoftwareApplication',
       name: 'The Timeline',
       url: 'https://thetimeline.cc/',
+      offers: {
+        '@type': 'AggregateOffer',
+        priceCurrency: 'USD',
+        lowPrice: '0',
+        highPrice: '10',
+        offerCount: 2,
+      },
     });
   });
 });

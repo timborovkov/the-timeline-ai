@@ -32,6 +32,8 @@ describe('sitemap', () => {
         'https://thetimeline.cc/cookies',
         ...HELP_PAGES.map((page) => `https://thetimeline.cc/help/${page.slug}`),
         'https://thetimeline.cc/use-cases',
+        'https://thetimeline.cc/use-cases/work-history',
+        'https://thetimeline.cc/faq',
         'https://thetimeline.cc/features',
         'https://thetimeline.cc/use-cases/customer-context',
         'https://thetimeline.cc/product-tour',
@@ -50,7 +52,10 @@ describe('sitemap', () => {
     expect(second).toEqual(first);
     expect(byUrl.get('https://thetimeline.cc/')).toBe('2026-11-24');
     expect(byUrl.get('https://thetimeline.cc/integrations')).toBe('2026-11-24');
-    expect(byUrl.get('https://thetimeline.cc/use-cases')).toBe('2026-11-24');
+    expect(byUrl.get('https://thetimeline.cc/use-cases')).toBe('2026-11-29');
+    expect(byUrl.get('https://thetimeline.cc/use-cases/work-history')).toBe('2026-11-29');
+    expect(byUrl.get('https://thetimeline.cc/faq')).toBe('2026-11-29');
+    expect(byUrl.get('https://thetimeline.cc/help/agents')).toBe('2026-11-29');
     expect(byUrl.get('https://thetimeline.cc/product-tour')).toBe('2026-11-24');
     expect(byUrl.get('https://thetimeline.cc/help')).toBe('2026-11-12');
     expect(byUrl.get('https://thetimeline.cc/trust')).toBe('2026-11-19');

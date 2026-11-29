@@ -39,9 +39,9 @@ describe('compare public documents', () => {
     const full = buildLlmsFullTxt({ registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL });
 
     expect(compact).toContain('## Compare');
-    expect(compact).toContain(`[Compare](${SITE_URL}/compare)`);
+    expect(compact).toContain(`[Compare](${SITE_URL}/compare.md)`);
     expect(compact).toContain(
-      `[The Timeline vs Day AI](${SITE_URL}/compare/the-timeline-vs-day-ai)`,
+      `[The Timeline vs Day AI](${SITE_URL}/compare/the-timeline-vs-day-ai.md)`,
     );
     expect(compact).toContain(
       'Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow or Achiral alternatives',

@@ -87,6 +87,11 @@ export type PublicStructuredDataInput =
       applicationCategory: string;
       operatingSystem: string;
       features?: readonly string[];
+      offers?: readonly {
+        name: string;
+        price: string;
+        priceCurrency: 'USD';
+      }[];
     };
 
 export interface PublicSitemapSettings {
