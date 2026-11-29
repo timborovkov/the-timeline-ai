@@ -8,6 +8,8 @@ import {
   GUIDES_ROUTE,
 } from '@/components/marketing/editorial/content';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
+import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
+import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { SupportMailto } from '@/components/support-email-provider';
 import {
   GITHUB_BUG_REPORT_URL,
@@ -32,22 +34,24 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
             ))}
           </div>
         </div>
-        <div className="border-t border-border pt-6 lg:mt-0">
-          <h2 className="text-xl font-semibold tracking-[-0.025em]">What this cannot prove</h2>
-          <ul className="mt-6 grid gap-0">
-            {guide.limitations.map((limitation, index) => (
-              <li
-                key={limitation}
-                className="grid grid-cols-[2.5rem_1fr] gap-3 border-b border-border py-4 text-sm leading-7"
-              >
-                <span className="font-mono text-[0.62rem] tracking-[0.1em] text-signal">
-                  {String(index + 1).padStart(2, '0')}
-                </span>
-                <span>{limitation}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        {guide.limitations.length > 0 ? (
+          <div className="border-t border-border pt-6 lg:mt-0">
+            <h2 className="text-xl font-semibold tracking-[-0.025em]">Limits</h2>
+            <ul className="mt-6 grid gap-0">
+              {guide.limitations.map((limitation, index) => (
+                <li
+                  key={limitation}
+                  className="grid grid-cols-[2.5rem_1fr] gap-3 border-b border-border py-4 text-sm leading-7"
+                >
+                  <span className="font-mono text-[0.62rem] tracking-[0.1em] text-signal">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  <span>{limitation}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </section>
 
       <section className="border-y border-border bg-surface/45">
@@ -65,32 +69,12 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
                     +
                   </span>
                 </summary>
-                <p className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
-                  {faq.answer}
-                </p>
+                <div className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
+                  <p>{faq.answer}</p>
+                  <EditorialMoreLink more={faq.more} />
+                </div>
               </details>
             ))}
-            <details className="group border-b border-border">
-              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-5 rounded-sm py-4 text-base font-semibold outline-none marker:content-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
-                Does Timeline train AI models on team data?
-                <span
-                  aria-hidden="true"
-                  className="font-mono text-lg text-signal group-open:rotate-45 motion-safe:transition-transform motion-safe:duration-200"
-                >
-                  +
-                </span>
-              </summary>
-              <p className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
-                Timeline does not train or fine-tune models on team content. Hosted inference may be
-                enabled only after the production key and account are verified to enforce
-                zero-data-retention, no-data-collection routing; repository controls then reject
-                weaker eligible routes. The{' '}
-                <Link className="text-fg underline underline-offset-4" href="/trust">
-                  Trust page
-                </Link>{' '}
-                explains the boundary, providers, and what “private” does and does not mean.
-              </p>
-            </details>
           </div>
         </div>
       </section>
@@ -167,7 +151,12 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
             <h2 className="text-lg font-semibold tracking-[-0.02em]">Need help with this guide?</h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-fg-muted">
               Keep account details and sensitive reports private. Public issues must not contain
-              customer content, personal data, credentials, or private URLs.
+              customer content, personal data, credentials, or private URLs. How AI routing stays
+              private is on the{' '}
+              <Link className={supportLinkClass} href="/trust">
+                Trust page
+              </Link>
+              .
             </p>
           </div>
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold md:justify-end">
@@ -203,23 +192,11 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
         </div>
       </section>
 
-      <section className="border-y border-border bg-surface">
-        <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-20">
-          <h2 className="max-w-3xl text-balance text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
-            {guide.cta.title}
-          </h2>
-          <p className="mt-5 max-w-2xl text-base leading-8 text-fg-muted sm:text-lg">
-            {guide.cta.body}
-          </p>
-          <Link
-            href={guide.cta.href}
-            className="mt-8 inline-flex min-h-12 items-center gap-6 rounded-sm bg-signal px-5 font-semibold text-signal-fg outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-          >
-            {guide.cta.label}
-            <ArrowRight aria-hidden="true" className="size-4" />
-          </Link>
-        </div>
-      </section>
+      <MarketingCtaBand
+        title={guide.cta.title}
+        body={guide.cta.body}
+        sourceIntent={guide.ctaSourceIntent}
+      />
     </>
   );
 }

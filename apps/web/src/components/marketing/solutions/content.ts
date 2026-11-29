@@ -1,3 +1,4 @@
+import type { MarketingMoreLink } from '@/components/marketing/editorial-more';
 import type { MarketingScreenshotSlot } from '@/components/marketing/screenshot-slot';
 import type { PublicCanonicalPath } from '@/lib/public-site';
 
@@ -13,6 +14,7 @@ interface SolutionWorkflowStep {
   title: string;
   body: string;
   output: string;
+  more?: MarketingMoreLink;
 }
 
 interface SolutionEvidenceRole {
@@ -26,6 +28,7 @@ interface SolutionEvidenceRole {
 interface SolutionFaq {
   question: string;
   answer: string;
+  more?: MarketingMoreLink;
 }
 
 export interface SolutionContent {
@@ -121,7 +124,8 @@ export const SOLUTIONS: readonly SolutionContent[] = [
       {
         index: '04',
         title: 'Review before transfer',
-        body: 'Open consequential citations, confirm authority, and correct anything the evidence cannot establish. Eligible routine changes can apply under workspace policy and appear in the record history. Use Approvals for changes that need a decision.',
+        body: 'Open consequential citations, confirm authority, and correct anything the evidence cannot establish.',
+        more: { href: '/how-it-works', label: 'How Approvals work' },
         output: 'A human-approved handoff the next owner can verify.',
       },
     ],
@@ -188,7 +192,8 @@ export const SOLUTIONS: readonly SolutionContent[] = [
       {
         question: 'What happens when two sources disagree?',
         answer:
-          'The useful answer names the conflict and cites both sources. Timeline should not silently decide whether a later chat message overrides an approved brief, contract, or other authoritative record.',
+          'Name the conflict and leave it visible for the incoming owner rather than silently choosing a winner.',
+        more: { href: '/how-it-works', label: 'When evidence changes' },
       },
       {
         question: 'Can a handoff include private project context?',

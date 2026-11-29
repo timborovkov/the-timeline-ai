@@ -414,11 +414,21 @@ and Telegram capture workflows. Use the shared
 editorial shell, a short introduction and a responsive guide-card grid. Each
 card draws its title, outcome and integrations from the editorial guide model,
 and its visible last-reviewed date from the public-document metadata. No search
-or filters are needed for the current collection. Guides may include selectable
-plain-text templates, clearly labelled fictional worked examples, and
-authoritative setup references. Templates and examples remain server-rendered
-and are included in machine-readable discovery. The footer Resources column
-links to Guides. Article breadcrumbs use Home → Guides → Article, with a Browse
+or filters are needed for the current collection. Guides answer a search
+question first. Each public question has one owning page; other pages give a
+one-line summary and a link instead of repeating the procedure. Guides own their
+search intent. `/how-it-works` owns capture, Ask, and Approvals. `/integrations/*`
+own connector setup. When the query is a worked example, field cards and a styled
+example table sit immediately after the hero; the rows show filled example data and
+never a copy-paste fill-in form. Then the problem, a comparison table that ends
+on The Timeline, product screenshots, numbered setup steps, and a closing call
+to action. Limits stay in one short section near the end, at most two
+page-specific items, and may be omitted. How AI routing stays private belongs on Trust, linked from
+the guide footer, not copied into every FAQ. Telegram work-group capture may
+include a bot mock of an /ask reply in a bound group, with a plain caption describing
+what the reply shows. Guide visuals do not carry illustrative or not-a-screenshot
+disclaimers. The footer
+Resources column links to Guides. Article breadcrumbs use Home → Guides → Article, with a Browse
 all guides link beside related walkthroughs. `/how-it-works` remains the product
 explanation; existing article URLs remain canonical.
 

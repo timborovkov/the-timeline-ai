@@ -32,6 +32,10 @@ describe('solution page template', () => {
     for (const faq of solution.faqs) {
       expect(html).toContain(faq.question);
       expect(html).toContain(faq.answer);
+      if (faq.more) {
+        expect(html).toContain(`href="${faq.more.href}"`);
+        expect(html).toContain(faq.more.label);
+      }
     }
 
     expect(html).not.toMatch(/testimonial|customer data|updates itself/iu);

@@ -1,3 +1,4 @@
+import { moreLinkText } from '@/components/marketing/editorial-more';
 import { SOLUTIONS, type SolutionContent } from '@/components/marketing/solutions/content';
 import type { PublicDocument, PublicLlmsContentSection } from '@/lib/public-site';
 import { definePublicDocuments } from '@/lib/public-site/registry';
@@ -24,7 +25,13 @@ export const SOLUTION_PUBLIC_DOCUMENTS = definePublicDocuments(
           { name: solution.shortTitle, path: solution.route },
         ],
       },
-      { type: 'faq', entries: solution.faqs },
+      {
+        type: 'faq',
+        entries: solution.faqs.map((faq) => ({
+          question: faq.question,
+          answer: `${faq.answer}${moreLinkText(faq.more)}`,
+        })),
+      },
       {
         type: 'software-application',
         name: 'The Timeline',
@@ -54,7 +61,9 @@ function solutionLlmsSections(solution: SolutionContent): readonly PublicLlmsCon
     {
       title: 'Workflow',
       body: 'Use an explicit evidence boundary, preserve chronology, ask a bounded question, and review the cited result.',
-      items: solution.workflow.map((step) => `${step.title}: ${step.body} Output: ${step.output}`),
+      items: solution.workflow.map(
+        (step) => `${step.title}: ${step.body}${moreLinkText(step.more)} Output: ${step.output}`,
+      ),
     },
     {
       title: 'Evidence roles and boundaries',

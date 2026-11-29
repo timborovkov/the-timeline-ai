@@ -1,6 +1,7 @@
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
+import { moreLinkText } from '@/components/marketing/editorial-more';
 import { SOLUTION_CANONICAL_ROUTES, SOLUTIONS } from '@/components/marketing/solutions/content';
 import {
   findSolutionPublicDocument,
@@ -71,7 +72,10 @@ describe('solution public documents', () => {
         mainEntity: solution.faqs.map((entry) => ({
           '@type': 'Question',
           name: entry.question,
-          acceptedAnswer: { '@type': 'Answer', text: entry.answer },
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: `${entry.answer}${moreLinkText(entry.more)}`,
+          },
         })),
       });
     }

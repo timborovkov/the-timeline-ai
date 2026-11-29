@@ -41,11 +41,15 @@ describe('public markdown twin route', () => {
 
     const decisionLog = await getTwin(['guides', 'decision-log-template']);
     expect(decisionLog.status).toBe(200);
-    expect(await decisionLog.text()).toContain('decision object');
+    expect(await decisionLog.text()).toContain('draft, proposed, accepted, and rejected');
+
+    const telegramSummary = await getTwin(['guides', 'telegram-summary-bot-for-work-groups']);
+    expect(telegramSummary.status).toBe(200);
+    expect(await telegramSummary.text()).toContain('no /summary command');
 
     const companyBrain = await getTwin(['guides', 'what-is-a-company-brain']);
     expect(companyBrain.status).toBe(200);
-    expect(await companyBrain.text()).toContain('not a wiki and not a search layer');
+    expect(await companyBrain.text()).toContain('not a wiki or a search layer');
 
     const claudeMemory = await getTwin(['guides', 'shared-team-memory-for-claude-code']);
     expect(claudeMemory.status).toBe(200);

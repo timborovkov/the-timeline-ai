@@ -5,6 +5,7 @@ import { DirectAnswer } from '@/components/marketing/editorial/direct-answer';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import styles from '@/components/marketing/editorial/editorial.module.css';
+import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import { MarketingScreenshotBlock } from '@/components/marketing/product-screenshot';
 import { type SolutionContent } from '@/components/marketing/solutions/content';
 import { buildSolutionStructuredData } from '@/components/marketing/solutions/metadata';
@@ -91,6 +92,7 @@ export function SolutionPage({ solution }: { solution: SolutionContent }) {
                 <div>
                   <h3 className="text-xl font-semibold tracking-[-0.025em]">{step.title}</h3>
                   <p className="mt-3 text-sm leading-7 text-fg-muted sm:text-base">{step.body}</p>
+                  <EditorialMoreLink more={step.more} />
                   <p className="mt-4 border-l border-signal pl-4 font-mono text-xs leading-6 text-fg-muted">
                     Output · {step.output}
                   </p>
@@ -211,9 +213,10 @@ export function SolutionPage({ solution }: { solution: SolutionContent }) {
                     +
                   </span>
                 </summary>
-                <p className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
-                  {faq.answer}
-                </p>
+                <div className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
+                  <p>{faq.answer}</p>
+                  <EditorialMoreLink more={faq.more} />
+                </div>
               </details>
             ))}
           </div>

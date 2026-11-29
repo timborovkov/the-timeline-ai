@@ -64,8 +64,13 @@ omitted, so adding the first document is what makes its section appear.
 Editorial walkthroughs under `/guides` are registered with the how-it-works
 contribution, including Telegram work-group digest and Telegram vs Slack
 comparison pages, plus decision-log, company-brain, and shared Claude Code
-memory guides. Each guide’s JSON-LD, `llms.txt` / `llms-full.txt` entries,
+memory guides. Each
+guide’s JSON-LD, `llms.txt` / `llms-full.txt` entries,
 and Markdown twins are generated from the same editorial source.
+Each public question has one owning page. Other guides, use cases, compare
+pages, and integration pages give a one-line summary and a link instead of
+repeating the procedure. `/how-it-works` owns capture, Ask, and Approvals.
+`/integrations/*` own connector setup. Guides own their search intent.
 The FAQ hub at `/faq` reuses pricing, how-it-works, and use-case answers; it
 does not invent a second FAQ list. Work history is a use-case document beside
 the team daily log; it describes filtering the record or Ask by person, not a

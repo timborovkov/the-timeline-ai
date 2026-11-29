@@ -30,7 +30,7 @@ export function ProvenanceDiagram({
           <div className={`${styles.sourceStack} grid content-start gap-3`}>
             {diagram.sources.map((source, index) => (
               <div
-                key={`${source.provider}-${source.stamp}`}
+                key={`${source.provider}-${source.stamp}-${source.signal}`}
                 className={`${styles.sourceCard} p-4`}
               >
                 <div className="flex items-center justify-between gap-3 font-mono text-[0.62rem] tracking-[0.1em] uppercase">
@@ -46,7 +46,7 @@ export function ProvenanceDiagram({
           <div className={`${styles.chronologyRail} hidden md:block`} aria-hidden="true">
             {diagram.sources.map((source, index) => (
               <span
-                key={`${source.stamp}-node`}
+                key={`${source.provider}-${source.stamp}-${source.signal}-node`}
                 className={styles.railNode}
                 style={{ top: `${((index + 0.5) / diagram.sources.length) * 100}%` }}
               />

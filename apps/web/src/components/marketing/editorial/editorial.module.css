@@ -144,11 +144,114 @@
   color: var(--signal);
 }
 
-.promptBlock {
-  position: relative;
-  overflow: hidden;
+.comparison {
+  overflow-x: auto;
   border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.comparison table {
+  width: 100%;
+  min-width: 36rem;
+  border-collapse: collapse;
+}
+
+.comparison th,
+.comparison td {
+  padding: 1rem 1.15rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
+.comparison thead th {
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   background: var(--surface);
+}
+
+.comparison tbody th {
+  width: 22%;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.comparison td {
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--fg-muted);
+}
+
+.comparison tbody tr:last-child th,
+.comparison tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.exampleTable {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.exampleTable table {
+  width: 100%;
+  min-width: 58rem;
+  border-collapse: collapse;
+}
+
+.exampleTableCaption {
+  margin-top: 0.85rem;
+  text-align: left;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--fg-muted);
+}
+
+.exampleTable th,
+.exampleTable td {
+  padding: 0.95rem 1rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
+.exampleTable thead th {
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.exampleTable tbody th {
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+
+.exampleTable td {
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--fg-muted);
+}
+
+.exampleTable tbody tr:last-child th,
+.exampleTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.comparisonChoice {
+  color: var(--fg);
+  background: color-mix(in oklch, var(--signal) 8%, var(--bg));
+}
+
+.comparison thead .comparisonChoice {
   color: var(--fg);
 }
 
@@ -248,13 +351,44 @@
     width: 1.5rem;
     height: 1.5rem;
   }
+
+  .comparison table {
+    min-width: 0;
+  }
+
+  .comparison th,
+  .comparison td {
+    padding: 0.75rem 0.7rem;
+    font-size: 0.84rem;
+  }
+
+  .comparison tbody th {
+    width: 28%;
+  }
+
+  .exampleTable table {
+    min-width: 48rem;
+  }
+
+  .exampleTable th,
+  .exampleTable td {
+    padding: 0.75rem 0.7rem;
+    font-size: 0.82rem;
+  }
 }
 
 @media (forced-colors: active) {
   .citation,
   .workflowIndex,
-  .answerCard {
+  .answerCard,
+  .comparison,
+  .exampleTable {
     border-color: CanvasText;
+  }
+
+  .comparisonChoice {
+    background: Highlight;
+    color: CanvasText;
   }
 
   .chronologyRail::after {

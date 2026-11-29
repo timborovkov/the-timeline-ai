@@ -4,6 +4,7 @@ import {
   COMPARE_PAGES,
   type ComparePageContent,
 } from '@/components/marketing/compare/content';
+import { moreLinkText } from '@/components/marketing/editorial-more';
 import type { PublicDocument } from '@/lib/public-site';
 import { definePublicDocuments, validatePublicDate } from '@/lib/public-site/registry';
 
@@ -89,7 +90,10 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
           items: reviewedClaimItems(page),
           links: uniqueCitations(page.facts.map((fact) => fact.source)),
         },
-        { title: 'What The Timeline is', body: page.timelineSide },
+        {
+          title: 'What The Timeline is',
+          body: `${page.timelineSide}${moreLinkText(page.more)}`,
+        },
         { title: `When ${page.name} is the better pick`, body: page.whenCompetitorBetter },
       ],
     },

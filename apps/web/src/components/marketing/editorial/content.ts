@@ -1,5 +1,6 @@
 import { SEO_GUIDES } from '@/components/marketing/editorial/seo-guides';
 import { WORKFLOW_GUIDES } from '@/components/marketing/editorial/workflow-guides';
+import type { MarketingMore } from '@/components/marketing/editorial-more';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
 import type { MarketingScreenshotSlot } from '@/components/marketing/screenshot-slot';
 
@@ -45,9 +46,9 @@ export const GUIDE_ROUTES = {
   actionItems: '/guides/track-action-items-meetings-slack-email',
   projectHandover: '/guides/software-project-handover-checklist-template',
   slackSummaries: '/guides/summarize-slack-channels',
+  decisionLog: '/guides/decision-log-template',
   telegramSummaryBot: '/guides/telegram-summary-bot-for-work-groups',
   telegramVsSlack: '/guides/telegram-vs-slack-for-work',
-  decisionLog: '/guides/decision-log-template',
   companyBrain: '/guides/what-is-a-company-brain',
   claudeCodeMemory: '/guides/shared-team-memory-for-claude-code',
 } as const;
@@ -57,7 +58,8 @@ type GuideSlug = GuideRoute extends `/guides/${infer Slug}` ? Slug : never;
 export const EDITORIAL_CAPTURE_SURFACES = ['Telegram'] as const;
 type EditorialCaptureSurface = (typeof EDITORIAL_CAPTURE_SURFACES)[number];
 type EditorialGuideSource = NativeEditorialProvider | EditorialCaptureSurface;
-type EditorialSource = EditorialGuideSource | 'Email' | 'Meetings' | 'Documents';
+type EditorialSource =
+  EditorialGuideSource | 'Email' | 'Meetings' | 'Documents' | 'Notion' | 'HubSpot';
 
 type NativeEditorialProvider = (typeof NATIVE_EDITORIAL_PROVIDERS)[number];
 
@@ -66,6 +68,7 @@ interface EditorialSourceBoundary {
   role: string;
   includes: string;
   boundary: string;
+  more?: MarketingMore;
 }
 
 interface EditorialWorkflowStep {
@@ -73,6 +76,7 @@ interface EditorialWorkflowStep {
   title: string;
   body: string;
   output: string;
+  more?: MarketingMore;
 }
 
 interface EditorialDiagramSource {
@@ -94,6 +98,31 @@ export interface EditorialDiagram {
 interface EditorialFaq {
   question: string;
   answer: string;
+  more?: MarketingMore;
+}
+
+export interface EditorialComparison {
+  title: string;
+  intro: string;
+  columns: readonly string[];
+  rows: readonly {
+    feature: string;
+    cells: readonly string[];
+  }[];
+}
+
+export interface EditorialFieldGuide {
+  heading: string;
+  intro: string;
+  items: readonly { label: string; body: string }[];
+}
+
+export interface EditorialExampleTable {
+  heading: string;
+  intro: string;
+  caption: string;
+  columns: readonly string[];
+  rows: readonly (readonly string[])[];
 }
 
 export interface EditorialGuide {
@@ -111,9 +140,14 @@ export interface EditorialGuide {
     checklist: readonly string[];
   };
   context: readonly string[];
+  contextHeading: string;
+  fields?: EditorialFieldGuide;
+  exampleTable?: EditorialExampleTable;
+  comparison: EditorialComparison;
+  workflowHeading: string;
+  workflowIntro: string;
   workflow: readonly EditorialWorkflowStep[];
   diagram: EditorialDiagram;
-  prompt: string;
   boundaries: readonly EditorialSourceBoundary[];
   interpretation: {
     title: string;
@@ -123,12 +157,15 @@ export interface EditorialGuide {
   faqs: readonly EditorialFaq[];
   relatedRoutes: readonly GuideRoute[];
   screenshots?: readonly MarketingScreenshotSlot[];
-  toolkit?: {
+  illustration?: {
+    kind: 'telegram-group';
     title: string;
-    introduction: string;
-    template: string;
-    example: string;
-    links: readonly { label: string; href: string }[];
+    caption: string;
+    messages: readonly {
+      from: string;
+      role: 'member' | 'bot';
+      text: string;
+    }[];
   };
   cta: {
     title: string;
@@ -136,6 +173,7 @@ export interface EditorialGuide {
     label: string;
     href: '/sign-up';
   };
+  ctaSourceIntent?: 'slack' | 'telegram';
 }
 
 export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
@@ -145,25 +183,68 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
     title: 'How to search Slack and Google Drive together',
     shortTitle: 'Search Slack and Drive together',
     summary:
-      'A practical workflow for turning shared Slack conversations and captured Google Drive changes into one visibility-aware, cited answer.',
+      'Slack search and Drive search stay separate. Connect both to The Timeline, then ask one cited question across the captured conversation and the current file.',
     machineSummary:
-      'Activate supported Slack and Drive sources, confirm the needed evidence has been captured, then ask a bounded question and inspect its citations.',
+      'Connect selected Slack channels and Google Drive sources to The Timeline, confirm capture, then ask one bounded question whose citations point at the message or file that supports each claim.',
     topics: ['cross-tool search', 'Slack search', 'Google Drive search', 'cited answers'],
     nativeConnectors: ['Slack', 'Google Drive'],
     answer: {
-      title: 'Bring both sources into one evidence set, then ask one bounded question.',
-      body: 'Connect Slack and Google Drive as native sources. Review the supported selection and capture limits on each connector page, then share the sources that contain the project, then ask Timeline a question with a named project, time window, and desired output. The useful result is not a blended blob: it is an answer whose claims point back to the conversation or file that supports them.',
+      title: 'Ask one record that already holds both sources.',
+      body: 'Slack search finds the thread. Drive search finds the file. Neither one sees the other. Connect the channels and Drive sources you can share, wait until a known message or file change appears in The Timeline, then ask who agreed, which document is current, and what is still open. The answer cites each source instead of blending them.',
       checklist: [
-        'Choose supported Slack and Drive sources and review who will see their captured evidence.',
-        'Confirm a useful message or relevant Drive change appears in Timeline before asking about it.',
-        'Ask for a specific decision, change, owner, or unresolved question.',
-        'Open the citations before treating the answer as settled fact.',
+        'Connect the Slack channels and Drive sources that hold the project.',
+        'Confirm a known message or Drive change appears in The Timeline before asking.',
+        'Ask for a decision, owner, change, or unresolved question, with dates.',
+        'Open every citation before you treat the answer as settled.',
       ],
     },
     context: [
-      'Slack is where a decision is often negotiated. Google Drive is where the durable brief, plan, or final wording often lands. Searching either source alone can return a technically relevant result while hiding the change that made it current.',
-      'The reliable pattern is to search an intentionally shared evidence boundary rather than run two independent searches and merge the results by hand. Timeline keeps each captured source distinct, orders it by time, and lets the answer cite both kinds of evidence.',
+      'A launch decision often lands in Slack while the wording that people will follow lives in a Doc. Searching either tool alone can look complete and still miss the change that made it current.',
+      'The Timeline keeps those sources distinct, orders them by time, and lets Ask cite both. It is not a second Slack search box and not a Drive archive of every past file.',
     ],
+    contextHeading: 'The decision is in Slack. The current wording is in Drive.',
+    comparison: {
+      title: 'Three ways to search Slack and Drive together',
+      intro:
+        'Pick the path that matches the question. The Timeline is the path that keeps citations attached.',
+      columns: ['Search each app', 'Enterprise search', 'The Timeline'],
+      rows: [
+        {
+          feature: 'What you get',
+          cells: [
+            'Two result lists you reconcile by hand',
+            'Hits across a large app catalog',
+            'One cited answer over captured sources',
+          ],
+        },
+        {
+          feature: 'History',
+          cells: [
+            'Whatever each app already indexed',
+            'Permission-aware retrieval across connected apps',
+            'Slack after activation; Drive after the changes cursor, not a backfill of every file',
+          ],
+        },
+        {
+          feature: 'Authority',
+          cells: [
+            'You decide which hit is current',
+            'Ranked files and messages',
+            'Citations you can open; conflicts stay visible',
+          ],
+        },
+        {
+          feature: 'Best for',
+          cells: [
+            'A known message or file',
+            'Finding a document across many apps',
+            'A project question that needs both conversation and the current brief',
+          ],
+        },
+      ],
+    },
+    workflowHeading: 'Connect the two sources, then ask.',
+    workflowIntro: 'Each step leaves something you can inspect before Ask adds interpretation.',
     workflow: [
       {
         index: '01',
@@ -174,7 +255,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       {
         index: '02',
         title: 'Check the captured work record',
-        body: 'Slack messages, threads, edits, reactions, and shared-file signals from selected channels become source events. Drive contributes selected CRM-relevant changes after a quiet editing window. Activation starts a changes cursor; historical files are not enumerated, and the first observation establishes a baseline without writing an event. It is not a document archive or a record of every intermediate edit.',
+        body: 'Slack messages, threads, edits, reactions, and shared-file signals from selected channels become source events. Drive contributes selected relevant changes after a quiet editing window. Activation starts a changes cursor; historical files are not enumerated, and the first observation establishes a baseline without writing an event. It is not a document archive or a record of every intermediate edit.',
         output: 'Separate, time-addressable evidence captured after activation.',
       },
       {
@@ -197,24 +278,23 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       },
     ],
     diagram: PUBLIC_DEMO_STORY.editorial.slackAndDrive,
-    prompt:
-      'For [project], review the selected Slack and Google Drive evidence from [start date] to [end date]. Tell me what changed, which source is current, what remains unresolved, and who owns the next step. Cite every factual claim and call out conflicts instead of resolving them silently.',
     boundaries: [
       {
         provider: 'Slack',
         role: 'Conversation and decision trail',
         includes:
           'Messages, threads, edits, reactions, and file-sharing signals from selected channels.',
-        boundary:
-          'A connection owner shares channels and a team admin activates them. After capture, Timeline event visibility, not each viewer’s Slack membership, controls who can retrieve the evidence.',
+        boundary: 'Selected channels. After capture, Timeline visibility applies.',
+        more: { href: '/integrations/slack', label: 'Slack capture' },
       },
       {
         provider: 'Google Drive',
         role: 'Durable document context',
         includes:
-          'Selected CRM-relevant edits to Docs, Sheets, Slides, PDF, and Word files, plus captured comment, reply, and sharing signals.',
+          'Selected edits to Docs, Sheets, Slides, PDF, and Word files, plus captured comment, reply, and sharing signals.',
         boundary:
-          'Drive capture waits for about 15 minutes of quiet editing, at most one hour per burst; missed notifications are recovered about once a day. Unsupported files and files over 20 MB are skipped. Check the connector page for selection and relevance limits; upload a needed document directly if its content is missing.',
+          'Drive capture waits for about 15 minutes of quiet editing. Unsupported files and files over 20 MB are skipped.',
+        more: { href: '/integrations/google-drive', label: 'Google Drive capture' },
       },
     ],
     interpretation: {
@@ -225,12 +305,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       ],
     },
     limitations: [
-      'The search boundary is the material your team connected and shared, not every item in either provider.',
-      'Connecting Drive does not backfill older files or guarantee an event for every edit. Check the captured evidence; upload the file directly if it is missing.',
-      'A cited answer can expose disagreement; it cannot turn disagreement into approval.',
-      'Provider sync and extraction may lag behind the moment a message or file changes.',
-      'Ambiguous project names, duplicated documents, and renamed channels require a more explicit query.',
-      'Visibility rules still apply to every result. Team membership does not grant access to private evidence.',
+      'Drive does not backfill older files. Upload a needed document if it is missing.',
+      'Ask searches captured, visible sources, not every Slack channel or Drive folder.',
     ],
     faqs: [
       {
@@ -245,8 +321,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       },
       {
         question: 'What if Slack and the document disagree?',
-        answer:
-          'Ask the answer to show the conflict, the timestamps, and the source of each claim. Do not ask the model to choose an authority rule that your team has not defined.',
+        answer: 'Treat the conflict as evidence, not as an automatic edit.',
+        more: { href: '/how-it-works', label: 'How The Timeline handles disagreement' },
       },
     ],
     relatedRoutes: [GUIDE_ROUTES.weeklyEngineeringUpdates, GUIDE_ROUTES.slackSummaries],
@@ -259,37 +335,69 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       },
     ],
     cta: {
-      title: 'Try it on one project, not the whole company.',
-      body: 'Activate one channel and the smallest Drive source available, ask a question about newly changed material that you already know how to verify, and inspect every citation.',
+      title: 'Ask Slack and Drive as one record.',
+      body: 'Connect one channel and one Drive folder you can share, then ask which document is current and who agreed to the last change.',
       label: 'Start free',
       href: '/sign-up',
     },
+    ctaSourceIntent: 'slack',
   },
   {
     slug: 'weekly-engineering-updates-from-slack-linear-and-github',
     route: GUIDE_ROUTES.weeklyEngineeringUpdates,
-    title: 'Engineering status update template: examples from Slack, Linear, and GitHub',
+    title: 'How to write a weekly engineering update from Slack, Linear, and GitHub',
     shortTitle: 'Build engineering updates',
     summary:
-      'A source-aware method for compiling decisions, movement, shipped work, blockers, and next steps without flattening three systems into one status list.',
+      'Compile a weekly engineering update from Slack, Linear, and GitHub. The Timeline drafts it from captured evidence; the project owner still reviews it.',
     machineSummary:
-      'Generate a project or engineering update by combining selected Slack discussions, Linear issue and project activity, and GitHub pull request, review, default-branch commit, release, and workflow evidence into a cited, human-reviewed brief.',
+      'Connect selected Slack channels, Linear teams, and GitHub repositories, then ask The Timeline for a four-part engineering update that cites issue movement, merges, releases, and discussion, and lists mismatches for human review.',
     topics: ['project update', 'engineering status', 'project reporting', 'delivery evidence'],
     nativeConnectors: ['Slack', 'Linear', 'GitHub'],
     answer: {
-      title: 'Use one reporting contract across three evidence roles.',
-      body: 'Let Slack explain decisions and blockers, Linear describe planned work and status movement, and GitHub show code review, merge, release, and CI activity. Ask for the same four sections: outcomes, decisions, blockers, and next commitments. Require citations, then have the project owner review the update before it is distributed.',
+      title: 'Write four sections. Let each tool keep its job.',
+      body: 'Slack holds decisions and blockers. Linear holds planned work and status. GitHub holds review, merge, release, and CI. Ask The Timeline for the four sections, each with a citation. Distinguish a merge from a release, and a Linear Done from a customer outcome. The project owner reviews the draft before it goes out.',
       checklist: [
-        'Map one project to its channels, Linear teams, and repositories.',
-        'Use a precise time window and a stable four-part output shape.',
-        'Distinguish issue movement, merged code, released code, and business outcome.',
-        'Review mismatches instead of hiding them in a smooth summary.',
+        'Map one project to its Slack channels, Linear teams, and repositories.',
+        'Fix a date range and timezone.',
+        'Ask The Timeline for the four sections, with citations.',
+        'Keep mismatches visible: tracker versus merge versus discussion.',
       ],
     },
     context: [
-      'A status update fails when it treats every tool as a duplicate task list. The useful details are usually distributed by role: intent and coordination in Slack, declared state in Linear, and implementation evidence in GitHub.',
-      'The goal is not to count activity. It is to explain what meaningfully changed, which evidence supports that conclusion, and where the systems disagree about the state of the work.',
+      'A useful update is not a dump of every comment and commit. It explains what changed in the project, what evidence supports that, and where Slack, Linear, and GitHub disagree.',
+      'Connect those three sources to The Timeline so Ask can draft the update every week, with links back to the thread, issue, and pull request.',
     ],
+    contextHeading: 'A weekly update needs more than a Slack recap.',
+    comparison: {
+      title: 'What belongs in the update',
+      intro:
+        'Keep the four sections stable. The Timeline fills them from captured evidence instead of a status meeting.',
+      columns: ['Activity dump', 'The Timeline draft'],
+      rows: [
+        {
+          feature: 'Outcomes',
+          cells: [
+            'Every merged pull request, regardless of release',
+            'Verified results, with merge and release kept distinct',
+          ],
+        },
+        {
+          feature: 'Decisions',
+          cells: ['Buried in a long Slack recap', 'The choice, who confirmed it, and the source'],
+        },
+        {
+          feature: 'Blockers',
+          cells: ['Implied by comment volume', 'Impact, owner, and the message that named it'],
+        },
+        {
+          feature: 'Next commitments',
+          cells: ['A hope for next week', 'Action, owner, and agreed date, or unknown'],
+        },
+      ],
+    },
+    workflowHeading: 'Build a week you can audit.',
+    workflowIntro:
+      'Map the sources, fix the window, draft the four sections, then review exceptions.',
     workflow: [
       {
         index: '01',
@@ -312,7 +420,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       {
         index: '04',
         title: 'Generate a four-part draft',
-        body: 'Ask for outcomes, decisions, blockers, and next commitments. Require a citation on each concrete claim and a separate mismatch list for items whose states differ across Linear, GitHub, or Slack.',
+        body: 'Ask for the four sections. Require a citation on each concrete claim and a separate mismatch list for items whose states differ across Linear, GitHub, or Slack.',
         output: 'A concise draft that preserves traceability.',
       },
       {
@@ -329,8 +437,6 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       },
     ],
     diagram: PUBLIC_DEMO_STORY.editorial.weeklyEngineering,
-    prompt:
-      'Create the update for [project] from [start date and time] through [end date and time] in [timezone]. Use selected Slack, Linear, and GitHub evidence. Return four sections: outcomes, decisions, blockers, and next commitments. Distinguish issue completion, merge, release, and verified outcome. Cite every claim, list source mismatches, and say when evidence is missing.',
     boundaries: [
       {
         provider: 'Slack',
@@ -351,8 +457,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
         role: 'Implementation and delivery evidence',
         includes:
           'Pull requests, reviews, review comments, issues, conversation comments, default-branch commits, releases, and workflow runs from selected repositories.',
-        boundary:
-          'Native commit polling follows the repository’s default branch; feature- or release-branch commits may be absent until they reach another captured surface. A merge or passing workflow is not automatically a production deployment, customer outcome, or completed rollout.',
+        boundary: 'A merge is not a production deployment.',
+        more: { href: '/integrations/github', label: 'GitHub capture' },
       },
     ],
     interpretation: {
@@ -363,12 +469,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       ],
     },
     limitations: [
-      'The update is only as complete as the selected channels, Linear teams, and repositories; project names narrow retrieval inside that source boundary.',
-      'Timeline can show that an event occurred; it cannot infer customer impact without customer-impact evidence.',
-      'Naming and linking conventions improve cross-system retrieval, but the guide does not assume automatic one-to-one issue and pull-request linkage.',
-      'Commit polling follows each selected repository’s default branch; use pull-request, release, workflow, or discussion evidence for changes that have not reached it.',
-      'Late comments, delayed sync, and work recorded after the reporting cutoff belong in the next update or a clearly marked revision.',
-      'A generated update remains a draft until a human owner confirms the interpretation and audience.',
+      'Commit polling follows each selected repository’s default branch.',
+      'A generated update remains a draft until a human owner confirms it.',
     ],
     faqs: [
       {
@@ -384,7 +486,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       {
         question: 'Can this be used for a non-engineering project?',
         answer:
-          'Yes, if the connected sources match the work. The reporting contract still holds: outcomes, decisions, blockers, and commitments, each supported by visible evidence.',
+          'Yes, if the connected sources match the work. Keep the same reporting contract, each claim supported by visible evidence.',
       },
     ],
     relatedRoutes: [
@@ -392,32 +494,6 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       GUIDE_ROUTES.projectHandover,
       GUIDE_ROUTES.sentryReleaseIncidents,
     ],
-    toolkit: {
-      title: 'Engineering status update template and example',
-      introduction:
-        'Use this format for a weekly report or a shorter reporting window. Replace source labels with your own evidence links; the example is fictional.',
-      template: `Project: [name]
-Reporting window: [start → end + timezone]
-Outcomes: [verified result + source; distinguish merge and release]
-Decisions: [decision + approver + source]
-Blockers: [impact + owner + source]
-Next commitments: [action + owner + agreed date]
-Mismatches / missing evidence: [tracker vs delivery vs discussion]
-Reviewed by: [owner]`,
-      example: `Illustrative Acme engineering update
-Window: 9–13 November 2026, UTC
-Outcomes: Callback implementation merged and CI passed [PR #482]. Production release not verified.
-Decisions: Keep broad rollout on hold pending SSO validation [Slack launch review].
-Blockers: ENG-241 still requires validation [Linear].
-Next commitment: Priya to confirm the next validation run; date not agreed [Slack].
-Mismatch: A merged PR does not resolve the rollout blocker.
-Review: Project owner to confirm before distribution.`,
-      links: [
-        { label: 'GitHub capture limits', href: '/integrations/github' },
-        { label: 'Linear setup and history limits', href: '/integrations/linear' },
-        { label: 'Daily team updates', href: GUIDE_ROUTES.dailyUpdates },
-      ],
-    },
     screenshots: [
       {
         file: '11-timeline-dark.png',
@@ -427,11 +503,12 @@ Review: Project owner to confirm before distribution.`,
       },
     ],
     cta: {
-      title: 'Build one update you can audit.',
-      body: 'Connect the channels, Linear scope, and repositories for one active project. Generate the update, then challenge every sentence against its citations.',
+      title: 'Draft next week’s update from the record.',
+      body: 'Connect the Slack channels, Linear team, and repositories for one project. Generate the four sections, then check every sentence against its citations.',
       label: 'Start free',
       href: '/sign-up',
     },
+    ctaSourceIntent: 'slack',
   },
   {
     slug: 'connect-sentry-incidents-to-releases-discussions-and-fixes',
@@ -439,25 +516,53 @@ Review: Project owner to confirm before distribution.`,
     title: 'How to connect Sentry incidents to releases, discussions, and fixes',
     shortTitle: 'Connect incidents to releases and fixes',
     summary:
-      'A chronology-first incident workflow that uses Sentry, GitHub, and Slack evidence while keeping correlation, hypothesis, and confirmed cause distinct.',
+      'Build an incident chronology from Sentry, nearby GitHub delivery, and the Slack response thread. The Timeline lays the sources in order and keeps correlation, hypothesis, and confirmed cause distinct.',
     machineSummary:
-      'Use a Sentry issue or release as a time anchor, retrieve nearby GitHub implementation and delivery activity plus selected Slack discussion, and produce a cited incident chronology that labels causal confidence instead of inventing it.',
+      'Use a Sentry issue or release as a time anchor in The Timeline, retrieve nearby GitHub pull requests, default-branch commits, releases, and workflow results plus selected Slack discussion, and produce a cited incident chronology that labels causal confidence.',
     topics: ['incident timeline', 'Sentry release', 'root cause evidence', 'post-incident review'],
     nativeConnectors: ['Sentry', 'GitHub', 'Slack'],
     answer: {
-      title: 'Anchor on the incident window, then label what the evidence actually proves.',
-      body: 'Start with the captured Sentry issue update and nearby release window. Pull in nearby GitHub pull requests, reviews, default-branch commits, releases, and workflow results, plus the selected Slack discussion where detection, mitigation, and follow-up were coordinated. Build a chronology first. Only call something the cause when the evidence confirms it; otherwise label it a correlation or hypothesis.',
+      title: 'Put detection, delivery, and the response on one chronology.',
+      body: 'Start with the captured Sentry issue and nearby release. Add GitHub pull requests, default-branch commits, releases, and workflow results in the same window, plus the Slack thread where responders coordinated. The Timeline orders that evidence. Call something the cause only when the record confirms it; otherwise label it a correlation or a hypothesis.',
       checklist: [
-        'Name the Sentry project, issue, release, and exact investigation window.',
+        'Name the Sentry project, issue, release, and investigation window.',
         'Separate detection, suspected change, mitigation, fix, and verification.',
         'Use GitHub and Slack to explain the response, not to overwrite Sentry facts.',
-        'State causal confidence in words and cite the evidence behind it.',
+        'State causal confidence in words and cite the evidence.',
       ],
     },
     context: [
-      'Incident review becomes unreliable when the first plausible code change is treated as the cause. Sentry can show issue lifecycle and release evidence; GitHub can show implementation and delivery activity; Slack can show what responders observed and decided. None of those sources alone completes the causal story.',
-      'Chronology narrows the candidate set. Confirmation still requires evidence such as a reproduced failure, a code-level explanation, a rollback or fix followed by recovery, or another explicit validation recorded by the team.',
+      'The first plausible commit is not automatically the cause. Sentry shows issue lifecycle and releases. GitHub shows what shipped. Slack shows what responders believed and did. The Timeline puts those records in time order so the dossier can stay honest.',
+      'Proximity narrows candidates. Confirmation still needs a reproduced failure, a targeted fix followed by recovery, or another validation the team recorded.',
     ],
+    contextHeading: 'An incident is not a Sentry issue plus a Slack thread.',
+    comparison: {
+      title: 'What the evidence can prove',
+      intro:
+        'Keep the vocabulary visible. The Timeline will not invent a root cause from a nearby release.',
+      columns: ['Looks related', 'The Timeline dossier'],
+      rows: [
+        {
+          feature: 'Sentry near a release',
+          cells: ['Treated as the cause', 'Correlation until confirmation exists'],
+        },
+        {
+          feature: 'A merged pull request',
+          cells: ['Assumed to be the fix', 'Delivery evidence, cited next to recovery'],
+        },
+        {
+          feature: 'A Slack hypothesis',
+          cells: ['Rewritten as fact', 'What the team believed at that time'],
+        },
+        {
+          feature: 'Recovery',
+          cells: ['Implied by a resolved issue', 'Named mitigation, delivery, and verification'],
+        },
+      ],
+    },
+    workflowHeading: 'Build the incident account in order.',
+    workflowIntro:
+      'Anchor the window, lay out Sentry facts, add delivery and response, then label confidence.',
     workflow: [
       {
         index: '01',
@@ -497,8 +602,6 @@ Review: Project owner to confirm before distribution.`,
       },
     ],
     diagram: PUBLIC_DEMO_STORY.editorial.sentryIncident,
-    prompt:
-      'Build an incident chronology for Sentry issue [issue key] in [project] from [start time] to [end time]. Include Sentry issue and release evidence, nearby GitHub pull requests, default-branch commits, releases, and workflow results, and the selected Slack response discussion. Separate confirmed facts, likely links, and unknowns. Identify detection, mitigation, fix, and recovery evidence. Cite every factual claim.',
     boundaries: [
       {
         provider: 'Sentry',
@@ -512,16 +615,17 @@ Review: Project owner to confirm before distribution.`,
         provider: 'GitHub',
         role: 'Change, review, and delivery trail',
         includes:
-          'Pull requests, reviews, review comments, default-branch commits, releases, and workflow runs from selected repositories.',
-        boundary:
-          'Native commit polling follows the repository’s default branch. The selected history may also omit feature-branch, infrastructure, configuration, feature-flag, or third-party changes captured nowhere else.',
+          'Pull requests, reviews, review comments, commits on the default branch, releases, and workflow runs from selected repositories.',
+        boundary: 'A merge is not a production deployment.',
+        more: { href: '/integrations/github', label: 'GitHub capture' },
       },
       {
         provider: 'Slack',
         role: 'Human observation and response decisions',
         includes: 'Messages and threads from selected incident or engineering channels.',
         boundary:
-          'Responder statements are valuable evidence of what the team believed and did. They are not automatically verified technical facts.',
+          'Responder statements are evidence of what the team believed, not verified technical facts.',
+        more: { href: '/integrations/slack', label: 'Slack capture' },
       },
     ],
     interpretation: {
@@ -532,13 +636,8 @@ Review: Project owner to confirm before distribution.`,
       ],
     },
     limitations: [
-      'Timeline organizes captured evidence; it is not an application performance monitor or debugger.',
-      'Polled Sentry issues use their captured last-seen time, so the chronology cannot claim a separately preserved first observation.',
-      'Temporal proximity between a release and an issue does not establish causality.',
-      'GitHub commit polling follows the selected repository’s default branch; other branch commits require pull-request, release, workflow, or discussion evidence.',
-      'An incident can involve systems outside the selected Sentry projects, repositories, or Slack channels.',
-      'Resolution state can reflect manual handling or a temporary symptom change; verify recovery with the evidence your team trusts.',
-      'Sensitive incident channels and private evidence remain subject to the viewer’s visibility rights.',
+      'Polled Sentry issues use last-seen time, not a separately preserved first observation.',
+      'A release next to an issue is correlation, not proof of cause.',
     ],
     faqs: [
       {
@@ -558,12 +657,27 @@ Review: Project owner to confirm before distribution.`,
       },
     ],
     relatedRoutes: [GUIDE_ROUTES.weeklyEngineeringUpdates],
+    screenshots: [
+      {
+        file: '11-timeline-dark.png',
+        alt: 'The Timeline chronology with messages, notes, documents and code activity in order.',
+        caption:
+          'Detection, delivery, and the response thread sit on one chronology, so an incident account can cite each source instead of flattening them into a single narrative.',
+      },
+      {
+        file: '32-ask-handoff-dark.png',
+        alt: 'Ask handoff brief with numbered citations and a source card.',
+        caption:
+          'Ask can assemble the incident window, then every factual claim stays attached to a source you can open.',
+      },
+    ],
     cta: {
-      title: 'Reconstruct one incident without erasing uncertainty.',
-      body: 'Connect one Sentry project, its repository, and the response channel. Start with an incident your team already understands, then compare the dossier with the original evidence.',
+      title: 'Rebuild one incident on the chronology.',
+      body: 'Connect a Sentry project, its repository, and the response channel. Ask what changed around the last-seen time, then check the release next to the issue.',
       label: 'Start free',
       href: '/sign-up',
     },
+    ctaSourceIntent: 'slack',
   },
   ...WORKFLOW_GUIDES,
   ...SEO_GUIDES,
@@ -593,7 +707,7 @@ export const EDITORIAL_MACHINE_SUMMARIES = [
     title: 'Guides',
     kind: 'guide-index',
     summary:
-      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
+      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
     topics: ['guides', 'cited answers', 'cross-tool workflows'],
   },
   ...EDITORIAL_GUIDES.map((guide) => ({

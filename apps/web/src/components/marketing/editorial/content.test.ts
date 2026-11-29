@@ -50,11 +50,26 @@ describe('editorial content model', () => {
     for (const guide of EDITORIAL_GUIDES) {
       expect(findEditorialGuide(guide.slug)).toBe(guide);
       expect(guide.answer.checklist.length).toBeGreaterThanOrEqual(4);
+      expect(guide.comparison.columns.length).toBeGreaterThanOrEqual(2);
+      expect(guide.comparison.rows.length).toBeGreaterThanOrEqual(3);
+      for (const row of guide.comparison.rows) {
+        expect(row.cells).toHaveLength(guide.comparison.columns.length);
+      }
+      expect(guide.workflowHeading.length).toBeGreaterThan(0);
+      expect(guide.contextHeading.length).toBeGreaterThan(0);
+      if (guide.exampleTable) {
+        expect(guide.exampleTable.columns.length).toBeGreaterThanOrEqual(5);
+        expect(guide.exampleTable.rows.length).toBeGreaterThanOrEqual(3);
+        for (const row of guide.exampleTable.rows) {
+          expect(row).toHaveLength(guide.exampleTable.columns.length);
+        }
+      }
+      expect(guide.screenshots?.length).toBeGreaterThan(0);
       expect(guide.workflow.length).toBeGreaterThanOrEqual(5);
       expect(guide.diagram.sources.length).toBeGreaterThanOrEqual(3);
       expect(guide.boundaries.length).toBeGreaterThanOrEqual(guide.nativeConnectors.length);
-      expect(guide.limitations.length).toBeGreaterThanOrEqual(4);
-      expect(guide.faqs.length).toBeGreaterThanOrEqual(3);
+      expect(guide.limitations.length).toBeLessThanOrEqual(2);
+      expect(guide.faqs.length).toBeGreaterThanOrEqual(2);
       expect(guide.relatedRoutes.length).toBeGreaterThan(0);
       expect(guide.cta.href).toBe('/sign-up');
     }
@@ -100,29 +115,38 @@ describe('editorial content model', () => {
       'After /link, send a new message and confirm it appears on the timeline.',
     );
     expect(summaryText).toContain('after the bot joins and the group is linked');
+    expect(summaryText).toContain('Telegram channels cannot be bound');
     expect(summaryText).toContain(
-      'Telegram channels cannot be bound. Telegram’s AI summaries of channel posts stay in Telegram.',
+      'Anyone in the group can /ask, even before linking a Timeline account',
     );
-    expect(summaryText).toContain('cannot revise or approve them, or change canonical records');
-    expect(summaryText).toContain('Illustrative recap: Acme launch group');
-    expect(summaryText).not.toContain('Illustrative recap — Acme launch group');
+    expect(summaryText).toContain('Sources to the answer');
     expect(summaryText).toContain('channel posts and Instant View');
+    expect(summaryText).toContain(
+      'The Timeline bot answers /ask in the bound group from captured messages and voice notes.',
+    );
+    expect(summaryText).not.toMatch(/illustrative|not a live|example only|fictional team/i);
     expect(summaryText).toContain('workspace daily update');
+    expect(summaryBot?.ctaSourceIntent).toBe('telegram');
+    expect(summaryBot?.contextHeading).toBe('Work is lost in busy Telegram groups.');
+    expect(summaryBot?.comparison.columns).toEqual(['Channel recap', 'The Timeline']);
+    expect(summaryBot?.illustration?.kind).toBe('telegram-group');
+    expect(summaryBot?.limitations).toEqual([]);
     expect(summaryText).not.toContain('the group summary');
     expect(summaryText).not.toContain('WhatsApp');
     expect(summaryText).not.toMatch(/works today/i);
-    expect(vsText).toContain('/integrations/telegram');
+    expect(vsSlack?.nativeConnectors).toEqual(['Telegram', 'Slack']);
     expect(vsText).toContain('does not replace either app');
     expect(vsText).toContain('workspace daily update');
-    expect(vsText).toContain('Telegram’s mobile and voice-message features');
-    expect(vsText).toContain('Illustrative brief: Acme launch');
-    expect(vsText).not.toContain('Illustrative brief — Acme launch');
+    expect(vsText).toContain('mobile and desktop messenger');
+    expect(vsText).toContain('Sources to the answer');
+    expect(vsText).not.toMatch(/illustrative|not a live|example only|fictional team/i);
+    expect(vsSlack?.ctaSourceIntent).toBe('telegram');
     expect(vsText).not.toContain('WhatsApp');
     expect(vsText).not.toMatch(/works today/i);
     expect(vsText).not.toMatch(/\bCRM\b/);
     const guidesIndex = EDITORIAL_MACHINE_SUMMARIES.find((entry) => entry.route === GUIDES_ROUTE);
     expect(guidesIndex?.summary).toBe(
-      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
+      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
     );
   });
 
@@ -135,7 +159,8 @@ describe('editorial content model', () => {
     const text = JSON.stringify(guide);
     expect(text).toContain('historical files are not enumerated');
     expect(text).toContain('baseline without writing an event');
-    expect(text).toContain('CRM-relevant');
+    expect(text).toContain('selected relevant changes');
+    expect(text).toContain('Selected edits');
     expect(text).toContain('20 MB');
     expect(text).not.toContain('Supported file snapshots');
   });
@@ -166,11 +191,43 @@ describe('editorial content model', () => {
     expect(copy).not.toMatch(/\bCRM\b/);
     expect(copy).not.toMatch(/small team|team size|for teams of/iu);
 
-    expect(JSON.stringify(decisionLog)).toContain('decision object');
-    expect(JSON.stringify(decisionLog)).toContain('draft, proposed, accepted and rejected');
+    expect(JSON.stringify(decisionLog)).toContain('draft, proposed, accepted, and rejected');
+    expect(JSON.stringify(decisionLog)).toContain('what did we decide about X and why');
+    expect(JSON.stringify(decisionLog)).toContain('Notion');
+    expect(JSON.stringify(decisionLog)).toContain('HubSpot');
+    expect(JSON.stringify(decisionLog)).toContain('Approvals');
+    expect(JSON.stringify(decisionLog)).toContain('Sources to the answer');
+    expect(JSON.stringify(decisionLog)).toContain('Decision log versus ADR');
+    expect(JSON.stringify(decisionLog)).not.toContain('who may decide');
+    expect(JSON.stringify(decisionLog)).not.toMatch(
+      /illustrative|not a live|example only|fictional team|not customer data/i,
+    );
+    expect(decisionLog?.exampleTable?.columns).toEqual([
+      'Decision',
+      'Date',
+      'Owner',
+      'Rationale',
+      'Alternatives',
+      'Source',
+      'Status',
+    ]);
+    expect(decisionLog?.fields?.items.map((item) => item.label)).toEqual([
+      'Decision',
+      'Date',
+      'Owner',
+      'Rationale',
+      'Alternatives',
+      'Source',
+      'Status',
+    ]);
+    expect(JSON.stringify(decisionLog)).not.toMatch(
+      /Reusable template|Copy the template|one-sentence choice|\[date\]|\[name\]/u,
+    );
+    expect(JSON.stringify(decisionLog)).not.toMatch(/\bCRM\b/);
     expect(JSON.stringify(companyBrain)).toContain('not a wiki and not a search layer');
     expect(JSON.stringify(claudeCode)).toContain('Uncheck it for a read-only grant');
     expect(JSON.stringify(claudeCode)).toContain('consenting member');
+    expect(JSON.stringify(dailyUpdates)).toContain('Team → General → Digest destinations');
     expect(JSON.stringify(dailyUpdates)).toContain('async standup');
     expect(JSON.stringify(dailyUpdates)).toContain('Slack channel');
     expect(JSON.stringify(dailyUpdates)).toContain('Slack DM');
@@ -189,5 +246,51 @@ describe('editorial content model', () => {
     expect(JSON.stringify(slackSummaries)).not.toContain(
       'conversation menu and choose the Slack recap',
     );
+  });
+
+  it('gives each overlapping question one owner', () => {
+    const telegramBindOwner = 'telegram-summary-bot-for-work-groups';
+    const slackRecapOwner = 'summarize-slack-channels';
+    const telegramBind = findEditorialGuide(telegramBindOwner);
+    const slackRecap = findEditorialGuide(slackRecapOwner);
+
+    expect(JSON.stringify(telegramBind)).toContain('/link <token>');
+    expect(JSON.stringify(telegramBind)).toContain('Tokens expire in 15 minutes');
+    expect(JSON.stringify(slackRecap)).toContain('Summarize channel');
+
+    for (const guide of EDITORIAL_GUIDES) {
+      const text = JSON.stringify(guide);
+      if (guide.slug !== telegramBindOwner) {
+        expect(text).not.toContain('/link <token>');
+        expect(text).not.toContain('Tokens expire in 15 minutes');
+      }
+      if (guide.slug !== slackRecapOwner) {
+        expect(text).not.toContain('Summarize channel');
+      }
+    }
+
+    const dailyUpdates = findEditorialGuide('automate-daily-team-updates-in-slack');
+    const vsSlack = findEditorialGuide('telegram-vs-slack-for-work');
+    const decisionLog = findEditorialGuide('decision-log-template');
+    const companyBrain = findEditorialGuide('what-is-a-company-brain');
+    expect(JSON.stringify(dailyUpdates?.workflow)).toContain('/guides/summarize-slack-channels');
+    expect(JSON.stringify(vsSlack?.workflow)).toContain(
+      '/guides/telegram-summary-bot-for-work-groups',
+    );
+    expect(JSON.stringify(decisionLog?.workflow)).toContain('/how-it-works');
+    expect(JSON.stringify(companyBrain?.workflow)).toContain('/how-it-works');
+  });
+
+  it('keeps every remaining guide inside the public copy rules', () => {
+    for (const guide of EDITORIAL_GUIDES) {
+      const text = JSON.stringify(guide);
+      expect(text).not.toMatch(/works today/i);
+      expect(text).not.toMatch(/seamless|unlock|supercharge/iu);
+      expect(text).not.toMatch(/small team|team size|for teams of/iu);
+      expect(text).not.toMatch(/illustrative|not a live|example only|fictional team/i);
+      if (guide.slug !== 'search-slack-and-google-drive-together') {
+        expect(text).not.toMatch(/\bCRM\b/);
+      }
+    }
   });
 });

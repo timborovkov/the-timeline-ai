@@ -25,6 +25,7 @@ import {
 } from '@/components/marketing/editorial/content';
 import { EditorialShell } from '@/components/marketing/editorial/editorial-shell';
 import { findEditorialPublicDocument } from '@/components/marketing/editorial/public-documents';
+import { moreList } from '@/components/marketing/editorial-more';
 const route = { pathname: '/how-it-works' };
 await vi.mock(
   import.meta.resolve('next/navigation'),
@@ -69,6 +70,12 @@ const GUIDE_PAGES = [
 ] as const;
 
 describe('how-it-works and guide routes', () => {
+  it('covers every current editorial guide', () => {
+    expect(GUIDE_PAGES).toHaveLength(EDITORIAL_GUIDES.length);
+    expect([...GUIDE_PAGES.map((entry) => entry.guide.route)].sort()).toEqual(
+      [...EDITORIAL_GUIDES.map((guide) => guide.route)].sort(),
+    );
+  });
   it('renders one plain-language how-it-works index without publication taxonomy', () => {
     const html = renderToStaticMarkup(<HowItWorksPage />);
 
@@ -160,34 +167,62 @@ describe('how-it-works and guide routes', () => {
       expect(html.match(/<h1\b/g)).toHaveLength(1);
       expect(html).toContain(guide.title);
       expect(html).toContain('Start with the answer');
-      expect(html).toContain('Build the answer step by step.');
+      expect(html).toContain(guide.workflowHeading);
+      expect(html).toContain(guide.comparison.title);
+      if (guide.fields) {
+        expect(html).toContain(guide.fields.heading);
+        for (const item of guide.fields.items) {
+          expect(html).toContain(item.label);
+        }
+      }
+      if (guide.exampleTable) {
+        expect(html).toContain(guide.exampleTable.heading);
+        expect(html).toContain(guide.exampleTable.caption);
+        expect(html).not.toContain('<code');
+        for (const column of guide.exampleTable.columns) {
+          expect(html).toContain(column);
+        }
+      }
       expect(html).toContain('See the evidence path');
       expect(html).toContain(`>${guide.diagram.answerTitle}</h3>`);
       expect(html).toContain('What each source contributes');
-      expect(html).toContain('What this cannot prove');
+      if (guide.limitations.length > 0) {
+        expect(html).toContain('Limits');
+      } else {
+        expect(html).not.toContain('>Limits<');
+      }
+      expect(html).not.toContain('Illustrative');
+      expect(html).not.toContain('not a live');
+      expect(html).not.toContain('fictional team');
       expect(html).not.toContain('Fictional Acme example, not customer data.');
       for (const shot of guide.screenshots ?? []) {
         expect(html).toContain(`data-screenshot-file="${shot.file}"`);
         expect(html).toContain('data-screenshot-present="true"');
       }
-      expect(html).toContain('Try this question');
+      expect(html).not.toContain('Try this question');
+      expect(html).not.toContain('Reusable template');
+      expect(html).not.toContain('Worked example · fictional');
       for (const boundary of guide.boundaries) {
         expect(html).toContain(renderToStaticMarkup(<>{boundary.role}</>));
         expect(html).toContain(renderToStaticMarkup(<>{boundary.boundary}</>));
+        for (const item of moreList(boundary.more)) {
+          expect(html).toContain(`href="${item.href}"`);
+          expect(html).toContain(item.label);
+        }
+      }
+      for (const step of guide.workflow) {
+        for (const item of moreList(step.more)) {
+          expect(html).toContain(`href="${item.href}"`);
+          expect(html).toContain(item.label);
+        }
       }
       expect(html).not.toMatch(/Native \/|Prompt pattern|Source boundaries/u);
       expect(html).toContain('application/ld+json');
-      expect(html).toContain('href="/sign-up"');
+      expect(html).toMatch(/href="\/sign-up(?:\?source=(?:slack|telegram))?"/);
+      expect(html).toContain('Start free');
       expect(html).toContain('aria-label="Breadcrumb"');
       expect(html).toContain('href="/guides"');
       expect(html).toContain('Browse all guides');
-      if (guide.toolkit) {
-        expect(html).toContain('Reusable template');
-        expect(html).toContain('Worked example · fictional');
-        expect(html).toContain(renderToStaticMarkup(<>{guide.toolkit.template}</>));
-        expect(html).toContain(renderToStaticMarkup(<>{guide.toolkit.example}</>));
-        for (const link of guide.toolkit.links) expect(html).toContain(`href="${link.href}"`);
-      }
       expect(html).not.toMatch(/Publication|Edition 00|field notes|field guide/u);
       for (const connector of guide.nativeConnectors) {
         const slug = connector

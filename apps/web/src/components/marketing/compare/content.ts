@@ -1,3 +1,4 @@
+import type { MarketingMoreLink } from '@/components/marketing/editorial-more';
 import type { PublicDocumentDates, PublicIsoDate } from '@/lib/public-site/types';
 
 export const COMPARE_HUB_ROUTE = '/compare' as const;
@@ -48,6 +49,7 @@ export interface ComparePageContent {
   factsReviewedOn: PublicIsoDate;
   facts: readonly CompareFact[];
   timelineSide: string;
+  more?: MarketingMoreLink;
   whenCompetitorBetter: string;
 }
 
@@ -250,7 +252,8 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'The Timeline captures selected Slack, Telegram, email and calls into an auto-updating work record of decisions, promises and handoffs, with the source on every line. People Ask in the product or Slack. Agents read that record over MCP and contribute notes through timeline.remember, ingest email or an ingest webhook. Eligible routine changes apply under workspace policy and appear in history alongside their evidence. Changes needing a decision go to Approvals. It is not a 700-source context graph for any MCP client.',
+      'The Timeline is a cited work record from selected Slack, Telegram, email and calls, with the source on every line. People Ask in the product or Slack. Agents read that record over MCP and contribute notes through timeline.remember. It is not a 700-source context graph for any MCP client.',
+    more: { href: '/guides/what-is-a-company-brain', label: 'What is a company brain' },
     whenCompetitorBetter:
       'Choose Suda when you want context infrastructure that feeds the agents already in your stack over MCP, with a graph that retires stale facts and that people can also query, including from Slack. That is the product Suda publishes on suda.so.',
   },

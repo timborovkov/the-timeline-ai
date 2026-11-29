@@ -127,6 +127,14 @@ export function TelegramIntegrationPage() {
                 <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-fg-muted">
                   {TELEGRAM_PAGE.boundary}
                 </p>
+                <p className="mt-4 max-w-[64ch] text-base leading-relaxed">
+                  <Link
+                    href="/guides/telegram-summary-bot-for-work-groups"
+                    className="font-medium text-fg underline underline-offset-4 outline-none hover:text-signal focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    How to bind a Telegram work group
+                  </Link>
+                </p>
               </div>
             </MarketingSectionGrid>
           </MarketingContainer>
@@ -141,6 +149,14 @@ export function TelegramIntegrationPage() {
                 </h2>
                 <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-fg-muted">
                   {TELEGRAM_PAGE.dailyUpdate}
+                </p>
+                <p className="mt-4 max-w-[64ch] text-base leading-relaxed">
+                  <Link
+                    href="/guides/automate-daily-team-updates-in-slack"
+                    className="font-medium text-fg underline underline-offset-4 outline-none hover:text-signal focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Automate daily team updates
+                  </Link>
                 </p>
               </div>
             </MarketingSectionGrid>

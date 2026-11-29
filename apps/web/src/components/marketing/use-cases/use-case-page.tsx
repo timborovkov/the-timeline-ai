@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import { EditorialBreadcrumb } from '@/components/marketing/editorial/editorial-breadcrumb';
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
+import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
@@ -198,9 +199,10 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
                       className="size-4 shrink-0 text-signal group-open:rotate-45"
                     />
                   </summary>
-                  <p className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
-                    {faq.answer}
-                  </p>
+                  <div className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
+                    <p>{faq.answer}</p>
+                    <EditorialMoreLink more={faq.more} />
+                  </div>
                 </details>
               ))}
             </div>

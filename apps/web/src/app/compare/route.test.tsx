@@ -72,6 +72,10 @@ describe('compare routes', () => {
       expect(decoded).toContain(fact.claim);
       expect(html).toContain(`href="${fact.source.href}"`);
     }
+    if (page.more) {
+      expect(html).toContain(`href="${page.more.href}"`);
+      expect(html).toContain(page.more.label);
+    }
   });
 
   it('shows an independent review date for a single claim', () => {

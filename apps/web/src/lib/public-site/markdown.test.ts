@@ -33,8 +33,8 @@ describe('public markdown twins', () => {
     expect(htmlMarkdownAlternatePath('/')).toBeNull();
     expect(markdownAlternateForPath('/pricing')).toBe('/pricing.md');
     expect(markdownAlternateForPath('/use-cases/work-history')).toBe('/use-cases/work-history.md');
-    expect(markdownTwinPath('/guides/decision-log-template')).toBe(
-      '/guides/decision-log-template.md',
+    expect(markdownTwinPath('/guides/telegram-summary-bot-for-work-groups')).toBe(
+      '/guides/telegram-summary-bot-for-work-groups.md',
     );
     expect(markdownTwinPath('/guides/what-is-a-company-brain')).toBe(
       '/guides/what-is-a-company-brain.md',
@@ -42,8 +42,14 @@ describe('public markdown twins', () => {
     expect(markdownTwinPath('/guides/shared-team-memory-for-claude-code')).toBe(
       '/guides/shared-team-memory-for-claude-code.md',
     );
+    expect(markdownTwinPath('/guides/decision-log-template')).toBe(
+      '/guides/decision-log-template.md',
+    );
     expect(markdownAlternateForPath('/guides/decision-log-template')).toBe(
       '/guides/decision-log-template.md',
+    );
+    expect(markdownAlternateForPath('/guides/telegram-summary-bot-for-work-groups')).toBe(
+      '/guides/telegram-summary-bot-for-work-groups.md',
     );
     expect(markdownAlternateForPath('/integrations/notion')).toBe('/integrations/notion.md');
     expect(markdownAlternateForPath('/integrations/jira')).toBeNull();
