@@ -18,6 +18,42 @@ import { buildPublicStructuredData } from '@/lib/public-site';
 import { getSiteUrl } from '@/lib/site-url';
 
 export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
+  if (tool.status === 'coming-soon') {
+    return (
+      <PublicShell footerLabel={`${tool.name} and The Timeline`} currentSection="integrations">
+        <main id="main" tabIndex={-1} data-works-with-route={tool.route}>
+          <MarketingContainer className={styles.hero}>
+            <Link href="/integrations" className={styles.back}>
+              All integrations
+            </Link>
+            <div className={styles.identity}>
+              <ProviderLogo src={tool.logo} size="md" />
+              <span>{tool.statusLabel}</span>
+            </div>
+            <h1 className={styles.title}>{tool.name} integration</h1>
+            <p className={styles.intro}>
+              Native {tool.name} capture is planned. Tell us what you want to connect and how it
+              would help your team.
+            </p>
+            <div className={styles.actions}>
+              <Link
+                href="/help/contact"
+                className="inline-flex min-h-12 items-center gap-3 rounded-sm bg-signal px-5 font-semibold text-signal-fg"
+              >
+                Request this integration <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+              <Link
+                href="/integrations#native"
+                className="inline-flex min-h-12 items-center underline underline-offset-4"
+              >
+                See available connections
+              </Link>
+            </div>
+          </MarketingContainer>
+        </main>
+      </PublicShell>
+    );
+  }
   const related = WORKS_WITH_TOOLS.filter((candidate) => candidate.slug !== tool.slug);
   const action = {
     'native-sync': { href: `/app/connections/sources#${tool.slug}`, label: `Connect ${tool.name}` },
@@ -54,9 +90,6 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                       <ArrowRight size={16} aria-hidden="true" />
                     </Link>
                   </div>
-                  {tool.status !== 'native-sync' && (
-                    <p className={styles.note}>Native {tool.name} capture is planned.</p>
-                  )}
                 </div>
                 <div className={styles.preview}>
                   <div className={styles.status}>

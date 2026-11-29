@@ -72,7 +72,7 @@ describe('public integration routes', () => {
     expect(text).toContain('Send work in');
     expect(text).toContain('Connect your tools');
     expect(text).not.toContain('Look up live tools');
-    expect(text).toContain('Coming later');
+    expect(text).toContain('Need another connection?');
     expect(text).not.toMatch(
       /Last reviewed|capability directory|Capability tiers|Implemented|First-party capture|Provider record sync|MCP access|Planned native support/u,
     );
@@ -101,10 +101,10 @@ describe('public integration routes', () => {
     expect(html).not.toContain('href="/integrations/mcp"');
     expect(html).not.toContain('Connect MCP tools');
     expect(html).toContain('href="/integrations/notion"');
-    expect(html).toContain('href="/integrations/jira"');
+    expect(html).not.toContain('href="/integrations/jira"');
     expect(html).toContain('href="/integrations/hubspot"');
-    expect(html).toContain('href="/integrations/attio"');
-    expect(html).toContain('href="/integrations/pipedrive"');
+    expect(html).not.toContain('href="/integrations/attio"');
+    expect(html).not.toContain('href="/integrations/pipedrive"');
     expect(html).not.toMatch(/href="(?:\/(?:app\/)?demo|\/workspace\/demo|https?:\/\/t\.me\/)/u);
     expect(text).not.toMatch(/captures? (?:all|every) (?:chat|conversation|message)/iu);
     expect(html).toContain('bg-white');
@@ -119,7 +119,7 @@ describe('public integration routes', () => {
     }
     expect(html.indexOf('<h3>Telegram')).toBeLessThan(html.indexOf('<h3>Websites'));
     expect(html.match(/<h3>Linear<\/h3>/g)).toHaveLength(1);
-    expect(text).toContain('Native capture is planned for these sources.');
+    expect(text).toContain('Jira, Attio and Pipedrive capture is planned and unavailable.');
     expect(html).not.toMatch(/font-mono[^>]*>Integrations \/ capability directory/u);
     expect(html).not.toContain('Available now');
     expect(html).toContain('max-w-6xl');
@@ -276,15 +276,17 @@ describe('public integration routes', () => {
     expect(html).toContain(`data-works-with-route="${tool.route}"`);
     expect(text).toContain(tool.name);
     expect(text).toContain(tool.statusLabel);
-    expect(text).toContain('Start with the work you need to keep.');
-    expect(text).toContain(`When ${tool.name} is enough.`);
     if (tool.status === 'native-sync') {
+      expect(text).toContain('Start with the work you need to keep.');
+      expect(text).toContain(`When ${tool.name} is enough.`);
       expect(text).toContain('What Timeline captures');
       expect(text).toContain(`What stays in ${tool.name}`);
       expect(text).not.toContain('What works today');
     } else {
-      expect(text).toContain('Without native capture');
-      expect(text).toContain('Native capture');
+      expect(text).toContain(`Native ${tool.name} capture is planned.`);
+      expect(html).toContain('href="/help/contact"');
+      expect(text).toContain('Request this integration');
+      expect(text).not.toContain('Where ' + tool.name + ' fits.');
       expect(text).not.toContain('What works today');
     }
     expect(html).toContain('Start free');

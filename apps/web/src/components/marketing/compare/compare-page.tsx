@@ -110,14 +110,16 @@ export function ComparePage({ page }: { page: ComparePageContent }) {
         </section>
 
         <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
-          <div className="grid gap-10 lg:grid-cols-[0.42fr_1fr]">
+          <div className="grid gap-10 lg:grid-cols-2">
             <div>
               <EditorialSectionHeading title="When The Timeline fits" intro={page.timelineSide} />
               <EditorialMoreLink more={page.more} />
             </div>
             <div>
-              <h2 className={`${heading.h2} text-xl`}>When {page.name} fits</h2>
-              <p className="mt-4 max-w-3xl text-base leading-8 text-fg-muted">
+              <h2 className={`${heading.h2} text-2xl sm:text-3xl lg:text-4xl`}>
+                When {page.name} fits
+              </h2>
+              <p className="mt-4 max-w-[68ch] text-base leading-7 text-fg-muted sm:text-lg">
                 {page.whenCompetitorBetter}{' '}
                 <a
                   href={page.competitorUrl}
