@@ -32,7 +32,7 @@ export async function POST(request: Request) {
           : '[redacted]',
       ]),
     );
-    const fields: Record<string, string> = Object.create(null);
+    const fields = Object.create(null) as Record<string, string>;
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
       for (const [key, value] of Object.entries(raw as Record<string, unknown>).slice(0, 40)) {
         if (key === 'type' && typeof value === 'string' && /^[a-z_.]{1,64}$/.test(value))
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
         else fields[key] = Array.isArray(value) ? '[array]' : `[${typeof value}]`;
       }
     }
-    console.log(
+    console.warn(
       '[notion-webhook:setup]',
       JSON.stringify({
         status,
