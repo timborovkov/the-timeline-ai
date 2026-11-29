@@ -7,6 +7,7 @@ import { EditorialStructuredData } from '@/components/marketing/editorial/editor
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import { MarketingScreenshotBlock } from '@/components/marketing/product-screenshot';
+import heading from '@/components/marketing/public-heading.module.css';
 import { type SolutionContent } from '@/components/marketing/solutions/content';
 import { buildSolutionStructuredData } from '@/components/marketing/solutions/metadata';
 import { SolutionPageCta } from '@/components/marketing/solutions/solution-page-cta';
@@ -61,7 +62,7 @@ export function SolutionPage({ solution }: { solution: SolutionContent }) {
         <section className="border-y border-border bg-surface/45" aria-labelledby="problem-title">
           <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[0.42fr_1fr]">
             <div>
-              <h2 id="problem-title" className="text-2xl font-semibold tracking-[-0.035em]">
+              <h2 id="problem-title" className={`${heading.h2} text-2xl`}>
                 Context breaks between systems.
               </h2>
             </div>
@@ -90,7 +91,7 @@ export function SolutionPage({ solution }: { solution: SolutionContent }) {
                   {step.index}
                 </span>
                 <div>
-                  <h3 className="text-xl font-semibold tracking-[-0.025em]">{step.title}</h3>
+                  <h3 className={`${heading.cardTitle} text-xl`}>{step.title}</h3>
                   <p className="mt-3 text-sm leading-7 text-fg-muted sm:text-base">{step.body}</p>
                   <EditorialMoreLink more={step.more} />
                   <p className="mt-4 border-l border-signal pl-4 font-mono text-xs leading-6 text-fg-muted">
@@ -114,7 +115,7 @@ export function SolutionPage({ solution }: { solution: SolutionContent }) {
                   <p className="font-mono text-[0.68rem] tracking-[0.14em] text-signal uppercase">
                     {source.label}
                   </p>
-                  <h3 className="mt-5 text-xl font-semibold tracking-[-0.025em]">{source.role}</h3>
+                  <h3 className={`${heading.cardTitle} mt-5 text-xl`}>{source.role}</h3>
                   <p className="mt-4 text-sm leading-7 text-fg-muted">{source.includes}</p>
                   <div className="mt-6 border-t border-border pt-5">
                     <p className="font-mono text-[0.62rem] tracking-[0.12em] text-fg-muted uppercase">
@@ -160,7 +161,7 @@ export function SolutionPage({ solution }: { solution: SolutionContent }) {
               <p className="font-mono text-[0.68rem] tracking-[0.14em] text-signal uppercase">
                 {solution.example.label}
               </p>
-              <h2 className="mt-5 max-w-2xl text-balance text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">
+              <h2 className={`${heading.h2} mt-5 max-w-2xl text-2xl sm:text-3xl`}>
                 {solution.example.title}
               </h2>
               <p className="mt-5 max-w-2xl text-base leading-7 text-fg-muted">

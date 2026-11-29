@@ -10,6 +10,7 @@ import { EditorialSectionHeading } from '@/components/marketing/editorial/editor
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { ProvenanceDiagram } from '@/components/marketing/editorial/provenance-diagram';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
+import heading from '@/components/marketing/public-heading.module.css';
 
 export function GuideMethodSections({ guide }: { guide: EditorialGuide }) {
   return (
@@ -26,7 +27,7 @@ export function GuideMethodSections({ guide }: { guide: EditorialGuide }) {
                 {step.index}
               </span>
               <div>
-                <h3 className="text-xl font-semibold tracking-[-0.025em]">{step.title}</h3>
+                <h3 className={`${heading.cardTitle} text-xl`}>{step.title}</h3>
                 <p className="mt-3 text-sm leading-7 text-fg-muted sm:text-base">{step.body}</p>
                 <EditorialMoreLink more={step.more} />
               </div>
@@ -72,9 +73,7 @@ export function GuideMethodSections({ guide }: { guide: EditorialGuide }) {
                     </p>
                     <ShieldCheck aria-hidden="true" className="size-4 text-fg-dim" />
                   </div>
-                  <h3 className="mt-7 text-xl font-semibold tracking-[-0.025em]">
-                    {boundary.role}
-                  </h3>
+                  <h3 className={`${heading.cardTitle} mt-7 text-xl`}>{boundary.role}</h3>
                   <p className="mt-4 text-sm leading-7 text-fg-muted">{boundary.includes}</p>
                   <div className="mt-6 border-t border-border pt-5">
                     <p className="font-mono text-[0.62rem] tracking-[0.12em] text-fg-dim uppercase">

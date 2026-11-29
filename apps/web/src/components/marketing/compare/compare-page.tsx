@@ -11,6 +11,7 @@ import { EditorialSectionHeading } from '@/components/marketing/editorial/editor
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
+import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { buildPublicStructuredData } from '@/lib/public-site';
 import { getSiteUrl } from '@/lib/site-url';
@@ -85,9 +86,7 @@ export function ComparePage({ page }: { page: ComparePageContent }) {
               <EditorialMoreLink more={page.more} />
             </div>
             <div>
-              <h2 className="text-xl font-semibold tracking-[-0.025em]">
-                When {page.name} is the better pick
-              </h2>
+              <h2 className={`${heading.h2} text-xl`}>When {page.name} is the better pick</h2>
               <p className="mt-4 max-w-3xl text-base leading-8 text-fg-muted">
                 {page.whenCompetitorBetter}{' '}
                 <a
@@ -113,7 +112,7 @@ export function ComparePage({ page }: { page: ComparePageContent }) {
                   href={item.route}
                   className="group bg-bg p-6 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:p-8"
                 >
-                  <h3 className="text-xl font-semibold tracking-[-0.025em]">{item.navLabel}</h3>
+                  <h3 className={`${heading.cardTitle} text-xl`}>{item.navLabel}</h3>
                   <p className="mt-3 text-sm leading-7 text-fg-muted">{item.summary}</p>
                 </Link>
               ))}

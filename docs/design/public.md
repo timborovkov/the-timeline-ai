@@ -161,7 +161,14 @@ changes can apply under workspace policy and appear in history. Changes that
 need a decision go to Approvals. Do not claim WhatsApp, Teams chat, or Slack Connect.
 
 Public pages use responsive Switzer display headings, readable body copy and
-Commit Mono for source metadata. Plain warm surfaces and deliberate whitespace
+Commit Mono for source metadata. The root layout preloads `/fonts/switzer`
+with `font-display: swap` so marketing heroes can paint in Switzer instead of
+the system fallback. Acquisition pages share one heading scale:
+H1 is Switzer 600, section H2 is Switzer 500, and card headings are Switzer
+500. Those weights live in `--public-h1-weight`, `--public-h2-weight`, and
+`--public-card-heading-weight`, applied through `public-heading.module.css`
+(`.h1`, `.h2`, `.cardTitle`) and the matching CSS-module title classes. Do not
+override them with one-off `font-semibold` or `font-medium` on headings. Plain warm surfaces and deliberate whitespace
 separate page jobs without repeating the authenticated application's density. Motion must explain provenance or
 hierarchy, use transforms and opacity, and opt in only under
 `prefers-reduced-motion: no-preference`; the default HTML is a complete static

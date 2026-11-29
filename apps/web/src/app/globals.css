@@ -51,13 +51,36 @@
   --radius-lg: 6px;
   --radius-xl: 8px;
 
-  /* Font stacks */
-  --font-sans: var(--font-switzer), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Font stacks. Named Switzer is preloaded from /fonts so first paint can
+     use the real face; next/font still supplies metric-adjusted fallbacks. */
+  --font-sans:
+    Switzer, var(--font-switzer), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: var(--font-commit-mono), ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
 }
 
 /* ── Light mode (default) ─────────────────────────────────────── */
+@font-face {
+  font-family: Switzer;
+  src: url('/fonts/switzer/Switzer-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Switzer;
+  src: url('/fonts/switzer/Switzer-VariableItalic.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+
 :root {
+  /* Public acquisition heading scale: homepage H1, guides, compare, use cases. */
+  --public-h1-weight: 600;
+  --public-h2-weight: 500;
+  --public-card-heading-weight: 500;
+
   /* Canonical Quiet Archive tokens */
   --bg: oklch(0.99 0.002 240);
   --surface: oklch(0.97 0.003 240);

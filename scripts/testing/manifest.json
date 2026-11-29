@@ -974,6 +974,9 @@
   "apps/web/src/components/marketing/product-screenshot.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/components/marketing/public-heading.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/components/marketing/screenshot-inventory.test.ts": {
     "group": "unit"
   },

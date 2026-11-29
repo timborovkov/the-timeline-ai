@@ -7,6 +7,7 @@ import { EditorialSectionHeading } from '@/components/marketing/editorial/editor
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
+import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { buildPublicStructuredData } from '@/lib/public-site';
 import { getSiteUrl } from '@/lib/site-url';
@@ -38,7 +39,7 @@ export function CompareHubPage() {
               href={page.route}
               className="group flex flex-col bg-bg p-6 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:p-8"
             >
-              <h2 className="text-2xl font-semibold tracking-[-0.035em]">{page.navLabel}</h2>
+              <h2 className={`${heading.cardTitle} text-2xl`}>{page.navLabel}</h2>
               <p className="mt-3 grow text-sm leading-7 text-fg-muted">{page.summary}</p>
               <span className="mt-6 inline-flex items-center gap-2 text-sm font-medium">
                 Read the comparison

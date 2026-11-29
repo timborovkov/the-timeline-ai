@@ -131,10 +131,10 @@ paused, or merely noteworthy work.
 
 ## Typography
 
-Both families are self-hosted and preloaded with `next/font/local`. Use
-`display: optional` so a slow font response cannot reflow an already-painted
-page. A cold visit may retain the metric-adjusted fallback for that page view;
-cached fonts are available on subsequent loads.
+Both families are self-hosted. Switzer is preloaded from `/fonts/switzer` and
+declared with `font-display: swap` so the real face can apply on first paint.
+`next/font/local` still supplies metric-adjusted fallbacks. Do not use
+`display: optional`, which can leave a visit on the system fallback.
 
 - **Switzer:** display, interface, body, forms, and prose.
 - **Commit Mono:** timestamps, citations, counts, shortcuts, code, filenames,
@@ -144,7 +144,7 @@ cached fonts are available on subsequent loads.
 | ---------------------------- | -------------------------------------------------------------------------------- |
 | Page title                   | Switzer 600, 24px default / 18px object, task detail, and collection variant     |
 | Auth and help marketing hero | Switzer 600, 32px mobile / 48px tablet / 60px desktop                            |
-| Public acquisition display   | Switzer 500–600; responsive scale owned by [public pages](docs/design/public.md) |
+| Public acquisition display   | Switzer 600 H1, 500 H2, 500 card headings; owned by [public pages](docs/design/public.md) |
 | Section heading              | Switzer 600, 16px                                                                |
 | Body and controls            | Switzer 400–600, 14px                                                            |
 | Secondary metadata           | Switzer 400, 12px                                                                |

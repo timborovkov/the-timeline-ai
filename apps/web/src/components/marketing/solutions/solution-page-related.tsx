@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
+import heading from '@/components/marketing/public-heading.module.css';
 import type { SolutionContent } from '@/components/marketing/solutions/content';
 
 const focusLink =
@@ -39,7 +40,7 @@ export function SolutionPageRelated({
               <p className="font-mono text-[0.65rem] tracking-[0.12em] text-signal uppercase">
                 {item.eyebrow}
               </p>
-              <h3 className="mt-5 text-xl font-semibold tracking-[-0.025em]">{item.title}</h3>
+              <h3 className={`${heading.cardTitle} mt-5 text-xl`}>{item.title}</h3>
               <p className="mt-3 text-sm leading-7 text-fg-muted">{item.description}</p>
               <span className="mt-6 inline-flex items-center gap-2 text-sm font-medium">
                 Read the use case
