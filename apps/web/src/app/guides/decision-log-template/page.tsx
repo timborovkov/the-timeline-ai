@@ -1,22 +1,5 @@
-import type { Metadata } from 'next';
+import { permanentRedirect } from 'next/navigation';
 
-import { findEditorialGuideByRoute, GUIDE_ROUTES } from '@/components/marketing/editorial/content';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
-import { EditorialGuidePage } from '@/components/marketing/editorial/guide-page';
-import {
-  buildGuideStructuredData,
-  createGuideMetadata,
-} from '@/components/marketing/editorial/metadata';
-
-const guide = findEditorialGuideByRoute(GUIDE_ROUTES.decisionLog);
-
-export const metadata: Metadata = createGuideMetadata(guide);
-
-export default function DecisionLogTemplateGuidePage() {
-  return (
-    <>
-      <EditorialStructuredData data={buildGuideStructuredData(guide)} />
-      <EditorialGuidePage guide={guide} />
-    </>
-  );
+export default function RetiredDecisionLogGuidePage() {
+  permanentRedirect('/guides');
 }

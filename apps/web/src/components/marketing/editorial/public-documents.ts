@@ -9,25 +9,11 @@ import {
 import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 
-const GUIDE_REVIEW_DATE = '2026-11-14' as const;
-const GUIDE_REFRESH_DATE = '2026-11-29' as const;
+const GUIDE_REVIEW_DATE = '2026-11-29' as const;
 const HOW_IT_WORKS_REVIEW_DATE = '2026-11-24' as const;
 const GUIDES_INDEX_REVIEW_DATE = '2026-11-29' as const;
 
-const REFRESHED_GUIDE_SLUGS = new Set([
-  'automate-daily-team-updates-in-slack',
-  'summarize-slack-channels',
-  'decision-log-template',
-  'what-is-a-company-brain',
-  'shared-team-memory-for-claude-code',
-  'telegram-summary-bot-for-work-groups',
-  'telegram-vs-slack-for-work',
-]);
-
-function guideDocumentDates(slug: string) {
-  const date = REFRESHED_GUIDE_SLUGS.has(slug) ? GUIDE_REFRESH_DATE : GUIDE_REVIEW_DATE;
-  return { modified: date, reviewed: date } as const;
-}
+const GUIDE_DATES = { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE } as const;
 
 const howItWorksDocument = {
   canonicalPath: HOW_IT_WORKS_ROUTE,
@@ -77,7 +63,7 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
   title: guide.title,
   description: guide.summary,
   indexability: 'index',
-  dates: guideDocumentDates(guide.slug),
+  dates: GUIDE_DATES,
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
   structuredData: [
@@ -103,8 +89,12 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
         items: guide.answer.checklist,
       },
       {
-        title: 'Workflow',
-        body: 'Build the answer in inspectable stages and retain each stage as part of the review path.',
+        title: guide.contextHeading,
+        body: guide.context.join(' '),
+      },
+      {
+        title: guide.workflowHeading,
+        body: guide.workflowIntro,
         items: guide.workflow.map(
           (step) => `${step.index}. ${step.title}: ${step.body} Output: ${step.output}`,
         ),
@@ -117,21 +107,16 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
             `${boundary.provider}: ${boundary.role}. Includes: ${boundary.includes} Boundary: ${boundary.boundary}`,
         ),
       },
-      ...(guide.toolkit
-        ? [
-            {
-              title: guide.toolkit.title,
-              body: guide.toolkit.introduction,
-              codeBlock: { content: guide.toolkit.template, language: 'text' },
-            },
-            {
-              title: 'Illustrative worked example',
-              body: 'Fictional example; replace source labels with your own evidence links.',
-              codeBlock: { content: guide.toolkit.example, language: 'text' },
-              links: guide.toolkit.links,
-            },
-          ]
-        : []),
+      {
+        title: guide.comparison.title,
+        body: guide.comparison.intro,
+        items: guide.comparison.rows.map(
+          (row) =>
+            `${row.feature}: ${guide.comparison.columns
+              .map((column, columnIndex) => `${column}: ${row.cells[columnIndex] ?? ''}`)
+              .join('; ')}`,
+        ),
+      },
       {
         title: 'Limitations',
         body: 'These limitations remain visible when interpreting or sharing the answer.',
@@ -146,7 +131,7 @@ const guidesDocument = {
   kind: 'guide-index',
   title: 'Guides',
   description:
-    'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
+    'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, company brain, shared agent memory, engineering reports and incident reviews.',
   indexability: 'index',
   dates: { modified: GUIDES_INDEX_REVIEW_DATE, reviewed: GUIDES_INDEX_REVIEW_DATE },
   capability: { kind: 'current-product' },
@@ -165,7 +150,7 @@ const guidesDocument = {
     section: 'how-it-works',
     order: 1,
     summary:
-      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
+      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, company brain, shared agent memory, engineering reports and incident reviews.',
     sections: [
       {
         title: 'Available guides',

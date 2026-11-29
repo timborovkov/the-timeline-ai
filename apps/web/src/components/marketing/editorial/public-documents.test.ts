@@ -44,7 +44,7 @@ describe('editorial public documents', () => {
 
   it('uses one guides-index sentence for description and llms summary', () => {
     const expected =
-      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.';
+      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, company brain, shared agent memory, engineering reports and incident reviews.';
     const document = findEditorialPublicDocument(GUIDES_ROUTE);
     expect(document.description).toBe(expected);
     expect(document.llms).not.toBe(false);
@@ -57,20 +57,10 @@ describe('editorial public documents', () => {
       modified: '2026-11-24',
       reviewed: '2026-11-24',
     });
-    const refreshed = new Set([
-      'automate-daily-team-updates-in-slack',
-      'summarize-slack-channels',
-      'decision-log-template',
-      'what-is-a-company-brain',
-      'shared-team-memory-for-claude-code',
-      'telegram-summary-bot-for-work-groups',
-      'telegram-vs-slack-for-work',
-    ]);
     for (const guide of EDITORIAL_GUIDES) {
-      const date = refreshed.has(guide.slug) ? '2026-11-29' : '2026-11-14';
       expect(findEditorialPublicDocument(guide.route).dates).toEqual({
-        modified: date,
-        reviewed: date,
+        modified: '2026-11-29',
+        reviewed: '2026-11-29',
       });
     }
     expect(findEditorialPublicDocument(GUIDES_ROUTE).dates).toEqual({
@@ -95,10 +85,9 @@ describe('editorial public documents', () => {
       expect(compact).toContain(`[${guide.title}](${SITE_URL}${guide.route}.md)`);
       expect(full).toContain(`URL: ${SITE_URL}${guide.route}`);
       expect(full).toContain(firstBoundary.boundary);
-      if (guide.toolkit) {
-        expect(full).toContain(guide.toolkit.template);
-        expect(full).toContain(guide.toolkit.example);
-      }
+      expect(full).toContain(guide.comparison.title);
+      expect(full).toContain(guide.workflowHeading);
+      expect(full).toContain(guide.contextHeading);
       for (const route of guide.relatedRoutes) {
         expect(PUBLIC_DOCUMENT_REGISTRY.get(route)).toBeDefined();
       }

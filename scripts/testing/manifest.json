@@ -1462,6 +1462,9 @@
   "apps/web/src/lib/public-site/registry.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/public-site/retired-guide-redirects.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/public-site/structured-data.test.ts": {
     "group": "unit"
   },

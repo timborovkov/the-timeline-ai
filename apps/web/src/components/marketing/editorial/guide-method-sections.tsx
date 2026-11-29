@@ -8,22 +8,8 @@ import { ProvenanceDiagram } from '@/components/marketing/editorial/provenance-d
 export function GuideMethodSections({ guide }: { guide: EditorialGuide }) {
   return (
     <>
-      <section className="border-y border-border bg-surface/45">
-        <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-16">
-          <EditorialSectionHeading title="Choose the right evidence for the question" />
-          <div className={`${styles.readingMeasure} mt-6 space-y-5 text-base leading-8`}>
-            {guide.context.map((paragraph) => (
-              <p key={paragraph}>{paragraph}</p>
-            ))}
-          </div>
-        </div>
-      </section>
-
       <section className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-20">
-        <EditorialSectionHeading
-          title="Build the answer step by step."
-          intro="Each step leaves something concrete to inspect before the next layer adds interpretation."
-        />
+        <EditorialSectionHeading title={guide.workflowHeading} intro={guide.workflowIntro} />
         <ol className="mt-10 grid gap-9">
           {guide.workflow.map((step) => (
             <li
@@ -56,24 +42,6 @@ export function GuideMethodSections({ guide }: { guide: EditorialGuide }) {
           />
           <div className="mt-10">
             <ProvenanceDiagram diagram={guide.diagram} />
-          </div>
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-20">
-        <EditorialSectionHeading title="Ask a question with clear edges" />
-        <div className={`${styles.promptBlock} mt-8 rounded-md p-6 sm:p-9`}>
-          <div className="relative z-10">
-            <p className="font-mono text-[0.65rem] tracking-[0.14em] text-signal uppercase">
-              Try this question
-            </p>
-            <blockquote className="mt-8 max-w-4xl text-balance text-xl leading-9 font-medium tracking-[-0.02em] sm:text-2xl sm:leading-10">
-              “{guide.prompt}”
-            </blockquote>
-            <p className="mt-8 max-w-2xl text-sm leading-7 opacity-70">
-              A good query fixes the scope, time window, output shape, citation requirement, and
-              treatment of missing or conflicting evidence.
-            </p>
           </div>
         </div>
       </section>

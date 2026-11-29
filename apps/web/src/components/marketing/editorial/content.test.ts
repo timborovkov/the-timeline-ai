@@ -25,7 +25,6 @@ describe('editorial content model', () => {
       expect.arrayContaining([
         GUIDE_ROUTES.telegramSummaryBot,
         GUIDE_ROUTES.telegramVsSlack,
-        GUIDE_ROUTES.decisionLog,
         GUIDE_ROUTES.companyBrain,
         GUIDE_ROUTES.claudeCodeMemory,
       ]),
@@ -36,12 +35,11 @@ describe('editorial content model', () => {
   });
 
   it('publishes substantial walkthroughs', () => {
-    expect(EDITORIAL_GUIDES.length).toBeGreaterThanOrEqual(12);
+    expect(EDITORIAL_GUIDES.length).toBeGreaterThanOrEqual(11);
     expect(EDITORIAL_GUIDES.map((guide) => guide.route)).toEqual(
       expect.arrayContaining([
         GUIDE_ROUTES.telegramSummaryBot,
         GUIDE_ROUTES.telegramVsSlack,
-        GUIDE_ROUTES.decisionLog,
         GUIDE_ROUTES.companyBrain,
         GUIDE_ROUTES.claudeCodeMemory,
       ]),
@@ -50,6 +48,14 @@ describe('editorial content model', () => {
     for (const guide of EDITORIAL_GUIDES) {
       expect(findEditorialGuide(guide.slug)).toBe(guide);
       expect(guide.answer.checklist.length).toBeGreaterThanOrEqual(4);
+      expect(guide.comparison.columns.length).toBeGreaterThanOrEqual(2);
+      expect(guide.comparison.rows.length).toBeGreaterThanOrEqual(3);
+      for (const row of guide.comparison.rows) {
+        expect(row.cells).toHaveLength(guide.comparison.columns.length);
+      }
+      expect(guide.workflowHeading.length).toBeGreaterThan(0);
+      expect(guide.contextHeading.length).toBeGreaterThan(0);
+      expect(guide.screenshots?.length).toBeGreaterThan(0);
       expect(guide.workflow.length).toBeGreaterThanOrEqual(5);
       expect(guide.diagram.sources.length).toBeGreaterThanOrEqual(3);
       expect(guide.boundaries.length).toBeGreaterThanOrEqual(guide.nativeConnectors.length);
@@ -104,25 +110,27 @@ describe('editorial content model', () => {
       'Telegram channels cannot be bound. Telegram’s AI summaries of channel posts stay in Telegram.',
     );
     expect(summaryText).toContain('cannot revise or approve them, or change canonical records');
-    expect(summaryText).toContain('Illustrative recap: Acme launch group');
-    expect(summaryText).not.toContain('Illustrative recap — Acme launch group');
+    expect(summaryText).toContain('Illustrative example · fictional team');
     expect(summaryText).toContain('channel posts and Instant View');
     expect(summaryText).toContain('workspace daily update');
+    expect(summaryBot?.ctaSourceIntent).toBe('telegram');
+    expect(summaryBot?.contextHeading).toBe('Work is lost in busy Telegram groups.');
+    expect(summaryBot?.comparison.columns).toEqual(['Telegram AI Summaries', 'The Timeline']);
     expect(summaryText).not.toContain('the group summary');
     expect(summaryText).not.toContain('WhatsApp');
     expect(summaryText).not.toMatch(/works today/i);
-    expect(vsText).toContain('/integrations/telegram');
+    expect(vsSlack?.nativeConnectors).toEqual(['Telegram', 'Slack']);
     expect(vsText).toContain('does not replace either app');
     expect(vsText).toContain('workspace daily update');
-    expect(vsText).toContain('Telegram’s mobile and voice-message features');
-    expect(vsText).toContain('Illustrative brief: Acme launch');
-    expect(vsText).not.toContain('Illustrative brief — Acme launch');
+    expect(vsText).toContain('mobile and desktop messenger');
+    expect(vsText).toContain('Illustrative example · fictional team');
+    expect(vsSlack?.ctaSourceIntent).toBe('telegram');
     expect(vsText).not.toContain('WhatsApp');
     expect(vsText).not.toMatch(/works today/i);
     expect(vsText).not.toMatch(/\bCRM\b/);
     const guidesIndex = EDITORIAL_MACHINE_SUMMARIES.find((entry) => entry.route === GUIDES_ROUTE);
     expect(guidesIndex?.summary).toBe(
-      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
+      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, company brain, shared agent memory, engineering reports and incident reviews.',
     );
   });
 
@@ -154,20 +162,18 @@ describe('editorial content model', () => {
   });
 
   it('keeps new SEO guides and Slack refreshes inside product truth', () => {
-    const decisionLog = findEditorialGuide('decision-log-template');
+    expect(findEditorialGuide('decision-log-template')).toBeUndefined();
     const companyBrain = findEditorialGuide('what-is-a-company-brain');
     const claudeCode = findEditorialGuide('shared-team-memory-for-claude-code');
     const dailyUpdates = findEditorialGuide('automate-daily-team-updates-in-slack');
     const slackSummaries = findEditorialGuide('summarize-slack-channels');
-    const copy = JSON.stringify({ decisionLog, companyBrain, claudeCode });
+    const copy = JSON.stringify({ companyBrain, claudeCode });
 
     expect(copy).not.toContain('—');
     expect(copy).not.toMatch(/seamless|unlock|supercharge|works today/iu);
     expect(copy).not.toMatch(/\bCRM\b/);
     expect(copy).not.toMatch(/small team|team size|for teams of/iu);
 
-    expect(JSON.stringify(decisionLog)).toContain('decision object');
-    expect(JSON.stringify(decisionLog)).toContain('draft, proposed, accepted and rejected');
     expect(JSON.stringify(companyBrain)).toContain('not a wiki and not a search layer');
     expect(JSON.stringify(claudeCode)).toContain('Uncheck it for a read-only grant');
     expect(JSON.stringify(claudeCode)).toContain('consenting member');
@@ -189,5 +195,17 @@ describe('editorial content model', () => {
     expect(JSON.stringify(slackSummaries)).not.toContain(
       'conversation menu and choose the Slack recap',
     );
+  });
+
+  it('keeps every remaining guide inside the public copy rules', () => {
+    for (const guide of EDITORIAL_GUIDES) {
+      const text = JSON.stringify(guide);
+      expect(text).not.toMatch(/works today/i);
+      expect(text).not.toMatch(/seamless|unlock|supercharge/iu);
+      expect(text).not.toMatch(/small team|team size|for teams of/iu);
+      if (guide.slug !== 'search-slack-and-google-drive-together') {
+        expect(text).not.toMatch(/\bCRM\b/);
+      }
+    }
   });
 });

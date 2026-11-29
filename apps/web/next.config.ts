@@ -4,6 +4,7 @@ import { withSentryConfig } from '@sentry/nextjs/config';
 import type { NextConfig } from 'next';
 
 import { baseContentSecurityPolicy } from './src/lib/content-security-policy';
+import { RETIRED_GUIDE_REDIRECTS } from './src/lib/public-site/retired-guide-redirects';
 import {
   sensitiveLinkHeaders,
   sensitiveLinkHeaderSources,
@@ -19,6 +20,7 @@ const nextConfig: NextConfig = {
     return Promise.resolve([
       { source: '/use-cases/work-record', destination: '/how-it-works', permanent: true },
       { source: '/use-cases/crm', destination: '/use-cases/customer-context', permanent: true },
+      ...RETIRED_GUIDE_REDIRECTS.map((redirect) => ({ ...redirect, permanent: true })),
     ]);
   },
   images: {

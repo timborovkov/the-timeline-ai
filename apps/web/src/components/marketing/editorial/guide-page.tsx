@@ -1,16 +1,19 @@
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 
+import { START_FREE_HREF } from '@/components/marketing/copy';
 import type { EditorialGuide } from '@/components/marketing/editorial/content';
 import { GUIDES_ROUTE } from '@/components/marketing/editorial/content';
 import { DirectAnswer } from '@/components/marketing/editorial/direct-answer';
+import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { GuideClosingSections } from '@/components/marketing/editorial/guide-closing-sections';
+import { GuideComparison } from '@/components/marketing/editorial/guide-comparison';
 import { GuideMethodSections } from '@/components/marketing/editorial/guide-method-sections';
-import { GuideToolkit } from '@/components/marketing/editorial/guide-toolkit';
 import { findConnectorByName } from '@/components/marketing/integrations/connector-content';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
 import { MarketingScreenshotBlock } from '@/components/marketing/product-screenshot';
+import { StartFreeLink } from '@/components/marketing/start-free-cta';
 
 function guideSourceHref(connectorName: EditorialGuide['nativeConnectors'][number]): string | null {
   if (connectorName === 'Telegram') return TELEGRAM_PAGE.route;
@@ -19,6 +22,10 @@ function guideSourceHref(connectorName: EditorialGuide['nativeConnectors'][numbe
 }
 
 export function EditorialGuidePage({ guide }: { guide: EditorialGuide }) {
+  const startHref = guide.ctaSourceIntent
+    ? `${START_FREE_HREF}?source=${guide.ctaSourceIntent}`
+    : START_FREE_HREF;
+
   return (
     <main id="main" tabIndex={-1}>
       <article>
@@ -72,18 +79,39 @@ export function EditorialGuidePage({ guide }: { guide: EditorialGuide }) {
                   ) : null;
                 })}
               </div>
+              <div className="mt-8">
+                <StartFreeLink
+                  href={startHref}
+                  analyticsCta={
+                    guide.ctaSourceIntent ? `start_free_${guide.ctaSourceIntent}` : 'start_free'
+                  }
+                  className="inline-flex min-h-12 items-center gap-3 rounded-sm bg-signal px-5 font-semibold text-signal-fg outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                />
+              </div>
             </div>
             <DirectAnswer answer={guide.answer} />
           </div>
         </header>
 
+        <section className="border-y border-border bg-surface/45">
+          <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-16">
+            <EditorialSectionHeading title={guide.contextHeading} />
+            <div className={`${styles.readingMeasure} mt-6 space-y-5 text-base leading-8`}>
+              {guide.context.map((paragraph) => (
+                <p key={paragraph}>{paragraph}</p>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <GuideComparison comparison={guide.comparison} />
+
         {guide.screenshots && guide.screenshots.length > 0 ? (
-          <div className="mx-auto max-w-6xl px-4 pb-14 sm:px-6 sm:pb-20">
-            <MarketingScreenshotBlock shots={guide.screenshots} />
+          <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+            <MarketingScreenshotBlock shots={guide.screenshots} priorityFirst />
           </div>
         ) : null}
 
-        {guide.toolkit ? <GuideToolkit toolkit={guide.toolkit} /> : null}
         <GuideMethodSections guide={guide} />
         <GuideClosingSections guide={guide} />
       </article>

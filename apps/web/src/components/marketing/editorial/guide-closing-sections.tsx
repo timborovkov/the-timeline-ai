@@ -8,6 +8,7 @@ import {
   GUIDES_ROUTE,
 } from '@/components/marketing/editorial/content';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
+import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { SupportMailto } from '@/components/support-email-provider';
 import {
   GITHUB_BUG_REPORT_URL,
@@ -203,23 +204,11 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
         </div>
       </section>
 
-      <section className="border-y border-border bg-surface">
-        <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-20">
-          <h2 className="max-w-3xl text-balance text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
-            {guide.cta.title}
-          </h2>
-          <p className="mt-5 max-w-2xl text-base leading-8 text-fg-muted sm:text-lg">
-            {guide.cta.body}
-          </p>
-          <Link
-            href={guide.cta.href}
-            className="mt-8 inline-flex min-h-12 items-center gap-6 rounded-sm bg-signal px-5 font-semibold text-signal-fg outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-          >
-            {guide.cta.label}
-            <ArrowRight aria-hidden="true" className="size-4" />
-          </Link>
-        </div>
-      </section>
+      <MarketingCtaBand
+        title={guide.cta.title}
+        body={guide.cta.body}
+        sourceIntent={guide.ctaSourceIntent}
+      />
     </>
   );
 }

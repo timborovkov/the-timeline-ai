@@ -63,8 +63,9 @@ their own stable sections in both LLM files. Empty contribution sections are
 omitted, so adding the first document is what makes its section appear.
 Editorial walkthroughs under `/guides` are registered with the how-it-works
 contribution, including Telegram work-group digest and Telegram vs Slack
-comparison pages, plus decision-log, company-brain, and shared Claude Code
-memory guides. Each guide’s JSON-LD, `llms.txt` / `llms-full.txt` entries,
+comparison pages, plus company-brain and shared Claude Code memory guides.
+Retired `/guides/decision-log-template` URLs redirect to `/guides`. Each
+guide’s JSON-LD, `llms.txt` / `llms-full.txt` entries,
 and Markdown twins are generated from the same editorial source.
 The FAQ hub at `/faq` reuses pricing, how-it-works, and use-case answers; it
 does not invent a second FAQ list. Work history is a use-case document beside

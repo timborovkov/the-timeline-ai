@@ -6,7 +6,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import DailyUpdatesGuidePage from '@/app/guides/automate-daily-team-updates-in-slack/page';
 import SentryIncidentGuidePage from '@/app/guides/connect-sentry-incidents-to-releases-discussions-and-fixes/page';
-import DecisionLogGuidePage from '@/app/guides/decision-log-template/page';
 import GuidesPage from '@/app/guides/page';
 import SlackAndDriveGuidePage from '@/app/guides/search-slack-and-google-drive-together/page';
 import ClaudeCodeMemoryGuidePage from '@/app/guides/shared-team-memory-for-claude-code/page';
@@ -60,7 +59,6 @@ const GUIDE_PAGES = [
     guide: findEditorialGuideByRoute(GUIDE_ROUTES.sentryReleaseIncidents),
     Page: SentryIncidentGuidePage,
   },
-  { guide: findEditorialGuideByRoute(GUIDE_ROUTES.decisionLog), Page: DecisionLogGuidePage },
   { guide: findEditorialGuideByRoute(GUIDE_ROUTES.companyBrain), Page: CompanyBrainGuidePage },
   {
     guide: findEditorialGuideByRoute(GUIDE_ROUTES.claudeCodeMemory),
@@ -69,6 +67,12 @@ const GUIDE_PAGES = [
 ] as const;
 
 describe('how-it-works and guide routes', () => {
+  it('covers every current editorial guide', () => {
+    expect(GUIDE_PAGES).toHaveLength(EDITORIAL_GUIDES.length);
+    expect([...GUIDE_PAGES.map((entry) => entry.guide.route)].sort()).toEqual(
+      [...EDITORIAL_GUIDES.map((guide) => guide.route)].sort(),
+    );
+  });
   it('renders one plain-language how-it-works index without publication taxonomy', () => {
     const html = renderToStaticMarkup(<HowItWorksPage />);
 
@@ -141,6 +145,16 @@ describe('how-it-works and guide routes', () => {
     expect(legacyRoute).not.toContain('<main');
   });
 
+  it('keeps the retired decision-log guide as a permanent redirect only', () => {
+    const retired = readFileSync(
+      new URL('../guides/decision-log-template/page.tsx', import.meta.url),
+      'utf8',
+    );
+
+    expect(retired).toContain("permanentRedirect('/guides')");
+    expect(retired).not.toContain('<main');
+  });
+
   it('uses the shared public canvas without decorative texture or background motion', () => {
     const styles = readFileSync(
       new URL('../../components/public-site.module.css', import.meta.url),
@@ -160,7 +174,8 @@ describe('how-it-works and guide routes', () => {
       expect(html.match(/<h1\b/g)).toHaveLength(1);
       expect(html).toContain(guide.title);
       expect(html).toContain('Start with the answer');
-      expect(html).toContain('Build the answer step by step.');
+      expect(html).toContain(guide.workflowHeading);
+      expect(html).toContain(guide.comparison.title);
       expect(html).toContain('See the evidence path');
       expect(html).toContain(`>${guide.diagram.answerTitle}</h3>`);
       expect(html).toContain('What each source contributes');
@@ -170,24 +185,20 @@ describe('how-it-works and guide routes', () => {
         expect(html).toContain(`data-screenshot-file="${shot.file}"`);
         expect(html).toContain('data-screenshot-present="true"');
       }
-      expect(html).toContain('Try this question');
+      expect(html).not.toContain('Try this question');
+      expect(html).not.toContain('Reusable template');
+      expect(html).not.toContain('Worked example · fictional');
       for (const boundary of guide.boundaries) {
         expect(html).toContain(renderToStaticMarkup(<>{boundary.role}</>));
         expect(html).toContain(renderToStaticMarkup(<>{boundary.boundary}</>));
       }
       expect(html).not.toMatch(/Native \/|Prompt pattern|Source boundaries/u);
       expect(html).toContain('application/ld+json');
-      expect(html).toContain('href="/sign-up"');
+      expect(html).toMatch(/href="\/sign-up(?:\?source=(?:slack|telegram))?"/);
+      expect(html).toContain('Start free');
       expect(html).toContain('aria-label="Breadcrumb"');
       expect(html).toContain('href="/guides"');
       expect(html).toContain('Browse all guides');
-      if (guide.toolkit) {
-        expect(html).toContain('Reusable template');
-        expect(html).toContain('Worked example · fictional');
-        expect(html).toContain(renderToStaticMarkup(<>{guide.toolkit.template}</>));
-        expect(html).toContain(renderToStaticMarkup(<>{guide.toolkit.example}</>));
-        for (const link of guide.toolkit.links) expect(html).toContain(`href="${link.href}"`);
-      }
       expect(html).not.toMatch(/Publication|Edition 00|field notes|field guide/u);
       for (const connector of guide.nativeConnectors) {
         const slug = connector

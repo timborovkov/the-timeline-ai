@@ -149,7 +149,7 @@ export function MarketingScreenshotBlock({
           reshoot={shot.reshoot}
           frame={shot.frame}
           callouts={shot.callouts}
-          priority={priorityFirst && index === 0}
+          priority={priorityFirst && index < 2}
         />
       ))}
     </div>
