@@ -1,6 +1,7 @@
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
+import { findComparePage } from '@/components/marketing/compare/content';
 import {
   WORKS_WITH_PAGE_TOOLS,
   worksWithStatusHeadings,
@@ -9,18 +10,17 @@ import {
   WORKS_WITH_PUBLIC_DOCUMENTS,
   findWorksWithPublicDocument,
 } from '@/components/marketing/integrations/works-with-public-documents';
+import { HELP_PAGES } from '@/lib/help-content';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
 import { metadataForPublicDocument, PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
 import { buildPublicSitemap } from '@/lib/public-site/sitemap';
-import { HELP_PAGES } from '@/lib/help-content';
-import { findComparePage } from '@/components/marketing/compare/content';
 import { findPublicSocialCardByPath } from '@/lib/public-social-cards';
 
 const SITE_URL = 'https://thetimeline.cc';
 
 describe('works-with public documents', () => {
   it('links to the Granola setup owner and gives its preview a distinct social card', () => {
-    expect(findComparePage('the-timeline-vs-granola')?.more.href).toBe('/integrations/granola');
+    expect(findComparePage('the-timeline-vs-granola')?.more?.href).toBe('/integrations/granola');
     expect(JSON.stringify(HELP_PAGES.find((guide) => guide.slug === 'integrations'))).toContain(
       '/integrations/granola',
     );
