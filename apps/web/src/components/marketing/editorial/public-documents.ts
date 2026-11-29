@@ -148,11 +148,19 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
               .join('; ')}`,
         ),
       },
-      {
-        title: 'Limitations',
-        body: 'These limitations remain visible when interpreting or sharing the answer.',
-        items: guide.limitations,
-      },
+      ...(guide.limitations.length > 0
+        ? [
+            {
+              title: 'Limitations',
+              body: 'These limitations remain visible when interpreting or sharing the answer.',
+              items: guide.limitations,
+            },
+          ]
+        : []),
+      ...guide.faqs.map((faq) => ({
+        title: faq.question,
+        body: `${faq.answer}${moreLinkText(faq.more)}`,
+      })),
     ],
   },
 }));

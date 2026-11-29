@@ -14,7 +14,7 @@ export const WORKFLOW_GUIDES = [
     topics: ['Automate daily team updates', 'cited work records'],
     answer: {
       title: 'Send the update from work already on the record.',
-      body: 'An async standup still asks everyone to write progress by hand. The Timeline assembles a workspace daily update from captured conversations and tools, then a workspace admin can send it to Slack, Telegram, or email.',
+      body: 'Stop collecting a rewritten standup. The Timeline builds the morning brief from captured work. A workspace admin then sends it to the destinations the team already reads.',
       checklist: [
         'Choose the audience and the reporting window.',
         'Connect the Slack channels and tools that already hold the work.',
@@ -131,7 +131,7 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     diagram: {
-      label: 'Illustrative example · fictional team',
+      label: 'Sources to the answer',
       query: 'What changed in the Acme launch this morning?',
       sources: [
         {
@@ -329,7 +329,7 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     diagram: {
-      label: 'Illustrative example · fictional team',
+      label: 'Sources to the answer',
       query: 'When is the pilot export due, and is it complete?',
       sources: [
         {
@@ -527,7 +527,7 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     diagram: {
-      label: 'Illustrative example · fictional team',
+      label: 'Sources to the answer',
       query: 'What does Priya need to take over the Acme callback rollout?',
       sources: [
         {
@@ -729,7 +729,7 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     diagram: {
-      label: 'Illustrative example · fictional team',
+      label: 'Sources to the answer',
       query: 'Is the Acme launch confirmed for Friday?',
       sources: [
         {
@@ -818,16 +818,16 @@ export const WORKFLOW_GUIDES = [
     topics: ['telegram summary bot', 'telegram ai summary', 'telegram chat summary bot'],
     answer: {
       title: 'Bind the group. Capture the work. Ask in the chat.',
-      body: 'Add The Timeline bot to a Telegram work group and run /link. From then on, messages, files and voice notes land in a searchable work record with sources. Ask in the chat with /ask, and get the team’s daily update posted to the group.',
+      body: 'Telegram’s built-in AI summaries cover long channel posts, not group chats. The Timeline bot fills that gap: it keeps every message and voice note sent after /link, answers /ask in the chat, and posts the morning update to the group.',
       checklist: [
         'Bind one work group you can share.',
         'After /link, send a new message and confirm it appears on the timeline.',
-        'Ask with /ask, then inspect citations in the web app.',
+        'Ask with /ask.',
         'Enable digest delivery to that bound group.',
       ],
     },
     context: [
-      'Work groups mix decisions, voice notes, and later corrections. Without a record, the next person has to reconstruct who agreed, who owns the next step, and whether a voice note changed the plan. Telegram documents AI summaries for long channel posts and Instant View pages; they recap a public post, not a work group.',
+      'Work groups mix decisions, voice notes, and later corrections. Without a record, the next person has to reconstruct who agreed, who owns the next step, and whether a voice note changed the plan.',
       'A recap bot gives you a paragraph. The Timeline keeps the group’s messages and voice notes as a searchable record with sources, next to Slack, email and calls.',
     ],
     contextHeading: 'Work is lost in busy Telegram groups.',
@@ -839,7 +839,7 @@ export const WORKFLOW_GUIDES = [
         {
           feature: 'What it covers',
           cells: [
-            'Long public channel posts',
+            'Long channel posts and Instant View pages',
             'Bound group messages, files, images, audio, and voice memos',
           ],
         },
@@ -914,7 +914,7 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     diagram: {
-      label: 'Illustrative example · fictional team',
+      label: 'Sources to the answer',
       query: 'What did the launch group decide about Friday?',
       sources: [
         {
@@ -949,15 +949,12 @@ export const WORKFLOW_GUIDES = [
         'Telegram stays where people talk. The Timeline keeps who said what, voice notes included, so anyone can ask about last month, not just today.',
       ],
     },
-    limitations: [
-      'Telegram channels cannot be bound.',
-      'Telegram replies omit raw citation ids; inspect citations in the web app.',
-    ],
+    limitations: [],
     faqs: [
       {
         question: 'Is there a /summary command?',
         answer:
-          'There is no /summary command. Enable the workspace daily update on that bound group, or /ask a question. Open the web app when you need citations.',
+          'There is no /summary command. Enable the workspace daily update on that bound group, or /ask a question.',
         more: {
           href: '/guides/automate-daily-team-updates-in-slack',
           label: 'Automate daily team updates',
@@ -995,7 +992,7 @@ export const WORKFLOW_GUIDES = [
       kind: 'telegram-group',
       title: 'Acme launch group',
       caption:
-        'Illustrative example of The Timeline bot answering /ask in a bound Telegram group. Not a live Telegram screenshot.',
+        'The Timeline bot answers /ask in the bound group from captured messages and voice notes.',
       messages: [
         {
           from: 'Avery',
@@ -1023,14 +1020,14 @@ export const WORKFLOW_GUIDES = [
     title: 'Telegram vs Slack for work',
     shortTitle: 'Telegram vs Slack for work',
     summary:
-      'Telegram when counterparts are already there and work runs on mobile and voice notes. Slack when you need threads, workflow apps and admin controls. Many teams run both, and The Timeline keeps one record across them.',
+      'Telegram vs Slack is a fit question, not a single winner. Capture the conversations you already have. The Timeline does not replace either app.',
     machineSummary:
       'Choose Telegram for mobile and voice-note work already happening there, Slack for threads, workflow apps and admin controls, or both. The Timeline keeps one cited record across linked Telegram groups and selected Slack channels.',
     nativeConnectors: ['Telegram', 'Slack'],
     topics: ['telegram vs slack', 'telegram for work', 'telegram work group'],
     answer: {
-      title: 'Use the messenger people already have. Keep one record either way.',
-      body: 'Use Telegram when counterparts are already there and work runs on mobile and voice notes. Use Slack when you need threads, workflow apps and admin controls. Many teams run both, and The Timeline keeps one record across them. It does not replace either app.',
+      title: 'Pick the messenger the work already uses.',
+      body: 'Neither app is better for every team. Telegram is stronger on phones, voice notes and reaching people who are already there. Slack is stronger on threads, workflow apps and admin controls. If your work already runs in both, keep both. The Timeline records the groups and channels you connect, and /ask answers from both.',
       checklist: [
         'Note who already messages on Telegram versus Slack.',
         'Check whether you need threads, workflow apps, or admin roles.',
@@ -1040,7 +1037,6 @@ export const WORKFLOW_GUIDES = [
     },
     context: [
       'Work often splits: counterparts already on Telegram, internal discussion on Slack. Searching either app alone hides the other half.',
-      'Do not move a counterpart off Telegram to match an internal Slack habit. Capture both. Official docs should decide the comparison; feature names and plan availability change.',
     ],
     contextHeading: 'The work already lives in both messengers.',
     comparison: {
@@ -1156,7 +1152,7 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     diagram: {
-      label: 'Illustrative example · fictional team',
+      label: 'Sources to the answer',
       query: 'Is the Friday customer update still on?',
       sources: [
         {

@@ -68,7 +68,6 @@ describe('editorial content model', () => {
       expect(guide.workflow.length).toBeGreaterThanOrEqual(5);
       expect(guide.diagram.sources.length).toBeGreaterThanOrEqual(3);
       expect(guide.boundaries.length).toBeGreaterThanOrEqual(guide.nativeConnectors.length);
-      expect(guide.limitations.length).toBeGreaterThan(0);
       expect(guide.limitations.length).toBeLessThanOrEqual(2);
       expect(guide.faqs.length).toBeGreaterThanOrEqual(2);
       expect(guide.relatedRoutes.length).toBeGreaterThan(0);
@@ -120,13 +119,18 @@ describe('editorial content model', () => {
     expect(summaryText).toContain(
       'Anyone in the group can /ask, even before linking a Timeline account',
     );
-    expect(summaryText).toContain('Illustrative example · fictional team');
+    expect(summaryText).toContain('Sources to the answer');
     expect(summaryText).toContain('channel posts and Instant View');
+    expect(summaryText).toContain(
+      'The Timeline bot answers /ask in the bound group from captured messages and voice notes.',
+    );
+    expect(summaryText).not.toMatch(/illustrative|not a live|example only|fictional team/i);
     expect(summaryText).toContain('workspace daily update');
     expect(summaryBot?.ctaSourceIntent).toBe('telegram');
     expect(summaryBot?.contextHeading).toBe('Work is lost in busy Telegram groups.');
     expect(summaryBot?.comparison.columns).toEqual(['Channel recap', 'The Timeline']);
     expect(summaryBot?.illustration?.kind).toBe('telegram-group');
+    expect(summaryBot?.limitations).toEqual([]);
     expect(summaryText).not.toContain('the group summary');
     expect(summaryText).not.toContain('WhatsApp');
     expect(summaryText).not.toMatch(/works today/i);
@@ -134,7 +138,8 @@ describe('editorial content model', () => {
     expect(vsText).toContain('does not replace either app');
     expect(vsText).toContain('workspace daily update');
     expect(vsText).toContain('mobile and desktop messenger');
-    expect(vsText).toContain('Illustrative example · fictional team');
+    expect(vsText).toContain('Sources to the answer');
+    expect(vsText).not.toMatch(/illustrative|not a live|example only|fictional team/i);
     expect(vsSlack?.ctaSourceIntent).toBe('telegram');
     expect(vsText).not.toContain('WhatsApp');
     expect(vsText).not.toMatch(/works today/i);
@@ -191,7 +196,12 @@ describe('editorial content model', () => {
     expect(JSON.stringify(decisionLog)).toContain('Notion');
     expect(JSON.stringify(decisionLog)).toContain('HubSpot');
     expect(JSON.stringify(decisionLog)).toContain('Approvals');
-    expect(JSON.stringify(decisionLog)).toContain('Illustrative example · fictional team');
+    expect(JSON.stringify(decisionLog)).toContain('Sources to the answer');
+    expect(JSON.stringify(decisionLog)).toContain('Decision log versus ADR');
+    expect(JSON.stringify(decisionLog)).not.toContain('who may decide');
+    expect(JSON.stringify(decisionLog)).not.toMatch(
+      /illustrative|not a live|example only|fictional team|not customer data/i,
+    );
     expect(decisionLog?.exampleTable?.columns).toEqual([
       'Decision',
       'Date',
@@ -276,6 +286,7 @@ describe('editorial content model', () => {
       expect(text).not.toMatch(/works today/i);
       expect(text).not.toMatch(/seamless|unlock|supercharge/iu);
       expect(text).not.toMatch(/small team|team size|for teams of/iu);
+      expect(text).not.toMatch(/illustrative|not a live|example only|fictional team/i);
       if (guide.slug !== 'search-slack-and-google-drive-together') {
         expect(text).not.toMatch(/\bCRM\b/);
       }

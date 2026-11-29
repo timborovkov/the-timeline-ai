@@ -348,24 +348,24 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
     title: 'How to write a weekly engineering update from Slack, Linear, and GitHub',
     shortTitle: 'Build engineering updates',
     summary:
-      'Compile a weekly engineering update from Slack, Linear, and GitHub in four sections: outcomes, decisions, blockers, and next commitments. The Timeline drafts it from captured evidence; the project owner still reviews it.',
+      'Compile a weekly engineering update from Slack, Linear, and GitHub. The Timeline drafts it from captured evidence; the project owner still reviews it.',
     machineSummary:
       'Connect selected Slack channels, Linear teams, and GitHub repositories, then ask The Timeline for a four-part engineering update that cites issue movement, merges, releases, and discussion, and lists mismatches for human review.',
     topics: ['project update', 'engineering status', 'project reporting', 'delivery evidence'],
     nativeConnectors: ['Slack', 'Linear', 'GitHub'],
     answer: {
       title: 'Write four sections. Let each tool keep its job.',
-      body: 'Slack holds decisions and blockers. Linear holds planned work and status. GitHub holds review, merge, release, and CI. Ask The Timeline for outcomes, decisions, blockers, and next commitments, each with a citation. Distinguish a merge from a release, and a Linear Done from a customer outcome. The project owner reviews the draft before it goes out.',
+      body: 'Slack holds decisions and blockers. Linear holds planned work and status. GitHub holds review, merge, release, and CI. Ask The Timeline for the four sections, each with a citation. Distinguish a merge from a release, and a Linear Done from a customer outcome. The project owner reviews the draft before it goes out.',
       checklist: [
         'Map one project to its Slack channels, Linear teams, and repositories.',
         'Fix a date range and timezone.',
-        'Ask for outcomes, decisions, blockers, and next commitments, with citations.',
+        'Ask The Timeline for the four sections, with citations.',
         'Keep mismatches visible: tracker versus merge versus discussion.',
       ],
     },
     context: [
       'A useful update is not a dump of every comment and commit. It explains what changed in the project, what evidence supports that, and where Slack, Linear, and GitHub disagree.',
-      'Connect those three sources to The Timeline so Ask can draft the same four sections every week, with links back to the thread, issue, and pull request.',
+      'Connect those three sources to The Timeline so Ask can draft the update every week, with links back to the thread, issue, and pull request.',
     ],
     contextHeading: 'A weekly update needs more than a Slack recap.',
     comparison: {
@@ -420,7 +420,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       {
         index: '04',
         title: 'Generate a four-part draft',
-        body: 'Ask for outcomes, decisions, blockers, and next commitments. Require a citation on each concrete claim and a separate mismatch list for items whose states differ across Linear, GitHub, or Slack.',
+        body: 'Ask for the four sections. Require a citation on each concrete claim and a separate mismatch list for items whose states differ across Linear, GitHub, or Slack.',
         output: 'A concise draft that preserves traceability.',
       },
       {
@@ -486,7 +486,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       {
         question: 'Can this be used for a non-engineering project?',
         answer:
-          'Yes, if the connected sources match the work. The reporting contract still holds: outcomes, decisions, blockers, and commitments, each supported by visible evidence.',
+          'Yes, if the connected sources match the work. Keep the same reporting contract, each claim supported by visible evidence.',
       },
     ],
     relatedRoutes: [

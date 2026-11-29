@@ -13,9 +13,6 @@ export function TelegramGroupIllustration({
   return (
     <figure className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
       <div className="overflow-hidden rounded-md border border-border bg-surface">
-        <p className="border-b border-border px-5 py-3 font-mono text-[0.62rem] tracking-[0.14em] text-signal uppercase">
-          Illustrative · not a live Telegram screenshot
-        </p>
         <div className="border-b border-border bg-bg px-5 py-4">
           <p className="text-sm font-semibold tracking-[-0.02em]">{illustration.title}</p>
           <p className="mt-1 text-xs text-fg-muted">The Timeline bot · bound work group</p>

@@ -177,7 +177,7 @@ describe('how-it-works and guide routes', () => {
       }
       if (guide.exampleTable) {
         expect(html).toContain(guide.exampleTable.heading);
-        expect(html).toContain('Illustrative example · fictional team');
+        expect(html).toContain(guide.exampleTable.caption);
         expect(html).not.toContain('<code');
         for (const column of guide.exampleTable.columns) {
           expect(html).toContain(column);
@@ -186,7 +186,14 @@ describe('how-it-works and guide routes', () => {
       expect(html).toContain('See the evidence path');
       expect(html).toContain(`>${guide.diagram.answerTitle}</h3>`);
       expect(html).toContain('What each source contributes');
-      expect(html).toContain('Limits');
+      if (guide.limitations.length > 0) {
+        expect(html).toContain('Limits');
+      } else {
+        expect(html).not.toContain('>Limits<');
+      }
+      expect(html).not.toContain('Illustrative');
+      expect(html).not.toContain('not a live');
+      expect(html).not.toContain('fictional team');
       expect(html).not.toContain('Fictional Acme example, not customer data.');
       for (const shot of guide.screenshots ?? []) {
         expect(html).toContain(`data-screenshot-file="${shot.file}"`);

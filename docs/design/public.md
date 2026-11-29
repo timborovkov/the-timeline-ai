@@ -419,13 +419,15 @@ question first. Each public question has one owning page; other pages give a
 one-line summary and a link instead of repeating the procedure. Guides own their
 search intent. `/how-it-works` owns capture, Ask, and Approvals. `/integrations/*`
 own connector setup. When the query is a worked example, field cards and a styled
-example table sit immediately after the hero; the rows are clearly fictional and
+example table sit immediately after the hero; the rows show filled example data and
 never a copy-paste fill-in form. Then the problem, a comparison table that ends
 on The Timeline, product screenshots, numbered setup steps, and a closing call
 to action. Limits stay in one short section near the end, at most two
-page-specific items. How AI routing stays private belongs on Trust, linked from
+page-specific items, and may be omitted. How AI routing stays private belongs on Trust, linked from
 the guide footer, not copied into every FAQ. Telegram work-group capture may
-include an illustrative bot mock, clearly marked as not a live screenshot. The footer
+include a bot mock of an /ask reply in a bound group, with a plain caption describing
+what the reply shows. Guide visuals do not carry illustrative or not-a-screenshot
+disclaimers. The footer
 Resources column links to Guides. Article breadcrumbs use Home → Guides → Article, with a Browse
 all guides link beside related walkthroughs. `/how-it-works` remains the product
 explanation; existing article URLs remain canonical.

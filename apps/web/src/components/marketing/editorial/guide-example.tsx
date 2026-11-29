@@ -62,12 +62,7 @@ export function GuideExampleTable({ example }: { example: EditorialExampleTable 
             </tbody>
           </table>
         </div>
-        <figcaption className={styles.exampleTableCaption}>
-          {example.caption}
-          <span className="mt-1 block font-normal text-fg-muted">
-            Illustrative example · fictional team
-          </span>
-        </figcaption>
+        <figcaption className={styles.exampleTableCaption}>{example.caption}</figcaption>
       </figure>
     </section>
   );

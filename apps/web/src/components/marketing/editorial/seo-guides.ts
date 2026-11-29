@@ -7,7 +7,7 @@ export const SEO_GUIDES = [
     title: 'Decision log template: what a decision log is, with examples',
     shortTitle: 'Decision log',
     summary:
-      'A decision log is a dated list of choices: the decision, date, owner, rationale, alternatives, source, and status. Spreadsheets die when nobody updates them. The Timeline keeps the same fields on a decision object linked to captured Slack, Telegram, email, calls, Notion, and HubSpot.',
+      'A decision log is a dated list of choices, each with a source. Spreadsheets die when nobody updates them. The Timeline keeps the log as a decision object linked to captured Slack, Telegram, email, calls, Notion, and HubSpot.',
     machineSummary:
       'A decision log records the decision, date, owner, rationale, alternatives, source, and status. The Timeline stores that as a decision object with statuses draft, proposed, accepted, and rejected, linked to captured Slack, Telegram, email, calls, selected Notion pages, and selected HubSpot pipeline changes. Ask: what did we decide about X and why.',
     nativeConnectors: ['Slack', 'Telegram'],
@@ -19,12 +19,12 @@ export const SEO_GUIDES = [
     ],
     answer: {
       title: 'A dated list of choices, each with a source.',
-      body: 'A decision log is the memory of what was settled, not a task list. Each entry captures the decision, the date, the owner, the rationale, the alternatives that were actually considered, a source, and a status. The Timeline stores that as a decision object whose status is draft, proposed, accepted, or rejected, with a link back to the captured evidence.',
+      body: 'A decision log is the memory of what was settled, not a task list. The Timeline stores each choice as a decision object whose status is draft, proposed, accepted, or rejected, with a link back to the captured evidence.',
       checklist: [
-        'Decision: the choice in one sentence.',
-        'Date, owner, rationale, and the alternatives actually considered.',
-        'A source the next person can open.',
-        'Status: draft, proposed, accepted, or rejected.',
+        'Capture the conversation that settled the choice.',
+        'Keep a source the next person can open.',
+        'Use draft, proposed, accepted, or rejected.',
+        'Ask what you decided about X and why.',
       ],
     },
     fields: {
@@ -64,9 +64,8 @@ export const SEO_GUIDES = [
     },
     exampleTable: {
       heading: 'A filled log, not a blank form.',
-      intro:
-        'Three fictional Acme Labs rows. They show the seven fields filled, not a blank form to copy.',
-      caption: 'Fictional Acme Labs decision log. Not customer data.',
+      intro: 'Three Acme Labs rows. They show the seven fields filled, not a blank form to copy.',
+      caption: 'Accepted rollout and vendor choices, plus a proposed hold on the Friday send.',
       columns: ['Decision', 'Date', 'Owner', 'Rationale', 'Alternatives', 'Source', 'Status'],
       rows: [
         [
@@ -104,24 +103,19 @@ export const SEO_GUIDES = [
     ],
     contextHeading: 'The log dies when nobody updates it.',
     comparison: {
-      title: 'Decision log versus decision register versus ADR',
+      title: 'Decision log versus ADR',
       intro:
-        'A decision log records what was settled. A decision register records who may decide. An architecture decision record records a software design with context and consequences.',
-      columns: ['Decision log', 'Decision register', 'Architecture decision record'],
+        'Many teams call a decision log a decision register. An architecture decision record is different: it documents one software design with its context and consequences.',
+      columns: ['Decision log or register', 'Architecture decision record'],
       rows: [
         {
           feature: 'Question',
-          cells: [
-            'What did we decide, and why?',
-            'Who may decide, and under what policy?',
-            'Why does this architecture look this way?',
-          ],
+          cells: ['What did we decide, and why?', 'Why does this architecture look this way?'],
         },
         {
           feature: 'Typical home',
           cells: [
-            'A sheet, a wiki, or Timeline decision objects',
-            'Project-governance documents',
+            'A sheet or wiki page someone keeps current',
             'An ADR file in the repository, as on adr.github.io',
           ],
         },
@@ -129,15 +123,13 @@ export const SEO_GUIDES = [
           feature: 'Updates',
           cells: [
             'Every settled product, vendor, or delivery choice',
-            'When authority or policy changes',
             'When the architecture choice changes',
           ],
         },
         {
           feature: 'On The Timeline',
           cells: [
-            'Decision objects with a source and a status',
-            'Not this. Keep the register in your governance docs',
+            'Decision objects that update from captured Slack, Telegram, email and calls, each with a source and a status',
             'Write the ADR in the repo; cite it from the decision object',
           ],
         },
@@ -234,7 +226,7 @@ export const SEO_GUIDES = [
       },
     ],
     diagram: {
-      label: 'Illustrative example · fictional team',
+      label: 'Sources to the answer',
       query: 'What did we decide about the Northstar rollout, and why?',
       sources: [
         {
@@ -270,14 +262,14 @@ export const SEO_GUIDES = [
       ],
     },
     limitations: [
-      'A decision object is not a project-governance register and not an ADR.',
+      'A decision object is not an ADR.',
       'Notion and HubSpot contribute evidence; they do not silently rewrite the decision object.',
     ],
     faqs: [
       {
         question: 'What is a decision log?',
         answer:
-          'A dated list of choices, each with the decision, date, owner, rationale, alternatives actually considered, a source, and a status. It is the memory of what was settled, not a task list.',
+          'A dated list of choices, each with a source. It is the memory of what was settled, not a task list. The seven fields above are the log.',
       },
       {
         question: 'Does The Timeline fill the log from Slack and Telegram automatically?',
@@ -474,7 +466,7 @@ export const SEO_GUIDES = [
       },
     ],
     diagram: {
-      label: 'Illustrative example · fictional team',
+      label: 'Sources to the answer',
       query: 'Who owns SSO validation, and what did we decide?',
       sources: [
         {
@@ -687,7 +679,7 @@ export const SEO_GUIDES = [
       },
     ],
     diagram: {
-      label: 'Illustrative example · fictional team',
+      label: 'Sources to the answer',
       query: 'Who owns SSO validation, and what did we decide last week?',
       sources: [
         {
