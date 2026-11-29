@@ -18,10 +18,8 @@ import { getSiteUrl } from '@/lib/site-url';
 
 export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
   const related = WORKS_WITH_TOOLS.filter((candidate) => candidate.slug !== tool.slug);
-  const live = tool.status === 'mcp-lookup';
   const action = {
     'native-sync': { href: `/app/connections/sources#${tool.slug}`, label: `Connect ${tool.name}` },
-    'mcp-lookup': { href: '/integrations/mcp', label: 'Explore MCP setup' },
     'coming-soon': { href: '/integrations#capture-surfaces', label: 'Explore available sources' },
   }[tool.status];
   return (
@@ -56,11 +54,7 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                     </Link>
                   </div>
                   {tool.status !== 'native-sync' && (
-                    <p className={styles.note}>
-                      {live
-                        ? 'Live tool access is separate from native sync.'
-                        : `Native ${tool.name} sync is not available today.`}
-                    </p>
+                    <p className={styles.note}>Native {tool.name} capture is planned.</p>
                   )}
                 </div>
                 <div className={styles.preview}>
@@ -84,14 +78,6 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                 <h2 id="how-it-plugs-in">Where {tool.name} fits.</h2>
                 <div>
                   <p className="text-base leading-7 text-fg-muted">{tool.howItPlugsIn}</p>
-                  {live ? (
-                    <Link
-                      href="/integrations/mcp"
-                      className="mt-5 inline-flex min-h-11 items-center gap-2 underline underline-offset-4"
-                    >
-                      Connect MCP tools <ArrowRight size={16} aria-hidden="true" />
-                    </Link>
-                  ) : null}
                 </div>
               </div>
             </section>

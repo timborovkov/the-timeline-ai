@@ -189,7 +189,7 @@ function applyAuthAliases(raw: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 /**
  * Keys permitted non-empty on production `WORKER_MODE=document-extract`.
  * Enforced against raw `process.env` (not just parsed schema keys) so
- * undocumented secrets like `SLACK_CANARY_*` / `MCP_PREREGISTERED_*` cannot
+ * undocumented secrets like `SLACK_CANARY_*` cannot
  * hitch a ride on a copied Railway variable set (ADR 0013).
  */
 const DOCUMENT_EXTRACT_PROCESS_ENV_ALLOWLIST = new Set([
@@ -640,13 +640,13 @@ const baseSchema = z.object({
    */
   PLATFORM_ADMIN_EMAILS: z.preprocess(emptyStringAsUnset, z.string().optional()),
 
-  // Phase 11 — Third-party integrations + custom MCPs.
+  // Phase 11 — Third-party integrations.
   //
   // AES-256-GCM key (32 bytes, base64) used by
   // `packages/shared/src/crypto/secrets.ts` to encrypt every integration
   // auth secret (OAuth refresh+access tokens, bearer tokens, header
-  // values, basic auth, MCP dynamic-client secrets) at rest. Required
-  // when ANY integration or MCP server is configured. The helper throws
+  // values, basic auth) at rest. Required
+  // when ANY integration is configured. The helper throws
   // on first encrypt/decrypt if unset.
   //
   // Generate with:

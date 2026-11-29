@@ -443,6 +443,20 @@ describe('handleMcpRequest', () => {
     expect(changed).toContain('cite visible evidence');
   });
 
+  it('lists native connections for agents even when the workspace has legacy configuration', async () => {
+    await db.insert(integrations).values([
+      { teamId: TEAM_ID, provider: 'notion', displayName: 'Docs' },
+      { teamId: TEAM_ID, provider: 'mcp', displayName: 'Legacy integration' },
+    ]);
+    const response = await callTool(db, 'timeline.list_integrations', {});
+    expect(response).toEqual({
+      integrations: [expect.objectContaining({ provider: 'notion', display_name: 'Docs' })],
+    });
+    await expect(
+      callTool(db, 'timeline.list_integrations', { provider: 'github' }),
+    ).resolves.toEqual({ integrations: [] });
+  });
+
   it('does not expose tombstoned integration history through the outbound MCP resource tool', async () => {
     await db.insert(rawEvents).values([
       {
@@ -1152,9 +1166,9 @@ describe('handleMcpRequest', () => {
       annotations: {
         title: 'Ask Timeline Agent',
         readOnlyHint: false,
-        destructiveHint: true,
+        destructiveHint: false,
         idempotentHint: false,
-        openWorldHint: true,
+        openWorldHint: false,
       },
       securitySchemes: [{ type: 'oauth2', scopes: ['read', 'agent:ask'] }],
       _meta: {
@@ -1318,7 +1332,7 @@ describe('handleMcpRequest', () => {
       Record<string, unknown> & {
         proposalOrigin: Record<string, unknown>;
       },
-      { abortSignal: AbortSignal; includeMcpTools: boolean },
+      { abortSignal: AbortSignal },
     ];
     expect(askInput).toMatchObject({
       teamId: TEAM_ID,
@@ -1333,7 +1347,6 @@ describe('handleMcpRequest', () => {
       actorKind: 'team_agent',
     });
     expect(typeof askInput.proposalOrigin.mcpOutboundKeyId).toBe('string');
-    expect(askDeps.includeMcpTools).toBe(true);
     expect(askDeps.abortSignal).toBeInstanceOf(AbortSignal);
     expect(checkRateLimit).toHaveBeenCalledWith(
       expect.objectContaining({ capacity: 10, refillPerSec: 10 / 60 }),

@@ -511,9 +511,10 @@ must specify propagation.
 
 ### Hosted and custom MCP
 
-The current catalog can connect Notion, Atlassian Jira/Confluence and Stripe MCP
-servers; Figma is a local desktop MCP connection. Administrators can also add an
-arbitrary remote MCP server.
+At the audited August 2026 baseline, the catalog offered Notion, Atlassian
+Jira/Confluence and Stripe MCP servers, plus a local desktop Figma connection.
+Administrators could also add a remote MCP server. The [integration contract](../integration-surfaces.md)
+describes the current product.
 
 - Notion warns that MCP acts with the connected user's permissions and highlights
   prompt-injection/exfiltration risk.

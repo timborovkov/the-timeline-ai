@@ -5,7 +5,7 @@ import {
 } from '@timeline/db/contracts/website-schedule';
 
 import { getEnv } from '#src/env.js';
-import { validateMcpUrl } from '#src/mcp/auth.js';
+import { validatePublicUrl } from '#src/http/public-url.js';
 import { parsePublicWebsiteUrl } from '#src/onboarding/first-run.js';
 
 export {
@@ -42,7 +42,7 @@ export function normalizeWebsiteUrl(input: string): string {
   if ('error' in parsed) throw new Error(parsed.error);
   const url = new URL(parsed.href);
   url.hash = '';
-  if (validateMcpUrl(url.href)) throw new Error('Only public website URLs are allowed');
+  if (validatePublicUrl(url.href)) throw new Error('Only public website URLs are allowed');
   return url.href;
 }
 

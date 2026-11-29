@@ -200,12 +200,6 @@
   "apps/web/src/app/api/jobs/dashboard/route.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/app/api/mcp/oauth/callback/route.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/app/api/mcp/oauth/start/route.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/app/api/mcp/server/route.test.ts": {
     "group": "unit"
   },
@@ -285,15 +279,6 @@
     "group": "unit"
   },
   "apps/web/src/app/api/team/mcp-keys/route.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/app/api/team/mcp-servers/[id]/route.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/app/api/team/mcp-servers/[id]/tools/route.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/app/api/team/mcp-servers/route.test.ts": {
     "group": "unit"
   },
   "apps/web/src/app/api/telegram/webhook/route.test.ts": {
@@ -428,12 +413,6 @@
   "apps/web/src/app/app/layout.test.tsx": {
     "group": "unit"
   },
-  "apps/web/src/app/app/me/mcp-servers/page-states.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/app/app/me/mcp-servers/page.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/app/app/meetings/[id]/page.test.tsx": {
     "group": "unit"
   },
@@ -516,9 +495,6 @@
     "group": "unit"
   },
   "apps/web/src/app/app/team/jobs/route-states.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/app/app/team/mcp-servers/page-states.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/app/app/team/mcp-share/route-states.test.tsx": {
@@ -902,12 +878,6 @@
   "apps/web/src/components/integrations/connected.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/integrations/mcp-catalog.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/integrations/mcp-servers.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/components/integrations/mcp-share.test.tsx": {
     "group": "dom"
   },
@@ -984,15 +954,6 @@
     "group": "unit"
   },
   "apps/web/src/components/marketing/integrations/connector-seo.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/components/marketing/integrations/inbound-mcp-diagram.test.tsx": {
-    "group": "unit"
-  },
-  "apps/web/src/components/marketing/integrations/mcp-guide-content.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/components/marketing/integrations/mcp-guide-public-documents.test.ts": {
     "group": "unit"
   },
   "apps/web/src/components/marketing/integrations/works-with-content.test.ts": {
@@ -1723,9 +1684,6 @@
   "apps/worker/src/workers/janitor.test.ts": {
     "group": "integration"
   },
-  "apps/worker/src/workers/mcpHealth.test.ts": {
-    "group": "integration"
-  },
   "apps/worker/src/workers/meetingFinalize.test.ts": {
     "group": "integration"
   },
@@ -1806,9 +1764,6 @@
   },
   "packages/shared/src/agent/live-eval.test.ts": {
     "group": "live"
-  },
-  "packages/shared/src/agent/mcp-evals.test.ts": {
-    "group": "unit"
   },
   "packages/shared/src/agent/observability.test.ts": {
     "group": "unit"
@@ -2224,16 +2179,7 @@
   "packages/shared/src/mcp-server/shipped-install-content.test.ts": {
     "group": "unit"
   },
-  "packages/shared/src/mcp/auth.test.ts": {
-    "group": "unit"
-  },
-  "packages/shared/src/mcp/client.test.ts": {
-    "group": "unit"
-  },
-  "packages/shared/src/mcp/oauth-state.test.ts": {
-    "group": "unit"
-  },
-  "packages/shared/src/mcp/tool-namespace.test.ts": {
+  "packages/shared/src/http/public-url.test.ts": {
     "group": "unit"
   },
   "packages/shared/src/meeting-bots/recall.test.ts": {
@@ -2382,9 +2328,6 @@
   },
   "packages/shared/src/reconciliation/live-eval.test.ts": {
     "group": "live"
-  },
-  "packages/shared/src/reconciliation/mcp-capture.test.ts": {
-    "group": "integration"
   },
   "packages/shared/src/reconciliation/normalization.test.ts": {
     "group": "integration"

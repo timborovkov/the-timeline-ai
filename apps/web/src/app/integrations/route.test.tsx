@@ -42,15 +42,11 @@ describe('public integration routes', () => {
     expect(modes.map((heading) => heading.textContent)).toEqual([
       'Native sync',
       'Activity capture',
-      'Live lookup',
     ]);
     expect(details.map((heading) => heading.textContent)).toEqual([
       'Historical coverage',
       'Permissions',
     ]);
-    expect(section.querySelector('a[href="/integrations/mcp"]')?.textContent).toBe(
-      'Connect MCP tools',
-    );
     expect(section.querySelector('a[href="/integrations/github#limitations"]')).not.toBeNull();
     expect(section.querySelector('a[href="/integrations/linear#limitations"]')).not.toBeNull();
 
@@ -75,7 +71,7 @@ describe('public integration routes', () => {
     expect(text).toContain('Bring selected tool history into Timeline');
     expect(text).toContain('Send work in');
     expect(text).toContain('Connect your tools');
-    expect(text).toContain('Look up live tools');
+    expect(text).not.toContain('Look up live tools');
     expect(text).toContain('Coming later');
     expect(text).not.toMatch(
       /Last reviewed|capability directory|Capability tiers|Implemented|First-party capture|Provider record sync|MCP access|Planned native support/u,
@@ -84,7 +80,7 @@ describe('public integration routes', () => {
     expect(html).not.toContain('Indexable');
     expect(html).not.toContain('Noindex');
     expect(html).not.toContain('Shared structure keeps the experience coherent');
-    expect(text).toContain('Current information through MCP, without importing history');
+    expect(text).not.toContain('Current information through MCP, without importing history');
     expect(html).not.toContain('Fictional Acme example, not customer data.');
     expect(html).toContain('href="/integrations/slack"');
     expect(html).toContain('href="/integrations/telegram"');
@@ -102,8 +98,8 @@ describe('public integration routes', () => {
     expect(text).toContain('Start with Meeting transcripts');
     expect(html).toMatch(/<a(?=[^>]*aria-current="page")(?=[^>]*href="\/integrations")[^>]*>/u);
     expect(html).toContain('href="/how-it-works"');
-    expect(html).toContain('href="/integrations/mcp"');
-    expect(html).toContain('Connect MCP tools');
+    expect(html).not.toContain('href="/integrations/mcp"');
+    expect(html).not.toContain('Connect MCP tools');
     expect(html).toContain('href="/integrations/notion"');
     expect(html).toContain('href="/integrations/jira"');
     expect(html).toContain('href="/integrations/hubspot"');
@@ -117,13 +113,13 @@ describe('public integration routes', () => {
     expect(html).toContain('href="/help/contact"');
     expect(text).toContain('Do we have to invite a bot to meetings?');
     expect(text).toContain('upload existing notes or a text transcript as a document');
-    for (const id of ['capture-surfaces', 'native', 'live-lookup']) {
+    for (const id of ['capture-surfaces', 'native']) {
       expect(html).toContain(`href="#${id}"`);
       expect(html).toContain(`id="${id}"`);
     }
     expect(html.indexOf('<h3>Telegram')).toBeLessThan(html.indexOf('<h3>Websites'));
     expect(html.match(/<h3>Linear<\/h3>/g)).toHaveLength(1);
-    expect(text).toContain('They do not import or sync tool history into Timeline');
+    expect(text).toContain('Native capture is planned for these sources.');
     expect(html).not.toMatch(/font-mono[^>]*>Integrations \/ capability directory/u);
     expect(html).not.toContain('Available now');
     expect(html).toContain('max-w-6xl');
@@ -276,10 +272,6 @@ describe('public integration routes', () => {
     expect(html).toContain('Start free');
     if (tool.status === 'native-sync')
       expect(html).toContain('href="/app/connections/sources#' + tool.slug + '"');
-    if (tool.status === 'mcp-lookup') {
-      expect(html).toContain('href="/integrations/mcp"');
-      expect(text).toContain('Connect MCP tools');
-    }
   });
 
   it('keeps Google Drive on the native connector route without a works-with overlay', async () => {

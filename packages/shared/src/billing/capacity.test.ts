@@ -8,7 +8,6 @@ import { drizzle } from 'drizzle-orm/pglite';
 import {
   applyOwnedTeamFreeGrant,
   assertTeamConcurrentRecallCapacity,
-  assertTeamCustomMcpCapacity,
   assertTeamMemberSeatCapacity,
   assertTeamWriteCapacity,
   claimOwnedTeamFreeGrantsForVerifiedUser,
@@ -30,7 +29,6 @@ import {
   type TeamSeatTerms,
 } from '#src/billing/membership.js';
 import { createBillingScope } from '#src/billing/scope.js';
-import { createMcpScope } from '#src/mcp/scope.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 
 const TEAM_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -59,7 +57,7 @@ afterEach(async () => {
 });
 
 describe('billing capacity (not Polar meters)', () => {
-  it('enforces Free document, member, MCP, and concurrent Recall stock limits', async () => {
+  it('enforces Free document, member, and concurrent Recall stock limits', async () => {
     await pg.exec(`
       INSERT INTO documents (team_id, name)
       SELECT '${TEAM_ID}', 'doc-' || g FROM generate_series(1, ${CAPACITY_BY_PLAN.free.documents}) AS g;
@@ -120,10 +118,6 @@ describe('billing capacity (not Polar meters)', () => {
     await expect(
       assertTeamMemberSeatCapacity({ db, teamId: TEAM_ID, additionalSeats: 1 }),
     ).rejects.toBeInstanceOf(BillingAdmissionError);
-
-    await expect(assertTeamCustomMcpCapacity({ db, teamId: TEAM_ID })).rejects.toBeInstanceOf(
-      BillingAdmissionError,
-    );
 
     await pg.exec(`
       INSERT INTO meetings (team_id, platform, meeting_url, status)
@@ -327,7 +321,6 @@ describe('billing capacity (not Polar meters)', () => {
     expect(byKind.concurrent_recall_bots).toMatchObject({ used: 1, limit: 1 });
     expect(byKind.agent_turns).toMatchObject({ used: 1, limit: 50 });
     expect(byKind.active_members).toMatchObject({ used: 1, limit: 3 });
-    expect(byKind.custom_mcp_servers).toMatchObject({ used: 0, limit: 0 });
     expect(byKind.documents).toMatchObject({ used: 0, limit: CAPACITY_BY_PLAN.free.documents });
     expect(byKind.storage_gb).toMatchObject({ used: 0, limit: CAPACITY_BY_PLAN.free.storageGb });
     expect(byKind.indexed_chunks).toMatchObject({
@@ -399,22 +392,6 @@ describe('billing capacity (not Polar meters)', () => {
     expect(storageChargeCents(liveGb)).toBeGreaterThan(0);
     expect(dash.planPreview.bills.payg.meteredAfterDiscountCents).toBe(0);
     expect(dash.planPreview.bills.payg.totalCents).toBe(0);
-  });
-
-  it('rejects adding a custom MCP server on the Free plan', async () => {
-    const mcp = createMcpScope({
-      db,
-      teamId: TEAM_ID,
-      userId: USER_ID,
-      ensureMember: () => Promise.resolve('owner'),
-    });
-    await expect(
-      mcp.addServer({
-        name: 'Context7',
-        url: 'https://mcp.context7.com/mcp',
-        authType: 'none',
-      }),
-    ).rejects.toBeInstanceOf(BillingAdmissionError);
   });
 
   it('rejects new seats when billing is paused', async () => {

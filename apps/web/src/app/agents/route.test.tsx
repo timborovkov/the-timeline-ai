@@ -23,7 +23,7 @@ describe('agents hub', () => {
     expect(html).toContain('What did we promise Northstar?');
     expect(html).toContain('data-agent-loop');
     expect(html).not.toContain('data-inbound-mcp');
-    expect(html).toContain('href="/integrations/mcp"');
+    expect(html).not.toContain('href="/integrations/mcp"');
     expect(html).toContain('data-screenshot-file="19-agent-tools-dark.png"');
     expect(html).toContain('data-screenshot-present="true"');
     expect(html).not.toContain('Screenshot placeholder');
@@ -45,8 +45,6 @@ describe('agents hub', () => {
     expect(html).toContain('data-agent-setup-prerequisites');
     expect(html).toContain(AGENTS_HUB.setupPrerequisite.title);
     expect(html).toContain(AGENTS_HUB.setupPrerequisite.body);
-    expect(html).toContain(AGENTS_HUB.setupPrerequisite.distinction);
-    expect(html).toContain(`href="${AGENTS_HUB.setupPrerequisite.mcpHref}"`);
     expect([...TIMELINE_HOSTED_MCP_TOOLS].sort()).toEqual([...ADVERTISED_MCP_TOOL_NAMES].sort());
   });
 });

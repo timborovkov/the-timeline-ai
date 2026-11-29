@@ -8,7 +8,7 @@ import {
 import { cacheKey, cachedJson } from '@timeline/shared/cache';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import { withTeam } from '@timeline/shared/team-scope';
-import { and, count, eq, isNotNull, lt, notExists, sql } from 'drizzle-orm';
+import { and, count, eq, isNotNull, lt, ne, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { resolveActiveTeam } from '@/lib/active-team';
@@ -133,6 +133,7 @@ export async function GET(): Promise<Response> {
         .where(
           and(
             eq(integrations.teamId, active.teamId),
+            ne(integrations.provider, 'mcp'),
             isNotNull(integrations.lastError),
             sql`LOWER(${integrations.lastError}) NOT LIKE '%provider_rate_limited%'`,
             sql`LOWER(${integrations.lastError}) NOT LIKE '%github_rate_limited%'`,

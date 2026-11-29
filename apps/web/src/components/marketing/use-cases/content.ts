@@ -223,8 +223,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
     faqs: [
       {
         question: 'Can changes here update my CRM?',
-        answer:
-          'Deal updates flow from HubSpot into Timeline. Edit the source deal in HubSpot. External tools may have their own actions and permissions, as listed in Integrations.',
+        answer: 'Deal updates flow from HubSpot into Timeline. Edit the source deal in HubSpot.',
       },
       {
         question: 'Can an internal Slack comment become customer fact?',
@@ -283,8 +282,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
       },
       {
         question: 'Does it replace Jira or Linear?',
-        answer:
-          'No. Linear syncs in, and Jira can be looked up live via MCP (listed on Integrations).',
+        answer: 'No. Linear syncs selected sources. Native Jira capture is planned.',
       },
     ],
     screenshots: [

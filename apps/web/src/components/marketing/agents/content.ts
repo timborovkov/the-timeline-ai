@@ -53,10 +53,6 @@ export const AGENTS_HUB = {
   setupPrerequisite: {
     title: 'Account and team first',
     body: 'Paste the command into a compatible agent, sign in or create an account, name your team on Welcome if you are new, then choose your team and approve access. Invite-only accounts join an existing team with no separate workspace.',
-    distinction:
-      'Connecting an external agent does not import chat or email history and does not add third-party tools to The Timeline Agent. For those tools, use',
-    mcpHref: '/integrations/mcp' as const,
-    mcpLabel: 'Connect MCP tools for live lookups',
   },
   installGuide: {
     href: '/help/agents',
@@ -68,8 +64,7 @@ export const AGENTS_HUB = {
   },
   screenshot: {
     file: '19-agent-tools-dark.png',
-    alt: 'Connections Agent tools showing the Timeline MCP endpoint other agents use to read this team.',
-    caption:
-      'Connect external agents through the Timeline MCP endpoint. The separate Agent MCP servers section adds live tools to The Timeline Agent.',
+    alt: 'Agent tools in Connections, with access management and the Timeline MCP endpoint.',
+    caption: 'Use the Timeline MCP endpoint to connect an external agent to your workspace.',
   },
 } as const;

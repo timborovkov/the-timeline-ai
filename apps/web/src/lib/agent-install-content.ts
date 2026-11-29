@@ -100,7 +100,7 @@ export const TIMELINE_AGENT_ACCESS_FAQS = [
   {
     question: 'Can the plugin change canonical work?',
     answer:
-      'Not for canonical records. The default grant includes capture so timeline.remember can store cited ingest evidence; unchecking capture makes the token read-only and remember returns insufficient_scope. A current team owner or admin can separately approve agent:ask for paid, stateless Timeline agent turns. It may call enabled team-shared custom MCP tools and create proposals for human review, but cannot write canonical Timeline state directly. Third-party tools may have external side effects.',
+      'Not for canonical records. The default grant includes capture so timeline.remember can store cited ingest evidence; unchecking capture makes the token read-only and remember returns insufficient_scope. A current team owner or admin can separately approve agent:ask for paid, stateless Timeline agent turns. It may create proposals for human review, but cannot write canonical Timeline state directly.',
   },
   {
     question: 'What about self-hosted Timeline?',

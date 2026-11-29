@@ -1,108 +1,5 @@
-import type { mcpServers as mcpServersTable } from '@timeline/db';
 import ipaddr from 'ipaddr.js';
 
-import { decryptJson } from '#src/crypto/secrets.js';
-
-export type McpServerRow = typeof mcpServersTable.$inferSelect;
-
-// Phase 11 — Build the auth headers and URL for an MCP server based on
-// its row in `mcp_servers`. Team-scoped
-// and reads from the AES-256-GCM ciphertext columns.
-
-export interface BearerAuth {
-  token: string;
-}
-export interface HeaderAuth {
-  name: string;
-  value: string;
-}
-export interface BasicAuth {
-  username: string;
-  password: string;
-}
-export interface UrlKeyAuth {
-  paramName: string;
-  value: string;
-}
-
-export type McpAuthConfig =
-  BearerAuth | HeaderAuth | BasicAuth | UrlKeyAuth | Record<string, never>;
-
-function decryptAuthConfig(server: McpServerRow): McpAuthConfig | null {
-  if (!server.authConfigCiphertext || !server.authConfigIv || !server.authConfigTag) {
-    return null;
-  }
-  return decryptJson({
-    ciphertext: server.authConfigCiphertext,
-    iv: server.authConfigIv,
-    tag: server.authConfigTag,
-  }) as McpAuthConfig;
-}
-
-export interface BuiltAuth {
-  headers: Record<string, string>;
-  url: string;
-}
-
-export function buildAuth(server: McpServerRow, oauthAccessToken?: string | null): BuiltAuth {
-  const headers: Record<string, string> = {};
-  let url = server.url;
-  switch (server.authType) {
-    case 'bearer': {
-      const cfg = decryptAuthConfig(server) as BearerAuth | null;
-      if (cfg?.token) headers.authorization = `Bearer ${cfg.token}`;
-      break;
-    }
-    case 'header': {
-      const cfg = decryptAuthConfig(server) as HeaderAuth | null;
-      if (cfg?.name && cfg.value) headers[cfg.name] = cfg.value;
-      break;
-    }
-    case 'basic': {
-      const cfg = decryptAuthConfig(server) as BasicAuth | null;
-      if (cfg?.username) {
-        const enc = Buffer.from(`${cfg.username}:${cfg.password}`).toString('base64');
-        headers.authorization = `Basic ${enc}`;
-      }
-      break;
-    }
-    case 'url_key': {
-      const cfg = decryptAuthConfig(server) as UrlKeyAuth | null;
-      if (cfg?.paramName && cfg.value) {
-        const parsed = new URL(url);
-        parsed.searchParams.set(cfg.paramName, cfg.value);
-        url = parsed.toString();
-      }
-      break;
-    }
-    case 'oauth': {
-      if (oauthAccessToken) headers.authorization = `Bearer ${oauthAccessToken}`;
-      break;
-    }
-    case 'none':
-    default:
-      break;
-  }
-  return { headers, url };
-}
-
-/**
- * SSRF guard. Reject URLs that target private IP ranges or loopback,
- * unless `NODE_ENV !== 'production'` (dev can hit localhost). Returns
- * null on OK, error string when rejected.
- */
-/**
- * Normalize any numeric IPv4-ish hostname (dotted quad, decimal, octal,
- * hex, or 1-/2-/3-part shorthand) to canonical `a.b.c.d` form. Returns
- * `null` for hostnames that aren't a numeric IPv4 representation
- * (regular DNS names, IPv6, malformed input).
- *
- * Why: a hostname like `2852039166` is the decimal encoding of
- * 169.254.169.254 (AWS/GCP/Azure metadata). Node's `fetch` resolves it
- * via the OS resolver which accepts all five forms — so a string-prefix
- * check on the raw hostname misses it. We re-emit the canonical
- * dotted-quad and run every check below against THAT.
- */
 function normalizeNumericIpv4(host: string): string | null {
   // Reject anything with non-IPv4-ish characters first.
   if (!/^[0-9a-fx.]+$/i.test(host)) return null;
@@ -165,7 +62,7 @@ export function validatePublicIpAddress(rawAddress: string): string | null {
   return range === 'unicast' ? null : `${rangeLabel(range)} address is not a public unicast target`;
 }
 
-export function validateMcpUrl(rawUrl: string): string | null {
+export function validatePublicUrl(rawUrl: string): string | null {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);

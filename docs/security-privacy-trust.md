@@ -75,7 +75,7 @@ This standard covers:
   membership;
 - workspace events, messages, files, voice notes, meetings, transcripts,
   documents, vectors, derived facts, AI prompts and outputs;
-- native integrations, chat surfaces, webhooks, MCP servers, and outbound MCP;
+- native integrations, chat surfaces, webhooks, and Timeline’s MCP endpoint;
 - hosted infrastructure, logs, product analytics, error monitoring, email, and
   anti-abuse services;
 - human access by Timeline personnel and provider support personnel; and
@@ -219,9 +219,7 @@ Current repository hard rules include:
   `team`-visible evidence. Personal and `specific_users` evidence remains
   unavailable.
 - Synthetic team agents are proposal-only for Timeline state. They may create
-  team-visible proposals but cannot approve them or use personal pins. Enabled
-  third-party tools can still cause external side effects and must be disclosed
-  before connection.
+  team-visible proposals but cannot approve them or use personal pins.
 
 Guest invitations are bound to a verified email and are separate from full membership. The guest surface reads explicitly granted, team-visible text notes and active task or project records explicitly shared with the guest, including an optional admin-authored snapshot mode. Live views read the current title, status and due date only where the current field revision has a verified direct human write or an applied approval-backed write whose source events are all still team-visible. Older revisions with the same value cannot authorize a new write. Undo preserves the prior value in the workspace and withholds it from the guest projection pending independently authorized proof. Record IDs and type support the authorized view itself. Owner, assignee, relationship, private evidence and cached summaries are outside the live projection. A snapshot carries only the published title and text. Record properties, derived summaries, and linked evidence do not flow into the guest snapshot. A linked note requires its own grant. Guest search runs over the same authorized text. Questions send a bounded selection of granted excerpts and the current question to shared, workspace-metered inference. Permission is checked at read, before provider dispatch, and before answer delivery. Billing retains usage and actor attribution. Guest question and answer content is excluded from chat history and billing recovery metadata.
 
@@ -382,7 +380,7 @@ must be limited to the web entry point, necessary verified webhooks, and the
 RustFS endpoint needed to serve short-lived signed browser transfers. A public
 object endpoint does not make a bucket public.
 
-Integration and MCP OAuth/bearer secrets are encrypted at rest with AES-256-GCM
+Integration credentials and retained legacy remote MCP secrets are encrypted at rest with AES-256-GCM
 through the shared secrets helper. Hash one-time bearer credentials where the
 caller never needs plaintext again. Do not describe ordinary PostgreSQL rows,
 vectors, or RustFS object bytes as application-encrypted unless a verified
@@ -569,7 +567,7 @@ Every change must preserve these rules:
 - General automatic production tracing remains disabled. [Workspace evaluation tracing](workspace-evaluation-tracing.md) is a separately gated, source-limited opt-in. Explicitly submitted conversation reports follow the separate [diagnostic-report contract](conversation-diagnostics.md); report consent does not authorize background collection.
 - Credentials use the shared secret-encryption or one-way hashing path; no
   plaintext secret persistence.
-- External MCP/integration content is fenced as untrusted, and untrusted URLs
+- Historical MCP evidence and captured integration content are fenced as untrusted, and untrusted URLs
   pass the SSRF guard before network access.
 - Webhooks authenticate signatures or strong shared secrets before processing;
   logs never expose webhook URLs or tokens.
@@ -621,7 +619,7 @@ Public claims must be specific, time-bounded where needed, and tied to evidence.
   is ZDR.
 - Qdrant and RustFS run as self-hosted software in the documented Railway
   topology.
-- Integration and MCP credentials use AES-256-GCM at rest in Timeline.
+- Integration credentials and retained legacy remote MCP secrets use AES-256-GCM at rest in Timeline.
 - Team admins do not receive a general product bypass for private or
   specific-user items.
 - Timeline does not copy Recall meeting audio/video into Timeline storage;

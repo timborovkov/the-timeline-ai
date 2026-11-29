@@ -750,15 +750,15 @@ const ASK_TOOL: TimelineToolDefinition = {
   name: ASK_TOOL_NAME,
   title: 'Ask Timeline Agent',
   description:
-    'Ask the synthetic team-level Timeline agent a stateless question. It sees team-visible data, may create additive approval-queue proposals, and may invoke enabled team-shared external tools with external side effects.',
+    'Ask the synthetic team-level Timeline agent a stateless question. It sees team-visible data and may create additive approval-queue proposals.',
   inputSchema: askAgentInput,
   outputSchema: askAgentOutput,
   annotations: {
     title: 'Ask Timeline Agent',
     readOnlyHint: false,
-    destructiveHint: true,
+    destructiveHint: false,
     idempotentHint: false,
-    openWorldHint: true,
+    openWorldHint: false,
   },
   securitySchemes: AGENT_SECURITY_SCHEMES,
   _meta: { securitySchemes: AGENT_SECURITY_SCHEMES },
@@ -1499,10 +1499,7 @@ async function executeReadCapability(
     }
     case 'timeline.list_integrations': {
       const input = listIntegrationsInput.parse(args);
-      const [rows, mcpServers] = await Promise.all([
-        scope.integrations.listIntegrations(),
-        scope.mcp.listServers(),
-      ]);
+      const rows = await scope.integrations.listIntegrations();
       return {
         integrations: rows
           .filter((row) => !input.provider || row.provider === input.provider)
@@ -1514,14 +1511,6 @@ async function executeReadCapability(
             last_synced_at: r.lastSyncedAt ? r.lastSyncedAt.toISOString() : null,
             last_error: r.lastError,
           })),
-        mcp_servers: mcpServers.map((s) => ({
-          id: s.id,
-          name: s.name,
-          enabled: s.enabled,
-          tools: Array.isArray(s.cachedTools)
-            ? (s.cachedTools as { name: string }[]).map((t) => t.name)
-            : [],
-        })),
       };
     }
     case 'timeline.search_integration_events': {
@@ -2319,12 +2308,10 @@ async function callTimelineAgent(
           actorKind: 'team_agent',
           mcpOutboundKeyId: principal.keyId,
         },
-        mcpOutboundKeyId: principal.keyId,
-        agentDelegationDepth: depth,
+
         question: parsed.data.question,
       },
       {
-        includeMcpTools: true,
         ...(deps.currentDate ? { currentDate: deps.currentDate } : {}),
         abortSignal: controller.signal,
         onTurnObservability: (value) => {

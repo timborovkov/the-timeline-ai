@@ -83,7 +83,7 @@ For first use with no visible evidence, offer a project brief or handoff from co
 - Use explicit bounded limits. When a result reaches the requested limit or returns `truncated: true`, narrow the query or disclose the coverage limit. Semantic search surfaces have no exclusive time-range guarantee, so discard semantic hits outside the user's requested window.
 - Respect the active MCP principal. OAuth follows the consenting member's visibility in the selected team; a static `tla_` key exposes team-visible data only. Report unavailable private evidence or disconnected sources as gaps rather than guessing.
 - Say “No visible evidence found” when retrieval is empty; do not turn missing visible evidence into proof that something did not happen.
-- Use `timeline.ask` only when the user explicitly asks to delegate to Timeline's own agent. That optional scope may incur model cost, call enabled team-shared custom MCP tools with external side effects, and create reviewable proposals; it does not directly change canonical Timeline state.
+- Use `timeline.ask` only when the user explicitly asks to delegate to Timeline's own agent. That optional scope may incur model cost and create reviewable proposals; it does not directly change canonical Timeline state.
 
 Adapt the answer to the request rather than switching skills. For a status update, distinguish outcomes, decisions, blockers, commitments, and source mismatches. For an incident, build the chronology first and label causal claims as confirmed, likely, or unknown. For an exact lookup, answer tersely once the record is verified.
 

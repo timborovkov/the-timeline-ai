@@ -71,14 +71,7 @@ const NATIVE_AND_CAPTURE_NAV_ITEMS = [
   { href: '/integrations/sentry' as const, label: 'Sentry' },
 ] as const;
 
-export const INTEGRATION_NAV_ITEMS = [
-  ...NATIVE_AND_CAPTURE_NAV_ITEMS,
-  {
-    href: '/integrations/mcp' as const,
-    label: 'Connect MCP tools',
-    group: 'agent-tools' as const,
-  },
-];
+export const INTEGRATION_NAV_ITEMS = NATIVE_AND_CAPTURE_NAV_ITEMS;
 
 export function publicNavItemLabel(item: { label: string; statusLabel?: string }): string {
   return item.statusLabel ? `${item.label} · ${item.statusLabel}` : item.label;

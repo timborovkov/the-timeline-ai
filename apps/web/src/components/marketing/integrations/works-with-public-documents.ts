@@ -13,7 +13,6 @@ const REVIEW_DATE = '2026-11-24' as const;
 
 function worksWithCapability(tool: WorksWithTool): PublicCapabilityState {
   if (tool.status === 'coming-soon') return { kind: 'planned', provider: tool.slug };
-  if (tool.status === 'mcp-lookup') return { kind: 'mcp-access', provider: tool.slug };
   const provider = NATIVE_INGESTION_PROVIDERS.find((slug) => slug === tool.slug);
   if (!provider) throw new Error('Unknown native provider: ' + tool.slug);
   return { kind: 'native-ingestion', provider };

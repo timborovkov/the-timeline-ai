@@ -5,7 +5,6 @@ import { COMPARE_PUBLIC_DOCUMENTS } from '@/components/marketing/compare/public-
 import { EDITORIAL_PUBLIC_DOCUMENTS } from '@/components/marketing/editorial/public-documents';
 import { FEATURES_PUBLIC_DOCUMENTS } from '@/components/marketing/features-content';
 import { CONNECTOR_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/connector-public-documents';
-import { MCP_GUIDE_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/mcp-guide-public-documents';
 import { WORKS_WITH_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/works-with-public-documents';
 import { PRICING_FAQS } from '@/components/marketing/pricing-faq-content';
 import { SOLUTION_PUBLIC_DOCUMENTS } from '@/components/marketing/solutions/public-documents';
@@ -98,7 +97,7 @@ const LANDING_SECTIONS = [
   },
   {
     title: 'Main capture surfaces',
-    body: 'Native surfaces include the web app, Telegram, Slack, inbound email, calendar, document uploads, optional meeting bot capture on supported Google Meet, Microsoft Teams and Zoom calls, and first-party integrations for GitHub, Linear, Google Drive, Monday.com, Slack workspace history, Sentry, selected Notion pages and databases, and HubSpot pipelines. Native integrations create durable cited events; custom MCP servers cover long-tail live tool access without passive timeline ingestion by default.',
+    body: 'Native surfaces include the web app, Telegram, Slack, inbound email, calendar, document uploads, optional meeting bot capture on supported Google Meet, Microsoft Teams and Zoom calls, and first-party integrations for GitHub, Linear, Google Drive, Monday.com, Slack workspace history, Sentry, selected Notion pages and databases, and HubSpot pipelines. Native integrations create durable cited events that Ask and suggestions can use.',
   },
 ] as const;
 
@@ -503,7 +502,6 @@ export const PUBLIC_DOCUMENT_REGISTRY = createPublicDocumentRegistry(
   helpDocuments,
   publicUtilityDocuments,
   CONNECTOR_PUBLIC_DOCUMENTS,
-  MCP_GUIDE_PUBLIC_DOCUMENTS,
   WORKS_WITH_PUBLIC_DOCUMENTS,
   EDITORIAL_PUBLIC_DOCUMENTS,
   SOLUTION_PUBLIC_DOCUMENTS,

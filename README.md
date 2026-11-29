@@ -26,7 +26,7 @@ need a decision go to Approvals.
 ## Features
 
 - Capture notes, messages, voice memos, files and meetings.
-- Connect Slack, GitHub, Linear, Google Drive, Monday.com, Sentry and custom MCP servers.
+- Connect Slack, GitHub, Linear, Google Drive, Monday.com, Sentry, Notion, and HubSpot.
 - Search across projects, people, tasks, documents and calendars.
 - Generate cited answers, project updates, daily digests and handoff briefs.
 - Keep access scoped to each team and its source visibility settings.

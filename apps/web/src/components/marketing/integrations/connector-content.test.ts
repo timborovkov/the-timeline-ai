@@ -31,14 +31,11 @@ describe('connector content manifest', () => {
     ]);
   });
 
-  it('keeps MCP and planned tiers out of the canonical connector route export', () => {
+  it('keeps planned integrations out of the canonical connector route export', () => {
     const capabilityTiers = getConnectorCapabilityTiers();
     const serializedRoutes = JSON.stringify(INDEXABLE_CONNECTOR_ROUTES);
     expect(serializedRoutes).not.toContain('notion');
     expect(serializedRoutes).not.toContain('jira');
-    expect(capabilityTiers.mcpAccess).not.toContain('Notion');
-    expect(capabilityTiers.mcpAccess).not.toContain('Figma');
-    expect(capabilityTiers.localDesktopAccess).toEqual(['Figma']);
     expect(capabilityTiers.nativeProviders).toEqual([
       'GitHub',
       'Linear',
@@ -49,6 +46,7 @@ describe('connector content manifest', () => {
       'Notion',
       'HubSpot',
     ]);
+    expect(capabilityTiers.plannedProviders).toContain('Figma');
     expect(capabilityTiers.plannedProviders).not.toContain('HubSpot');
     expect(CONNECTOR_DIRECTORY_SUMMARY.planned.indexable).toBe(false);
   });

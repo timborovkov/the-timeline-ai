@@ -348,7 +348,7 @@ export const WORKFLOW_GUIDES = [
       {
         question: 'Does extracting action items update an external task tracker?',
         answer:
-          'A retrieved answer does not write to a task tracker. Eligible Timeline updates can apply under workspace policy. Any external action uses that tool’s own permissions.',
+          'A retrieved answer does not write to a task tracker. Eligible Timeline updates can apply under workspace policy.',
       },
     ],
     relatedRoutes: [

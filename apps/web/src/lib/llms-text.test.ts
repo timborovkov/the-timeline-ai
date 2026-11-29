@@ -136,7 +136,7 @@ describe('llms text files', () => {
     expect(markdown).toContain(`${siteUrl}/api/webhooks/ingest`);
     expect(markdown).toContain(`${siteUrl}/api/mcp/server`);
     expect(markdown).toContain(`[Agent setup](${siteUrl}/agents/setup.md)`);
-    expect(markdown).toContain(`[Connect MCP tools](${siteUrl}/integrations/mcp)`);
+    expect(markdown).not.toContain(`[Connect MCP tools](${siteUrl}/integrations/mcp)`);
     expect(markdown).toContain('https://day.ai');
     expect(markdown).not.toContain('https://thetimeline.cc/');
   });

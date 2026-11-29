@@ -48,10 +48,6 @@ export const QUEUE_NAMES = {
   // provider deliveries, then this worker normalizes per-target events and
   // schedules targeted sync work without making providers wait on that work.
   webhookDelivery: 'webhook-delivery',
-  // Phase 11: 5-minute MCP server health ping. Sends a cheap initialize
-  // request to every enabled MCP server, updates last_connected_at /
-  // last_error so the settings UI can surface degraded servers without
-  // needing a chat turn to discover them.
   mcpHealth: 'mcp-health',
   // Phase 13.4: owner/admin initiated team data export. The web app writes a
   // team_exports row, then this worker builds the expiring archive out of band.
@@ -1127,10 +1123,6 @@ export async function closeIntegrationSyncQueue(): Promise<void> {
   });
 }
 
-// Phase 11 — MCP health ping. Single synthetic tick fans out to every
-// enabled MCP server; the worker sweeps in one pass and updates
-// last_connected_at / last_error so the UI can show health without
-// waiting for a chat turn to surface a broken server.
 export interface McpHealthJobData {
   triggeredAt?: string;
 }
@@ -1148,11 +1140,9 @@ export function getMcpHealthQueue(): TimelineQueue<McpHealthJobData> {
   return _mcpHealthQueue;
 }
 
-export async function scheduleMcpHealthPing(): Promise<void> {
-  await upsertCronScheduler(getMcpHealthQueue(), 'mcp-health-tick-5min', '*/5 * * * *', {
-    name: 'mcp-health-tick',
-    data: {},
-  });
+// Older workers may recreate this scheduler during a rolling deployment.
+export async function retireMcpHealthSchedule(): Promise<void> {
+  await getMcpHealthQueue().removeJobScheduler('mcp-health-tick-5min');
 }
 
 export async function closeMcpHealthQueue(): Promise<void> {

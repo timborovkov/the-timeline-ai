@@ -39,11 +39,6 @@ describe('agents marketing copy', () => {
     expect(copy).not.toContain('Garry Tan');
     expect(AGENTS_HUB.setupPrerequisite.body).toContain('name your team on Welcome');
     expect(AGENTS_HUB.setupPrerequisite.body).toContain('choose your team');
-    expect(AGENTS_HUB.setupPrerequisite.distinction).toContain('external agent');
-    expect(AGENTS_HUB.setupPrerequisite.distinction).toContain(
-      'does not add third-party tools to The Timeline Agent',
-    );
-    expect(AGENTS_HUB.setupPrerequisite.mcpHref).toBe('/integrations/mcp');
   });
 
   it('keeps attributed staging evidence separate from customer verification', () => {

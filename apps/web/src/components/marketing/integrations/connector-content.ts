@@ -829,32 +829,16 @@ export const CONNECTOR_DIRECTORY_SUMMARY = {
 
 export function getConnectorCapabilityTiers(catalog: readonly CatalogEntry[] = listCatalog()): {
   nativeProviders: string[];
-  mcpAccess: string[];
-  localDesktopAccess: string[];
   plannedProviders: string[];
 } {
   const tiers = {
     nativeProviders: [] as string[],
-    mcpAccess: [] as string[],
-    localDesktopAccess: [] as string[],
     plannedProviders: [] as string[],
   };
 
   for (const entry of catalog) {
     if (entry.kind === 'native' && entry.ingestStatus === 'implemented') {
       tiers.nativeProviders.push(entry.label);
-    }
-    // Atlassian retired the endpoint used by these two presets.
-    if (
-      entry.kind === 'mcp' &&
-      entry.status === 'mcp_available' &&
-      entry.id !== 'jira' &&
-      entry.id !== 'confluence'
-    ) {
-      tiers.mcpAccess.push(entry.label);
-    }
-    if (entry.kind === 'mcp' && entry.status === 'mcp_local') {
-      tiers.localDesktopAccess.push(entry.label);
     }
     if (entry.status === 'coming_soon') tiers.plannedProviders.push(entry.label);
   }

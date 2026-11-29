@@ -8,7 +8,6 @@ import {
   integrations,
   mcpOutboundKeys,
   mcpOutboundOAuthGrants,
-  mcpServers,
   meetings,
   rawEvents,
   slackConversationBindings,
@@ -23,7 +22,7 @@ import {
   telegramUserTeams,
   userOnboardingDismissals,
 } from '@timeline/db';
-import { and, count, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 
 import { isActiveComp } from '#src/billing/operator.js';
 import { createFirstRunHandlers } from '#src/onboarding/first-run-scope.js';
@@ -134,7 +133,6 @@ export interface OnboardingChecklistState {
     slackConversationBindings: number;
     slackUserTeams: number;
     nativeIntegrations: number;
-    teamMcpServers: number;
     activeMembers: number;
     pendingInvites: number;
     userChatMessages: number;
@@ -193,7 +191,6 @@ export function createOnboardingScope({
         slackUsers,
         uploadedDocuments,
         nativeIntegrations,
-        teamMcpServers,
         activeMembers,
         pendingInvites,
         userChatMessages,
@@ -261,11 +258,10 @@ export function createOnboardingScope({
           .select({ total: count() })
           .from(documents)
           .where(and(eq(documents.teamId, teamId), isNull(documents.deletedAt))),
-        db.select({ total: count() }).from(integrations).where(eq(integrations.teamId, teamId)),
         db
           .select({ total: count() })
-          .from(mcpServers)
-          .where(and(eq(mcpServers.teamId, teamId), isNull(mcpServers.userId))),
+          .from(integrations)
+          .where(and(eq(integrations.teamId, teamId), ne(integrations.provider, 'mcp'))),
         db
           .select({ total: count() })
           .from(teamMembers)
@@ -329,7 +325,6 @@ export function createOnboardingScope({
         slackConversationBindings: firstCount(slackBindings),
         slackUserTeams: firstCount(slackUsers),
         nativeIntegrations: firstCount(nativeIntegrations),
-        teamMcpServers: firstCount(teamMcpServers),
         activeMembers: firstCount(activeMembers),
         pendingInvites: firstCount(pendingInvites),
         userChatMessages: firstCount(userChatMessages),
@@ -381,13 +376,7 @@ export function createOnboardingScope({
       if (connectionCounts.meetings > 0) inferred.add('first_meeting');
       if (connectionCounts.reviewedProposals > 0) inferred.add('review_proposal');
       if (connectionCounts.dailyDigests > 0) inferred.add('daily_digest');
-      if (
-        connectionCounts.nativeIntegrations +
-          connectionCounts.teamMcpServers +
-          connectionCounts.ingestWebhooks +
-          connectionCounts.outboundMcpKeys >
-        0
-      ) {
+      if (connectionCounts.nativeIntegrations + connectionCounts.ingestWebhooks > 0) {
         inferred.add('first_integration');
       }
 

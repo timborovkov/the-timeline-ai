@@ -63,7 +63,7 @@ const scopeDescriptions: Record<McpOAuthScope, { title: string; description: str
   'agent:ask': {
     title: 'Ask the Timeline agent',
     description:
-      'Ask the Timeline agent. It may create team-visible proposals and use enabled team tools that can affect external services. Only team owners and admins can grant this access; it is revoked if their role changes to member.',
+      'Ask the Timeline agent. It may create team-visible proposals. Only team owners and admins can grant this access; it is revoked if their role changes to member.',
   },
 };
 

@@ -13,7 +13,7 @@ import {
   users,
   type Db,
 } from '@timeline/db';
-import { and, asc, eq, gte, isNull, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, ne, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 
 import { documentVisibleToUser } from '#src/documents/visibility.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
@@ -116,6 +116,7 @@ export function createSourceHealthScope(
           .where(
             and(
               eq(integrations.teamId, teamId),
+              ne(integrations.provider, 'mcp'),
               sql`(
             ${integrations.visibilityDefault} = 'team'
             OR coalesce(${providerConnections.ownerUserId}, ${integrations.connectedByUserId}) = ${userId}::uuid

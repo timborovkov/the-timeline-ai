@@ -335,7 +335,7 @@ describe('Help route states', () => {
       'claude plugin install timeline@timeline',
     );
     expect(screen.getByText('Start a Timeline-backed task')).toBeTruthy();
-    expect(screen.getByText(/third-party tools may have external side effects/i)).toBeTruthy();
+    expect(screen.queryByText(/third-party tools may have external side effects/i)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy skill prompt' }));
     await waitFor(() => {

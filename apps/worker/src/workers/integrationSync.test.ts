@@ -28,6 +28,7 @@ const fakes = vi.hoisted(() => {
   return {
     reserved,
     getDbClient: vi.fn(),
+    assertActivePrincipal: vi.fn(() => Promise.resolve()),
     adminLoadIntegration: vi.fn(),
     adminListEnabledIntegrations: vi.fn(),
     adminVerifyTeamMember: vi.fn(),
@@ -83,7 +84,7 @@ await vi.mock(
   import.meta.resolve('@timeline/shared/platform-admin/runtime'),
   async (importOriginal) => ({
     ...(await importOriginal<typeof PlatformAdminRuntime>()),
-    assertActivePrincipal: () => Promise.resolve(),
+    assertActivePrincipal: fakes.assertActivePrincipal,
   }),
   () => import('@timeline/shared/platform-admin/runtime'),
 );
@@ -1666,6 +1667,20 @@ describe('runOneIntegration attention classification', () => {
         summary: "Unauthorized to load field 'Query.account', Reason: missing required scopes.",
       }),
     );
+  });
+
+  it('acknowledges a queued sync for a retired MCP integration without processing it', async () => {
+    fakes.adminLoadIntegration.mockResolvedValueOnce({
+      ...integration,
+      provider: 'mcp',
+      healthPausedAt: new Date('2026-06-28T12:00:00.000Z'),
+    });
+
+    await runOneIntegration({} as never, INTEGRATION_ID, 'incremental');
+
+    expect(fakes.assertActivePrincipal).not.toHaveBeenCalled();
+    expect(fakes.adminDecryptIntegrationTokens).not.toHaveBeenCalled();
+    expect(fakes.enqueueIntegrationSyncJob).not.toHaveBeenCalled();
   });
 
   it('skips sync for health-paused integrations', async () => {

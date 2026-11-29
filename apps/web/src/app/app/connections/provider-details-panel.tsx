@@ -15,8 +15,6 @@ import { TelegramSetupBody } from '@/app/app/connections/telegram-setup-panel';
 import type { IntegrationsPageModel } from '@/app/app/team/integrations/integrations-page-model';
 import { CollectionStatus } from '@/components/collections/collection-status';
 import { ConnectedIntegrations } from '@/components/integrations/connected';
-import { McpCatalog } from '@/components/integrations/mcp-catalog';
-import { McpServersUi } from '@/components/integrations/mcp-servers';
 import {
   PersonalConnectionsUi,
   TeamSourcesUi,
@@ -124,44 +122,11 @@ function ProviderSlackCaptureSection({ providerId }: { providerId: string }) {
   );
 }
 
-function ProviderMcpSection({
-  mcpCatalog,
-  mcpServers,
-}: {
-  mcpCatalog: IntegrationsPageModel['mcpCatalogAvailable'];
-  mcpServers: IntegrationsPageModel['mcpServerRows'];
-}) {
-  if (mcpServers.length === 0 && mcpCatalog.length === 0) return null;
-  return (
-    <ProviderPanelSection title="MCP">
-      {mcpServers.length > 0 ? <McpServersUi hideAddButton servers={mcpServers} /> : null}
-      {mcpCatalog.length > 0 ? (
-        <McpCatalog
-          localConnectionsEnabled={process.env.NODE_ENV !== 'production'}
-          entries={mcpCatalog.map((entry) => ({
-            id: entry.id,
-            label: entry.label,
-            description: entry.description,
-            logo: entry.logo,
-            category: entry.category,
-            authType: entry.mcpAuthType ?? null,
-            authHint: entry.mcpAuthHint ?? null,
-            status: entry.status,
-            ingestStatus: entry.ingestStatus,
-          }))}
-        />
-      ) : null}
-    </ProviderPanelSection>
-  );
-}
-
 function ProviderDetailsBody({
   provider,
   isAdmin,
   model,
   ownedConnections,
-  mcpCatalog,
-  mcpServers,
   inboundEmail,
   telegramSetup,
 }: {
@@ -169,8 +134,6 @@ function ProviderDetailsBody({
   isAdmin: boolean;
   model: IntegrationsPageModel;
   ownedConnections: IntegrationsPageModel['ownedConnections'];
-  mcpCatalog: IntegrationsPageModel['mcpCatalogAvailable'];
-  mcpServers: IntegrationsPageModel['mcpServerRows'];
   inboundEmail: InboundEmailSettings;
   telegramSetup: TelegramSetupSnapshot;
 }) {
@@ -210,7 +173,6 @@ function ProviderDetailsBody({
               connectedRows={connectedRows}
             />
             <ProviderSlackCaptureSection providerId={provider.id} />
-            <ProviderMcpSection mcpCatalog={mcpCatalog} mcpServers={mcpServers} />
           </>
         ) : null}
       </SheetBody>
@@ -225,8 +187,6 @@ export function ProviderDetailsPanel({
   isAdmin,
   model,
   ownedConnections,
-  mcpCatalog,
-  mcpServers,
   inboundEmail,
   telegramSetup,
 }: {
@@ -236,8 +196,6 @@ export function ProviderDetailsPanel({
   isAdmin: boolean;
   model: IntegrationsPageModel;
   ownedConnections: IntegrationsPageModel['ownedConnections'];
-  mcpCatalog: IntegrationsPageModel['mcpCatalogAvailable'];
-  mcpServers: IntegrationsPageModel['mcpServerRows'];
   inboundEmail: InboundEmailSettings;
   telegramSetup: TelegramSetupSnapshot;
 }) {
@@ -250,8 +208,6 @@ export function ProviderDetailsPanel({
             isAdmin={isAdmin}
             model={model}
             ownedConnections={ownedConnections}
-            mcpCatalog={mcpCatalog}
-            mcpServers={mcpServers}
             inboundEmail={inboundEmail}
             telegramSetup={telegramSetup}
           />

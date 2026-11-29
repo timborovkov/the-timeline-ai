@@ -43,7 +43,6 @@ export type PublicIndexability = 'index' | 'noindex';
 export type PublicCapabilityState =
   | { kind: 'current-product' }
   | { kind: 'native-ingestion'; provider: NativeIngestionProvider }
-  | { kind: 'mcp-access'; provider: string }
   | { kind: 'planned'; provider?: string }
   | { kind: 'not-applicable' };
 

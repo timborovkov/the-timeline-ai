@@ -12,7 +12,6 @@ export type AgentToolGroup =
   | 'document'
   | 'approval'
   | 'integration'
-  | 'mcp'
   | 'app_guide'
   | 'mutation'
   | 'other';
@@ -42,8 +41,6 @@ export interface AgentToolSelectionObservability {
   omittedToolGroups: string[];
   selectedNativeToolCount: number;
   omittedNativeToolCount: number;
-  mcpToolCount: number;
-  mcpDiscoverySkipped: boolean;
 }
 
 export interface AgentTurnObservability {
@@ -156,7 +153,6 @@ export function summarizeAgentToolObservations(input: {
 }
 
 export function agentToolGroup(toolName: string): AgentToolGroup {
-  if (toolName.startsWith('mcp__')) return 'mcp';
   if (toolName.startsWith('execute_')) return 'mutation';
   if (toolName === 'revise_suggestion') return 'approval';
   if (toolName.includes('timeline_moment')) return 'timeline_moment';

@@ -41,8 +41,6 @@ export interface ExpandedDemoCorpusSnapshot {
   ingestWebhookEventClass: string | null;
   extraProviders: string[];
   disabledIntegrationProviders: string[];
-  mcpEnabled: boolean;
-  mcpServerCount: number;
   corpusRawEventCount: number;
   northstarRawEventCount: number;
   corpusFactCount: number;
@@ -146,12 +144,6 @@ export function assertExpandedDemoCorpus(snapshot: ExpandedDemoCorpusSnapshot): 
     if (!snapshot.disabledIntegrationProviders.includes(provider)) {
       errors.push(`${provider} integration is missing or enabled`);
     }
-  }
-  if (snapshot.mcpServerCount !== 1) {
-    errors.push('Ledger MCP server is missing');
-  }
-  if (snapshot.mcpEnabled) {
-    errors.push('Ledger MCP server is enabled');
   }
   if (snapshot.slackWorkspaceId !== CORPUS_SLACK.workspace) {
     errors.push('Acme Labs Slack workspace mapping is missing');

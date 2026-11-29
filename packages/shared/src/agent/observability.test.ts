@@ -125,8 +125,6 @@ describe('agent tool observability', () => {
           omittedToolGroups: ['documents'],
           selectedNativeToolCount: 1,
           omittedNativeToolCount: 2,
-          mcpToolCount: 0,
-          mcpDiscoverySkipped: true,
         },
       }),
     ).toEqual({
@@ -136,8 +134,6 @@ describe('agent tool observability', () => {
         omittedToolGroups: ['documents'],
         selectedNativeToolCount: 1,
         omittedNativeToolCount: 2,
-        mcpToolCount: 0,
-        mcpDiscoverySkipped: true,
       },
       totalResultCount: 1,
       topArtifactRefs: [
@@ -214,7 +210,7 @@ describe('agent tool observability', () => {
     const observations: unknown[] = [];
     const tools = instrumentAgentTools(
       {
-        mcp__server__get_health: {
+        get_event: {
           description: 'Custom tool',
           execute: () => Promise.resolve({ ok: false, error: 'needs_reauth' }),
         },
@@ -222,15 +218,15 @@ describe('agent tool observability', () => {
       (observation) => observations.push(observation),
     );
 
-    const execute = tools.mcp__server__get_health?.execute as TestToolExecute;
+    const execute = tools.get_event?.execute as TestToolExecute;
     await expect(execute({}, { toolCallId: 'call-1', messages: [] })).resolves.toEqual({
       ok: false,
       error: 'needs_reauth',
     });
     expect(observations).toEqual([
       expect.objectContaining({
-        tool: 'mcp__server__get_health',
-        group: 'mcp',
+        tool: 'get_event',
+        group: 'timeline',
         ok: false,
         resultCount: null,
         warningCodes: ['error:needs_reauth'],

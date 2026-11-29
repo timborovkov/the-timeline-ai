@@ -44,7 +44,6 @@ function checklistState(input: {
       slackConversationBindings: 0,
       slackUserTeams: 0,
       nativeIntegrations: 0,
-      teamMcpServers: 0,
       activeMembers: 0,
       pendingInvites: 0,
       userChatMessages: 0,

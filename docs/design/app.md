@@ -241,8 +241,7 @@ requests for more detail may expand within the provider-safe reply limit.
 Outbound MCP agent calls use a third compact profile: citations remain inline
 for machine verification, while the response also exposes parsed artifact
 references and proposal IDs. Key creation keeps agent access visibly default-off
-and warns about model usage, enabled team MCP tools and their possible external
-side effects, and human-reviewed proposals.
+and warns about model usage and human-reviewed proposals.
 
 ### Work and settings
 
@@ -337,7 +336,7 @@ each tab’s search and supporting Back and Forward. Both `/app/connections` and
 the former `/app/me/connections` provider directory lead to Sources. A successful
 provider sign-in opens Your accounts in that provider’s sheet so the member can
 choose what to share. Agent tools links every member to Connected agents for AI
-app permissions and to personal MCP servers through the Agent MCP servers sheet.
+app permissions.
 Inbound Email sits in its own quiet Inbox section at the top of Sources because
 it is Timeline’s team inbox, not a third-party provider. Telegram, Slack, and
 the remaining providers follow as `CollectionGroup` + `CollectionRow` (white
@@ -346,7 +345,7 @@ attention, or Not connected — and one primary action). They are not bordered
 `p-4` cards. Documents uploads and meeting notetakers stay on their own sidebar
 pages, not on Connections. Clicking a source row opens a details sheet with
 that provider’s accounts, resource picker (repos, projects, channels, folders),
-default team visibility, team-sync activation, matching MCP server, recent
+default team visibility, team-sync activation, recent
 activity, and disconnect. Telegram setup (bot link tokens, group bindings,
 linked users) and inbound Email (team address and list-style allowed senders)
 live in those sheets. A Drive folder picker replaces the generic checkbox list
@@ -355,8 +354,8 @@ Save sharing control, short user-facing copy (no webhook or API jargon), a
 full-width search field, and a single checkbox list without nested cards or
 orphan checkboxes. Provider logos stay on white tiles. Available providers sit below as a Connect /
 Set up list. A quiet search on the tab chrome filters the open section. Agent
-tools holds compact rows for Agent MCP servers and Connect your agent;
-local-only and unroutable catalog entries such as Figma sit in Coming soon with
+tools holds compact rows for Timeline MCP and Connected agents;
+planned native integrations such as Figma sit in Coming soon with
 no Connect action. Developer holds ingest webhooks, integration audit, and job
 recovery.
 Connect your agent leads with the shared AgentSetupCard and generic
@@ -371,7 +370,7 @@ expanded dump. Sheets close with Escape and trap focus. There is no separate
 Integrations row, and no provider is listed twice. Status uses
 `CollectionStatus` or readable sentence-case text, not uppercase chips. Provider
 logos always sit on a white padded rounded tile. Fragment links such as
-`/app/connections/sources#email`, `/app/connections/agent-tools#agent-mcp`, and
+`/app/connections/sources#email`, `/app/connections/agent-tools#timeline-mcp`, and
 `/app/connections/developer#webhooks` open the matching tab and sheet. Legacy
 `/app/sources` (including hashes), `/app/team/integrations`, and
 `/app/team/telegram` redirect to the matching Connections route and sheet.

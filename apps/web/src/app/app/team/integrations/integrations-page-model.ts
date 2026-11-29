@@ -6,7 +6,6 @@ import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { visibleConnectionAttentionStats } from '@/app/app/team/integrations/connection-attention';
 import type { ConnectedIntegrations } from '@/components/integrations/connected';
 import type { IngestWebhookRow } from '@/components/integrations/ingest-webhooks';
-import type { McpServersUi } from '@/components/integrations/mcp-servers';
 import type { TeamSourcesUi } from '@/components/integrations/provider-connections';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
@@ -18,7 +17,6 @@ type ConnectedIntegrationSyncPause = NonNullable<ConnectedIntegrationUiRow['sync
 type ConnectedMemberOption = NonNullable<
   Parameters<typeof ConnectedIntegrations>[0]['members']
 >[number];
-type McpServerUiRow = Parameters<typeof McpServersUi>[0]['servers'][number];
 
 export type IntegrationsPageModel = Awaited<ReturnType<typeof loadIntegrationsPageModel>>;
 
@@ -63,7 +61,6 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
   const [
     role,
     connected,
-    mcpServers,
     members,
     resourceShares,
     attention,
@@ -72,7 +69,6 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
   ] = await Promise.all([
     scope.requireMembership(),
     scope.integrations.listIntegrations(),
-    scope.mcp.listTeamServers(),
     scope.timeline.listMembers(),
     scope.integrations.listTeamResourceShares(),
     scope.integrations.listConnectionAttention(),
@@ -102,10 +98,7 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
       : [];
   const memberUserMap = new Map(memberUsers.map((u) => [u.id, u] as const));
   const nativeCatalog = integrationsLib.listAvailableProviders();
-  const mcpCatalog = integrationsLib.listCatalog().filter((c) => c.kind === 'mcp');
   const ingestWebhookList = ingestWebhookListFromRows(ingestWebhookRows);
-  const connectedUrls = new Set(mcpServers.map((s) => s.url));
-  const mcpCatalogAvailable = mcpCatalog.filter((c) => !c.mcpUrl || !connectedUrls.has(c.mcpUrl));
   const [selectionLists, syncPauseEntries, recoveryStates] = await Promise.all([
     Promise.all(
       connected.map(async (integration) => scope.integrations.listSelections(integration.id)),
@@ -278,21 +271,8 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
     lastError: connection.lastError,
     lastConnectedAt: connection.lastConnectedAt.toISOString(),
   }));
-  const mcpServerRows: McpServerUiRow[] = mcpServers.map((s) => ({
-    id: s.id,
-    name: s.name,
-    url: s.url,
-    authType: s.authType,
-    enabled: s.enabled,
-    cachedTools: Array.isArray(s.cachedTools)
-      ? (s.cachedTools as { name: string; description?: string }[])
-      : [],
-    disabledTools: Array.isArray(s.disabledTools) ? (s.disabledTools as string[]) : [],
-    toolsCachedAt: s.toolsCachedAt ? s.toolsCachedAt.toISOString() : null,
-    lastError: s.lastError,
-  }));
-  const totalConnected = connected.length + mcpServers.length;
-  const totalCatalog = nativeCatalog.length + mcpCatalogAvailable.length;
+  const totalConnected = connected.length;
+  const totalCatalog = nativeCatalog.length;
   const totalSharedSources = resourceShares.length;
   const { blockingAttentionCount, webhookDegradedCount } =
     visibleConnectionAttentionStats(connectedRows);
@@ -310,13 +290,12 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
       totalSharedSources > 0 ||
       ingestWebhookList.length > 0,
     nativeCatalog,
-    mcpCatalogAvailable,
+    plannedCatalog: integrationsLib.listCatalog().filter((entry) => entry.status === 'coming_soon'),
     ingestWebhookList,
     activeShareIds,
     teamSourceRows,
     connectedRows,
     connectedMembers,
     ownedConnections,
-    mcpServerRows,
   };
 }

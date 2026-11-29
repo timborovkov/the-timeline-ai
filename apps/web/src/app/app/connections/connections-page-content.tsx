@@ -209,9 +209,7 @@ export function SourcesPageView({
         success={
           connectedProvider
             ? `Connected ${connectedProvider.label}. Choose which sources to share with this team.`
-            : params.connected
-              ? 'MCP server connected'
-              : null
+            : null
         }
       />
 

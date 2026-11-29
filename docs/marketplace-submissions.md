@@ -74,8 +74,8 @@ Long description:
 > changed, reconstruct a chronology, inspect current work, and expand material
 > claims to their source evidence. OAuth access follows the consenting member's
 > current team membership and visibility. The optional owner/admin-approved
-> agent scope can create proposals for human review and use enabled team-shared
-> tools, but it cannot approve or apply canonical Timeline changes directly.
+> agent scope reads team-visible workspace evidence and creates proposals for
+> human review. Applying a change requires approval in Timeline.
 
 Initial release notes:
 
@@ -204,11 +204,10 @@ longer requires it.
 
 Select **Scan Tools** only after the production gate passes. Review every tool
 name, description, input/output schema, security scheme, imported skill, and
-annotation. In particular, every read tool must remain read-only and closed
-world; `timeline.ask` must remain non-read-only, open-world, non-idempotent,
-and destructive because enabled third-party tools may cause external side
-effects. `timeline.remember` is a non-read-only, non-destructive evidence write
-and must not be described as a canonical-record mutation.
+annotation. Verify the read tools are marked read-only and closed-world.
+`timeline.ask` reads workspace evidence and can add a proposal for approval.
+Its read-only, destructive, idempotent and open-world hints are all false.
+`timeline.remember` adds attributed evidence and leaves canonical records unchanged.
 
 ### Reviewer account
 

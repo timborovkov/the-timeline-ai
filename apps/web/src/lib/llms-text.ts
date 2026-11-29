@@ -109,7 +109,7 @@ export function buildLlmsTxt(options: LlmsTextOptions = {}): string {
     `- [Agents help](${url('/help/agents')}): installation and access guidance for people configuring their agents.`,
     `- [MCP endpoint](${url('/api/mcp/server')}): Streamable HTTP with browser OAuth. This is a tool endpoint, not a public documentation page.`,
     '',
-    'OAuth access follows the consenting member in the selected team. Capture is a separate consent checkbox, on by default; it permits agent notes to be stored as cited evidence and can be unchecked for read-only access. Delegation to Timeline’s own agent requires a separate owner/admin agent:ask scope and may incur model cost or call enabled external tools. See the skill for operating rules.',
+    'OAuth access follows the consenting member in the selected team. Capture is a separate consent checkbox, on by default; it permits agent notes to be stored as cited evidence and can be unchecked for read-only access. Delegation to Timeline’s own agent requires a separate owner/admin agent:ask scope and may incur model cost. See the skill for operating rules.',
     '',
     ...renderLinkSection('Pricing, security, and support', primary.filter(isReference), siteUrl),
     '## Optional',

@@ -119,7 +119,7 @@ export const HELP_PAGES: HelpPage[] = [
         items: [
           'Check source selection and team visibility before activating capture.',
           'Timeline’s stored record is separate from the original tool; disconnecting does not erase earlier captures.',
-          'Eligible proposals can apply under workspace policy. Open the record history to see applied changes and Approvals for changes that need a decision. Enabled external tools may have separate effects in other services.',
+          'Eligible proposals can apply under workspace policy. Open the record history to see applied changes and Approvals for changes that need a decision.',
         ],
       },
       {
@@ -249,14 +249,14 @@ export const HELP_PAGES: HelpPage[] = [
   {
     slug: 'integrations',
     title: 'Integrations',
-    description: 'Connect durable sources and live MCP tools without breaking team isolation.',
+    description: 'Connect sources and choose which records to capture in your workspace.',
     icon: PlugZap,
     related: ['capture', 'work', 'agents'],
     updatedAt: '2026-11-09',
     sections: [
       {
         title: 'Connected sources',
-        body: 'First-party integrations and ingest paths can create durable evidence. MCP servers give the agent live reach into approved tools; successful team-shared results become team-visible evidence, while personal-server results stay private to their owner. MCP is not passive provider sync.',
+        body: 'Native integrations and ingest paths capture evidence that Ask can cite and suggestions can use under the same visibility rules.',
         items: [
           'Google Drive records selected Docs, Sheets, Slides, PDF, and Word changes as cited events. It does not copy those files into the document drive. Removing a personal connection deletes its credentials and disables dependent sources; it does not remove their snapshots or captured history. A team admin can disconnect the team source to clean up its snapshots and temporary extracts. Captured history requires a separate support deletion request.',
           'GitHub and Linear bring engineering and project activity into the operational record.',
@@ -264,12 +264,9 @@ export const HELP_PAGES: HelpPage[] = [
           'Slack workspace ingestion syncs selected channels, threads, files, reactions, and edits.',
           'Sentry syncs issue updates, resolved issues, and releases into cited events, evidence clusters, and customer/project associations.',
           'Slack, Telegram, email, and meeting bots are capture surfaces for conversations and calls.',
-          'Custom MCP servers expose approved live tools and context to the agent; successful team-shared results become team-visible evidence, while personal-server results stay private to their owner. Passive provider activity still needs native sync or custom ingestion.',
         ],
         appLink: { href: '/app/connections', label: 'Open connections' },
-        resourceLinks: [
-          { href: 'https://thetimeline.cc/integrations/mcp', label: 'Connect MCP tools' },
-        ],
+        resourceLinks: [],
       },
       {
         title: 'Security model',
@@ -278,7 +275,6 @@ export const HELP_PAGES: HelpPage[] = [
           'Admins control team-level source activation.',
           'Connection owners control what provider resources are shared.',
           'For Monday.com, selecting a parent board also captures its classic subitems; hidden “Subitems of …” helper boards are not selected separately.',
-          'Personal MCP connections are visible only to their owner.',
           'OAuth grants follow the signed-in member’s current team membership and visibility.',
           'Manual outbound keys represent a team and see team-visible events only.',
         ],
@@ -374,7 +370,7 @@ export const HELP_PAGES: HelpPage[] = [
       },
       {
         title: 'Know the access boundary',
-        body: 'The bundled skill uses timeline.search, timeline.get, timeline.subject, timeline.ask, timeline.remember, timeline.crawl, and timeline.crawl_status, and preserves citations. The default OAuth grant includes read plus capture (on by default) so timeline.remember can store cited evidence; unchecking capture makes the grant read-only. It cannot invoke timeline.ask. A current team owner or admin may separately approve agent:ask for paid, stateless agent turns; it may call enabled team-shared custom MCP tools with external side effects and can create only Timeline proposals that still require human review.',
+        body: 'The bundled skill uses timeline.search, timeline.get, timeline.subject, timeline.ask, timeline.remember, timeline.crawl, and timeline.crawl_status, and preserves citations. The default OAuth grant includes read plus capture (on by default) so timeline.remember can store cited evidence; unchecking capture makes the grant read-only. It cannot invoke timeline.ask. A current team owner or admin may separately approve agent:ask for paid, stateless agent turns; it may create Timeline proposals that still require human review.',
         resourceLinks: [
           {
             href: 'https://thetimeline.cc/agents/SKILL.md',

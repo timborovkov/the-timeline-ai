@@ -79,13 +79,6 @@ export function AgentsHubPage() {
             <div data-agent-setup-prerequisites>
               <h3>{AGENTS_HUB.setupPrerequisite.title}</h3>
               <p>{AGENTS_HUB.setupPrerequisite.body}</p>
-              <p>
-                {AGENTS_HUB.setupPrerequisite.distinction}{' '}
-                <Link href={AGENTS_HUB.setupPrerequisite.mcpHref}>
-                  {AGENTS_HUB.setupPrerequisite.mcpLabel}
-                </Link>
-                .
-              </p>
             </div>
           </div>
           <AgentSetupCard compact className={styles.setup} />

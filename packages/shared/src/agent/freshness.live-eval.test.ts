@@ -504,7 +504,6 @@ live('freshness end-to-end live evaluation', () => {
               onToolError: (_error, context) => {
                 toolErrors.push(context.tool);
               },
-              includeMcpTools: false,
               currentDate: now,
               teamScopeDeps: { qdrantSearch: search },
             },

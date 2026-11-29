@@ -438,7 +438,8 @@ export default function TrustPage() {
                   </p>
                   <p className="mt-4 max-w-[70ch] text-base leading-7 text-fg-muted">
                     Application file transfers use team authorization and short-lived signed URLs.
-                    OAuth, API, and MCP secrets use AES-256-GCM authenticated encryption at rest.
+                    Provider credentials use AES-256-GCM encryption at rest. Timeline stores digests
+                    of its own MCP access keys and tokens.
                   </p>
                 </div>
                 <div>

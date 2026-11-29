@@ -9,7 +9,7 @@ export const WORKS_WITH_SLUGS = [
 
 type WorksWithSlug = (typeof WORKS_WITH_SLUGS)[number];
 
-type WorksWithStatus = 'native-sync' | 'mcp-lookup' | 'coming-soon';
+type WorksWithStatus = 'native-sync' | 'coming-soon';
 
 export interface WorksWithTool {
   slug: WorksWithSlug;
@@ -67,14 +67,13 @@ export const WORKS_WITH_TOOLS: readonly WorksWithTool[] = [
     statusLabel: 'Native capture planned',
     title: 'Keep your issue workflow in Jira.',
     summary:
-      'Timeline can keep a conversation record alongside Jira. Native Jira capture is unavailable, and the built-in Atlassian MCP preset needs an update.',
+      'Timeline can keep a conversation record alongside Jira. Native Jira capture is planned.',
     seoTitle: 'Jira and The Timeline',
     seoDescription:
-      'Keep the conversations around Jira work in The Timeline. Native Jira capture is unavailable and the built-in Atlassian MCP preset needs an update.',
+      'Keep the conversations around Jira work in The Timeline. Native Jira capture is planned.',
     howItPlugsIn:
       'Connect the Slack channels, Telegram groups, email, or calls where your team discusses Jira work. Jira remains the source for its issues, sprints, and workflows.',
-    today:
-      'Timeline does not sync Jira history. Atlassian retired the endpoint used by Timeline’s Jira and Confluence presets, so those presets are unavailable.',
+    today: 'Ask can cite captured discussions about Jira work.',
     later: 'Native Jira capture is planned. You can request the connection you need.',
     gettingStarted:
       'You may not need another integration. Start with a source that contains useful conversations about the work, such as a Slack channel or Telegram group.',

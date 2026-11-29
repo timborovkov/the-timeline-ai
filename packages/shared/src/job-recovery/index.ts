@@ -24,6 +24,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  ne,
   notExists,
   or,
   sql,
@@ -125,7 +126,7 @@ export interface FinishedJobArchiveItem {
   id: string;
   queue: string;
   name: string;
-  kind: JobRecoveryKind | 'overdue_scan' | 'janitor' | 'mcp_health' | 'team_export' | 'suggestions';
+  kind: JobRecoveryKind | 'overdue_scan' | 'janitor' | 'team_export' | 'suggestions';
   artifactKind: JobRecoveryArtifactKind | 'team' | 'suggestion' | null;
   artifactId: string | null;
   label: string;
@@ -165,7 +166,6 @@ interface RecoveryQueues {
   getIntegrationSyncQueue?: () => FailedQueueLike;
   getOverdueScanQueue?: () => FinishedQueueLike;
   getJanitorQueue?: () => FinishedQueueLike;
-  getMcpHealthQueue?: () => FinishedQueueLike;
   getTeamExportQueue?: () => FinishedQueueLike;
   getSuggestionQueue?: () => FinishedQueueLike;
 }
@@ -243,7 +243,6 @@ const queuesDefault: Required<RecoveryQueues> = {
   getDocumentExtractQueue: queue.getDocumentExtractQueue,
   getOverdueScanQueue: queue.getOverdueScanQueue,
   getJanitorQueue: queue.getJanitorQueue,
-  getMcpHealthQueue: queue.getMcpHealthQueue,
   getTeamExportQueue: queue.getTeamExportQueue,
   getSuggestionQueue: queue.getSuggestionQueue,
 };
@@ -612,7 +611,6 @@ async function collectFinishedJobs(
     q.getIntegrationSyncQueue(),
     q.getOverdueScanQueue(),
     q.getJanitorQueue(),
-    q.getMcpHealthQueue(),
     q.getTeamExportQueue(),
     q.getSuggestionQueue(),
   ];
@@ -744,9 +742,6 @@ function archiveIdentity(
   }
   if (queueName === queue.QUEUE_NAMES.janitor) {
     return { kind: 'janitor', artifactKind: null, artifactId: null, label: 'Janitor sweep' };
-  }
-  if (queueName === queue.QUEUE_NAMES.mcpHealth) {
-    return { kind: 'mcp_health', artifactKind: null, artifactId: null, label: 'MCP health' };
   }
   return { kind: 'janitor', artifactKind: null, artifactId: null, label: queueName };
 }
@@ -1064,6 +1059,7 @@ async function collectIntegrationCandidates(
     .where(
       and(
         eq(integrations.teamId, teamId),
+        ne(integrations.provider, 'mcp'),
         or(isNotNull(integrations.lastError), isNotNull(integrationSyncState.lastError)),
       ),
     )
@@ -1659,7 +1655,13 @@ async function assertArtifactVisible(
     const rows = await db
       .select({ id: integrations.id })
       .from(integrations)
-      .where(and(eq(integrations.teamId, teamId), eq(integrations.id, parsed.artifactId)))
+      .where(
+        and(
+          eq(integrations.teamId, teamId),
+          ne(integrations.provider, 'mcp'),
+          eq(integrations.id, parsed.artifactId),
+        ),
+      )
       .limit(1);
     if (!rows[0]) throw new Error('not_found');
     return;
@@ -2128,7 +2130,13 @@ async function integrationLabelsByIds(
   const rows = await db
     .select({ id: integrations.id, displayName: integrations.displayName })
     .from(integrations)
-    .where(and(eq(integrations.teamId, teamId), inArray(integrations.id, uniqueIds)));
+    .where(
+      and(
+        eq(integrations.teamId, teamId),
+        ne(integrations.provider, 'mcp'),
+        inArray(integrations.id, uniqueIds),
+      ),
+    );
   return new Map(rows.map((row) => [row.id, row.displayName]));
 }
 

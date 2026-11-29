@@ -15,11 +15,6 @@ export const INTEGRATION_CONNECTION_MODES = [
     body: 'Configured Slack channels and linked Telegram groups capture supported new activity automatically. You can also add notes, forward email, upload documents, capture a supported call, send a webhook or scan a public website.',
     links: [{ label: 'Browse capture options', href: '/integrations#capture-surfaces' }],
   },
-  {
-    title: 'Live lookup',
-    body: 'Enabled MCP tools can look up provider information when you ask, without importing tool history. Figma desktop MCP requires Timeline on the same machine.',
-    links: [{ label: 'Connect MCP tools', href: '/integrations/mcp' }],
-  },
 ] as const;
 
 export const INTEGRATION_CONNECTION_DETAILS = [
@@ -33,7 +28,7 @@ export const INTEGRATION_CONNECTION_DETAILS = [
   },
   {
     title: 'Permissions',
-    body: 'For native sync, a connection owner shares selected sources and a team admin activates them. Captured records follow Timeline visibility rules. Live lookups use the permissions of the enabled tool connection.',
+    body: 'For native sync, a connection owner shares selected sources and a team admin activates them. Captured records follow Timeline visibility rules.',
     links: [{ label: 'Security & privacy', href: '/trust' }],
   },
 ] as const;

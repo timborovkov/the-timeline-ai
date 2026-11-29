@@ -3,15 +3,11 @@ import { describe, it } from 'bun:test';
 
 import { INTEGRATION_NAV_ITEMS, publicNavItemLabel } from '@/components/marketing/copy';
 import { CONNECTORS, findConnector } from '@/components/marketing/integrations/connector-content';
-import {
-  MCP_GUIDE_NAV_LABEL,
-  MCP_GUIDE_ROUTE,
-} from '@/components/marketing/integrations/mcp-guide-content';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
 import { WORKS_WITH_TOOLS } from '@/components/marketing/integrations/works-with-content';
 
 describe('public marketing copy', () => {
-  it('lists live native and capture Integrations destinations with a general MCP guide', () => {
+  it('lists live native and capture Integrations destinations', () => {
     expect(INTEGRATION_NAV_ITEMS.map((item) => item.label)).toEqual([
       'Slack',
       'Telegram',
@@ -21,7 +17,6 @@ describe('public marketing copy', () => {
       'Linear',
       'Monday.com',
       'Sentry',
-      MCP_GUIDE_NAV_LABEL,
     ]);
     expect(INTEGRATION_NAV_ITEMS.map((item) => item.href)).toEqual([
       '/integrations/slack',
@@ -32,7 +27,6 @@ describe('public marketing copy', () => {
       '/integrations/linear',
       '/integrations/monday',
       '/integrations/sentry',
-      MCP_GUIDE_ROUTE,
     ]);
     expect(INTEGRATION_NAV_ITEMS.every((item) => !item.label.includes('·'))).toBe(true);
     expect(
@@ -41,9 +35,6 @@ describe('public marketing copy', () => {
     const slackItem = INTEGRATION_NAV_ITEMS[0];
     const telegramItem = INTEGRATION_NAV_ITEMS[1];
     const driveItem = INTEGRATION_NAV_ITEMS[2];
-    if (!slackItem || !telegramItem || !driveItem) {
-      throw new Error('expected Slack, Telegram, and Google Drive nav items');
-    }
     expect(publicNavItemLabel(slackItem)).toBe('Slack · Native sync');
     expect(publicNavItemLabel(telegramItem)).toBe('Telegram · Capture');
     expect(publicNavItemLabel(driveItem)).toBe('Google Drive');
@@ -94,12 +85,5 @@ describe('public marketing copy', () => {
       statusLabel: 'Capture',
     });
     expect(TELEGRAM_PAGE.summary).toMatch(/Link a Telegram group or DM/i);
-
-    const mcpNav = INTEGRATION_NAV_ITEMS.find((item) => item.href === MCP_GUIDE_ROUTE);
-    expect(mcpNav).toEqual({
-      href: MCP_GUIDE_ROUTE,
-      label: MCP_GUIDE_NAV_LABEL,
-      group: 'agent-tools',
-    });
   });
 });

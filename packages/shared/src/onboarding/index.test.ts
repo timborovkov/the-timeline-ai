@@ -94,6 +94,8 @@ describe('onboarding checklist scope', () => {
       VALUES ('55555555-5555-4555-8555-555555555555', '${TEAM_ID}', '${OWNER_ID}', true);
       INSERT INTO mcp_servers (team_id, added_by_user_id, name, url, auth_type, enabled)
       VALUES ('${TEAM_ID}', '${OWNER_ID}', 'Docs MCP', 'https://mcp.example.test', 'none', true);
+      INSERT INTO integrations (team_id, provider, display_name)
+      VALUES ('${TEAM_ID}', 'mcp', 'Legacy connector');
     `);
 
     const state = await scope().getChecklistState();
@@ -105,12 +107,11 @@ describe('onboarding checklist scope', () => {
       'slack',
       'email_forwarding',
       'first_document',
-      'first_integration',
     ]);
     expect(state.connectionCounts).toMatchObject({
+      nativeIntegrations: 0,
       telegramUserTeams: 1,
       slackWorkspaceTeams: 1,
-      teamMcpServers: 1,
       activeMembers: 2,
     });
     expect(ensureMemberMock).toHaveBeenCalled();
@@ -241,7 +242,7 @@ describe('onboarding checklist scope', () => {
       VALUES ('${TEAM_ID}', 'Claude Desktop', 'abc123hash', 'tla_abc');
     `);
 
-    expect(completedKeys(await scope().getChecklistState())).toContain('first_integration');
+    expect(completedKeys(await scope().getChecklistState())).not.toContain('first_integration');
     expect(completedKeys(await scope().getChecklistState())).toContain('connect_agent');
     expect((await scope().getChecklistState()).connectionCounts.outboundMcpKeys).toBe(1);
   });
