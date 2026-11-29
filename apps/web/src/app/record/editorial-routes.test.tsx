@@ -10,6 +10,8 @@ import GuidesPage from '@/app/guides/page';
 import SlackAndDriveGuidePage from '@/app/guides/search-slack-and-google-drive-together/page';
 import ProjectHandoverGuidePage from '@/app/guides/software-project-handover-checklist-template/page';
 import SlackSummariesGuidePage from '@/app/guides/summarize-slack-channels/page';
+import TelegramSummaryBotGuidePage from '@/app/guides/telegram-summary-bot-for-work-groups/page';
+import TelegramVsSlackGuidePage from '@/app/guides/telegram-vs-slack-for-work/page';
 import ActionItemsGuidePage from '@/app/guides/track-action-items-meetings-slack-email/page';
 import WeeklyEngineeringUpdatesGuidePage from '@/app/guides/weekly-engineering-updates-from-slack-linear-and-github/page';
 import HowItWorksPage from '@/app/how-it-works/page';
@@ -34,6 +36,14 @@ const GUIDE_PAGES = [
     Page: ProjectHandoverGuidePage,
   },
   { guide: findEditorialGuideByRoute(GUIDE_ROUTES.slackSummaries), Page: SlackSummariesGuidePage },
+  {
+    guide: findEditorialGuideByRoute(GUIDE_ROUTES.telegramSummaryBot),
+    Page: TelegramSummaryBotGuidePage,
+  },
+  {
+    guide: findEditorialGuideByRoute(GUIDE_ROUTES.telegramVsSlack),
+    Page: TelegramVsSlackGuidePage,
+  },
   {
     guide: findEditorialGuideByRoute(GUIDE_ROUTES.slackAndDrive),
     Page: SlackAndDriveGuidePage,
@@ -100,9 +110,11 @@ describe('how-it-works and guide routes', () => {
   it('renders a server-readable guides directory with all reviewed walkthroughs', () => {
     const html = renderToStaticMarkup(<GuidesPage />);
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html.match(/<article\b/g)).toHaveLength(7);
+    expect(html.match(/<article\b/g)).toHaveLength(9);
     expect(html.match(/<time dateTime="2026-11-14"/g)).toHaveLength(7);
+    expect(html.match(/<time dateTime="2026-11-29"/g)).toHaveLength(2);
     expect(html).toContain('14 November 2026');
+    expect(html).toContain('29 November 2026');
     expect(html).not.toContain('type="search"');
     for (const guide of EDITORIAL_GUIDES) {
       expect(html).toContain(`href="${guide.route}"`);

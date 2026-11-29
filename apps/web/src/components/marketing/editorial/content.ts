@@ -44,11 +44,16 @@ export const GUIDE_ROUTES = {
   actionItems: '/guides/track-action-items-meetings-slack-email',
   projectHandover: '/guides/software-project-handover-checklist-template',
   slackSummaries: '/guides/summarize-slack-channels',
+  telegramSummaryBot: '/guides/telegram-summary-bot-for-work-groups',
+  telegramVsSlack: '/guides/telegram-vs-slack-for-work',
 } as const;
 
 export type GuideRoute = (typeof GUIDE_ROUTES)[keyof typeof GUIDE_ROUTES];
 type GuideSlug = GuideRoute extends `/guides/${infer Slug}` ? Slug : never;
-type EditorialSource = NativeEditorialProvider | 'Email' | 'Meetings' | 'Documents';
+export const EDITORIAL_CAPTURE_SURFACES = ['Telegram'] as const;
+type EditorialCaptureSurface = (typeof EDITORIAL_CAPTURE_SURFACES)[number];
+type EditorialGuideSource = NativeEditorialProvider | EditorialCaptureSurface;
+type EditorialSource = EditorialGuideSource | 'Email' | 'Meetings' | 'Documents';
 
 type NativeEditorialProvider = (typeof NATIVE_EDITORIAL_PROVIDERS)[number];
 
@@ -95,7 +100,7 @@ export interface EditorialGuide {
   summary: string;
   machineSummary: string;
   topics: readonly string[];
-  nativeConnectors: readonly NativeEditorialProvider[];
+  nativeConnectors: readonly EditorialGuideSource[];
   answer: {
     title: string;
     body: string;
@@ -583,7 +588,7 @@ export const EDITORIAL_MACHINE_SUMMARIES = [
     title: 'Guides',
     kind: 'guide-index',
     summary:
-      'Practical guides and templates for daily updates, action items, project handovers, Slack summaries, engineering reports and incident reviews.',
+      'Practical guides and templates for daily updates, action items, project handovers, Slack and Telegram summaries, engineering reports and incident reviews.',
     topics: ['guides', 'cited answers', 'cross-tool workflows'],
   },
   ...EDITORIAL_GUIDES.map((guide) => ({

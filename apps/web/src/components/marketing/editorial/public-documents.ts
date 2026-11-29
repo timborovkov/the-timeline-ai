@@ -2,6 +2,7 @@ import {
   EVIDENCE_FRESHNESS_FAQS,
   EDITORIAL_GUIDES,
   EDITORIAL_PUBLICATION_NAME,
+  GUIDE_ROUTES,
   HOW_IT_WORKS_ROUTE,
   GUIDES_ROUTE,
   type GuideRoute,
@@ -10,7 +11,20 @@ import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 
 const GUIDE_REVIEW_DATE = '2026-11-14' as const;
-const HOW_IT_WORKS_REVIEW_DATE = '2026-11-24' as const;
+const TELEGRAM_GUIDE_REVIEW_DATE = '2026-11-29' as const;
+const HOW_IT_WORKS_REVIEW_DATE = '2026-11-29' as const;
+const GUIDES_INDEX_REVIEW_DATE = '2026-11-29' as const;
+
+const TELEGRAM_GUIDE_ROUTES = new Set<GuideRoute>([
+  GUIDE_ROUTES.telegramSummaryBot,
+  GUIDE_ROUTES.telegramVsSlack,
+]);
+
+function guideReviewDates(route: GuideRoute) {
+  return TELEGRAM_GUIDE_ROUTES.has(route)
+    ? { modified: TELEGRAM_GUIDE_REVIEW_DATE, reviewed: TELEGRAM_GUIDE_REVIEW_DATE }
+    : { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE };
+}
 
 const howItWorksDocument = {
   canonicalPath: HOW_IT_WORKS_ROUTE,
@@ -60,7 +74,7 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
   title: guide.title,
   description: guide.summary,
   indexability: 'index',
-  dates: { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE },
+  dates: guideReviewDates(guide.route),
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
   structuredData: [
@@ -129,9 +143,9 @@ const guidesDocument = {
   kind: 'guide-index',
   title: 'Guides',
   description:
-    'Practical guides and templates for daily updates, action items, project handovers, Slack summaries, engineering reports and incident reviews.',
+    'Practical guides and templates for daily updates, action items, project handovers, Slack and Telegram summaries, engineering reports and incident reviews.',
   indexability: 'index',
-  dates: { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE },
+  dates: { modified: GUIDES_INDEX_REVIEW_DATE, reviewed: GUIDES_INDEX_REVIEW_DATE },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
   structuredData: [
@@ -148,7 +162,7 @@ const guidesDocument = {
     section: 'how-it-works',
     order: 1,
     summary:
-      'Browse guides and reusable templates for daily updates, action items, project handovers, Slack summaries, engineering reports and incident reviews.',
+      'Browse guides and reusable templates for daily updates, action items, project handovers, Slack and Telegram summaries, engineering reports and incident reviews.',
     sections: [
       {
         title: 'Available guides',

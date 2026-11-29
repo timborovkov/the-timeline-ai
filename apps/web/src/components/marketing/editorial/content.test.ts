@@ -3,6 +3,7 @@ import { describe, it } from 'bun:test';
 
 import {
   EDITORIAL_CANONICAL_ROUTES,
+  EDITORIAL_CAPTURE_SURFACES,
   EDITORIAL_GUIDES,
   EDITORIAL_MACHINE_SUMMARIES,
   EDITORIAL_PUBLICATION_NAME,
@@ -25,14 +26,16 @@ describe('editorial content model', () => {
       GUIDE_ROUTES.actionItems,
       GUIDE_ROUTES.projectHandover,
       GUIDE_ROUTES.slackSummaries,
+      GUIDE_ROUTES.telegramSummaryBot,
+      GUIDE_ROUTES.telegramVsSlack,
     ]);
-    expect(new Set(EDITORIAL_CANONICAL_ROUTES).size).toBe(9);
-    expect(EDITORIAL_MACHINE_SUMMARIES).toHaveLength(9);
+    expect(new Set(EDITORIAL_CANONICAL_ROUTES).size).toBe(11);
+    expect(EDITORIAL_MACHINE_SUMMARIES).toHaveLength(11);
     expect(EDITORIAL_MACHINE_SUMMARIES.every((entry) => entry.summary.length > 80)).toBe(true);
   });
 
-  it('publishes seven substantial walkthroughs', () => {
-    expect(EDITORIAL_GUIDES).toHaveLength(7);
+  it('publishes nine substantial walkthroughs', () => {
+    expect(EDITORIAL_GUIDES).toHaveLength(9);
 
     for (const guide of EDITORIAL_GUIDES) {
       expect(findEditorialGuide(guide.slug)).toBe(guide);
@@ -56,20 +59,41 @@ describe('editorial content model', () => {
       'Slack',
       'Sentry',
     ]);
-    const nativeProviders = new Set(NATIVE_EDITORIAL_PROVIDERS);
+    const nativeProviders = new Set<string>(NATIVE_EDITORIAL_PROVIDERS);
+    const captureSurfaces = new Set<string>(EDITORIAL_CAPTURE_SURFACES);
+    const claimedSources = new Set([...nativeProviders, ...captureSurfaces]);
 
     for (const guide of EDITORIAL_GUIDES) {
       for (const connector of guide.nativeConnectors) {
-        expect(nativeProviders.has(connector)).toBe(true);
+        expect(claimedSources.has(connector)).toBe(true);
       }
       expect(
         guide.boundaries
-          .filter((boundary) =>
-            NATIVE_EDITORIAL_PROVIDERS.some((provider) => provider === boundary.provider),
-          )
+          .filter((boundary) => claimedSources.has(boundary.provider))
           .map((boundary) => boundary.provider),
       ).toEqual(guide.nativeConnectors);
     }
+  });
+
+  it('states Telegram capture and command boundaries in the Telegram guides', () => {
+    const summaryBot = findEditorialGuide('telegram-summary-bot-for-work-groups');
+    const vsSlack = findEditorialGuide('telegram-vs-slack-for-work');
+    expect(summaryBot).toBeDefined();
+    expect(vsSlack).toBeDefined();
+    const summaryText = JSON.stringify(summaryBot);
+    const vsText = JSON.stringify(vsSlack);
+
+    expect(summaryText).toContain('no /summary command');
+    expect(summaryText).toContain('after the bot joins');
+    expect(summaryText).toContain('group is linked');
+    expect(summaryText).toContain('channel posts and Instant View');
+    expect(summaryText).not.toContain('WhatsApp');
+    expect(summaryText).not.toMatch(/works today/i);
+    expect(vsText).toContain('/integrations/telegram');
+    expect(vsText).toContain('does not replace either app');
+    expect(vsText).not.toContain('WhatsApp');
+    expect(vsText).not.toMatch(/works today/i);
+    expect(vsText).not.toMatch(/\bCRM\b/);
   });
 
   it('uses a plain-language name for the public explanation', () => {

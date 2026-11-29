@@ -39,14 +39,18 @@ describe('editorial public documents', () => {
 
   it('dates reviewed guides independently from the how-it-works overview', () => {
     expect(findEditorialPublicDocument(HOW_IT_WORKS_ROUTE).dates).toEqual({
-      modified: '2026-11-24',
-      reviewed: '2026-11-24',
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
     });
     for (const guide of EDITORIAL_GUIDES) {
-      expect(findEditorialPublicDocument(guide.route).dates).toEqual({
-        modified: '2026-11-14',
-        reviewed: '2026-11-14',
-      });
+      const telegramGuide =
+        guide.route === '/guides/telegram-summary-bot-for-work-groups' ||
+        guide.route === '/guides/telegram-vs-slack-for-work';
+      expect(findEditorialPublicDocument(guide.route).dates).toEqual(
+        telegramGuide
+          ? { modified: '2026-11-29', reviewed: '2026-11-29' }
+          : { modified: '2026-11-14', reviewed: '2026-11-14' },
+      );
     }
   });
 

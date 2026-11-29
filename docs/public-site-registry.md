@@ -61,6 +61,10 @@ with `stringifyJsonLdForHtml` before embedding it in a script element.
 `use-cases`, `compare`, `solutions`, `integrations`, and `how-it-works` contributions receive
 their own stable sections in both LLM files. Empty contribution sections are
 omitted, so adding the first document is what makes its section appear.
+Editorial walkthroughs under `/guides` are registered with the how-it-works
+contribution, including Telegram work-group digest and Telegram vs Slack
+comparison pages. Each guide’s JSON-LD and `llms.txt` / `llms-full.txt` entries
+are generated from the same editorial source.
 
 Use-case documents live beside their shared page content under
 [`components/marketing/use-cases`](../apps/web/src/components/marketing/use-cases)

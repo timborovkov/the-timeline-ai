@@ -9,7 +9,14 @@ import { GuideClosingSections } from '@/components/marketing/editorial/guide-clo
 import { GuideMethodSections } from '@/components/marketing/editorial/guide-method-sections';
 import { GuideToolkit } from '@/components/marketing/editorial/guide-toolkit';
 import { findConnectorByName } from '@/components/marketing/integrations/connector-content';
+import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
 import { MarketingScreenshotBlock } from '@/components/marketing/product-screenshot';
+
+function guideSourceHref(connectorName: EditorialGuide['nativeConnectors'][number]): string | null {
+  if (connectorName === 'Telegram') return TELEGRAM_PAGE.route;
+  const connector = findConnectorByName(connectorName);
+  return connector ? `/integrations/${connector.slug}` : null;
+}
 
 export function EditorialGuidePage({ guide }: { guide: EditorialGuide }) {
   return (
@@ -53,11 +60,11 @@ export function EditorialGuidePage({ guide }: { guide: EditorialGuide }) {
               </p>
               <div className="mt-8 flex flex-wrap gap-2" aria-label="Sources in this walkthrough">
                 {guide.nativeConnectors.map((connectorName) => {
-                  const connector = findConnectorByName(connectorName);
-                  return connector ? (
+                  const href = guideSourceHref(connectorName);
+                  return href ? (
                     <Link
                       key={connectorName}
-                      href={`/integrations/${connector.slug}`}
+                      href={href}
                       className="inline-flex min-h-10 items-center border border-border bg-surface px-3 font-mono text-[0.65rem] tracking-[0.1em] text-fg-muted uppercase outline-none hover:border-border-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     >
                       {connectorName}
