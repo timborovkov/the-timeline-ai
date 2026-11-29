@@ -637,10 +637,13 @@ describe('job recovery scope', () => {
     });
   });
 
-  it('excludes repeatable ticks and unsupported low-level failed jobs', async () => {
+  it('excludes retired integrations, repeatable ticks and unsupported low-level failed jobs', async () => {
+    const retiredId = 'dddddddd-dddd-4ddd-8ddd-000000000000';
     await pg.exec(`
       INSERT INTO integrations (id, team_id, provider, display_name, external_account_id)
       VALUES ('${INTEGRATION_ID}', '${TEAM_ID}', 'github', 'GitHub', 'gh-1');
+      INSERT INTO integrations (id, team_id, provider, display_name, last_error)
+      VALUES ('${retiredId}', '${TEAM_ID}', 'mcp', 'Retired integration', 'old sync error');
     `);
     const scope = scopeFor(ADMIN_ID, 'admin', {
       getEmbedQueue: () => fakeQueue([{ data: { scope: 'meeting_chunk', teamId: TEAM_ID } }]),
@@ -648,6 +651,7 @@ describe('job recovery scope', () => {
       getIntegrationSyncQueue: () =>
         fakeQueue([
           { data: { kind: 'incremental', integrationId: '__tick__', teamId: '__tick__' } },
+          { data: { kind: 'incremental', integrationId: retiredId, teamId: TEAM_ID } },
           { data: { kind: 'incremental', integrationId: INTEGRATION_ID, teamId: TEAM_ID } },
         ]),
     });

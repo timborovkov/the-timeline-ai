@@ -20,7 +20,7 @@ import {
   taskCategoryAssignments,
   type Db,
 } from '@timeline/db';
-import { and, asc, count, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import JSZip from 'jszip';
 
 import { rawEventHiddenFromUser, rawEventVisibleToUser } from '#src/visibility.js';
@@ -409,7 +409,7 @@ export async function buildTeamExportArchive(
   const integrationRows = await input.db
     .select()
     .from(integrations)
-    .where(eq(integrations.teamId, input.teamId))
+    .where(and(eq(integrations.teamId, input.teamId), ne(integrations.provider, 'mcp')))
     .orderBy(asc(integrations.createdAt), asc(integrations.id));
   const integrationIds = integrationRows.map((row) => row.id);
   const syncRows =

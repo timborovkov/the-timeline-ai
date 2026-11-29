@@ -16,7 +16,7 @@ Unstructured notes and arbitrary webhook bodies fit the evidence-capture path. *
 - **Board import.** A member connects their provider account and shares a GitHub repository, Linear team, or HubSpot pipeline. An admin activates the source under **Connections → Sources**. Once it has captured records, the admin can preview matches and authorize one-way updates for a destination board. [Board import walkthrough](setup/integrations.md#import-and-keep-in-sync)
 - **Evidence capture.** For a service that can POST text or JSON, a team admin can create a named source under **Connections → Developer → Ingest webhooks**, choose its visibility and proposal setting, and give the sender its one-time URL or bearer token. Send a synthetic event and look for the named source on the timeline. This path needs no provider code. For a native evidence source such as monday.com, connect the account, share the desired resources, and activate capture instead. [Webhook setup](setup/ingest-webhooks.md) · [Native source setup](setup/integrations.md#native-integration-ui-model)
 
-External agents can search the permitted workspace record and contribute progress through [Timeline’s MCP server](setup/timeline-mcp.md). Ask and suggestions use captured sources under workspace visibility rules.
+External agents can search the permitted workspace record and contribute progress through [Timeline’s MCP server](setup/timeline-mcp.md). Ask and suggestions use captured sources under workspace visibility rules. Previously captured MCP tool results keep their original visibility and citations. Retired connections are excluded from source setup, health reporting, and sync recovery.
 
 ## Add a new integration
 

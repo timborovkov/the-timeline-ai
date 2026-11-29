@@ -24,6 +24,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  ne,
   notExists,
   or,
   sql,
@@ -1058,6 +1059,7 @@ async function collectIntegrationCandidates(
     .where(
       and(
         eq(integrations.teamId, teamId),
+        ne(integrations.provider, 'mcp'),
         or(isNotNull(integrations.lastError), isNotNull(integrationSyncState.lastError)),
       ),
     )
@@ -1488,7 +1490,13 @@ async function prepareRetryParsed(
         await db
           .update(integrations)
           .set({ lastError: null, updatedAt: new Date() })
-          .where(and(eq(integrations.teamId, teamId), eq(integrations.id, parsed.artifactId)));
+          .where(
+            and(
+              eq(integrations.teamId, teamId),
+              ne(integrations.provider, 'mcp'),
+              eq(integrations.id, parsed.artifactId),
+            ),
+          );
         await db
           .update(integrationSyncState)
           .set({ lastError: null, updatedAt: new Date() })
@@ -2122,7 +2130,13 @@ async function integrationLabelsByIds(
   const rows = await db
     .select({ id: integrations.id, displayName: integrations.displayName })
     .from(integrations)
-    .where(and(eq(integrations.teamId, teamId), inArray(integrations.id, uniqueIds)));
+    .where(
+      and(
+        eq(integrations.teamId, teamId),
+        ne(integrations.provider, 'mcp'),
+        inArray(integrations.id, uniqueIds),
+      ),
+    );
   return new Map(rows.map((row) => [row.id, row.displayName]));
 }
 

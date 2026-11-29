@@ -718,6 +718,8 @@ export async function runOneIntegration(
       log.warn({ integrationId }, 'integration not found');
       return;
     }
+    // Older deployments may already have queued a sync for a retired integration.
+    if (integration.provider === 'mcp') return;
     await assertActivePrincipal(db, integration.teamId, integration.connectedByUserId ?? undefined);
     if (!integration.enabled) {
       log.debug({ integrationId }, 'integration disabled — skipping');
@@ -744,12 +746,6 @@ export async function runOneIntegration(
         continuationJobs,
         new Date(Date.now() + PAGINATION_LOCK_DURABLE_RETRY_DELAY_MS),
       );
-      return;
-    }
-    if (integration.provider === 'mcp') {
-      // MCP servers are queried on-demand by the agent — no scheduled
-      // sync. We skip cleanly so a future "MCP poll" extension is
-      // additive.
       return;
     }
     integrationForHandoff = integration;

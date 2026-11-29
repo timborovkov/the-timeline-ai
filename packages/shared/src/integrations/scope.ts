@@ -454,6 +454,14 @@ export function createIntegrationScope(deps: {
     return previousByIntegration;
   }
 
+  function nativeIntegrationById(id: string) {
+    return and(
+      eq(integrationsTable.teamId, teamId),
+      eq(integrationsTable.id, id),
+      ne(integrationsTable.provider, 'mcp'),
+    );
+  }
+
   async function listIntegrations(): Promise<IntegrationRow[]> {
     await ensureMember();
     return db
@@ -468,7 +476,7 @@ export function createIntegrationScope(deps: {
     const rows = await db
       .select()
       .from(integrationsTable)
-      .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
+      .where(nativeIntegrationById(id))
       .limit(1);
     return rows[0] ?? null;
   }
@@ -891,7 +899,7 @@ export function createIntegrationScope(deps: {
       const rows = await tx
         .update(integrationsTable)
         .set({ enabled, updatedAt: new Date() })
-        .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
+        .where(nativeIntegrationById(id))
         .returning({
           id: integrationsTable.id,
           provider: integrationsTable.provider,
@@ -932,7 +940,7 @@ export function createIntegrationScope(deps: {
           visibilityDefaultUserIds: normalizedUserIds,
           updatedAt: new Date(),
         })
-        .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
+        .where(nativeIntegrationById(id))
         .returning({
           provider: integrationsTable.provider,
           externalAccountId: integrationsTable.externalAccountId,
@@ -2376,7 +2384,7 @@ export function createIntegrationScope(deps: {
       const rows = await tx
         .select()
         .from(integrationsTable)
-        .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
+        .where(nativeIntegrationById(id))
         .limit(1);
       const integration = rows[0];
       if (!integration) throw new Error('Integration not found');
@@ -2655,7 +2663,11 @@ export async function adminListEnabledIntegrations(db: Db): Promise<IntegrationR
     .select()
     .from(integrationsTable)
     .where(
-      and(eq(integrationsTable.enabled, true), activeWorkspaceCondition(integrationsTable.teamId)),
+      and(
+        eq(integrationsTable.enabled, true),
+        ne(integrationsTable.provider, 'mcp'),
+        activeWorkspaceCondition(integrationsTable.teamId),
+      ),
     );
 }
 

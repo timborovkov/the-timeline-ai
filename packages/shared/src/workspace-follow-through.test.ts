@@ -6,6 +6,7 @@ import {
   documents,
   documentVersions,
   entities,
+  integrations,
   meetings,
   notifications,
   rawEvents,
@@ -232,6 +233,22 @@ describe('workspace follow-through', () => {
     await owner.confirmExtractionCorrectionIndex(request.attemptId);
     expect((await owner.listExtractionCorrections(file.id))[0]?.indexQueuedAt).toBeInstanceOf(Date);
     expect((await owner.getDocumentVersion(version.id))?.objectKey).toBe(version.objectKey);
+  });
+
+  it('excludes a retired connection from source health and manual sync lookup', async () => {
+    const retiredId = '11111111-1111-4111-8111-000000000001';
+    await db.insert(integrations).values([
+      { teamId: TEAM, provider: 'notion', displayName: 'Captured docs' },
+      { id: retiredId, teamId: TEAM, provider: 'mcp', displayName: 'Legacy connection' },
+    ]);
+    const scope = withTeam(db, TEAM, OWNER);
+    expect((await scope.sourceHealth.read()).connections.map((row) => row.provider)).toEqual([
+      'notion',
+    ]);
+    expect(await scope.integrations.getIntegration(retiredId)).toBeNull();
+    await expect(scope.integrations.resumeIntegrationHealth(retiredId)).rejects.toThrow(
+      'Integration not found',
+    );
   });
 
   it('reports visible index evidence and excludes another member’s private deliveries', async () => {

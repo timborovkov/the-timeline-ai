@@ -10,7 +10,7 @@ import {
   users,
   type Db,
 } from '@timeline/db';
-import { and, count, eq, ilike, isNull, isNotNull, or, sql } from 'drizzle-orm';
+import { and, count, eq, ilike, isNull, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { isPlatformAdminEmail } from '#src/billing/operator.js';
@@ -280,7 +280,7 @@ export async function readPlatformTeam(
   const integrationRows = await db
     .select({ total: count() })
     .from(integrations)
-    .where(eq(integrations.teamId, id));
+    .where(and(eq(integrations.teamId, id), ne(integrations.provider, 'mcp')));
   const members = await db
     .select({ ...userFields, role: teamMembers.role, removedAt: teamMembers.removedAt })
     .from(teamMembers)
