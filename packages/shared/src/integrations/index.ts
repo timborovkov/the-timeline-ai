@@ -32,8 +32,6 @@ export {
 } from '#src/integrations/ingest-processing.js';
 export * from '#src/integrations/webhooks.js';
 export {
-  waitForNotionVerification,
-  receiveNotionVerification,
   notionWebhookHint,
   notionWebhookRecipients,
   verifyNotionSignature,
