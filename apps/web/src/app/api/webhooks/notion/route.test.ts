@@ -5,7 +5,6 @@ import { afterEach, it } from 'bun:test';
 
 const recipient = vi.fn().mockResolvedValue([]);
 const record = vi.fn().mockResolvedValue({ deliveryId: 'receipt' });
-const receive = vi.fn().mockResolvedValue(true);
 const enqueue = vi.fn().mockResolvedValue(undefined);
 await vi.mock(
   import.meta.resolve('@timeline/shared/integrations'),
@@ -13,7 +12,6 @@ await vi.mock(
     ...(await import('@timeline/shared/integrations')),
     notionWebhookRecipients: recipient,
     recordWebhookDeliveryTargets: record,
-    receiveNotionVerification: receive,
   }),
   () => import('@timeline/shared/integrations'),
 );
@@ -76,27 +74,12 @@ it('verifies the exact delivery bytes and queues only a content-free wakeup', as
   expect(JSON.stringify(record.mock.calls[0]?.[1])).not.toContain('private label');
   expect(enqueue).toHaveBeenCalledWith({ deliveryId: 'receipt' });
 });
-it('handles an unsigned one-time challenge without enqueueing or returning the secret', async () => {
-  const response = await POST(request(JSON.stringify({ verification_token: secret })));
-  expect(response.status).toBe(204);
-  expect(await response.text()).toBe('');
-  expect(receive).toHaveBeenCalledWith(secret);
-  expect(record).not.toHaveBeenCalled();
-});
-it('accepts a signed setup challenge before the signing key exists and never uses it for events', async () => {
+it('requires a configured signing key even when a request supplies its own token', async () => {
   const body = JSON.stringify({ verification_token: secret });
-  const sign = (text: string, key: string) =>
-    'sha256=' + createHmac('sha256', key).update(text).digest('hex');
-  expect((await POST(request(body, sign(body, 'other'), null))).status).toBe(401);
-  expect(receive).not.toHaveBeenCalled();
-  const result = await POST(request(body, sign(body, secret), null));
-  expect(result.status).toBe(204);
-  expect(await result.text()).toBe('');
-  expect(receive).toHaveBeenCalledTimes(1);
-  receive.mockResolvedValueOnce(false);
-  expect((await POST(request(body, sign(body, secret), null))).status).toBe(401);
-  const event = JSON.stringify({ verification_token: secret, type: 'comment.created' });
-  expect((await POST(request(event, sign(event, secret), null))).status).toBe(503);
+  const signature = 'sha256=' + createHmac('sha256', secret).update(body).digest('hex');
+  expect((await POST(request(body))).status).toBe(401);
+  expect((await POST(request(body, signature, null))).status).toBe(503);
+  expect((await POST(request(body, signature, 'different-configured-key'))).status).toBe(401);
   expect(record).not.toHaveBeenCalled();
   expect(enqueue).not.toHaveBeenCalled();
 });

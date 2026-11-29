@@ -6,13 +6,8 @@ Create a public Notion connection with **Read content** and **Read comments**. N
 
 One webhook subscription serves the hosted app. For an existing installation, daily recovery continues while you set up signed notifications.
 
-1. Deploy the receiver. In a private interactive terminal inside the running Railway **web** container that serves the webhook URL, run this command. Leave it open until the token appears.
-
-   ```sh
-   bun /app/apps/web/verify-notion.mjs
-   ```
-
-2. When the terminal says **Ready**, click **Resend token** if Notion already shows **Verify subscription**. For a new subscription, open **Webhooks** in the same public Notion connection, enter `https://thetimeline.cc/api/webhooks/notion`, select the current subscription API version and the following events, then create the subscription.
+1. For a new subscription, temporarily route the final webhook URL (for example `https://thetimeline.cc/api/webhooks/notion`) to an HTTPS handler you control. Have it accept Notion’s verification POST, return a 2xx response, and make the `verification_token` available only to the operator. Keep request bodies out of service logs.
+2. Open **Webhooks** in the public Notion connection, enter that URL, select the current subscription API version and subscribe to the following events.
 
    | Group | Events to select |
    | --- | --- |
@@ -20,9 +15,7 @@ One webhook subscription serves the hosted app. For an existing installation, da
    | Data sources | `data_source.created`, `data_source.content_updated`, `data_source.schema_updated`, `data_source.moved`, `data_source.deleted`, `data_source.undeleted` |
    | Comments | `comment.created`, `comment.updated`, `comment.deleted` |
 
-3. Copy the token from that terminal into Notion and click **Verify subscription**. Once Notion accepts it, save the same value as `NOTION_WEBHOOK_VERIFICATION_TOKEN` on the web service and apply the variable change. The token signs subsequent deliveries. [Notion webhook setup](https://developers.notion.com/reference/webhooks)
-
-The command waits for ten minutes. If it times out, restart it and resend. Railway HTTP logs show the request status and omit the token. A 503 on verification warrants checking that the webhook URL serves the updated web deployment before resending.
+3. Paste the received token into Notion and click **Verify subscription**. Set the same value as `NOTION_WEBHOOK_VERIFICATION_TOKEN` on the web service, deploy the setting, and route the URL back to Timeline. An existing verified subscription only needs the configured signing key. [Notion webhook setup](https://developers.notion.com/reference/webhooks)
 
 ## Select sources
 
