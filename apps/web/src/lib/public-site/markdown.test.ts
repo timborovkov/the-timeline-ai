@@ -42,7 +42,12 @@ describe('public markdown twins', () => {
     expect(markdownTwinPath('/guides/shared-team-memory-for-claude-code')).toBe(
       '/guides/shared-team-memory-for-claude-code.md',
     );
-    expect(markdownAlternateForPath('/guides/decision-log-template')).toBeNull();
+    expect(markdownTwinPath('/guides/decision-log-template')).toBe(
+      '/guides/decision-log-template.md',
+    );
+    expect(markdownAlternateForPath('/guides/decision-log-template')).toBe(
+      '/guides/decision-log-template.md',
+    );
     expect(markdownAlternateForPath('/guides/telegram-summary-bot-for-work-groups')).toBe(
       '/guides/telegram-summary-bot-for-work-groups.md',
     );

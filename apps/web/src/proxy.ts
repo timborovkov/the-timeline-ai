@@ -15,7 +15,6 @@ import { platformRequestGate } from '@/lib/platform-request-gate';
 import { classifyPublicAnalyticsPath } from '@/lib/public-analytics-routes';
 import { markdownAlternateForPath } from '@/lib/public-site/markdown-alternate';
 import { publicDiscoveryRewritePath } from '@/lib/public-site/markdown-path';
-import { retiredGuideRedirectLocation } from '@/lib/public-site/retired-guide-redirects';
 import {
   hasOversizedContentLength,
   payloadTooLargeResponse,
@@ -105,10 +104,6 @@ export const proxy: ProxyHandler = async (request, context) => {
   );
   if (connectionsLocation) {
     return NextResponse.redirect(new URL(connectionsLocation, request.url), 308);
-  }
-  const retiredGuideLocation = retiredGuideRedirectLocation(request.nextUrl.pathname);
-  if (retiredGuideLocation) {
-    return NextResponse.redirect(new URL(retiredGuideLocation, request.url), 308);
   }
   const invalidMultipart = rejectInvalidMultipartRequest(request);
   if (invalidMultipart)

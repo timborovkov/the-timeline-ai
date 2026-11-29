@@ -1,5 +1,6 @@
 import { SEO_GUIDES } from '@/components/marketing/editorial/seo-guides';
 import { WORKFLOW_GUIDES } from '@/components/marketing/editorial/workflow-guides';
+import type { MarketingMoreLink } from '@/components/marketing/editorial-more';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
 import type { MarketingScreenshotSlot } from '@/components/marketing/screenshot-slot';
 
@@ -45,6 +46,7 @@ export const GUIDE_ROUTES = {
   actionItems: '/guides/track-action-items-meetings-slack-email',
   projectHandover: '/guides/software-project-handover-checklist-template',
   slackSummaries: '/guides/summarize-slack-channels',
+  decisionLog: '/guides/decision-log-template',
   telegramSummaryBot: '/guides/telegram-summary-bot-for-work-groups',
   telegramVsSlack: '/guides/telegram-vs-slack-for-work',
   companyBrain: '/guides/what-is-a-company-brain',
@@ -56,7 +58,8 @@ type GuideSlug = GuideRoute extends `/guides/${infer Slug}` ? Slug : never;
 export const EDITORIAL_CAPTURE_SURFACES = ['Telegram'] as const;
 type EditorialCaptureSurface = (typeof EDITORIAL_CAPTURE_SURFACES)[number];
 type EditorialGuideSource = NativeEditorialProvider | EditorialCaptureSurface;
-type EditorialSource = EditorialGuideSource | 'Email' | 'Meetings' | 'Documents';
+type EditorialSource =
+  EditorialGuideSource | 'Email' | 'Meetings' | 'Documents' | 'Notion' | 'HubSpot';
 
 type NativeEditorialProvider = (typeof NATIVE_EDITORIAL_PROVIDERS)[number];
 
@@ -65,6 +68,7 @@ interface EditorialSourceBoundary {
   role: string;
   includes: string;
   boundary: string;
+  more?: MarketingMoreLink;
 }
 
 interface EditorialWorkflowStep {
@@ -72,6 +76,7 @@ interface EditorialWorkflowStep {
   title: string;
   body: string;
   output: string;
+  more?: MarketingMoreLink;
 }
 
 interface EditorialDiagramSource {
@@ -93,6 +98,7 @@ export interface EditorialDiagram {
 interface EditorialFaq {
   question: string;
   answer: string;
+  more?: MarketingMoreLink;
 }
 
 export interface EditorialComparison {
@@ -103,6 +109,20 @@ export interface EditorialComparison {
     feature: string;
     cells: readonly string[];
   }[];
+}
+
+export interface EditorialFieldGuide {
+  heading: string;
+  intro: string;
+  items: readonly { label: string; body: string }[];
+}
+
+export interface EditorialExampleTable {
+  heading: string;
+  intro: string;
+  caption: string;
+  columns: readonly string[];
+  rows: readonly (readonly string[])[];
 }
 
 export interface EditorialGuide {
@@ -121,6 +141,8 @@ export interface EditorialGuide {
   };
   context: readonly string[];
   contextHeading: string;
+  fields?: EditorialFieldGuide;
+  exampleTable?: EditorialExampleTable;
   comparison: EditorialComparison;
   workflowHeading: string;
   workflowIntro: string;
@@ -681,7 +703,7 @@ export const EDITORIAL_MACHINE_SUMMARIES = [
     title: 'Guides',
     kind: 'guide-index',
     summary:
-      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, company brain, shared agent memory, engineering reports and incident reviews.',
+      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
     topics: ['guides', 'cited answers', 'cross-tool workflows'],
   },
   ...EDITORIAL_GUIDES.map((guide) => ({

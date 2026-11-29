@@ -6,6 +6,7 @@ import {
   GUIDES_ROUTE,
   type GuideRoute,
 } from '@/components/marketing/editorial/content';
+import { moreLinkText } from '@/components/marketing/editorial-more';
 import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 
@@ -76,7 +77,13 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
         { name: guide.shortTitle, path: guide.route },
       ],
     },
-    { type: 'faq', entries: guide.faqs },
+    {
+      type: 'faq',
+      entries: guide.faqs.map((faq) => ({
+        question: faq.question,
+        answer: `${faq.answer}${moreLinkText(faq.more)}`,
+      })),
+    },
   ],
   llms: {
     section: 'how-it-works',
@@ -88,6 +95,29 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
         body: guide.answer.body,
         items: guide.answer.checklist,
       },
+      ...(guide.fields
+        ? [
+            {
+              title: guide.fields.heading,
+              body: guide.fields.intro,
+              items: guide.fields.items.map((item) => `${item.label}: ${item.body}`),
+            },
+          ]
+        : []),
+      ...(guide.exampleTable
+        ? [
+            {
+              title: guide.exampleTable.heading,
+              body: `${guide.exampleTable.intro} ${guide.exampleTable.caption}`,
+              items: guide.exampleTable.rows.map(
+                (row) =>
+                  guide.exampleTable?.columns
+                    .map((column, index) => `${column}: ${row[index] ?? ''}`)
+                    .join('; ') ?? '',
+              ),
+            },
+          ]
+        : []),
       {
         title: guide.contextHeading,
         body: guide.context.join(' '),
@@ -96,7 +126,8 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
         title: guide.workflowHeading,
         body: guide.workflowIntro,
         items: guide.workflow.map(
-          (step) => `${step.index}. ${step.title}: ${step.body} Output: ${step.output}`,
+          (step) =>
+            `${step.index}. ${step.title}: ${step.body}${moreLinkText(step.more)} Output: ${step.output}`,
         ),
       },
       {
@@ -104,7 +135,7 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
         body: 'Each provider contributes a distinct kind of evidence and keeps an explicit capability boundary.',
         items: guide.boundaries.map(
           (boundary) =>
-            `${boundary.provider}: ${boundary.role}. Includes: ${boundary.includes} Boundary: ${boundary.boundary}`,
+            `${boundary.provider}: ${boundary.role}. Includes: ${boundary.includes} Boundary: ${boundary.boundary}${moreLinkText(boundary.more)}`,
         ),
       },
       {
@@ -131,7 +162,7 @@ const guidesDocument = {
   kind: 'guide-index',
   title: 'Guides',
   description:
-    'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, company brain, shared agent memory, engineering reports and incident reviews.',
+    'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
   indexability: 'index',
   dates: { modified: GUIDES_INDEX_REVIEW_DATE, reviewed: GUIDES_INDEX_REVIEW_DATE },
   capability: { kind: 'current-product' },
@@ -150,7 +181,7 @@ const guidesDocument = {
     section: 'how-it-works',
     order: 1,
     summary:
-      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, company brain, shared agent memory, engineering reports and incident reviews.',
+      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
     sections: [
       {
         title: 'Available guides',

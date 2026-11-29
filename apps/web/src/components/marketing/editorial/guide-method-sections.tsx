@@ -4,6 +4,7 @@ import type { EditorialGuide } from '@/components/marketing/editorial/content';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { ProvenanceDiagram } from '@/components/marketing/editorial/provenance-diagram';
+import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 
 export function GuideMethodSections({ guide }: { guide: EditorialGuide }) {
   return (
@@ -22,6 +23,7 @@ export function GuideMethodSections({ guide }: { guide: EditorialGuide }) {
               <div>
                 <h3 className="text-xl font-semibold tracking-[-0.025em]">{step.title}</h3>
                 <p className="mt-3 text-sm leading-7 text-fg-muted sm:text-base">{step.body}</p>
+                <EditorialMoreLink more={step.more} />
               </div>
               <div className="col-start-2 border-l border-border pl-4 sm:col-start-auto">
                 <p className="font-mono text-[0.62rem] tracking-[0.12em] text-signal uppercase">
@@ -70,6 +72,7 @@ export function GuideMethodSections({ guide }: { guide: EditorialGuide }) {
                     What to know
                   </p>
                   <p className="mt-2 text-sm leading-7">{boundary.boundary}</p>
+                  <EditorialMoreLink more={boundary.more} />
                 </div>
               </section>
             ))}

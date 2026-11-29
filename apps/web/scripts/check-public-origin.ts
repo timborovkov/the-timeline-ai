@@ -4,7 +4,6 @@ import { USE_CASE_ROUTES } from '@/components/marketing/use-cases/content';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
 import { llmsUrlReferences } from '@/lib/llms-url-references';
 import { buildPublicSitemap, PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
-import { RETIRED_GUIDE_REDIRECTS } from '@/lib/public-site/retired-guide-redirects';
 
 const LEGACY_REDIRECTS = {
   '/docs': '/help',
@@ -13,9 +12,6 @@ const LEGACY_REDIRECTS = {
   '/solutions/weekly-project-updates': USE_CASE_ROUTES.teamDailyLog,
   '/use-cases/work-record': '/how-it-works',
   '/use-cases/crm': USE_CASE_ROUTES.customerContext,
-  ...Object.fromEntries(
-    RETIRED_GUIDE_REDIRECTS.map(({ source, destination }) => [source, destination]),
-  ),
   '/solutions/crm-context-from-team-activity': USE_CASE_ROUTES.customerContext,
   ...Object.fromEntries(
     Object.entries(LEGACY_COMPARE_REDIRECTS).map(([slug, target]) => [`/compare/${slug}`, target]),

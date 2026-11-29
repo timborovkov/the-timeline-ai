@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import DailyUpdatesGuidePage from '@/app/guides/automate-daily-team-updates-in-slack/page';
 import SentryIncidentGuidePage from '@/app/guides/connect-sentry-incidents-to-releases-discussions-and-fixes/page';
+import DecisionLogGuidePage from '@/app/guides/decision-log-template/page';
 import GuidesPage from '@/app/guides/page';
 import SlackAndDriveGuidePage from '@/app/guides/search-slack-and-google-drive-together/page';
 import ClaudeCodeMemoryGuidePage from '@/app/guides/shared-team-memory-for-claude-code/page';
@@ -59,6 +60,7 @@ const GUIDE_PAGES = [
     guide: findEditorialGuideByRoute(GUIDE_ROUTES.sentryReleaseIncidents),
     Page: SentryIncidentGuidePage,
   },
+  { guide: findEditorialGuideByRoute(GUIDE_ROUTES.decisionLog), Page: DecisionLogGuidePage },
   { guide: findEditorialGuideByRoute(GUIDE_ROUTES.companyBrain), Page: CompanyBrainGuidePage },
   {
     guide: findEditorialGuideByRoute(GUIDE_ROUTES.claudeCodeMemory),
@@ -145,16 +147,6 @@ describe('how-it-works and guide routes', () => {
     expect(legacyRoute).not.toContain('<main');
   });
 
-  it('keeps the retired decision-log guide as a permanent redirect only', () => {
-    const retired = readFileSync(
-      new URL('../guides/decision-log-template/page.tsx', import.meta.url),
-      'utf8',
-    );
-
-    expect(retired).toContain("permanentRedirect('/guides')");
-    expect(retired).not.toContain('<main');
-  });
-
   it('uses the shared public canvas without decorative texture or background motion', () => {
     const styles = readFileSync(
       new URL('../../components/public-site.module.css', import.meta.url),
@@ -176,6 +168,20 @@ describe('how-it-works and guide routes', () => {
       expect(html).toContain('Start with the answer');
       expect(html).toContain(guide.workflowHeading);
       expect(html).toContain(guide.comparison.title);
+      if (guide.fields) {
+        expect(html).toContain(guide.fields.heading);
+        for (const item of guide.fields.items) {
+          expect(html).toContain(item.label);
+        }
+      }
+      if (guide.exampleTable) {
+        expect(html).toContain(guide.exampleTable.heading);
+        expect(html).toContain('Illustrative example · fictional team');
+        expect(html).not.toContain('<code');
+        for (const column of guide.exampleTable.columns) {
+          expect(html).toContain(column);
+        }
+      }
       expect(html).toContain('See the evidence path');
       expect(html).toContain(`>${guide.diagram.answerTitle}</h3>`);
       expect(html).toContain('What each source contributes');
@@ -191,6 +197,16 @@ describe('how-it-works and guide routes', () => {
       for (const boundary of guide.boundaries) {
         expect(html).toContain(renderToStaticMarkup(<>{boundary.role}</>));
         expect(html).toContain(renderToStaticMarkup(<>{boundary.boundary}</>));
+        if (boundary.more) {
+          expect(html).toContain(`href="${boundary.more.href}"`);
+          expect(html).toContain(boundary.more.label);
+        }
+      }
+      for (const step of guide.workflow) {
+        if (step.more) {
+          expect(html).toContain(`href="${step.more.href}"`);
+          expect(html).toContain(step.more.label);
+        }
       }
       expect(html).not.toMatch(/Native \/|Prompt pattern|Source boundaries/u);
       expect(html).toContain('application/ld+json');

@@ -1,3 +1,4 @@
+import { moreLinkText } from '@/components/marketing/editorial-more';
 import { PRODUCT_TOUR } from '@/components/marketing/product-tour/content';
 import {
   findUseCase,
@@ -29,7 +30,7 @@ function useCaseLlmsSections(useCase: UseCaseContent): readonly PublicLlmsConten
     {
       title: 'Common questions.',
       body: '',
-      items: useCase.faqs.map((faq) => `${faq.question} ${faq.answer}`),
+      items: useCase.faqs.map((faq) => `${faq.question} ${faq.answer}${moreLinkText(faq.more)}`),
     },
   ];
 }
@@ -105,7 +106,13 @@ export const USE_CASE_PUBLIC_DOCUMENTS = definePublicDocuments('use-cases', [
           { name: useCase.navLabel, path: useCase.route },
         ],
       },
-      { type: 'faq', entries: useCase.faqs },
+      {
+        type: 'faq',
+        entries: useCase.faqs.map((faq) => ({
+          question: faq.question,
+          answer: `${faq.answer}${moreLinkText(faq.more)}`,
+        })),
+      },
       {
         type: 'software-application',
         name: 'The Timeline',

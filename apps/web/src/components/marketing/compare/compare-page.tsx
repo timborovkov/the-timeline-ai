@@ -10,6 +10,7 @@ import { EditorialBreadcrumb } from '@/components/marketing/editorial/editorial-
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import styles from '@/components/marketing/editorial/editorial.module.css';
+import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { buildPublicStructuredData } from '@/lib/public-site';
 import { getSiteUrl } from '@/lib/site-url';
@@ -79,7 +80,10 @@ export function ComparePage({ page }: { page: ComparePageContent }) {
 
         <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
           <div className="grid gap-10 lg:grid-cols-[0.42fr_1fr]">
-            <EditorialSectionHeading title="What The Timeline is." intro={page.timelineSide} />
+            <div>
+              <EditorialSectionHeading title="What The Timeline is." intro={page.timelineSide} />
+              <EditorialMoreLink more={page.more} />
+            </div>
             <div>
               <h2 className="text-xl font-semibold tracking-[-0.025em]">
                 When {page.name} is the better pick

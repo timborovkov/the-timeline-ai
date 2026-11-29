@@ -44,7 +44,7 @@ describe('editorial public documents', () => {
 
   it('uses one guides-index sentence for description and llms summary', () => {
     const expected =
-      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, company brain, shared agent memory, engineering reports and incident reviews.';
+      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.';
     const document = findEditorialPublicDocument(GUIDES_ROUTE);
     expect(document.description).toBe(expected);
     expect(document.llms).not.toBe(false);
@@ -88,6 +88,9 @@ describe('editorial public documents', () => {
       expect(full).toContain(guide.comparison.title);
       expect(full).toContain(guide.workflowHeading);
       expect(full).toContain(guide.contextHeading);
+      if (guide.exampleTable) {
+        expect(full).toContain(guide.exampleTable.heading);
+      }
       for (const route of guide.relatedRoutes) {
         expect(PUBLIC_DOCUMENT_REGISTRY.get(route)).toBeDefined();
       }

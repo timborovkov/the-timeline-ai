@@ -9,6 +9,7 @@ import { EditorialSectionHeading } from '@/components/marketing/editorial/editor
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { GuideClosingSections } from '@/components/marketing/editorial/guide-closing-sections';
 import { GuideComparison } from '@/components/marketing/editorial/guide-comparison';
+import { GuideExampleTable, GuideFieldCards } from '@/components/marketing/editorial/guide-example';
 import { GuideMethodSections } from '@/components/marketing/editorial/guide-method-sections';
 import { findConnectorByName } from '@/components/marketing/integrations/connector-content';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
@@ -92,6 +93,9 @@ export function EditorialGuidePage({ guide }: { guide: EditorialGuide }) {
             <DirectAnswer answer={guide.answer} />
           </div>
         </header>
+
+        {guide.fields ? <GuideFieldCards fields={guide.fields} /> : null}
+        {guide.exampleTable ? <GuideExampleTable example={guide.exampleTable} /> : null}
 
         <section className="border-y border-border bg-surface/45">
           <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-16">

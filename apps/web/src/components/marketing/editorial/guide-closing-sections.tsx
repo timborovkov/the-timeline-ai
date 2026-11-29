@@ -8,6 +8,7 @@ import {
   GUIDES_ROUTE,
 } from '@/components/marketing/editorial/content';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
+import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { SupportMailto } from '@/components/support-email-provider';
 import {
@@ -66,9 +67,10 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
                     +
                   </span>
                 </summary>
-                <p className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
-                  {faq.answer}
-                </p>
+                <div className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
+                  <p>{faq.answer}</p>
+                  <EditorialMoreLink more={faq.more} />
+                </div>
               </details>
             ))}
             <details className="group border-b border-border">

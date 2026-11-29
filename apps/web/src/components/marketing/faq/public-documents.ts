@@ -1,3 +1,4 @@
+import { moreLinkText } from '@/components/marketing/editorial-more';
 import { FAQ_ENTRIES, FAQ_GROUPS, FAQ_HUB } from '@/components/marketing/faq/content';
 import type { PublicDocument } from '@/lib/public-site';
 import { definePublicDocuments } from '@/lib/public-site/registry';
@@ -21,7 +22,13 @@ export const FAQ_PUBLIC_DOCUMENTS = definePublicDocuments('faq', [
           { name: 'Questions', path: FAQ_HUB.route },
         ],
       },
-      { type: 'faq', entries: FAQ_ENTRIES },
+      {
+        type: 'faq',
+        entries: FAQ_ENTRIES.map((entry) => ({
+          question: entry.question,
+          answer: `${entry.answer}${moreLinkText('more' in entry ? entry.more : undefined)}`,
+        })),
+      },
     ],
     llms: {
       section: 'primary',
@@ -33,7 +40,10 @@ export const FAQ_PUBLIC_DOCUMENTS = definePublicDocuments('faq', [
       sections: FAQ_GROUPS.map((group) => ({
         title: group.heading,
         body: `Open ${group.heading}`,
-        items: group.entries.map((entry) => `${entry.question} ${entry.answer}`),
+        items: group.entries.map(
+          (entry) =>
+            `${entry.question} ${entry.answer}${moreLinkText('more' in entry ? entry.more : undefined)}`,
+        ),
         links: [{ label: group.heading, href: group.href }],
       })),
     },

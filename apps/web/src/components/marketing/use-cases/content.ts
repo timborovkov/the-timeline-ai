@@ -1,3 +1,4 @@
+import type { MarketingMoreLink } from '@/components/marketing/editorial-more';
 import type { MarketingScreenshotCallout } from '@/components/marketing/screenshot-slot';
 import type { PublicCanonicalPath } from '@/lib/public-site';
 
@@ -25,6 +26,7 @@ interface UseCaseScreenshot {
 interface UseCaseFaq {
   question: string;
   answer: string;
+  more?: MarketingMoreLink;
 }
 
 interface UseCaseBlock {
@@ -93,6 +95,10 @@ export const USE_CASES: readonly UseCaseContent[] = [
         question: 'Where does the daily update go?',
         answer:
           'Read your update on Home. You can also use the email or direct-message destinations available in your workspace. A workspace admin manages delivery to shared Slack channels and Telegram chats separately.',
+        more: {
+          href: '/guides/automate-daily-team-updates-in-slack',
+          label: 'Automate daily team updates',
+        },
       },
       {
         question: 'Can I see past days?',
@@ -212,8 +218,9 @@ export const USE_CASES: readonly UseCaseContent[] = [
     },
     faqs: [
       {
-        question: 'What if two sources disagree?',
-        answer: 'The answer names the conflict and cites both.',
+        question: 'Can I search Telegram, Slack, and email in one question?',
+        answer:
+          'Yes, if those sources are captured and you can see them. Ask in the web app, Slack, or Telegram. Each answer links to the original message, email, or call.',
       },
       {
         question: 'Does email count?',

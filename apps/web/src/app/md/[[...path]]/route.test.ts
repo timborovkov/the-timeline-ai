@@ -39,8 +39,9 @@ describe('public markdown twin route', () => {
     expect(historyBody).not.toContain('# See what you worked on this week');
     expect(historyBody).not.toContain('## Direct answer');
 
-    const retiredDecisionLog = await getTwin(['guides', 'decision-log-template']);
-    expect(retiredDecisionLog.status).toBe(404);
+    const decisionLog = await getTwin(['guides', 'decision-log-template']);
+    expect(decisionLog.status).toBe(200);
+    expect(await decisionLog.text()).toContain('draft, proposed, accepted, and rejected');
 
     const telegramSummary = await getTwin(['guides', 'telegram-summary-bot-for-work-groups']);
     expect(telegramSummary.status).toBe(200);

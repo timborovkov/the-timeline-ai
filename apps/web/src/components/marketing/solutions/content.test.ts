@@ -51,8 +51,8 @@ describe('solution content', () => {
 
     expect(copy).toContain('selected');
     expect(copy).toContain('citations');
-    expect(copy).toContain('Eligible routine changes can apply under workspace policy');
-    expect(copy).toContain('Use Approvals for changes that need a decision');
+    expect(copy).toContain('How Approvals work');
+    expect(copy).toContain('/how-it-works');
     expect(copy).not.toMatch(/updates itself|captures everything|always current|real[- ]time/iu);
   });
 

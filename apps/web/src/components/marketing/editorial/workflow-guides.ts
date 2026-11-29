@@ -14,7 +14,7 @@ export const WORKFLOW_GUIDES = [
     topics: ['Automate daily team updates', 'cited work records'],
     answer: {
       title: 'Send the update from work already on the record.',
-      body: 'A Slack Recap is a sidebar digest of unread channels you choose, on Business+ and Enterprise+. Conversation summaries recap one channel or DM on Pro and above. An async standup still asks everyone to write progress by hand. The Timeline assembles a workspace daily update from captured conversations and tools, then a workspace admin can send it to Slack, Telegram, or email.',
+      body: 'Slack Recaps and conversation summaries catch you up inside Slack. An async standup still asks everyone to write progress by hand. The Timeline assembles a workspace daily update from captured conversations and tools, then a workspace admin can send it to Slack, Telegram, or email.',
       checklist: [
         'Choose the audience and the reporting window.',
         'Connect the Slack channels and tools that already hold the work.',
@@ -74,7 +74,11 @@ export const WORKFLOW_GUIDES = [
       {
         index: '01',
         title: 'Pick the update you actually need',
-        body: 'For a conversation catch-up, use Slack conversation summaries on Pro and above: conversation menu, then Summarize channel or Summarize conversation. Recaps are a separate Business+ and Enterprise+ sidebar digest of unread channels. For work that spans Slack and delivery records, use The Timeline.',
+        body: 'Use Slack Recaps or conversation summaries to catch up inside Slack. Use The Timeline when the morning update should come from captured work across Slack and delivery records.',
+        more: {
+          href: '/guides/summarize-slack-channels',
+          label: 'How to summarize Slack channels',
+        },
         output: 'A chosen method and audience.',
       },
       {
@@ -109,6 +113,7 @@ export const WORKFLOW_GUIDES = [
         includes: 'Messages and threads captured from selected channels.',
         boundary:
           'Connect and activate only sources you can share. After capture, Timeline visibility governs access; it does not mirror every reader’s Slack membership.',
+        more: { href: '/integrations/slack', label: 'Slack capture setup' },
       },
       {
         provider: 'Email',
@@ -172,7 +177,11 @@ export const WORKFLOW_GUIDES = [
       {
         question: 'Is an automated daily update the same as an async standup?',
         answer:
-          'No. An async standup collects fresh answers from people. The Timeline update uses recorded activity. Slack conversation summaries and Recaps are catch-up in Slack, not a team update.',
+          'No. An async standup collects fresh answers from people. The Timeline update uses recorded activity. Slack Recaps are catch-up in Slack, not a team update.',
+        more: {
+          href: '/guides/summarize-slack-channels',
+          label: 'How Slack recaps work',
+        },
       },
       {
         question: 'Can I customize the scheduled digest with an Ask prompt?',
@@ -186,8 +195,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     relatedRoutes: [
+      '/guides/summarize-slack-channels',
       '/guides/track-action-items-meetings-slack-email',
-      '/guides/weekly-engineering-updates-from-slack-linear-and-github',
     ],
     screenshots: [
       {
@@ -228,7 +237,7 @@ export const WORKFLOW_GUIDES = [
     },
     context: [
       'Meeting notes can name a task, email can move the deadline, and Slack can report progress. Tracking only the meeting leaves stale work. Treating every mention as a new task creates duplicates.',
-      'Put the conversations on The Timeline, extract the action list in Ask, then accept or reject proposed task changes in Approvals.',
+      'Put the conversations on The Timeline, extract the action list in Ask, then review proposed task changes before they become the accepted record.',
     ],
     contextHeading: 'Commitments scatter across meetings, Slack, and email.',
     comparison: {
@@ -288,7 +297,8 @@ export const WORKFLOW_GUIDES = [
       {
         index: '04',
         title: 'Review proposed task changes',
-        body: 'Inspect proposed task or record changes in Approvals before accepting them. A cited answer is not itself a task write.',
+        body: 'Inspect proposed task or record changes before accepting them. A cited answer is not itself a task write.',
+        more: { href: '/how-it-works', label: 'How Approvals work' },
         output: 'A reviewed task record.',
       },
       {
@@ -704,6 +714,7 @@ export const WORKFLOW_GUIDES = [
         includes: 'Messages and threads captured from selected channels.',
         boundary:
           'Connect and activate only sources you can share. After capture, Timeline visibility governs access; it does not mirror every reader’s Slack membership.',
+        more: { href: '/integrations/slack', label: 'Slack capture setup' },
       },
       {
         provider: 'Email',
@@ -891,7 +902,11 @@ export const WORKFLOW_GUIDES = [
       {
         index: '05',
         title: 'Post the daily update',
-        body: 'In Team settings → General → Digest destinations, enable delivery to the bound group and confirm the team timezone. That destination receives the workspace daily update from team-visible captured work, not a recap of that group only.',
+        body: 'Enable digest delivery to the bound group. That destination receives the workspace daily update from team-visible captured work, not a recap of that group only.',
+        more: {
+          href: '/guides/automate-daily-team-updates-in-slack',
+          label: 'Automate daily team updates',
+        },
         output: 'A scheduled destination.',
       },
     ],
@@ -957,6 +972,10 @@ export const WORKFLOW_GUIDES = [
         question: 'Is there a /summary command?',
         answer:
           'No. Enable the workspace daily update on that bound group, or /ask a question. Open the web app when you need citations.',
+        more: {
+          href: '/guides/automate-daily-team-updates-in-slack',
+          label: 'Automate daily team updates',
+        },
       },
       {
         question: 'Does binding a group import older messages?',
@@ -964,7 +983,10 @@ export const WORKFLOW_GUIDES = [
           'No. Capture starts after the bot joins and the group is linked. Messages from before that point are not in the record.',
       },
     ],
-    relatedRoutes: ['/guides/telegram-vs-slack-for-work'],
+    relatedRoutes: [
+      '/guides/telegram-vs-slack-for-work',
+      '/guides/automate-daily-team-updates-in-slack',
+    ],
     screenshots: [
       {
         file: '17-timeline-voice-dark.png',
@@ -1072,19 +1094,28 @@ export const WORKFLOW_GUIDES = [
       {
         index: '03',
         title: 'Connect Telegram',
-        body: 'A team admin generates a group link in Connections. Add the bot to the group. A group admin runs /link <token>. Capture starts after the group is linked. The whole Telegram account is not synced.',
+        body: 'Bind the Telegram group you can share. Capture starts after the group is linked, not as an account-wide sync.',
+        more: {
+          href: '/guides/telegram-summary-bot-for-work-groups',
+          label: 'How to bind a Telegram group',
+        },
         output: 'A linked Telegram group.',
       },
       {
         index: '04',
         title: 'Connect Slack',
-        body: 'Install Slack and bind the channels you can share. Slack also has a native history connector for selected channels, separate from the conversational bot. After capture, Timeline visibility governs retrieval; it does not mirror every reader’s Slack membership.',
+        body: 'Install Slack and activate the channels you can share. Native history sync is separate from the conversational bot.',
+        more: { href: '/integrations/slack', label: 'Slack capture setup' },
         output: 'Activated Slack sources.',
       },
       {
         index: '05',
         title: 'Use the same digest and /ask',
-        body: 'Enable digest delivery to a Slack channel, a bound Telegram group, or both. Each destination receives the same workspace daily update from team-visible captured work. /ask works in a bound Telegram group and in a bound Slack channel. Replies in both messengers are compact; inspect citations in the web app.',
+        body: 'Enable digest delivery to a Slack channel, a bound Telegram group, or both. Each destination receives the same workspace daily update. /ask works on both surfaces; inspect citations in the web app.',
+        more: {
+          href: '/guides/automate-daily-team-updates-in-slack',
+          label: 'Automate daily team updates',
+        },
         output: 'One record, two surfaces.',
       },
     ],
@@ -1096,6 +1127,10 @@ export const WORKFLOW_GUIDES = [
           'Linked group messages, files, images, audio, and voice memos sent after the group is linked.',
         boundary:
           'Telegram is a deliberate capture surface, not a passive account-history sync. Unlinked DMs stay blocked. Unlinked group senders can /ask team-visible history only.',
+        more: {
+          href: '/guides/telegram-summary-bot-for-work-groups',
+          label: 'Telegram bind steps',
+        },
       },
       {
         provider: 'Slack',
@@ -1103,6 +1138,7 @@ export const WORKFLOW_GUIDES = [
         includes: 'Messages and threads captured from selected channels.',
         boundary:
           'Connect and activate only sources you can share. After capture, Timeline visibility governs access; it does not mirror every reader’s Slack membership. Native Slack history sync is a separate connector from the conversational bot.',
+        more: { href: '/integrations/slack', label: 'Slack capture setup' },
       },
     ],
     diagram: {
