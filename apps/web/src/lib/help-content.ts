@@ -318,10 +318,10 @@ export const HELP_PAGES: HelpPage[] = [
     slug: 'agents',
     title: 'Timeline for agents',
     description:
-      'Connect Codex, Claude, ChatGPT, Cursor, Grok Bot, Hermes, OpenClaw, or another compatible agent to evidence-backed Timeline work.',
+      'Connect Codex, Claude, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok Bot, Hermes, OpenClaw, or another compatible agent to evidence-backed Timeline work.',
     icon: Bot,
     related: ['integrations', 'work', 'objects'],
-    updatedAt: '2026-11-03',
+    updatedAt: '2026-11-29',
     sections: [
       {
         title: 'Install in Codex or Claude Code',

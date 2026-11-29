@@ -31,6 +31,15 @@ export interface WorksWithTool {
   nativeConnector: boolean;
 }
 
+export function worksWithStatusHeadings(tool: Pick<WorksWithTool, 'name' | 'status'>): {
+  today: string;
+  later: string;
+} {
+  return tool.status === 'native-sync'
+    ? { today: 'What Timeline captures', later: `What stays in ${tool.name}` }
+    : { today: 'Without native capture', later: 'Native capture' };
+}
+
 export const WORKS_WITH_TOOLS: readonly WorksWithTool[] = [
   {
     slug: 'linear',

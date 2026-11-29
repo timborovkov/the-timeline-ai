@@ -15,7 +15,10 @@ import {
 describe('editorial metadata', () => {
   it('publishes the guides collection with canonical metadata and all articles', () => {
     const metadata = createGuidesMetadata();
-    expect(metadata.alternates).toEqual({ canonical: '/guides' });
+    expect(metadata.alternates).toEqual({
+      canonical: '/guides',
+      types: { 'text/markdown': '/guides.md' },
+    });
     expect(metadata.robots).toMatchObject({ index: true, follow: true });
     const graph = buildGuidesStructuredData()['@graph'];
     const collection = graph.find((node) => node['@type'] === 'CollectionPage');
@@ -40,7 +43,10 @@ describe('editorial metadata', () => {
     const description =
       'See how The Timeline captures selected activity, answers with evidence, and records automatic changes and review exceptions under your workspace policy.';
     expect(metadata.description).toBe(description);
-    expect(metadata.alternates).toEqual({ canonical: HOW_IT_WORKS_ROUTE });
+    expect(metadata.alternates).toEqual({
+      canonical: HOW_IT_WORKS_ROUTE,
+      types: { 'text/markdown': `${HOW_IT_WORKS_ROUTE}.md` },
+    });
     expect(metadata.openGraph).toMatchObject({
       description,
       type: 'website',
@@ -54,7 +60,10 @@ describe('editorial metadata', () => {
 
     expect(metadata.title).toBe(guide.title);
     expect(metadata.description).toBe(guide.summary);
-    expect(metadata.alternates).toEqual({ canonical: guide.route });
+    expect(metadata.alternates).toEqual({
+      canonical: guide.route,
+      types: { 'text/markdown': `${guide.route}.md` },
+    });
     expect(metadata.openGraph).toMatchObject({ type: 'article', url: guide.route });
     expect(metadata.robots).toMatchObject({ index: true, follow: true });
   });

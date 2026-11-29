@@ -12,7 +12,11 @@ import {
   findEditorialPublicDocument,
 } from '@/components/marketing/editorial/public-documents';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
-import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
+import {
+  documentHasMarkdownTwin,
+  markdownTwinPath,
+  PUBLIC_DOCUMENT_REGISTRY,
+} from '@/lib/public-site';
 import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 const SITE_URL = 'https://thetimeline.cc';
 
@@ -59,13 +63,15 @@ describe('editorial public documents', () => {
     const full = buildLlmsFullTxt({ registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL });
 
     expect(compact).toContain('## How Timeline works');
-    expect(compact).toContain(`[${EDITORIAL_PUBLICATION_NAME}](${SITE_URL}${HOW_IT_WORKS_ROUTE})`);
+    expect(compact).toContain(
+      `[${EDITORIAL_PUBLICATION_NAME}](${SITE_URL}${HOW_IT_WORKS_ROUTE}.md)`,
+    );
     for (const guide of EDITORIAL_GUIDES) {
       const firstBoundary = guide.boundaries.at(0);
       expect(firstBoundary).toBeDefined();
       if (!firstBoundary) throw new Error(`Guide has no source boundary: ${guide.route}`);
 
-      expect(compact).toContain(`[${guide.title}](${SITE_URL}${guide.route})`);
+      expect(compact).toContain(`[${guide.title}](${SITE_URL}${guide.route}.md)`);
       expect(full).toContain(`URL: ${SITE_URL}${guide.route}`);
       expect(full).toContain(firstBoundary.boundary);
       if (guide.toolkit) {
@@ -89,6 +95,8 @@ describe('editorial public documents', () => {
       ]);
       expect(document.description).toBe(guide.summary);
       expect(document.capability).toEqual({ kind: 'current-product' });
+      expect(documentHasMarkdownTwin(document)).toBe(true);
+      expect(markdownTwinPath(guide.route)).toBe(`${guide.route}.md`);
     }
   });
 });

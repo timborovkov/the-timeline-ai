@@ -243,17 +243,26 @@ describe('public integration routes', () => {
       params: Promise.resolve({ slug: 'github' }),
     });
     expect(github.title).toBe('GitHub integration for cited release history');
-    expect(github.alternates).toEqual({ canonical: '/integrations/github' });
+    expect(github.alternates).toEqual({
+      canonical: '/integrations/github',
+      types: { 'text/markdown': '/integrations/github.md' },
+    });
     expect(github.robots).toMatchObject({ googleBot: { 'max-image-preview': 'large' } });
 
-    expect(metadata.alternates).toEqual({ canonical: '/integrations' });
+    expect(metadata.alternates).toEqual({
+      canonical: '/integrations',
+      types: { 'text/markdown': '/integrations.md' },
+    });
     expect(metadata.title).toBe('Integrations and capture surfaces');
 
     const hubspot = await connectorRoute.generateMetadata({
       params: Promise.resolve({ slug: 'hubspot' }),
     });
     expect(hubspot.title).toBe('HubSpot integration for one-way deal pipeline sync');
-    expect(hubspot.alternates).toEqual({ canonical: '/integrations/hubspot' });
+    expect(hubspot.alternates).toEqual({
+      canonical: '/integrations/hubspot',
+      types: { 'text/markdown': '/integrations/hubspot.md' },
+    });
     expect(hubspot.robots).toMatchObject({ googleBot: { 'max-image-preview': 'large' } });
   });
 
@@ -269,6 +278,15 @@ describe('public integration routes', () => {
     expect(text).toContain(tool.statusLabel);
     expect(text).toContain('Start with the work you need to keep.');
     expect(text).toContain(`When ${tool.name} is enough.`);
+    if (tool.status === 'native-sync') {
+      expect(text).toContain('What Timeline captures');
+      expect(text).toContain(`What stays in ${tool.name}`);
+      expect(text).not.toContain('What works today');
+    } else {
+      expect(text).toContain('Without native capture');
+      expect(text).toContain('Native capture');
+      expect(text).not.toContain('What works today');
+    }
     expect(html).toContain('Start free');
     if (tool.status === 'native-sync')
       expect(html).toContain('href="/app/connections/sources#' + tool.slug + '"');
@@ -283,7 +301,10 @@ describe('public integration routes', () => {
       params: Promise.resolve({ slug: 'google-drive' }),
     });
 
-    expect(metadata.alternates).toEqual({ canonical: '/integrations/google-drive' });
+    expect(metadata.alternates).toEqual({
+      canonical: '/integrations/google-drive',
+      types: { 'text/markdown': '/integrations/google-drive.md' },
+    });
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(text).toContain('Stay in Drive alone');
     expect(text).toContain('changes.watch');

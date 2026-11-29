@@ -207,6 +207,7 @@ describe('Help route states', () => {
 
   it('gives Help discovery links a visible keyboard focus treatment', async () => {
     render(<HelpIndexPage />);
+    expect(document.documentElement.innerHTML).toContain('"@type":"CollectionPage"');
 
     for (const name of ['Document drive', 'Capture surfaces']) {
       const link = screen.getByRole('link', { name: new RegExp(name) });
@@ -283,6 +284,9 @@ describe('Help route states', () => {
         name: 'Connect your agent',
       }),
     ).toBeTruthy();
+    expect(document.documentElement.innerHTML).toContain('"@type":"TechArticle"');
+    expect(document.documentElement.innerHTML).toContain('/connectors/gemini.svg');
+    expect(document.documentElement.innerHTML).toContain('/connectors/vscode.svg');
     expect(screen.queryByText(TIMELINE_PLUGIN_INSTALL_PROMPT)).toBeNull();
     for (const label of [
       'Client-specific setup',

@@ -5,7 +5,13 @@ import { TIMELINE_HOSTED_MCP_TOOLS_LIST } from '@/lib/agent-install-content';
 import { buildLlmsAgentSetupPointer, buildLlmsForAgentsSection } from '@/lib/agent-setup';
 import { withLlmsOrigin } from '@/lib/llms-url-references';
 import type { PublicDocument, PublicDocumentRegistry } from '@/lib/public-site';
-import { PUBLIC_DOCUMENT_REGISTRY, canonicalPublicUrl } from '@/lib/public-site';
+import {
+  PUBLIC_DOCUMENT_REGISTRY,
+  canonicalPublicUrl,
+  publicDocumentMarkdownUrl,
+  renderPublicLlmsSections,
+} from '@/lib/public-site';
+import { escapeHeading, escapeInline, escapeLinkText } from '@/lib/public-site/markdown';
 import { getSiteUrl } from '@/lib/site-url';
 
 interface LlmsTextOptions {
@@ -29,7 +35,7 @@ const AGENT_SETUP_SECTION = [
   '',
   `${AGENT_SETUP_CARD.title} ${AGENT_SETUP_CARD.body}`,
   '',
-  'Paste this command into Claude, ChatGPT, Cursor, Grok, OpenClaw, Hermes, or another compatible agent:',
+  'Paste this command into Claude, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok, OpenClaw, Hermes, or another compatible agent:',
   '',
   TIMELINE_AGENT_SETUP_COMMAND,
   '',
@@ -56,7 +62,7 @@ function link(
   siteUrl: string,
   label = document.llms ? (document.llms.label ?? document.title) : document.title,
 ): string {
-  return `- [${escapeLinkText(label)}](${canonicalPublicUrl(siteUrl, document.canonicalPath)}): ${escapeInline(description)}`;
+  return `- [${escapeLinkText(label)}](${publicDocumentMarkdownUrl(document, siteUrl)}): ${escapeInline(description)}`;
 }
 
 export function buildLlmsTxt(options: LlmsTextOptions = {}): string {
@@ -106,7 +112,7 @@ export function buildLlmsTxt(options: LlmsTextOptions = {}): string {
     `- [Agent setup](${url('/agents/setup.md')}): client-specific MCP connection and skill installation instructions.`,
     `- [Timeline skill](${url('/agents/SKILL.md')}): operating guide for an already-connected workspace, including tool selection, citations, capture, and missing evidence.`,
     `- [Provisioning API](${url('/agents/provisioning.md')}): verified owners can delegate creation of new workspaces; no access to existing teams or paid-plan activation.`,
-    `- [Agents help](${url('/help/agents')}): installation and access guidance for people configuring their agents.`,
+    `- [Agents help](${url('/help/agents.md')}): installation and access guidance for people configuring their agents.`,
     `- [MCP endpoint](${url('/api/mcp/server')}): Streamable HTTP with browser OAuth. This is a tool endpoint, not a public documentation page.`,
     '',
     'OAuth access follows the consenting member in the selected team. Capture is a separate consent checkbox, on by default; it permits agent notes to be stored as cited evidence and can be unchecked for read-only access. Delegation to Timeline’s own agent requires a separate owner/admin agent:ask scope and may incur model cost. See the skill for operating rules.',
@@ -276,17 +282,7 @@ function llmsContent(document: PublicDocument): Exclude<PublicDocument['llms'], 
 }
 
 function renderSections(document: PublicDocument, headingLevel: 3 | 4): string[] {
-  return (llmsContent(document).sections ?? []).flatMap((section) => [
-    `${'#'.repeat(headingLevel)} ${escapeHeading(section.title)}`,
-    escapeInline(section.body),
-    ...(section.items ?? []).map((item) => `- ${escapeInline(item)}`),
-    ...(section.links ?? []).map(
-      (sectionLink) =>
-        `- [${escapeLinkText(sectionLink.label)}](${escapeLinkDestination(sectionLink.href)})`,
-    ),
-    ...(section.codeBlock ? ['', ...renderCodeBlock(section.codeBlock)] : []),
-    '',
-  ]);
+  return renderPublicLlmsSections(llmsContent(document).sections ?? [], headingLevel);
 }
 
 function renderLandingSections(document: PublicDocument): string[] {
@@ -295,33 +291,6 @@ function renderLandingSections(document: PublicDocument): string[] {
     `### ${escapeHeading(section.title)}`,
     escapeInline(section.body),
   ]);
-}
-
-function escapeLinkText(value: string): string {
-  return value.replace(/([\\\[\]])/g, '\\$1');
-}
-
-function escapeHeading(value: string): string {
-  return escapeInline(value).replace(/^#+\s*/u, '');
-}
-
-function escapeLinkDestination(value: string): string {
-  return new URL(value)
-    .toString()
-    .replace(/[()]/gu, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
-}
-
-function renderCodeBlock(codeBlock: { content: string; language?: string }): string[] {
-  const backtickRuns = [...codeBlock.content.matchAll(/`+/gu)].map((match) => match[0].length);
-  const fence = '`'.repeat(Math.max(3, ...backtickRuns.map((length) => length + 1)));
-  return [`${fence}${codeBlock.language ?? ''}`, codeBlock.content, fence];
-}
-
-function escapeInline(value: string): string {
-  return value
-    .replace(/[\r\n]+/g, ' ')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }
 
 export const LLMS_TEXT_HEADERS = {

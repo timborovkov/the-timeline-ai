@@ -99,8 +99,10 @@ on outside pointer interaction, focus departure, or navigation. Exact child link
 mark the current page.
 
 The shared footer keeps the Product, Use cases, Integrations, and Resources
-columns. It links to feature details, handoffs, connector setup, comparisons,
-enterprise contact, support, and self-hosting. GitHub and the session-aware
+columns. It links to feature details, handoffs, connector setup, questions,
+comparisons, enterprise contact, support, and self-hosting. `/faq` gathers the
+existing pricing, how-it-works, and use-case answers; it does not add a second
+FAQ list. GitHub and the session-aware
 account action sit in the brand row. Legal and cookie controls use the bottom row.
 The footer uses sentence-case Switzer labels and two
 columns on phones, with 44px-tall link and cookie-setting targets. Mobile homepage scenes keep 48px vertical padding;
@@ -119,7 +121,9 @@ permanent-redirect to the matching integrations page.
 
 The Features hub links to timeline, cited questions, daily updates, boards,
 customer context, calendar, files, agent access, and optional meeting capture.
-Use cases stay discoverable from Features and the footer. The old work-record
+Use cases stay discoverable from Features and the footer. Work history is a
+personal recap of captured activity beside the team daily log, not a timesheet.
+The old work-record
 route redirects to How it works and the old CRM routes redirect directly to
 Customer context. Client project handoffs retain their existing route.
 The homepage and tour share an illustrative login issue. The tour uses a
@@ -326,7 +330,9 @@ processing pause near the plans. Link to billing help for methodology and
 fair-use limits. Keep the FAQ focused on purchase and account questions.
 
 The homepage hero disclosure, `/agents` page, agent help page, and authenticated Connect
-your agent screen share AgentSetupCard and its generic llms.txt setup command. Client-specific setup starts
+your agent screen share AgentSetupCard and its generic llms.txt setup command. The card
+shows Claude, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok, OpenClaw, and
+Hermes marks. Client-specific setup starts
 closed. Long agent instructions remain copyable payloads, never a visible Codex
 text wall; advanced setup and access explanations are optional disclosures.
 
@@ -346,8 +352,8 @@ Do not add numeric section rails when
 sequence does not explain the work.
 
 Use-case details pair a clear outcome and acquisition action with a readable,
-semantic example of the work: chronology, daily update, agreement, customer,
-proposed task or handoff. Examples are labelled illustrative and never imitate
+semantic example of the work: chronology, daily update, personal recap, agreement,
+customer, proposed task or handoff. Examples are labelled illustrative and never imitate
 clickable product controls. Preserve approval and visibility boundaries in the
 example; CRM explicitly distinguishes Timeline records from planned external
 CRM sync. A full-width, theme-matched product capture follows the explanation,

@@ -1,8 +1,10 @@
+import { TEAM_MONTHLY_SEAT_CENTS } from '@timeline/shared/billing/catalog';
 import { PRIVACY_VERSION, TERMS_VERSION } from '@timeline/shared/legal-versions';
 
 import { AGENTS_PUBLIC_DOCUMENTS } from '@/components/marketing/agents/public-documents';
 import { COMPARE_PUBLIC_DOCUMENTS } from '@/components/marketing/compare/public-documents';
 import { EDITORIAL_PUBLIC_DOCUMENTS } from '@/components/marketing/editorial/public-documents';
+import { FAQ_PUBLIC_DOCUMENTS } from '@/components/marketing/faq/public-documents';
 import { FEATURES_PUBLIC_DOCUMENTS } from '@/components/marketing/features-content';
 import { CONNECTOR_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/connector-public-documents';
 import { WORKS_WITH_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/works-with-public-documents';
@@ -212,6 +214,15 @@ const coreDocuments = definePublicDocuments('public-core', [
           'Source, time, and visibility preserved with captured evidence',
           'Source-linked history for applied changes and a review queue for exceptions',
         ],
+        offers: [
+          { name: 'Free', price: '0', priceCurrency: 'USD' },
+          {
+            name: 'Team',
+            price: String(TEAM_MONTHLY_SEAT_CENTS / 100),
+            priceCurrency: 'USD',
+            unitText: 'member / month',
+          },
+        ],
       },
     ],
     llms: {
@@ -234,7 +245,16 @@ const coreDocuments = definePublicDocuments('public-core', [
     dates: { modified: '2026-11-12', reviewed: '2026-11-12' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.8 },
-    structuredData: [{ type: 'collection-page' }],
+    structuredData: [
+      { type: 'collection-page' },
+      {
+        type: 'breadcrumbs',
+        items: [
+          { name: 'Home', path: '/' },
+          { name: 'Help', path: '/help' },
+        ],
+      },
+    ],
     llms: {
       section: 'primary',
       order: 20,
@@ -439,9 +459,9 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     kind: 'machine',
     title: 'Agent setup',
     description:
-      'Agent-readable Markdown that branches MCP and skill setup by ChatGPT, Claude, Claude Code, Codex, Cursor, Grok Bot, Hermes, and OpenClaw.',
+      'Agent-readable Markdown that branches MCP and skill setup by ChatGPT, Claude, Claude Code, Codex, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok Bot, Hermes, and OpenClaw.',
     indexability: 'index',
-    dates: { modified: '2026-11-07', reviewed: '2026-11-07' },
+    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
     capability: { kind: 'current-product' },
     sitemap: false,
     structuredData: [],
@@ -466,7 +486,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     title: 'llms-full.txt',
     description: 'Expanded Markdown summary of the public product and help content.',
     indexability: 'index',
-    dates: { modified: '2026-11-19', reviewed: '2026-11-19' },
+    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
     capability: { kind: 'not-applicable' },
     sitemap: false,
     structuredData: [],
@@ -509,5 +529,6 @@ export const PUBLIC_DOCUMENT_REGISTRY = createPublicDocumentRegistry(
   FEATURES_PUBLIC_DOCUMENTS,
   COMPARE_PUBLIC_DOCUMENTS,
   AGENTS_PUBLIC_DOCUMENTS,
+  FAQ_PUBLIC_DOCUMENTS,
   productTourDocuments,
 );

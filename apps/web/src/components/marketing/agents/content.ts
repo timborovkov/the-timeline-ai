@@ -10,7 +10,7 @@ export const AGENTS_HUB = {
   seoDescription:
     'Agents read cited team context and add attributed updates to The Timeline. They get decisions, owners and history from the shared work record, and they add notes through remember, email or a webhook.',
   llmsSummary:
-    'External agents read the same permitted, cited work record as the team and contribute attributed progress notes. Write paths: timeline.remember, ingest email, authenticated ingest webhooks. Read path: hosted MCP tools timeline.search, timeline.get, timeline.subject, and timeline.ask. One copyable setup command for Claude, ChatGPT, Cursor, Grok, OpenClaw and Hermes.',
+    'External agents read the same permitted, cited work record as the team and contribute attributed progress notes. Write paths: timeline.remember, ingest email, authenticated ingest webhooks. Read path: hosted MCP tools timeline.search, timeline.get, timeline.subject, and timeline.ask. One copyable setup command for Claude, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok, OpenClaw and Hermes.',
   reportIn: {
     index: '01',
     label: 'Read and write',

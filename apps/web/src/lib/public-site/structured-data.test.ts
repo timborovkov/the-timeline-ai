@@ -60,6 +60,53 @@ describe('public structured data', () => {
     });
   });
 
+  it('publishes USD plan offers on SoftwareApplication', () => {
+    const graph = buildPublicStructuredData(
+      document({
+        structuredData: [
+          {
+            type: 'software-application',
+            name: 'The Timeline',
+            applicationCategory: 'BusinessApplication',
+            operatingSystem: 'Web',
+            offers: [
+              { name: 'Free', price: '0', priceCurrency: 'USD' },
+              { name: 'Team', price: '10', priceCurrency: 'USD', unitText: 'member / month' },
+            ],
+          },
+        ],
+      }),
+      'https://thetimeline.cc',
+    );
+
+    expect(graph['@graph'][0]).toMatchObject({
+      '@type': 'SoftwareApplication',
+      name: 'The Timeline',
+      offers: {
+        '@type': 'AggregateOffer',
+        priceCurrency: 'USD',
+        lowPrice: '0',
+        highPrice: '10',
+        offerCount: 2,
+        offers: [
+          { '@type': 'Offer', name: 'Free', price: '0', priceCurrency: 'USD' },
+          {
+            '@type': 'Offer',
+            name: 'Team',
+            price: '10',
+            priceCurrency: 'USD',
+            priceSpecification: {
+              '@type': 'UnitPriceSpecification',
+              price: '10',
+              priceCurrency: 'USD',
+              unitText: 'member / month',
+            },
+          },
+        ],
+      },
+    });
+  });
+
   it('uses an explicit software application entity name instead of the page title', () => {
     const graph = buildPublicStructuredData(
       document({

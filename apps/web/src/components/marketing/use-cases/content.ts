@@ -3,6 +3,7 @@ import type { PublicCanonicalPath } from '@/lib/public-site';
 
 export const USE_CASE_ROUTES = {
   teamDailyLog: '/use-cases/team-daily-log',
+  workHistory: '/use-cases/work-history',
   communicationTrail: '/use-cases/communication-trail',
   customerContext: '/use-cases/customer-context',
   taskBoard: '/use-cases/task-board',
@@ -125,7 +126,64 @@ export const USE_CASES: readonly UseCaseContent[] = [
         placement: 'after-how-it-works',
       },
     ],
-    relatedRoutes: [USE_CASE_ROUTES.communicationTrail],
+    relatedRoutes: [USE_CASE_ROUTES.workHistory, USE_CASE_ROUTES.communicationTrail],
+  },
+  {
+    slug: 'work-history',
+    route: USE_CASE_ROUTES.workHistory,
+    navLabel: 'Work history',
+    cardTitle: 'Work history',
+    cardBody:
+      'Ask what you worked on this week. See your captured activity next to the team update.',
+    seoTitle: 'See what you worked on this week',
+    seoDescription:
+      'Ask “What did I work on this week?” for a personal recap from captured activity you can see, next to the team’s daily update.',
+    eyebrow: 'Use case · Work history',
+    title: 'See what you worked on.',
+    summary:
+      'Ask “What did I work on this week?” for a personal recap from captured activity you have permission to see. The team daily update sits beside it.',
+    howItWorks: [
+      'Ask “What did I work on this week?” in the web app, Slack, or Telegram. The answer cites captured activity you can see.',
+      'Read the team daily update on Home for what the workspace shipped. Open Work → Digests for past days.',
+    ],
+    example: {
+      label: 'Example',
+      title: 'What did I work on this week?',
+      lines: [
+        'You: “What did I work on this week?”',
+        'The Timeline: “You merged the migration callback [01]. Onboarding copy was approved [02]. SSO validation is still the launch blocker [03].”',
+        '[01] GitHub · PR #482 · [02] Slack · #acme-rollout · [03] Meeting · launch review',
+      ],
+    },
+    boundary: 'The Timeline records captured work, not hours. It is not a timesheet.',
+    faqs: [
+      {
+        question: 'Does this track hours?',
+        answer:
+          'No. Answers list captured activity you can see. They do not record time spent or billable hours.',
+      },
+      {
+        question: 'Can the team see my private notes?',
+        answer: 'Only what visibility rules allow them to see.',
+      },
+    ],
+    screenshots: [
+      {
+        file: '31-ask-status-dark.png',
+        alt: 'Ask answer about recent work, with each claim linked to its source.',
+        caption: 'A personal recap, with each claim linked to its source.',
+        reshoot: RESHOOT_CITATION_SEED,
+        placement: 'after-subhead',
+      },
+      {
+        file: '33-digest-dark.png',
+        alt: 'Daily workspace update with highlights, status, follow-ups, new tasks and upcoming calendar.',
+        caption: 'The team update sits beside that personal recap, with linked sources.',
+        reshoot: `${RESHOOT_CITATION_SEED} Capture from the top of the page.`,
+        placement: 'after-how-it-works',
+      },
+    ],
+    relatedRoutes: [USE_CASE_ROUTES.teamDailyLog],
   },
   {
     slug: 'communication-trail',
@@ -210,7 +268,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
       },
     ],
     boundary:
-      'Small teams can use Timeline’s people, company and deal records directly. If you already use a CRM, keep it as your operational system and check the integration directory for supported access. A selected HubSpot pipeline can sync to a Timeline board.',
+      'Teams without a separate CRM can use Timeline’s people, company and deal records directly. If you already use a CRM, keep it as your operational system and check the integration directory for supported access. A selected HubSpot pipeline can sync to a Timeline board.',
     example: {
       label: 'Example',
       lines: [
@@ -365,7 +423,36 @@ export const USE_CASE_HUB = {
   title: 'Keep up with the work that matters.',
   summary:
     'The Timeline turns context from your tools and sources into a connected work record. Here’s what teams do with it.',
+  directoryHeading: 'What do you need to move forward?',
+  directoryBody: 'Start with the job. Each view keeps the evidence connected.',
 } as const;
+
+export const USE_CASE_PROCESS_HEADINGS = {
+  'team-daily-log': 'Keep the team in the loop.',
+  'work-history': 'See your week next to the team’s.',
+  'communication-trail': 'Follow the agreement back to its source.',
+  'customer-context': 'Keep the relationship in context.',
+  'task-board': 'From commitment to next step.',
+  'onboarding-and-repeat-questions': 'Give the next person a head start.',
+} as const satisfies Record<UseCaseSlug, string>;
+
+export const USE_CASE_JOB_OUTCOMES = {
+  'communication-trail': 'Find the promise. See where it was made.',
+  'customer-context': 'Keep the customer context together.',
+  'task-board': 'Turn a commitment into a proposed task.',
+  'team-daily-log': 'See what moved, and what needs attention.',
+  'work-history': 'Ask what you worked on this week.',
+  'onboarding-and-repeat-questions': 'Give the next person a running start.',
+} as const satisfies Record<UseCaseSlug, string>;
+
+export const USE_CASE_JOB_GROUPS = [
+  {
+    title: 'Understand what happened',
+    slugs: ['team-daily-log', 'work-history', 'communication-trail'],
+  },
+  { title: 'Keep work moving', slugs: ['customer-context', 'task-board'] },
+  { title: 'Share the context', slugs: ['onboarding-and-repeat-questions'] },
+] as const satisfies readonly { title: string; slugs: readonly UseCaseSlug[] }[];
 
 export const USE_CASE_CANONICAL_ROUTES = USE_CASES.map((useCase) => useCase.route);
 

@@ -13,6 +13,15 @@ const previews = {
       ['Blocked', 'SSO validation before launch'],
     ],
   },
+  'work-history': {
+    title: 'What did I work on this week?',
+    label: 'A personal recap, with sources.',
+    rows: [
+      ['Merged', 'Migration callback'],
+      ['Approved', 'Onboarding copy'],
+      ['Blocked', 'SSO validation before launch'],
+    ],
+  },
   'communication-trail': {
     title: 'An update by the 14th.',
     label: 'A promise, with its history attached.',

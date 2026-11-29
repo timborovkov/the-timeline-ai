@@ -37,7 +37,10 @@ describe('compare routes', () => {
   it('publishes alternatives-targeted metadata on the hub and seven vs pages', async () => {
     expect(compareHubMetadata.title).toBe(COMPARE_HUB.seoTitle);
     expect(compareHubMetadata.description).toBe(COMPARE_HUB.seoDescription);
-    expect(compareHubMetadata.alternates).toEqual({ canonical: COMPARE_HUB.route });
+    expect(compareHubMetadata.alternates).toEqual({
+      canonical: COMPARE_HUB.route,
+      types: { 'text/markdown': `${COMPARE_HUB.route}.md` },
+    });
 
     for (const page of COMPARE_PAGES) {
       const metadata = await generateCompareMetadata({
@@ -45,7 +48,10 @@ describe('compare routes', () => {
       });
       expect(metadata.title).toBe(page.seoTitle);
       expect(metadata.description).toBe(page.seoDescription);
-      expect(metadata.alternates).toEqual({ canonical: page.route });
+      expect(metadata.alternates).toEqual({
+        canonical: page.route,
+        types: { 'text/markdown': `${page.route}.md` },
+      });
     }
   });
 

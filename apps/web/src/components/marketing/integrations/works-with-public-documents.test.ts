@@ -1,7 +1,10 @@
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
-import { WORKS_WITH_PAGE_TOOLS } from '@/components/marketing/integrations/works-with-content';
+import {
+  WORKS_WITH_PAGE_TOOLS,
+  worksWithStatusHeadings,
+} from '@/components/marketing/integrations/works-with-content';
 import {
   WORKS_WITH_PUBLIC_DOCUMENTS,
   findWorksWithPublicDocument,
@@ -31,6 +34,7 @@ describe('works-with public documents', () => {
       if (tool.status === 'coming-soon') {
         expect(document.capability).toEqual({ kind: 'planned', provider: tool.slug });
         expect(metadataForPublicDocument(document).robots).toEqual({ index: false, follow: false });
+        expect(metadataForPublicDocument(document).alternates).toEqual({ canonical: tool.route });
         expect(sitemapUrls).not.toContain(url);
         expect(compact).not.toContain(url);
         expect(full).not.toContain(url);
@@ -42,6 +46,12 @@ describe('works-with public documents', () => {
         expect(sitemapUrls).toContain(url);
         expect(compact).toContain(url);
         expect(full).toContain(url);
+        expect(document.llms && document.llms.sections?.map((section) => section.title)).toEqual(
+          expect.arrayContaining([
+            worksWithStatusHeadings(tool).today,
+            worksWithStatusHeadings(tool).later,
+          ]),
+        );
       }
     }
   });

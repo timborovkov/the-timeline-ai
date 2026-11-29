@@ -118,6 +118,7 @@ export const TIMELINE_AGENT_HELP_SEARCH_TEXT = [
   'Connect your agent to what actually happened.',
   'Install one general Timeline skill that teaches agents how to retrieve, verify, and cite workspace evidence visible to the authorizing member.',
   'Install The Timeline plugin in Codex or Claude Code. One bundle adds the Timeline skill and the hosted Timeline MCP connection.',
+  'Gemini CLI: gemini mcp add --transport http timeline https://thetimeline.cc/api/mcp/server. VS Code / GitHub Copilot: Command Palette → MCP: Add Server → HTTP at that URL.',
   'Prefer a narrower setup? Install only the skill, or connect the MCP endpoint without the plugin.',
   'Skill only. Best for self-hosted Timeline or agents that already have an MCP connection.',
   'MCP only. Add the hosted Timeline URL, then sign in, choose a team, and approve the requested OAuth scopes in the browser.',

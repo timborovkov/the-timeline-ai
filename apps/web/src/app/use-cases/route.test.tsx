@@ -7,7 +7,7 @@ import UseCasesHubPage from '@/app/use-cases/page';
 import { USE_CASES } from '@/components/marketing/use-cases/content';
 
 describe('use-case routes', () => {
-  it('renders the hub with five jobs grouped by the reader’s goal', () => {
+  it('renders the hub with six jobs grouped by the reader’s goal', () => {
     const html = renderToStaticMarkup(<UseCasesHubPage />);
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
@@ -15,6 +15,7 @@ describe('use-case routes', () => {
     expect(html).toContain('data-use-cases-hub');
     expect(html).not.toContain('data-record-jobs');
     expect(html).toContain('Understand what happened');
+    expect(html).toContain('Work history');
     expect(html).toContain('Keep work moving');
     expect(html).toContain('Share the context');
     expect(html).toContain('Start free');
@@ -59,5 +60,21 @@ describe('use-case routes', () => {
     expect(html).toContain('A workspace admin manages delivery');
     expect(html).not.toContain('Who owns the next step');
     expect(html).not.toContain('find captured sources in Timeline');
+  });
+
+  it('keeps work history as a personal recap, not a timesheet', async () => {
+    const html = renderToStaticMarkup(
+      await UseCaseRoutePage({ params: Promise.resolve({ slug: 'work-history' }) }),
+    );
+
+    expect(html).toContain('See what you worked on.');
+    expect(html).toContain('What did I work on this week?');
+    expect(html).toContain('It is not a timesheet.');
+    expect(html).toContain('Does this track hours?');
+    expect(html).not.toContain('billable hour tracker');
+    expect(html).not.toContain('timesheet software');
+    expect(html).not.toContain('seamless');
+    expect(html).not.toContain('unlock');
+    expect(html).not.toContain('supercharge');
   });
 });

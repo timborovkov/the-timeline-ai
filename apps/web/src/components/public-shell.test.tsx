@@ -91,6 +91,7 @@ describe('PublicShell', () => {
     expect(html).toContain('Slack · Native sync');
     expect(html).toContain('Telegram · Capture');
     expect(html).toContain('Google Drive');
+    expect(html).toContain('Notion');
     expect(html).toContain('GitHub');
     expect(html).toContain('>Linear<');
     expect(html).toContain('Monday.com');
@@ -105,7 +106,10 @@ describe('PublicShell', () => {
     expect(html).not.toContain('Linear · Native sync');
     expect(html).not.toContain('MCP lookup');
     expect(html).not.toContain('href="/integrations/jira"');
-    expect(html).not.toContain('href="/integrations/notion"');
+    expect(html).toContain('href="/integrations/notion"');
+    expect(html).toContain('href="/faq"');
+    expect(html).toContain('href="/use-cases/work-history"');
+    expect(html).not.toContain('Notion · Native sync');
     expect(html).toContain('vs Day AI');
     expect(html).toContain('vs Suda');
     expect(html).toContain('vs MemoryCrow');
