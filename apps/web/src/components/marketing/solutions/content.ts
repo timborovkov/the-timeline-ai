@@ -81,7 +81,7 @@ export const SOLUTIONS: readonly SolutionContent[] = [
     route: SOLUTION_ROUTES.clientProjectHandoffs,
     seoTitle: 'Work handoffs with source evidence',
     seoDescription:
-      'Turn selected chats, meetings, emails, documents, tasks, and code into a current handoff with cited decisions, blockers, owners, and commitments.',
+      'Prepare the next owner with the customer promise, current delivery state and open follow-ups.',
     shortTitle: 'Client project handoffs',
     audienceLabel: 'Consulting and client delivery',
     eyebrow: 'Use case · Client handoffs',
@@ -89,13 +89,13 @@ export const SOLUTIONS: readonly SolutionContent[] = [
     summary:
       'The next owner can see what changed, why it changed and what is still open, with links into the captured Slack or Telegram conversations, email and calls.',
     answer: {
-      title: 'Build the handoff from the evidence the project already produced.',
-      body: 'Choose the conversations, meetings, email, documents, tasks, and code records that belong to the engagement. Timeline preserves them as separate, time-addressable evidence and can answer a bounded handoff question with citations. Review the cited result before sharing the handoff or acting on it.',
+      title: 'The promise, the progress and the next step.',
+      body: 'Ask about the project’s current state and open commitments. The next owner can follow the answer back to the conversations, documents and delivery work behind it.',
       checklist: [
-        'Decisions, including the source and the reasoning that survived',
+        'Decisions and why they were made',
         'Open blockers and unresolved questions instead of invented certainty',
         'Named owners, commitments, dates, and the evidence behind them',
-        'A citation path the incoming owner can inspect before acting',
+        'Sources the incoming owner can open for detail',
       ],
     },
     context: [

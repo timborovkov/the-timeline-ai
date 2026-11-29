@@ -8,7 +8,7 @@ export const PRODUCT_TOUR = {
   eyebrow: 'Product tour',
   title: 'Follow the work from source to answer.',
   summary:
-    'Start with an illustrative login issue, then explore product screenshots from a separate sample workspace.',
+    'Follow a reported issue into the shared record, then see the views your team uses to ask, review and follow up.',
   closingTitle: 'Start with one source.',
   closingBody: 'Connect a relevant source and ask about the work happening there.',
   steps: [
@@ -16,7 +16,7 @@ export const PRODUCT_TOUR = {
       index: '01',
       headline: 'Connect where the work happens.',
       caption:
-        'Link Telegram and Slack, forward email, and sync GitHub, Linear, Google Drive, Monday.com and Sentry.',
+        'Connect the conversations and tools for one project, including Slack, Telegram, GitHub, Linear, Drive, Notion or HubSpot.',
       file: '18-sources-light.png',
       alt: 'Sources page showing Telegram, Slack, email and synced tools connected to a workspace.',
       reshoot: undefined,

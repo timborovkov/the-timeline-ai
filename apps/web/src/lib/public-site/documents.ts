@@ -127,7 +127,7 @@ const TRUST_SECTIONS = [
   },
   {
     title: 'Website sources and scanning',
-    body: 'When a user requests a website scan, Firecrawl (SideGuide Technologies, Inc. d/b/a Firecrawl) fetches public pages of a website URL the user submits. Timeline sends that public URL; Firecrawl returns markdown. Firecrawl documents United States processing and a 24-hour crawl-result API window. Broader page-content retention is to be confirmed. Timeline does not enable Firecrawl Enterprise zero-data-retention.',
+    body: 'For requested website scans, including onboarding and configured recurring scans, Firecrawl (SideGuide Technologies, Inc. d/b/a Firecrawl) fetches public pages of a website URL the user submits. Timeline sends that public URL; Firecrawl returns markdown. Firecrawl documents United States processing and a 24-hour crawl-result API window. Broader page-content retention is to be confirmed. Timeline does not enable Firecrawl Enterprise zero-data-retention.',
   },
   {
     title: 'Analytics and third parties',
@@ -145,7 +145,7 @@ const TRUST_SECTIONS = [
   },
   {
     title: 'Deployment options',
-    body: 'Hosted Timeline cloud is operated by Timeline with the processors listed on the Trust page. Self-hosting uses the public GitHub repository under Elastic License 2.0 (source-available): use, modify, and self-host for your own organisation; do not offer it as a hosted/managed service to third parties; keep licensing notices. Self-hosted operators configure connectors and an OpenAI-compatible LLM endpoint. Timeline can also set up and maintain a managed on-premise or private-cloud deployment via the Enterprise enquiry form. This page does not invent certifications or SLAs that are not otherwise documented.',
+    body: 'Hosted Timeline cloud is operated by Timeline with the processors listed on the Trust page. Self-hosting uses the public GitHub repository under Elastic License 2.0 (source-available): use, modify, and self-host for your own organisation; do not offer it as a hosted/managed service to third parties; keep licensing notices. Self-hosted operators configure connectors and an OpenAI-compatible LLM endpoint. Timeline can also set up and maintain a managed on-premise or private-cloud deployment via the Enterprise enquiry form.',
     links: [
       {
         label: 'Inspect the public source repository',
@@ -294,6 +294,10 @@ const coreDocuments = definePublicDocuments('public-core', [
       fullSummary:
         'AI processing and optional native meeting capture use a shared monthly allowance. Team admins can opt into capped additional usage.',
       sections: [
+        {
+          title: 'Plans and usage',
+          body: 'Free supports up to three members and includes $4 of shared monthly usage at internal rates. Team is $10 per full member per month in USD, excluding taxes; each paid seat adds $12 to the monthly usage pool. AI processing consumes four times reported model cost. Native meeting capture consumes $0.03 per minute, including joining and waiting. These allowances are not cash credits.',
+        },
         {
           title: 'Questions',
           body: 'Membership, Included usage, and payment management.',

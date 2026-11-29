@@ -18,7 +18,7 @@ import { DirectoryStructuredData } from '@/components/marketing/integrations/con
 import styles from '@/components/marketing/integrations/integration-directory.module.css';
 import {
   NATIVE_WORKS_WITH_PAGES,
-  WORKS_WITH_TOOLS,
+  type WORKS_WITH_TOOLS,
 } from '@/components/marketing/integrations/works-with-content';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { ProviderLogo } from '@/components/provider-logo';
@@ -149,15 +149,16 @@ export function IntegrationDirectory() {
             </Link>
           </section>
           <section className={styles.section} aria-labelledby="planned">
-            <h2 id="planned">Coming later</h2>
-            <p>Native capture is planned for these sources.</p>
-            <div className={styles.rows}>
-              {WORKS_WITH_TOOLS.filter((tool) => tool.status === 'coming-soon').map((tool) => (
-                <ToolRow key={tool.slug} tool={tool} />
-              ))}
-            </div>
+            <h2 id="planned">Need another connection?</h2>
+            <p>
+              Jira, Attio and Pipedrive capture is planned and unavailable.{' '}
+              <Link href="/help/support" className="underline underline-offset-4">
+                Request an integration
+              </Link>
+              .
+            </p>
             <details className={styles.context}>
-              <summary>All planned native integrations</summary>
+              <summary>Planned connections</summary>
               <p>{tiers.plannedProviders.join(', ')}</p>
             </details>
           </section>

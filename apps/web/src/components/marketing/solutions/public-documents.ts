@@ -59,35 +59,16 @@ function solutionLlmsSections(solution: SolutionContent): readonly PublicLlmsCon
       items: solution.answer.checklist,
     },
     {
-      title: 'Workflow',
-      body: 'Use an explicit evidence boundary, preserve chronology, ask a bounded question, and review the cited result.',
-      items: solution.workflow.map(
-        (step) => `${step.title}: ${step.body}${moreLinkText(step.more)} Output: ${step.output}`,
-      ),
+      title: 'What the next owner needs',
+      body: 'Bring the customer promise, current delivery state and open follow-ups together. Verify access, deployment state and customer acceptance with the incoming owner.',
+      links: [
+        { label: 'Project handoff workflow', href: '/use-cases/onboarding-and-repeat-questions' },
+      ],
     },
-    {
-      title: 'Evidence roles and boundaries',
-      body: 'Each source keeps a distinct role. Connection or capture does not make every record available or every claim true.',
-      items: solution.evidenceRoles.map(
-        (source) =>
-          `${source.label} — ${source.role}. Includes: ${source.includes} Boundary: ${source.boundary}`,
-      ),
-    },
-    {
-      title: 'Questions this solution can answer',
-      body: 'Start with a named project, account, or reporting window and request citations for factual claims.',
-      items: solution.questions,
-    },
-    {
-      title: 'Example answer',
-      body: `${solution.example.title} ${solution.example.body}`,
-      items: [...solution.example.claims, solution.example.note],
-    },
-    {
-      title: 'Current limitations',
-      body: 'These boundaries prevent a cited answer from being mistaken for complete or automatically authoritative truth.',
-      items: solution.limitations,
-    },
+    ...solution.faqs.map((faq) => ({
+      title: faq.question,
+      body: `${faq.answer}${moreLinkText(faq.more)}`,
+    })),
   ];
 }
 

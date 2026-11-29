@@ -61,7 +61,7 @@ export const WORKS_WITH_TOOLS: readonly WorksWithTool[] = [
       'Native Linear ingest is live for selected teams. Ask what blocked a project and inspect the Linear event beside the Slack thread or call that named it. Timeline does not create, edit, assign or reprioritize Linear issues through this sync.',
     later: 'Keep using Linear for issue workflow, boards, cycles and assignees.',
     gettingStarted:
-      'If you are still proving the work record, you may not need Linear yet. Start with one Slack channel or Telegram group. Add Linear when issue movement should sit in the same chronology as the conversation.',
+      'Connect Linear, select a team, and ask an admin to activate its source. Add the project conversation to understand the context around issue changes.',
     whenAloneBetter:
       'Stay in Linear alone when issue tracking is the whole job: boards, cycles, assignees and workflow. The Timeline is the conversation and cross-tool record around that work, not a second issue tracker.',
     nativeConnector: true,
@@ -108,9 +108,9 @@ export const WORKS_WITH_TOOLS: readonly WorksWithTool[] = [
     today:
       'Timeline captures the current text of selected pages and observes later changes. An admin can link an individual project page to its Timeline project.',
     later:
-      'When a linked page’s Launch date changes, review the proposed project due date in Timeline.',
+      'Keep editing page text, database properties and permissions in Notion. A linked project page can provide evidence for a proposed Timeline due-date change.',
     gettingStarted:
-      'You may not need a whole database. Start with one project page and its launch date.',
+      'Start with one project page. Confirm its initial capture, make a change in Notion, and inspect the later captured version.',
     whenAloneBetter:
       'Stay in Notion alone when your team only needs to edit and organize the wiki.',
     nativeConnector: false,

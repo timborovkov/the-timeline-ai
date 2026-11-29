@@ -11,9 +11,7 @@ describe('solution page template', () => {
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain(solution.title);
     expect(html).toContain('Start with the answer');
-    expect(html).toContain('Turn selected work into a reviewable answer.');
-    expect(html).toContain('Give each source one honest job.');
-    expect(html).toContain('What this cannot prove.');
+    expect(html).toContain('What the next owner needs');
     expect(html).toContain('application/ld+json');
     expect(html).toContain('aria-label="Breadcrumb"');
     expect(html).toContain(`href="${solution.cta.href}"`);

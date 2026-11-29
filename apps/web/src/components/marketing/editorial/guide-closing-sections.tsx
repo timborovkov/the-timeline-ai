@@ -11,16 +11,6 @@ import { EditorialSectionHeading } from '@/components/marketing/editorial/editor
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
-import { SupportMailto } from '@/components/support-email-provider';
-import {
-  GITHUB_BUG_REPORT_URL,
-  GITHUB_CONTRIBUTING_URL,
-  GITHUB_SECURITY_URL,
-} from '@/lib/support-links';
-
-const supportLinkClass =
-  'rounded-sm text-fg transition-colors hover:text-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
-
 export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
   return (
     <>
@@ -101,85 +91,17 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
               </Link>
             );
           })}
-          <Link
-            href="/trust"
-            className="group bg-bg p-6 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:p-8"
-          >
-            <p className="font-mono text-[0.62rem] tracking-[0.12em] text-signal uppercase">
-              Trust and data privacy
-            </p>
-            <h3 className={`${heading.cardTitle} mt-5 max-w-xl text-xl sm:text-2xl`}>
-              See where data goes, who can access it, and how AI routing stays private.
-            </h3>
-            <span className="mt-7 inline-flex items-center gap-2 text-sm font-semibold">
-              Review the trust model
-              <ArrowRight aria-hidden="true" className="size-4" />
-            </span>
-          </Link>
-          <Link
-            href={HOW_IT_WORKS_ROUTE}
-            className="group bg-bg p-6 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:p-8"
-          >
-            <p className="font-mono text-[0.62rem] tracking-[0.12em] text-signal uppercase">
-              How Timeline works
-            </p>
-            <h3 className={`${heading.cardTitle} mt-5 max-w-xl text-xl sm:text-2xl`}>
-              See how source records become a cited answer.
-            </h3>
-            <span className="mt-7 inline-flex items-center gap-2 text-sm font-semibold">
-              Back to the overview
-              <ArrowRight aria-hidden="true" className="size-4" />
-            </span>
-          </Link>
         </div>
       </section>
 
-      <section className="border-t border-border">
-        <div className="mx-auto grid max-w-5xl gap-5 px-4 py-10 sm:px-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-          <div>
-            <h2 className={`${heading.h2} text-lg`}>Need help with this guide?</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-fg-muted">
-              Keep account details and sensitive reports private. Public issues must not contain
-              customer content, personal data, credentials, or private URLs. How AI routing stays
-              private is on the{' '}
-              <Link className={supportLinkClass} href="/trust">
-                Trust page
-              </Link>
-              .
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold md:justify-end">
-            <Link className={supportLinkClass} href="/help/support">
-              Contact support
-            </Link>
-            <SupportMailto className={supportLinkClass}>Email support</SupportMailto>
-            <a
-              className={supportLinkClass}
-              href={GITHUB_BUG_REPORT_URL}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Report a bug
-            </a>
-            <a
-              className={supportLinkClass}
-              href={GITHUB_SECURITY_URL}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Security
-            </a>
-            <a
-              className={supportLinkClass}
-              href={GITHUB_CONTRIBUTING_URL}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Contribute
-            </a>
-          </div>
-        </div>
-      </section>
+      <nav
+        aria-label="Guide resources"
+        className="mx-auto flex max-w-5xl flex-wrap gap-6 px-4 pb-10 text-sm underline underline-offset-4 sm:px-6"
+      >
+        <Link href="/help">Setup and help</Link>
+        <Link href="/trust">Trust and data privacy</Link>
+        <Link href={HOW_IT_WORKS_ROUTE}>How it works</Link>
+      </nav>
 
       <MarketingCtaBand
         title={guide.cta.title}

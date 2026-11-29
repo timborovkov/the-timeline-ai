@@ -15,7 +15,7 @@ export const AGENTS_HUB = {
     index: '01',
     label: 'Read and write',
     title: 'Agents read the context, and they write updates.',
-    body: 'An agent’s note becomes attributed evidence. It does not change canonical records directly. A later answer can cite what the agent reported.',
+    body: 'An agent’s note becomes attributed evidence. It does not directly change a task, project or decision. A later answer can cite what the agent reported.',
     paths: [
       {
         name: 'timeline.remember',

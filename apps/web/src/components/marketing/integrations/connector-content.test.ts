@@ -98,11 +98,11 @@ describe('connector content manifest', () => {
     if (!slack) throw new Error('expected Slack connector');
 
     const limitations = slack.limitations.join(' ');
-    expect(limitations).toContain('looks back 14 days');
+    expect(limitations).toContain('looks back 48 hours');
     expect(limitations).toContain('new replies whose thread root is older than that window');
     expect(limitations).toContain('Slack history is processed in bounded batches');
     expect(limitations).toContain('Unfinished pages retain a continuation');
-    expect(limitations).toContain('14-day recent lookback still limits recovery');
+    expect(limitations).toContain('48-hour recent lookback still limits recovery');
     expect(limitations).toContain('remain the first-observed snapshot');
     expect(limitations).toContain('Slack thread replies retain a page continuation');
     expect(limitations).toContain('Large threads can take multiple jobs');
@@ -162,7 +162,7 @@ describe('connector content manifest', () => {
     );
     expect(githubClaims).toContain('returns to a previously captured combination');
     expect(githubClaims).toContain('reuses the earlier immutable row');
-    expect(githubClaims).toContain('scheduled reconciliation runs every six hours');
+    expect(githubClaims).toContain('scheduled reconciliation runs daily');
     expect(githubClaims).toContain('GitHub App installation discovery is paginated');
     expect(githubClaims).toContain('No broader OAuth credential is substituted');
 
@@ -177,7 +177,7 @@ describe('connector content manifest', () => {
     expect(linear.limitations.join(' ')).toContain('Page checkpoints preserve unfinished scans');
     expect(linear.limitations.join(' ')).toContain('continuation');
     expect(linear.limitations.join(' ')).toContain('multiple jobs');
-    expect(linear.limitations.join(' ')).toContain('runs every six hours');
+    expect(linear.limitations.join(' ')).toContain('runs daily');
     expect(linear.limitations.join(' ')).toContain(
       'retains issue status for at most 5,000 issue IDs',
     );
@@ -191,9 +191,9 @@ describe('connector content manifest', () => {
     expect(monday.limitations.join(' ')).toContain('Activity-log pages are processed');
     expect(monday.limitations.join(' ')).toContain('lag Monday.com by up to 24 hours');
     expect(monday.limitations.join(' ')).toContain(
-      'Scheduled Monday.com board reconciliation runs every hour',
+      'Scheduled Monday.com board reconciliation runs daily',
     );
-    expect(monday.limitations.join(' ')).toContain('remain stale for nearly an hour');
+    expect(monday.limitations.join(' ')).toContain('remain stale for a day');
     expect(monday.limitations.join(' ')).toContain(
       'Polling item keys change only when the normalized lifecycle bucket changes',
     );
@@ -284,7 +284,7 @@ describe('connector content manifest', () => {
     const publicClaims = JSON.stringify(drive);
 
     expect(drive.slug).toBe('google-drive');
-    expect(drive.lastReviewed).toBe('2026-11-12');
+    expect(drive.lastReviewed).toBe('2026-11-29');
     expect(publicClaims).toContain('My Drive');
     expect(publicClaims).toContain('shared drives');
     expect(publicClaims).toContain('changes.watch');

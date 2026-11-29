@@ -10,7 +10,7 @@ export const WORK_VIEWS = [
   {
     title: 'Customer context',
     href: '/use-cases/customer-context',
-    body: 'Keep people, companies, deals and follow-ups together.',
+    body: 'See customer commitments, delivery progress and open follow-ups together.',
   },
   {
     title: 'Calendar',
@@ -37,6 +37,11 @@ export const FEATURE_GROUPS = [
         title: 'Questions with sources',
         href: '/product-tour',
         body: 'Ask what changed or what needs attention and check the evidence behind the answer.',
+      },
+      {
+        title: 'Records that stay current',
+        href: '/help/work',
+        body: 'Eligible routine changes apply under workspace policy. Open the history for applied changes and Approvals for decisions.',
       },
       {
         title: 'Daily updates',

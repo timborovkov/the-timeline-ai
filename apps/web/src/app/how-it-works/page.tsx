@@ -125,11 +125,16 @@ export default function HowItWorksPage() {
                 Start with a question your team already knows how to verify.
               </h2>
               <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-fg-muted">
-                These examples show the method on common cross-tool questions. The sources stay
-                distinct, and every conclusion keeps its evidence attached.
+                Follow a decision, catch up on the day, or give an agent the context to continue.
               </p>
               <div className="mt-10 border-y border-border">
-                {EDITORIAL_GUIDES.map((guide, index) => (
+                {EDITORIAL_GUIDES.filter((guide) =>
+                  [
+                    'decision-log-template',
+                    'automate-daily-team-updates-in-slack',
+                    'shared-team-memory-for-claude-code',
+                  ].includes(guide.slug),
+                ).map((guide, index) => (
                   <Link
                     key={guide.route}
                     href={guide.route}

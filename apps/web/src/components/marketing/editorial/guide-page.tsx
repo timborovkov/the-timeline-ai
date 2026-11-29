@@ -4,13 +4,13 @@ import Link from 'next/link';
 import { START_FREE_HREF } from '@/components/marketing/copy';
 import type { EditorialGuide } from '@/components/marketing/editorial/content';
 import { GUIDES_ROUTE } from '@/components/marketing/editorial/content';
-import { DirectAnswer } from '@/components/marketing/editorial/direct-answer';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { GuideClosingSections } from '@/components/marketing/editorial/guide-closing-sections';
 import { GuideComparison } from '@/components/marketing/editorial/guide-comparison';
 import { GuideExampleTable, GuideFieldCards } from '@/components/marketing/editorial/guide-example';
 import { GuideMethodSections } from '@/components/marketing/editorial/guide-method-sections';
+import { ProvenanceDiagram } from '@/components/marketing/editorial/provenance-diagram';
 import { TelegramGroupIllustration } from '@/components/marketing/editorial/telegram-group-illustration';
 import { findConnectorByName } from '@/components/marketing/integrations/connector-content';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
@@ -61,7 +61,7 @@ export function EditorialGuidePage({ guide }: { guide: EditorialGuide }) {
               </li>
             </ol>
           </nav>
-          <div className={styles.heroGrid}>
+          <div className="max-w-4xl">
             <div>
               <h1 className={styles.guideTitle}>{guide.title}</h1>
               <p className="mt-7 max-w-2xl text-lg leading-8 text-fg-muted sm:text-xl">
@@ -91,12 +91,21 @@ export function EditorialGuidePage({ guide }: { guide: EditorialGuide }) {
                 />
               </div>
             </div>
-            <DirectAnswer answer={guide.answer} />
           </div>
         </header>
 
         {guide.fields ? <GuideFieldCards fields={guide.fields} /> : null}
         {guide.exampleTable ? <GuideExampleTable example={guide.exampleTable} /> : null}
+
+        {guide.illustration?.kind === 'telegram-group' ? (
+          <TelegramGroupIllustration illustration={guide.illustration} />
+        ) : null}
+
+        {!guide.exampleTable && !guide.illustration ? (
+          <section aria-label="Worked example" className="mx-auto max-w-6xl px-4 pb-12 sm:px-6">
+            <ProvenanceDiagram diagram={guide.diagram} />
+          </section>
+        ) : null}
 
         <section className="border-y border-border bg-surface/45">
           <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-16">
@@ -109,19 +118,15 @@ export function EditorialGuidePage({ guide }: { guide: EditorialGuide }) {
           </div>
         </section>
 
-        <GuideComparison comparison={guide.comparison} />
+        {guide.comparison ? <GuideComparison comparison={guide.comparison} /> : null}
 
-        {guide.illustration?.kind === 'telegram-group' ? (
-          <TelegramGroupIllustration illustration={guide.illustration} />
-        ) : null}
-
+        <GuideMethodSections guide={guide} />
         {guide.screenshots && guide.screenshots.length > 0 ? (
           <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
             <MarketingScreenshotBlock shots={guide.screenshots} priorityFirst />
           </div>
         ) : null}
 
-        <GuideMethodSections guide={guide} />
         <GuideClosingSections guide={guide} />
       </article>
     </main>

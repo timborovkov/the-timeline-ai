@@ -29,7 +29,7 @@ describe('agents marketing copy', () => {
       expect(AGENTS_HUB.readOut.toolsIntro).toContain(tool);
     }
     expect(copy).toContain('attributed evidence');
-    expect(copy).toContain('does not change canonical records');
+    expect(copy).toContain('does not directly change a task, project or decision');
     expect(copy).toContain('tli_');
     expect(copy).toContain('one-time URL');
     expect(copy).toContain('agent:ask');

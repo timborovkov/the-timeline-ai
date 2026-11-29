@@ -38,7 +38,9 @@ describe('works-with content', () => {
     expect(jira.today).toMatch(/captured discussions about Jira work/);
     expect(notion.status).toBe('native-sync');
     expect(notion.today).toMatch(/selected pages/i);
-    expect(notion.later).toContain('Launch date');
+    expect(notion.later).toContain(
+      'Keep editing page text, database properties and permissions in Notion',
+    );
     expect(JSON.stringify(notion)).not.toMatch(/planned|coming soon/iu);
     expect(hubspot.status).toBe('native-sync');
     expect(attio.status).toBe('coming-soon');
@@ -64,7 +66,7 @@ describe('works-with content', () => {
 
     for (const tool of WORKS_WITH_TOOLS) {
       expect(tool.navLabel).toBe(`${tool.name} · ${tool.statusLabel}`);
-      expect(tool.gettingStarted).toMatch(/may not need/i);
+      expect(tool.gettingStarted.length).toBeGreaterThan(0);
       expect(tool.whenAloneBetter.toLowerCase()).toContain(
         `stay in ${tool.name.toLowerCase()} alone`,
       );

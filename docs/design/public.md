@@ -421,28 +421,25 @@ and Telegram capture workflows. Use the shared
 editorial shell, a short introduction and a responsive guide-card grid. Each
 card draws its title, outcome and integrations from the editorial guide model,
 and its visible last-reviewed date from the public-document metadata. No search
-or filters are needed for the current collection. Guides answer a search
-question first. Each public question has one owning page; other pages give a
-one-line summary and a link instead of repeating the procedure. Guides own their
-search intent. `/how-it-works` owns capture, Ask, and Approvals. `/integrations/*`
-own connector setup. When the query is a worked example, field cards and a styled
-example table sit immediately after the hero; the rows show filled example data and
-never a copy-paste fill-in form. Then the problem, a comparison table that ends
-on The Timeline, product screenshots, numbered setup steps, source cards only
-when the walkthrough has two or more sources, and a closing call to action.
-Source cards fill the row so an odd last count is still a complete row, not an
-empty panel. A single source’s unique capture limit and integration link belong
-in a setup step or Limits, not a one-card grid. The closing block is the
-walkthrough’s tagline, supporting sentence, and Start free; do not render that
-tagline as a separate full-width section. Limits stay in one short section near
-the end, at most two page-specific items, and may be omitted. How AI routing stays private belongs on Trust, linked from
-the guide footer, not copied into every FAQ. Telegram work-group capture may
-include a bot mock of an /ask reply in a bound group, with a plain caption describing
-what the reply shows. Guide visuals do not carry illustrative or not-a-screenshot
-disclaimers. The footer
-Resources column links to Guides. Article breadcrumbs use Home → Guides → Article, with a Browse
-all guides link beside related walkthroughs. `/how-it-works` remains the product
-explanation; existing article URLs remain canonical.
+or filters are needed for the current collection. Guides answer a reader’s question with a short explanation and a worked example.
+Group the directory by catching up, recovering decisions, handing over and agent
+context. A guide uses only the sections its topic needs: a decision history,
+checklist, conversation, product view or source-to-answer diagram. Comparison
+tables are optional. Do not require a second hero answer, field inventory,
+source-card grid or “Output” column. Keep setup steps short and link to the
+owning help page for troubleshooting. Related links are limited to two guides;
+help, Trust and How it works are quiet links beside one closing CTA.
+
+Comparison pages use the same public type and spacing with a concise side-by-side
+workflow table. Keep first-party references and review dates in a disclosure.
+Give each product a practical fit statement. Lead the directory with shared
+context, meetings and updates; adjacent sales/search evaluations are secondary.
+Keep established URLs until traffic and backlink evidence supports retirement.
+
+Slack, Telegram and updates each have a task-focused setup guide in Help. State
+chat audience boundaries before people bind a group or enable shared delivery.
+Markdown summaries are explicitly labelled as abridged and link to the complete
+HTML page; legal summaries are never presented as the policy itself.
 
 ## Search and social previews
 

@@ -1,4 +1,9 @@
-import { FREE_ALLOWANCES, TEAM_MONTHLY_SEAT_CENTS } from '@timeline/shared/billing/catalog';
+import {
+  FREE_ALLOWANCES,
+  TEAM_MONTHLY_SEAT_CENTS,
+  FREE_MONTHLY_USAGE_CENTS,
+  TEAM_MONTHLY_USAGE_PER_SEAT_CENTS,
+} from '@timeline/shared/billing/catalog';
 import Link from 'next/link';
 
 import styles from '@/components/marketing/pricing-page.module.css';
@@ -13,7 +18,7 @@ export function PricingPlanGrid() {
         <p className={styles.priceNote}>No card required.</p>
         <ul>
           <li>Up to {FREE_ALLOWANCES.activeMembers} members</li>
-          <li>One monthly Included usage allowance per workspace</li>
+          <li>${FREE_MONTHLY_USAGE_CENTS / 100} in monthly Included usage per workspace</li>
           <li>Community support</li>
         </ul>
         <PublicSessionBranch
@@ -41,7 +46,9 @@ export function PricingPlanGrid() {
         </p>
         <p className={styles.priceNote}>Starts with one member.</p>
         <ul>
-          <li>Each paid member adds to the shared Included usage allowance</li>
+          <li>
+            ${TEAM_MONTHLY_USAGE_PER_SEAT_CENTS / 100} in monthly Included usage per paid member
+          </li>
           <li>Optional extra usage with a monthly cap</li>
           <li>Priority email support</li>
         </ul>

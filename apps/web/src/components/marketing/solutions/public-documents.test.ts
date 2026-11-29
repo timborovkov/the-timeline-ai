@@ -52,7 +52,7 @@ describe('solution public documents', () => {
         `[${solution.shortTitle}](${SITE_URL}${solution.route}.md): ${solution.seoDescription}`,
       );
       expect(full).toContain(`URL: ${SITE_URL}${solution.route}`);
-      expect(full).toContain(solution.limitations[0]);
+      expect(full).toContain('Verify access, deployment state and customer acceptance');
     }
   });
 

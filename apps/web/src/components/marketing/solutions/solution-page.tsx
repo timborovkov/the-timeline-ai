@@ -2,10 +2,8 @@ import { ArrowRight, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 
 import { DirectAnswer } from '@/components/marketing/editorial/direct-answer';
-import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import styles from '@/components/marketing/editorial/editorial.module.css';
-import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import { MarketingScreenshotBlock } from '@/components/marketing/product-screenshot';
 import heading from '@/components/marketing/public-heading.module.css';
 import { type SolutionContent } from '@/components/marketing/solutions/content';
@@ -76,153 +74,54 @@ export function SolutionPage({ solution }: { solution: SolutionContent }) {
           </div>
         </section>
 
-        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
-          <EditorialSectionHeading
-            title="Turn selected work into a reviewable answer."
-            intro="The same four-part discipline keeps the result useful: define the evidence, preserve its sequence, ask a bounded question, and verify before acting."
-          />
-          <ol className="mt-12 grid gap-0 lg:grid-cols-2 lg:gap-x-16">
-            {solution.workflow.map((step) => (
-              <li
-                key={step.index}
-                className={`${styles.workflowStep} grid grid-cols-[2rem_1fr] gap-5 pb-10`}
-              >
-                <span className={`${styles.workflowIndex} font-mono text-xs`} aria-hidden="true">
-                  {step.index}
-                </span>
-                <div>
-                  <h3 className={`${heading.cardTitle} text-xl`}>{step.title}</h3>
-                  <p className="mt-3 text-sm leading-7 text-fg-muted sm:text-base">{step.body}</p>
-                  <EditorialMoreLink more={step.more} />
-                  <p className="mt-4 border-l border-signal pl-4 font-mono text-xs leading-6 text-fg-muted">
-                    Output · {step.output}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <section className="border-y border-border bg-surface/45">
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
-            <EditorialSectionHeading
-              title="Give each source one honest job."
-              intro="Citations are most useful when the answer preserves what each source can establish—and what it cannot."
-            />
-            <div className="mt-12 grid gap-px bg-border lg:grid-cols-3">
-              {solution.evidenceRoles.map((source) => (
-                <article key={source.label} className="flex flex-col bg-bg p-6 sm:p-8">
-                  <p className="font-mono text-[0.68rem] tracking-[0.14em] text-signal uppercase">
-                    {source.label}
-                  </p>
-                  <h3 className={`${heading.cardTitle} mt-5 text-xl`}>{source.role}</h3>
-                  <p className="mt-4 text-sm leading-7 text-fg-muted">{source.includes}</p>
-                  <div className="mt-6 border-t border-border pt-5">
-                    <p className="font-mono text-[0.62rem] tracking-[0.12em] text-fg-muted uppercase">
-                      Boundary
-                    </p>
-                    <p className="mt-3 text-sm leading-6 text-fg-muted">{source.boundary}</p>
-                  </div>
-                  {source.href ? (
-                    <Link
-                      href={source.href}
-                      className={`${focusLink} mt-6 inline-flex items-center gap-2 self-start text-sm font-medium`}
-                    >
-                      Inspect this source boundary
-                      <ArrowRight aria-hidden="true" className="size-4" />
-                    </Link>
-                  ) : null}
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="mx-auto grid max-w-6xl gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-[0.78fr_1.22fr]">
-          <div>
-            <EditorialSectionHeading
-              title="Start with a question that has edges."
-              intro="Name the subject, the time window, the output, and the standard of evidence."
-            />
-            <ul className="mt-9 grid gap-3">
-              {solution.questions.map((question) => (
-                <li
-                  key={question}
-                  className="border-l border-border-strong py-2 pl-5 text-sm leading-7 text-fg-muted"
-                >
-                  “{question}”
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <aside className={`${styles.promptBlock} p-7 sm:p-9`} aria-label={solution.example.label}>
-            <div className="relative z-10">
-              <p className="font-mono text-[0.68rem] tracking-[0.14em] text-signal uppercase">
-                {solution.example.label}
-              </p>
-              <h2 className={`${heading.h2} mt-5 max-w-2xl text-2xl sm:text-3xl`}>
-                {solution.example.title}
-              </h2>
-              <p className="mt-5 max-w-2xl text-base leading-7 text-fg-muted">
-                {solution.example.body}
-              </p>
-              <ol className="mt-8 grid gap-3">
-                {solution.example.claims.map((claim, index) => (
-                  <li key={claim} className="grid grid-cols-[1.6rem_1fr] gap-3 text-sm leading-6">
-                    <span className="grid size-6 place-items-center rounded-full border border-signal font-mono text-[0.62rem] text-signal">
-                      {index + 1}
-                    </span>
-                    <span>{claim}</span>
-                  </li>
-                ))}
-              </ol>
-              <p className="mt-8 border-t border-border pt-5 font-mono text-[0.65rem] leading-5 text-fg-muted">
-                {solution.example.note}
-              </p>
-            </div>
-          </aside>
-        </section>
-
-        <section className="border-y border-border bg-surface/45">
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
-            <EditorialSectionHeading
-              title="What this cannot prove."
-              intro="A useful work record makes the gaps inspectable. It does not turn missing evidence into confidence."
-            />
-            <ul className="mt-10 grid gap-px bg-border sm:grid-cols-2">
-              {solution.limitations.map((limitation, index) => (
-                <li key={limitation} className="bg-bg p-6 text-sm leading-7 text-fg-muted sm:p-7">
-                  <span className="mr-3 font-mono text-xs text-signal">
-                    {String(index + 1).padStart(2, '0')}
-                  </span>
-                  {limitation}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
-        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
-          <EditorialSectionHeading title="Common questions." />
-          <div className="mt-10 divide-y divide-border border-y border-border">
-            {solution.faqs.map((faq) => (
-              <details key={faq.question} className="group py-1">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-6 rounded-sm py-5 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden">
-                  {faq.question}
-                  <span aria-hidden="true" className="font-mono text-signal group-open:rotate-45">
-                    +
-                  </span>
-                </summary>
-                <div className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
-                  <p>{faq.answer}</p>
-                  <EditorialMoreLink more={faq.more} />
-                </div>
-              </details>
+        <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+          <h2 className={`${heading.h2} text-2xl`}>What the next owner needs</h2>
+          <div className="mt-8 grid gap-6 sm:grid-cols-3">
+            {[
+              [
+                'The promise',
+                'Agreed scope, acceptance criteria and the next customer commitment.',
+              ],
+              [
+                'The current work',
+                'What is delivered, what remains open and who owns the follow-up.',
+              ],
+              [
+                'The context',
+                'The decisions and source conversations that explain the current plan.',
+              ],
+            ].map(([title, body]) => (
+              <div key={title} className="rounded-md border border-border p-6">
+                <h3 className="font-medium">{title}</h3>
+                <p className="mt-3 text-sm leading-7 text-fg-muted">{body}</p>
+              </div>
             ))}
           </div>
+          <p className="mt-8 max-w-2xl leading-7 text-fg-muted">
+            Ask for a handover from the captured project context, then walk through it with the
+            incoming owner. Verify access, deployment state and customer acceptance directly.
+          </p>
+          <Link
+            href="/use-cases/onboarding-and-repeat-questions"
+            className="mt-6 inline-flex min-h-11 items-center gap-2 underline underline-offset-4"
+          >
+            See the project handoff workflow <ArrowRight aria-hidden="true" className="size-4" />
+          </Link>
         </section>
 
+        <section className="mx-auto max-w-6xl px-4 pb-12 sm:px-6" aria-label="Handoff questions">
+          {solution.faqs.map((faq) => (
+            <details key={faq.question} className="border-t border-border py-4">
+              <summary className="cursor-pointer py-2 font-medium">{faq.question}</summary>
+              <p className="max-w-3xl py-3 text-sm leading-7 text-fg-muted">{faq.answer}</p>
+              {faq.more ? (
+                <Link href={faq.more.href} className="underline underline-offset-4">
+                  {faq.more.label}
+                </Link>
+              ) : null}
+            </details>
+          ))}
+        </section>
         <SolutionPageRelated related={solution.related} furtherReading={solution.furtherReading} />
         <SolutionPageCta cta={solution.cta} />
       </article>

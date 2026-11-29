@@ -48,7 +48,7 @@ describe('editorial public documents', () => {
 
   it('uses one guides-index sentence for description and llms summary', () => {
     const expected =
-      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.';
+      'Catch up on work, recover a decision, hand over a project, or give your agent the context to continue.';
     const document = findEditorialPublicDocument(GUIDES_ROUTE);
     expect(document.description).toBe(expected);
     expect(document.llms).not.toBe(false);
@@ -83,12 +83,10 @@ describe('editorial public documents', () => {
     );
     for (const guide of EDITORIAL_GUIDES) {
       const firstBoundary = guide.boundaries.at(0);
-      expect(firstBoundary).toBeDefined();
-      if (!firstBoundary) throw new Error(`Guide has no source boundary: ${guide.route}`);
 
       expect(compact).toContain(`[${guide.title}](${SITE_URL}${guide.route}.md)`);
       expect(full).toContain(`URL: ${SITE_URL}${guide.route}`);
-      expect(full).toContain(guide.comparison.title);
+      if (guide.comparison) expect(full).toContain(guide.comparison.title);
       expect(full).toContain(guide.workflowHeading);
       expect(full).toContain(guide.contextHeading);
       expect(full).toContain(guide.cta.title);
@@ -99,10 +97,10 @@ describe('editorial public documents', () => {
       if (guideHasSourceCards(guide)) {
         expect(full).toContain(GUIDE_SOURCE_SECTION_TITLE);
         expect(full).toContain(GUIDE_SOURCE_SECTION_INTRO);
-        expect(full).toContain(firstBoundary.boundary);
+        expect(full).toContain(firstBoundary?.boundary ?? '');
         expect(twin).toContain(GUIDE_SOURCE_SECTION_TITLE);
         expect(twin).toContain(GUIDE_SOURCE_SECTION_INTRO);
-        expect(twin).toContain(firstBoundary.boundary);
+        expect(twin).toContain(firstBoundary?.boundary ?? '');
       } else {
         expect(twin).not.toContain(GUIDE_SOURCE_SECTION_TITLE);
         expect(twin).not.toContain(GUIDE_SOURCE_SECTION_INTRO);

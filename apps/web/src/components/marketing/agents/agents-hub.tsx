@@ -53,14 +53,11 @@ export function AgentsHubPage() {
           <div>
             <h2 id="report-in-title">{AGENTS_HUB.reportIn.title}</h2>
             <p>{AGENTS_HUB.reportIn.body}</p>
-            <dl className={styles.paths}>
-              {AGENTS_HUB.reportIn.paths.map((path) => (
-                <div key={path.name}>
-                  <dt>{path.name.includes('.') ? <code>{path.name}</code> : path.name}</dt>
-                  <dd>{path.body}</dd>
-                </div>
-              ))}
-            </dl>
+            <p>
+              <Link href="/help/agents" className={styles.textLink}>
+                Set up access and progress notes
+              </Link>
+            </p>
           </div>
           <aside className={styles.note} aria-label={AGENTS_HUB.example.label}>
             <h3>{AGENTS_HUB.example.title}</h3>
@@ -97,6 +94,14 @@ export function AgentsHubPage() {
               {AGENTS_HUB.readOut.body}
             </p>
             <pre>{TIMELINE_MCP_COMMAND}</pre>
+            <dl className={styles.paths}>
+              {AGENTS_HUB.reportIn.paths.map((path) => (
+                <div key={path.name}>
+                  <dt>{path.name.includes('.') ? <code>{path.name}</code> : path.name}</dt>
+                  <dd>{path.body}</dd>
+                </div>
+              ))}
+            </dl>
             <ul>
               <li>{AGENTS_HUB.readOut.toolsIntro}</li>
               {AGENTS_HUB.readOut.facts.map((fact) => (

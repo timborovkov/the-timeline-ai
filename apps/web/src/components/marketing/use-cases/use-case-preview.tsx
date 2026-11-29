@@ -8,7 +8,7 @@ const previews = {
     title: 'Your team’s daily update',
     label: 'What changed. What needs attention.',
     rows: [
-      ['Shipped', 'Migration callback merged'],
+      ['Merged', 'Migration callback'],
       ['Decided', 'Onboarding copy approved'],
       ['Blocked', 'SSO validation before launch'],
     ],
@@ -35,10 +35,10 @@ const previews = {
     title: 'A customer, in context.',
     label: 'People, commitments and open questions.',
     rows: [
-      ['Stakeholder', 'Maya Chen · Technical evaluation'],
-      ['Interest', 'Two-region expansion option'],
-      ['Next commitment', 'Security answers before the review'],
-      ['Still unknown', 'Budget authority and purchase timing'],
+      ['Promised', 'Pilot export for customer validation'],
+      ['Progress', 'Implementation merged'],
+      ['Still open', 'Customer validation'],
+      ['Next step', 'Confirm the result before wider rollout'],
     ],
   },
   'task-board': {

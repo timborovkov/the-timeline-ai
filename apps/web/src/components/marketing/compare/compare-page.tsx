@@ -26,7 +26,10 @@ function ReviewDate({ date }: { date: string }) {
 }
 
 export function ComparePage({ page }: { page: ComparePageContent }) {
-  const related = COMPARE_PAGES.filter((candidate) => candidate.slug !== page.slug);
+  const related = COMPARE_PAGES.filter(
+    (candidate) =>
+      candidate.slug !== page.slug && ['GBrain', 'Granola', 'Geekbot'].includes(candidate.name),
+  ).slice(0, 2);
 
   return (
     <main id="main" tabIndex={-1} data-compare-route={page.route}>
@@ -51,42 +54,69 @@ export function ComparePage({ page }: { page: ComparePageContent }) {
           </p>
         </header>
 
-        <section className="border-y border-border bg-surface/45">
-          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[0.42fr_1fr]">
-            <EditorialSectionHeading
-              title={`What ${page.name} publishes.`}
-              intro={`Every ${page.name} fact below links to ${page.name}'s own site.`}
-            />
-            <ul className="grid gap-8">
+        <section className="mx-auto max-w-6xl px-4 pb-12 sm:px-6" aria-label="Comparison">
+          <div className="overflow-x-auto rounded-md border border-border">
+            <table className="w-full min-w-[36rem] border-collapse text-left text-sm leading-7">
+              <caption className="sr-only">
+                {page.name} and The Timeline compared by workflow
+              </caption>
+              <thead className="bg-surface">
+                <tr>
+                  <th scope="col" className="p-5">
+                    Your workflow
+                  </th>
+                  <th scope="col" className="p-5">
+                    {page.name}
+                  </th>
+                  <th scope="col" className="p-5">
+                    The Timeline
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {page.dimensions.map((row) => (
+                  <tr key={row.label} className="border-t border-border align-top">
+                    <th scope="row" className="p-5 font-medium">
+                      {row.label}
+                    </th>
+                    <td className="w-2/5 p-5 text-fg-muted">{row.competitor}</td>
+                    <td className="w-2/5 p-5 text-fg-muted">{row.timeline}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <details className="mt-6 text-sm leading-7 text-fg-muted">
+            <summary className="cursor-pointer py-2 font-medium text-fg focus-visible:outline-2">
+              Sources and review dates
+            </summary>
+            <ul className="mt-4 grid max-w-3xl gap-4">
               {page.facts.map((fact) => (
                 <li key={fact.claim}>
-                  <p className="max-w-3xl text-base leading-8 text-fg">{fact.claim}</p>
-                  <p className="mt-3">
-                    <a
-                      href={fact.source.href}
-                      className="rounded-sm font-medium text-fg underline decoration-border-strong underline-offset-4 outline-none hover:decoration-fg focus-visible:ring-2 focus-visible:ring-ring"
-                      rel="noreferrer"
-                    >
-                      Source: {fact.source.label}
-                    </a>
-                    <span className="ms-3 text-sm text-fg-muted">
-                      Checked <ReviewDate date={fact.reviewedOn ?? page.factsReviewedOn} />
-                    </span>
-                  </p>
+                  {fact.claim}{' '}
+                  <a
+                    href={fact.source.href}
+                    className="underline underline-offset-4"
+                    rel="noreferrer"
+                  >
+                    {fact.source.label}
+                  </a>{' '}
+                  (checked <ReviewDate date={fact.reviewedOn ?? page.factsReviewedOn} />
+                  ).
                 </li>
               ))}
             </ul>
-          </div>
+          </details>
         </section>
 
         <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
           <div className="grid gap-10 lg:grid-cols-[0.42fr_1fr]">
             <div>
-              <EditorialSectionHeading title="What The Timeline is." intro={page.timelineSide} />
+              <EditorialSectionHeading title="When The Timeline fits" intro={page.timelineSide} />
               <EditorialMoreLink more={page.more} />
             </div>
             <div>
-              <h2 className={`${heading.h2} text-xl`}>When {page.name} is the better pick</h2>
+              <h2 className={`${heading.h2} text-xl`}>When {page.name} fits</h2>
               <p className="mt-4 max-w-3xl text-base leading-8 text-fg-muted">
                 {page.whenCompetitorBetter}{' '}
                 <a
@@ -104,7 +134,7 @@ export function ComparePage({ page }: { page: ComparePageContent }) {
 
         <section className="border-t border-border">
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
-            <EditorialSectionHeading title="Other comparisons." />
+            <EditorialSectionHeading title="Related comparisons" />
             <div className="mt-10 grid gap-px bg-border sm:grid-cols-2 sm:[&>:last-child:nth-child(odd)]:col-span-2">
               {related.map((item) => (
                 <Link
@@ -121,8 +151,8 @@ export function ComparePage({ page }: { page: ComparePageContent }) {
         </section>
 
         <MarketingCtaBand
-          title="Start free with the conversation record."
-          body="Link one Slack channel or Telegram group. Compare the rest of the stack on its own terms."
+          title="Try it with a real project."
+          body="Connect a source, ask what changed, and inspect the answer with your team."
         />
       </article>
     </main>

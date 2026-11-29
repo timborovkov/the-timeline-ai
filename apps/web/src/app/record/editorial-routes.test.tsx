@@ -121,7 +121,13 @@ describe('how-it-works and guide routes', () => {
     expect(html).not.toMatch(/watch (?:the )?demo|interactive demo/iu);
     expect(html).not.toMatch(/href="(?:\/(?:app\/)?demo|\/workspace\/demo|https?:\/\/t\.me\/)/u);
     expect(html).not.toMatch(/Publication|Edition 00|Playbooks|Dossiers|field guide/u);
-    for (const guide of EDITORIAL_GUIDES) {
+    for (const guide of EDITORIAL_GUIDES.filter((item) =>
+      [
+        'decision-log-template',
+        'automate-daily-team-updates-in-slack',
+        'shared-team-memory-for-claude-code',
+      ].includes(item.slug),
+    )) {
       expect(html).toContain(`href="${guide.route}"`);
       expect(html).toContain(guide.title);
     }
@@ -138,9 +144,8 @@ describe('how-it-works and guide routes', () => {
     expect(html).not.toContain('type="search"');
     for (const guide of EDITORIAL_GUIDES) {
       expect(html).toContain(`href="${guide.route}"`);
-      expect(html).toContain(guide.title);
+      expect(html).toContain(guide.shortTitle);
       expect(html).toContain(guide.summary);
-      expect(html).toContain(guide.nativeConnectors.join(' + '));
     }
   });
 
@@ -169,9 +174,9 @@ describe('how-it-works and guide routes', () => {
 
       expect(html.match(/<h1\b/g)).toHaveLength(1);
       expect(html).toContain(guide.title);
-      expect(html).toContain('Start with the answer');
+      expect(html).not.toContain('Start with the answer');
       expect(html).toContain(guide.workflowHeading);
-      expect(html).toContain(guide.comparison.title);
+      if (guide.comparison) expect(html).toContain(guide.comparison.title);
       if (guide.fields) {
         expect(html).toContain(guide.fields.heading);
         for (const item of guide.fields.items) {
@@ -186,8 +191,8 @@ describe('how-it-works and guide routes', () => {
           expect(html).toContain(column);
         }
       }
-      expect(html).toContain('See the evidence path');
-      expect(html).toContain(`>${guide.diagram.answerTitle}</h3>`);
+      if (!guide.exampleTable && !guide.illustration)
+        expect(html).toContain(`>${guide.diagram.answerTitle}</h3>`);
       expect(html).toContain(`>${guide.cta.title}</h2>`);
       expect(html).toContain(guide.cta.body);
       expect(html).not.toContain(

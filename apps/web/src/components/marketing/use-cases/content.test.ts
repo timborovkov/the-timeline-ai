@@ -21,10 +21,10 @@ describe('use-case content', () => {
     expect(copy).not.toMatch(/WhatsApp|Slack Connect|Teams chat/iu);
     const dailyLog = findUseCase('team-daily-log');
     const workHistory = findUseCase('work-history');
-    expect(dailyLog?.howItWorks?.join(' ')).toContain('daily brief or weekly overview');
+    expect(dailyLog?.howItWorks?.join(' ')).toContain('Work → Updates');
     expect(dailyLog?.faqs[0]?.answer).toContain('A workspace admin manages delivery');
-    expect(workHistory?.boundary).toContain('not a timesheet');
-    expect(workHistory?.summary).toContain('no separate personal work-history product');
+    expect(workHistory?.boundary).toContain('Neither is a complete account');
+    expect(workHistory?.summary).toContain('filter Timeline by author');
     expect(JSON.stringify(workHistory)).not.toContain('personal recap');
     expect(copy).not.toMatch(/Small teams/u);
     expect(findUseCase('customer-context')?.boundary).toContain(
