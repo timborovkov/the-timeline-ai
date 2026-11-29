@@ -1,6 +1,11 @@
 import { ShieldCheck } from 'lucide-react';
 
-import type { EditorialGuide } from '@/components/marketing/editorial/content';
+import {
+  GUIDE_SOURCE_SECTION_INTRO,
+  GUIDE_SOURCE_SECTION_TITLE,
+  guideHasSourceCards,
+  type EditorialGuide,
+} from '@/components/marketing/editorial/content';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { ProvenanceDiagram } from '@/components/marketing/editorial/provenance-diagram';
@@ -48,37 +53,42 @@ export function GuideMethodSections({ guide }: { guide: EditorialGuide }) {
         </div>
       </section>
 
-      <section className="border-y border-border bg-surface/45">
-        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
-          <EditorialSectionHeading
-            title="What each source contributes"
-            intro="Each source contributes a different part of the answer. Timeline keeps those roles distinct instead of flattening everything into one activity feed."
-          />
-          <div
-            className={`mt-12 grid gap-px overflow-hidden rounded-md border border-border bg-border ${guide.boundaries.length === 2 ? 'lg:grid-cols-2' : 'lg:grid-cols-3'}`}
-          >
-            {guide.boundaries.map((boundary) => (
-              <section key={boundary.provider} className="bg-bg p-6 sm:p-8">
-                <div className="flex items-center justify-between gap-4">
-                  <p className="font-mono text-[0.65rem] tracking-[0.12em] text-signal uppercase">
-                    {boundary.provider}
-                  </p>
-                  <ShieldCheck aria-hidden="true" className="size-4 text-fg-dim" />
-                </div>
-                <h3 className="mt-7 text-xl font-semibold tracking-[-0.025em]">{boundary.role}</h3>
-                <p className="mt-4 text-sm leading-7 text-fg-muted">{boundary.includes}</p>
-                <div className="mt-6 border-t border-border pt-5">
-                  <p className="font-mono text-[0.62rem] tracking-[0.12em] text-fg-dim uppercase">
-                    What to know
-                  </p>
-                  <p className="mt-2 text-sm leading-7">{boundary.boundary}</p>
-                  <EditorialMoreLink more={boundary.more} />
-                </div>
-              </section>
-            ))}
+      {guideHasSourceCards(guide) ? (
+        <section className="border-y border-border bg-surface/45">
+          <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+            <EditorialSectionHeading
+              title={GUIDE_SOURCE_SECTION_TITLE}
+              intro={GUIDE_SOURCE_SECTION_INTRO}
+            />
+            <div className="mt-12 flex flex-wrap gap-px overflow-hidden rounded-md border border-border bg-border">
+              {guide.boundaries.map((boundary) => (
+                <section
+                  key={boundary.provider}
+                  className="min-w-full flex-1 basis-full bg-bg p-6 sm:min-w-[min(100%,20rem)] sm:basis-[min(100%,20rem)] sm:p-8"
+                >
+                  <div className="flex items-center justify-between gap-4">
+                    <p className="font-mono text-[0.65rem] tracking-[0.12em] text-signal uppercase">
+                      {boundary.provider}
+                    </p>
+                    <ShieldCheck aria-hidden="true" className="size-4 text-fg-dim" />
+                  </div>
+                  <h3 className="mt-7 text-xl font-semibold tracking-[-0.025em]">
+                    {boundary.role}
+                  </h3>
+                  <p className="mt-4 text-sm leading-7 text-fg-muted">{boundary.includes}</p>
+                  <div className="mt-6 border-t border-border pt-5">
+                    <p className="font-mono text-[0.62rem] tracking-[0.12em] text-fg-dim uppercase">
+                      What to know
+                    </p>
+                    <p className="mt-2 text-sm leading-7">{boundary.boundary}</p>
+                    <EditorialMoreLink more={boundary.more} />
+                  </div>
+                </section>
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
     </>
   );
 }

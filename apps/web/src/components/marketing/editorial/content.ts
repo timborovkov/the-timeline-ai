@@ -149,10 +149,6 @@ export interface EditorialGuide {
   workflow: readonly EditorialWorkflowStep[];
   diagram: EditorialDiagram;
   boundaries: readonly EditorialSourceBoundary[];
-  interpretation: {
-    title: string;
-    body: readonly string[];
-  };
   limitations: readonly string[];
   faqs: readonly EditorialFaq[];
   relatedRoutes: readonly GuideRoute[];
@@ -174,6 +170,15 @@ export interface EditorialGuide {
     href: '/sign-up';
   };
   ctaSourceIntent?: 'slack' | 'telegram';
+}
+
+export const GUIDE_SOURCE_SECTION_TITLE = 'What each source contributes' as const;
+
+export const GUIDE_SOURCE_SECTION_INTRO =
+  'Each card names one source’s job, the evidence it adds, and the limit on what that evidence can prove.';
+
+export function guideHasSourceCards(guide: Pick<EditorialGuide, 'boundaries'>): boolean {
+  return guide.boundaries.length > 1;
 }
 
 export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
@@ -297,13 +302,6 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
         more: { href: '/integrations/google-drive', label: 'Google Drive capture' },
       },
     ],
-    interpretation: {
-      title: 'Treat authority and recency as separate questions.',
-      body: [
-        'A newer Slack message may explain why a document should change, but it does not by itself prove that the approved document changed. A revised file may be current, but it may not capture the dissent or unresolved question around it.',
-        'Ask Timeline to name conflicts and identify which source supports each claim. The human reviewing the answer still decides whether a conversation, a signed-off document, or another source is authoritative for the decision at hand.',
-      ],
-    },
     limitations: [
       'Drive does not backfill older files. Upload a needed document if it is missing.',
       'Ask searches captured, visible sources, not every Slack channel or Drive folder.',
@@ -335,8 +333,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       },
     ],
     cta: {
-      title: 'Ask Slack and Drive as one record.',
-      body: 'Connect one channel and one Drive folder you can share, then ask which document is current and who agreed to the last change.',
+      title: 'Treat authority and recency as separate questions.',
+      body: 'A newer Slack message may explain why a document should change, but it does not by itself prove that the approved document changed. A revised file may be current, but it may not capture the dissent or unresolved question around it. Ask Timeline to name conflicts and identify which source supports each claim. The human reviewing the answer still decides whether a conversation, a signed-off document, or another source is authoritative for the decision at hand.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -461,13 +459,6 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
         more: { href: '/integrations/github', label: 'GitHub capture' },
       },
     ],
-    interpretation: {
-      title: 'Report state transitions, not activity volume.',
-      body: [
-        'Ten comments and five commits can be noise. One approved decision, one released change, or one newly discovered blocker can be the whole update. Ask for changes in project state and the evidence behind them rather than a digest of everything that happened.',
-        'When the systems disagree, preserve the disagreement. “Linear says Done; GitHub shows a merge; Slack says release is blocked” is a more useful update than choosing whichever status looks most complete.',
-      ],
-    },
     limitations: [
       'Commit polling follows each selected repository’s default branch.',
       'A generated update remains a draft until a human owner confirms it.',
@@ -503,8 +494,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       },
     ],
     cta: {
-      title: 'Draft next week’s update from the record.',
-      body: 'Connect the Slack channels, Linear team, and repositories for one project. Generate the four sections, then check every sentence against its citations.',
+      title: 'Report state transitions, not activity volume.',
+      body: 'Ten comments and five commits can be noise. One approved decision, one released change, or one newly discovered blocker can be the whole update. Ask for changes in project state and the evidence behind them rather than a digest of everything that happened. When the systems disagree, preserve the disagreement. “Linear says Done; GitHub shows a merge; Slack says release is blocked” is a more useful update than choosing whichever status looks most complete.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -628,13 +619,6 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
         more: { href: '/integrations/slack', label: 'Slack capture' },
       },
     ],
-    interpretation: {
-      title: 'Use a confidence vocabulary the reader can challenge.',
-      body: [
-        'Confirmed means the cited evidence directly supports the link: for example, a reproduced failure in the changed code path and recovery after a targeted fix. Likely means several independent signals align but one confirming step is missing. Unknown means the available record cannot distinguish among plausible causes.',
-        'This vocabulary makes the dossier useful during the incident and honest afterward. It also exposes the next evidence-gathering step instead of burying uncertainty under polished prose.',
-      ],
-    },
     limitations: [
       'Polled Sentry issues use last-seen time, not a separately preserved first observation.',
       'A release next to an issue is correlation, not proof of cause.',
@@ -672,8 +656,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       },
     ],
     cta: {
-      title: 'Rebuild one incident on the chronology.',
-      body: 'Connect a Sentry project, its repository, and the response channel. Ask what changed around the last-seen time, then check the release next to the issue.',
+      title: 'Use a confidence vocabulary the reader can challenge.',
+      body: 'Confirmed means the cited evidence directly supports the link: for example, a reproduced failure in the changed code path and recovery after a targeted fix. Likely means several independent signals align but one confirming step is missing. Unknown means the available record cannot distinguish among plausible causes. This vocabulary makes the dossier useful during the incident and honest afterward. It also exposes the next evidence-gathering step instead of burying uncertainty under polished prose.',
       label: 'Start free',
       href: '/sign-up',
     },

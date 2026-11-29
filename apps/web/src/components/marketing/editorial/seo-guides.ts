@@ -255,12 +255,6 @@ export const SEO_GUIDES = [
         'The limited rollout is an accepted product call. The vendor choice is a separate accepted row. Neither row is an architecture decision record.',
       citations: ['01', '02', '03'],
     },
-    interpretation: {
-      title: 'Ask the record. Do not maintain a second sheet.',
-      body: [
-        'If a row has no owner or no source, it is a rumour. Keep rejected alternatives visible. The Timeline holds the decision object next to the captured Slack, Telegram, email, call, Notion page, or HubSpot change.',
-      ],
-    },
     limitations: [
       'A decision object is not an ADR.',
       'Notion and HubSpot contribute evidence; they do not silently rewrite the decision object.',
@@ -313,8 +307,8 @@ export const SEO_GUIDES = [
       },
     ],
     cta: {
-      title: 'Ask one decision from the record.',
-      body: 'Connect a channel you can share, then ask what you decided about the last vendor choice and why.',
+      title: 'Ask the record. Do not maintain a second sheet.',
+      body: 'If a row has no owner or no source, it is a rumour. Keep rejected alternatives visible. The Timeline holds the decision object next to the captured Slack, Telegram, email, call, Notion page, or HubSpot change.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -495,12 +489,6 @@ export const SEO_GUIDES = [
         'A company brain that cannot cite those two facts is a document pile. Search can still help you find the handbook that explains SSO.',
       citations: ['01', '02', '03'],
     },
-    interpretation: {
-      title: 'Choose the shape that matches the question.',
-      body: [
-        'Use a wiki for durable pages, search to find files, and The Timeline for what changed and who decided.',
-      ],
-    },
     limitations: [
       'The Timeline does not replace a documentation wiki or an enterprise search product.',
       'An agent with a Timeline connection does not automatically import Slack, email, or other tools.',
@@ -536,8 +524,8 @@ export const SEO_GUIDES = [
       },
     ],
     cta: {
-      title: 'Start with one project’s record.',
-      body: 'Connect a channel you can share, then ask who owns the current work and what was decided last week.',
+      title: 'Choose the shape that matches the question.',
+      body: 'Use a wiki for durable pages, search to find files, and The Timeline for what changed and who decided.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -708,12 +696,6 @@ export const SEO_GUIDES = [
         'CLAUDE.md can still hold the test command. The owner and the decision come from captured Timeline evidence the member can see.',
       citations: ['01', '02', '03'],
     },
-    interpretation: {
-      title: 'Team memory is the work record both agents can cite.',
-      body: [
-        'If two coding agents need the same owner and decision, put that in The Timeline. If one developer wants Claude Code to stop repeating a formatting mistake, that belongs in auto memory or CLAUDE.md.',
-      ],
-    },
     limitations: [
       'Installing the repository plugin is not publication in Anthropic’s public marketplace.',
       'timeline.remember stores cited evidence. It does not update decision objects, tasks, or other canonical records.',
@@ -748,8 +730,8 @@ export const SEO_GUIDES = [
       },
     ],
     cta: {
-      title: 'Give Claude Code the same record Codex will read.',
-      body: 'Install the bundled plugin, complete OAuth for one team, and ask Claude Code who owns the current work.',
+      title: 'Team memory is the work record both agents can cite.',
+      body: 'If two coding agents need the same owner and decision, put that in The Timeline. If one developer wants Claude Code to stop repeating a formatting mistake, that belongs in auto memory or CLAUDE.md.',
       label: 'Start free',
       href: '/sign-up',
     },

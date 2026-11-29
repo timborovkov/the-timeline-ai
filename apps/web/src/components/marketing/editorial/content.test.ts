@@ -12,7 +12,9 @@ import {
   HOW_IT_WORKS_ROUTE,
   GUIDES_ROUTE,
   NATIVE_EDITORIAL_PROVIDERS,
+  guideHasSourceCards,
 } from '@/components/marketing/editorial/content';
+import { moreList } from '@/components/marketing/editorial-more';
 describe('editorial content model', () => {
   it('exports stable canonical routes and machine-readable summaries', () => {
     expect(EDITORIAL_PUBLICATION_NAME).toBe('How Timeline works');
@@ -279,6 +281,25 @@ describe('editorial content model', () => {
     );
     expect(JSON.stringify(decisionLog?.workflow)).toContain('/how-it-works');
     expect(JSON.stringify(companyBrain?.workflow)).toContain('/how-it-works');
+  });
+
+  it('folds single-source capture facts into a setup step instead of a one-card grid', () => {
+    const singleSourceGuides = EDITORIAL_GUIDES.filter((guide) => !guideHasSourceCards(guide));
+    expect(singleSourceGuides.map((guide) => guide.slug)).toEqual([
+      'telegram-summary-bot-for-work-groups',
+    ]);
+
+    for (const guide of singleSourceGuides) {
+      const workflowText = JSON.stringify(guide.workflow);
+      expect(workflowText).toContain('bound work group only');
+      expect(workflowText).toContain('Files, images, audio, and voice notes');
+      for (const boundary of guide.boundaries) {
+        for (const item of moreList(boundary.more)) {
+          expect(workflowText).toContain(item.href);
+          expect(workflowText).toContain(item.label);
+        }
+      }
+    }
   });
 
   it('keeps every remaining guide inside the public copy rules', () => {

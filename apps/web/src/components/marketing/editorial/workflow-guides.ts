@@ -160,12 +160,6 @@ export const WORKFLOW_GUIDES = [
         'The next step has an owner, but the record does not yet give a deadline or prove production delivery.',
       citations: ['01', '02', '03'],
     },
-    interpretation: {
-      title: 'The update is useful when a blocker has an owner.',
-      body: [
-        'If readers still ask the same clarifying question every morning, improve capture or the destination before adding more summary text.',
-      ],
-    },
     limitations: [
       'The scheduled brief is not a custom Ask prompt. Use Manage updates to change it.',
       'Missing captured activity is not evidence that someone did no work.',
@@ -204,8 +198,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'Send tomorrow’s update from the record.',
-      body: 'Connect one Slack channel you can share, turn on Manage updates, and check tomorrow’s highlights against the linked work.',
+      title: 'The update is useful when a blocker has an owner.',
+      body: 'If readers still ask the same clarifying question every morning, improve capture or the destination before adding more summary text.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -358,12 +352,6 @@ export const WORKFLOW_GUIDES = [
         'The email changes the commitment, while the Slack reply supports work in progress. Check the task history for an applied update or Approvals if it needs review.',
       citations: ['01', '02', '03'],
     },
-    interpretation: {
-      title: 'Track the commitment, not the number of reminders.',
-      body: [
-        'Another person should be able to tell what result is owed, who owns it, and what evidence would close it.',
-      ],
-    },
     limitations: [
       'A transcript may contain speaker or date errors.',
       '“Done” in chat can describe a partial result.',
@@ -398,8 +386,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'Put the next commitment on the record.',
-      body: 'Connect the channel, forward the email, and capture the call. Ask for the action list, then review what The Timeline proposes before you close anything.',
+      title: 'Track the commitment, not the number of reminders.',
+      body: 'Another person should be able to tell what result is owed, who owns it, and what evidence would close it.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -556,12 +544,6 @@ export const WORKFLOW_GUIDES = [
         'Priya owns the next validation step; the receiving team still needs to verify operational access and agree timing.',
       citations: ['01', '02', '03'],
     },
-    interpretation: {
-      title: 'Acceptance is a conversation, not a file.',
-      body: [
-        'If the receiving owner cannot find the evidence, name the next step, or name the escalation path, the checklist has more work to do.',
-      ],
-    },
     limitations: [
       'Repository activity alone cannot confirm the deployed state.',
       'A handover summary does not change ownership or approve pending proposals.',
@@ -600,8 +582,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'Draft the handover from the record.',
-      body: 'Connect the project’s Slack channel and repository, ask for a cited brief as of the cutoff, then walk the receiving owner through access and the next action.',
+      title: 'Acceptance is a conversation, not a file.',
+      body: 'If the receiving owner cannot find the evidence, name the next step, or name the escalation path, the checklist has more work to do.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -758,12 +740,6 @@ export const WORKFLOW_GUIDES = [
         'The channel plan has a customer dependency. The merge adds implementation evidence but does not establish deployment or approval.',
       citations: ['01', '02', '03'],
     },
-    interpretation: {
-      title: 'Use the smallest recap that answers the question.',
-      body: [
-        'A conversation summary or Recaps can be enough. Widen to The Timeline when the answer depends on evidence Slack never saw.',
-      ],
-    },
     limitations: [
       'Slack feature names and availability can change; Slack’s documentation owns those details.',
       'Neither message volume nor a recent statement proves that a decision was approved.',
@@ -798,8 +774,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'Recap the channel, then ask the project.',
-      body: 'Connect one Slack channel you can share. Ask whether Friday’s launch is still on, then open the email or pull request behind the answer.',
+      title: 'Use the smallest recap that answers the question.',
+      body: 'A conversation summary or Recaps can be enough. Widen to The Timeline when the answer depends on evidence Slack never saw.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -877,13 +853,14 @@ export const WORKFLOW_GUIDES = [
       {
         index: '02',
         title: 'Run /link',
-        body: 'A group admin runs /link <token> in that group. Tokens expire in 15 minutes. Generate a new token if this one lapses.',
+        body: 'A group admin runs /link <token> in that group. Tokens expire in 15 minutes. Generate a new token if this one lapses. Capture applies to that bound work group only.',
         output: 'One bound group.',
       },
       {
         index: '03',
         title: 'Confirm capture',
-        body: 'Send a new message after the group is linked. Check that it appears on the timeline. Voice notes are transcribed.',
+        body: 'Send a new message after the group is linked. Check that it appears on the timeline. Files, images, audio, and voice notes are captured; voice notes are transcribed.',
+        more: { href: '/integrations/telegram', label: 'Telegram capture' },
         output: 'Verified coverage for new activity.',
       },
       {
@@ -943,12 +920,6 @@ export const WORKFLOW_GUIDES = [
         'The group committed to Friday, then recorded SSO as a dependency. The later message qualifies the earlier promise.',
       citations: ['01', '02', '03'],
     },
-    interpretation: {
-      title: 'Keep talking in Telegram. Keep the record in The Timeline.',
-      body: [
-        'Telegram stays where people talk. The Timeline keeps who said what, voice notes included, so anyone can ask about last month, not just today.',
-      ],
-    },
     limitations: [],
     faqs: [
       {
@@ -1007,8 +978,8 @@ export const WORKFLOW_GUIDES = [
       ],
     },
     cta: {
-      title: 'Bind one work group.',
-      body: 'Add the bot to one work group, run /link, and /ask what the group decided this week.',
+      title: 'Keep talking in Telegram. Keep the record in The Timeline.',
+      body: 'Telegram stays where people talk. The Timeline keeps who said what, voice notes included, so anyone can ask about last month, not just today.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -1181,12 +1152,6 @@ export const WORKFLOW_GUIDES = [
         'Telegram captured the customer commitment and the voice-note blocker. Slack recorded the same hold in the launch thread. Neither source proves the update was sent.',
       citations: ['01', '02', '03'],
     },
-    interpretation: {
-      title: 'The Timeline is not a third messenger.',
-      body: [
-        'Keep Telegram and Slack as the places people already talk. Use The Timeline to put selected conversations from both on one chronology, then ask with citations instead of reconstructing the thread by hand.',
-      ],
-    },
     limitations: [
       'Slack threads, Workflow Builder and admin roles depend on plan and administrator settings.',
       'Native Slack history sync and Slack conversation capture are separate surfaces.',
@@ -1230,8 +1195,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'Capture one conversation on each side.',
-      body: 'Bind a Telegram group you can share and a Slack channel you can share, then /ask what both sides decided this week.',
+      title: 'The Timeline is not a third messenger.',
+      body: 'Keep Telegram and Slack as the places people already talk. Use The Timeline to put selected conversations from both on one chronology, then ask with citations instead of reconstructing the thread by hand.',
       label: 'Start free',
       href: '/sign-up',
     },
