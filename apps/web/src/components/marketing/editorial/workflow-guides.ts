@@ -720,14 +720,14 @@ export const WORKFLOW_GUIDES = [
     title: 'How to set up a Telegram summary bot for work groups',
     shortTitle: 'Telegram summary bot',
     summary:
-      'Telegram’s AI summaries recap long channel posts. Bind a work group to capture later messages, transcribe voice notes, post a scheduled digest, and answer /ask from that record.',
+      'Telegram’s AI summaries recap long channel posts. Bind a work group to capture later messages and voice notes, post the workspace digest there, and answer /ask from the work record.',
     machineSummary:
-      'Telegram’s AI summaries recap long channel posts and Instant View pages. Bind a work group so later messages and voice notes join the work record, then use the scheduled digest and /ask instead of a /summary command.',
+      'Telegram’s AI summaries recap long channel posts and Instant View pages. Bind a work group so later messages and voice notes join the work record. The scheduled digest posted there is the workspace daily update; use /ask for a focused question. There is no /summary command.',
     nativeConnectors: ['Telegram'],
     topics: ['telegram summary bot', 'telegram ai summary', 'telegram chat summary bot'],
     answer: {
-      title: 'Use Telegram’s summaries for channel posts. Use a bound-group digest for work.',
-      body: 'Telegram’s documented AI Summaries recap long channel posts and Instant View pages. They are not a digest of a work group. Bind a Telegram group to The Timeline to capture messages sent after the group is linked, transcribe voice notes, post a scheduled digest to the group, and answer /ask from captured, team-visible history.',
+      title: 'Telegram recaps channel posts. Capture the group; the digest is workspace-wide.',
+      body: 'Telegram’s documented AI Summaries recap long channel posts and Instant View pages. They are not a digest of a work group. Bind a Telegram group to The Timeline to capture messages sent after the group is linked and transcribe voice notes. A scheduled digest posted to that group is the workspace daily update from team-visible captured work, not a recap of that chat alone. Use /ask to ask a question against team-visible history.',
       checklist: [
         'Bind one work group you can share.',
         'Confirm a new message appears on the timeline after the bot joins.',
@@ -737,13 +737,13 @@ export const WORKFLOW_GUIDES = [
     },
     context: [
       'Work groups mix decisions, voice notes and later corrections. Without a record, a follow-up has to reconstruct who agreed, who owns the next step, and whether a voice note changed the plan.',
-      'Telegram documents AI summaries for long channel posts and Instant View articles. A Timeline digest is a scheduled update of captured group activity, posted back to the bound group.',
+      'Telegram documents AI summaries for long channel posts and Instant View articles. A Timeline digest is the workspace daily update from team-visible captured work. A bound group is a delivery destination for that same update.',
     ],
     workflow: [
       {
         index: '01',
         title: 'Match the tool to the question',
-        body: 'Telegram’s AI summary recaps a long channel post or Instant View page. For decisions and tasks in a work group, bind the group and use a digest or /ask. Do not treat those outputs as interchangeable.',
+        body: 'Telegram’s AI summary recaps a long channel post or Instant View page. For decisions and tasks in a work group, bind the group so later messages join the work record. Use /ask for a focused question. Use the digest only if you want the workspace daily update posted into the group. Do not treat those outputs as interchangeable.',
         output: 'A chosen method.',
       },
       {
@@ -761,7 +761,7 @@ export const WORKFLOW_GUIDES = [
       {
         index: '04',
         title: 'Schedule the digest',
-        body: 'In Team settings → General → Digest destinations, enable delivery to the bound group and confirm the team timezone. The digest is the group summary. There is no /summary command.',
+        body: 'In Team settings → General → Digest destinations, enable delivery to the bound group and confirm the team timezone. That destination receives the workspace daily update from team-visible captured work, not a recap of that group only. There is no /summary command.',
         output: 'A scheduled destination.',
       },
       {
@@ -849,26 +849,27 @@ export const WORKFLOW_GUIDES = [
     interpretation: {
       title: 'A recap of a channel post is not a record of the group.',
       body: [
-        'Telegram’s AI summary helps you catch up on a long public post. A work-group digest has to preserve who said what after the group was linked, including voice notes, and stay within the permission boundary of that bound chat.',
+        'Telegram’s AI summary helps you catch up on a long public post. Capture preserves who said what after the group was linked, including voice notes, within that chat’s permission boundary. The digest posted back to the group is still the workspace update.',
       ],
     },
     limitations: [
-      'There is no /summary command. Summaries come from the scheduled digest and from /ask.',
+      'There is no /summary command. The scheduled digest is the workspace daily update. Use /ask for a question about that group or any other team-visible captured work.',
       'Only messages sent after the bot joins and the group is linked are captured.',
       'Unlinked senders can /ask team-visible history. They cannot see private or specific-user events, revise proposals, or change canonical records.',
       'Telegram replies omit raw citation ids. Inspect citations in the web app.',
+      'The digest posted to a bound group is not filtered to that group. If other sources are captured, they can appear in the same update.',
       'Telegram’s AI summaries cover channel posts and Instant View pages, not this digest.',
     ],
     faqs: [
       {
         question: 'Does Telegram summarize work groups itself?',
         answer:
-          'Telegram documents AI summaries for long channel posts and Instant View articles. Check its current blog and FAQ for availability. Those summaries are not a work-group digest of decisions and tasks.',
+          'Telegram documents AI summaries for long channel posts and Instant View articles. Check its current blog and FAQ for availability. Those summaries are not a workspace digest of captured work.',
       },
       {
         question: 'Is there a /summary command?',
         answer:
-          'No. Use the scheduled digest posted to the bound group, or /ask. Open the web app when you need citations.',
+          'No. Enable the workspace daily update on that bound group, or /ask a question. Open the web app when you need citations.',
       },
       {
         question: 'Does binding a group import older messages?',
@@ -887,7 +888,7 @@ export const WORKFLOW_GUIDES = [
     ],
     cta: {
       title: 'Try this with one group.',
-      body: 'Bind a group you can share, send a message you already know, and inspect the digest or /ask answer against that source.',
+      body: 'Bind a group you can share, send a message you already know, and inspect /ask against that source. Treat the digest as the workspace update, not a recap of that chat.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -945,7 +946,7 @@ export const WORKFLOW_GUIDES = [
       {
         index: '05',
         title: 'Use the same digest and /ask',
-        body: 'Enable digest delivery to a Slack channel, a bound Telegram group, or both. /ask works in a bound Telegram group and in a bound Slack channel. Replies in both messengers are compact; inspect citations in the web app.',
+        body: 'Enable digest delivery to a Slack channel, a bound Telegram group, or both. Each destination receives the same workspace daily update from team-visible captured work. /ask works in a bound Telegram group and in a bound Slack channel. Replies in both messengers are compact; inspect citations in the web app.',
         output: 'One record, two surfaces.',
       },
     ],
@@ -1052,6 +1053,7 @@ export const WORKFLOW_GUIDES = [
       'Slack native history sync and Slack conversation capture are separate surfaces.',
       'Neither app’s own recap covers evidence that never appeared in that app.',
       'Slack threads, Workflow Builder and admin roles depend on plan and administrator settings. Check Slack’s current help articles for your workspace.',
+      'The digest posted to Slack or Telegram is the workspace daily update from team-visible captured work, not a recap of that one chat.',
     ],
     faqs: [
       {

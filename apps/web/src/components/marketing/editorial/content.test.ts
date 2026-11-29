@@ -87,10 +87,13 @@ describe('editorial content model', () => {
     expect(summaryText).toContain('after the bot joins');
     expect(summaryText).toContain('group is linked');
     expect(summaryText).toContain('channel posts and Instant View');
+    expect(summaryText).toContain('workspace daily update');
+    expect(summaryText).not.toContain('the group summary');
     expect(summaryText).not.toContain('WhatsApp');
     expect(summaryText).not.toMatch(/works today/i);
     expect(vsText).toContain('/integrations/telegram');
     expect(vsText).toContain('does not replace either app');
+    expect(vsText).toContain('workspace daily update');
     expect(vsText).not.toContain('WhatsApp');
     expect(vsText).not.toMatch(/works today/i);
     expect(vsText).not.toMatch(/\bCRM\b/);
