@@ -14,8 +14,8 @@ const previews = {
     ],
   },
   'work-history': {
-    title: 'What did I work on this week?',
-    label: 'A personal recap, with sources.',
+    title: 'What did Priya work on this week?',
+    label: 'Captured activity, filtered by person.',
     rows: [
       ['Merged', 'Migration callback'],
       ['Approved', 'Onboarding copy'],

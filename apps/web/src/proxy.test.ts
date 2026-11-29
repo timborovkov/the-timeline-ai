@@ -165,6 +165,11 @@ describe('public request routing', () => {
       '/md/pricing',
       '/integrations/telegram',
       '/guides',
+      '/guides/telegram-summary-bot-for-work-groups',
+      '/guides/telegram-vs-slack-for-work',
+      '/guides/decision-log-template',
+      '/guides/what-is-a-company-brain',
+      '/guides/shared-team-memory-for-claude-code',
     ]) {
       for (const method of ['GET', 'HEAD']) {
         expect(

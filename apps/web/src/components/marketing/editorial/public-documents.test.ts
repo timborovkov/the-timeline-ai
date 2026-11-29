@@ -44,9 +44,11 @@ describe('editorial public documents', () => {
 
   it('uses one guides-index sentence for description and llms summary', () => {
     const expected =
-      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, engineering reports and incident reviews.';
+      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.';
     const document = findEditorialPublicDocument(GUIDES_ROUTE);
     expect(document.description).toBe(expected);
+    expect(document.llms).not.toBe(false);
+    if (document.llms === false) throw new Error('guides index must publish llms content');
     expect(document.llms.summary).toBe(expected);
   });
 
@@ -55,16 +57,26 @@ describe('editorial public documents', () => {
       modified: '2026-11-24',
       reviewed: '2026-11-24',
     });
+    const refreshed = new Set([
+      'automate-daily-team-updates-in-slack',
+      'summarize-slack-channels',
+      'decision-log-template',
+      'what-is-a-company-brain',
+      'shared-team-memory-for-claude-code',
+      'telegram-summary-bot-for-work-groups',
+      'telegram-vs-slack-for-work',
+    ]);
     for (const guide of EDITORIAL_GUIDES) {
-      const telegramGuide =
-        guide.route === '/guides/telegram-summary-bot-for-work-groups' ||
-        guide.route === '/guides/telegram-vs-slack-for-work';
-      expect(findEditorialPublicDocument(guide.route).dates).toEqual(
-        telegramGuide
-          ? { modified: '2026-11-29', reviewed: '2026-11-29' }
-          : { modified: '2026-11-14', reviewed: '2026-11-14' },
-      );
+      const date = refreshed.has(guide.slug) ? '2026-11-29' : '2026-11-14';
+      expect(findEditorialPublicDocument(guide.route).dates).toEqual({
+        modified: date,
+        reviewed: date,
+      });
     }
+    expect(findEditorialPublicDocument(GUIDES_ROUTE).dates).toEqual({
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
+    });
   });
 
   it('publishes curated editorial summaries and source boundaries to both LLM documents', () => {

@@ -121,8 +121,9 @@ permanent-redirect to the matching integrations page.
 
 The Features hub links to timeline, cited questions, daily updates, boards,
 customer context, calendar, files, agent access, and optional meeting capture.
-Use cases stay discoverable from Features and the footer. Work history is a
-personal recap of captured activity beside the team daily log, not a timesheet.
+Use cases stay discoverable from Features and the footer. Work history is
+filtering the record or Ask by person beside the team daily log, not a
+timesheet and not a separate personal recap product.
 The old work-record
 route redirects to How it works and the old CRM routes redirect directly to
 Customer context. Client project handoffs retain their existing route.
@@ -352,7 +353,7 @@ Do not add numeric section rails when
 sequence does not explain the work.
 
 Use-case details pair a clear outcome and acquisition action with a readable,
-semantic example of the work: chronology, daily update, personal recap, agreement,
+semantic example of the work: chronology, daily update, person-filtered record, agreement,
 customer, proposed task or handoff. Examples are labelled illustrative and never imitate
 clickable product controls. Preserve approval and visibility boundaries in the
 example; CRM explicitly distinguishes Timeline records from planned external

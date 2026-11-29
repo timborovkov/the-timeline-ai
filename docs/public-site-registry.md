@@ -63,11 +63,17 @@ their own stable sections in both LLM files. Empty contribution sections are
 omitted, so adding the first document is what makes its section appear.
 Editorial walkthroughs under `/guides` are registered with the how-it-works
 contribution, including Telegram work-group digest and Telegram vs Slack
-comparison pages. Each guide’s JSON-LD, `llms.txt` / `llms-full.txt` entries,
+comparison pages, plus decision-log, company-brain, and shared Claude Code
+memory guides. Each guide’s JSON-LD, `llms.txt` / `llms-full.txt` entries,
 and Markdown twins are generated from the same editorial source.
 The FAQ hub at `/faq` reuses pricing, how-it-works, and use-case answers; it
 does not invent a second FAQ list. Work history is a use-case document beside
-the team daily log.
+the team daily log; it describes filtering the record or Ask by person, not a
+dedicated personal recap product. Guide pages under `/guides` are generated from
+`EDITORIAL_GUIDES` in
+[`components/marketing/editorial`](../apps/web/src/components/marketing/editorial).
+Adding a walkthrough there (a dedicated module is fine) is enough for the hub,
+sitemap, JSON-LD, Markdown twins, and `llms.txt`.
 
 Use-case documents live beside their shared page content under
 [`components/marketing/use-cases`](../apps/web/src/components/marketing/use-cases)

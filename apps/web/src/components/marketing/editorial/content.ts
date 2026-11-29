@@ -1,3 +1,4 @@
+import { SEO_GUIDES } from '@/components/marketing/editorial/seo-guides';
 import { WORKFLOW_GUIDES } from '@/components/marketing/editorial/workflow-guides';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
 import type { MarketingScreenshotSlot } from '@/components/marketing/screenshot-slot';
@@ -46,6 +47,9 @@ export const GUIDE_ROUTES = {
   slackSummaries: '/guides/summarize-slack-channels',
   telegramSummaryBot: '/guides/telegram-summary-bot-for-work-groups',
   telegramVsSlack: '/guides/telegram-vs-slack-for-work',
+  decisionLog: '/guides/decision-log-template',
+  companyBrain: '/guides/what-is-a-company-brain',
+  claudeCodeMemory: '/guides/shared-team-memory-for-claude-code',
 } as const;
 
 export type GuideRoute = (typeof GUIDE_ROUTES)[keyof typeof GUIDE_ROUTES];
@@ -562,6 +566,7 @@ Review: Project owner to confirm before distribution.`,
     },
   },
   ...WORKFLOW_GUIDES,
+  ...SEO_GUIDES,
 ] as const;
 
 export function findEditorialGuide(slug: string): EditorialGuide | undefined {
@@ -588,7 +593,7 @@ export const EDITORIAL_MACHINE_SUMMARIES = [
     title: 'Guides',
     kind: 'guide-index',
     summary:
-      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, engineering reports and incident reviews.',
+      'Practical guides and templates for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
     topics: ['guides', 'cited answers', 'cross-tool workflows'],
   },
   ...EDITORIAL_GUIDES.map((guide) => ({

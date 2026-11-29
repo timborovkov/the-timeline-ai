@@ -62,17 +62,19 @@ describe('use-case routes', () => {
     expect(html).not.toContain('find captured sources in Timeline');
   });
 
-  it('keeps work history as a personal recap, not a timesheet', async () => {
+  it('keeps work history as a person filter, not a timesheet', async () => {
     const html = renderToStaticMarkup(
       await UseCaseRoutePage({ params: Promise.resolve({ slug: 'work-history' }) }),
     );
 
-    expect(html).toContain('See what you worked on.');
-    expect(html).toContain('What did I work on this week?');
-    expect(html).toContain('It is not a timesheet.');
+    expect(html).toContain('See captured work by person.');
+    expect(html).toContain('What did Priya work on this week?');
+    expect(html).toContain('no separate personal work-history product');
+    expect(html).toContain('Filtering by person is not a timesheet.');
     expect(html).toContain('Does this track hours?');
     expect(html).not.toContain('billable hour tracker');
     expect(html).not.toContain('timesheet software');
+    expect(html).not.toContain('personal recap');
     expect(html).not.toContain('seamless');
     expect(html).not.toContain('unlock');
     expect(html).not.toContain('supercharge');
