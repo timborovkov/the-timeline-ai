@@ -1,3 +1,4 @@
+import { listCatalog } from '@timeline/shared/integrations/registry';
 import { expect, vi } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 
@@ -72,7 +73,8 @@ describe('public integration routes', () => {
     expect(text).toContain('Send work in');
     expect(text).toContain('Connect your tools');
     expect(text).not.toContain('Look up live tools');
-    expect(text).toContain('Coming later');
+    expect(text).toContain('In validation');
+    expect(text).not.toContain('Coming later');
     expect(text).not.toMatch(
       /Last reviewed|capability directory|Capability tiers|Implemented|First-party capture|Provider record sync|MCP access|Planned native support/u,
     );
@@ -101,10 +103,10 @@ describe('public integration routes', () => {
     expect(html).not.toContain('href="/integrations/mcp"');
     expect(html).not.toContain('Connect MCP tools');
     expect(html).toContain('href="/integrations/notion"');
-    expect(html).toContain('href="/integrations/jira"');
+    expect(html).not.toContain('href="/integrations/jira"');
     expect(html).toContain('href="/integrations/hubspot"');
-    expect(html).toContain('href="/integrations/attio"');
-    expect(html).toContain('href="/integrations/pipedrive"');
+    expect(html).not.toContain('href="/integrations/attio"');
+    expect(html).not.toContain('href="/integrations/pipedrive"');
     expect(html).not.toMatch(/href="(?:\/(?:app\/)?demo|\/workspace\/demo|https?:\/\/t\.me\/)/u);
     expect(text).not.toMatch(/captures? (?:all|every) (?:chat|conversation|message)/iu);
     expect(html).toContain('bg-white');
@@ -120,7 +122,7 @@ describe('public integration routes', () => {
     expect(html.indexOf('<h3>Telegram')).toBeLessThan(html.indexOf('<h3>Websites'));
     expect(html.match(/<h3>Linear<\/h3>/g)).toHaveLength(1);
     expect(text).toContain(
-      'These integrations are planned or being validated before general availability.',
+      'These integrations are implemented and undergoing live validation before general availability.',
     );
     expect(html).not.toMatch(/font-mono[^>]*>Integrations \/ capability directory/u);
     expect(html).not.toContain('Available now');
@@ -130,6 +132,30 @@ describe('public integration routes', () => {
     expect(html).not.toContain('03 / Tiers');
     expect(html.match(/bg-white/g)?.length).toBeGreaterThanOrEqual(6);
   });
+
+  it('excludes every unimplemented provider from the public directory', () => {
+    const html = renderToStaticMarkup(<IntegrationsPage />);
+    const text = visibleText(html);
+    for (const provider of listCatalog().filter((entry) => entry.kind === 'planned')) {
+      expect(text).not.toContain(provider.label);
+      expect(html).not.toContain(`href="/integrations/${provider.id}"`);
+    }
+    expect(text).toContain('Request an integration');
+    expect(text).not.toContain('All planned native integrations');
+  });
+
+  it.each(['jira', 'attio', 'pipedrive', 'stripe'])(
+    'does not publish a speculative %s integration page',
+    async (slug) => {
+      expect(connectorRoute.generateStaticParams()).not.toContainEqual({ slug });
+      expect(await connectorRoute.generateMetadata({ params: Promise.resolve({ slug }) })).toEqual(
+        {},
+      );
+      await expect(connectorRoute.default({ params: Promise.resolve({ slug }) })).rejects.toThrow(
+        'NEXT_HTTP_ERROR_FALLBACK;404',
+      );
+    },
+  );
 
   it('routes signed-in visitors to each implemented capture setup', () => {
     setPublicSessionCache({ status: 'signed-in' });
@@ -238,7 +264,7 @@ describe('public integration routes', () => {
   });
 
   it('generates static parameters and provider metadata from the manifest', async () => {
-    expect(connectorRoute.generateStaticParams()).toHaveLength(12);
+    expect(connectorRoute.generateStaticParams()).toHaveLength(9);
     expect(connectorRoute.dynamicParams).toBe(false);
 
     const github = await connectorRoute.generateMetadata({

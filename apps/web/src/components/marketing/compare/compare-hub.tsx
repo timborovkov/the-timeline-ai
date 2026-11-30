@@ -59,13 +59,13 @@ export function CompareHubPage() {
           >
             Integrations
           </Link>
-          , with native sync and coming-soon tools labelled for what ships today.
+          , with setup guidance and availability limits for implemented connections.
         </p>
       </section>
 
       <MarketingCtaBand
         title="Start with the conversation record."
-        body="Link one Slack channel or Telegram group. Keep HubSpot, Jira, Linear or Notion where they are."
+        body="Link one Slack channel or Telegram group. Keep HubSpot, Linear or Notion where they are."
       />
     </main>
   );

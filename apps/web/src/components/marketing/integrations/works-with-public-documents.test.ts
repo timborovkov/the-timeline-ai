@@ -29,6 +29,21 @@ describe('works-with public documents', () => {
       title: 'Granola integration: setup, sharing and capture limits',
     });
   });
+  it('removes speculative pages from the registry, social cards and discovery', () => {
+    const sitemapUrls = buildPublicSitemap(PUBLIC_DOCUMENT_REGISTRY, SITE_URL).map(
+      (entry) => entry.url,
+    );
+    const options = { registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL };
+    for (const slug of ['jira', 'attio', 'pipedrive', 'stripe']) {
+      const route = `/integrations/${slug}`;
+      expect(PUBLIC_DOCUMENT_REGISTRY.get(route)).toBeUndefined();
+      expect(findPublicSocialCardByPath(route)).toBeUndefined();
+      expect(sitemapUrls).not.toContain(`${SITE_URL}${route}`);
+      expect(buildLlmsTxt(options)).not.toContain(route);
+      expect(buildLlmsFullTxt(options)).not.toContain(route);
+    }
+  });
+
   it('keeps planned integrations out of discovery', () => {
     expect(WORKS_WITH_PUBLIC_DOCUMENTS.documents.map((document) => document.canonicalPath)).toEqual(
       WORKS_WITH_PAGE_TOOLS.map((tool) => tool.route),

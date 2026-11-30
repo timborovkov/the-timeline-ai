@@ -19,7 +19,7 @@ type CompareSlug = (typeof COMPARE_SLUGS)[number];
 
 export const LEGACY_COMPARE_REDIRECTS = {
   hubspot: '/integrations/hubspot',
-  jira: '/integrations/jira',
+  jira: '/integrations',
   linear: '/integrations/linear',
   notion: '/integrations/notion',
 } as const;
@@ -141,7 +141,7 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'The Timeline can hold people, company and deal records that come from the conversation record, with an evidence-linked review queue for proposals. A selected HubSpot pipeline can sync to a Timeline board. Native capture from Attio and Pipedrive is unavailable. Timeline does not prospect, enrich leads, or record sales calls onto a CRM phone number.',
+      'The Timeline can hold people, company and deal records that come from the conversation record, with an evidence-linked review queue for proposals. A selected HubSpot pipeline can sync to a Timeline board. Timeline does not prospect, enrich leads, or record sales calls onto a CRM phone number.',
     whenCompetitorBetter:
       "Choose Folk when you want an AI CRM for the sales motion: prospecting, enrichment, multi-channel outreach and calls recorded on Folk's own number. That is the product Folk publishes on folk.app.",
   },

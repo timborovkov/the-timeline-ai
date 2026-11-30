@@ -1,7 +1,5 @@
 import type { NativeProviderId } from '@timeline/db/integration-providers';
 import { NATIVE_PROVIDER_LABELS } from '@timeline/shared/integrations/provider-labels';
-import { listCatalog } from '@timeline/shared/integrations/registry';
-import type { CatalogEntry } from '@timeline/shared/integrations/registry';
 
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
 import type { MarketingScreenshotSlot } from '@/components/marketing/screenshot-slot';
@@ -816,35 +814,6 @@ export const INDEXABLE_CONNECTOR_ROUTES: readonly ConnectorRouteSummary[] = CONN
     description: connector.seoDescription,
   }),
 );
-
-export const CONNECTOR_DIRECTORY_SUMMARY = {
-  path: '/integrations' as const,
-  indexable: true as const,
-  native: INDEXABLE_CONNECTOR_ROUTES,
-  planned: {
-    indexable: false as const,
-    routePolicy: 'Disclose the tier in the directory without publishing planned connector routes.',
-  },
-};
-
-export function getConnectorCapabilityTiers(catalog: readonly CatalogEntry[] = listCatalog()): {
-  nativeProviders: string[];
-  plannedProviders: string[];
-} {
-  const tiers = {
-    nativeProviders: [] as string[],
-    plannedProviders: [] as string[],
-  };
-
-  for (const entry of catalog) {
-    if (entry.kind === 'native' && entry.ingestStatus === 'implemented') {
-      tiers.nativeProviders.push(entry.label);
-    }
-    if (entry.status === 'coming_soon') tiers.plannedProviders.push(entry.label);
-  }
-
-  return tiers;
-}
 
 export function findConnector(slug: string): ConnectorContent | undefined {
   return CONNECTORS.find((connector) => connector.slug === slug);
