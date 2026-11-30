@@ -355,6 +355,29 @@ function createGithubAppJwt(): string | null {
   return `${signingInput}.${signature}`;
 }
 
+export async function githubAppInstallationUrl(): Promise<string> {
+  const jwt = createGithubAppJwt();
+  if (!jwt) throw new Error('GitHub App credentials unavailable');
+  const response = await fetch(`${API_BASE}/app`, {
+    headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${jwt}` },
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error('GitHub App lookup failed');
+  const { slug } = (await response.json()) as { slug?: string };
+  if (typeof slug !== 'string' || !/^[a-z0-9-]+$/i.test(slug))
+    throw new Error('Invalid GitHub App slug');
+  return `https://github.com/apps/${slug}/installations/new`;
+}
+
+class GithubInstallationMissingError extends Error {
+  constructor() {
+    super(
+      'github_installation_missing: install the GitHub App for the selected repository and retry sync',
+    );
+  }
+}
+
 async function createGithubInstallationAccessToken(
   installationId: string,
 ): Promise<GithubInstallationAccessToken> {
@@ -380,6 +403,7 @@ async function createGithubInstallationAccessToken(
   if (!res.ok) {
     const quota = providerResponseLimit('github', res, text);
     if (quota) throw quota;
+    if (res.status === 404) throw new GithubInstallationMissingError();
     throw new Error(
       `GitHub POST /app/installations/${installationId}/access_tokens failed with status ${String(res.status)}`,
     );
@@ -479,11 +503,8 @@ async function ensureGithubInstallationAccessToken(
   if (!installationIdForRepo(tokens, repo)) {
     tokens = { ...tokens, github_app_installations: await loadGithubAppInstallations(tokens) };
   }
-  const installationId = installationIdForRepo(tokens, repo);
-  if (!installationId)
-    throw new Error(
-      'github_installation_missing: install the GitHub App for the selected repository and reconnect',
-    );
+  let installationId = installationIdForRepo(tokens, repo);
+  if (!installationId) throw new GithubInstallationMissingError();
   const cached = tokens.github_app_installation_tokens?.[installationId];
   if (cached && cached.expires_at > Date.now() + 60_000) {
     return {
@@ -492,7 +513,18 @@ async function ensureGithubInstallationAccessToken(
       github_installation_access_token: cached.token,
     };
   }
-  const created = await createGithubInstallationAccessToken(installationId);
+  let created: GithubInstallationAccessToken;
+  try {
+    created = await createGithubInstallationAccessToken(installationId);
+  } catch (error) {
+    if (!(error instanceof GithubInstallationMissingError)) throw error;
+    // Reinstalling an app gives the same repository owner a new installation ID.
+    tokens = { ...tokens, github_app_installations: await loadGithubAppInstallations(tokens) };
+    const replacementId = installationIdForRepo(tokens, repo);
+    if (!replacementId || replacementId === installationId) throw error;
+    installationId = replacementId;
+    created = await createGithubInstallationAccessToken(installationId);
+  }
   return {
     ...tokens,
     github_installation_id: installationId,

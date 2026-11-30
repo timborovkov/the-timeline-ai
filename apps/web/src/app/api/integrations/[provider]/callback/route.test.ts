@@ -151,6 +151,18 @@ describe('GET /api/integrations/[provider]/callback', () => {
     );
   });
 
+  it('preserves the specific recovery reason for an incomplete HubSpot grant', async () => {
+    fakes.handleOAuthCallback.mockRejectedValueOnce(new Error('hubspot_missing_read_scopes'));
+    const response = await GET(
+      request(`?code=test&state=${encodeURIComponent(signState('hubspot'))}`),
+      { params: Promise.resolve({ provider: 'hubspot' }) },
+    );
+    expect(new URL(response.headers.get('location') ?? '').searchParams.get('error')).toBe(
+      'hubspot_missing_read_scopes',
+    );
+    expect(fakes.upsertProviderConnection).not.toHaveBeenCalled();
+  });
+
   it('redirects provider errors to the canonical app origin', async () => {
     const response = await GET(request('?error=access_denied'), {
       params: Promise.resolve({ provider: 'github' }),

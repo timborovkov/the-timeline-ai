@@ -65,6 +65,53 @@ async function chooseDisconnect() {
 }
 
 describe('ConnectedIntegrations', () => {
+  it('opens GitHub App installation and retries the existing integration after access is granted', async () => {
+    const fetchSpy = vi.fn(() => Promise.resolve(Response.json({ ok: true })));
+    vi.stubGlobal('fetch', fetchSpy);
+    render(
+      <ConnectedIntegrations
+        connected={[connectedRow({ provider: 'github', lastError: 'github_installation_missing' })]}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Set up GitHub App' }).getAttribute('href')).toBe(
+      '/api/integrations/github/install',
+    );
+    expect(screen.queryByText(/github_installation_missing/)).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry sync' }));
+    expect(fetchSpy).toHaveBeenCalledWith('/api/integrations/manage/integration-1/sync', {
+      method: 'POST',
+    });
+  });
+
+  it('shows Slack event verification before a sync can run', () => {
+    render(
+      <ConnectedIntegrations
+        inSheet
+        connected={[connectedRow({ provider: 'slack', setupRequired: true })]}
+      />,
+    );
+    const link = screen.getByRole('link', { name: 'Open Slack app settings' });
+    expect(link.closest('details')?.open).toBe(true);
+    expect(screen.getByText(/send a test message/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
+  });
+
+  it('directs Granola credential recovery to the key replacement control', () => {
+    render(
+      <ConnectedIntegrations
+        connected={[
+          connectedRow({
+            provider: 'granola',
+            healthPause: { kind: 'auth', pausedAt: '2026-06-28T12:00:00Z', firstFailedAt: null },
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Replace API key' }).getAttribute('href')).toBe(
+      '/app/connections/sources#granola-accounts',
+    );
+  });
+
   it('formats server-rendered timestamps with the stable app locale and timezone', () => {
     render(
       <ConnectedIntegrations
@@ -182,7 +229,7 @@ describe('ConnectedIntegrations', () => {
     );
 
     expect(screen.getAllByText('Reconnect required:')).toHaveLength(1);
-    expect(screen.getAllByText(/missing required OAuth scopes/i)).toHaveLength(1);
+    expect(screen.getAllByText(/approve the requested permissions/i)).toHaveLength(1);
   });
 
   it('shows webhook degradation as non-blocking attention', () => {

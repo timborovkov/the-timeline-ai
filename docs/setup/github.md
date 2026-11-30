@@ -30,6 +30,8 @@ GitHub is a native Timeline integration. It is optional for non-engineering team
 
 11. Selected GitHub sources still use slow reconciliation through the integration worker, but normal PR, issue, release, workflow, and push activity can arrive through signed webhooks first. When installation-token config is present, repo hydration uses the GitHub App installation quota instead of spending the connecting user's OAuth token quota. Issue, PR, workflow-run, and release dedup keys are lifecycle-stable (not `updated_at`), so title/body edits reuse the same raw event; commits still key by SHA and review/comment events keep their existing identity rules.
 
+If Timeline reports missing installation access, choose **Set up GitHub App** in Connections. Select the repository owner on GitHub and include the repository in the installation. An organization owner may need to approve the request. Return to Timeline and choose **Retry sync**.
+
 <span id="monday"></span>
 
 Shared prerequisites, health and resync: [integrations](integrations.md).

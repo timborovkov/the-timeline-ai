@@ -23,7 +23,6 @@ import {
   type ObjectSearchResponse,
   visibleObjectSearchResultsForQuery,
 } from '@/components/objects/object-search-results';
-import { ProviderLogo } from '@/components/provider-logo';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
@@ -31,7 +30,6 @@ import { Input } from '@/components/ui/input';
 import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions';
 import { Skeleton } from '@/components/ui/skeleton';
 import { readJson } from '@/lib/api-response';
-import { providerLogoSrc } from '@/lib/connections';
 import { isGoogleDriveProviderId } from '@/lib/google-drive-limited-use';
 import { notifyAction } from '@/lib/notify';
 import { queryKeys } from '@/lib/query-keys';
@@ -165,11 +163,13 @@ export function PersonalConnectionsUi({
   connectProviderHref = '#connect-provider',
   compact = false,
   connectControl,
+  onShared,
 }: {
   connections: ProviderConnection[];
   connectProviderHref?: string;
   compact?: boolean;
   connectControl?: ReactNode;
+  onShared?: (id: string, keys: string[]) => void;
 }) {
   if (connections.length === 0) {
     return (
@@ -195,7 +195,12 @@ export function PersonalConnectionsUi({
       {compact ? null : <PersonalConnectionFlow />}
       {compact && connectControl ? <div className="flex justify-end">{connectControl}</div> : null}
       {connections.map((connection) => (
-        <ConnectionSources compact={compact} connection={connection} key={connection.id} />
+        <ConnectionSources
+          onShared={onShared}
+          compact={compact}
+          connection={connection}
+          key={connection.id}
+        />
       ))}
     </div>
   );
@@ -246,7 +251,7 @@ function TeamSyncStatus({
   if (selectedSize === 0) {
     return (
       <span className="text-xs text-fg-muted sm:text-right">
-        {hasActiveSources ? 'Team sync paused' : 'Shared, not syncing'}
+        {hasActiveSources ? 'Save to stop syncing' : 'Shared, not syncing'}
       </span>
     );
   }
@@ -266,7 +271,7 @@ function TeamConnectionRoleLine({ ownerLabel }: { ownerLabel: string }) {
 function PersonalConnectionRoleLine({ lastConnectedAt }: { lastConnectedAt: string }) {
   return (
     <p className="mt-0.5 truncate text-xs text-fg-muted">
-      Personal provider account · <RelativeTimestamp prefix="Connected" value={lastConnectedAt} />
+      <RelativeTimestamp prefix="Connected" value={lastConnectedAt} />
     </p>
   );
 }
@@ -283,32 +288,18 @@ function ProviderAccountHint({ provider }: { provider: string }) {
 
 function PersonalConnectionHeader({ connection }: { connection: ProviderConnection }) {
   return (
-    <div className="flex min-w-0 items-start gap-2">
-      <ProviderLogo src={providerLogoSrc(connection.provider)} />
-      <div className="min-w-0 space-y-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="text-sm font-medium">{providerLabel(connection.provider)}</span>
-          <span className="min-w-0 max-w-full break-words text-sm text-fg-muted">
-            {connection.displayName}
-          </span>
-        </div>
-        <PersonalConnectionRoleLine lastConnectedAt={connection.lastConnectedAt} />
-      </div>
+    <div className="min-w-0">
+      <p className="break-words text-sm font-medium">{connection.displayName}</p>
+      <PersonalConnectionRoleLine lastConnectedAt={connection.lastConnectedAt} />
     </div>
   );
 }
 
 function TeamConnectionHeader({ connection }: { connection: TeamShareRow['connection'] }) {
   return (
-    <div className="flex min-w-0 items-start gap-2">
-      <ProviderLogo src={providerLogoSrc(connection.provider)} />
-      <div className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="text-sm font-medium">{providerLabel(connection.provider)}</span>
-          <span className="min-w-0 truncate text-sm text-fg-muted">{connection.displayName}</span>
-        </div>
-        <TeamConnectionRoleLine ownerLabel={connection.ownerLabel} />
-      </div>
+    <div className="min-w-0">
+      <p className="break-words text-sm font-medium">{connection.displayName}</p>
+      <TeamConnectionRoleLine ownerLabel={connection.ownerLabel} />
     </div>
   );
 }
@@ -321,6 +312,7 @@ function PersonalConnectionToolbar({
   deleteButtonRef,
   onSave,
   onDelete,
+  onReconnect,
 }: {
   busy: SourcePickerState['busy'];
   isSourcesLoading: boolean;
@@ -329,14 +321,26 @@ function PersonalConnectionToolbar({
   deleteButtonRef: React.RefObject<HTMLButtonElement | null>;
   onSave: () => void;
   onDelete: () => void;
+  onReconnect?: () => void;
 }) {
   const canSave = !isSourcesLoading && !hasSourceLoadError;
   return (
     <ItemActionGroup label="Actions for this provider account" className="shrink-0">
-      <Button size="sm" className="min-h-9" disabled={busy !== null || !canSave} onClick={onSave}>
+      <Button
+        size="sm"
+        variant="outline"
+        className="min-h-9"
+        disabled={busy !== null || !canSave}
+        onClick={onSave}
+      >
         {busy === 'save' ? 'Saving' : 'Save sharing'}
       </Button>
       <ItemOverflowMenu targetLabel="this provider account" triggerRef={deleteButtonRef}>
+        {onReconnect && (
+          <DropdownMenuItem disabled={busy !== null} onSelect={onReconnect}>
+            Reconnect account
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           disabled={busy !== null || confirmingDeletion}
           className="text-destructive focus:text-destructive"
@@ -393,10 +397,12 @@ async function reconnectProviderAccount(connection: ProviderConnection) {
 }
 
 function ConnectionSources({
+  onShared,
   connection,
   compact = false,
 }: {
   connection: ProviderConnection;
+  onShared?: (id: string, keys: string[]) => void;
   compact?: boolean;
 }) {
   const router = useRouter();
@@ -552,6 +558,10 @@ function ConnectionSources({
     });
     dispatch({ type: 'busy', busy: null });
     if (result.error) return;
+    onShared?.(
+      connection.id,
+      [...selected].filter((key) => !savedSelected.has(key)),
+    );
     dispatch({ type: 'resetSelection' });
     router.refresh();
   }
@@ -748,7 +758,10 @@ function ConnectionSourcesPanel({
   onClearSearch: () => void;
 }) {
   return (
-    <section aria-label={`${providerLabel(connection.provider)} account ${connection.displayName}`}>
+    <section
+      className="rounded-md border border-border"
+      aria-label={`${providerLabel(connection.provider)} account ${connection.displayName}`}
+    >
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <div className="min-w-0 flex-1">
           <PersonalConnectionHeader connection={connection} />
@@ -765,6 +778,9 @@ function ConnectionSourcesPanel({
           sourceLoadError={sourceLoadError}
         />
         <PersonalConnectionToolbar
+          onReconnect={
+            connection.lastError || connection.provider === 'granola' ? undefined : onReconnect
+          }
           busy={busy}
           isSourcesLoading={picker.isLoading}
           hasSourceLoadError={Boolean(sourceLoadError)}
@@ -980,7 +996,7 @@ function SourceResourcePicker({
   onToggle: (resource: ProviderResource) => void;
 }) {
   return (
-    <div data-slot="provider-resource-picker" data-provider={provider}>
+    <div className="space-y-3" data-slot="provider-resource-picker" data-provider={provider}>
       {driveBrowse ? (
         <DriveFolderBreadcrumb crumbs={driveBrowse.crumbs} onCrumb={driveBrowse.onCrumb} />
       ) : null}
@@ -988,6 +1004,7 @@ function SourceResourcePicker({
         <ResourceGroup
           key={group.kind}
           title={group.label}
+          description={resourceKindDescription(group.kind)}
           resources={group.resources}
           selected={selected}
           onToggle={onToggle}
@@ -1075,12 +1092,14 @@ function ProviderSourceHint({ provider }: { provider: string }) {
 
 function ResourceGroup({
   title,
+  description,
   resources,
   selected,
   onToggle,
   onOpen,
 }: {
   title: string;
+  description: string;
   resources: ProviderResource[];
   selected: Set<string>;
   onToggle: (resource: ProviderResource) => void;
@@ -1089,11 +1108,11 @@ function ResourceGroup({
   if (resources.length === 0) return null;
   return (
     <div className="space-y-1">
-      <h3 className="text-xs text-fg-muted">{title}</h3>
+      <h4 className="text-sm font-medium">{title}</h4>
+      <p className="text-xs text-fg-muted">{description}</p>
       <div className="max-h-72 overflow-auto">
         {resources.map((resource) => {
           const key = `${resource.kind}\x00${resource.externalId}`;
-          const description = resourceKindDescription(resource.kind);
           return (
             <div
               key={key}
@@ -1110,9 +1129,6 @@ function ResourceGroup({
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block break-words">{resource.label}</span>
-                  {description ? (
-                    <span className="block break-words text-xs text-fg-muted">{description}</span>
-                  ) : null}
                 </span>
               </label>
               {onOpen ? (
@@ -1191,11 +1207,19 @@ function sourceKey(share: Pick<ResourceShare, 'resourceKind' | 'externalId'>) {
   return `${share.resourceKind}\x00${share.externalId}`;
 }
 
-function buildSelectedByConnection(rows: TeamShareRow[], activeShareIdSet: Set<string>) {
+function buildSelectedByConnection(
+  rows: TeamShareRow[],
+  activeShareIdSet: Set<string>,
+  choices: Record<string, boolean>,
+  suggestions?: Record<string, Set<string>>,
+) {
   const initial: Record<string, Set<string>> = {};
   for (const row of rows) {
     const selected = (initial[row.connection.id] ??= new Set<string>());
-    if (activeShareIdSet.has(row.share.id)) selected.add(row.share.id);
+    const suggested =
+      !row.share.revokedAt && suggestions?.[row.connection.id]?.has(shareKey(row.share));
+    if (choices[row.share.id] ?? (activeShareIdSet.has(row.share.id) || suggested))
+      selected.add(row.share.id);
   }
   return initial;
 }
@@ -1205,11 +1229,15 @@ export function TeamSourcesUi({
   activeShareIds,
   isAdmin,
   compact = false,
+  suggestions,
+  onSaved,
 }: {
   rows: TeamShareRow[];
   activeShareIds: string[];
   isAdmin: boolean;
   compact?: boolean;
+  suggestions?: Record<string, Set<string>>;
+  onSaved?: (id: string) => void;
 }) {
   const router = useRouter();
   const activeShareIdSet = useMemo(() => new Set(activeShareIds), [activeShareIds]);
@@ -1222,14 +1250,11 @@ export function TeamSourcesUi({
     }
     return owners;
   }, [activeShareIdSet, rows]);
-  const activeSelectedByConnection = useMemo(
-    () => buildSelectedByConnection(rows, activeShareIdSet),
-    [activeShareIdSet, rows],
-  );
-  const [selectedOverrides, setSelectedOverrides] = useState<Record<string, Set<string>>>({});
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
   const selectedByConnection = useMemo(
-    () => ({ ...activeSelectedByConnection, ...selectedOverrides }),
-    [activeSelectedByConnection, selectedOverrides],
+    () =>
+      buildSelectedByConnection(rows, activeShareIdSet, choices, isAdmin ? suggestions : undefined),
+    [rows, activeShareIdSet, choices, isAdmin, suggestions],
   );
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -1280,7 +1305,15 @@ export function TeamSourcesUi({
           : payload.syncQueued
             ? 'Initial import queued. Older items will be available after the first sync completes.'
             : 'Sources were saved, but the initial import could not be queued. Retry team sync.';
-        setSelectedOverrides({});
+        onSaved?.(providerConnectionId);
+        setChoices((previous) => {
+          const saved = new Set(
+            rows
+              .filter((row) => row.connection.id === providerConnectionId)
+              .map((row) => row.share.id),
+          );
+          return Object.fromEntries(Object.entries(previous).filter(([id]) => !saved.has(id)));
+        });
         return { ok: true };
       },
     });
@@ -1307,7 +1340,7 @@ export function TeamSourcesUi({
             ? 'Save team sync'
             : 'Activate team sync';
         return (
-          <section key={connectionId}>
+          <section key={connectionId} className="overflow-hidden rounded-md border border-border">
             <div className="grid gap-2 border-b border-border px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
               <TeamConnectionHeader connection={connection} />
               <TeamSyncStatus selectedSize={selected.size} hasActiveSources={hasActiveSources} />
@@ -1339,18 +1372,16 @@ export function TeamSourcesUi({
                     <label className="flex min-w-0 flex-1 items-center gap-2">
                       <input
                         type="checkbox"
-                        disabled={!isAdmin || revoked}
+                        className="size-4 shrink-0 accent-signal"
+                        disabled={!isAdmin || revoked || busy !== null}
                         checked={checked}
                         onChange={() => {
-                          setSelectedOverrides((current) => {
-                            const next = new Set(selected);
-                            if (next.has(row.share.id)) next.delete(row.share.id);
-                            else next.add(row.share.id);
-                            return { ...current, [connectionId]: next };
-                          });
+                          setChoices((current) => ({ ...current, [row.share.id]: !checked }));
                         }}
                       />
-                      <span className="min-w-0 flex-1 truncate">{shareDisplayName(row.share)}</span>
+                      <span className="min-w-0 flex-1 break-words">
+                        {shareDisplayName(row.share)}
+                      </span>
                     </label>
                     {isAdmin && row.sourceLink ? (
                       <SourceObjectLinkField
@@ -1370,11 +1401,7 @@ export function TeamSourcesUi({
                             variant="ghost"
                             disabled={busy !== null}
                             onClick={() => {
-                              setSelectedOverrides((current) => {
-                                const next = new Set(selected);
-                                next.delete(row.share.id);
-                                return { ...current, [connectionId]: next };
-                              });
+                              setChoices((current) => ({ ...current, [row.share.id]: false }));
                             }}
                           >
                             Remove
