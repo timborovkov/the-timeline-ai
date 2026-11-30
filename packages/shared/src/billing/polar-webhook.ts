@@ -799,10 +799,7 @@ async function upsertPaidSubscription(input: {
           ? activatedPolarSubscriptionId(existing, lifecycleWork.appliedPolarSubscriptionId)
           : null;
       const removesCheckout =
-        activatesCheckout &&
-        (input.plan === 'team' || input.plan === 'enterprise') &&
-        checkoutId &&
-        lifecycleWork.pendingCheckoutIds?.includes(checkoutId);
+        activatesCheckout && checkoutId && lifecycleWork.pendingCheckoutIds?.includes(checkoutId);
       if (appliedId !== (lifecycleWork.appliedPolarSubscriptionId ?? null) || removesCheckout) {
         if (appliedId) lifecycleWork.appliedPolarSubscriptionId = appliedId;
         else delete lifecycleWork.appliedPolarSubscriptionId;
