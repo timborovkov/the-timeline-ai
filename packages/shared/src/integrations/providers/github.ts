@@ -355,6 +355,21 @@ function createGithubAppJwt(): string | null {
   return `${signingInput}.${signature}`;
 }
 
+export async function githubAppInstallationUrl(): Promise<string> {
+  const jwt = createGithubAppJwt();
+  if (!jwt) throw new Error('GitHub App credentials unavailable');
+  const response = await fetch(`${API_BASE}/app`, {
+    headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${jwt}` },
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error('GitHub App lookup failed');
+  const { slug } = (await response.json()) as { slug?: string };
+  if (typeof slug !== 'string' || !/^[a-z0-9-]+$/i.test(slug))
+    throw new Error('Invalid GitHub App slug');
+  return `https://github.com/apps/${slug}/installations/new`;
+}
+
 async function createGithubInstallationAccessToken(
   installationId: string,
 ): Promise<GithubInstallationAccessToken> {

@@ -2,7 +2,7 @@
 
 import { isBoardImportProvider } from '@timeline/db/integration-providers';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import type {
   DirectoryProvider,
@@ -33,15 +33,20 @@ import {
 function ProviderPanelSection({
   id,
   title,
+  action,
   children,
 }: {
   id?: string;
   title: string;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section id={id} className="space-y-2">
-      <h3 className="text-base font-semibold text-fg">{title}</h3>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-base font-semibold text-fg">{title}</h3>
+        {action}
+      </div>
       {children}
     </section>
   );
@@ -50,22 +55,30 @@ function ProviderPanelSection({
 function ProviderAccountsSection({
   provider,
   ownedConnections,
+  onShared,
 }: {
+  onShared: (id: string, keys: string[]) => void;
   provider: DirectoryProvider;
   ownedConnections: IntegrationsPageModel['ownedConnections'];
 }) {
+  const connect = (
+    <NativeProviderConnectButton
+      providerId={provider.id}
+      label={ownedConnections.length ? 'Connect another' : 'Connect'}
+      disabled={!provider.available}
+    />
+  );
   return (
-    <ProviderPanelSection id={`${provider.id}-accounts`} title="Your accounts">
+    <ProviderPanelSection
+      id={`${provider.id}-accounts`}
+      title="Your accounts"
+      action={ownedConnections.length ? connect : null}
+    >
       <PersonalConnectionsUi
         compact
         connections={ownedConnections}
-        connectControl={
-          <NativeProviderConnectButton
-            providerId={provider.id}
-            label={ownedConnections.length > 0 ? 'Connect another' : 'Connect'}
-            disabled={!provider.available}
-          />
-        }
+        onShared={onShared}
+        connectControl={ownedConnections.length ? undefined : connect}
       />
     </ProviderPanelSection>
   );
@@ -77,7 +90,11 @@ function ProviderTeamSyncSection({
   model,
   teamSourceRows,
   connectedRows,
+  suggestions,
+  onSaved,
 }: {
+  suggestions: Record<string, Set<string>>;
+  onSaved: (id: string) => void;
   providerId: string;
   isAdmin: boolean;
   model: IntegrationsPageModel;
@@ -86,7 +103,14 @@ function ProviderTeamSyncSection({
 }) {
   return (
     <ProviderPanelSection id={`${providerId}-team-sources`} title="Team sync">
+      <p className="text-sm text-fg-muted">
+        {isAdmin
+          ? 'Choose which shared sources to sync. Changes take effect when you save team sync.'
+          : 'A team admin manages which shared sources sync.'}
+      </p>
       <TeamSourcesUi
+        suggestions={suggestions}
+        onSaved={onSaved}
         compact
         rows={teamSourceRows}
         activeShareIds={model.activeShareIds}
@@ -137,6 +161,7 @@ function ProviderDetailsBody({
   inboundEmail: InboundEmailSettings;
   telegramSetup: TelegramSetupSnapshot;
 }) {
+  const [suggestions, setSuggestions] = useState<Record<string, Set<string>>>({});
   const connectedRows = model.connectedRows.filter((row) => row.provider === provider.id);
   const teamSourceRows = model.teamSourceRows.filter(
     (row) => row.connection.provider === provider.id,
@@ -164,13 +189,35 @@ function ProviderDetailsBody({
         ) : null}
         {provider.kind === 'native' ? (
           <>
-            <ProviderAccountsSection provider={provider} ownedConnections={ownedConnections} />
-            <ProviderTeamSyncSection
-              providerId={provider.id}
-              isAdmin={isAdmin}
-              model={model}
-              teamSourceRows={teamSourceRows}
-              connectedRows={connectedRows}
+            {teamSourceRows.length > 0 && (
+              <ProviderTeamSyncSection
+                suggestions={suggestions}
+                onSaved={(id) =>
+                  setSuggestions((current) => ({ ...current, [id]: new Set<string>() }))
+                }
+                providerId={provider.id}
+                isAdmin={isAdmin}
+                model={model}
+                teamSourceRows={teamSourceRows}
+                connectedRows={connectedRows}
+              />
+            )}
+            {teamSourceRows.length === 0 && connectedRows.length > 0 && (
+              <ConnectedIntegrations
+                connected={connectedRows}
+                members={model.connectedMembers}
+                sourceRecoveryHref={`#${provider.id}-accounts`}
+              />
+            )}
+            <ProviderAccountsSection
+              provider={provider}
+              ownedConnections={ownedConnections}
+              onShared={(id, keys) =>
+                setSuggestions((current) => ({
+                  ...current,
+                  [id]: new Set([...(current[id] ?? []), ...keys]),
+                }))
+              }
             />
             <ProviderSlackCaptureSection providerId={provider.id} />
           </>

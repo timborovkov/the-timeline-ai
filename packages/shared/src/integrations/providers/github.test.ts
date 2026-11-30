@@ -18,7 +18,7 @@ await vi.mock(
 
 const { generateKeyPairSync } = await import('node:crypto');
 const { resetEnvForTests } = await import('#src/env.js');
-const { GithubRateLimitError, githubProvider, githubClosingIssueKeys } =
+const { GithubRateLimitError, githubAppInstallationUrl, githubProvider, githubClosingIssueKeys } =
   await import('#src/integrations/providers/github.js');
 const { ProviderRateLimitError } = await import('#src/integrations/types.js');
 
@@ -3329,6 +3329,24 @@ describe('githubProvider.incrementalSync', () => {
         max_updated_at: secondSecond,
       },
     });
+  });
+
+  it('opens installation for the configured app and rejects invalid app slugs', async () => {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    process.env.GITHUB_APP_ID = '999';
+    process.env.GITHUB_APP_PRIVATE_KEY = privateKey
+      .export({ format: 'pem', type: 'pkcs1' })
+      .toString();
+    resetEnvForTests();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ slug: 'timeline-test' }))
+      .mockResolvedValueOnce(jsonResponse({ slug: '../settings' }));
+    globalThis.fetch = Object.assign(fetchMock, { preconnect: vi.fn() });
+    expect(await githubAppInstallationUrl()).toBe(
+      'https://github.com/apps/timeline-test/installations/new',
+    );
+    await expect(githubAppInstallationUrl()).rejects.toThrow('Invalid GitHub App slug');
   });
 
   it('preserves quota pauses while refreshing installation tokens', async () => {

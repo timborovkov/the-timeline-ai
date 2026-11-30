@@ -78,6 +78,7 @@ export { linearProvider, verifyLinearSignature } from '#src/integrations/provide
 export {
   GITHUB_RATE_LIMIT_CODE,
   GithubRateLimitError,
+  githubAppInstallationUrl,
   githubProvider,
 } from '#src/integrations/providers/github.js';
 export { mondayProvider } from '#src/integrations/providers/monday.js';

@@ -65,6 +65,24 @@ async function chooseDisconnect() {
 }
 
 describe('ConnectedIntegrations', () => {
+  it('opens GitHub App installation and retries the existing integration after access is granted', async () => {
+    const fetchSpy = vi.fn(() => Promise.resolve(Response.json({ ok: true })));
+    vi.stubGlobal('fetch', fetchSpy);
+    render(
+      <ConnectedIntegrations
+        connected={[connectedRow({ provider: 'github', lastError: 'github_installation_missing' })]}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Set up GitHub App' }).getAttribute('href')).toBe(
+      '/api/integrations/github/install',
+    );
+    expect(screen.queryByText(/github_installation_missing/)).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry sync' }));
+    expect(fetchSpy).toHaveBeenCalledWith('/api/integrations/manage/integration-1/sync', {
+      method: 'POST',
+    });
+  });
+
   it('formats server-rendered timestamps with the stable app locale and timezone', () => {
     render(
       <ConnectedIntegrations

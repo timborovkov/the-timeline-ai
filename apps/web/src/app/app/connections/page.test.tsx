@@ -450,7 +450,7 @@ describe('SourcesPageView', () => {
     expect(document.getElementById('github-team-sources')).toBeTruthy();
   });
 
-  it('opens a provider details sheet with accounts, team sync, and visibility', async () => {
+  it('keeps accounts and visibility available without an empty sync section', async () => {
     const user = userEvent.setup();
     renderPage(
       <SourcesPageView
@@ -465,7 +465,7 @@ describe('SourcesPageView', () => {
     await user.click(screen.getByRole('link', { name: 'Open Linear details' }));
     const dialog = await screen.findByRole('dialog', { name: 'Linear' });
     expect(within(dialog).getByText('Your accounts')).toBeTruthy();
-    expect(within(dialog).getByText('Team sync')).toBeTruthy();
+    expect(within(dialog).queryByText('Team sync')).toBeNull();
     expect(
       within(dialog).getByRole('combobox', { name: 'Default visibility for Linear' }),
     ).toBeTruthy();
@@ -540,8 +540,11 @@ describe('SourcesPageView', () => {
 
       await user.click(screen.getByRole('link', { name: 'Open Google Drive details' }));
       const dialog = await screen.findByRole('dialog', { name: 'Google Drive' });
-      expect(within(dialog).getByText('Your accounts')).toBeTruthy();
-      expect(within(dialog).getByText('Team sync')).toBeTruthy();
+      const headings = within(dialog)
+        .getAllByRole('heading')
+        .map((heading) => heading.textContent);
+      expect(headings.indexOf('Team sync')).toBeGreaterThan(-1);
+      expect(headings.indexOf('Your accounts')).toBeGreaterThan(headings.indexOf('Team sync'));
       expect(
         within(dialog).getByRole('combobox', { name: 'Default visibility for Google Drive' }),
       ).toBeTruthy();
@@ -701,16 +704,16 @@ describe('SourcesPageView', () => {
 
     await user.click(screen.getByRole('link', { name: 'Open GitHub details' }));
     const dialog = await screen.findByRole('dialog', { name: 'GitHub' });
-    expect(within(dialog).getByText(/No shared provider sources yet/i)).toBeTruthy();
+    expect(within(dialog).queryByText(/No shared provider sources yet/i)).toBeNull();
     expect(
       within(dialog).getByRole('link', { name: 'Choose replacement' }).getAttribute('href'),
-    ).toBe('#github-team-sources');
+    ).toBe('#github-accounts');
 
     await user.click(within(dialog).getByRole('link', { name: 'Choose replacement' }));
     const stillOpen = await screen.findByRole('dialog', { name: 'GitHub' });
-    expect(window.location.hash).toBe('#github-team-sources');
-    expect(within(stillOpen).getByRole('heading', { name: 'Team sync' })).toBeTruthy();
-    expect(document.getElementById('github-team-sources')).toBeTruthy();
+    expect(window.location.hash).toBe('#github-accounts');
+    expect(within(stillOpen).getByRole('heading', { name: 'Your accounts' })).toBeTruthy();
+    expect(document.getElementById('github-accounts')).toBeTruthy();
   });
 
   it('does not reopen a ?integrationId= sheet after Escape from an in-sheet section', async () => {

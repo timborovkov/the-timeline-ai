@@ -421,8 +421,8 @@ describe('PersonalConnectionsUi', () => {
     });
     accountActions.focus();
     await user.keyboard('{Enter}');
-    expect(await screen.findByRole('menuitem', { name: 'Delete account' })).toBeTruthy();
-    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('menuitem', { name: 'Reconnect account' })).toBeTruthy();
+    await user.keyboard('{ArrowDown}{Enter}');
 
     expect(screen.getByRole('region', { name: 'Confirm provider account deletion' })).toBeTruthy();
 
@@ -1177,6 +1177,25 @@ describe('PersonalConnectionsUi', () => {
     await user.click(replacementCheckbox);
 
     expect(screen.getByRole('button', { name: 'Replace active import' })).toBeTruthy();
+  });
+
+  it('suggests a newly shared source without activating it and lets the admin deselect it', async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const rows = [row({ id: 'new', connectionId: 'account', ownerLabel: 'Taylor' })];
+    render(
+      <TeamSourcesUi
+        isAdmin
+        rows={rows}
+        activeShareIds={[]}
+        suggestions={{ account: new Set(['github.repo\x00repo-1']) }}
+      />,
+    );
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox');
+    expect(checkbox.checked).toBe(true);
+    await user.click(checkbox);
+    expect(checkbox.checked).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('updates selected sources when refreshed active shares change', () => {

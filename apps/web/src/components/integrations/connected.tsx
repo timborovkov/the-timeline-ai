@@ -238,6 +238,14 @@ export function ConnectedIntegrations({
             }
           : null;
         const attention = dedupeAttention(c.attention);
+        const missingInstallation =
+          c.provider === 'github' &&
+          [c.lastError, ...attention.map((item) => item.summary)].some((message) =>
+            message?.includes('github_installation_missing'),
+          );
+        const remainingAttention = missingInstallation
+          ? attention.filter((item) => !item.summary.includes('github_installation_missing'))
+          : attention;
         const needsReplacement =
           attention.length === 0 && needsReplacementFromLastError(c.lastError);
         const blockingAction =
@@ -279,7 +287,13 @@ export function ConnectedIntegrations({
               </CollectionRow.Metadata>
               <CollectionRow.Actions>
                 <ItemActionGroup label={`Actions for ${c.displayName}`}>
-                  {blockingAction ? (
+                  {missingInstallation ? (
+                    <Button asChild size="sm" variant="outline">
+                      <a href="/api/integrations/github/install" target="_blank" rel="noreferrer">
+                        Set up GitHub App
+                      </a>
+                    </Button>
+                  ) : blockingAction ? (
                     <Button asChild size="sm" variant="outline">
                       <a href={blockingAction.href}>{blockingAction.label}</a>
                     </Button>
@@ -331,10 +345,28 @@ export function ConnectedIntegrations({
               </CollectionRow.Actions>
             </CollectionRow>
             <div className="space-y-2 px-3 pb-3">
-              {attention.length > 0 ? (
-                <IntegrationAttentionPanel attention={attention} details={c.lastError} />
+              {missingInstallation ? (
+                <div className="space-y-2 text-sm">
+                  <p className="font-medium">GitHub App needs repository access</p>
+                  <p className="text-fg-muted">
+                    Open GitHub, choose the account that owns the repository, and grant the app
+                    access. If your organization requires approval, ask an owner to approve it. Then
+                    return here and retry sync.
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy !== null || !c.enabled || Boolean(c.syncPause)}
+                    onClick={() => void call(c.healthPause ? 'resume' : 'sync', c.id)}
+                  >
+                    Retry sync
+                  </Button>
+                </div>
               ) : null}
-              {healthPause ? (
+              {remainingAttention.length > 0 ? (
+                <IntegrationAttentionPanel attention={remainingAttention} details={c.lastError} />
+              ) : null}
+              {healthPause && !missingInstallation ? (
                 <output className="block text-sm text-danger">{healthPause.notice}</output>
               ) : null}
               {pause ? (
@@ -342,7 +374,11 @@ export function ConnectedIntegrations({
                   {pause.reason} <RelativeTimestamp value={pause.retryAt} />.
                 </output>
               ) : null}
-              {c.lastError && !pause && !healthPause && c.attention.length === 0 ? (
+              {c.lastError &&
+              !missingInstallation &&
+              !pause &&
+              !healthPause &&
+              c.attention.length === 0 ? (
                 <InlineError
                   message={connectionErrorMessage(c.lastError)}
                   details={c.lastError}
