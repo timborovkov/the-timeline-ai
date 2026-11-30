@@ -191,7 +191,7 @@ describe('MCP OAuth consent page', () => {
     expect(html).toContain('Allow Example AI to access Timeline?');
     expect(html).toContain('Read your Timeline data');
     expect(html).toContain('including private items');
-    expect(html).toContain('affect external services');
+    expect(html).toContain('It may create team-visible proposals');
     expect(html).toContain('Only team owners and admins can grant this access');
     expect(html).toContain('Member team');
     expect(html).toMatch(/disabled=""[^>]*name="team_id"[^>]*value="team-2"/);

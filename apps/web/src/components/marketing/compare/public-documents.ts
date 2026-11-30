@@ -53,7 +53,7 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
       sections: [
         {
           title: 'What Compare means here',
-          body: "Head-to-head pages compare The Timeline with Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow, Achiral, GBrain and Granola, including for people searching those alternatives. Every competitor fact cites that company's own site. Setup pages for implemented connections live under /integrations, with availability limits stated explicitly.",
+          body: 'Compare tools for shared context, meeting notes and team updates. Each comparison includes dated first-party references. Setup pages for implemented connections live under /integrations, with availability limits stated explicitly.',
         },
       ],
     },
@@ -85,16 +85,23 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
       summary: page.seoDescription,
       sections: [
         {
-          title: `What ${page.name} publishes`,
+          title: 'Compare the workflow',
+          body: page.summary,
+          items: page.dimensions.map(
+            (row) => `${row.label} — ${page.name}: ${row.competitor} The Timeline: ${row.timeline}`,
+          ),
+        },
+        {
+          title: 'Sources and review dates',
           body: `Comparison last reviewed ${page.dates.reviewed}.`,
           items: reviewedClaimItems(page),
           links: uniqueCitations(page.facts.map((fact) => fact.source)),
         },
         {
-          title: 'What The Timeline is',
+          title: 'When The Timeline fits',
           body: `${page.timelineSide}${moreLinkText(page.more)}`,
         },
-        { title: `When ${page.name} is the better pick`, body: page.whenCompetitorBetter },
+        { title: `When ${page.name} fits`, body: page.whenCompetitorBetter },
       ],
     },
   })),

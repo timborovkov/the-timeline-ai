@@ -31,7 +31,7 @@ keep web/worker credentials consistent; verify a synthetic delivery before rollo
 | Operator: HubSpot | Deploy the repository's app project and webhook subscriptions using the [HubSpot setup](hubspot.md); source changes alone do not update the registered app. |
 | Operator: Resend and Recall status | Configure the receiving/status endpoint and provider-issued signing secret in the [Resend](resend.md) or [Recall](meeting-bots.md#webhooks) dashboard. Recall transcript callbacks are supplied per bot. |
 | Operator: Telegram | Use the [provisioning command](telegram.md#4-register-the-webhook-and-command-menu) to register the bot webhook and command menu through the Bot API. |
-| Timeline: Drive, Google Calendar, Monday.com and Granola | With provider credentials, permissions and public ingress configured, Timeline creates the selected-resource subscriptions through the provider API. Follow [Calendar](../calendar.md#google-calendar-import) and [Granola](granola.md) for their separate setup and rollout requirements. |
+| Timeline: Drive, Google Calendar, Monday.com and Granola | With provider credentials, permissions and public ingress configured, Timeline creates the selected-resource subscriptions through the provider API. Follow [Calendar](../calendar.md#google-calendar-import) and [Granola](granola.md) for their provider-specific setup requirements. |
 | Timeline: Firecrawl | Sends the callback URL with each crawl. The operator must copy the account signing secret into Timeline; see [website completion setup](../websites.md#provider-completion). |
 | External client: Timeline MCP and ingest | The client calls Timeline's configured endpoint; there is no upstream notification subscription. |
 

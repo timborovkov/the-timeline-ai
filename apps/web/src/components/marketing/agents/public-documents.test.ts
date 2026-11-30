@@ -16,11 +16,11 @@ const SITE_URL = 'https://thetimeline.cc';
 describe('agents public documents', () => {
   it('registers the hub for sitemap and LLM discovery with the teammates framing', () => {
     expect(AGENTS_PUBLIC_DOCUMENTS.documents).toEqual([AGENTS_HUB_DOCUMENT]);
-    expect(PUBLIC_DOCUMENT_REGISTRY.get(AGENTS_HUB.route)).toBe(AGENTS_HUB_DOCUMENT);
+    expect(PUBLIC_DOCUMENT_REGISTRY.get(AGENTS_HUB.route)).toEqual(AGENTS_HUB_DOCUMENT);
     expect(AGENTS_HUB_DOCUMENT).toMatchObject({
       title: AGENTS_HUB.seoTitle,
       description: AGENTS_HUB.seoDescription,
-      dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+      dates: { modified: '2026-11-30', reviewed: '2026-11-30' },
       capability: { kind: 'current-product' },
     });
     expect(AGENTS_HUB_DOCUMENT.llms).toMatchObject({
@@ -45,6 +45,8 @@ describe('agents public documents', () => {
     expect(compact).toContain(`[Agents](${SITE_URL}/agents.md): ${AGENTS_HUB.llmsSummary}`);
     expect(compact).toContain('Agents can contribute progress notes as cited evidence');
     expect(full).toContain(AGENT_SETUP_CARD.title);
-    expect(full).toContain('The customer outcome still needs verification.');
+    expect(full).toContain(
+      'Customer confirmation and completed validation still need their own evidence.',
+    );
   });
 });

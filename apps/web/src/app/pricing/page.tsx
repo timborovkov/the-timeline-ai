@@ -50,15 +50,25 @@ export default function PricingPage() {
           <PricingPlanGrid />
         </section>
         <section className={`${styles.section} ${styles.billing}`} aria-labelledby="billing-title">
-          <h2 id="billing-title">One shared Included usage allowance.</h2>
+          <h2 id="billing-title">Understand the usage allowance.</h2>
           <ul>
             <li>
-              AI answers, source analysis, background record maintenance, and native meeting capture
+              Free includes $4 per month at internal rates. Each paid Team seat adds $12 to the
+              shared monthly pool. These are usage allowances, not cash credits.
+            </li>
+            <li>
+              AI answers, source analysis, background record maintenance, and Timeline’s meeting bot
               draw from the same monthly allowance.
             </li>
             <li>
-              Ordinary ingestion and storage are bundled and subject to fair-use limits. AI analysis
-              of those records still uses the allowance.
+              AI processing consumes four times reported model cost. Timeline’s meeting bot consumes
+              $0.03 per minute, including joining and waiting. A 30-minute capture therefore
+              consumes $0.90 before any separate AI processing.
+            </li>
+            <li>
+              Importing Granola notes has no meeting-bot per-minute charge. Ordinary ingestion and
+              storage are bundled and subject to fair-use limits. AI analysis of those records still
+              uses the allowance.
             </li>
             <li>
               When Included usage runs out, new billable processing pauses and existing records stay

@@ -18,9 +18,14 @@ describe('compare content', () => {
     expect(COMPARE_HUB.route).toBe('/compare');
     expect(COMPARE_PAGES).toHaveLength(9);
     expect(COMPARE_PAGES.map((page) => page.slug)).toEqual([...COMPARE_SLUGS]);
-    expect(COMPARE_NAV_ITEMS.map((item) => item.href)).toEqual(
-      COMPARE_PAGES.map((page) => page.route),
-    );
+    expect(COMPARE_NAV_ITEMS.map((item) => item.href)).toEqual([
+      '/compare/the-timeline-vs-geekbot',
+      '/compare/the-timeline-vs-suda',
+      '/compare/the-timeline-vs-memorycrow',
+      '/compare/the-timeline-vs-achiral',
+      '/compare/the-timeline-vs-gbrain',
+      '/compare/the-timeline-vs-granola',
+    ]);
 
     expect(LEGACY_COMPARE_REDIRECTS).toEqual({
       hubspot: '/integrations/hubspot',
@@ -39,20 +44,17 @@ describe('compare content', () => {
     }
   });
 
-  it('targets competitor-alternatives queries on existing vs URLs without changing the H1', () => {
-    expect(COMPARE_HUB.seoDescription.toLowerCase()).toContain('alternatives');
-    expect(COMPARE_HUB.summary.toLowerCase()).toContain('alternatives');
+  it('keeps titles and symmetric comparison dimensions for every route', () => {
     expect(new Set(COMPARE_PAGES.map((page) => page.seoTitle)).size).toBe(COMPARE_PAGES.length);
-
     for (const page of COMPARE_PAGES) {
-      const alternative = `${page.name} alternative`;
       expect(page.title).toBe(`The Timeline vs ${page.name}`);
-      expect(page.navLabel).toBe(`The Timeline vs ${page.name}`);
-      expect(page.seoTitle).toBe(`${page.name} alternatives: The Timeline vs ${page.name}`);
-      expect(page.seoDescription.toLowerCase()).toContain(`${alternative.toLowerCase()}s`);
-      expect(page.summary.toLowerCase()).not.toContain('alternative only as');
-      expect(page.summary.toLowerCase()).not.toMatch(/\bis an? .+ alternative\b/u);
-      expect(page.summary.toLowerCase()).not.toMatch(/does not replace/u);
+      expect(page.seoTitle).toBe(page.title);
+      expect(page.dimensions.length).toBeGreaterThan(0);
+      for (const row of page.dimensions) {
+        expect(row.label.length).toBeGreaterThan(0);
+        expect(row.competitor.length).toBeGreaterThan(0);
+        expect(row.timeline.length).toBeGreaterThan(0);
+      }
     }
   });
 
@@ -72,9 +74,6 @@ describe('compare content', () => {
       expect(page.facts.length).toBeGreaterThan(0);
       expect(page.whenCompetitorBetter.toLowerCase()).toContain(
         `choose ${page.name.toLowerCase()}`,
-      );
-      expect(page.whenCompetitorBetter).toContain(
-        page.competitorUrl.replace('https://www.', '').replace('https://', ''),
       );
 
       for (const fact of page.facts) {
@@ -100,16 +99,13 @@ describe('compare content', () => {
 
     const gbrain = findComparePage('the-timeline-vs-gbrain');
     const granola = findComparePage('the-timeline-vs-granola');
-    expect(gbrain?.summary).toBe(
-      'GBrain is an open-source company brain: you write Markdown files and your agents search them. The Timeline builds the record for you from Slack, Telegram, email, calls, Notion and HubSpot, with a source on every fact.',
-    );
-    expect(granola?.summary).toBe(
-      "Granola is an AI notepad for meetings. The Timeline keeps the whole team's work record current from Slack, Telegram, email, calls, Notion and HubSpot, meetings included, with a source on every fact.",
-    );
+    expect(JSON.stringify(gbrain)).toContain('ingestion');
+    expect(JSON.stringify(granola)).toContain('MCP');
+    expect(granola?.timelineSide).toContain('Connect Granola with an API key');
+    expect(granola?.timelineSide).not.toMatch(/not generally available|in validation|coming soon/i);
     expect(
       gbrain?.facts.some((fact) => fact.source.href.includes('github.com/garrytan/gbrain')),
     ).toBe(true);
-    expect(gbrain?.facts.some((fact) => fact.source.href === 'https://gbrain.io')).toBe(true);
     expect(
       granola?.facts.every((fact) => new URL(fact.source.href).hostname.endsWith('granola.ai')),
     ).toBe(true);

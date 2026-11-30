@@ -61,7 +61,18 @@ export function renderPublicDocumentMarkdown(document: PublicDocument, siteUrl: 
       }
     }
   }
-  lines.push(`HTML: ${htmlUrl}`, '');
+  lines.push(
+    `HTML: ${htmlUrl}`,
+    '',
+    'This is an abridged Markdown summary. The linked HTML page contains the complete content.',
+    '',
+  );
+  if (document.kind === 'legal') {
+    lines.push(
+      'This summary is not the policy or legal terms. Read the complete document at the HTML link above.',
+      '',
+    );
+  }
   if (llms && llms.sections?.length) {
     lines.push(...renderPublicLlmsSections(llms.sections, 2));
   }

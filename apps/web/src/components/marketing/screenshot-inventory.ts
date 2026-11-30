@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { AGENTS_HUB } from '@/components/marketing/agents/content';
 import {
   EDITORIAL_GUIDES,
   HOW_IT_WORKS_SCREENSHOTS,
@@ -12,7 +11,6 @@ import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-cont
 import { PRODUCT_TOUR } from '@/components/marketing/product-tour/content';
 import type { MarketingScreenshotSlot } from '@/components/marketing/screenshot-slot';
 import { marketingScreenshotVariants } from '@/components/marketing/screenshot-slot';
-import { SOLUTIONS } from '@/components/marketing/solutions/content';
 import { USE_CASES } from '@/components/marketing/use-cases/content';
 
 const PUBLIC_ROOTS = [
@@ -62,7 +60,6 @@ export function listMarketingScreenshotReferences(): MarketingScreenshotReferenc
     refs.push(slotRef(`home:${shot.kicker}`, shot));
   }
 
-  refs.push(slotRef('agents', AGENTS_HUB.screenshot));
   refs.push(slotRef('telegram', TELEGRAM_PAGE.screenshot));
 
   for (const shot of HOW_IT_WORKS_SCREENSHOTS) {
@@ -84,12 +81,6 @@ export function listMarketingScreenshotReferences(): MarketingScreenshotReferenc
   for (const guide of EDITORIAL_GUIDES) {
     for (const shot of guide.screenshots ?? []) {
       refs.push(slotRef(`${guide.route}:${shot.file}`, shot));
-    }
-  }
-
-  for (const solution of SOLUTIONS) {
-    for (const shot of solution.screenshots ?? []) {
-      refs.push(slotRef(`${solution.route}:${shot.file}`, shot));
     }
   }
 

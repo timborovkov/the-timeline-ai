@@ -4,132 +4,52 @@ export const WORKFLOW_GUIDES = [
   {
     slug: 'automate-daily-team-updates-in-slack',
     route: '/guides/automate-daily-team-updates-in-slack',
-    title: 'How to automate daily team updates in Slack',
+    title: 'Daily Slack updates for your async standup',
+    seoTitle: 'Async standup in Slack: daily updates from captured work',
     shortTitle: 'Automate daily team updates',
     summary:
-      'An async standup asks people to rewrite their day. The Timeline sends a daily update from captured work to a Slack channel, Slack DMs, Telegram, or email.',
+      'Read the highlights, blockers and follow-ups from captured activity without asking everyone to rewrite their day.',
     machineSummary:
-      'Set up The Timeline daily update from captured work, deliver it to a Slack channel, Slack DMs, a Telegram group, Telegram DMs or email, and review blockers against citations instead of collecting a new standup.',
+      'Read the highlights, blockers and follow-ups from captured activity without asking everyone to rewrite their day.',
     nativeConnectors: ['Slack', 'GitHub'],
     topics: ['Automate daily team updates', 'cited work records'],
     answer: {
-      title: 'Send the update from work already on the record.',
-      body: 'Stop collecting a rewritten standup. The Timeline builds the morning brief from captured work. A workspace admin then sends it to the destinations the team already reads.',
-      checklist: [
-        'Choose the audience and the reporting window.',
-        'Connect the Slack channels and tools that already hold the work.',
-        'On Home, select Manage updates (or Work → Updates) to set the schedule.',
-        'Open Update history after the first run and check a highlight against its source.',
-      ],
+      title: 'An update you can act on',
+      body: 'An async standup lets teammates share progress, plans and blockers without meeting at the same time. Start with a daily update from captured work, then ask people to add what it cannot know: their plans, judgement and requests for help.',
+      checklist: [],
     },
     context: [
-      'A useful morning update answers what changed, what needs attention, and who owns the next step. Message counts do not.',
-      'Connect the sources you can share, then let The Timeline write the brief from that record. Keep a way for people to correct the source conversation.',
+      'An async standup lets teammates share progress, plans and blockers without meeting at the same time. Start with a daily update from captured work, then ask people to add what it cannot know: their plans, judgement and requests for help.',
+      'Use personal updates for your own briefing. Workspace admins manage the daily update sent to shared Slack channels or Telegram chats.',
     ],
-    contextHeading: 'A morning update should come from the work itself.',
-    comparison: {
-      title: 'Three kinds of daily update',
-      intro:
-        'They are not interchangeable. Use The Timeline when the work already lives in captured Slack, GitHub, email, or Telegram.',
-      columns: ['Async standup', 'Slack Recaps', 'The Timeline'],
-      rows: [
-        {
-          feature: 'Source',
-          cells: [
-            'People rewrite progress, blockers, and next steps',
-            'Unread Slack channels you choose',
-            'Captured conversations and connected tools',
-          ],
-        },
-        {
-          feature: 'Where it appears',
-          cells: [
-            'A Slack canvas, thread, or form',
-            'Slack sidebar, Business+ and Enterprise+',
-            'A Slack channel, Slack DMs, a Telegram group, Telegram DMs, or email',
-          ],
-        },
-        {
-          feature: 'Citations',
-          cells: [
-            'Whatever people remember to link',
-            'Slack conversation context',
-            'Highlights and follow-ups that open the source',
-          ],
-        },
-        {
-          feature: 'Use when',
-          cells: [
-            'Important work happens off the record',
-            'You need to catch up on unread Slack',
-            'The team already talks and ships in connected sources',
-          ],
-        },
-      ],
-    },
-    workflowHeading: 'Turn captured work into a scheduled brief.',
-    workflowIntro:
-      'Connect one source, choose delivery, inspect the first run, then keep corrections in the original conversation.',
+    contextHeading: 'An update you can act on',
+    workflowHeading: 'Try it with your team',
+    workflowIntro: '',
     workflow: [
       {
         index: '01',
-        title: 'Pick the update you actually need',
-        body: 'Use Slack to catch up on unread conversations. Use The Timeline when the morning update should come from captured work.',
-        more: {
-          href: '/guides/summarize-slack-channels',
-          label: 'How to summarize Slack channels',
-        },
-        output: 'A chosen method and audience.',
+        title: 'Connect the work you want covered',
+        body: 'Activate a Slack channel and add any other relevant sources. A workspace update can include more than that channel’s conversation.',
+        output: '',
       },
       {
         index: '02',
-        title: 'Connect one active source',
-        body: 'Link an authorized Slack channel or activate selected Slack history. Confirm a recent decision or blocker appears in The Timeline before adding GitHub or email. Capture authorized email or a call if that is where commitments land.',
-        output: 'A record that already contains team work.',
+        title: 'Choose the destination',
+        body: 'Open Work → Updates for personal schedules and delivery. For a shared channel, an admin configures workspace daily-update delivery.',
+        output: '',
+        more: {
+          href: '/help/updates',
+          label: 'Configure update delivery',
+        },
       },
       {
         index: '03',
-        title: 'Configure delivery',
-        body: 'On Home, select Manage updates (or Work → Updates) to preview a daily brief or weekly overview. A workspace admin adds shared Slack channels and bound Telegram groups under Team → General → Digest destinations, including Slack DMs, Telegram DMs, and email. Confirm the team timezone there.',
-        output: 'A schedule and a destination.',
-      },
-      {
-        index: '04',
-        title: 'Inspect the first daily update',
-        body: 'Open Update history under Work → Updates after the scheduled run. Review highlights, follow-ups and linked work. Open a source you can verify. An empty section can mean missing capture, not an absence of work.',
-        output: 'A checked first update.',
-      },
-      {
-        index: '05',
-        title: 'Keep corrections in the source',
-        body: 'Ask owners to correct a missing or inaccurate item in the original conversation, then let the next run pick it up. A daily update can mention a pending proposal without applying it. For a one-off project brief, use Ask.',
-        output: 'A repeatable review habit.',
+        title: 'Read, then ask',
+        body: 'Scan what changed and what needs attention. Ask about a blocker in the web app when you need its history.',
+        output: '',
       },
     ],
-    boundaries: [
-      {
-        provider: 'Slack',
-        role: 'Decisions and coordination',
-        includes: 'Messages and threads captured from selected channels.',
-        boundary: 'Selected channels. After capture, Timeline visibility applies.',
-        more: { href: '/integrations/slack', label: 'Slack capture setup' },
-      },
-      {
-        provider: 'Email',
-        role: 'Written commitments',
-        includes: 'Email deliberately forwarded, CCed or BCCed to the team address.',
-        boundary: 'Forward, CC, or BCC the team address.',
-        more: { href: '/help/capture', label: 'How capture works' },
-      },
-      {
-        provider: 'GitHub',
-        role: 'Implementation evidence',
-        includes:
-          'Captured pull requests, reviews, releases and workflow results from selected repositories.',
-        boundary: 'A merge is not a production deployment.',
-        more: { href: '/integrations/github', label: 'GitHub capture' },
-      },
-    ],
+    boundaries: [],
     diagram: {
       label: 'Sources to the answer',
       query: 'What changed in the Acme launch this morning?',
@@ -160,29 +80,17 @@ export const WORKFLOW_GUIDES = [
         'The next step has an owner, but the record does not yet give a deadline or prove production delivery.',
       citations: ['01', '02', '03'],
     },
-    limitations: [
-      'The scheduled brief is not a custom Ask prompt. Use Manage updates to change it.',
-      'Missing captured activity is not evidence that someone did no work.',
-    ],
+    limitations: [],
     faqs: [
       {
-        question: 'Is an automated daily update the same as an async standup?',
+        question: 'Is a workspace update a Slack channel recap?',
         answer:
-          'No. An async standup collects fresh answers from people. Slack conversation summaries stay in Slack. The Timeline update uses recorded activity.',
-        more: {
-          href: '/guides/summarize-slack-channels',
-          label: 'How Slack recaps work',
-        },
+          'No. It summarizes the captured workspace activity available to that update. A channel recap stays within a conversation; choose the one that fits your question.',
       },
       {
-        question: 'Can I customize the scheduled digest with an Ask prompt?',
+        question: 'How do we use it for an async standup?',
         answer:
-          'Use Ask for a one-off answer. To change the recurring briefing, use Manage updates on Home.',
-      },
-      {
-        question: 'What if a teammate has no activity in the update?',
-        answer:
-          'Check source coverage and ask the person. Missing captured activity is not evidence that someone did no work.',
+          'Read the daily update in your Slack channel, then reply with today’s plans, corrections and requests for help. Agree when people should respond and take a discussion live if it needs a decision. Timeline supplies the captured progress; it does not collect standup-form responses.',
       },
     ],
     relatedRoutes: [
@@ -198,8 +106,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'The update is useful when a blocker has an owner.',
-      body: 'If readers still ask the same clarifying question every morning, improve capture or the destination before adding more summary text.',
+      title: 'Start with one piece of work.',
+      body: 'Connect a source or add a note, then ask about a real project.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -208,120 +116,46 @@ export const WORKFLOW_GUIDES = [
   {
     slug: 'track-action-items-meetings-slack-email',
     route: '/guides/track-action-items-meetings-slack-email',
-    title: 'How to track action items across meetings, Slack, and email',
+    title: 'Keep follow-ups current as the conversation changes',
     shortTitle: 'Track action items across conversations',
     summary:
-      'Keep one action record with an owner, due date, status, and source. The Timeline retrieves the meeting, Slack, and email trail so you can reconcile later corrections before you close the task.',
+      'A promise in a meeting becomes a task. A later email changes the date. Keep both with the work, so the next follow-up uses the current plan.',
     machineSummary:
-      'Capture meetings, Slack, and forwarded email in The Timeline, extract each action with owner, agreed date, status and source, then review proposed task changes before they become the accepted record.',
+      'A promise in a meeting becomes a task. A later email changes the date. Keep both with the work, so the next follow-up uses the current plan.',
     nativeConnectors: ['Slack'],
     topics: ['Track action items across conversations', 'cited work records'],
     answer: {
-      title: 'One action. One owner. Links back to the commitment.',
-      body: 'Write each action as a verb and an observable result. Attach a confirmed owner, a due date only when someone agreed it, the latest supported status, and source links. A meeting suggestion becomes a commitment when someone accepts it. A later Slack or email message may change the date without proving the work is done. The Timeline keeps that trail together so you can review proposed task changes instead of creating duplicates.',
-      checklist: [
-        'Capture the meeting, Slack channel, and email that hold the commitment.',
-        'Record the action, owner, agreed date, and source.',
-        'Keep dates unknown when nobody agreed them.',
-        'Require evidence or owner confirmation before closing the task.',
-      ],
+      title: 'The commitment changes after the meeting',
+      body: 'Action items are easy to lose when the owner, date and latest status live in different conversations. The Timeline connects captured evidence with tasks and their history.',
+      checklist: [],
     },
     context: [
-      'Meeting notes can name a task, email can move the deadline, and Slack can report progress. Tracking only the meeting leaves stale work. Treating every mention as a new task creates duplicates.',
-      'Put the conversations on The Timeline, extract the action list in Ask, then review proposed task changes before they become the accepted record.',
+      'Action items are easy to lose when the owner, date and latest status live in different conversations. The Timeline connects captured evidence with tasks and their history.',
     ],
-    contextHeading: 'Commitments scatter across meetings, Slack, and email.',
-    comparison: {
-      title: 'Where the action should live',
-      intro:
-        'The list can be a tracker you already use. The Timeline is the cited trail that keeps it honest.',
-      columns: ['Notes only', 'A tracker without sources', 'The Timeline'],
-      rows: [
-        {
-          feature: 'Original commitment',
-          cells: [
-            'Buried in a transcript',
-            'Copied once, then drifted',
-            'Linked from the task to the meeting, Slack, or email',
-          ],
-        },
-        {
-          feature: 'Later correction',
-          cells: [
-            'Easy to miss',
-            'Overwrites the date with no history',
-            'Visible as a revision; applied only after review',
-          ],
-        },
-        {
-          feature: 'Done',
-          cells: [
-            'Implied when discussion stops',
-            'Checked off without the deliverable',
-            'Closed with the owner’s confirmation or the delivered result',
-          ],
-        },
-      ],
-    },
-    workflowHeading: 'Capture, extract, then reconcile.',
-    workflowIntro:
-      'Get the sources on the record first. Then one action list can stay current as Slack and email correct the meeting.',
+    contextHeading: 'The commitment changes after the meeting',
+    workflowHeading: 'Try it with your team',
+    workflowIntro: '',
     workflow: [
       {
         index: '01',
         title: 'Capture the commitment',
-        body: 'Use an authorized meeting transcript or notes, connect the Slack channel, and forward the needed email to your team address. Confirm each source is visible to the people who will review the task.',
-        output: 'A searchable source for each commitment.',
+        body: 'Connect a Granola folder or add the meeting transcript or note, then forward the follow-up email. Connect the channel where the team reports progress. Granola summaries remain labelled as generated or edited material; available transcripts are captured separately.',
+        output: '',
       },
       {
         index: '02',
-        title: 'Extract actions with acceptance criteria',
-        body: 'In Ask, request the action, owner, date, and supporting quote. “Investigate export errors” needs a result such as an explanation and a next step. Keep “we should consider” separate from accepted assignments.',
-        output: 'A draft list with unknown fields marked.',
+        title: 'Let the task follow the conversation',
+        body: 'Eligible routine changes apply under your workspace policy and appear in history. Changes that need a decision wait in Approvals.',
+        output: '',
       },
       {
         index: '03',
-        title: 'Reconcile later changes',
-        body: 'Search the same project and people across the window. Compare the original agreement with corrections, rescheduling, and completion messages.',
-        output: 'One current interpretation per action.',
-      },
-      {
-        index: '04',
-        title: 'Review proposed task changes',
-        body: 'Inspect proposed task or record changes before accepting them. A cited answer is not itself a task write.',
-        more: { href: '/how-it-works', label: 'How Approvals work' },
-        output: 'A reviewed task record.',
-      },
-      {
-        index: '05',
-        title: 'Verify completion',
-        body: 'Link the delivered result or the owner’s confirmation. If chat says “sent” and the recipient says it is incomplete, keep that conflict. Do not close an item because discussion went quiet.',
-        output: 'Closed work with evidence, or a named follow-up.',
+        title: 'Check what still needs doing',
+        body: 'Open the task to see its current state and supporting history, or ask what is due and what is blocked.',
+        output: '',
       },
     ],
-    boundaries: [
-      {
-        provider: 'Slack',
-        role: 'Decisions and coordination',
-        includes: 'Messages and threads captured from selected channels.',
-        boundary: 'Selected channels. After capture, Timeline visibility applies.',
-        more: { href: '/integrations/slack', label: 'Slack capture' },
-      },
-      {
-        provider: 'Email',
-        role: 'Written commitments',
-        includes: 'Email deliberately forwarded, CCed or BCCed to the team address.',
-        boundary: 'Forward, CC, or BCC the team address.',
-        more: { href: '/help/capture', label: 'How capture works' },
-      },
-      {
-        provider: 'Meetings',
-        role: 'Discussion and assigned next steps',
-        includes: 'Captured meeting transcripts and notes.',
-        boundary: 'Use an authorized transcript or a consent-gated meeting bot.',
-        more: { href: '/help/capture', label: 'How capture works' },
-      },
-    ],
+    boundaries: [],
     diagram: {
       label: 'Sources to the answer',
       query: 'When is the pilot export due, and is it complete?',
@@ -352,25 +186,17 @@ export const WORKFLOW_GUIDES = [
         'The email changes the commitment, while the Slack reply supports work in progress. Check the task history for an applied update or Approvals if it needs review.',
       citations: ['01', '02', '03'],
     },
-    limitations: [
-      'A transcript may contain speaker or date errors.',
-      '“Done” in chat can describe a partial result.',
-    ],
+    limitations: [],
     faqs: [
       {
-        question: 'Should every meeting action become a task?',
+        question: 'Does a new message always change the task?',
         answer:
-          'No. Record decisions, ideas, and commitments separately. Create or accept a task when there is actionable work and enough evidence of responsibility.',
+          'No. Changes must satisfy the workspace’s approval policy. Ambiguous or consequential changes can wait for a person in Approvals.',
       },
       {
-        question: 'What if two people appear to own the action?',
+        question: 'Can I keep my existing task tool?',
         answer:
-          'Keep the ownership conflict visible and ask them to confirm a single accountable owner.',
-      },
-      {
-        question: 'Does extracting action items update an external tracker?',
-        answer:
-          'A retrieved answer does not write to a task tracker. Eligible Timeline updates can apply under workspace policy.',
+          'Yes. Supported imports can keep source-owned fields in sync. Keep editing those fields in the source tool and use Timeline for the surrounding context.',
       },
     ],
     relatedRoutes: [
@@ -386,8 +212,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'Track the commitment, not the number of reminders.',
-      body: 'Another person should be able to tell what result is owed, who owns it, and what evidence would close it.',
+      title: 'Start with one piece of work.',
+      body: 'Connect a source or add a note, then ask about a real project.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -396,124 +222,46 @@ export const WORKFLOW_GUIDES = [
   {
     slug: 'software-project-handover-checklist-template',
     route: '/guides/software-project-handover-checklist-template',
-    title: 'Software project handover checklist',
+    title: 'Hand over a project without losing the reasons',
     shortTitle: 'Prepare a software project handover',
     summary:
-      'A software handover is complete when the receiving owner can continue the work. Use this checklist for delivery state, decisions, access, and next steps. The Timeline drafts a cited brief from captured sources; people still verify access and production.',
+      'Give the next owner the current plan, the decisions behind it, the open work and the access they need to continue.',
     machineSummary:
-      'Draft a software project handover in The Timeline from captured Slack, GitHub, and meeting evidence covering delivery state, decisions, owners, blockers and next steps, then have the receiving owner verify access and the next action.',
+      'Give the next owner the current plan, the decisions behind it, the open work and the access they need to continue.',
     nativeConnectors: ['Slack', 'GitHub'],
     topics: ['Prepare a software project handover', 'cited work records'],
     answer: {
-      title: 'The receiving owner must be able to continue tomorrow.',
-      body: 'A handover needs current scope, release state, owners, open decisions, risks, access checks, and the next action. Ask The Timeline for a cited draft from captured Slack, GitHub, and calls. Then have the receiving owner verify repository, tracker, and monitoring access, and explain the next step back to you. A document alone does not establish readiness.',
-      checklist: [
-        'Name the outgoing and receiving owners and the cutoff.',
-        'Separate merged, released, and customer-verified work.',
-        'List access checks without writing passwords or tokens.',
-        'Agree the next action and how long the outgoing owner stays available.',
-      ],
+      title: 'A handover is ready when someone can act',
+      body: 'A useful handover explains what is live, what is unfinished and why the team chose the current path. Conversations and source records fill in the reasons a task list leaves out.',
+      checklist: [],
     },
     context: [
-      'Handovers fail when they list files and skip why a decision was made, or which release is actually live.',
-      'The Timeline can assemble the cited chronology. Access, production verification, and acceptance still need people.',
+      'A useful handover explains what is live, what is unfinished and why the team chose the current path. Conversations and source records fill in the reasons a task list leaves out.',
     ],
-    contextHeading: 'A handover fails when the record is in someone’s head.',
-    comparison: {
-      title: 'What a software handover has to cover',
-      intro:
-        'Treat this as the checklist. The Timeline fills the evidence column from captured sources.',
-      columns: ['Must include', 'The Timeline can draft'],
-      rows: [
-        {
-          feature: 'Delivery state',
-          cells: [
-            'Merged versus released versus verified',
-            'Cited GitHub pull requests, releases, and workflow results',
-          ],
-        },
-        {
-          feature: 'Decisions',
-          cells: [
-            'Choice, reason, and who confirmed it',
-            'Slack threads and captured calls, with sources',
-          ],
-        },
-        {
-          feature: 'Access',
-          cells: [
-            'Repo, tracker, monitoring, runbook: verified or pending',
-            'Not this. The receiving owner checks access in the normal process.',
-          ],
-        },
-        {
-          feature: 'Next action',
-          cells: [
-            'Owner, action, date, and support window',
-            'Open work and blockers from the captured record',
-          ],
-        },
-      ],
-    },
-    workflowHeading: 'Hand over a project you can actually leave.',
-    workflowIntro:
-      'Fix the boundary, reconstruct delivery, explain decisions, check access, then walk through the next action.',
+    contextHeading: 'A handover is ready when someone can act',
+    workflowHeading: 'Try it with your team',
+    workflowIntro: '',
     workflow: [
       {
         index: '01',
-        title: 'Fix the handover boundary',
-        body: 'Name the project, scope, cutoff, outgoing owner, and receiving owner. Say whether this is an internal transfer, client delivery, or temporary cover. List what is out of scope.',
-        output: 'A clear transfer of responsibility.',
+        title: 'Gather the current context',
+        body: 'Connect the project sources or add the key notes and documents. Ask for the current state, decisions and open work.',
+        output: '',
       },
       {
         index: '02',
-        title: 'Reconstruct delivery state',
-        body: 'Ask The Timeline for a cited chronology of task state, merged changes, releases, and remaining blockers. Confirm the deployed version through the team’s trusted release process.',
-        output: 'A status statement that separates code and delivery.',
+        title: 'Walk through the handover',
+        body: 'Use the checklist below with the incoming owner. Resolve missing context and name who will answer the remaining questions.',
+        output: '',
       },
       {
         index: '03',
-        title: 'Explain decisions and open questions',
-        body: 'Record important choices, rejected alternatives, customer commitments, and pending approvals. Give every open question an owner.',
-        output: 'Context the receiving owner can challenge.',
-      },
-      {
-        index: '04',
-        title: 'Check operational access',
-        body: 'Have the receiving owner verify repository, tracker, monitoring, and runbook access. Record whether each check passed. Do not write passwords, tokens, or private invitation links.',
-        output: 'An access checklist with gaps assigned.',
-      },
-      {
-        index: '05',
-        title: 'Walk through the next action',
-        body: 'Ask the receiving owner to describe the next delivery step and the response to a realistic incident. Agree an acknowledgement and how long the outgoing owner remains available.',
-        output: 'An accepted handover with a support window.',
+        title: 'Verify access and responsibility',
+        body: 'The incoming owner should confirm access to the repository, deployment tools and customer contacts. Record the ownership change through the normal workspace workflow.',
+        output: '',
       },
     ],
-    boundaries: [
-      {
-        provider: 'Slack',
-        role: 'Decisions and coordination',
-        includes: 'Messages and threads captured from selected channels.',
-        boundary: 'Selected channels. After capture, Timeline visibility applies.',
-        more: { href: '/integrations/slack', label: 'Slack capture' },
-      },
-      {
-        provider: 'GitHub',
-        role: 'Implementation evidence',
-        includes:
-          'Captured pull requests, reviews, releases and workflow results from selected repositories.',
-        boundary: 'A merge is not a production deployment.',
-        more: { href: '/integrations/github', label: 'GitHub capture' },
-      },
-      {
-        provider: 'Meetings',
-        role: 'Discussion and assigned next steps',
-        includes: 'Captured meeting transcripts and notes.',
-        boundary: 'Use an authorized transcript or a consent-gated meeting bot.',
-        more: { href: '/help/capture', label: 'How capture works' },
-      },
-    ],
+    boundaries: [],
     diagram: {
       label: 'Sources to the answer',
       query: 'What does Priya need to take over the Acme callback rollout?',
@@ -545,28 +293,18 @@ export const WORKFLOW_GUIDES = [
       citations: ['01', '02', '03'],
     },
     limitations: [
-      'Repository activity alone cannot confirm the deployed state.',
-      'A handover summary does not change ownership or approve pending proposals.',
+      'Timeline can summarize captured work. People must verify deployment state, access and customer acceptance.',
     ],
     faqs: [
       {
-        question: 'What belongs in a software project handover?',
+        question: 'Does a handover change ownership automatically?',
         answer:
-          'Scope, owners, actual release state, key decisions, open work, access and operational checks, risks, next steps, and acceptance. Link sources instead of copying every conversation.',
+          'No. A summary is context. Change ownership through the relevant task or project workflow and check any pending approvals.',
       },
       {
-        question: 'Can I use this for a client handover?',
+        question: 'Can I use this for a client handoff?',
         answer:
-          'Use the client-project handoff page when the receiving owner is outside the software team.',
-        more: {
-          href: '/solutions/client-project-handoffs',
-          label: 'Client project handoffs',
-        },
-      },
-      {
-        question: 'Can an AI-generated brief prove the project is ready?',
-        answer:
-          'No. The Timeline can organize captured evidence and flag gaps. The receiving owner must verify access, operational readiness, and acceptance.',
+          'Yes. Include what was promised, what has been delivered, remaining acceptance criteria, and the next customer contact. Keep credentials in your approved access system.',
       },
     ],
     relatedRoutes: [
@@ -582,134 +320,71 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'Acceptance is a conversation, not a file.',
-      body: 'If the receiving owner cannot find the evidence, name the next step, or name the escalation path, the checklist has more work to do.',
+      title: 'Start with one piece of work.',
+      body: 'Connect a source or add a note, then ask about a real project.',
       label: 'Start free',
       href: '/sign-up',
     },
     ctaSourceIntent: 'slack',
+    exampleTable: {
+      heading: 'Project handover checklist',
+      intro: 'Use these questions in the handover conversation.',
+      caption: 'Example: an incoming owner takes over a customer portal pilot.',
+      columns: ['Check', 'What the next owner needs'],
+      rows: [
+        ['Current state', 'Pilot is live for the test group; broader access is waiting.'],
+        ['Decisions', 'Why the team chose a limited release and what would change that decision.'],
+        ['Open work', 'Accessibility review, named owner and the next review date.'],
+        ['Access', 'Confirmed repository, deployment and support access.'],
+        ['Customer', 'Acceptance criteria and who will send the next update.'],
+      ],
+    },
   },
   {
     slug: 'summarize-slack-channels',
     route: '/guides/summarize-slack-channels',
-    title: 'How to summarize Slack channels: Slack recap, AI summary, and cited updates',
+    title: 'Summarize Slack channels and the work around them',
+    seoTitle: 'Slack AI summaries, Slack recaps and cross-tool updates',
     shortTitle: 'Summarize Slack channels',
     summary:
-      'Use Slack conversation summaries or Recaps to catch up on Slack. Use The Timeline when the answer also needs email, calls, or GitHub, with citations you can open.',
+      'Use a Slack recap for the conversation. Connect captured work when your question also depends on a customer email, issue or release.',
     machineSummary:
-      'Choose Slack conversation summaries or Recaps for a Slack catch-up, or ask The Timeline for a cited recap across captured Slack and other sources, then inspect decisions, owners and unresolved questions.',
+      'Use a Slack recap for the conversation. Connect captured work when your question also depends on a customer email, issue or release.',
     nativeConnectors: ['Slack', 'GitHub'],
     topics: ['Summarize Slack channels', 'cited work records'],
     answer: {
-      title: 'Slack recaps a channel. The Timeline recaps the work.',
-      body: "Slack's built-in summaries catch you up on one conversation. When the real question is whether the work happened, ask The Timeline: it reads the Slack channels you connect plus the email, calls and GitHub activity behind them, and cites each source.",
-      checklist: [
-        'Connect the Slack channels that hold the project.',
-        'Add the email, call, or delivery record the recap still needs.',
-        'Ask The Timeline for the decision, owner, and unresolved questions.',
-        'Inspect the source behind every consequential claim.',
-      ],
+      title: 'Start with the question you need answered',
+      body: 'Slack’s native summaries and recaps can help you catch up on supported conversations, depending on your plan and settings. They are a useful starting point when the answer is in Slack.',
+      checklist: [],
     },
     context: [
-      'A channel summary explains a conversation. A project update may depend on a file, email, or pull request that never appeared in that channel.',
-      'Slack recaps the conversation you missed. The Timeline recaps the work: captured Slack plus the email, call, or delivery record that proves whether a promise landed.',
+      'Slack’s native summaries and recaps can help you catch up on supported conversations, depending on your plan and settings. They are a useful starting point when the answer is in Slack.',
+      'The Timeline is useful when the conversation is only part of the story. A launch discussion, customer requirement and merged change can all inform the answer.',
     ],
-    contextHeading: 'A channel recap is not a project recap.',
-    comparison: {
-      title: 'Which recap answers the question',
-      intro:
-        'Slack owns conversation catch-up. The Timeline owns a cited project recap from captured sources.',
-      columns: ['Conversation summaries', 'Recaps', 'The Timeline'],
-      rows: [
-        {
-          feature: 'Scope',
-          cells: [
-            'One channel or DM',
-            'Unread channels you choose',
-            'Captured Slack plus email, calls, and delivery records',
-          ],
-        },
-        {
-          feature: 'Plan',
-          cells: ['Pro and above', 'Business+ and Enterprise+', 'A Timeline workspace'],
-        },
-        {
-          feature: 'Where you run it',
-          cells: [
-            'Conversation menu: Summarize channel or Summarize conversation',
-            'Recap in the Slack sidebar',
-            'Ask in the web app, or /ask in a bound Slack channel',
-          ],
-        },
-        {
-          feature: 'Use when',
-          cells: [
-            'You need to catch up on that conversation',
-            'You missed several channels',
-            'The answer depends on more than Slack, and claims need citations',
-          ],
-        },
-      ],
-    },
-    workflowHeading: 'Ask the work record, not only the channel.',
-    workflowIntro:
-      'Slack can catch you up on a conversation. Connect The Timeline when the recap has to cite work that never appeared in that channel.',
+    contextHeading: 'Start with the question you need answered',
+    workflowHeading: 'Try it with your team',
+    workflowIntro: '',
     workflow: [
       {
         index: '01',
-        title: 'Know what Slack recaps',
-        body: 'Slack can recap a conversation. Use The Timeline when the recap has to cite email, a call, or GitHub.',
-        output: 'A clear split: Slack catch-up versus a cited work recap.',
+        title: 'Capture the relevant channel',
+        body: 'Choose the Slack channel in Connections. Bound conversation capture records subsequent messages; native workspace ingestion can read selected channel history, subject to Slack access and API limits.',
+        output: '',
       },
       {
         index: '02',
-        title: 'Connect the Slack channels you can share',
-        body: 'Activate those sources in The Timeline, or use a linked capture channel. Confirm a known message appears before asking. Connection alone does not make all history searchable.',
-        output: 'Verified Slack coverage for the chosen window.',
+        title: 'Add the other source when it matters',
+        body: 'Connect the project’s issue tracker or repository, or forward the relevant customer email.',
+        output: '',
       },
       {
         index: '03',
-        title: 'Add the evidence the channel never held',
-        body: 'If the question asks whether a promise was fulfilled, add authorized email, a call, or GitHub. Name those sources; do not assume Slack mentioned them.',
-        output: 'The extra sources the recap still needs.',
-      },
-      {
-        index: '04',
-        title: 'Ask for decisions, owners, and gaps',
-        body: 'In Ask, name the project or channel, the start and end times, and the sections you need. Require citations. Distinguish proposals from accepted decisions.',
-        output: 'A concise draft with explicit gaps.',
-      },
-      {
-        index: '05',
-        title: 'Read the thread behind each conclusion',
-        body: 'Open the source. A plan can change in the same thread. Correct unsupported claims before you share the recap.',
-        output: 'A reviewed answer ready for its audience.',
+        title: 'Ask about the outcome',
+        body: 'Ask “Is the launch confirmed for Friday?” rather than requesting a list of every message. Inspect the sources in the web app.',
+        output: '',
       },
     ],
-    boundaries: [
-      {
-        provider: 'Slack',
-        role: 'Decisions and coordination',
-        includes: 'Messages and threads captured from selected channels.',
-        boundary: 'Selected channels. After capture, Timeline visibility applies.',
-        more: { href: '/integrations/slack', label: 'Slack capture setup' },
-      },
-      {
-        provider: 'Email',
-        role: 'Written commitments',
-        includes: 'Email deliberately forwarded, CCed or BCCed to the team address.',
-        boundary: 'Forward, CC, or BCC the team address.',
-        more: { href: '/help/capture', label: 'How capture works' },
-      },
-      {
-        provider: 'GitHub',
-        role: 'Implementation evidence',
-        includes:
-          'Captured pull requests, reviews, releases and workflow results from selected repositories.',
-        boundary: 'A merge is not a production deployment.',
-        more: { href: '/integrations/github', label: 'GitHub capture' },
-      },
-    ],
+    boundaries: [],
     diagram: {
       label: 'Sources to the answer',
       query: 'Is the Acme launch confirmed for Friday?',
@@ -740,25 +415,17 @@ export const WORKFLOW_GUIDES = [
         'The channel plan has a customer dependency. The merge adds implementation evidence but does not establish deployment or approval.',
       citations: ['01', '02', '03'],
     },
-    limitations: [
-      'Slack feature names and availability can change; Slack’s documentation owns those details.',
-      'Neither message volume nor a recent statement proves that a decision was approved.',
-    ],
+    limitations: [],
     faqs: [
       {
-        question: 'Can Slack summarize channels without another app?',
+        question: 'Should I start with Slack’s own summary?',
         answer:
-          'Slack conversation summaries are on Pro and above: conversation menu, then Summarize channel or Summarize conversation. Recaps are on Business+ and Enterprise+ as a daily sidebar digest of unread channels you choose. Both depend on role and administrator settings. They recap Slack conversations; they are not a cross-tool project update.',
+          'If you need a recap of a supported Slack conversation, yes. Check your Slack plan and available features. Use Timeline when the question spans captured sources or needs the connected work history.',
       },
       {
-        question: 'Can Slack search beyond messages?',
+        question: 'Can I receive a regular update?',
         answer:
-          'Some Slack AI and enterprise search capabilities include connected sources. Availability varies. Check your workspace before assuming you need another tool.',
-      },
-      {
-        question: 'Why might a summary miss a decision?',
-        answer:
-          'The decision may be outside the time window, in an uncaptured thread, or unavailable to the reader. Inspect the original conversation before expanding access.',
+          'Yes. Configure personal updates or admin-managed shared delivery. The daily-update guide explains the difference.',
       },
     ],
     relatedRoutes: [
@@ -774,8 +441,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'Use the smallest recap that answers the question.',
-      body: 'A conversation summary or Recaps can be enough. Widen to The Timeline when the answer depends on evidence Slack never saw.',
+      title: 'Start with one piece of work.',
+      body: 'Connect a source or add a note, then ask about a real project.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -784,112 +451,57 @@ export const WORKFLOW_GUIDES = [
   {
     slug: 'telegram-summary-bot-for-work-groups',
     route: '/guides/telegram-summary-bot-for-work-groups',
-    title: 'How to set up a Telegram summary bot for work groups',
+    title: 'Turn a Telegram work group into shared context',
     shortTitle: 'Telegram work-group capture',
     summary:
-      'Add The Timeline bot to a Telegram work group and run /link. From then on, messages, files and voice notes land in a searchable work record with sources. Ask in the chat with /ask, and get the team’s daily update posted to the group.',
+      'Capture group messages and voice notes, ask what changed, and receive a daily workspace update in Telegram.',
     machineSummary:
-      'Add The Timeline bot to a Telegram work group and run /link. Later messages, files and voice notes join a searchable work record with sources. Use /ask in the group. A workspace admin can post the daily update there.',
+      'Capture group messages and voice notes, ask what changed, and receive a daily workspace update in Telegram.',
     nativeConnectors: ['Telegram'],
     topics: ['telegram summary bot', 'telegram ai summary', 'telegram chat summary bot'],
     answer: {
-      title: 'Bind the group. Capture the work. Ask in the chat.',
-      body: 'Telegram’s built-in AI summaries cover long channel posts, not group chats. The Timeline bot fills that gap: it keeps every message and voice note sent after /link, answers /ask in the chat, and posts the morning update to the group.',
-      checklist: [
-        'Bind one work group you can share.',
-        'After /link, send a new message and confirm it appears on the timeline.',
-        'Ask with /ask.',
-        'Enable digest delivery to that bound group.',
-      ],
+      title: 'From a voice note to a clear next step',
+      body: 'A client leaves a voice note. Someone changes the delivery date. The Timeline keeps those captured messages together so the team can ask what was agreed.',
+      checklist: [],
     },
     context: [
-      'Work groups mix decisions, voice notes, and later corrections. Without a record, the next person has to reconstruct who agreed, who owns the next step, and whether a voice note changed the plan.',
-      'A recap bot gives you a paragraph. The Timeline keeps the group’s messages and voice notes as a searchable record with sources, next to Slack, email and calls.',
+      'A client leaves a voice note. Someone changes the delivery date. The Timeline keeps those captured messages together so the team can ask what was agreed.',
+      'The scheduled update covers the workspace, including other connected sources. For a question about this group, use /ask in the linked group.',
     ],
-    contextHeading: 'Work is lost in busy Telegram groups.',
-    comparison: {
-      title: 'A recap versus a work record',
-      intro: 'A recap of a post is not a record of the group.',
-      columns: ['Channel recap', 'The Timeline'],
-      rows: [
-        {
-          feature: 'What it covers',
-          cells: [
-            'Long channel posts and Instant View pages',
-            'Bound group messages, files, images, audio, and voice memos',
-          ],
-        },
-        {
-          feature: 'Work groups',
-          cells: ['Not a group digest', 'Bound work groups'],
-        },
-        {
-          feature: 'Voice notes',
-          cells: [
-            'Not stored as a shared work record',
-            'Transcribed onto the timeline with the original audio',
-          ],
-        },
-        {
-          feature: 'Ask later',
-          cells: ['Stay in that Telegram post', '/ask against team-visible captured work'],
-        },
-        {
-          feature: 'Daily update',
-          cells: ['None', 'Workspace daily update posted to the bound group'],
-        },
-      ],
-    },
-    workflowHeading: 'Bind a work group in five steps.',
-    workflowIntro:
-      'Add the bot, run /link, confirm a new message appears, then /ask and optionally post the daily update.',
+    contextHeading: 'From a voice note to a clear next step',
+    workflowHeading: 'Try it with your team',
+    workflowIntro: '',
     workflow: [
       {
         index: '01',
-        title: 'Add the Timeline bot',
-        body: 'In Connections, a team admin generates a group link. Add the Timeline bot to the Telegram group. Telegram channels cannot be bound.',
-        output: 'The bot is in the group.',
+        title: 'Link the group',
+        body: 'Create a Telegram source in Connections, add the bot to your group, and follow the /link instructions. Capture starts after the bot joins and the group is linked.',
+        output: '',
+        more: {
+          href: '/help/telegram',
+          label: 'Telegram setup and troubleshooting',
+        },
       },
       {
         index: '02',
-        title: 'Run /link',
-        body: 'A group admin runs /link <token> in that group. Tokens expire in 15 minutes. Generate a new token if this one lapses. Capture applies to that bound work group only.',
-        output: 'One bound group.',
+        title: 'Send a message or voice note',
+        body: 'Send a new message and check that it appears in Timeline. Older group history is not imported.',
+        output: '',
       },
       {
         index: '03',
-        title: 'Confirm capture',
-        body: 'Send a new message after the group is linked. Check that it appears on the timeline. Files, images, audio, and voice notes are captured; voice notes are transcribed.',
-        more: { href: '/integrations/telegram', label: 'Telegram capture' },
-        output: 'Verified coverage for new activity.',
+        title: 'Ask about the work',
+        body: 'Use /ask in the bound group. Group answers can use team-visible workspace history; open the web app to inspect rich source citations.',
+        output: '',
       },
       {
         index: '04',
-        title: 'Ask from the group',
-        body: 'Anyone in the group can /ask, even before linking a Timeline account. Anything the agent proposes from their request waits in Approvals.',
-        output: 'A checked question path.',
-      },
-      {
-        index: '05',
-        title: 'Post the daily update',
-        body: 'A workspace admin adds the bound group in Digest destinations. That destination receives the workspace daily update from team-visible captured work, not a recap of that group only.',
-        more: {
-          href: '/guides/automate-daily-team-updates-in-slack',
-          label: 'Automate daily team updates',
-        },
-        output: 'A scheduled destination.',
+        title: 'Set up the daily update',
+        body: 'An admin can configure delivery of the workspace daily update to a linked chat. There is no /summary command.',
+        output: '',
       },
     ],
-    boundaries: [
-      {
-        provider: 'Telegram',
-        role: 'Conversation and capture',
-        includes:
-          'Linked group messages, files, images, audio, and voice memos sent after the group is linked.',
-        boundary: 'Bound work groups only, after /link.',
-        more: { href: '/integrations/telegram', label: 'Telegram capture' },
-      },
-    ],
+    boundaries: [],
     diagram: {
       label: 'Sources to the answer',
       query: 'What did the launch group decide about Friday?',
@@ -923,22 +535,14 @@ export const WORKFLOW_GUIDES = [
     limitations: [],
     faqs: [
       {
-        question: 'Is there a /summary command?',
+        question: 'Can I connect a Telegram channel?',
         answer:
-          'There is no /summary command. Enable the workspace daily update on that bound group, or /ask a question.',
-        more: {
-          href: '/guides/automate-daily-team-updates-in-slack',
-          label: 'Automate daily team updates',
-        },
+          'No. Capture supports linked groups and supergroups. Telegram channels cannot be bound.',
       },
       {
-        question: 'Does binding a group import older messages?',
+        question: 'Who can ask in the group?',
         answer:
-          'No. Capture starts after the bot joins and the group is linked. Messages from before that point are not in the record.',
-      },
-      {
-        question: 'Where do citations appear?',
-        answer: 'Telegram replies are compact plain text. Open the web app to inspect citations.',
+          'Anyone in the bound group can use /ask, even without linking a Timeline account. An unlinked sender asks through the team agent against team-visible history, which can include other sources. Link your own account for direct-chat access to workspace context you can see.',
       },
     ],
     relatedRoutes: [
@@ -951,12 +555,6 @@ export const WORKFLOW_GUIDES = [
         alt: 'A Telegram voice memo on the timeline with its transcript and original audio.',
         caption:
           'A Telegram voice memo joins the work record with its transcript and the original audio, linked to its source.',
-      },
-      {
-        file: '33-digest-dark.png',
-        alt: 'Daily workspace update with highlights, status, follow-ups, new tasks and upcoming calendar.',
-        caption:
-          'Each morning the group gets the team update: highlights, follow-ups and new tasks, each linked to its source.',
       },
     ],
     illustration: {
@@ -978,8 +576,8 @@ export const WORKFLOW_GUIDES = [
       ],
     },
     cta: {
-      title: 'Keep talking in Telegram. Keep the record in The Timeline.',
-      body: 'Telegram stays where people talk. The Timeline keeps who said what, voice notes included, so anyone can ask about last month, not just today.',
+      title: 'Start with one piece of work.',
+      body: 'Connect a source or add a note, then ask about a real project.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -988,141 +586,76 @@ export const WORKFLOW_GUIDES = [
   {
     slug: 'telegram-vs-slack-for-work',
     route: '/guides/telegram-vs-slack-for-work',
-    title: 'Telegram or Slack for work? Keep both, with one record of the work',
-    seoTitle: 'Telegram vs Slack for work',
+    title: 'Telegram vs Slack for work: which fits your team?',
     shortTitle: 'Telegram vs Slack for work',
     summary:
-      "Most teams don't have to choose. Keep people in the app they already use, and let The Timeline keep one record across both.",
+      'Telegram fits mobile conversations with customers and distributed groups. Slack fits organized internal work with channels, threads and workplace integrations.',
     machineSummary:
-      'Telegram for mobile and voice-note work already happening there, Slack for threads, workflow apps and admin controls, or both. The Timeline keeps one cited record across linked Telegram groups and selected Slack channels.',
+      'Telegram fits mobile conversations with customers and distributed groups. Slack fits organized internal work with channels, threads and workplace integrations.',
     nativeConnectors: ['Telegram', 'Slack'],
     topics: ['telegram vs slack', 'telegram for work', 'telegram work group'],
     answer: {
-      title: 'Pick the messenger the work already uses.',
-      body: 'Neither app is better for every team. Telegram is stronger on phones, voice notes and reaching people who are already there. Slack is stronger on threads, workflow apps and admin controls. If your work already runs in both, keep both. The Timeline records the groups and channels you connect, and /ask answers from both.',
-      checklist: [
-        'Note who already messages on Telegram versus Slack.',
-        'Check whether you need threads, workflow apps, or admin roles.',
-        'Bind or activate only the conversations you can share.',
-        'Ask from either surface against the same captured record.',
-      ],
+      title: 'Choose for the people and work involved',
+      body: 'Choose Telegram when participants already use it and quick mobile messages, voice notes and group conversations matter most. Choose Slack when the team needs a dedicated workspace organized around projects and recurring internal collaboration.',
+      checklist: [],
     },
     context: [
-      'Work often splits: counterparts already on Telegram, internal discussion on Slack. Searching either app alone hides the other half.',
+      'Choose Telegram when participants already use it and quick mobile messages, voice notes and group conversations matter most. Choose Slack when the team needs a dedicated workspace organized around projects and recurring internal collaboration.',
+      'If you already use both, the handoff is the problem: a customer changes a requirement in Telegram while the team plans delivery in Slack. Capture the selected conversations so an answer can account for both.',
     ],
-    contextHeading: 'The work already lives in both messengers.',
-    comparison: {
-      title: 'What each product is for',
+    contextHeading: 'Choose for the people and work involved',
+    exampleTable: {
+      heading: 'The practical tradeoffs',
       intro:
-        'Facts below follow each vendor’s own help and blog pages. The Timeline is the shared record, not a third messenger.',
-      columns: ['Telegram', 'Slack', 'The Timeline'],
+        'Check the current plan limits and administration options before committing your team.',
+      caption: 'Telegram and Slack for work',
+      columns: ['Need', 'Telegram', 'Slack'],
       rows: [
-        {
-          feature: 'Product shape',
-          cells: [
-            'Cloud-based mobile and desktop messenger, with a focus on speed and security',
-            'Workplace chat with channels, threads, and admin roles',
-            'Cited work record from the conversations you connect',
-          ],
-        },
-        {
-          feature: 'Voice',
-          cells: [
-            'Voice messages on phones, desktops, and watches',
-            'Voice clips where your workspace enables them',
-            'Telegram voice memos transcribed onto the timeline',
-          ],
-        },
-        {
-          feature: 'Structure',
-          cells: [
-            'Groups and channels',
-            'Threads, Workflow Builder on paid plans, workspace and org admin roles',
-            'One chronology across bound Telegram groups and selected Slack channels',
-          ],
-        },
-        {
-          feature: 'Search and history',
-          cells: [
-            'Search chats and messages in the Telegram app',
-            'Search messages and files in the Slack workspace',
-            'Search captured Telegram groups and Slack channels together',
-          ],
-        },
-        {
-          feature: 'Bots',
-          cells: [
-            'Bots join groups through Telegram’s Bot API',
-            'Apps and bots install with workspace admin controls',
-            'One bot per surface for capture and /ask',
-          ],
-        },
+        [
+          'Participation',
+          'Easy for customers and partners who already use Telegram',
+          'A dedicated workspace; guests or shared channels require setup',
+        ],
+        [
+          'Organization',
+          'Groups and topics suit lightweight coordination',
+          'Channels and threads help separate projects and teams',
+        ],
+        [
+          'Mobile work',
+          'Voice notes and quick group messages suit field conversations',
+          'Mobile access to the same internal workspace and tools',
+        ],
+        [
+          'Administration and history',
+          'Check group permissions and bot access; ordinary group chats are not end-to-end encrypted',
+          'Check your plan’s history retention, identity controls and app permissions',
+        ],
       ],
     },
-    workflowHeading: 'Connect both, then ask once.',
-    workflowIntro:
-      'Keep Telegram and Slack as the places people talk. Bind the chats that hold decisions.',
+    workflowHeading: 'If your team already uses both',
+    workflowIntro: '',
     workflow: [
       {
         index: '01',
-        title: 'Compare the surfaces from their own docs',
-        body: 'Open Telegram’s FAQ and Slack’s help for the current names of search, bots, threads, and admin roles. Plan availability changes.',
-        output: 'A short list of needs.',
+        title: 'Connect the conversations for one project',
+        body: 'Link the customer’s Telegram group and activate the relevant Slack channel. Let participants know what is being captured.',
+        output: '',
       },
       {
         index: '02',
-        title: 'Keep both if the work already lives in both',
-        body: 'Do not move a counterpart off Telegram to match an internal Slack habit, or the reverse. Capture the conversations that contain decisions.',
-        output: 'The chats that belong in the record.',
+        title: 'Ask about the commitment',
+        body: 'In the web app, ask what you can tell the customer about the delivery date. The answer can bring together the customer request and internal follow-up.',
+        output: '',
       },
       {
         index: '03',
-        title: 'Connect Telegram',
-        body: 'Bind the Telegram group you can share.',
-        more: {
-          href: '/guides/telegram-summary-bot-for-work-groups',
-          label: 'How to bind a Telegram group',
-        },
-        output: 'A linked Telegram group.',
-      },
-      {
-        index: '04',
-        title: 'Connect Slack',
-        body: 'Install Slack and activate the channels you can share. Native history sync is separate from the conversational bot.',
-        more: { href: '/integrations/slack', label: 'Slack capture setup' },
-        output: 'Activated Slack sources.',
-      },
-      {
-        index: '05',
-        title: 'Use the same digest and /ask',
-        body: 'Enable digest delivery to a Slack channel, a bound Telegram group, or both. See the daily updates guide for the workspace daily update. /ask works on both surfaces; inspect citations in the web app.',
-        more: {
-          href: '/guides/automate-daily-team-updates-in-slack',
-          label: 'Automate daily team updates',
-        },
-        output: 'One record, two surfaces.',
+        title: 'Follow up where the work happens',
+        body: 'Use the answer to prepare your reply. Continue the conversation in its original tool; new captured activity keeps the shared record useful.',
+        output: '',
       },
     ],
-    boundaries: [
-      {
-        provider: 'Telegram',
-        role: 'Mobile conversation and capture',
-        includes:
-          'Linked group messages, files, images, audio, and voice memos sent after the group is linked.',
-        boundary: 'Bound work groups only, after /link.',
-        more: {
-          href: '/guides/telegram-summary-bot-for-work-groups',
-          label: 'Telegram bind steps',
-        },
-      },
-      {
-        provider: 'Slack',
-        role: 'Workplace discussion and capture',
-        includes: 'Messages and threads captured from selected channels.',
-        boundary: 'Selected channels. After capture, Timeline visibility applies.',
-        more: { href: '/integrations/slack', label: 'Slack capture setup' },
-      },
-    ],
+    boundaries: [],
     diagram: {
       label: 'Sources to the answer',
       query: 'Is the Friday customer update still on?',
@@ -1153,28 +686,17 @@ export const WORKFLOW_GUIDES = [
         'Telegram captured the customer commitment and the voice-note blocker. Slack recorded the same hold in the launch thread. Neither source proves the update was sent.',
       citations: ['01', '02', '03'],
     },
-    limitations: [
-      'Slack threads, Workflow Builder and admin roles depend on plan and administrator settings.',
-      'Native Slack history sync and Slack conversation capture are separate surfaces.',
-    ],
+    limitations: [],
     faqs: [
       {
-        question: 'Should we move work from Telegram to Slack?',
+        question: 'Does this move messages between Slack and Telegram?',
         answer:
-          'Only if Slack’s threads, workflow apps or admin controls are the reason. If counterparts already message on Telegram, keep that group and capture it.',
+          'No. The Timeline captures supported activity into a shared work record. It is not a chat bridge.',
       },
       {
-        question: 'Does The Timeline replace Telegram or Slack?',
+        question: 'Can a Telegram group answer include other workspace sources?',
         answer:
-          'No. It records selected conversations from both. People still talk in the original apps.',
-      },
-      {
-        question: 'Can /ask see both Telegram and Slack?',
-        answer: 'Yes. Ask across captured Telegram and Slack from the communication trail.',
-        more: {
-          href: '/use-cases/communication-trail',
-          label: 'Communication trail',
-        },
+          'An unlinked sender can ask against team-visible workspace history, including captured Slack sources. Choose a bound group whose members should receive that context. Private and restricted records remain subject to access rules.',
       },
     ],
     relatedRoutes: [
@@ -1188,16 +710,10 @@ export const WORKFLOW_GUIDES = [
         caption:
           'Selected Slack conversation lands on the chronology. Bound Telegram groups join the same record.',
       },
-      {
-        file: '17-timeline-voice-dark.png',
-        alt: 'A Telegram voice memo on the timeline with its transcript and original audio.',
-        caption:
-          'Telegram voice notes land with a transcript, so an answer can cite them next to Slack threads.',
-      },
     ],
     cta: {
-      title: 'The Timeline is not a third messenger.',
-      body: 'Keep Telegram and Slack as the places people already talk. Use The Timeline to put selected conversations from both on one chronology, then ask with citations instead of reconstructing the thread by hand.',
+      title: 'Start with one piece of work.',
+      body: 'Connect a source or add a note, then ask about a real project.',
       label: 'Start free',
       href: '/sign-up',
     },

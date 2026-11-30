@@ -2,6 +2,7 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import { findComparePage } from '@/components/marketing/compare/content';
+import { moreList } from '@/components/marketing/editorial-more';
 import {
   WORKS_WITH_PAGE_TOOLS,
   worksWithStatusHeadings,
@@ -19,8 +20,10 @@ import { findPublicSocialCardByPath } from '@/lib/public-social-cards';
 const SITE_URL = 'https://thetimeline.cc';
 
 describe('works-with public documents', () => {
-  it('links to the Granola setup owner and gives its preview a distinct social card', () => {
-    expect(findComparePage('the-timeline-vs-granola')?.more?.href).toBe('/integrations/granola');
+  it('links to the Granola setup owner and gives it a distinct social card', () => {
+    expect(
+      moreList(findComparePage('the-timeline-vs-granola')?.more).map((link) => link.href),
+    ).toContain('/integrations/granola');
     expect(JSON.stringify(HELP_PAGES.find((guide) => guide.slug === 'integrations'))).toContain(
       '/integrations/granola',
     );
@@ -44,7 +47,7 @@ describe('works-with public documents', () => {
     }
   });
 
-  it('keeps planned integrations out of discovery', () => {
+  it('publishes native integrations in search and LLM discovery', () => {
     expect(WORKS_WITH_PUBLIC_DOCUMENTS.documents.map((document) => document.canonicalPath)).toEqual(
       WORKS_WITH_PAGE_TOOLS.map((tool) => tool.route),
     );
@@ -59,28 +62,23 @@ describe('works-with public documents', () => {
       const document = findWorksWithPublicDocument(tool);
       const url = `${SITE_URL}${tool.route}`;
       expect(PUBLIC_DOCUMENT_REGISTRY.get(tool.route)).toBe(document);
-      if (tool.status === 'coming-soon') {
-        expect(document.capability).toEqual({ kind: 'planned', provider: tool.slug });
-        expect(metadataForPublicDocument(document).robots).toEqual({ index: false, follow: false });
-        expect(metadataForPublicDocument(document).alternates).toEqual({ canonical: tool.route });
-        expect(sitemapUrls).not.toContain(url);
-        expect(compact).not.toContain(`](${url})`);
-        expect(full).not.toContain(`URL: ${url}\n`);
-      } else {
-        expect(document.capability).toEqual({
-          kind: 'native-ingestion',
-          provider: tool.slug,
-        });
-        expect(sitemapUrls).toContain(url);
-        expect(compact).toContain(url);
-        expect(full).toContain(url);
-        expect(document.llms && document.llms.sections?.map((section) => section.title)).toEqual(
-          expect.arrayContaining([
-            worksWithStatusHeadings(tool).today,
-            worksWithStatusHeadings(tool).later,
-          ]),
-        );
-      }
+      expect(metadataForPublicDocument(document).alternates).toMatchObject({
+        canonical: tool.route,
+        types: { 'text/markdown': `${tool.route}.md` },
+      });
+      expect(document.capability).toEqual({
+        kind: 'native-ingestion',
+        provider: tool.slug,
+      });
+      expect(sitemapUrls).toContain(url);
+      expect(compact).toContain(url);
+      expect(full).toContain(url);
+      expect(document.llms && document.llms.sections?.map((section) => section.title)).toEqual(
+        expect.arrayContaining([
+          worksWithStatusHeadings(tool).today,
+          worksWithStatusHeadings(tool).later,
+        ]),
+      );
     }
   });
 });

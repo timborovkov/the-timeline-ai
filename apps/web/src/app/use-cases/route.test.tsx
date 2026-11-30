@@ -7,7 +7,7 @@ import UseCasesHubPage from '@/app/use-cases/page';
 import { USE_CASES } from '@/components/marketing/use-cases/content';
 
 describe('use-case routes', () => {
-  it('renders the hub with six jobs grouped by the reader’s goal', () => {
+  it('renders the hub with five jobs grouped by the reader’s goal', () => {
     const html = renderToStaticMarkup(<UseCasesHubPage />);
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
@@ -15,7 +15,7 @@ describe('use-case routes', () => {
     expect(html).toContain('data-use-cases-hub');
     expect(html).not.toContain('data-record-jobs');
     expect(html).toContain('Understand what happened');
-    expect(html).toContain('Work history');
+    expect(html).toContain('Catch up on what changed');
     expect(html).toContain('Keep work moving');
     expect(html).toContain('Share the context');
     expect(html).toContain('Start free');
@@ -56,7 +56,7 @@ describe('use-case routes', () => {
     expect(html).toContain('What changed');
     expect(html).toContain('Open linked work');
     expect(html).toContain('Tasks and calendar items open from the digest.');
-    expect(html).toContain('daily brief or weekly overview');
+    expect(html).toContain('personal briefing and its delivery schedule');
     expect(html).toContain('A workspace admin manages delivery');
     expect(html).not.toContain('Who owns the next step');
     expect(html).not.toContain('find captured sources in Timeline');
@@ -64,14 +64,13 @@ describe('use-case routes', () => {
 
   it('keeps work history as a person filter, not a timesheet', async () => {
     const html = renderToStaticMarkup(
-      await UseCaseRoutePage({ params: Promise.resolve({ slug: 'work-history' }) }),
+      await UseCaseRoutePage({ params: Promise.resolve({ slug: 'team-daily-log' }) }),
     );
 
-    expect(html).toContain('See captured work by person.');
+    expect(html).toContain('Catch up on someone’s work');
     expect(html).toContain('What did Priya work on this week?');
-    expect(html).toContain('no separate personal work-history product');
-    expect(html).toContain('Filtering by person is not a timesheet.');
-    expect(html).toContain('Does this track hours?');
+    expect(html).not.toContain('no separate personal work-history product');
+    expect(html).toContain('do not record hours or provide a complete account');
     expect(html).not.toContain('billable hour tracker');
     expect(html).not.toContain('timesheet software');
     expect(html).not.toContain('personal recap');

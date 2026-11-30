@@ -29,28 +29,55 @@ export function CompareHubPage() {
 
       <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
         <EditorialSectionHeading
-          title="Head to head"
-          intro="Each page cites the competitor's own site and says when that tool is the better pick. Unverified claims are left out."
+          title="Shared context, meetings and updates"
+          intro="Start with the workflow you are choosing. Each comparison includes dated first-party references."
         />
         <div className="mt-10 grid gap-px bg-border sm:grid-cols-2 sm:[&>:last-child:nth-child(odd)]:col-span-2">
-          {COMPARE_PAGES.map((page) => (
-            <Link
-              key={page.route}
-              href={page.route}
-              className="group flex flex-col bg-bg p-6 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:p-8"
-            >
-              <h2 className={`${heading.cardTitle} text-2xl`}>{page.navLabel}</h2>
-              <p className="mt-3 grow text-sm leading-7 text-fg-muted">{page.summary}</p>
-              <span className="mt-6 inline-flex items-center gap-2 text-sm font-medium">
-                Read the comparison
-                <ArrowRight
-                  aria-hidden="true"
-                  className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
-                />
-              </span>
-            </Link>
-          ))}
+          {COMPARE_PAGES.filter((page) => !['Day AI', 'Folk', 'Glean'].includes(page.name))
+            .sort(
+              (a, b) =>
+                ['GBrain', 'Granola', 'Geekbot', 'Suda', 'MemoryCrow', 'Achiral'].indexOf(a.name) -
+                ['GBrain', 'Granola', 'Geekbot', 'Suda', 'MemoryCrow', 'Achiral'].indexOf(b.name),
+            )
+            .map((page) => (
+              <Link
+                key={page.route}
+                href={page.route}
+                className="group flex flex-col bg-bg p-6 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:p-8"
+              >
+                <h2 className={`${heading.cardTitle} text-2xl`}>{page.navLabel}</h2>
+                <p className="mt-3 grow text-sm leading-7 text-fg-muted">{page.summary}</p>
+                <span className="mt-6 inline-flex items-center gap-2 text-sm font-medium">
+                  Read the comparison
+                  <ArrowRight
+                    aria-hidden="true"
+                    className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
+                  />
+                </span>
+              </Link>
+            ))}
         </div>
+        <details className="mt-10 text-sm leading-7">
+          <summary className="cursor-pointer py-2 font-medium focus-visible:outline-2">
+            Sales tools and enterprise search
+          </summary>
+          <p className="mt-3 text-fg-muted">
+            These tools serve different primary jobs. Use these short comparisons if they are
+            already part of your evaluation.
+          </p>
+          <ul className="mt-3 grid gap-6 sm:grid-cols-3">
+            {COMPARE_PAGES.filter((page) => ['Day AI', 'Folk', 'Glean'].includes(page.name)).map(
+              (page) => (
+                <li key={page.route}>
+                  <Link href={page.route} className="underline underline-offset-4">
+                    {page.navLabel}
+                  </Link>
+                  <p className="mt-2 text-fg-muted">{page.summary}</p>
+                </li>
+              ),
+            )}
+          </ul>
+        </details>
         <p className="mt-10 max-w-2xl text-sm leading-7 text-fg-muted">
           How existing tools plug into The Timeline lives on{' '}
           <Link
@@ -64,8 +91,8 @@ export function CompareHubPage() {
       </section>
 
       <MarketingCtaBand
-        title="Start with the conversation record."
-        body="Link one Slack channel or Telegram group. Keep HubSpot, Linear or Notion where they are."
+        title="Start with a real project."
+        body="Connect a relevant source and ask what changed."
       />
     </main>
   );

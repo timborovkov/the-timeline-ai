@@ -25,7 +25,6 @@ const PRODUCT_SUMMARY =
 const CONTRIBUTED_LLM_SECTIONS = [
   { section: 'use-cases', heading: 'Use cases' },
   { section: 'compare', heading: 'Compare' },
-  { section: 'solutions', heading: 'Solutions' },
   { section: 'integrations', heading: 'Integrations' },
   { section: 'how-it-works', heading: 'How Timeline works' },
 ] as const;
@@ -126,7 +125,7 @@ export function buildLlmsTxt(options: LlmsTextOptions = {}): string {
       .forLlms('companion')
       .map((document) => link(document, llmsContent(document).summary, siteUrl)),
     '',
-    ...(['use-cases', 'solutions', 'compare'] as const).flatMap((section) => {
+    ...(['use-cases', 'compare'] as const).flatMap((section) => {
       const heading = CONTRIBUTED_LLM_SECTIONS.find((item) => item.section === section)?.heading;
       return heading ? renderLinkSection(heading, registry.forLlms(section), siteUrl) : [];
     }),
@@ -178,7 +177,6 @@ export function buildLlmsFullTxt(options: LlmsTextOptions = {}): string {
         .forLlms('primary')
         .filter(
           (document) =>
-            document.canonicalPath === '/features' ||
             document.canonicalPath === '/product-tour' ||
             document.canonicalPath === '/agents' ||
             document.canonicalPath === '/pricing',

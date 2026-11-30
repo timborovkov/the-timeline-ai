@@ -49,7 +49,6 @@ function model(overrides: Partial<IntegrationsPageModel> = {}): IntegrationsPage
     totalSharedSources: 0,
     hasAnything: true,
     nativeCatalog,
-    plannedCatalog: [],
     ingestWebhookList: [],
     activeShareIds: [],
     teamSourceRows: [],
@@ -61,6 +60,40 @@ function model(overrides: Partial<IntegrationsPageModel> = {}): IntegrationsPage
 }
 
 describe('connection directory helpers', () => {
+  it('opens Granola account details for key replacement while OAuth providers reconnect directly', () => {
+    const directory = buildDirectoryProviders({
+      slackConnections: 0,
+      telegramConnections: 0,
+      model: model({
+        nativeCatalog: [
+          ...nativeCatalog,
+          {
+            id: 'granola',
+            label: 'Granola',
+            description: 'Meeting notes',
+            logo: '/connectors/granola.svg',
+            available: true,
+          },
+        ],
+        ownedConnections: (['granola', 'github'] as const).map((provider) => ({
+          id: `${provider}-account`,
+          provider,
+          displayName: provider,
+          lastError: 'invalid_grant',
+          lastConnectedAt: '2026-11-30T00:00:00.000Z',
+        })),
+      }),
+    });
+    expect(directory.connected.find((provider) => provider.id === 'granola')).toMatchObject({
+      primaryAction: 'open',
+      status: 'attention',
+    });
+    expect(directory.connected.find((provider) => provider.id === 'github')).toMatchObject({
+      primaryAction: 'reconnect',
+      status: 'attention',
+    });
+  });
+
   it('maps attention, team sync, and personal-only connection into one status each', () => {
     expect(providerRowStatus({ attention: true, teamSyncing: true })).toBe('attention');
     expect(providerRowStatus({ attention: false, teamSyncing: true })).toBe('syncing');

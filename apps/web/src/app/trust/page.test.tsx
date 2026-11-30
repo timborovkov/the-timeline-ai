@@ -74,7 +74,9 @@ describe('Trust page', () => {
     expect(html).not.toMatch(/\bopen source\b/i);
     expect(html).not.toContain('href="/help/support">Discuss a controlled deployment');
     expect(html).toContain('Firecrawl');
-    expect(html).toContain('public pages of a website URL submitted during first-run onboarding');
+    expect(html).toContain(
+      'public pages for requested website scans, including onboarding and configured recurring scans',
+    );
     expect(html).toContain('What Timeline preserves');
     expect(html).toContain('apply automatically under workspace policy');
     expect(html).toContain('go to authorized reviewers');

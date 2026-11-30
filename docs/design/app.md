@@ -340,6 +340,12 @@ the former `/app/me/connections` provider directory lead to Sources. A successfu
 provider sign-in opens Your accounts in that provider’s sheet so the member can
 choose what to share. Agent tools links every member to Connected agents for AI
 app permissions.
+Granola's Connect actions open the API-key form directly, including the directory
+row and Your accounts section. After saving a key, the member chooses folders to
+share and an administrator activates team capture.
+Granola accounts needing attention open their details so the owner can replace
+the key on the existing connection; the directory does not create another account
+as a reconnect shortcut.
 Connection setup failures return to Sources with recovery copy. Unsupported Slack
 token rotation points the administrator to a separate compatible app; it must not
 be shown as a successful connection.
@@ -360,9 +366,8 @@ Save sharing control, short user-facing copy (no webhook or API jargon), a
 full-width search field, and a single checkbox list without nested cards or
 orphan checkboxes. Provider logos stay on white tiles. Available providers sit below as a Connect /
 Set up list. A quiet search on the tab chrome filters the open section. Agent
-tools holds compact rows for Timeline MCP and Connected agents;
-planned native integrations such as Figma sit in Coming soon with
-no Connect action. Developer holds ingest webhooks, integration audit, and job
+tools holds compact rows for Timeline MCP and Connected agents. Unimplemented
+providers are absent from the connection directory. Developer holds ingest webhooks, integration audit, and job
 recovery.
 Connect your agent leads with the shared AgentSetupCard and generic
 llms.txt setup prompt. A closed Client-specific setup disclosure contains the client picker: official vendor

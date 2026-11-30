@@ -3,7 +3,6 @@ import styles from '@/components/marketing/editorial/editorial.module.css';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { PRODUCT_TOUR } from '@/components/marketing/product-tour/content';
-import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
 import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { PRODUCT_TOUR_DOCUMENT } from '@/components/marketing/use-cases/public-documents';
@@ -26,24 +25,13 @@ export function ProductTourPage() {
       </header>
 
       <section id="demo" className="border-b border-border" aria-labelledby="tour-example">
-        <MarketingContainer className="py-12 sm:py-16">
+        <MarketingContainer className="py-10 sm:py-12">
           <h2 id="tour-example" className={`${heading.h2} text-2xl`}>
-            A login issue, from report to follow-up
+            One project, four views.
           </h2>
-          <p className="mt-3 text-fg-muted">Illustrative example</p>
-          <ol className="mt-6 grid gap-6 sm:grid-cols-3">
-            {PUBLIC_DEMO_STORY.landing.events.map((event) => (
-              <li key={event.id}>
-                <p className="text-sm text-fg-muted">{event.source}</p>
-                <h3 className={`${heading.cardTitle} mt-2`}>{event.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-fg-muted">{event.detail}</p>
-              </li>
-            ))}
-          </ol>
-          <p className="mt-6 max-w-2xl text-fg-muted">
-            Ask what changed before the customer call. The answer connects the report, investigation
-            and merge and shows what remains to verify. You can also ask “What did I work on this
-            week?” to review the captured activity you can see.
+          <p className="mt-3 max-w-2xl leading-relaxed text-fg-muted">
+            The screenshots follow Northstar in our demo workspace. Start with the source, inspect
+            the connected work, then verify the handoff.
           </p>
         </MarketingContainer>
       </section>
@@ -67,7 +55,8 @@ export function ProductTourPage() {
                 <MarketingProductScreenshot
                   file={step.file}
                   alt={step.alt}
-                  caption={step.caption}
+                  caption={step.alt}
+                  chrome="media"
                   reshoot={step.reshoot}
                   priority={index === 0}
                 />
@@ -77,7 +66,8 @@ export function ProductTourPage() {
                   <MarketingProductScreenshot
                     file={step.mobileFile}
                     alt={step.alt}
-                    caption={step.caption}
+                    caption={step.alt}
+                    chrome="media"
                     reshoot={step.reshoot}
                     frame="portrait"
                   />

@@ -103,7 +103,6 @@ function model(): Parameters<typeof IntegrationsPageView>[0]['model'] {
         available: true,
       },
     ],
-    plannedCatalog: [],
     ingestWebhookList: [],
     activeShareIds: [],
     teamSourceRows: [

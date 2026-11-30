@@ -2,20 +2,18 @@ import {
   EVIDENCE_FRESHNESS_FAQS,
   EDITORIAL_GUIDES,
   EDITORIAL_PUBLICATION_NAME,
-  GUIDE_SOURCE_SECTION_INTRO,
-  GUIDE_SOURCE_SECTION_TITLE,
   HOW_IT_WORKS_ROUTE,
   GUIDES_ROUTE,
-  guideHasSourceCards,
   type GuideRoute,
 } from '@/components/marketing/editorial/content';
 import { moreLinkText } from '@/components/marketing/editorial-more';
+import { FEATURE_GROUPS } from '@/components/marketing/features-content';
 import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 
 const GUIDE_REVIEW_DATE = '2026-11-29' as const;
-const HOW_IT_WORKS_REVIEW_DATE = '2026-11-24' as const;
-const GUIDES_INDEX_REVIEW_DATE = '2026-11-29' as const;
+const HOW_IT_WORKS_REVIEW_DATE = '2026-11-30' as const;
+const GUIDES_INDEX_REVIEW_DATE = '2026-11-30' as const;
 
 const GUIDE_DATES = { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE } as const;
 
@@ -47,16 +45,23 @@ const howItWorksDocument = {
     summary:
       'See how The Timeline captures selected activity, answers with evidence, and records automatic changes and review exceptions under your workspace policy.',
     sections: [
+      {
+        title: 'Capture the work',
+        body: 'Connect a selected source or add a note, document or meeting. The record keeps the source and time so later answers can account for what changed.',
+      },
+      {
+        title: 'Follow connected records',
+        body: 'Captured activity connects to people, projects, tasks and decisions. Eligible routine changes apply under workspace policy and appear in history; changes that need a decision wait in Approvals.',
+      },
+      {
+        title: 'Ask or explore',
+        body: 'Ask what you can tell a customer before the next call. Follow the answer to its sources, open the linked work or read an update. Connected agents can use the same permitted context and leave progress notes.',
+      },
+      ...FEATURE_GROUPS.map((group) => ({
+        title: group.title,
+        body: group.items.map((item) => `${item.title}. ${item.body}`).join(' '),
+      })),
       ...EVIDENCE_FRESHNESS_FAQS.map((faq) => ({ title: faq.question, body: faq.answer })),
-      {
-        title: 'Questions covered',
-        body: 'Practical walkthroughs apply the same cited-answer method to common cross-tool questions.',
-        items: EDITORIAL_GUIDES.map((guide) => `${guide.title}: ${guide.machineSummary}`),
-      },
-      {
-        title: 'Method',
-        body: 'Connect selected sources, capture supported activity, and follow its chronology. Eligible routine changes apply automatically by default and appear in history. Workspace policy can require review, and changes that need a decision remain pending.',
-      },
     ],
   },
 } satisfies PublicDocument;
@@ -67,7 +72,13 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
   title: guide.title,
   description: guide.summary,
   indexability: 'index',
-  dates: GUIDE_DATES,
+  dates: [
+    'decision-log-template',
+    'telegram-vs-slack-for-work',
+    'granola-meeting-notes-with-slack-email-and-project-updates',
+  ].includes(guide.slug)
+    ? { modified: '2026-11-30', reviewed: '2026-11-30' }
+    : GUIDE_DATES,
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
   structuredData: [
@@ -93,11 +104,6 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
     order: (index + 1) * 10,
     summary: guide.machineSummary,
     sections: [
-      {
-        title: 'Direct answer',
-        body: guide.answer.body,
-        items: guide.answer.checklist,
-      },
       ...(guide.fields
         ? [
             {
@@ -129,30 +135,26 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
         title: guide.workflowHeading,
         body: guide.workflowIntro,
         items: guide.workflow.map(
-          (step) =>
-            `${step.index}. ${step.title}: ${step.body}${moreLinkText(step.more)} Output: ${step.output}`,
+          (step) => `${step.index}. ${step.title}: ${step.body}${moreLinkText(step.more)}`,
         ),
       },
-      ...(guideHasSourceCards(guide)
+      ...(guide.comparison
         ? [
             {
-              title: GUIDE_SOURCE_SECTION_TITLE,
-              body: GUIDE_SOURCE_SECTION_INTRO,
-              items: guide.boundaries.map(
-                (boundary) =>
-                  `${boundary.provider}: ${boundary.role}. Includes: ${boundary.includes} Boundary: ${boundary.boundary}${moreLinkText(boundary.more)}`,
+              title: guide.comparison.title,
+              body: guide.comparison.intro,
+              items: guide.comparison.rows.map(
+                (row) =>
+                  `${row.feature}: ${(guide.comparison?.columns ?? []).map((column, index) => `${column}: ${row.cells[index] ?? ''}`).join('; ')}`,
               ),
             },
           ]
         : []),
       {
-        title: guide.comparison.title,
-        body: guide.comparison.intro,
-        items: guide.comparison.rows.map(
-          (row) =>
-            `${row.feature}: ${guide.comparison.columns
-              .map((column, columnIndex) => `${column}: ${row.cells[columnIndex] ?? ''}`)
-              .join('; ')}`,
+        title: guide.diagram.query,
+        body: `${guide.diagram.answerTitle}. ${guide.diagram.answerBody}`,
+        items: guide.diagram.sources.map(
+          (source) => `${source.provider} · ${source.stamp}: ${source.signal}`,
         ),
       },
       ...(guide.limitations.length > 0
@@ -181,7 +183,7 @@ const guidesDocument = {
   kind: 'guide-index',
   title: 'Guides',
   description:
-    'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
+    'Catch up on work, recover a decision, hand over a project, or give your agent the context to continue.',
   indexability: 'index',
   dates: { modified: GUIDES_INDEX_REVIEW_DATE, reviewed: GUIDES_INDEX_REVIEW_DATE },
   capability: { kind: 'current-product' },
@@ -200,7 +202,7 @@ const guidesDocument = {
     section: 'how-it-works',
     order: 1,
     summary:
-      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.',
+      'Catch up on work, recover a decision, hand over a project, or give your agent the context to continue.',
     sections: [
       {
         title: 'Available guides',

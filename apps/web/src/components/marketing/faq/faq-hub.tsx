@@ -1,7 +1,6 @@
 import Link from 'next/link';
 
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
-import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import { FAQ_GROUPS, FAQ_HUB } from '@/components/marketing/faq/content';
 import { findFaqPublicDocument } from '@/components/marketing/faq/public-documents';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
@@ -13,7 +12,7 @@ const faqDocument = findFaqPublicDocument();
 
 export function FaqHubPage() {
   return (
-    <PublicShell footerLabel="Questions" currentSection="help">
+    <PublicShell footerLabel="Questions" currentSection="faq">
       <EditorialStructuredData data={buildPublicStructuredData(faqDocument, getSiteUrl())} />
       <main id="main" tabIndex={-1} data-faq-hub>
         <article>
@@ -55,7 +54,14 @@ export function FaqHubPage() {
                         </summary>
                         <div className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
                           <p>{entry.answer}</p>
-                          <EditorialMoreLink more={'more' in entry ? entry.more : undefined} />
+                          {'more' in entry ? (
+                            <Link
+                              href={entry.more.href}
+                              className="mt-3 inline-flex underline underline-offset-4"
+                            >
+                              {entry.more.label}
+                            </Link>
+                          ) : null}
                         </div>
                       </details>
                     ))}

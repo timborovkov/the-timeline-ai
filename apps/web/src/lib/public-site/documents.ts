@@ -5,11 +5,9 @@ import { AGENTS_PUBLIC_DOCUMENTS } from '@/components/marketing/agents/public-do
 import { COMPARE_PUBLIC_DOCUMENTS } from '@/components/marketing/compare/public-documents';
 import { EDITORIAL_PUBLIC_DOCUMENTS } from '@/components/marketing/editorial/public-documents';
 import { FAQ_PUBLIC_DOCUMENTS } from '@/components/marketing/faq/public-documents';
-import { FEATURES_PUBLIC_DOCUMENTS } from '@/components/marketing/features-content';
 import { CONNECTOR_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/connector-public-documents';
 import { WORKS_WITH_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/works-with-public-documents';
 import { PRICING_FAQS } from '@/components/marketing/pricing-faq-content';
-import { SOLUTION_PUBLIC_DOCUMENTS } from '@/components/marketing/solutions/public-documents';
 import {
   PRODUCT_TOUR_DOCUMENT,
   USE_CASE_PUBLIC_DOCUMENTS,
@@ -99,7 +97,7 @@ const LANDING_SECTIONS = [
   },
   {
     title: 'Main capture surfaces',
-    body: 'Native surfaces include the web app, Telegram, Slack, inbound email, calendar, document uploads, optional meeting bot capture on supported Google Meet, Microsoft Teams and Zoom calls, and first-party integrations for GitHub, Linear, Google Drive, Monday.com, Slack workspace history, Sentry, selected Notion pages and databases, and HubSpot pipelines. Native integrations create durable cited events that Ask and suggestions can use.',
+    body: 'Native surfaces include the web app, Telegram, Slack, inbound email, calendar, document uploads, optional meeting bot capture on supported Google Meet, Microsoft Teams and Zoom calls, and first-party integrations for GitHub, Linear, Google Drive, Monday.com, Slack workspace history, Sentry, selected Notion pages and databases, HubSpot pipelines, and Granola meeting summaries and available transcripts. Native integrations create durable cited events that Ask and suggestions can use.',
   },
 ] as const;
 
@@ -127,7 +125,7 @@ const TRUST_SECTIONS = [
   },
   {
     title: 'Website sources and scanning',
-    body: 'When a user requests a website scan, Firecrawl (SideGuide Technologies, Inc. d/b/a Firecrawl) fetches public pages of a website URL the user submits. Timeline sends that public URL; Firecrawl returns markdown. Firecrawl documents United States processing and a 24-hour crawl-result API window. Broader page-content retention is to be confirmed. Timeline does not enable Firecrawl Enterprise zero-data-retention.',
+    body: 'For requested website scans, including onboarding and configured recurring scans, Firecrawl (SideGuide Technologies, Inc. d/b/a Firecrawl) fetches public pages of a website URL the user submits. Timeline sends that public URL; Firecrawl returns markdown. Firecrawl documents United States processing and a 24-hour crawl-result API window. Broader page-content retention is to be confirmed. Timeline does not enable Firecrawl Enterprise zero-data-retention.',
   },
   {
     title: 'Analytics and third parties',
@@ -145,7 +143,7 @@ const TRUST_SECTIONS = [
   },
   {
     title: 'Deployment options',
-    body: 'Hosted Timeline cloud is operated by Timeline with the processors listed on the Trust page. Self-hosting uses the public GitHub repository under Elastic License 2.0 (source-available): use, modify, and self-host for your own organisation; do not offer it as a hosted/managed service to third parties; keep licensing notices. Self-hosted operators configure connectors and an OpenAI-compatible LLM endpoint. Timeline can also set up and maintain a managed on-premise or private-cloud deployment via the Enterprise enquiry form. This page does not invent certifications or SLAs that are not otherwise documented.',
+    body: 'Hosted Timeline cloud is operated by Timeline with the processors listed on the Trust page. Self-hosting uses the public GitHub repository under Elastic License 2.0 (source-available): use, modify, and self-host for your own organisation; do not offer it as a hosted/managed service to third parties; keep licensing notices. Self-hosted operators configure connectors and an OpenAI-compatible LLM endpoint. Timeline can also set up and maintain a managed on-premise or private-cloud deployment via the Enterprise enquiry form.',
     links: [
       {
         label: 'Inspect the public source repository',
@@ -210,7 +208,7 @@ const coreDocuments = definePublicDocuments('public-core', [
           'Connected clients, projects, tasks and decisions from selected tools and sources',
           'Automatic capture in activated Slack channels and linked Telegram groups, plus optional notes, documents and meeting capture',
           'Cited status, handoffs, blockers, decisions, and commitments',
-          'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, Sentry, Notion, and HubSpot',
+          'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, Sentry, Notion, HubSpot and Granola',
           'Source, time, and visibility preserved with captured evidence',
           'Source-linked history for applied changes and a review queue for exceptions',
         ],
@@ -292,8 +290,12 @@ const coreDocuments = definePublicDocuments('public-core', [
       summary:
         'Free for up to three members, Team at $10 per member per month, and custom Enterprise.',
       fullSummary:
-        'AI processing and optional native meeting capture use a shared monthly allowance. Team admins can opt into capped additional usage.',
+        'AI processing and optional capture by Timeline’s meeting bot use a shared monthly allowance. Team admins can opt into capped additional usage.',
       sections: [
+        {
+          title: 'Plans and usage',
+          body: 'Free supports up to three members and includes $4 of shared monthly usage at internal rates. Team is $10 per full member per month in USD, excluding taxes; each paid seat adds $12 to the monthly usage pool. AI processing consumes four times reported model cost. Timeline’s meeting bot consumes $0.03 per minute, including joining and waiting. Importing Granola notes has no meeting-bot per-minute charge; AI analysis still uses the allowance. These allowances are not cash credits.',
+        },
         {
           title: 'Questions',
           body: 'Membership, Included usage, and payment management.',
@@ -524,9 +526,7 @@ export const PUBLIC_DOCUMENT_REGISTRY = createPublicDocumentRegistry(
   CONNECTOR_PUBLIC_DOCUMENTS,
   WORKS_WITH_PUBLIC_DOCUMENTS,
   EDITORIAL_PUBLIC_DOCUMENTS,
-  SOLUTION_PUBLIC_DOCUMENTS,
   USE_CASE_PUBLIC_DOCUMENTS,
-  FEATURES_PUBLIC_DOCUMENTS,
   COMPARE_PUBLIC_DOCUMENTS,
   AGENTS_PUBLIC_DOCUMENTS,
   FAQ_PUBLIC_DOCUMENTS,

@@ -19,7 +19,6 @@ import { CollectionRow } from '@/components/collections/collection-row';
 import { CollectionStatus } from '@/components/collections/collection-status';
 import { EmptyState } from '@/components/empty-state';
 import { IngestWebhooksUi } from '@/components/integrations/ingest-webhooks';
-import { ProviderLogo } from '@/components/provider-logo';
 import { ItemActionGroup } from '@/components/ui/item-actions';
 import {
   Sheet,
@@ -136,13 +135,11 @@ function ToolSheetChrome({
 
 export function ConnectionsAgentTools({
   isAdmin,
-  comingSoon,
   query,
   selectedId,
   onOpenSheet,
 }: {
   isAdmin: boolean;
-  comingSoon: IntegrationsPageModel['plannedCatalog'];
   query: string;
   selectedId: string | null;
   onOpenSheet: (sheet: ConnectionsToolSheet) => void;
@@ -169,9 +166,8 @@ export function ConnectionsAgentTools({
     description: 'Review approved AI apps and revoke their access.',
   };
   const showConnectedAgents = filterByDirectoryQuery([connectedAgents], query).length > 0;
-  const visibleComingSoon = filterByDirectoryQuery(comingSoon, query);
 
-  if (!showConnectedAgents && visibleAccess.length === 0 && visibleComingSoon.length === 0) {
+  if (!showConnectedAgents && visibleAccess.length === 0) {
     return (
       <ConnectionsEmptyHint>
         {query.trim() ? 'No matching tools.' : 'No agent tools yet.'}
@@ -209,32 +205,6 @@ export function ConnectionsAgentTools({
               glyph={row.glyph}
               onOpen={row.onOpen}
             />
-          ))}
-        </CollectionGroup>
-      ) : null}
-
-      {visibleComingSoon.length > 0 ? (
-        <CollectionGroup
-          key={query.trim() ? 'search' : 'browse'}
-          count={visibleComingSoon.length}
-          title="Coming soon"
-          defaultOpen={Boolean(query.trim())}
-        >
-          {visibleComingSoon.map((entry) => (
-            <div key={entry.id} id={entry.id} className="scroll-mt-24">
-              <CollectionRow className="opacity-80">
-                <CollectionRow.Leading>
-                  <ProviderLogo src={entry.logo} />
-                </CollectionRow.Leading>
-                <CollectionRow.Title>{entry.label}</CollectionRow.Title>
-                <CollectionRow.Context title={entry.description}>
-                  {entry.description}
-                </CollectionRow.Context>
-                <CollectionRow.Metadata>
-                  <CollectionStatus value="coming_soon" label="Coming soon" tone="neutral" />
-                </CollectionRow.Metadata>
-              </CollectionRow>
-            </div>
           ))}
         </CollectionGroup>
       ) : null}

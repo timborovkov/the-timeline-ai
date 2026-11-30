@@ -269,7 +269,7 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
       'set up a source',
     ],
     guide:
-      'Use Connections to see capture sources, native providers, and linked accounts. Sources lists Timeline Email in its own Inbox section, then Telegram, Slack, and the remaining providers. Each opens a details sheet. Documents and Meetings live on their own sidebar pages. Open a provider to manage your accounts and choose shared resources. Admins activate shared team sources on the same Connections page. Slack chat capture has its own setup page. Agent tools holds the Timeline MCP endpoint, and coming-soon catalog rows. Developer holds ingest webhooks, integration audit, and job recovery.',
+      'Use Connections to see capture sources, native providers, and linked accounts. Sources lists Timeline Email in its own Inbox section, then Telegram, Slack, and the remaining providers. Each opens a details sheet. Documents and Meetings live on their own sidebar pages. Open a provider to manage your accounts and choose shared resources. Admins activate shared team sources on the same Connections page. Slack chat capture has its own setup page. Agent tools holds the Timeline MCP endpoint and connected agents. Developer holds ingest webhooks, integration audit, and job recovery.',
     relatedRouteIds: [
       'me/connections',
       'team/integrations',

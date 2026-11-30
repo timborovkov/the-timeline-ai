@@ -8,17 +8,8 @@ const previews = {
     title: 'Your team’s daily update',
     label: 'What changed. What needs attention.',
     rows: [
-      ['Shipped', 'Migration callback merged'],
-      ['Decided', 'Onboarding copy approved'],
-      ['Blocked', 'SSO validation before launch'],
-    ],
-  },
-  'work-history': {
-    title: 'What did Priya work on this week?',
-    label: 'Captured activity, filtered by person.',
-    rows: [
       ['Merged', 'Migration callback'],
-      ['Approved', 'Onboarding copy'],
+      ['Decided', 'Onboarding copy approved'],
       ['Blocked', 'SSO validation before launch'],
     ],
   },
@@ -35,10 +26,10 @@ const previews = {
     title: 'A customer, in context.',
     label: 'People, commitments and open questions.',
     rows: [
-      ['Stakeholder', 'Maya Chen · Technical evaluation'],
-      ['Interest', 'Two-region expansion option'],
-      ['Next commitment', 'Security answers before the review'],
-      ['Still unknown', 'Budget authority and purchase timing'],
+      ['Customer email', 'Field-mapping confirmation delayed'],
+      ['Team decision', 'Keep the CSV fallback'],
+      ['Linked task', 'Pilot-export validation blocked'],
+      ['Before the call', 'Confirm the new date with Elena'],
     ],
   },
   'task-board': {

@@ -54,7 +54,7 @@ export function signupPlanCopy(planId: SignupPlanId): SignupPlanCopy {
       subtitle: `Free for up to ${FREE_ALLOWANCES.activeMembers} full members. No card required.`,
       includes: [
         `Up to ${FREE_ALLOWANCES.activeMembers} full members`,
-        'Shared monthly Included usage for AI processing and native meeting capture',
+        'Shared monthly Included usage for AI processing and Timeline’s meeting bot',
       ],
       billingStarts: 'Free requires no payment method.',
       reviewWhere: 'Open Team settings → Billing to review usage or upgrade to Team.',

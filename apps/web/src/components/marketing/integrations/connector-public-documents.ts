@@ -108,7 +108,13 @@ const connectorDocuments = CONNECTORS.map((connector, index): PublicDocument => 
       {
         title: 'Limitations',
         body: `Current ${connector.name} ingestion boundaries:`,
-        items: connector.limitations,
+        items: connector.captureLimits,
+        links: [
+          {
+            label: 'Detailed history and recovery limits',
+            href: `${CANONICAL_PUBLIC_ORIGIN}/help/capture-limits#${connector.slug}`,
+          },
+        ],
       },
       ...worksWithLlmsSections(connector.slug),
     ],

@@ -31,22 +31,17 @@ export const FIRST_RUN_NOTE =
   'A linked Slack channel or Telegram group captures the conversation. Plain-text questions in a direct chat ask the agent; explicit notes and supported media can still be captured.';
 
 export const USE_CASE_NAV_ITEMS = [
-  { href: '/use-cases/team-daily-log', label: 'Team daily log' },
-  { href: '/use-cases/work-history', label: 'Work history' },
-  { href: '/use-cases/communication-trail', label: 'Communication trail' },
-  { href: '/use-cases/customer-context', label: 'Customer context' },
-  { href: '/use-cases/task-board', label: 'Task board' },
+  { href: '/use-cases/customer-context', label: 'Customer calls' },
+  { href: '/use-cases/team-daily-log', label: 'Catching up' },
+  { href: '/use-cases/communication-trail', label: 'Decisions' },
+  { href: '/use-cases/task-board', label: 'Follow-ups' },
   {
     href: '/use-cases/onboarding-and-repeat-questions',
-    label: 'Picking up work',
+    label: 'Handoffs',
   },
-  { href: '/solutions/client-project-handoffs', label: 'Work handoffs' },
 ] as const;
 
 export const COMPARE_NAV_ITEMS = [
-  { href: '/compare/the-timeline-vs-day-ai', label: 'The Timeline vs Day AI' },
-  { href: '/compare/the-timeline-vs-folk', label: 'The Timeline vs Folk' },
-  { href: '/compare/the-timeline-vs-glean', label: 'The Timeline vs Glean' },
   { href: '/compare/the-timeline-vs-geekbot', label: 'The Timeline vs Geekbot' },
   { href: '/compare/the-timeline-vs-suda', label: 'The Timeline vs Suda' },
   { href: '/compare/the-timeline-vs-memorycrow', label: 'The Timeline vs MemoryCrow' },
@@ -68,6 +63,7 @@ const NATIVE_AND_CAPTURE_NAV_ITEMS = [
   },
   { href: '/integrations/google-drive' as const, label: 'Google Drive' },
   { href: '/integrations/notion' as const, label: 'Notion' },
+  { href: '/integrations/granola' as const, label: 'Granola' },
   { href: '/integrations/github' as const, label: 'GitHub' },
   { href: '/integrations/hubspot' as const, label: 'HubSpot' },
   { href: '/integrations/linear' as const, label: 'Linear' },

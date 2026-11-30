@@ -4,7 +4,6 @@ import type { PublicCanonicalPath } from '@/lib/public-site';
 
 export const USE_CASE_ROUTES = {
   teamDailyLog: '/use-cases/team-daily-log',
-  workHistory: '/use-cases/work-history',
   communicationTrail: '/use-cases/communication-trail',
   customerContext: '/use-cases/customer-context',
   taskBoard: '/use-cases/task-board',
@@ -61,27 +60,32 @@ export interface UseCaseContent {
   relatedRoutes: readonly UseCaseRoute[];
 }
 
-const RESHOOT_CITATION_SEED =
-  'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing.';
-
 export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'team-daily-log',
-    route: USE_CASE_ROUTES.teamDailyLog,
-    navLabel: 'Team daily log',
-    cardTitle: 'Team daily log',
+    route: '/use-cases/team-daily-log',
+    navLabel: 'Catching up',
+    cardTitle: 'Catch up on what changed',
     cardBody: 'A daily update for the workspace, written from what the team said and shipped.',
     seoTitle: 'Team daily log, written from your conversations',
     seoDescription:
       'A daily update for your workspace: who did what, what was decided and what’s blocked, written from what the team said and shipped, with links to supporting sources.',
-    eyebrow: 'Use case · Team daily log',
+    eyebrow: 'Use case · Catching up',
     title: 'Catch up on what changed.',
     summary:
       'Read highlights and follow-ups from captured activity, then ask about a project, customer or time window.',
     howItWorks: [
-      'Preview a daily brief or weekly overview in Customize updates on Home. Choose workspace activity or new matches from saved views you follow.',
+      'Read the highlights, follow-ups and open blockers from activity captured across your team’s tools.',
       'Ask what a person worked on in a date range, or what changed for a customer or project. Both draw on captured activity you have permission to see.',
     ],
+    blocks: [
+      {
+        title: 'Catch up on someone’s work',
+        body: 'Ask “What did Priya work on this week?” to connect recorded assignments, mentions and contributions. Filter Timeline by author when you need the messages and notes that person contributed.',
+      },
+    ],
+    boundary:
+      'Filters and answers use captured activity you can see. They do not record hours or provide a complete account of someone’s work.',
     example: {
       label: 'Example',
       lines: [
@@ -101,8 +105,14 @@ export const USE_CASES: readonly UseCaseContent[] = [
         },
       },
       {
+        question: 'How do I schedule a daily update?',
+        answer:
+          'Choose a personal briefing and its delivery schedule in Work → Updates. Shared Slack or Telegram delivery is managed separately by a workspace admin.',
+        more: { href: '/help/updates', label: 'Set up daily updates' },
+      },
+      {
         question: 'Can I see past days?',
-        answer: 'Yes. Open Work → Digests for recent updates and their sources.',
+        answer: 'Yes. Open Work → Updates for recent updates and their sources.',
       },
     ],
     screenshots: [
@@ -110,7 +120,8 @@ export const USE_CASES: readonly UseCaseContent[] = [
         file: '33-digest-dark.png',
         alt: 'Daily workspace update with highlights, status, follow-ups, new tasks and upcoming calendar.',
         caption: 'Highlights, follow-ups and upcoming work, with linked tasks and calendar items.',
-        reshoot: `${RESHOOT_CITATION_SEED} Capture from the top of the page.`,
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing. Capture from the top of the page.',
         placement: 'after-subhead',
         callouts: [
           {
@@ -123,104 +134,39 @@ export const USE_CASES: readonly UseCaseContent[] = [
           },
         ],
       },
-      {
-        file: '44-work-dark.png',
-        alt: 'Work surface listing past daily updates next to tasks, boards and approvals.',
-        caption:
-          'Recent daily updates are available under Work → Digests, next to tasks, boards and approvals.',
-        reshoot: RESHOOT_CITATION_SEED,
-        placement: 'after-how-it-works',
-      },
     ],
-    relatedRoutes: [USE_CASE_ROUTES.workHistory, USE_CASE_ROUTES.communicationTrail],
-  },
-  {
-    slug: 'work-history',
-    route: USE_CASE_ROUTES.workHistory,
-    navLabel: 'Work history',
-    cardTitle: 'Work history',
-    cardBody: 'Filter the record by person, or ask what they worked on. Not a timesheet.',
-    seoTitle: 'See captured work by person',
-    seoDescription:
-      'Filter the chronology by person, or ask what someone worked on in a date range. Both use captured activity you can see. Not a timesheet.',
-    eyebrow: 'Use case · Work history',
-    title: 'See captured work by person.',
-    summary:
-      'Filter the chronology by person, or ask what they worked on in a date range. Both use captured activity you have permission to see. There is no separate personal work-history product.',
-    howItWorks: [
-      'On the chronology, filter by person. Ask in the web app, Slack, or Telegram what that person worked on in a date range. The answer cites captured activity you can see.',
-      'Read the team daily update on Home. Email and Slack or Telegram DMs of that update follow the member’s visibility. They are still a workspace update, not a timesheet.',
-    ],
-    example: {
-      label: 'Example',
-      title: 'What did Priya work on this week?',
-      lines: [
-        'You: “What did Priya work on this week?”',
-        'The Timeline: “Priya merged the migration callback [01]. Onboarding copy was approved [02]. SSO validation is still the launch blocker [03].”',
-        '[01] GitHub · PR #482 · [02] Slack · #acme-rollout · [03] Meeting · launch review',
-      ],
-    },
-    boundary:
-      'The Timeline records captured work, not hours. Filtering by person is not a timesheet.',
-    faqs: [
-      {
-        question: 'Does this track hours?',
-        answer:
-          'No. Filters and answers list captured activity you can see. They do not record time spent or billable hours.',
-      },
-      {
-        question: 'Can the team see my private notes?',
-        answer: 'Only what visibility rules allow them to see.',
-      },
-    ],
-    screenshots: [
-      {
-        file: '31-ask-status-dark.png',
-        alt: 'Ask answer about recent work, with each claim linked to its source.',
-        caption: 'Ask about a person’s captured activity, with each claim linked to its source.',
-        reshoot: RESHOOT_CITATION_SEED,
-        placement: 'after-subhead',
-      },
-      {
-        file: '33-digest-dark.png',
-        alt: 'Daily workspace update with highlights, status, follow-ups, new tasks and upcoming calendar.',
-        caption: 'The team daily update sits beside that filtered view, with linked sources.',
-        reshoot: `${RESHOOT_CITATION_SEED} Capture from the top of the page.`,
-        placement: 'after-how-it-works',
-      },
-    ],
-    relatedRoutes: [USE_CASE_ROUTES.teamDailyLog],
+    relatedRoutes: ['/use-cases/communication-trail', '/use-cases/onboarding-and-repeat-questions'],
   },
   {
     slug: 'communication-trail',
-    route: USE_CASE_ROUTES.communicationTrail,
-    navLabel: 'Communication trail',
-    cardTitle: 'Communication trail',
+    route: '/use-cases/communication-trail',
+    navLabel: 'Decisions',
+    cardTitle: 'Recover a decision',
     cardBody: 'Find what was agreed, by whom and where, across chat, email and calls.',
     seoTitle: 'A communication trail across chat, email and calls',
     seoDescription:
       'Find an agreement across chat, email and calls without retracing every conversation.',
-    eyebrow: 'Use case · Communication trail',
-    title: 'Find what was agreed.',
+    eyebrow: 'Use case · Decisions',
+    title: 'Recover a decision and what changed it.',
     summary: 'Find an agreement across chat, email and calls without retracing every conversation.',
     howItWorks: [
-      'Ask in the web app, Slack (/ask or @Timeline), or Telegram.',
-      'Each answer links to the original message, email or call. Access follows the source’s visibility.',
+      'Ask in the web app, Slack or Telegram about the agreement and any later change.',
+      'Open the web answer to inspect source citations. Chat replies are compact; access follows the identity and conversation where you ask.',
     ],
     example: {
       label: 'Example',
       title: 'What did we promise Acme, and where?',
       lines: [
-        'You: “What did we promise Acme, and where?”',
-        'The Timeline: “An update by the 14th [01]. SSO is still the launch blocker [03]. Priya owns the review [05].”',
-        '[01] Telegram · Acme launch group · [03] Meeting · launch review · [05] Documents · checklist',
+        'Monday · Customer call: “Let’s plan the training for Thursday.”',
+        'Wednesday · Email: “Please move it to Tuesday so the regional team can join.”',
+        'Current plan: Tuesday, following the customer’s later request.',
       ],
     },
     faqs: [
       {
         question: 'Can I search Telegram, Slack, and email in one question?',
         answer:
-          'Yes, if those sources are captured and you can see them. Ask in the web app, Slack, or Telegram. Each answer links to the original message, email, or call.',
+          'Yes, in the web app when the sources are captured and visible to you. Group chat answers have narrower scope. Open the web answer for rich source citations.',
       },
       {
         question: 'Does email count?',
@@ -232,60 +178,80 @@ export const USE_CASES: readonly UseCaseContent[] = [
         file: '14-timeline-email-dark.png',
         alt: 'An email on the timeline with a related Telegram message and call transcript beside it.',
         caption: 'One email, with the related Telegram message and call transcript beside it.',
-        reshoot: RESHOOT_CITATION_SEED,
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing.',
         placement: 'after-subhead',
       },
       {
         file: '31-ask-status-dark.png',
         alt: 'Ask answer about what was agreed, with each claim linked to its source.',
         caption: 'What was agreed, with each claim linked to its source.',
-        reshoot: RESHOOT_CITATION_SEED,
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing.',
         placement: 'after-how-it-works',
       },
     ],
-    relatedRoutes: [USE_CASE_ROUTES.customerContext],
+    relatedRoutes: ['/use-cases/customer-context'],
   },
   {
     slug: 'customer-context',
-    route: USE_CASE_ROUTES.customerContext,
-    navLabel: 'Customer context',
-    cardTitle: 'Customer context',
-    cardBody: 'People, companies, deals and follow-ups, filled in from the conversation.',
-    seoTitle: 'Keep customer context together',
+    route: '/use-cases/customer-context',
+    navLabel: 'Customer calls',
+    cardTitle: 'Prepare for a customer call',
+    cardBody: 'Know what was promised, what changed and what needs a follow-up.',
+    seoTitle: 'Prepare for customer calls with the work in context',
     seoDescription:
-      'Connect people, companies, deals and follow-ups to the Slack messages, Telegram conversations, emails and calls behind them.',
-    eyebrow: 'Use case · Customer context',
-    title: 'Keep customer context together.',
+      'See customer commitments, delivery progress and open follow-ups together before your next call.',
+    eyebrow: 'Use case · Customer calls',
+    title: 'Prepare for a customer call.',
     summary:
-      'People, companies, deals and follow-ups stay tied to the calls, emails and chats where they came up, with links to the activity behind them.',
-    problemLine:
-      'Before a customer call, check what was promised and what still needs following up.',
+      'Bring the customer’s requests, your team’s delivery progress and the open commitments into one view.',
     howItWorks: [
-      'Open the source behind a record change. Changes that need a decision appear in Approvals.',
-      'Keep people, companies, deals and follow-ups together in the work record.',
+      'Capture the customer conversation and the internal delivery work.',
+      'Ask “What can I tell Northstar before our next call?” Open the sources or linked tasks for anything you need to discuss.',
     ],
     blocks: [
       {
-        title: 'People and companies',
-        body: 'Keep contacts and conversation history together.',
+        title: 'What we promised',
+        body: 'The customer’s requirement and the date the team agreed.',
       },
       {
-        title: 'Deals and follow-ups',
-        body: 'Track commitments and the next follow-up.',
+        title: 'What changed',
+        body: 'Implementation progress, later requests and remaining blockers.',
+      },
+      {
+        title: 'What happens next',
+        body: 'The next owner, follow-up and open question for the call.',
       },
     ],
     boundary:
       'People, company and deal records live in the same work record, so contacts stay current without a separate tool. If those records already live in another system, keep that system as the operational source and check the integration directory for supported access. A selected HubSpot pipeline can sync to a Timeline board.',
     example: {
-      label: 'Example',
+      label: 'Before the call',
+      title: 'What can I tell Northstar?',
       lines: [
-        'Stakeholder: Maya Chen owns the technical evaluation [meeting].',
-        'Interest: the customer requested a two-region expansion option [email].',
-        'Commitment: security answers are due before the next review [Slack].',
-        'Gap: no captured source confirms budget authority or purchase timing.',
+        'Customer email: Elena delays field-mapping confirmation.',
+        'Team voice memo: Avery keeps the CSV fallback until confirmation arrives.',
+        'Linked task: Mika’s pilot-export validation remains blocked.',
+        'Before the call: ask for the new confirmation date; do not promise the wider rollout yet.',
       ],
     },
     faqs: [
+      {
+        question: 'Can I inspect this example in the product?',
+        answer:
+          'The tour follows the fictional Northstar project from Avery’s voice memo to the linked project, blocked task and cited handoff answer.',
+        more: { href: '/product-tour', label: 'Follow the Northstar example' },
+      },
+      {
+        question: 'Can I use my Granola meeting notes?',
+        answer:
+          'Yes. Connect Granola and select the customer’s meeting folders. Captured summaries and available transcripts sit alongside the later discussion and delivery work, so you can ask what was promised and what changed.',
+        more: {
+          href: '/guides/granola-meeting-notes-with-slack-email-and-project-updates',
+          label: 'Use Granola notes before a customer call',
+        },
+      },
       {
         question: 'Can changes here update my CRM?',
         answer: 'Deal updates flow from HubSpot into Timeline. Edit the source deal in HubSpot.',
@@ -302,44 +268,48 @@ export const USE_CASES: readonly UseCaseContent[] = [
         alt: 'A client record with open tasks, pending approvals and documents in one place.',
         caption:
           'A client record with its open tasks, pending approvals and documents in one place.',
-        reshoot: RESHOOT_CITATION_SEED,
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing.',
         placement: 'after-subhead',
       },
-      {
-        file: '27-board-dealflow-dark.png',
-        alt: 'Customer dealflow board with complete kanban lanes, including Committed.',
-        caption: 'Deals on a board, with complete lanes from inbound through committed.',
-        reshoot: `${RESHOOT_CITATION_SEED} Capture the scrolling kanban so lane cards are complete, not clipped.`,
-        placement: 'after-how-it-works',
-      },
     ],
-    relatedRoutes: [USE_CASE_ROUTES.communicationTrail, USE_CASE_ROUTES.taskBoard],
+    relatedRoutes: ['/use-cases/communication-trail', '/use-cases/task-board'],
   },
   {
     slug: 'task-board',
-    route: USE_CASE_ROUTES.taskBoard,
-    navLabel: 'Task board',
-    cardTitle: 'Task board',
-    cardBody: 'Owners, due dates and status changes said in chat become proposed task updates.',
+    route: '/use-cases/task-board',
+    navLabel: 'Follow-ups',
+    cardTitle: 'Follow through on commitments',
+    cardBody: 'Keep tasks connected to the conversations that change them.',
     seoTitle: 'Task boards that keep up with the conversation',
     seoDescription:
       'A first report can suggest a task. Later evidence can suggest an owner, planned date or status change. Kanban and list views included.',
-    eyebrow: 'Use case · Task board',
-    title: 'Keep tasks connected to the conversation.',
+    eyebrow: 'Use case · Follow-ups',
+    title: 'Follow through on commitments.',
     summary:
-      'A first report can suggest a task. Later evidence can suggest an owner, planned date or status change.',
+      'A reported problem becomes a task. Later messages can update the owner, date or status, with the source kept in its history.',
     howItWorks: [
-      'Eligible routine task changes can apply automatically under workspace policy and appear in history. Review exceptions with their supporting sources.',
+      'Eligible routine changes apply under workspace policy and appear in history. Changes that need a decision wait in Approvals.',
       'Kanban and list views use the same records. GitHub, Linear and Monday.com activity can sync in alongside them.',
     ],
     example: {
       label: 'Example',
       lines: [
-        'Slack · #acme-rollout: “Priya will own the migration checklist. Review on the 14th.”',
-        'Suggested update for review: Migration checklist, owner Priya Shah, review planned for the 14th.',
+        'Meeting: “Mika will send the pilot export on Thursday.”',
+        'Customer email: “Friday works better for us.”',
+        'The task keeps the revised plan and the sources explaining the change.',
       ],
     },
     faqs: [
+      {
+        question: 'Can commitments come from Granola?',
+        answer:
+          'Yes. Capture a selected Granola folder, then connect the discussion and delivery sources that follow the meeting. A captured commitment can support a task proposal; later evidence can update the plan under your workspace’s approval policy.',
+        more: {
+          href: '/guides/granola-meeting-notes-with-slack-email-and-project-updates',
+          label: 'Follow a Granola commitment across tools',
+        },
+      },
       {
         question: 'Is this another task tool to maintain?',
         answer:
@@ -357,7 +327,8 @@ export const USE_CASES: readonly UseCaseContent[] = [
         alt: 'Tasks by status, with owners, due dates and pending task proposals.',
         caption:
           'Tasks by status, with owners, due dates and the task proposals waiting for approval.',
-        reshoot: `${RESHOOT_CITATION_SEED} Recapture after a current demo seed so due dates match relative seed days.`,
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing. Recapture after a current demo seed so due dates match relative seed days.',
         placement: 'after-subhead',
       },
       {
@@ -365,36 +336,39 @@ export const USE_CASES: readonly UseCaseContent[] = [
         alt: 'A task record with evidence and facts explaining why it is blocked.',
         caption:
           'Each task keeps its evidence and facts, so you can see why it’s blocked and where that came from.',
-        reshoot: RESHOOT_CITATION_SEED,
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing.',
         placement: 'after-how-it-works',
       },
     ],
-    relatedRoutes: [USE_CASE_ROUTES.customerContext],
+    relatedRoutes: ['/use-cases/customer-context'],
   },
   {
     slug: 'onboarding-and-repeat-questions',
-    route: USE_CASE_ROUTES.onboarding,
-    navLabel: 'Picking up work',
-    cardTitle: 'Picking up work',
-    cardBody: 'Answer it once, and new people find it with its source.',
+    route: '/use-cases/onboarding-and-repeat-questions',
+    navLabel: 'Handoffs',
+    cardTitle: 'Hand over work',
+    cardBody: 'Get the current state, reasons and next steps when you join ongoing work.',
     seoTitle: 'Pick up work with its context',
     seoDescription:
-      'New teammates and frontline staff ask The Timeline and get the earlier answer back from the chat where it was given, with its source.',
-    eyebrow: 'Use case · Picking up work',
-    title: 'Pick up work with its context.',
+      'Prepare a handover with the current project state, decisions, customer commitments and open work.',
+    eyebrow: 'Use case · Handoffs',
+    title: 'Hand over work with its context.',
     summary:
       'Recover the decision, open questions and next step when taking over work, with links to the original sources.',
     howItWorks: [
-      'Ask in Telegram, Slack or the web app.',
-      'Request a handoff brief for a new owner: decisions, current state, blockers and commitments.',
+      'Ask for a handoff brief for one project: decisions, current state, blockers, owners and commitments.',
+      'Open the sources for consequential claims. The incoming owner can check what is settled, what changed and what still needs confirmation.',
     ],
     whoItsFor:
       'Frontline staff on Telegram, client teams at agencies and consultancies, and anyone joining a project mid-flight.',
     example: {
-      label: 'Example',
+      label: 'Project handover',
+      title: 'What do I need to continue the customer pilot?',
       lines: [
-        'New teammate: “How do we handle a refund request?”',
-        'The Timeline: “Use the process the team agreed in the support channel [01].”',
+        'Current state: pilot available to the test group.',
+        'Decision: expand access after the customer’s validation.',
+        'Open work: confirm validation results and send the customer update.',
       ],
     },
     faqs: [
@@ -402,24 +376,41 @@ export const USE_CASES: readonly UseCaseContent[] = [
         question: 'Can new people see private context?',
         answer: 'Only what visibility rules allow them to see.',
       },
+      {
+        question: 'Where can I find a handover checklist?',
+        answer:
+          'Use the project handover guide to check the current state, decisions, open work, access and customer commitments.',
+        more: {
+          href: '/guides/software-project-handover-checklist-template',
+          label: 'Project handover checklist',
+        },
+      },
     ],
     screenshots: [
       {
         file: '32-ask-handoff-dark.png',
         alt: 'A handoff brief in Ask, with account, current state, commitments and open gaps cited.',
         caption: 'Account, current state, commitments and open gaps, each with its source.',
-        reshoot: RESHOOT_CITATION_SEED,
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing.',
         placement: 'after-subhead',
       },
       {
         file: '35b-meeting-northstar-dark.png',
         alt: 'A captured handoff call with its transcript on the record.',
         caption: 'The handoff call is on the record too, with its transcript.',
-        reshoot: RESHOOT_CITATION_SEED,
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing.',
         placement: 'after-how-it-works',
       },
     ],
-    relatedRoutes: [USE_CASE_ROUTES.communicationTrail],
+    relatedRoutes: ['/use-cases/communication-trail'],
+    blocks: [
+      {
+        title: 'For a client handoff',
+        body: 'Include the agreed scope, delivered work, acceptance criteria and next customer contact. A closed task or merged change does not prove deployment or customer acceptance. The incoming owner should verify those separately, along with access.',
+      },
+    ],
   },
 ];
 
@@ -437,26 +428,16 @@ export const USE_CASE_HUB = {
 
 export const USE_CASE_PROCESS_HEADINGS = {
   'team-daily-log': 'Keep the team in the loop.',
-  'work-history': 'Filter the record or ask by person.',
   'communication-trail': 'Follow the agreement back to its source.',
   'customer-context': 'Keep the relationship in context.',
   'task-board': 'From commitment to next step.',
   'onboarding-and-repeat-questions': 'Give the next person a head start.',
 } as const satisfies Record<UseCaseSlug, string>;
 
-export const USE_CASE_JOB_OUTCOMES = {
-  'communication-trail': 'Find the promise. See where it was made.',
-  'customer-context': 'Keep the customer context together.',
-  'task-board': 'Turn a commitment into a proposed task.',
-  'team-daily-log': 'See what moved, and what needs attention.',
-  'work-history': 'Filter the record or ask by person.',
-  'onboarding-and-repeat-questions': 'Give the next person a running start.',
-} as const satisfies Record<UseCaseSlug, string>;
-
 export const USE_CASE_JOB_GROUPS = [
   {
     title: 'Understand what happened',
-    slugs: ['team-daily-log', 'work-history', 'communication-trail'],
+    slugs: ['team-daily-log', 'communication-trail'],
   },
   { title: 'Keep work moving', slugs: ['customer-context', 'task-board'] },
   { title: 'Share the context', slugs: ['onboarding-and-repeat-questions'] },

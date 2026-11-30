@@ -8,6 +8,7 @@ import CompareToolPage, {
 import CompareHubPage, { metadata as compareHubMetadata } from '@/app/compare/page';
 import { ComparePage } from '@/components/marketing/compare/compare-page';
 import { COMPARE_HUB, COMPARE_PAGES } from '@/components/marketing/compare/content';
+import { moreList } from '@/components/marketing/editorial-more';
 import { WORKS_WITH_TOOLS } from '@/components/marketing/integrations/works-with-content';
 
 describe('compare routes', () => {
@@ -15,14 +16,10 @@ describe('compare routes', () => {
     const html = renderToStaticMarkup(<CompareHubPage />);
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toContain('See how The Timeline sits next to other tools.');
-    expect(html).toContain(
-      'Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow, Achiral, GBrain or Granola alternatives',
-    );
-    expect(html).toContain('when that tool is the better pick');
+    expect(html).toContain('Choose how your team keeps context.');
+    expect(html).toContain('Each comparison includes dated first-party references.');
     expect(html).toContain('data-compare-hub');
-    expect(html).toContain('Start free');
-    expect(html).toContain('Head to head');
+    expect(html).toContain('Shared context, meetings and updates');
     expect(html).toContain('sm:[&amp;&gt;:last-child:nth-child(odd)]:col-span-2');
     expect(html).toContain('href="/integrations"');
     expect(html).not.toContain('Works with');
@@ -35,7 +32,7 @@ describe('compare routes', () => {
     }
   });
 
-  it('publishes alternatives-targeted metadata on the hub and nine vs pages', async () => {
+  it('publishes canonical metadata on the hub and nine vs pages', async () => {
     expect(compareHubMetadata.title).toBe(COMPARE_HUB.seoTitle);
     expect(compareHubMetadata.description).toBe(COMPARE_HUB.seoDescription);
     expect(compareHubMetadata.alternates).toEqual({
@@ -65,7 +62,7 @@ describe('compare routes', () => {
     expect(html).toContain(page.title);
     expect(html).toContain('Start free');
     expect(html).toContain(`data-compare-route="${page.route}"`);
-    expect(html).toContain(`When ${page.name} is the better pick`);
+    expect(html).toContain(`When ${page.name} fits`);
     expect(html).toContain(`Last reviewed <time dateTime="${page.dates.reviewed}">`);
     const decoded = html.replaceAll('&#x27;', "'");
     expect(decoded).toContain(page.summary);
@@ -74,9 +71,9 @@ describe('compare routes', () => {
       expect(decoded).toContain(fact.claim);
       expect(html).toContain(`href="${fact.source.href}"`);
     }
-    if (page.more) {
-      expect(html).toContain(`href="${page.more.href}"`);
-      expect(html).toContain(page.more.label);
+    for (const link of moreList(page.more)) {
+      expect(html).toContain(`href="${link.href}"`);
+      expect(html).toContain(link.label);
     }
   });
 
@@ -95,7 +92,7 @@ describe('compare routes', () => {
       />,
     );
     expect(html).toContain('Last reviewed <time dateTime="2026-11-08">November 8, 2026</time>');
-    expect(html).toContain('Checked <time dateTime="2026-11-09">November 9, 2026</time>');
-    expect(html).toContain('Checked <time dateTime="2026-11-06">November 6, 2026</time>');
+    expect(html).toContain('checked <time dateTime="2026-11-09">November 9, 2026</time>');
+    expect(html).toContain('checked <time dateTime="2026-11-06">November 6, 2026</time>');
   });
 });

@@ -58,7 +58,7 @@ describe('PublicShell', () => {
       </PublicShell>,
     );
 
-    for (const href of ['/features', '/integrations', '/agents', '/pricing', '/product-tour']) {
+    for (const href of ['/how-it-works', '/integrations', '/agents', '/pricing', '/product-tour']) {
       expect(
         html.match(new RegExp(`href="${href.replace('/', '\\/')}"`, 'gu'))?.length,
       ).toBeGreaterThanOrEqual(3);
@@ -108,9 +108,15 @@ describe('PublicShell', () => {
     expect(html).not.toContain('href="/integrations/jira"');
     expect(html).toContain('href="/integrations/notion"');
     expect(html).toContain('href="/faq"');
-    expect(html).toContain('href="/use-cases/work-history"');
+    expect(html).not.toContain('href="/use-cases/work-history"');
+    expect(html).not.toContain('href="/features"');
+    expect(html).not.toContain('href="/docs"');
+    expect(html).toContain('Help &amp; setup');
+    expect(html).toContain('Customer calls');
     expect(html).not.toContain('Notion · Native sync');
-    expect(html).toContain('vs Day AI');
+    expect(html).not.toContain('vs Day AI');
+    expect(html).not.toContain('vs Folk');
+    expect(html).not.toContain('vs Glean');
     expect(html).toContain('vs Suda');
     expect(html).toContain('vs MemoryCrow');
     expect(html).toContain('vs Achiral');

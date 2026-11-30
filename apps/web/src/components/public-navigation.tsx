@@ -24,9 +24,13 @@ const HEADER_NAVIGATION_ITEMS = [
     children: [
       { href: '/how-it-works', label: 'How it works', analyticsCta: 'view_how_it_works' },
       { href: '/product-tour', label: 'Product tour' },
-      { href: '/features', label: 'Features' },
-      { href: '/agents', label: 'For AI agents', analyticsCta: 'view_agents' },
+      { href: '/agents', label: 'AI agents', analyticsCta: 'view_agents' },
     ],
+  },
+  {
+    section: 'use-cases',
+    label: 'Use cases',
+    children: USE_CASE_NAV_ITEMS,
   },
   {
     section: 'integrations',
@@ -39,16 +43,18 @@ const HEADER_NAVIGATION_ITEMS = [
     section: 'resources',
     label: 'Resources',
     children: [
-      { href: '/docs', label: 'Documentation' },
       { href: '/guides', label: 'Guides' },
+      { href: '/help', label: 'Help & setup' },
+      { href: '/compare', label: 'Compare' },
+      { href: '/faq', label: 'FAQ' },
       { href: '/trust', label: 'Security & privacy' },
     ],
   },
 ] as const;
 
 const DROPDOWN_SECTIONS: Readonly<Record<string, readonly PublicNavigationSection[]>> = {
-  product: ['product', 'how-it-works', 'features', 'agents', 'use-cases'],
-  resources: ['docs', 'guides', 'trust', 'help'],
+  product: ['product', 'how-it-works', 'agents'],
+  resources: ['docs', 'guides', 'trust', 'help', 'compare', 'faq'],
 };
 
 const FOOTER_PRODUCT_ITEMS = [
@@ -67,17 +73,17 @@ const FOOTER_PRODUCT_ITEMS = [
   },
   {
     href: '/agents',
-    label: 'For AI agents',
+    label: 'AI agents',
     section: 'agents' as const,
     analyticsCta: 'view_agents',
   },
   { href: '/product-tour', label: 'Product tour', section: 'product' as const },
-  { href: '/features', label: 'Features', section: 'features' as const },
 ] as const;
 
 export type PublicNavigationSection =
   | (typeof HEADER_NAVIGATION_ITEMS)[number]['section']
   | (typeof FOOTER_PRODUCT_ITEMS)[number]['section']
+  | 'faq'
   | 'help'
   | 'docs'
   | 'use-cases'
@@ -325,10 +331,9 @@ export function PublicFooterColumns({
         <p className={cn(styles.footerColumnTitle, headingClassName)}>Resources</p>
         <ul className={styles.footerColumnList}>
           {[
-            { href: '/docs', label: 'Documentation' },
             { href: '/guides', label: 'Guides' },
-            { href: '/help', label: 'Help' },
-            { href: '/faq', label: 'Questions' },
+            { href: '/help', label: 'Help & setup' },
+            { href: '/faq', label: 'FAQ' },
             { href: '/contact/enterprise', label: 'Enterprise contact' },
             { href: GITHUB_SELF_HOSTING_URL, label: 'Self-hosting' },
             { href: '/help/support', label: 'Contact and support' },

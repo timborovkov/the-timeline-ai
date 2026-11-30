@@ -96,7 +96,7 @@ describe('Header navigation', () => {
     expect(screen.getByRole('link', { name: 'Pricing' }).getAttribute('href')).toBe('/pricing');
     expect(
       [...container.querySelectorAll('li > details > summary')].map((node) => node.textContent),
-    ).toEqual(['Product', 'Resources']);
+    ).toEqual(['Product', 'Use cases', 'Resources']);
     cleanup();
 
     const user = userEvent.setup();
@@ -106,14 +106,17 @@ describe('Header navigation', () => {
     for (const [name, href] of [
       ['How it works', '/how-it-works'],
       ['Product tour', '/product-tour'],
-      ['Features', '/features'],
-      ['For AI agents', '/agents'],
+      ['AI agents', '/agents'],
     ]) {
       expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(href);
     }
+    await user.click(screen.getByText('Use cases'));
+    for (const name of ['Customer calls', 'Catching up', 'Decisions', 'Follow-ups', 'Handoffs']) {
+      expect(screen.getByRole('link', { name }).getAttribute('href')).toMatch(/^\/use-cases\//);
+    }
     await user.click(screen.getByText('Resources'));
     for (const [name, href] of [
-      ['Documentation', '/docs'],
+      ['Help & setup', '/help'],
       ['Guides', '/guides'],
       ['Security & privacy', '/trust'],
     ]) {
@@ -148,7 +151,7 @@ describe('Header navigation', () => {
       const dropdowns = [...container.querySelectorAll<HTMLDetailsElement>('nav details')];
       expect(
         dropdowns.map((dropdown) => dropdown.querySelector('summary')?.childNodes[0]?.textContent),
-      ).toEqual(['Product', 'Resources']);
+      ).toEqual(['Product', 'Use cases', 'Resources']);
 
       for (const dropdown of dropdowns) {
         expect(dropdown.open).toBe(false);
@@ -166,9 +169,11 @@ describe('Header navigation', () => {
         expect(row.querySelector(`svg.${DROPDOWN_CHEVRON_CLASS}`) ?? null).toBeNull();
       }
 
-      expect(dropdowns).toHaveLength(2);
+      expect(dropdowns).toHaveLength(3);
       const product = dropdowns[0];
-      const integrations = dropdowns[1];
+      const integrations = dropdowns.find(
+        (dropdown) => dropdown.querySelector('summary')?.textContent === 'Resources',
+      );
       await user.click(screen.getByText('Product'));
       expect(product?.open).toBe(true);
       expect(integrations?.open).toBe(false);
@@ -195,11 +200,13 @@ describe('Header navigation', () => {
     const user = userEvent.setup();
     const { container } = render(<PublicNavigationItems currentSection="product" />);
     const dropdowns = [...container.querySelectorAll<HTMLDetailsElement>('li details')];
-    const integrations = dropdowns[1];
+    const integrations = dropdowns.find(
+      (dropdown) => dropdown.querySelector('summary')?.textContent === 'Resources',
+    );
     expect(integrations).toBeTruthy();
     await user.click(screen.getByText('Resources'));
     expect(integrations?.open).toBe(true);
-    expect(screen.getByRole('link', { name: 'Documentation' }).className).toContain(
+    expect(screen.getByRole('link', { name: 'Help & setup' }).className).toContain(
       navStyles.dropdownLink,
     );
 
@@ -266,11 +273,11 @@ it('dismisses the mobile menu on outside click and focus departure', async () =>
   expect(container.querySelector('details')?.open).toBe(false);
 });
 it('marks the exact child route and closes same-route dropdown links', async () => {
-  route.pathname = '/features';
+  route.pathname = '/how-it-works';
   const user = userEvent.setup();
-  const { container } = render(<PublicNavigationItems currentSection="features" />);
+  const { container } = render(<PublicNavigationItems currentSection="how-it-works" />);
   await user.click(screen.getByText('Product'));
-  const link = screen.getByRole('link', { name: 'Features' });
+  const link = screen.getByRole('link', { name: 'How it works' });
   expect(link.getAttribute('aria-current')).toBe('page');
   await user.click(link);
   expect(container.querySelector('details[open]')).toBeNull();

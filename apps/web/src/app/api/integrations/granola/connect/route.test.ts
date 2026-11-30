@@ -4,7 +4,6 @@ import { beforeEach, it } from 'bun:test';
 const fakes = vi.hoisted(() => ({
   auth: vi.fn(),
   active: vi.fn(),
-  enabled: true,
   membership: vi.fn(),
   limit: vi.fn(),
   owned: vi.fn(),
@@ -27,14 +26,6 @@ await vi.mock(
   import.meta.resolve('@/lib/db'),
   () => ({ db: {} }),
   () => import('@/lib/db'),
-);
-await vi.mock(
-  import.meta.resolve('@timeline/shared/env'),
-  async () => ({
-    ...(await import('@timeline/shared/env')),
-    getEnv: () => ({ GRANOLA_ENABLED: fakes.enabled }),
-  }),
-  () => import('@timeline/shared/env'),
 );
 await vi.mock(
   import.meta.resolve('@timeline/shared/rate-limit'),
@@ -75,7 +66,6 @@ const request = (extra: Record<string, unknown> = {}) =>
   });
 beforeEach(() => {
   vi.clearAllMocks();
-  fakes.enabled = true;
   fakes.auth.mockResolvedValue({ user: { id: 'user' } });
   fakes.active.mockResolvedValue({ active: { teamId: 'team' } });
   fakes.membership.mockResolvedValue(undefined);
@@ -85,12 +75,9 @@ beforeEach(() => {
   fakes.folders.mockResolvedValue([]);
   fakes.request.mockResolvedValue({ notes: [] });
 });
-it('requires sign-in, rollout enablement, and membership before touching the provider', async () => {
+it('requires sign-in and membership before touching the provider', async () => {
   fakes.auth.mockResolvedValueOnce(null);
   expect((await POST(request())).status).toBe(401);
-  fakes.enabled = false;
-  expect((await POST(request())).status).toBe(404);
-  fakes.enabled = true;
   fakes.membership.mockRejectedValueOnce(new Error('forbidden'));
   expect((await POST(request())).status).toBe(403);
   expect(fakes.folders).not.toHaveBeenCalled();

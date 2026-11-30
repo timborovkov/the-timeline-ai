@@ -11,8 +11,8 @@ import {
 import type { PublicDocument, PublicLlmsContentSection } from '@/lib/public-site';
 import { definePublicDocuments } from '@/lib/public-site/registry';
 
-const REVIEW_DATE = '2026-11-24' as const;
-const PRODUCT_TOUR_REVIEW_DATE = '2026-11-24' as const;
+const REVIEW_DATE = '2026-11-30' as const;
+const PRODUCT_TOUR_REVIEW_DATE = '2026-11-29' as const;
 
 function useCaseLlmsSections(useCase: UseCaseContent): readonly PublicLlmsContentSection[] {
   return [
@@ -24,6 +24,7 @@ function useCaseLlmsSections(useCase: UseCaseContent): readonly PublicLlmsConten
       body: useCase.example.title ?? useCase.example.label,
       items: [...useCase.example.lines],
     },
+    ...(useCase.blocks ?? []).map((block) => ({ title: block.title, body: block.body })),
     ...(useCase.needs ? [{ title: 'What it needs', body: useCase.needs }] : []),
     ...(useCase.whoItsFor ? [{ title: 'Who it’s for', body: useCase.whoItsFor }] : []),
     ...(useCase.boundary ? [{ title: 'What to know', body: useCase.boundary }] : []),
@@ -42,7 +43,7 @@ export const USE_CASE_PUBLIC_DOCUMENTS = definePublicDocuments('use-cases', [
     title: USE_CASE_HUB.seoTitle,
     description: USE_CASE_HUB.seoDescription,
     indexability: 'index',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: { modified: REVIEW_DATE, reviewed: REVIEW_DATE },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.9 },
     structuredData: [
@@ -91,8 +92,8 @@ export const USE_CASE_PUBLIC_DOCUMENTS = definePublicDocuments('use-cases', [
     description: useCase.seoDescription,
     indexability: 'index',
     dates: {
-      modified: useCase.slug === 'work-history' ? '2026-11-29' : REVIEW_DATE,
-      reviewed: useCase.slug === 'work-history' ? '2026-11-29' : REVIEW_DATE,
+      modified: REVIEW_DATE,
+      reviewed: REVIEW_DATE,
     },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'monthly', priority: 0.8 },

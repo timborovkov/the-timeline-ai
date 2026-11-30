@@ -121,7 +121,7 @@ function GranolaConnectForm({
     <form action={submit} className="space-y-5">
       <p className="text-sm text-fg-muted">
         {keyType === 'workspace'
-          ? 'A Granola workspace admin can create a key in Settings → Connectors → Workspace API keys. Choose All spaces or the spaces to capture. Notes by ID keys cannot supply this folder-based integration.'
+          ? 'A Granola workspace admin can create a key in Settings → Connectors → Workspace API keys. Choose All spaces or the spaces to capture, and enable Integrations → Granola API → Allow access with a workspace API key in each target space. Notes by ID keys cannot supply this folder-based integration.'
           : 'In Granola, open Settings → Connectors → API keys. Create a key with note access; deletion permissions are not needed.'}{' '}
         <a
           className="underline"

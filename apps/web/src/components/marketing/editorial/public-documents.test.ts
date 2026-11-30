@@ -48,7 +48,7 @@ describe('editorial public documents', () => {
 
   it('uses one guides-index sentence for description and llms summary', () => {
     const expected =
-      'Practical guides for daily updates, action items, project handovers, Slack recaps, Telegram work-group capture, decision logs, company brain, shared agent memory, engineering reports and incident reviews.';
+      'Catch up on work, recover a decision, hand over a project, or give your agent the context to continue.';
     const document = findEditorialPublicDocument(GUIDES_ROUTE);
     expect(document.description).toBe(expected);
     expect(document.llms).not.toBe(false);
@@ -56,20 +56,32 @@ describe('editorial public documents', () => {
     expect(document.llms.summary).toBe(expected);
   });
 
-  it('dates reviewed guides independently from the how-it-works overview', () => {
+  it('dates the reviewed overview and guides', () => {
     expect(findEditorialPublicDocument(HOW_IT_WORKS_ROUTE).dates).toEqual({
-      modified: '2026-11-24',
-      reviewed: '2026-11-24',
+      modified: '2026-11-30',
+      reviewed: '2026-11-30',
     });
     for (const guide of EDITORIAL_GUIDES) {
       expect(findEditorialPublicDocument(guide.route).dates).toEqual({
-        modified: '2026-11-29',
-        reviewed: '2026-11-29',
+        modified: [
+          'decision-log-template',
+          'telegram-vs-slack-for-work',
+          'granola-meeting-notes-with-slack-email-and-project-updates',
+        ].includes(guide.slug)
+          ? '2026-11-30'
+          : '2026-11-29',
+        reviewed: [
+          'decision-log-template',
+          'telegram-vs-slack-for-work',
+          'granola-meeting-notes-with-slack-email-and-project-updates',
+        ].includes(guide.slug)
+          ? '2026-11-30'
+          : '2026-11-29',
       });
     }
     expect(findEditorialPublicDocument(GUIDES_ROUTE).dates).toEqual({
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-11-30',
+      reviewed: '2026-11-30',
     });
   });
 
@@ -83,12 +95,10 @@ describe('editorial public documents', () => {
     );
     for (const guide of EDITORIAL_GUIDES) {
       const firstBoundary = guide.boundaries.at(0);
-      expect(firstBoundary).toBeDefined();
-      if (!firstBoundary) throw new Error(`Guide has no source boundary: ${guide.route}`);
 
       expect(compact).toContain(`[${guide.title}](${SITE_URL}${guide.route}.md)`);
       expect(full).toContain(`URL: ${SITE_URL}${guide.route}`);
-      expect(full).toContain(guide.comparison.title);
+      if (guide.comparison) expect(full).toContain(guide.comparison.title);
       expect(full).toContain(guide.workflowHeading);
       expect(full).toContain(guide.contextHeading);
       expect(full).toContain(guide.cta.title);
@@ -99,10 +109,10 @@ describe('editorial public documents', () => {
       if (guideHasSourceCards(guide)) {
         expect(full).toContain(GUIDE_SOURCE_SECTION_TITLE);
         expect(full).toContain(GUIDE_SOURCE_SECTION_INTRO);
-        expect(full).toContain(firstBoundary.boundary);
+        expect(full).toContain(firstBoundary?.boundary ?? '');
         expect(twin).toContain(GUIDE_SOURCE_SECTION_TITLE);
         expect(twin).toContain(GUIDE_SOURCE_SECTION_INTRO);
-        expect(twin).toContain(firstBoundary.boundary);
+        expect(twin).toContain(firstBoundary?.boundary ?? '');
       } else {
         expect(twin).not.toContain(GUIDE_SOURCE_SECTION_TITLE);
         expect(twin).not.toContain(GUIDE_SOURCE_SECTION_INTRO);
@@ -114,6 +124,17 @@ describe('editorial public documents', () => {
         expect(PUBLIC_DOCUMENT_REGISTRY.get(route)).toBeDefined();
       }
     }
+  });
+
+  it('keeps Granola sharing and history instructions in its Markdown representation', () => {
+    const document = findEditorialPublicDocument(
+      '/guides/granola-meeting-notes-with-slack-email-and-project-updates',
+    );
+    const markdown = renderPublicDocumentMarkdown(document, SITE_URL);
+    expect(markdown).toContain('Last 30 days');
+    expect(markdown).toContain('workspace admin activate');
+    expect(markdown).toContain('does not erase retained copies');
+    expect(markdown).toContain('/integrations/granola#setup');
   });
 
   it('keeps Article, breadcrumb, and FAQ inputs next to each guide summary', () => {

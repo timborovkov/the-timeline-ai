@@ -22,10 +22,7 @@ import { getSiteUrl } from '@/lib/site-url';
 
 export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
   const related = WORKS_WITH_TOOLS.filter((candidate) => candidate.slug !== tool.slug);
-  const action = {
-    'native-sync': { href: `/app/connections/sources#${tool.slug}`, label: `Connect ${tool.name}` },
-    'coming-soon': { href: '/integrations#capture-surfaces', label: 'Explore available sources' },
-  }[tool.status];
+  const action = { href: `/app/connections/sources#${tool.slug}`, label: `Connect ${tool.name}` };
   return (
     <PublicShell footerLabel={`${tool.name} and The Timeline`} currentSection="integrations">
       <EditorialStructuredData
@@ -57,11 +54,6 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                       <ArrowRight size={16} aria-hidden="true" />
                     </Link>
                   </div>
-                  {tool.status !== 'native-sync' && (
-                    <p className={styles.note}>
-                      {tool.availabilityNote ?? `Native ${tool.name} capture is planned.`}
-                    </p>
-                  )}
                 </div>
                 <div className={styles.preview}>
                   <div className={styles.status}>

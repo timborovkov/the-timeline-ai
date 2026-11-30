@@ -73,7 +73,10 @@ const PROVIDERS = [
     'Meeting attendance and transcript generation; Timeline requests one-hour media retention',
   ],
   ['Daytona', 'Ephemeral isolated compute for document extraction'],
-  ['Firecrawl', 'Fetches public pages of a website URL submitted during first-run onboarding'],
+  [
+    'Firecrawl',
+    'Fetches public pages for requested website scans, including onboarding and configured recurring scans',
+  ],
   ['Resend', 'Transactional and inbound email'],
   ['Polar', 'Merchant of record for checkout, subscriptions, invoices and transaction taxes'],
   [
@@ -223,7 +226,7 @@ function TrustDeploymentSection() {
           />
           <DeploymentOption
             title="Managed on-premise by us"
-            body="The Timeline team can set up and maintain an on-premise or private-cloud deployment for your organisation. Data residency and outbound processor paths depend on the environment we agree; use the Enterprise enquiry form to start that conversation. This page does not invent SLA or certification terms that are not otherwise documented."
+            body="The Timeline team can set up and maintain an on-premise or private-cloud deployment for your organisation. Data residency and outbound processor paths depend on the environment we agree; use the Enterprise enquiry form to start that conversation."
           />
         </div>
 

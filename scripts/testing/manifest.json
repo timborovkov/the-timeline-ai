@@ -977,15 +977,6 @@
   "apps/web/src/components/marketing/screenshot-inventory.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/components/marketing/solutions/content.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/components/marketing/solutions/public-documents.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/components/marketing/solutions/solution-page.test.tsx": {
-    "group": "unit"
-  },
   "apps/web/src/components/marketing/use-cases/content.test.ts": {
     "group": "unit"
   },
@@ -1339,6 +1330,9 @@
     "group": "unit"
   },
   "apps/web/src/lib/handoff-provenance.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/help-content.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/hub-status.test.ts": {

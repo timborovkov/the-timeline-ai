@@ -43,17 +43,13 @@ describe('compare public documents', () => {
     expect(compact).toContain(
       `[The Timeline vs Day AI](${SITE_URL}/compare/the-timeline-vs-day-ai.md)`,
     );
-    expect(compact).toContain(
-      'Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow, Achiral, GBrain or Granola alternatives',
-    );
-    expect(compact).toContain('Looking for Geekbot alternatives?');
-    expect(compact).toContain('Looking for Suda alternatives?');
-    expect(compact).toContain('Looking for GBrain alternatives?');
-    expect(compact).toContain('Looking for Granola alternatives?');
-    expect(full).toContain('Geekbot alternatives: The Timeline vs Geekbot');
-    expect(full).toContain('Suda alternatives: The Timeline vs Suda');
-    expect(full).toContain('GBrain alternatives: The Timeline vs GBrain');
-    expect(full).toContain('Granola alternatives: The Timeline vs Granola');
+    for (const page of COMPARE_PAGES) {
+      expect(compact).toContain(page.seoDescription);
+      for (const row of page.dimensions) {
+        expect(full).toContain(row.competitor);
+        expect(full).toContain(row.timeline);
+      }
+    }
     expect(full).toContain(`URL: ${SITE_URL}/compare/the-timeline-vs-glean`);
     expect(full).toContain(`URL: ${SITE_URL}/compare/the-timeline-vs-memorycrow`);
     expect(full).toContain(`URL: ${SITE_URL}/compare/the-timeline-vs-gbrain`);

@@ -44,7 +44,7 @@ describe('llms text files', () => {
     expect(text).toContain('[Agent setup](https://thetimeline.cc/agents/setup.md)');
     expect(text).toContain('[Landing page](https://thetimeline.cc/)');
     expect(text).toContain('[Questions](https://thetimeline.cc/faq.md)');
-    expect(text).toContain('[Work history](https://thetimeline.cc/use-cases/work-history.md)');
+    expect(text).toContain('[Catching up](https://thetimeline.cc/use-cases/team-daily-log.md)');
     expect(text).toContain('VS Code / GitHub Copilot');
     expect(text).toContain('[Trust and security](https://thetimeline.cc/trust.md)');
     expect(text).toContain('[Cookies and similar technologies](https://thetimeline.cc/cookies.md)');
@@ -72,8 +72,8 @@ describe('llms text files', () => {
     expect(text.indexOf('Already connected')).toBeLessThan(text.indexOf('## Product guides'));
     expect(text.indexOf('## For agents')).toBeLessThan(text.indexOf('## Optional'));
     expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('## Use cases'));
-    expect(text.indexOf('## Use cases')).toBeLessThan(text.indexOf('## Solutions'));
-    expect(text.indexOf('## Solutions')).toBeLessThan(text.indexOf('## Compare'));
+    expect(text).not.toContain('## Solutions');
+    expect(text.indexOf('## Use cases')).toBeLessThan(text.indexOf('## Compare'));
     expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('/compare.md)'));
   });
 

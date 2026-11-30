@@ -131,11 +131,11 @@ export type IntegrationCategory =
   | 'analytics'
   | 'other';
 
-export type IntegrationKind = 'native' | 'planned';
+export type IntegrationKind = 'native';
 
-export type IntegrationStatus = 'native_available' | 'native_unconfigured' | 'coming_soon';
+export type IntegrationStatus = 'native_available' | 'native_unconfigured';
 
-export type IntegrationIngestStatus = 'implemented' | 'coming_soon';
+export type IntegrationIngestStatus = 'implemented';
 
 export interface CatalogEntry {
   id: string;
@@ -164,8 +164,6 @@ interface CatalogSeed extends Omit<CatalogEntry, 'status'> {
   /** When set, status flips between native_available / native_unconfigured
    *  based on whether the env returns true. */
   envCheck?: () => boolean;
-  /** For planned entries — explicit status. */
-  staticStatus?: Exclude<IntegrationStatus, 'native_available' | 'native_unconfigured'>;
 }
 
 const CATALOG_SEEDS: CatalogSeed[] = [
@@ -176,11 +174,11 @@ const CATALOG_SEEDS: CatalogSeed[] = [
     logo: '/connectors/granola.svg',
     category: 'productivity',
     kind: 'native',
-    featured: false,
+    featured: true,
     ingestStatus: 'implemented',
     examplePrompt: 'What did we promise the customer, and what has shipped since?',
     connectablePath: '/app/connections/sources',
-    envCheck: () => getEnv().GRANOLA_ENABLED,
+    envCheck: () => true,
   },
   // ─────────────────────── Native adapters ───────────────────────────
   {
@@ -307,55 +305,6 @@ const CATALOG_SEEDS: CatalogSeed[] = [
   },
 
   {
-    id: 'jira',
-    label: 'Jira',
-    description: 'Native Jira issue, sprint, comment, and workflow ingestion is planned.',
-    logo: '/connectors/jira.svg',
-    category: 'project-management',
-    kind: 'planned',
-    featured: true,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'How many P0 bugs are open for the mobile team?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'confluence',
-    label: 'Confluence',
-    description: 'Native page, blog, comment, label, and space activity ingestion is planned.',
-    logo: '/connectors/confluence.svg',
-    category: 'productivity',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'What changed in the enterprise onboarding space?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'figma',
-    label: 'Figma',
-    description: 'Native capture of design changes and shared file activity is planned.',
-    logo: '/connectors/figma.svg',
-    category: 'productivity',
-    kind: 'planned',
-    featured: true,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'Show me the latest design iterations on the checkout flow.',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'stripe',
-    label: 'Stripe',
-    description: 'Recent payments, refunds, subscription changes, and dispute activity.',
-    logo: '/connectors/stripe.svg',
-    category: 'analytics',
-    kind: 'planned',
-    featured: true,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'How many subscriptions churned this month?',
-    staticStatus: 'coming_soon',
-  },
-
-  {
     id: 'hubspot',
     label: NATIVE_PROVIDER_LABELS.hubspot,
     description: 'Capture deals, associated companies, and stage changes from selected pipelines.',
@@ -368,206 +317,27 @@ const CATALOG_SEEDS: CatalogSeed[] = [
     examplePrompt: 'Which deals moved through our sales pipeline?',
     envCheck: () => Boolean(getEnv().HUBSPOT_CLIENT_ID && getEnv().HUBSPOT_CLIENT_SECRET),
   },
-
-  // ─────────────────────── Coming soon ───────────────────────────────
-  {
-    id: 'salesforce',
-    label: 'Salesforce',
-    description: 'Account history, opportunity stage changes, and contact notes.',
-    logo: '/connectors/salesforce.svg',
-    category: 'crm',
-    kind: 'planned',
-    featured: true,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'What did we discuss with Acme on our last call?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'attio',
-    label: 'Attio',
-    description:
-      'Native people, company, list, note, task, and pipeline-event ingestion is planned.',
-    logo: '/connectors/attio.svg',
-    category: 'crm',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'List all customers we onboarded in May.',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'asana',
-    label: 'Asana',
-    description:
-      'Native task, project, comment, assignee, status, and custom-field ingestion is planned.',
-    logo: '/connectors/asana.svg',
-    category: 'project-management',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'What’s blocking the launch checklist?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'trello',
-    label: 'Trello',
-    description: 'Native board, card, checklist, comment, and lane-move ingestion is planned.',
-    logo: '/connectors/trello.svg',
-    category: 'project-management',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'What cards moved to Done yesterday?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'basecamp',
-    label: 'Basecamp',
-    description:
-      'Native project, message-board, to-do, schedule, document, and comment ingestion is planned.',
-    logo: '/connectors/basecamp.svg',
-    category: 'project-management',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'What changed in the client rollout project?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'gitlab',
-    label: 'GitLab',
-    description: 'Merge requests, pipelines, and releases for self-hosted teams.',
-    logo: '/connectors/gitlab.svg',
-    category: 'dev-tools',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'Which MRs are awaiting review on the infra team?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'bitbucket',
-    label: 'Bitbucket',
-    description:
-      'Native repository, pull request, commit, pipeline, and deployment ingestion is planned.',
-    logo: '/connectors/bitbucket.svg',
-    category: 'dev-tools',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'Which Bitbucket pull requests are blocked?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'datadog',
-    label: 'Datadog',
-    description:
-      'Native incident, monitor, alert, deployment marker, and service-event ingestion is planned.',
-    logo: '/connectors/datadog.svg',
-    category: 'dev-tools',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'What incidents affected checkout this month?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'discord',
-    label: 'Discord',
-    description:
-      'Native server, channel, thread, message, attachment, and voice-summary ingestion is planned.',
-    logo: '/connectors/discord.svg',
-    category: 'communication',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'What did the community moderators decide last week?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'pipedrive',
-    label: 'Pipedrive',
-    description:
-      'Native deal, person, organization, activity, note, and pipeline-stage ingestion is planned.',
-    logo: '/connectors/pipedrive.svg',
-    category: 'crm',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'Which deals moved stages this week?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'close',
-    label: 'Close',
-    description: 'Native lead, opportunity, call, email, note, and task ingestion is planned.',
-    logo: '/connectors/close.svg',
-    category: 'crm',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'Which prospects need follow-up after recent calls?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'zendesk',
-    label: 'Zendesk',
-    description:
-      'Native ticket, comment, status, priority, requester, and SLA-event ingestion is planned.',
-    logo: '/connectors/zendesk.svg',
-    category: 'other',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'Which support tickets mention onboarding friction?',
-    staticStatus: 'coming_soon',
-  },
-  {
-    id: 'intercom',
-    label: 'Intercom',
-    description:
-      'Native conversation, ticket, user, company, note, and assignment ingestion is planned.',
-    logo: '/connectors/intercom.svg',
-    category: 'communication',
-    kind: 'planned',
-    featured: false,
-    ingestStatus: 'coming_soon',
-    examplePrompt: 'What are customers asking about billing this week?',
-    staticStatus: 'coming_soon',
-  },
 ];
 
 function resolveStatus(seed: CatalogSeed): IntegrationStatus {
-  if (seed.staticStatus) return seed.staticStatus;
-  if (seed.kind === 'native') {
-    // The native-availability check calls getEnv(), which throws when
-    // required vars (AUTH_SECRET, DATABASE_URL) aren't set. That's the
-    // case during static prerender of the landing page — the catalog
-    // shouldn't fail the build just because there's no DB URL at
-    // compile time. Treat any env-resolution error as "unconfigured".
-    try {
-      return seed.envCheck?.() ? 'native_available' : 'native_unconfigured';
-    } catch {
-      return 'native_unconfigured';
-    }
+  // OAuth providers need application credentials; API-key connections do not.
+  // Missing environment during prerender must not prevent the catalog from loading.
+  try {
+    return seed.envCheck?.() ? 'native_available' : 'native_unconfigured';
+  } catch {
+    return 'native_unconfigured';
   }
-  return 'coming_soon';
 }
 
 export function listCatalog(): CatalogEntry[] {
   return CATALOG_SEEDS.map((seed) => {
-    const { envCheck: _envCheck, staticStatus: _staticStatus, ...rest } = seed;
-    const status = resolveStatus(seed);
-    if (seed.id === 'granola' && status !== 'native_available')
-      return { ...rest, status: 'coming_soon', ingestStatus: 'coming_soon' };
-    return { ...rest, status };
+    const { envCheck: _envCheck, ...rest } = seed;
+    return { ...rest, status: resolveStatus(seed) };
   });
 }
 
 export function listFeaturedCatalog(): CatalogEntry[] {
-  return listCatalog().filter(
-    (c) => c.featured && !(c.kind === 'native' && c.status !== 'native_available'),
-  );
+  return listCatalog().filter((c) => c.featured && c.status === 'native_available');
 }
 
 export interface LegacyCatalogEntry {
@@ -579,13 +349,11 @@ export interface LegacyCatalogEntry {
 }
 
 export function listAvailableProviders(): LegacyCatalogEntry[] {
-  return listCatalog()
-    .filter((c) => c.kind === 'native')
-    .map((c) => ({
-      id: c.id as LegacyCatalogEntry['id'],
-      label: c.label,
-      description: c.description,
-      logo: c.logo,
-      available: c.status === 'native_available',
-    }));
+  return listCatalog().map((c) => ({
+    id: c.id as LegacyCatalogEntry['id'],
+    label: c.label,
+    description: c.description,
+    logo: c.logo,
+    available: c.status === 'native_available',
+  }));
 }

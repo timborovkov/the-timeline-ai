@@ -37,12 +37,12 @@ describe('Landing route states', () => {
     const product = within(navigation).getByText('Product', { selector: 'summary' });
     product.focus();
     await user.keyboard('{Enter}');
-    expect(
-      within(navigation).getByRole('link', { name: 'For AI agents' }).getAttribute('href'),
-    ).toBe('/agents');
-    expect(within(navigation).getByRole('link', { name: 'Features' }).getAttribute('href')).toBe(
-      '/features',
+    expect(within(navigation).getByRole('link', { name: 'AI agents' }).getAttribute('href')).toBe(
+      '/agents',
     );
+    expect(
+      within(navigation).getByRole('link', { name: 'How it works' }).getAttribute('href'),
+    ).toBe('/how-it-works');
     expect(
       within(navigation).getByRole('link', { name: 'Integrations' }).getAttribute('href'),
     ).toBe('/integrations');
@@ -99,14 +99,15 @@ describe('Landing route states', () => {
     expect(html).toContain('focus:z-[90]');
     expect(html).toMatch(/<summary[^>]*>Product/);
     expect(html).toMatch(/<summary[^>]*>Resources/);
-    expect(html).toContain('>For AI agents</a>');
-    expect(html).toContain('href="/features"');
+    expect(html).toContain('>AI agents</a>');
+    expect(html).not.toContain('href="/features"');
+    expect(html).toMatch(/<summary[^>]*>Use cases/);
     expect(html).toContain('>Pricing</a>');
     expect(html).toContain('>Help</a>');
     expect(html).toContain('>Integrations</a>');
     expect(html).toContain('>How it works</a>');
     expect(html).toContain('href="/integrations"');
-    expect(html).not.toContain('href="/compare"');
+    expect(html).toContain('href="/compare"');
     expect(html).toContain('aria-label="The Timeline source code on GitHub"');
     expect(html).toContain('aria-label="Public navigation"');
     expect(html).toContain('aria-label="Public navigation menu"');

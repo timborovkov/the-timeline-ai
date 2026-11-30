@@ -1,6 +1,3 @@
-import { definePublicDocuments } from '@/lib/public-site/registry';
-import type { PublicDocument } from '@/lib/public-site/types';
-
 export const WORK_VIEWS = [
   {
     title: 'Task boards',
@@ -10,7 +7,7 @@ export const WORK_VIEWS = [
   {
     title: 'Customer context',
     href: '/use-cases/customer-context',
-    body: 'Keep people, companies, deals and follow-ups together.',
+    body: 'See customer commitments, delivery progress and open follow-ups together.',
   },
   {
     title: 'Calendar',
@@ -39,6 +36,11 @@ export const FEATURE_GROUPS = [
         body: 'Ask what changed or what needs attention and check the evidence behind the answer.',
       },
       {
+        title: 'Records that stay current',
+        href: '/help/work',
+        body: 'Eligible routine changes apply under workspace policy. Open the history for applied changes and Approvals for decisions.',
+      },
+      {
         title: 'Daily updates',
         href: '/use-cases/team-daily-log',
         body: 'Review highlights and follow-ups from the activity you can see.',
@@ -65,32 +67,8 @@ export const FEATURE_GROUPS = [
       {
         title: 'Optional meeting capture',
         href: '/integrations#meeting-capture',
-        body: 'Invite Timeline to a supported call or add existing notes or a text transcript as a document.',
+        body: 'Connect Granola for selected meeting summaries and transcripts, invite Timeline’s meeting bot to a supported call, or upload existing notes.',
       },
     ],
   },
 ] as const;
-
-export const FEATURES_DOCUMENT = {
-  canonicalPath: '/features',
-  kind: 'product',
-  title: 'Features',
-  description:
-    'Explore the shared work record: timeline, questions, daily updates, task boards, customer context, calendar, files, meetings and AI agents.',
-  indexability: 'index',
-  dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
-  capability: { kind: 'current-product' },
-  sitemap: { changeFrequency: 'monthly', priority: 0.8 },
-  structuredData: [{ type: 'collection-page' }],
-  llms: {
-    section: 'primary',
-    order: 13,
-    summary: 'Ways to keep up with the work and open the right view from the shared record.',
-    sections: FEATURE_GROUPS.map((group) => ({
-      title: group.title,
-      body: group.items.map((item) => `${item.title}. ${item.body}`).join(' '),
-    })),
-  },
-} as const satisfies PublicDocument;
-
-export const FEATURES_PUBLIC_DOCUMENTS = definePublicDocuments('features', [FEATURES_DOCUMENT]);

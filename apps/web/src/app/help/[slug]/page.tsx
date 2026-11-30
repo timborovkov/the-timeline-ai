@@ -82,7 +82,11 @@ export default async function HelpTopicPage({ params }: HelpPageProps) {
 
       <div className="space-y-8">
         {page.sections.map((section) => (
-          <section key={section.title} className="border-t border-border pt-8">
+          <section
+            key={section.title}
+            id={section.id}
+            className="scroll-mt-24 border-t border-border pt-8"
+          >
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_14rem]">
               <div className="space-y-4">
                 <h2 className="text-2xl font-semibold text-fg">{section.title}</h2>

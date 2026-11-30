@@ -159,7 +159,6 @@ function model(
         available: true,
       },
     ],
-    plannedCatalog: [],
     ingestWebhookList: [],
     activeShareIds: [],
     teamSourceRows: [

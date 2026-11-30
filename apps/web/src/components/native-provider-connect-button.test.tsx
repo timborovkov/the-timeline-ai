@@ -6,13 +6,22 @@ import { afterEach, describe, it } from 'bun:test';
 
 import { NativeProviderConnectButton } from '@/components/native-provider-connect-button';
 
+await vi.mock(
+  import.meta.resolve('next/navigation'),
+  async () => ({
+    ...(await import('next/navigation')),
+    useRouter: () => ({ refresh: vi.fn() }),
+  }),
+  () => import('next/navigation'),
+);
+
 afterEach(() => {
   vi.unstubAllGlobals();
   cleanup();
 });
 
 describe('NativeProviderConnectButton', () => {
-  it('starts non-Drive providers immediately', async () => {
+  it('starts other OAuth providers immediately', async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn(() =>
       Promise.resolve(new Response(JSON.stringify({ url: 'https://github.com/login' }))),
@@ -24,6 +33,34 @@ describe('NativeProviderConnectButton', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog', { name: 'Connect Google Drive' })).toBeNull();
+  });
+
+  it('collects a Granola API key instead of starting OAuth', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(() => Promise.resolve(Response.json({ ok: true })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<NativeProviderConnectButton providerId="granola" label="Connect" />);
+    await user.click(screen.getByRole('button', { name: 'Connect: granola' }));
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Connect Granola' })).toBeTruthy();
+    await user.type(screen.getByLabelText('API key'), 'synthetic-test-key');
+    await user.click(screen.getByRole('button', { name: 'Connect Granola' }));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith('/api/integrations/granola/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        credentials: {
+          apiKey: 'synthetic-test-key',
+          keyType: 'personal',
+          scopes: ['personal', 'public'],
+        },
+      }),
+    });
+    expect(screen.getByRole('status').textContent).toContain('Choose the folders');
   });
 
   it('requires Continue to Google before Drive OAuth starts', async () => {

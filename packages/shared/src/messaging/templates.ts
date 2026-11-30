@@ -666,7 +666,7 @@ function billingUsageAlertCopy(input: BillingUsageAlertMessageInput): {
         subject: `${input.teamName}: approaching Free allowance`,
         title: 'Approaching Free allowance',
         intro:
-          'Your Free workspace is close to using its shared monthly Included usage. AI processing and native meeting capture share this allowance. Check Usage for the reset date or review Team for more Included usage.',
+          'Your Free workspace is close to using its shared monthly Included usage. AI processing and Timeline’s meeting bot share this allowance. Check Usage for the reset date or review Team for more Included usage.',
         ctaLabel: 'Review billing',
         ctaHref: input.billingUrl,
       };
@@ -675,7 +675,7 @@ function billingUsageAlertCopy(input: BillingUsageAlertMessageInput): {
         subject: `${input.teamName}: Free allowance used up`,
         title: 'Free allowance used up',
         intro:
-          'Your Free workspace has used its monthly Included usage. New AI processing and native meeting capture are paused. Reading and export remain available. Wait for the allowance to renew or review Team in Billing.',
+          'Your Free workspace has used its monthly Included usage. New AI processing and Timeline’s meeting bot are paused. Reading and export remain available. Wait for the allowance to renew or review Team in Billing.',
         ctaLabel: 'Review Team',
         ctaHref: input.billingUrl,
       };

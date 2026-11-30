@@ -43,7 +43,7 @@ and give the next person or agent a concrete check with evidence. Keep the
 official client marks and the selectable setup command. The example sits beside
 the introduction and setup at wide widths, then stacks before setup on phones.
 On narrow screens the command takes a full row and Copy stays at least 44px tall.
-The agents page gives the same command with permissions and setup guidance.
+The agents page gives the same command with an account prerequisite and a link to setup help.
 
 The login example keeps its source details visible alongside the answer on
 desktop and stacked on mobile. Numbered references match the visible source
@@ -89,9 +89,10 @@ narrow layouts stack stages. One-shot source-to-answer and external-agent diagra
 
 ## Navigation and destinations
 
-The public header has Product, Integrations, Pricing, and Resources. Product
-opens How it works, Product tour, Features, and For AI agents. Resources opens
-Documentation, Guides, and Security & privacy. Integrations and Pricing link
+The public header has Product, Use cases, Integrations, Pricing, and Resources.
+Product opens How it works, Product tour, and AI agents. Use cases leads to
+Customer calls, Catching up, Decisions, Follow-ups, and Handoffs. Resources opens
+Guides, Help & setup, Compare, FAQ, and Security & privacy. Help links directly to `/help`. Integrations and Pricing link
 directly to their hubs. Desktop and mobile share this hierarchy. Escape closes
 the focused disclosure and returns focus to its summary. The mobile disclosure
 dismisses nested groups before the outer menu. Dropdowns and the outer menu close
@@ -107,26 +108,24 @@ account action sit in the brand row. Legal and cookie controls use the bottom ro
 The footer uses sentence-case Switzer labels and two
 columns on phones, with 44px-tall link and cookie-setting targets. Mobile homepage scenes keep 48px vertical padding;
 the hero starts at 40px and stacks its evidence example below the opening copy.
+Features are explained within How it works. Person-based catch-up belongs in
+the daily-update use case, and client handoffs belong in the handoff use case.
+Their former URLs permanently redirect, including Markdown counterparts.
+Sales/search comparisons stay accessible from Compare rather than global navigation.
+
 `/compare` is a
 thin hub for head-to-head pages versus Day AI, Folk, Glean, Geekbot, Suda,
-MemoryCrow, Achiral, GBrain, and Granola. Those pages keep the honest “vs” framing and also
-target “[competitor] alternatives” in the document title and meta description
-on the existing URLs rather than extra doorway routes or stuffed hero copy;
-every competitor fact cites and links that competitor's own site. Notion stays under Integrations, never as a vs page.
+MemoryCrow, Achiral, GBrain, and Granola. Those pages compare workflows on their existing URLs, without extra keyword-swapped
+pages or stuffed hero copy. Every competitor fact cites and links the competitor’s
+own site. Notion stays under Integrations, never as a vs page.
 Works-with pages live under `/integrations` (Linear, Notion, HubSpot, Granola). Linear and Notion have native capture. Both appear in the homepage intake list. The Notion page links
-directly to its source panel in Connections. Granola uses the [official spiral icon](https://www.granola.ai/favicon/favicon.svg) from its website across public pages and connection settings. Its setup page uses the same layout with a validation notice and anchored setup, sharing, history, webhook and connection-management sections. Its comparison, Help and directory links lead to that setup owner; there is no Connect call to action before general availability.
+directly to its source panel in Connections. Granola uses the [official spiral icon](https://www.granola.ai/favicon/favicon.svg) from its website across public pages and connection settings. Its setup page uses the same layout with a Connect action and anchored setup, sharing, history, webhook and connection-management sections. Its comparison, Help and directory links lead to that setup owner; Granola appears alongside the other native integrations. Its workflow guide follows a meeting commitment across email, Slack and delivery activity; API-key instructions remain on the integration page, and team-sharing and retention details sit beside folder selection in the walkthrough.
 Unimplemented integrations have no public listings or setup pages. The retired MCP guide and `/compare/jira` redirect to the integration directory. Retired `/compare/{hubspot,linear,notion}` URLs permanent-redirect to the matching integrations page.
 
-The Features hub links to timeline, cited questions, daily updates, boards,
-customer context, calendar, files, agent access, and optional meeting capture.
-Use cases stay discoverable from Features and the footer. Work history is
-filtering the record or Ask by person beside the team daily log, not a
-timesheet and not a separate personal recap product.
-The old work-record
-route redirects to How it works and the old CRM routes redirect directly to
-Customer context. Client project handoffs retain their existing route.
-The homepage and tour share an illustrative login issue. The tour uses a
-separately labeled set of existing product screenshots. The homepage hero’s
+The old work-record route redirects to How it works and the old CRM routes
+redirect directly to Customer calls. The homepage explains an illustrative login
+issue; the tour follows the fictional Northstar handoff through real product
+captures. The homepage hero’s
 secondary action opens the tour and provides a placement for a founder
 recording when one is available. Product
 screenshots live in `apps/web/public/marketing/screenshots` under the filenames
@@ -177,11 +176,11 @@ capped display scale so long provider headlines preserve the first viewport's
 explanation and evidence.
 Review dates, implementation labels and indexing state belong in metadata and
 the typed content manifest. Visible capability labels explain the available
-connection and its capture scope. The directory links to capture, native sync and implemented integrations undergoing validation. Telegram
+connection and its capture scope. The directory links to capture and native sync. Telegram
 and Slack conversation capture lead the compact capture rows; email forwarding,
 meeting transcripts, ingest webhooks and websites remain available with their
 existing boundaries. Capture details and limits stay in closed native
-disclosures. Native provider connectors have descriptive rows with visible Native sync labels. Integrations undergoing live validation appear separately; the internal planned-provider catalog is not published. Provider detail pages
+disclosures. Native provider connectors have descriptive rows with visible Native sync labels. Only implemented integrations appear in the directory. Provider detail pages
 supply the specific evidence examples; the directory prioritizes finding a source.
 The capability overview gives native sync and activity capture
 one short column each on wider screens, with coverage and permission details
@@ -367,7 +366,7 @@ remain separate. Source entries may arrive once with a brief transform/opacity
 sequence; content is visible by default and reduced motion is static.
 
 Integration details use short benefit headlines, explicit capability labels and
-provider-specific evidence previews. Native sync, deliberate capture and integrations undergoing validation must be distinguishable in the first viewport.
+provider-specific evidence previews. Native sync and deliberate capture must be distinguishable in the first viewport.
 Provider setup and recovery belong in anchored sections after the value and
 example; do not duplicate raw errors or OAuth prerequisites in the hero.
 Native pages preserve captured-record lists, provider ownership, permissions,
@@ -378,15 +377,22 @@ Websites shows capture history before
 its concrete scan price. Related tools use compact rows with readable status.
 
 The use-case hub pairs its introduction with an illustrative shared record,
-then groups six distinct outcomes by the visitor’s job. The integrations hub
+then leads with five concrete jobs. Each link has one job title and a short
+outcome, without a second tagline. The integrations hub
 leads with capture, native history choices, followed by a
 compact two-column directory that stacks on mobile. Planned support is
 subordinate and explicitly unavailable. Keep complete capture boundaries in
 native disclosures; do not use long connector introductions as directory copy.
 
-Agents keeps its copyable setup command visible beside the introduction and a
-read/contribute example. Notes add evidence, not canonical changes. Manual commands,
-scopes and key details belong in an optional disclosure. Show how external agents can read and contribute to Timeline.
+Agents follows one illustrative Northstar task from retrieved context to an
+attributed progress note, then offers one copyable setup command. Notes add evidence, not canonical changes. Manual commands, scopes and key details belong in `/help/agents` and machine
+setup documents. Show how external agents can read and contribute to Timeline.
+How it works follows one reported problem from capture to a linked task, a cited
+answer and a later correction. The product tour follows one demo project through
+source, project, task and handoff views; captions describe the evidence actually
+shown. Native connector pages lead with one worked scenario. Keep supported-record
+inventories and customer-relevant limits in disclosures beside concise setup steps.
+Put detailed recovery mechanics in the Help reference and link directly to each provider. Do not repeat the scenario in recipe grids or question lists.
 Native connector pages retain local section links. Telegram, MCP guides,
 works-with pages and Trust keep a compact reading rhythm. Keep one idea per paragraph and
 avoid repeating capture, approval and citation explanations. Policy detail uses
@@ -417,28 +423,25 @@ and Telegram capture workflows. Use the shared
 editorial shell, a short introduction and a responsive guide-card grid. Each
 card draws its title, outcome and integrations from the editorial guide model,
 and its visible last-reviewed date from the public-document metadata. No search
-or filters are needed for the current collection. Guides answer a search
-question first. Each public question has one owning page; other pages give a
-one-line summary and a link instead of repeating the procedure. Guides own their
-search intent. `/how-it-works` owns capture, Ask, and Approvals. `/integrations/*`
-own connector setup. When the query is a worked example, field cards and a styled
-example table sit immediately after the hero; the rows show filled example data and
-never a copy-paste fill-in form. Then the problem, a comparison table that ends
-on The Timeline, product screenshots, numbered setup steps, source cards only
-when the walkthrough has two or more sources, and a closing call to action.
-Source cards fill the row so an odd last count is still a complete row, not an
-empty panel. A single source’s unique capture limit and integration link belong
-in a setup step or Limits, not a one-card grid. The closing block is the
-walkthrough’s tagline, supporting sentence, and Start free; do not render that
-tagline as a separate full-width section. Limits stay in one short section near
-the end, at most two page-specific items, and may be omitted. How AI routing stays private belongs on Trust, linked from
-the guide footer, not copied into every FAQ. Telegram work-group capture may
-include a bot mock of an /ask reply in a bound group, with a plain caption describing
-what the reply shows. Guide visuals do not carry illustrative or not-a-screenshot
-disclaimers. The footer
-Resources column links to Guides. Article breadcrumbs use Home → Guides → Article, with a Browse
-all guides link beside related walkthroughs. `/how-it-works` remains the product
-explanation; existing article URLs remain canonical.
+or filters are needed for the current collection. Guides answer a reader’s question with a short explanation and a worked example.
+Group the directory by catching up, recovering decisions, handing over and agent
+context. A guide uses only the sections its topic needs: a decision history,
+checklist, conversation, product view or source-to-answer diagram. Comparison
+tables are optional. Do not require a second hero answer, field inventory,
+source-card grid or “Output” column. Keep setup steps short and link to the
+owning help page for troubleshooting. Related links are limited to two guides;
+help, Trust and How it works are quiet links beside one closing CTA.
+
+Comparison pages use the same public type and spacing with a concise side-by-side
+workflow table. Keep first-party references and review dates in a disclosure.
+Give each product a practical fit statement. Lead the directory with shared
+context, meetings and updates; adjacent sales/search evaluations are secondary.
+Keep established URLs until traffic and backlink evidence supports retirement.
+
+Slack, Telegram and updates each have a task-focused setup guide in Help. State
+chat audience boundaries before people bind a group or enable shared delivery.
+Markdown summaries are explicitly labelled as abridged and link to the complete
+HTML page; legal summaries are never presented as the policy itself.
 
 ## Search and social previews
 

@@ -1,4 +1,4 @@
-import type { MarketingMoreLink } from '@/components/marketing/editorial-more';
+import type { MarketingMore } from '@/components/marketing/editorial-more';
 import type { PublicDocumentDates, PublicIsoDate } from '@/lib/public-site/types';
 
 export const COMPARE_HUB_ROUTE = '/compare' as const;
@@ -52,405 +52,600 @@ export interface ComparePageContent {
   dates: PublicDocumentDates;
   factsReviewedOn: PublicIsoDate;
   facts: readonly CompareFact[];
+  dimensions: readonly { label: string; competitor: string; timeline: string }[];
   timelineSide: string;
-  more?: MarketingMoreLink;
+  more?: MarketingMore;
   whenCompetitorBetter: string;
 }
 
-export const COMPARE_ALTERNATIVES_PHRASE =
-  'Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow, Achiral, GBrain or Granola alternatives';
+export const COMPARE_ALTERNATIVES_PHRASE = 'shared context, meeting notes and team updates';
 
 export const COMPARE_HUB = {
   route: COMPARE_HUB_ROUTE,
   dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
-  title: 'See how The Timeline sits next to other tools.',
-  summary: `Looking for ${COMPARE_ALTERNATIVES_PHRASE}? Head-to-head pages cite each competitor's own site. Unverified claims are left out. How existing tools plug in lives under Integrations.`,
+  title: 'Choose how your team keeps context.',
+  summary:
+    'Compare shared context, meeting notes and team updates through the work you need to do.',
   seoTitle: 'Compare The Timeline',
-  seoDescription: `Looking for ${COMPARE_ALTERNATIVES_PHRASE}? Compare each with The Timeline. Facts cite each company's own site.`,
+  seoDescription:
+    'Compare The Timeline with tools for shared context, meeting notes and team updates.',
 } as const;
 
 export const COMPARE_PAGES: readonly ComparePageContent[] = [
   {
     slug: 'the-timeline-vs-day-ai',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: {
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
+    },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-day-ai',
     name: 'Day AI',
     navLabel: 'The Timeline vs Day AI',
     title: 'The Timeline vs Day AI',
     summary:
-      'Day AI is a go-to-market context graph and agent control plane. The Timeline builds a cited work record from Slack, Telegram, email and calls, with a source on every fact.',
-    seoTitle: 'Day AI alternatives: The Timeline vs Day AI',
+      'Day AI focuses on go-to-market agents and customer context. The Timeline connects customer conversations with delivery work across the team.',
+    seoTitle: 'The Timeline vs Day AI',
     seoDescription:
-      'Looking for Day AI alternatives? Compare The Timeline vs Day AI. Day AI publishes a GTM context graph and agent control plane. The Timeline is a cited work record. Facts from day.ai.',
+      'Day AI focuses on go-to-market agents and customer context. The Timeline connects customer conversations with delivery work across the team.',
     competitorUrl: 'https://day.ai',
     facts: [
       {
         claim:
           'Day AI describes itself as the Context Graph and Agent Control Plane for GTM, and as the context graph and agent control plane to upgrade a go-to-market harness.',
-        source: { href: 'https://day.ai', label: 'day.ai' },
+        source: {
+          href: 'https://day.ai',
+          label: 'day.ai',
+        },
       },
       {
         claim:
           'Customer Memory is an LLM-optimized ontology built from automatically permissioned ingestion of team email, calendar, meetings, and Slack, as one central context graph.',
-        source: { href: 'https://day.ai', label: 'day.ai' },
+        source: {
+          href: 'https://day.ai',
+          label: 'day.ai',
+        },
       },
       {
         claim:
           'Day agents have names, job descriptions, and titles, live in an org chart, and “nothing went out without your approval.”',
-        source: { href: 'https://day.ai', label: 'day.ai' },
+        source: {
+          href: 'https://day.ai',
+          label: 'day.ai',
+        },
       },
     ],
     timelineSide:
-      'The Timeline captures selected Slack, Telegram, email and calls into a source-linked work record. Eligible updates apply under workspace policy, with a history of changes and a queue for decisions. It is not a GTM agent control plane and does not ship named agents in an org chart.',
+      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
     whenCompetitorBetter:
-      'Choose Day AI when you want a go-to-market context graph and a roster of named agents that report to people on the sales, success or support team, with approval before outbound. That is the product Day AI publishes on day.ai.',
+      'Choose Day AI when you want a system centred on go-to-market agents and their responsibilities.',
+    dimensions: [
+      {
+        label: 'Focus',
+        competitor: 'A go-to-market context graph and agent control plane.',
+        timeline:
+          'Shared context for customer commitments, project delivery and team follow-through.',
+      },
+      {
+        label: 'Capture',
+        competitor: 'Customer context from email, calendar, meetings and Slack.',
+        timeline: 'Selected conversations, meetings, documents and provider activity.',
+      },
+      {
+        label: 'Agent workflow',
+        competitor: 'Named agents with roles in the go-to-market organization.',
+        timeline: 'Your connected agents read work context and contribute progress through MCP.',
+      },
+    ],
   },
   {
     slug: 'the-timeline-vs-folk',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: {
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
+    },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-folk',
     name: 'Folk',
     navLabel: 'The Timeline vs Folk',
     title: 'The Timeline vs Folk',
     summary:
-      'Folk is an AI CRM for the sales motion. The Timeline keeps a cited work record from conversations, with a source on every fact.',
-    seoTitle: 'Folk alternatives: The Timeline vs Folk',
+      'Folk organizes the sales relationship. The Timeline connects conversations and commitments with the work needed to deliver on them.',
+    seoTitle: 'The Timeline vs Folk',
     seoDescription:
-      'Looking for Folk alternatives? Compare The Timeline vs Folk. Folk publishes an AI CRM for the sales motion. The Timeline is a cited work record, not a prospecting CRM. Facts from folk.app.',
+      'Folk organizes the sales relationship. The Timeline connects conversations and commitments with the work needed to deliver on them.',
     competitorUrl: 'https://www.folk.app',
     facts: [
       {
         claim: 'Folk describes itself as the AI CRM for your entire sales motion.',
-        source: { href: 'https://www.folk.app', label: 'folk.app' },
+        source: {
+          href: 'https://www.folk.app',
+          label: 'folk.app',
+        },
       },
       {
         claim: 'The Folk homepage offers one platform to prospect, enrich, and qualify contacts.',
-        source: { href: 'https://www.folk.app', label: 'folk.app' },
+        source: {
+          href: 'https://www.folk.app',
+          label: 'folk.app',
+        },
       },
       {
         claim:
           'Folk says you can engage leads across channels and record phone conversations with your own number, then review them in Folk.',
-        source: { href: 'https://www.folk.app', label: 'folk.app' },
-      },
-      {
-        claim:
-          'Folk publishes a shared sales data model fed by 30+ integrations, plus API and MCP access for agents.',
-        source: { href: 'https://www.folk.app', label: 'folk.app' },
+        source: {
+          href: 'https://www.folk.app',
+          label: 'folk.app',
+        },
       },
     ],
     timelineSide:
-      'The Timeline can hold people, company and deal records that come from the conversation record, with an evidence-linked review queue for proposals. A selected HubSpot pipeline can sync to a Timeline board. Timeline does not prospect, enrich leads, or record sales calls onto a CRM phone number.',
+      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
     whenCompetitorBetter:
-      "Choose Folk when you want an AI CRM for the sales motion: prospecting, enrichment, multi-channel outreach and calls recorded on Folk's own number. That is the product Folk publishes on folk.app.",
+      'Choose Folk when your main need is a sales CRM for prospecting and relationship management.',
+    dimensions: [
+      {
+        label: 'Focus',
+        competitor: 'Prospecting, enriching and qualifying contacts.',
+        timeline: 'Following decisions, commitments, projects and tasks.',
+      },
+      {
+        label: 'Work with customers',
+        competitor: 'Sales outreach and relationship management.',
+        timeline: 'Captured customer context alongside the team’s delivery activity.',
+      },
+      {
+        label: 'Agent access',
+        competitor: 'API and MCP access to its sales data model.',
+        timeline: 'MCP access to visible work context and permissioned progress-note capture.',
+      },
+    ],
   },
   {
     slug: 'the-timeline-vs-glean',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: {
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
+    },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-glean',
     name: 'Glean',
     navLabel: 'The Timeline vs Glean',
     title: 'The Timeline vs Glean',
     summary:
-      'Glean is enterprise AI over company knowledge at scale. The Timeline builds a work record from the conversations and tools you choose to capture, with a source on every fact.',
-    seoTitle: 'Glean alternatives: The Timeline vs Glean',
+      'Glean focuses on enterprise knowledge access. The Timeline brings selected sources into a maintained record of ongoing work.',
+    seoTitle: 'The Timeline vs Glean',
     seoDescription:
-      'Looking for Glean alternatives? Compare The Timeline vs Glean. Glean publishes enterprise AI over company knowledge. The Timeline is a cited work record from selected conversations. Facts from glean.com.',
+      'Glean focuses on enterprise knowledge access. The Timeline brings selected sources into a maintained record of ongoing work.',
     competitorUrl: 'https://www.glean.com',
     facts: [
       {
         claim: 'Glean describes itself as enterprise AI that understands your company.',
-        source: { href: 'https://www.glean.com', label: 'glean.com' },
-      },
-      {
-        claim:
-          'The Glean homepage lists Slack, Google Drive, Jira, Confluence, SharePoint, GitHub and Salesforce among connected tools, and says it connects to 275+ work apps and data sources.',
-        source: { href: 'https://www.glean.com', label: 'glean.com' },
-      },
-      {
-        claim:
-          'Glean says access is permission-aware from day one: users only see what they are allowed to see, with Glean Protect and published ISO 42001, HIPAA, TX-RAMP Level 2, SOC 2 Type II, ISO 27001 and GDPR marks.',
-        source: { href: 'https://www.glean.com', label: 'glean.com' },
+        source: {
+          href: 'https://www.glean.com',
+          label: 'glean.com',
+        },
       },
     ],
     timelineSide:
-      "The Timeline syncs selected sources you activate (Slack channels, Linear teams, GitHub repositories, and the other native connectors), plus first-party capture from Telegram, email, calls and webhooks. It is not an enterprise search layer across hundreds of apps, and it does not claim Glean's connector count or compliance marks.",
+      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
     whenCompetitorBetter:
-      'Choose Glean when you need enterprise AI over company knowledge at scale, with permission-aware answers across the tools Glean lists and the controls Glean Protect describes. That is the product Glean publishes on glean.com.',
+      'Choose Glean when enterprise-wide knowledge retrieval and its administrative controls are your primary requirements.',
+    dimensions: [
+      {
+        label: 'Focus',
+        competitor: 'Enterprise search and AI over connected company knowledge.',
+        timeline: 'Questions about what changed, what was agreed and what still needs doing.',
+      },
+      {
+        label: 'Coverage',
+        competitor: 'A broad enterprise connector catalogue with permission-aware retrieval.',
+        timeline: 'Selected sources and supported capture, with explicit history limits.',
+      },
+      {
+        label: 'Evaluation',
+        competitor: 'Check enterprise source coverage and required administrative controls.',
+        timeline:
+          'Try a live project: follow a decision from its source to current work and later changes.',
+      },
+    ],
   },
   {
     slug: 'the-timeline-vs-geekbot',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: {
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
+    },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-geekbot',
     name: 'Geekbot',
     navLabel: 'The Timeline vs Geekbot',
     title: 'The Timeline vs Geekbot',
     summary:
-      'Geekbot runs async standups, polls and surveys in Slack and Microsoft Teams. The Timeline writes down what was already said, then answers from that record.',
-    seoTitle: 'Geekbot alternatives: The Timeline vs Geekbot',
+      'Ask people for a fresh check-in, or catch up on work already captured. Both are useful; they answer different questions.',
+    seoTitle: 'The Timeline vs Geekbot',
     seoDescription:
-      'Looking for Geekbot alternatives? Compare The Timeline vs Geekbot. Geekbot publishes async standups, polls and surveys in Slack and Teams. The Timeline is a cited work record. Facts from geekbot.com.',
+      'Ask people for a fresh check-in, or catch up on work already captured. Both are useful; they answer different questions.',
     competitorUrl: 'https://geekbot.com',
     facts: [
       {
         claim:
           'Geekbot describes itself as the easiest way to run standups, polls and surveys in Slack and Microsoft Teams.',
-        source: { href: 'https://geekbot.com', label: 'geekbot.com' },
-      },
-      {
-        claim: 'Geekbot is free for teams of up to 10 users, with no credit card required.',
-        source: { href: 'https://geekbot.com', label: 'geekbot.com' },
+        source: {
+          href: 'https://geekbot.com',
+          label: 'geekbot.com',
+        },
       },
       {
         claim:
           'Geekbot kicks off a standup in Slack or Teams, teammates respond, and updates are shared; scheduled summaries highlight participation, blockers and sentiment.',
-        source: { href: 'https://geekbot.com', label: 'geekbot.com' },
+        source: {
+          href: 'https://geekbot.com',
+          label: 'geekbot.com',
+        },
       },
     ],
     timelineSide:
-      'The Timeline records selected Slack channels, Telegram groups, forwarded email and calls. It can send a daily update from that record. It does not run standup questionnaires, polls or surveys inside Slack or Microsoft Teams, and it does not offer Microsoft Teams chat capture.',
+      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
     whenCompetitorBetter:
-      'Choose Geekbot when you want a bot to run async standups, polls and surveys in Slack or Microsoft Teams. That is the product Geekbot publishes on geekbot.com.',
+      'Choose Geekbot when you need people to report plans, confidence or help requests that are not already in the work record.',
+    dimensions: [
+      {
+        label: 'Starting point',
+        competitor: 'Scheduled standup questions, polls and surveys in Slack or Microsoft Teams.',
+        timeline: 'Captured conversations and activity from selected work tools.',
+      },
+      {
+        label: 'Update content',
+        competitor: 'Teammates provide their plans, blockers and responses.',
+        timeline: 'Updates summarize recorded progress, blockers and follow-ups.',
+      },
+      {
+        label: 'Follow-up',
+        competitor: 'Discuss a response in the team’s chat workflow.',
+        timeline: 'Ask about the work history and open supporting sources in the web app.',
+      },
+    ],
   },
   {
     slug: 'the-timeline-vs-suda',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: {
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
+    },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-suda',
     name: 'Suda',
     navLabel: 'The Timeline vs Suda',
     title: 'The Timeline vs Suda',
     summary:
-      'Suda publishes a company brain: a permissioned context graph from tools such as Notion, Slack and Linear that people and AI agents query over MCP. The Timeline keeps a cited work record from Slack, Telegram, email and calls, with cited answers and a review queue.',
-    seoTitle: 'Suda alternatives: The Timeline vs Suda',
+      'Both products connect context across tools for people and agents. Compare the day-to-day workflow you want around that context.',
+    seoTitle: 'The Timeline vs Suda',
     seoDescription:
-      'Looking for Suda alternatives? Compare The Timeline vs Suda. Suda publishes a permissioned company-brain context graph for people and AI agents. The Timeline is a cited work record. Facts from suda.so.',
+      'Both products connect context across tools for people and agents. Compare the day-to-day workflow you want around that context.',
     competitorUrl: 'https://suda.so',
     facts: [
       {
         claim:
           'Suda describes itself as the company brain for a team and enterprise: one permissioned context graph that people and AI agents can read.',
-        source: { href: 'https://suda.so/', label: 'suda.so' },
-      },
-      {
-        claim:
-          'Suda says it turns what is scattered across tools such as Notion, Slack and Linear into a living context graph, and that it ingests from more than 700 sources.',
-        source: { href: 'https://suda.so/', label: 'suda.so' },
+        source: {
+          href: 'https://suda.so/',
+          label: 'suda.so',
+        },
       },
       {
         claim:
           'Suda says any AI that speaks MCP can query the graph, and that people can also ask context from Slack.',
-        source: { href: 'https://suda.so/', label: 'suda.so' },
+        source: {
+          href: 'https://suda.so/',
+          label: 'suda.so',
+        },
       },
       {
         claim:
           'Suda says the graph is self-updating: stale facts retire and conflicting facts resolve automatically.',
-        source: { href: 'https://suda.so/', label: 'suda.so' },
-      },
-      {
-        claim:
-          'Suda publishes Free at $0 with 1,000 credits and 1 to 5 seats, Business at $20 per user per month with 12,000 credits and up to 50 seats (top-up $10 per 10,000 credits), and custom Enterprise billing.',
-        source: { href: 'https://suda.so/', label: 'suda.so' },
+        source: {
+          href: 'https://suda.so/',
+          label: 'suda.so',
+        },
       },
     ],
     timelineSide:
-      'The Timeline is a cited work record from selected Slack, Telegram, email and calls, with the source on every line. People Ask in the product or Slack. Agents read that record over MCP and contribute notes through timeline.remember. It is not a 700-source context graph for any MCP client.',
-    more: { href: '/guides/what-is-a-company-brain', label: 'What is a company brain' },
+      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
+    more: {
+      href: '/guides/what-is-a-company-brain',
+      label: 'What is a company brain',
+    },
     whenCompetitorBetter:
-      'Choose Suda when you want context infrastructure that feeds the agents already in your stack over MCP, with a graph that retires stale facts and that people can also query, including from Slack. That is the product Suda publishes on suda.so.',
+      'Choose Suda when its connected context graph and supported sources fit your team’s retrieval workflow. Test the same real question in both products.',
+    dimensions: [
+      {
+        label: 'Shared context',
+        competitor:
+          'A permissioned context graph from connected tools such as Slack, Notion and Linear.',
+        timeline:
+          'A work record linking captured activity to people, projects, tasks and decisions.',
+      },
+      {
+        label: 'Access',
+        competitor: 'People can ask from Slack; MCP clients can query the graph.',
+        timeline:
+          'Ask in the web app or supported chat surfaces; agents can read and contribute through MCP.',
+      },
+      {
+        label: 'Evaluation',
+        competitor: 'Check that its connected-source coverage and graph fit your team’s questions.',
+        timeline:
+          'Try a customer call or project handoff: inspect the answer, current work and change history together.',
+      },
+    ],
   },
   {
     slug: 'the-timeline-vs-memorycrow',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: {
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
+    },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-memorycrow',
     name: 'MemoryCrow',
     navLabel: 'The Timeline vs MemoryCrow',
     title: 'The Timeline vs MemoryCrow',
     summary:
-      'MemoryCrow is a permission-safe memory layer: Claude, ChatGPT, Cursor and MCP clients recall current, cited answers only from sources the asker can see. The Timeline keeps a dated work record of decisions, promises and handoffs from chat-led work, with a daily update and a review queue.',
-    seoTitle: 'MemoryCrow alternatives: The Timeline vs MemoryCrow',
+      'Both give agents shared context. The decision is how much of your ongoing work you want to inspect and manage alongside that memory.',
+    seoTitle: 'The Timeline vs MemoryCrow',
     seoDescription:
-      'Looking for MemoryCrow alternatives? Compare The Timeline vs MemoryCrow. MemoryCrow publishes a permission-safe memory layer for Claude, ChatGPT, Cursor and MCP. The Timeline is a cited work record. Facts from memorycrow.com.',
+      'Both give agents shared context. The decision is how much of your ongoing work you want to inspect and manage alongside that memory.',
     competitorUrl: 'https://memorycrow.com',
     facts: [
       {
         claim:
           'MemoryCrow describes itself as one team memory for every AI: connect Slack, docs, tickets and code, then ask from Claude, ChatGPT or Cursor and get the current answer with citations and permissions intact.',
-        source: { href: 'https://memorycrow.com/', label: 'memorycrow.com' },
+        source: {
+          href: 'https://memorycrow.com/',
+          label: 'memorycrow.com',
+        },
       },
       {
         claim:
           'MemoryCrow says it does not replace Slack, Notion, GitHub or Linear: those tools stay where work happens, and MemoryCrow is a memory layer beside them.',
-        source: { href: 'https://memorycrow.com/faq/', label: 'memorycrow.com/faq' },
+        source: {
+          href: 'https://memorycrow.com/faq/',
+          label: 'memorycrow.com/faq',
+        },
       },
       {
         claim:
           'MemoryCrow says Claude, Cursor, ChatGPT and other MCP-compatible clients can connect, and that agents can write useful facts, decisions and handoffs into memory with a selected scope.',
-        source: { href: 'https://memorycrow.com/faq/', label: 'memorycrow.com/faq' },
-      },
-      {
-        claim:
-          'MemoryCrow says if it cannot prove an answer it abstains, rather than inventing a confident answer.',
-        source: { href: 'https://memorycrow.com/', label: 'memorycrow.com' },
-      },
-      {
-        claim:
-          'MemoryCrow publishes plans that meter stored memory, not questions: Personal includes 150 memories a month, Team includes 500 memories a month for up to 50 members on flat workspace pricing, recall is unlimited, one-time packs start at $15 for 100 memories, and a 7-day trial is offered. Personal and Team list prices are on the pricing page.',
-        source: { href: 'https://memorycrow.com/pricing/', label: 'memorycrow.com/pricing' },
+        source: {
+          href: 'https://memorycrow.com/faq/',
+          label: 'memorycrow.com/faq',
+        },
       },
     ],
     timelineSide:
-      'The Timeline keeps a chronology of who said what, when, with sources, from selected Slack channels, Telegram groups, forwarded email and calls. People ask with citations, read a daily workspace update, and use the history and Approvals to see what changed or needs a decision. Agents read the same cited record over MCP and can add notes. It is not a memory layer whose primary surface is recall inside Claude, ChatGPT or Cursor.',
+      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
     whenCompetitorBetter:
-      'Choose MemoryCrow when you mainly need trusted recall inside the AI tools the team already uses, with answers scoped to the asker and abstention when proof is missing. That is the product MemoryCrow publishes on memorycrow.com.',
+      'Choose MemoryCrow when your main workflow is shared recall inside the AI tools your team already uses. Try Timeline when you also need to inspect and follow the work in one workspace.',
+    dimensions: [
+      {
+        label: 'Shared context',
+        competitor: 'Connects chat, documents, tickets and code for cited recall inside AI tools.',
+        timeline: 'Connects captured sources with a visible work history and linked records.',
+      },
+      {
+        label: 'Agent contributions',
+        competitor: 'Agents can write facts, decisions and handoffs with a selected scope.',
+        timeline: 'Authorized agents can save progress notes as evidence for the team.',
+      },
+      {
+        label: 'Team workflow',
+        competitor: 'Recall in Claude, ChatGPT, Cursor and other MCP clients.',
+        timeline:
+          'Agent access alongside web views for tasks, projects, updates and review exceptions.',
+      },
+    ],
   },
   {
     slug: 'the-timeline-vs-achiral',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: {
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
+    },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-achiral',
     name: 'Achiral',
     navLabel: 'The Timeline vs Achiral',
     title: 'The Timeline vs Achiral',
     summary:
-      'Achiral publishes ACT-R-inspired emergent memory for teams of people and agents, with org-wide Chiro, personal assistants, and human confirmation before a memory becomes durable. The Timeline builds a cited work record from Slack, Telegram, email and calls, with a source on every fact.',
-    seoTitle: 'Achiral alternatives: The Timeline vs Achiral',
+      'Both connect team knowledge with agents. Achiral emphasizes shared and personal assistants; The Timeline emphasizes the ongoing work record.',
+    seoTitle: 'The Timeline vs Achiral',
     seoDescription:
-      'Looking for Achiral alternatives? Compare The Timeline vs Achiral. Achiral publishes ACT-R-inspired emergent memory for people and agents, with Chiro and personal assistants. The Timeline is a cited work record. Facts from achiral.ai.',
+      'Both connect team knowledge with agents. Achiral emphasizes shared and personal assistants; The Timeline emphasizes the ongoing work record.',
     competitorUrl: 'https://achiral.ai',
     facts: [
       {
         claim:
-          'Achiral describes itself as an AI memory platform for teams of people and agents. Inspired by ACT-R, a research model of how people remember and forget, memory forms from daily work, strengthens with reuse, fades when unused, and is available through chat, the API, apps and agents.',
-        source: { href: 'https://achiral.ai/', label: 'achiral.ai' },
-      },
-      {
-        claim:
           'Achiral lists connectors including Slack, Microsoft Teams, Notion, Google Workspace, Linear, Asana, GitHub, Jira, HubSpot, Salesforce, Zendesk and Intercom.',
-        source: { href: 'https://achiral.ai/', label: 'achiral.ai' },
+        source: {
+          href: 'https://achiral.ai/',
+          label: 'achiral.ai',
+        },
       },
       {
         claim:
           'Achiral says memories form by passive capture from everyday work, stay current with mathematical decay, and that nothing becomes a durable core memory without human confirmation. It also names MCP extensions among the ways it works with a stack.',
-        source: { href: 'https://achiral.ai/', label: 'achiral.ai' },
+        source: {
+          href: 'https://achiral.ai/',
+          label: 'achiral.ai',
+        },
       },
       {
         claim:
           'Achiral says every member gets a personal executive assistant and the organization gets one shared Chiro, which draft work and act on shared memory with approval.',
-        source: { href: 'https://achiral.ai/pricing', label: 'achiral.ai/pricing' },
-      },
-      {
-        claim:
-          'Achiral publishes Founder free for up to 2 seats, Team from $30 per seat per month with rates that step down by tier, plus add-ons of $10 per agent per month and $19 per published app per month.',
-        source: { href: 'https://achiral.ai/pricing', label: 'achiral.ai/pricing' },
+        source: {
+          href: 'https://achiral.ai/pricing',
+          label: 'achiral.ai/pricing',
+        },
       },
     ],
     timelineSide:
-      'The Timeline builds a cited chronology of decisions, promises and handoffs from Slack, Telegram, email, calls and docs. People ask with citations and review changes that need a decision. Eligible routine changes apply under workspace policy and appear in history. Agents read and contribute to that same record through MCP, remember, email or webhook. It is not an emergent-memory platform of personal executive assistants plus org-wide Chiro, and it does not model memory as ACT-R decay and activation.',
+      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
     whenCompetitorBetter:
-      'Choose Achiral when you want organic org memory plus collaborative assistants (shared Chiro and a personal assistant per member), a decay and activation lifecycle, and connectors across Slack, Teams, Notion, HubSpot and more. That is the product Achiral publishes on achiral.ai.',
+      'Choose Achiral when you want its shared and personal assistant workflows. Evaluate Timeline around a project or customer where history, current state and follow-up need to stay together.',
+    dimensions: [
+      {
+        label: 'Capture',
+        competitor: 'Memory formed from daily work and connected tools.',
+        timeline: 'Selected activity and reference documents linked to work records.',
+      },
+      {
+        label: 'Maintenance',
+        competitor: 'Its published model requires human confirmation before durable core memory.',
+        timeline:
+          'Eligible routine changes apply under workspace policy; exceptions wait for review.',
+      },
+      {
+        label: 'Daily use',
+        competitor: 'Personal assistants and shared Chiro work with organizational memory.',
+        timeline:
+          'People and connected agents ask about work, contribute context and follow tasks and updates.',
+      },
+    ],
   },
   {
     slug: 'the-timeline-vs-gbrain',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: {
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
+    },
     factsReviewedOn: '2026-11-29',
     route: '/compare/the-timeline-vs-gbrain',
     name: 'GBrain',
     navLabel: 'The Timeline vs GBrain',
     title: 'The Timeline vs GBrain',
     summary:
-      'GBrain is an open-source company brain: you write Markdown files and your agents search them. The Timeline builds the record for you from Slack, Telegram, email, calls, Notion and HubSpot, with a source on every fact.',
-    seoTitle: 'GBrain alternatives: The Timeline vs GBrain',
+      'Shared company context, with different ways to keep it useful. GBrain centres files and retrieval; The Timeline connects captured activity to ongoing work.',
+    seoTitle: 'The Timeline vs GBrain',
     seoDescription:
-      'Looking for GBrain alternatives? Compare The Timeline vs GBrain. GBrain publishes a Markdown company brain agents search before they answer. The Timeline is a cited work record. Facts from github.com/garrytan/gbrain and gbrain.io.',
+      'Shared company context, with different ways to keep it useful. GBrain centres files and retrieval; The Timeline connects captured activity to ongoing work.',
     competitorUrl: 'https://github.com/garrytan/gbrain',
     citationHosts: ['gbrain.io'],
     facts: [
       {
         claim:
-          'GBrain describes itself as one brain for you and your company, read by every agent you use. Put notes and company docs in one place: a facts page, a decisions log, and call transcripts. Claude Code, Codex and other agents look there before they answer.',
-        source: { href: 'https://github.com/garrytan/gbrain', label: 'github.com/garrytan/gbrain' },
-      },
-      {
-        claim:
-          'GBrain is MIT-licensed and free to self-host, and it starts with no API keys. gbrain.io is optional paid hosting.',
-        source: { href: 'https://github.com/garrytan/gbrain', label: 'github.com/garrytan/gbrain' },
-      },
-      {
-        claim:
-          'You point GBrain at Markdown folders: facts.md for numbers and statements agents may repeat, decisions.md for each decision with its date, reason and who made it, and call transcripts saved as .md files. Then you run gbrain sync --all after edits.',
-        source: { href: 'https://github.com/garrytan/gbrain', label: 'github.com/garrytan/gbrain' },
-      },
-      {
-        claim:
-          'GBrain says it is not a data warehouse or analytics store, and to keep ads, analytics, CRM and payment data in the warehouse and connect the agent separately.',
-        source: { href: 'https://github.com/garrytan/gbrain', label: 'github.com/garrytan/gbrain' },
-      },
-      {
-        claim:
-          'The company-brain tutorial describes shared institutional memory with each person seeing only what they are allowed to see, including per-user OAuth scoping. It also presents gbrain.io as hosted GBrain: one brain the whole team prompts together, accounts connected once with a permission level for each AI, and pricing per workspace rather than per person.',
+          'GBrain supports a file-based company brain with ingestion workflows and agent retrieval. The open-source project is MIT-licensed; hosted gbrain.io is a separate option.',
         source: {
-          href: 'https://github.com/garrytan/gbrain/blob/master/docs/tutorials/company-brain.md',
-          label: 'github.com/garrytan/gbrain company-brain tutorial',
+          href: 'https://github.com/garrytan/gbrain',
+          label: 'GBrain project and documentation',
         },
-      },
-      {
-        claim:
-          "gbrain.io describes the hosted product as the whole team's memory, skills and accounts, in every AI the team uses: one memory in the AI each person already uses, as plain files the team owns.",
-        source: { href: 'https://gbrain.io', label: 'gbrain.io' },
+        reviewedOn: '2026-11-29',
       },
     ],
     timelineSide:
-      'The Timeline captures selected Slack, Telegram, email, calls, Notion pages and HubSpot pipeline changes as the work happens, then keeps objects current with sources and Approvals.',
-    more: { href: '/guides/what-is-a-company-brain', label: 'What is a company brain' },
+      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
+    more: {
+      href: '/guides/what-is-a-company-brain',
+      label: 'What is a company brain',
+    },
     whenCompetitorBetter:
-      'Choose GBrain when you want a Markdown company brain you can self-host, or the hosted gbrain.io product that puts one team memory inside the AI each person already uses, and you are willing to write and keep those files current. That is the product documented on github.com/garrytan/gbrain.',
+      'Choose GBrain if owning and operating a file-based company brain is central to your workflow. Evaluate hosted gbrain.io separately from the open-source project.',
+    dimensions: [
+      {
+        label: 'Capture',
+        competitor:
+          'Markdown files plus documented ingestion paths for conversations, files and connected accounts.',
+        timeline:
+          'Selected conversations, notes, meetings and provider activity enter a shared work record.',
+      },
+      {
+        label: 'Keep context current',
+        competitor: 'Update and sync the brain through its file and ingestion workflows.',
+        timeline:
+          'Eligible record changes apply under workspace policy; history and review exceptions stay visible.',
+      },
+      {
+        label: 'Use and operate it',
+        competitor:
+          'MIT-licensed self-hosted GBrain; gbrain.io is a separate hosted option for shared agent context.',
+        timeline:
+          'Ask and explore in the web app, or read and contribute through MCP. Hosted and private self-hosting options.',
+      },
+    ],
   },
   {
     slug: 'the-timeline-vs-granola',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: {
+      modified: '2026-11-29',
+      reviewed: '2026-11-29',
+    },
     factsReviewedOn: '2026-11-29',
     route: '/compare/the-timeline-vs-granola',
     name: 'Granola',
     navLabel: 'The Timeline vs Granola',
     title: 'The Timeline vs Granola',
     summary:
-      "Granola is an AI notepad for meetings. The Timeline keeps the whole team's work record current from Slack, Telegram, email, calls, Notion and HubSpot, meetings included, with a source on every fact.",
-    seoTitle: 'Granola alternatives: The Timeline vs Granola',
+      'Granola starts with your meetings. The Timeline connects meetings with the conversations and delivery work that happen before and after them.',
+    seoTitle: 'The Timeline vs Granola',
     seoDescription:
-      'Looking for Granola alternatives? Compare The Timeline vs Granola. Granola publishes an AI notepad for meeting notes and transcripts from calls. The Timeline is a cited work record from Slack, Telegram, email, calls, Notion and HubSpot. Facts from granola.ai.',
+      'Granola starts with your meetings. The Timeline connects meetings with the conversations and delivery work that happen before and after them.',
     competitorUrl: 'https://www.granola.ai',
     facts: [
       {
         claim:
           'Granola describes itself as the AI notepad for back-to-back meetings: notes, actions and memory, without a meeting bot. It uses computer audio so it does not invite a bot, and it works with Zoom, Google Meet, Teams and other meeting apps.',
-        source: { href: 'https://www.granola.ai', label: 'granola.ai' },
+        source: {
+          href: 'https://www.granola.ai',
+          label: 'granola.ai',
+        },
       },
       {
         claim:
           'Granola syncs with the calendar and prepares a Brief before every external meeting. After the meeting, notes, action items and follow-ups are ready. Notes are private by default and can be shared.',
-        source: { href: 'https://www.granola.ai', label: 'granola.ai' },
+        source: {
+          href: 'https://www.granola.ai',
+          label: 'granola.ai',
+        },
       },
       {
-        claim:
-          'Granola publishes an MCP connector so AI apps can use meeting notes without copy-pasting transcripts.',
-        source: { href: 'https://www.granola.ai', label: 'granola.ai' },
-      },
-      {
-        claim:
-          'Granola publishes Basic at $0 per user per month with 30-day meeting history; Business at $14 per user per month with unlimited history, advanced integrations with Attio, Notion, HubSpot, Affinity and Zapier, MCP in apps, and API access; and Enterprise at $35 per user per month with SSO, org-wide admin controls, and HIPAA-compliant workspaces. Slack integrations are included on every plan. Granola states it is SOC 2 Type II certified on every plan.',
-        source: { href: 'https://www.granola.ai/pricing', label: 'granola.ai/pricing' },
+        claim: 'Granola offers chat over meeting context and MCP access to meeting notes.',
+        source: {
+          href: 'https://www.granola.ai',
+          label: 'granola.ai',
+        },
       },
     ],
     timelineSide:
-      "The Timeline keeps a team's whole work record current from selected Slack, Telegram, email, calls, Notion pages and HubSpot pipeline changes, with sources on every line and Approvals for proposed canonical writes. Meeting capture is one source among those. Granola users can keep Granola for their meetings and bring selected meeting context alongside the rest of their work. Native API-key capture is being validated and is not generally available yet.",
-    more: { href: '/integrations/granola', label: 'Granola setup and capture limits' },
+      'Connect Granola with an API key and choose folders to capture summaries and available transcripts. Keep taking notes in Granola. Use that meeting context alongside customer conversations, project history and delivery updates to prepare for the next call or follow through on commitments. People and agents use the same record, within their access.',
+    more: [
+      { href: '/integrations/granola', label: 'Granola setup and capture limits' },
+      {
+        href: '/guides/granola-meeting-notes-with-slack-email-and-project-updates',
+        label: 'Use Granola alongside the team’s work',
+      },
+    ],
     whenCompetitorBetter:
-      'Choose Granola when you want an AI notepad for back-to-back meetings that transcribes from device audio without inviting a meeting bot, with calendar briefs, notes and action items after the call. That is the product Granola publishes on granola.ai.',
+      'Choose Granola when your main need is a meeting notepad and recall across calls, especially device-audio capture without a bot.',
+    dimensions: [
+      {
+        label: 'Capture',
+        competitor: 'Meeting notes from device audio, without inviting a meeting bot.',
+        timeline:
+          'Selected Granola folders, Timeline’s meeting bot or uploaded notes, alongside chats, email, documents and provider activity.',
+      },
+      {
+        label: 'Continue afterwards',
+        competitor: 'Meeting notes, action items, chat and pre-meeting briefs.',
+        timeline:
+          'Connected tasks, projects and decisions with source-linked history and scheduled work updates.',
+      },
+      {
+        label: 'Use with agents',
+        competitor: 'MCP access to meeting notes.',
+        timeline:
+          'MCP lets agents retrieve work context and contribute progress notes with permission.',
+      },
+    ],
   },
 ];
 

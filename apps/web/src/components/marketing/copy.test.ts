@@ -13,6 +13,7 @@ describe('public marketing copy', () => {
       'Telegram',
       'Google Drive',
       'Notion',
+      'Granola',
       'GitHub',
       'HubSpot',
       'Linear',
@@ -24,6 +25,7 @@ describe('public marketing copy', () => {
       TELEGRAM_PAGE.route,
       '/integrations/google-drive',
       '/integrations/notion',
+      '/integrations/granola',
       '/integrations/github',
       '/integrations/hubspot',
       '/integrations/linear',
@@ -46,14 +48,8 @@ describe('public marketing copy', () => {
       ),
     ).toEqual(['/integrations/slack', TELEGRAM_PAGE.route]);
 
-    const comingSoonRoutes = WORKS_WITH_TOOLS.filter((tool) => tool.status === 'coming-soon').map(
-      (tool) => tool.route,
-    );
-    expect(comingSoonRoutes).toEqual(['/integrations/granola']);
     const navHrefs = new Set<string>(INTEGRATION_NAV_ITEMS.map((item) => item.href));
-    for (const route of comingSoonRoutes) {
-      expect(navHrefs.has(route)).toBe(false);
-    }
+    for (const tool of WORKS_WITH_TOOLS) expect(navHrefs.has(tool.route)).toBe(true);
     expect(navHrefs.has('/integrations/jira')).toBe(false);
     expect(navHrefs.has('/integrations/notion')).toBe(true);
 

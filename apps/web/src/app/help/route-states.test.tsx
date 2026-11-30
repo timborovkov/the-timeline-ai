@@ -80,9 +80,11 @@ describe('Help route states', () => {
     );
 
     expect(screen.getByRole('navigation', { name: 'Help guides' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Document drive' }).getAttribute('aria-current')).toBe(
-      'page',
-    );
+    expect(
+      screen
+        .getByRole('link', { name: 'Upload and manage documents' })
+        .getAttribute('aria-current'),
+    ).toBe('page');
     expect(screen.getByRole('link', { name: 'Overview' }).hasAttribute('aria-current')).toBe(false);
   });
 
@@ -209,7 +211,7 @@ describe('Help route states', () => {
     render(<HelpIndexPage />);
     expect(document.documentElement.innerHTML).toContain('"@type":"CollectionPage"');
 
-    for (const name of ['Document drive', 'Capture surfaces']) {
+    for (const name of ['Upload and manage documents', 'Get your first answer']) {
       const link = screen.getByRole('link', { name: new RegExp(name) });
       expect(link.className).toContain('focus-visible:ring-2');
       expect(link.className).toContain('focus-visible:ring-fg');
@@ -221,7 +223,7 @@ describe('Help route states', () => {
     cleanup();
     render(await HelpTopicPage({ params: Promise.resolve({ slug: 'documents' }) }));
 
-    for (const name of ['Capture surfaces', 'Work surface', 'Contact support']) {
+    for (const name of ['Get your first answer', 'Find and follow your work', 'Contact support']) {
       const link = screen.getByRole('link', { name });
       expect(link.className).toContain('focus-visible:ring-2');
       expect(link.className).toContain('focus-visible:ring-fg');
@@ -378,7 +380,7 @@ describe('Help route states', () => {
     await user.type(search, 'kanban');
 
     expect(screen.getByRole('link', { name: /Boards/ })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: /Document drive/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Upload and manage documents/ })).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('1 guide found');
 
     await user.clear(search);
@@ -394,7 +396,7 @@ describe('Help route states', () => {
     expect(screen.getByText('No guide matches “not a timeline feature”')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Clear search' }));
 
-    expect(screen.getByRole('link', { name: /Document drive/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Upload and manage documents/ })).toBeTruthy();
     expect((search as HTMLInputElement).value).toBe('');
   });
 });
