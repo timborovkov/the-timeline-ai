@@ -25,9 +25,10 @@ describe('connector structured data', () => {
 
   it('lists the published native connectors in the directory graph', () => {
     const serialized = JSON.stringify(directoryStructuredData('https://timeline.test'));
-    expect(serialized).toContain('numberOfItems\":8');
+    expect(serialized).toContain('numberOfItems\":9');
     expect(serialized).toContain('/integrations/google-drive');
     expect(serialized).toContain('/integrations/notion');
+    expect(serialized).toContain('/integrations/granola');
     expect(serialized).not.toContain('/integrations/jira');
   });
 

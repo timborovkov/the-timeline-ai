@@ -41,8 +41,10 @@ function fixture(responses: Record<string, Response> = {}) {
       case '/use-cases/crm':
       case '/solutions/crm-context-from-team-activity':
         return redirect('/use-cases/customer-context');
+      case '/compare/jira':
+        return redirect('/integrations');
       default:
-        if (/^\/compare\/(?:hubspot|jira|linear|notion)$/u.test(url.pathname)) {
+        if (/^\/compare\/(?:hubspot|linear|notion)$/u.test(url.pathname)) {
           return redirect(url.pathname.replace('/compare/', '/integrations/'));
         }
         return new Response(`<link rel="canonical" href="${href}">`, {

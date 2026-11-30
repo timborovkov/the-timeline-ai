@@ -11,7 +11,7 @@ import {
 } from '@/components/marketing/integrations/connector-public-documents';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
 describe('connector public documents', () => {
-  it('contributes the directory and six native connector routes to public discovery', () => {
+  it('contributes the directory and seven native connector routes to public discovery', () => {
     expect(CONNECTOR_PUBLIC_DOCUMENTS.documents.map((document) => document.canonicalPath)).toEqual([
       '/integrations',
       '/integrations/telegram',
@@ -29,7 +29,7 @@ describe('connector public documents', () => {
   it('publishes capture-surface truth without inventing additional connector routes', () => {
     const serialized = JSON.stringify(INTEGRATION_DIRECTORY_DOCUMENT);
 
-    expect(INTEGRATION_DIRECTORY_REVIEW_DATE).toBe('2026-11-24');
+    expect(INTEGRATION_DIRECTORY_REVIEW_DATE).toBe('2026-11-30');
     expect(INTEGRATION_DIRECTORY_DOCUMENT.dates).toEqual({
       modified: INTEGRATION_DIRECTORY_REVIEW_DATE,
       reviewed: INTEGRATION_DIRECTORY_REVIEW_DATE,
