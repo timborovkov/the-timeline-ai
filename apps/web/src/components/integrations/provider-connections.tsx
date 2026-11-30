@@ -906,9 +906,9 @@ function ProviderAccountDeleteConfirmation({
     <section
       id={id}
       aria-label="Confirm provider account deletion"
-      className="flex flex-wrap items-center gap-2 border-t border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
+      className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
     >
-      <p role="status" className="min-w-0 flex-1 text-destructive">
+      <p role="status" className="notice-badge">
         Deleting this provider account stops team sync that depends on it.
       </p>
       <Button size="sm" variant="destructive" disabled={busy !== null} onClick={onConfirm}>

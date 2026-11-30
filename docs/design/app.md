@@ -348,6 +348,7 @@ share and an administrator activates team capture.
 Granola accounts needing attention open their details so the owner can replace
 the key on the existing connection; the directory does not create another account
 as a reconnect shortcut.
+Connections and Team integrations show the number of issues needing attention in a content-width danger badge. Recovery guidance wraps beside or below it. Degraded webhook subscriptions use a neutral badge.
 Connection setup failures return to Sources with recovery copy. Unsupported Slack
 token rotation points the administrator to a separate compatible app; it must not
 be shown as a successful connection.

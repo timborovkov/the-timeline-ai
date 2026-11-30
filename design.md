@@ -230,6 +230,8 @@ strip or loaded-count heading.
 
 ## States and responsive behavior
 
+Inline warnings and errors use a content-width label that wraps on small screens. Group actionable inline errors in a compact panel. Lead with the message and a danger icon, then align the first recovery action’s text with the message. Use quiet text controls for retry and technical details.
+
 - Loading skeletons mirror the live page structure and announce busy state.
   Collection routes use the collection header skeleton and `CollectionRowsSkeleton`.
   Timeline uses the current time-rail row. Connections and Team members use
