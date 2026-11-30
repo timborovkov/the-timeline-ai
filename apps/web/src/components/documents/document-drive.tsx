@@ -932,7 +932,7 @@ function FolderList({
                 ) : (
                   <Link
                     href={`/app/documents?folder=${f.id}`}
-                    className="block whitespace-normal [overflow-wrap:anywhere] rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="block whitespace-normal wrap-anywhere rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {f.name}
                   </Link>
@@ -1148,7 +1148,7 @@ function DocumentTitleRow({
       </span>
       <span className="min-w-0">
         <span
-          className="block whitespace-normal text-sm font-semibold text-foreground [overflow-wrap:anywhere]"
+          className="block whitespace-normal text-sm font-semibold text-foreground wrap-anywhere"
           title={title}
         >
           {title}

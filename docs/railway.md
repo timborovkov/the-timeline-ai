@@ -343,7 +343,7 @@ Railway charges per resource (CPU, RAM, network egress, volume size). At small s
 
 ### CPU and memory caps
 
-Set explicit limits for every service from measured startup, ingestion and search peaks. Include filesystem cache and maintenance headroom. [Historical samples](evidence/railway-capacity-2026-11.md) are not current configuration.
+Set explicit limits for every service from measured startup, ingestion and search peaks. Include filesystem cache and maintenance headroom.
 
 
 <span id="qdrant-serverless"></span>
