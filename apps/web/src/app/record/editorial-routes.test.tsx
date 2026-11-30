@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import DailyUpdatesGuidePage from '@/app/guides/automate-daily-team-updates-in-slack/page';
 import SentryIncidentGuidePage from '@/app/guides/connect-sentry-incidents-to-releases-discussions-and-fixes/page';
 import DecisionLogGuidePage from '@/app/guides/decision-log-template/page';
+import GranolaTeamContextGuidePage from '@/app/guides/granola-meeting-notes-with-slack-email-and-project-updates/page';
 import GuidesPage from '@/app/guides/page';
 import SlackAndDriveGuidePage from '@/app/guides/search-slack-and-google-drive-together/page';
 import ClaudeCodeMemoryGuidePage from '@/app/guides/shared-team-memory-for-claude-code/page';
@@ -37,6 +38,10 @@ await vi.mock(
 );
 
 const GUIDE_PAGES = [
+  {
+    guide: findEditorialGuideByRoute(GUIDE_ROUTES.granolaTeamContext),
+    Page: GranolaTeamContextGuidePage,
+  },
   { guide: findEditorialGuideByRoute(GUIDE_ROUTES.dailyUpdates), Page: DailyUpdatesGuidePage },
   { guide: findEditorialGuideByRoute(GUIDE_ROUTES.actionItems), Page: ActionItemsGuidePage },
   {
@@ -73,6 +78,15 @@ const GUIDE_PAGES = [
 ] as const;
 
 describe('how-it-works and guide routes', () => {
+  it('shows Granola sharing, activation and history instructions in the walkthrough', () => {
+    const html = renderToStaticMarkup(<GranolaTeamContextGuidePage />);
+    expect(html).toContain('Last 30 days');
+    expect(html).toContain('workspace admin activate');
+    expect(html).toContain('creation date at activation');
+    expect(html).toContain('does not erase retained copies');
+    expect(html).toContain('href="/integrations/granola#setup"');
+  });
+
   it('covers every current editorial guide', () => {
     expect(GUIDE_PAGES).toHaveLength(EDITORIAL_GUIDES.length);
     expect([...GUIDE_PAGES.map((entry) => entry.guide.route)].sort()).toEqual(

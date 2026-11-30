@@ -18,6 +18,7 @@ import { MarketingScreenshotBlock } from '@/components/marketing/product-screens
 import { StartFreeLink } from '@/components/marketing/start-free-cta';
 
 function guideSourceHref(connectorName: EditorialGuide['nativeConnectors'][number]): string | null {
+  if (connectorName === 'Granola') return '/integrations/granola';
   if (connectorName === 'Telegram') return TELEGRAM_PAGE.route;
   const connector = findConnectorByName(connectorName);
   return connector ? `/integrations/${connector.slug}` : null;

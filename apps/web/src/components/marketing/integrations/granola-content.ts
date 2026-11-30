@@ -37,7 +37,13 @@ export const GRANOLA_WORKS_WITH: WorksWithTool = {
         'Choose the folders to share. Their subfolders are included. Review the team-sharing confirmation and choose Last 30 days or New notes only.',
         'A Timeline workspace admin reviews and activates the shared folders. Connecting the key alone does not start capture.',
       ],
-      links: [{ label: 'Granola API and key setup', href: 'https://docs.granola.ai/introduction' }],
+      links: [
+        { label: 'Granola API and key setup', href: 'https://docs.granola.ai/introduction' },
+        {
+          label: 'Walkthrough: Granola notes alongside Slack, email and delivery work',
+          href: '/guides/granola-meeting-notes-with-slack-email-and-project-updates',
+        },
+      ],
     },
     {
       id: 'sharing',

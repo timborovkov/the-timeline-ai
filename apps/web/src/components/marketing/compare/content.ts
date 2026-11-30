@@ -1,4 +1,4 @@
-import type { MarketingMoreLink } from '@/components/marketing/editorial-more';
+import type { MarketingMore } from '@/components/marketing/editorial-more';
 import type { PublicDocumentDates, PublicIsoDate } from '@/lib/public-site/types';
 
 export const COMPARE_HUB_ROUTE = '/compare' as const;
@@ -54,7 +54,7 @@ export interface ComparePageContent {
   facts: readonly CompareFact[];
   dimensions: readonly { label: string; competitor: string; timeline: string }[];
   timelineSide: string;
-  more?: MarketingMoreLink;
+  more?: MarketingMore;
   whenCompetitorBetter: string;
 }
 
@@ -617,7 +617,13 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
     ],
     timelineSide:
       'Connect Granola with an API key and choose folders to capture summaries and available transcripts. Keep taking notes in Granola. Use that meeting context alongside customer conversations, project history and delivery updates to prepare for the next call or follow through on commitments. People and agents use the same record, within their access.',
-    more: { href: '/integrations/granola', label: 'Granola setup and capture limits' },
+    more: [
+      { href: '/integrations/granola', label: 'Granola setup and capture limits' },
+      {
+        href: '/guides/granola-meeting-notes-with-slack-email-and-project-updates',
+        label: 'Use Granola alongside the team’s work',
+      },
+    ],
     whenCompetitorBetter:
       'Choose Granola when your main need is a meeting notepad and recall across calls, especially device-audio capture without a bot.',
     dimensions: [

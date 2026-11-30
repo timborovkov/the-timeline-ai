@@ -14,7 +14,7 @@ import { CONNECTORS } from '@/components/marketing/integrations/connector-conten
 import { DirectoryStructuredData } from '@/components/marketing/integrations/connector-seo';
 import styles from '@/components/marketing/integrations/integration-directory.module.css';
 import {
-  NATIVE_WORKS_WITH_PAGES,
+  WORKS_WITH_PAGE_TOOLS,
   type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
@@ -112,7 +112,7 @@ export function IntegrationDirectory() {
                   </span>
                 </Link>
               ))}
-              {NATIVE_WORKS_WITH_PAGES.map((tool) => (
+              {WORKS_WITH_PAGE_TOOLS.map((tool) => (
                 <ToolRow key={tool.slug} tool={tool} />
               ))}
             </div>

@@ -115,12 +115,11 @@ Sales/search comparisons stay accessible from Compare rather than global navigat
 
 `/compare` is a
 thin hub for head-to-head pages versus Day AI, Folk, Glean, Geekbot, Suda,
-MemoryCrow, Achiral, GBrain, and Granola. Those pages keep the honest “vs” framing and also
-target “[competitor] alternatives” in the document title and meta description
-on the existing URLs rather than extra doorway routes or stuffed hero copy;
-every competitor fact cites and links that competitor's own site. Notion stays under Integrations, never as a vs page.
+MemoryCrow, Achiral, GBrain, and Granola. Those pages compare workflows on their existing URLs, without extra keyword-swapped
+pages or stuffed hero copy. Every competitor fact cites and links the competitor’s
+own site. Notion stays under Integrations, never as a vs page.
 Works-with pages live under `/integrations` (Linear, Notion, HubSpot, Granola). Linear and Notion have native capture. Both appear in the homepage intake list. The Notion page links
-directly to its source panel in Connections. Granola uses the [official spiral icon](https://www.granola.ai/favicon/favicon.svg) from its website across public pages and connection settings. Its setup page uses the same layout with a Connect action and anchored setup, sharing, history, webhook and connection-management sections. Its comparison, Help and directory links lead to that setup owner; Granola appears alongside the other native integrations.
+directly to its source panel in Connections. Granola uses the [official spiral icon](https://www.granola.ai/favicon/favicon.svg) from its website across public pages and connection settings. Its setup page uses the same layout with a Connect action and anchored setup, sharing, history, webhook and connection-management sections. Its comparison, Help and directory links lead to that setup owner; Granola appears alongside the other native integrations. Its workflow guide follows a meeting commitment across email, Slack and delivery activity; API-key instructions remain on the integration page, and team-sharing and retention details sit beside folder selection in the walkthrough.
 Unimplemented integrations have no public listings or setup pages. The retired MCP guide and `/compare/jira` redirect to the integration directory. Retired `/compare/{hubspot,linear,notion}` URLs permanent-redirect to the matching integrations page.
 
 The old work-record route redirects to How it works and the old CRM routes

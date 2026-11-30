@@ -14,7 +14,7 @@ import {
 // or exact prose that would force every topic into the same template.
 describe('editorial content model', () => {
   it('retains discoverable routes with unique slugs and machine summaries', () => {
-    expect(EDITORIAL_GUIDES).toHaveLength(12);
+    expect(EDITORIAL_GUIDES).toHaveLength(13);
     expect(new Set(EDITORIAL_CANONICAL_ROUTES).size).toBe(EDITORIAL_CANONICAL_ROUTES.length);
     expect(EDITORIAL_MACHINE_SUMMARIES).toHaveLength(EDITORIAL_CANONICAL_ROUTES.length);
     for (const guide of EDITORIAL_GUIDES) {

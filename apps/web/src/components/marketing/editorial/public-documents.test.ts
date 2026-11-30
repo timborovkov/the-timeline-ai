@@ -63,10 +63,18 @@ describe('editorial public documents', () => {
     });
     for (const guide of EDITORIAL_GUIDES) {
       expect(findEditorialPublicDocument(guide.route).dates).toEqual({
-        modified: ['decision-log-template', 'telegram-vs-slack-for-work'].includes(guide.slug)
+        modified: [
+          'decision-log-template',
+          'telegram-vs-slack-for-work',
+          'granola-meeting-notes-with-slack-email-and-project-updates',
+        ].includes(guide.slug)
           ? '2026-11-30'
           : '2026-11-29',
-        reviewed: ['decision-log-template', 'telegram-vs-slack-for-work'].includes(guide.slug)
+        reviewed: [
+          'decision-log-template',
+          'telegram-vs-slack-for-work',
+          'granola-meeting-notes-with-slack-email-and-project-updates',
+        ].includes(guide.slug)
           ? '2026-11-30'
           : '2026-11-29',
       });
@@ -116,6 +124,17 @@ describe('editorial public documents', () => {
         expect(PUBLIC_DOCUMENT_REGISTRY.get(route)).toBeDefined();
       }
     }
+  });
+
+  it('keeps Granola sharing and history instructions in its Markdown representation', () => {
+    const document = findEditorialPublicDocument(
+      '/guides/granola-meeting-notes-with-slack-email-and-project-updates',
+    );
+    const markdown = renderPublicDocumentMarkdown(document, SITE_URL);
+    expect(markdown).toContain('Last 30 days');
+    expect(markdown).toContain('workspace admin activate');
+    expect(markdown).toContain('does not erase retained copies');
+    expect(markdown).toContain('/integrations/granola#setup');
   });
 
   it('keeps Article, breadcrumb, and FAQ inputs next to each guide summary', () => {

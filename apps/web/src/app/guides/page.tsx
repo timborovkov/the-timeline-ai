@@ -72,6 +72,7 @@ export default function GuidesPage() {
           {
             title: 'Follow through and hand over',
             slugs: [
+              'granola-meeting-notes-with-slack-email-and-project-updates',
               'track-action-items-meetings-slack-email',
               'software-project-handover-checklist-template',
             ],

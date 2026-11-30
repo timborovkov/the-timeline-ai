@@ -8,6 +8,7 @@ import CompareToolPage, {
 import CompareHubPage, { metadata as compareHubMetadata } from '@/app/compare/page';
 import { ComparePage } from '@/components/marketing/compare/compare-page';
 import { COMPARE_HUB, COMPARE_PAGES } from '@/components/marketing/compare/content';
+import { moreList } from '@/components/marketing/editorial-more';
 import { WORKS_WITH_TOOLS } from '@/components/marketing/integrations/works-with-content';
 
 describe('compare routes', () => {
@@ -70,9 +71,9 @@ describe('compare routes', () => {
       expect(decoded).toContain(fact.claim);
       expect(html).toContain(`href="${fact.source.href}"`);
     }
-    if (page.more) {
-      expect(html).toContain(`href="${page.more.href}"`);
-      expect(html).toContain(page.more.label);
+    for (const link of moreList(page.more)) {
+      expect(html).toContain(`href="${link.href}"`);
+      expect(html).toContain(link.label);
     }
   });
 

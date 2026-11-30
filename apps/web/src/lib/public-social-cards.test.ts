@@ -50,12 +50,12 @@ describe('public social cards', () => {
     expect(findPublicSocialCardByPath('/compare/the-timeline-vs-gbrain')).toMatchObject({
       id: 'compare-the-timeline-vs-gbrain',
       label: 'Compare',
-      title: 'GBrain alternatives: The Timeline vs GBrain',
+      title: 'The Timeline vs GBrain',
     });
     expect(findPublicSocialCardByPath('/compare/the-timeline-vs-granola')).toMatchObject({
       id: 'compare-the-timeline-vs-granola',
       label: 'Compare',
-      title: 'Granola alternatives: The Timeline vs Granola',
+      title: 'The Timeline vs Granola',
     });
   });
 });

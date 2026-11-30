@@ -2,6 +2,7 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import { findComparePage } from '@/components/marketing/compare/content';
+import { moreList } from '@/components/marketing/editorial-more';
 import {
   WORKS_WITH_PAGE_TOOLS,
   worksWithStatusHeadings,
@@ -20,7 +21,9 @@ const SITE_URL = 'https://thetimeline.cc';
 
 describe('works-with public documents', () => {
   it('links to the Granola setup owner and gives it a distinct social card', () => {
-    expect(findComparePage('the-timeline-vs-granola')?.more?.href).toBe('/integrations/granola');
+    expect(
+      moreList(findComparePage('the-timeline-vs-granola')?.more).map((link) => link.href),
+    ).toContain('/integrations/granola');
     expect(JSON.stringify(HELP_PAGES.find((guide) => guide.slug === 'integrations'))).toContain(
       '/integrations/granola',
     );

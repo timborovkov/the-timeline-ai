@@ -72,7 +72,11 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
   title: guide.title,
   description: guide.summary,
   indexability: 'index',
-  dates: ['decision-log-template', 'telegram-vs-slack-for-work'].includes(guide.slug)
+  dates: [
+    'decision-log-template',
+    'telegram-vs-slack-for-work',
+    'granola-meeting-notes-with-slack-email-and-project-updates',
+  ].includes(guide.slug)
     ? { modified: '2026-11-30', reviewed: '2026-11-30' }
     : GUIDE_DATES,
   capability: { kind: 'current-product' },

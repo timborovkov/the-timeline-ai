@@ -1,3 +1,4 @@
+import { GRANOLA_GUIDE } from '@/components/marketing/editorial/granola-guide';
 import { SEO_GUIDES } from '@/components/marketing/editorial/seo-guides';
 import { WORKFLOW_GUIDES } from '@/components/marketing/editorial/workflow-guides';
 import type { MarketingMore } from '@/components/marketing/editorial-more';
@@ -19,6 +20,7 @@ export const HOW_IT_WORKS_FLOW_SHOT = {
 export const HOW_IT_WORKS_SCREENSHOTS = [HOW_IT_WORKS_FLOW_SHOT] as const;
 
 export const NATIVE_EDITORIAL_PROVIDERS = [
+  'Granola',
   'GitHub',
   'Linear',
   'Google Drive',
@@ -28,6 +30,7 @@ export const NATIVE_EDITORIAL_PROVIDERS = [
 ] as const;
 
 export const GUIDE_ROUTES = {
+  granolaTeamContext: '/guides/granola-meeting-notes-with-slack-email-and-project-updates',
   slackAndDrive: '/guides/search-slack-and-google-drive-together',
   weeklyEngineeringUpdates: '/guides/weekly-engineering-updates-from-slack-linear-and-github',
   sentryReleaseIncidents: '/guides/connect-sentry-incidents-to-releases-discussions-and-fixes',
@@ -490,6 +493,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
     },
     ctaSourceIntent: 'slack',
   },
+  GRANOLA_GUIDE,
   ...WORKFLOW_GUIDES,
   ...SEO_GUIDES,
 ];
