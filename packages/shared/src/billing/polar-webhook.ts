@@ -31,7 +31,7 @@ import { UUID_RE } from '#src/identifiers.js';
 import { childLogger } from '#src/logger.js';
 import { withTeam } from '#src/team-scope.js';
 
-export type PolarPaidPlanId = 'payg' | 'team' | 'business' | 'enterprise';
+export type PolarPaidPlanId = 'team' | 'enterprise';
 
 export interface PolarWebhookPayload {
   type?: string;
@@ -90,9 +90,7 @@ export interface PolarWebhookPayload {
 }
 
 export interface PolarWebhookProductIds {
-  payg?: string;
   team?: string;
-  business?: string;
   enterprise?: string;
   /** Retired one-time product id, used only to recognize a stray paid order. */
   topup?: string;
@@ -115,9 +113,7 @@ export function planFromPolarProductId(
   products: PolarWebhookProductIds,
 ): PolarPaidPlanId | null {
   if (!productId) return null;
-  if (products.payg && productId === products.payg) return 'payg';
   if (products.team && productId === products.team) return 'team';
-  if (products.business && productId === products.business) return 'business';
   if (products.enterprise && productId === products.enterprise) return 'enterprise';
   return null;
 }
@@ -221,12 +217,7 @@ export function spendCapCentsForPaidActivation(input: {
   return input.existing.spendCapCents;
 }
 
-const ACTIVE_PAID_BILLING_STATES = new Set<TeamBillingState>([
-  'payg_active',
-  'team_active',
-  'business_active',
-  'enterprise_active',
-]);
+const ACTIVE_PAID_BILLING_STATES = new Set<TeamBillingState>(['team_active', 'enterprise_active']);
 
 /**
  * Polar "active" means the subscription is in good standing with Polar.
@@ -258,12 +249,8 @@ export function billingStateForPolarSubscriptionUpsert(input: {
 
 export function billingStateForPolarPlan(plan: PolarPaidPlanId) {
   switch (plan) {
-    case 'payg':
-      return 'payg_active' as const;
     case 'team':
       return 'team_active' as const;
-    case 'business':
-      return 'business_active' as const;
     case 'enterprise':
       return 'enterprise_active' as const;
   }
@@ -812,10 +799,7 @@ async function upsertPaidSubscription(input: {
           ? activatedPolarSubscriptionId(existing, lifecycleWork.appliedPolarSubscriptionId)
           : null;
       const removesCheckout =
-        activatesCheckout &&
-        (input.plan === 'team' || input.plan === 'enterprise') &&
-        checkoutId &&
-        lifecycleWork.pendingCheckoutIds?.includes(checkoutId);
+        activatesCheckout && checkoutId && lifecycleWork.pendingCheckoutIds?.includes(checkoutId);
       if (appliedId !== (lifecycleWork.appliedPolarSubscriptionId ?? null) || removesCheckout) {
         if (appliedId) lifecycleWork.appliedPolarSubscriptionId = appliedId;
         else delete lifecycleWork.appliedPolarSubscriptionId;

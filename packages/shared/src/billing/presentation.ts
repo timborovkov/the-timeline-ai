@@ -1,5 +1,4 @@
 import {
-  FREE_ALLOWANCES,
   FREE_MONTHLY_USAGE_CENTS,
   TEAM_MONTHLY_SEAT_CENTS,
   type BillingMeterId,
@@ -32,7 +31,6 @@ export interface BillingPresentation {
   planId: BillingPlanId;
   comped: boolean;
   calendarPeriod: BillingPeriod;
-  allowances: { meter: BillingMeterId; used: number; included: number; remaining: number }[];
   includedUsage?: { totalCents: number; remainingCents: number | null; resetAt: string | null };
   paidSeats?: number;
   credit: {
@@ -70,13 +68,6 @@ export interface PresentationSettlement {
   reservationMetadata?: Record<string, unknown> | null;
   reservationAdmittedPlanId?: BillingPlanId | null;
 }
-const LIMITS: Partial<Record<BillingMeterId, number>> = {
-  ai: FREE_ALLOWANCES.aiChargeCents,
-  recall_minutes: FREE_ALLOWANCES.recallMinutes,
-  email_units: FREE_ALLOWANCES.emailUnits,
-  storage_gb_month: FREE_ALLOWANCES.storageGb,
-  accepted_sources: FREE_ALLOWANCES.acceptedSources,
-};
 const cents = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 export function recordedSettlementCurrency(
@@ -230,7 +221,6 @@ export function buildBillingPresentation(input: {
     start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(),
     end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString(),
   };
-  const native = terms.planId === 'payg';
   const validWindow =
     input.account.periodStartedAt &&
     input.account.periodEndsAt &&
@@ -262,13 +252,6 @@ export function buildBillingPresentation(input: {
     planId: terms.planId,
     comped,
     calendarPeriod,
-    allowances: native
-      ? Object.entries(LIMITS).map(([key, included]) => {
-          const meter = key as BillingMeterId;
-          const used = Math.max(0, input.meters[meter]?.nativeUnits ?? 0);
-          return { meter, used, included, remaining: Math.max(0, included - used) };
-        })
-      : [],
     ...(terms.planId === 'free'
       ? {
           includedUsage: {

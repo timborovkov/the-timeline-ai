@@ -65,6 +65,20 @@ afterEach(async () => {
 });
 
 describe('billing operator store', () => {
+  it('rejects an unknown comp plan', async () => {
+    await expect(
+      assignCompedPlan({
+        db,
+        actor: { userId: ADMIN_ID, email: 'ops@example.test' },
+        teamId: TEAM_ID,
+        entitlementsPlanId: 'unknown' as never,
+        spendCapCents: 0,
+        reason: 'retired plan',
+        expiresAt: null,
+      }),
+    ).rejects.toThrow('unavailable for new comps');
+  });
+
   it('keeps a Team comp usable after revoking its old paid-seat subscription and renewal window', async () => {
     const billing = createBillingScope({
       db,
@@ -282,7 +296,7 @@ describe('billing operator store', () => {
   it('keeps the comp when Polar revoke fails so a retry can stop the fee', async () => {
     await pg.exec(`
       INSERT INTO team_billing_accounts (team_id, plan_id, billing_state, polar_subscription_id, spend_cap_cents, shadow_billing)
-      VALUES ('${TEAM_ID}', 'payg', 'payg_active', 'sub_stuck', 2500, false);
+      VALUES ('${TEAM_ID}', 'team', 'team_active', 'sub_stuck', 2500, false);
     `);
     await expect(
       assignCompedPlan({
@@ -1280,7 +1294,7 @@ describe('billing operator store', () => {
       db,
       actor: { userId: ADMIN_ID, email: 'ops@example.test' },
       teamId: TEAM_ID,
-      entitlementsPlanId: 'business',
+      entitlementsPlanId: 'team',
       spendCapCents: 4_000,
       reason: 'internal',
       expiresAt: null,

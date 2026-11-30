@@ -36,8 +36,8 @@ describe('Checkout return status', () => {
     expect(view.getByRole('status').textContent).toContain('not been confirmed');
     fireEvent.click(view.getByRole('button', { name: 'Check again' }));
     expect(refresh).toHaveBeenCalledTimes(11);
-    view.rerender(<BillingCheckoutStatus active planName="Pay as you go" />);
-    expect(view.getByRole('status').textContent).toContain('Pay as you go is active');
+    view.rerender(<BillingCheckoutStatus active planName="Team" />);
+    expect(view.getByRole('status').textContent).toContain('Team is active');
     expect(view.queryByRole('button')).toBeNull();
   });
 
@@ -47,7 +47,7 @@ describe('Checkout return status', () => {
       '',
       '/app/team?section=billing&checkout=success&customer_session_token=synthetic',
     );
-    render(<BillingCheckoutStatus active planName="Pay as you go" />);
+    render(<BillingCheckoutStatus active planName="Team" />);
     expect(window.location.search).not.toContain('customer_session_token');
     expect(window.location.search).toContain('checkout=success');
   });

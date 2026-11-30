@@ -180,10 +180,8 @@ const PRODUCT_EVENT_SCHEMAS = {
       attributionCampaign: z.enum(PUBLIC_ATTRIBUTION_CAMPAIGNS).optional(),
     })
     .strict(),
-  billing_checkout_created: z.object({ plan: z.enum(['payg', 'team', 'business']) }).strict(),
-  billing_plan_activated: z
-    .object({ plan: z.enum(['payg', 'team', 'business', 'enterprise']) })
-    .strict(),
+  billing_checkout_created: z.object({ plan: z.enum(['team']) }).strict(),
+  billing_plan_activated: z.object({ plan: z.enum(['team', 'enterprise']) }).strict(),
   paid_usage_recorded: z
     .object({
       meter: z.enum([

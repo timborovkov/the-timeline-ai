@@ -8,60 +8,10 @@ import {
   type BillingPlanId,
 } from '#src/billing/catalog.js';
 import { billingMeterIdForPolarEvent } from '#src/billing/meters.js';
-import { freeAllowanceConsumedForMeter } from '#src/billing/policy.js';
 
 export type MeterTotals = Partial<
   Record<BillingMeterId, { nativeUnits: number; customerChargeCents: number } | undefined>
 >;
-
-/**
- * PAYG keeps the Free native floor; only overage is Polar-billable.
- * Free hard-stops separately. Team/Business use included invoice discount.
- */
-export function paygOverageNativeUnits(input: {
-  planId: BillingPlanId;
-  meterId: BillingMeterId;
-  nativeUnits: number;
-  meters: MeterTotals;
-}): number {
-  if (input.planId !== 'payg') return Math.max(0, input.nativeUnits);
-  const allowance = freeAllowanceConsumedForMeter(input.meterId, input.meters);
-  if (!allowance) return Math.max(0, input.nativeUnits);
-  const remaining = Math.max(0, allowance.limit - allowance.consumed);
-  return Math.max(0, input.nativeUnits - remaining);
-}
-
-export function paygOverageCustomerChargeCents(input: {
-  planId: BillingPlanId;
-  meterId: BillingMeterId;
-  nativeUnits: number;
-  listChargeCents: number;
-  meters: MeterTotals;
-}): number {
-  if (input.planId !== 'payg') return Math.max(0, input.listChargeCents);
-  const allowance = freeAllowanceConsumedForMeter(input.meterId, input.meters);
-  if (!allowance) return Math.max(0, input.listChargeCents);
-  const remaining = Math.max(0, allowance.limit - allowance.consumed);
-  if (remaining <= 0 && allowance.unit !== 'cents') return Math.max(0, input.listChargeCents);
-  if (allowance.unit === 'cents') {
-    // Difference of rounded cumulative totals above the allowance. Subtracting
-    // the fractional remainder from an already-rounded list delta is not an
-    // integer (199.4 → 199.6 is still inside the €2 floor).
-    const previousGross = Math.max(0, allowance.consumed);
-    const nextGross = previousGross + Math.max(0, input.nativeUnits);
-    return (
-      roundedPostAllowanceCents(nextGross, allowance.limit) -
-      roundedPostAllowanceCents(previousGross, allowance.limit)
-    );
-  }
-  const overageUnits = Math.max(0, input.nativeUnits - remaining);
-  if (overageUnits <= 0) return 0;
-  return listChargeCentsForMeter(input.meterId, overageUnits);
-}
-
-function roundedPostAllowanceCents(grossCents: number, allowanceLimitCents: number): number {
-  return Math.max(0, Math.round(grossCents) - allowanceLimitCents);
-}
 
 /** Cumulative extra-member-day charge so daily rounding still totals the member-month price. */
 export function memberDaysChargeCents(input: {
@@ -162,8 +112,7 @@ export function cumulativeChargeDeltaCents(input: {
 }
 
 /**
- * Cumulative customer charge before a percentage discount. PAYG subtracts the
- * Free floor from the running total. Member-days use the commercial price.
+ * Cumulative customer charge before a percentage discount. Member-days use the commercial price.
  * Discount the two cumulatives and settle the difference so a 1¢ delta is not
  * rounded back up to 1¢ on every call.
  */
@@ -182,15 +131,7 @@ export function cumulativeBillableChargeCents(input: {
     });
   }
   const nativeUnits = Math.max(0, input.nativeUnits);
-  if (input.planId !== 'payg') return listChargeCentsForMeter(input.meterId, nativeUnits);
-  const allowance = freeAllowanceConsumedForMeter(input.meterId, {});
-  if (!allowance) return listChargeCentsForMeter(input.meterId, nativeUnits);
-  if (allowance.unit === 'cents') {
-    return Math.max(0, listChargeCentsForMeter(input.meterId, nativeUnits) - allowance.limit);
-  }
-  const overageUnits = Math.max(0, nativeUnits - allowance.limit);
-  if (overageUnits <= 0) return 0;
-  return listChargeCentsForMeter(input.meterId, overageUnits);
+  return listChargeCentsForMeter(input.meterId, nativeUnits);
 }
 
 /** Catalog price as integer cents per `units`, so sub-cent meters do not use floats. */
@@ -347,7 +288,7 @@ export function pendingNativeUnitsInPeriod(
 /**
  * Fold in-flight reservations into one UTC month's settled meter totals.
  * A reservation from another month stays out of this month's Free allowance
- * and PAYG floor. Recall minutes contribute only the slice inside the month.
+ * and discounts. Recall minutes contribute only the slice inside the month.
  */
 export function metersPlusPendingReservations(
   meters: MeterTotals,
@@ -502,9 +443,7 @@ export const POLAR_INGEST_BLOCK_MISSING_PRICE = 'missing_subscription_price';
 
 /** Billing states that still have a subscription price Polar can invoice. */
 const POLAR_SUBSCRIPTION_PRICE_STATES = new Set([
-  'payg_active',
   'team_active',
-  'business_active',
   'enterprise_active',
   'past_due',
   'payment_retry',
@@ -514,9 +453,7 @@ const POLAR_SUBSCRIPTION_PRICE_STATES = new Set([
 export { billingMeterIdForPolarEvent } from '#src/billing/meters.js';
 
 export interface PolarPlanProductIds {
-  payg?: string;
   team?: string;
-  business?: string;
   enterprise?: string;
 }
 
@@ -525,12 +462,8 @@ function configuredPolarProductId(
   products: PolarPlanProductIds,
 ): string | undefined {
   switch (planId) {
-    case 'payg':
-      return products.payg;
     case 'team':
       return products.team;
-    case 'business':
-      return products.business;
     case 'enterprise':
       return products.enterprise;
     default:

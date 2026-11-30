@@ -59,7 +59,7 @@ const METER_PRICING = {
   },
   storage_gb_month: {
     name: 'Timeline Storage',
-    // Polar meters have no included/credited units. The Free/PAYG floor is
+    // Polar meters have no included/credited units. The Free allowance is
     // FREE_ALLOWANCES.storageGb (100 MiB), applied locally before ingest.
     unitAmount: String(OVERAGE_RATES.storageCentsPerGbMonth),
     unit: 'scalar',
@@ -715,10 +715,8 @@ function planProducts(
       product.metadata[TIMELINE_METADATA_KEY] === TOPUP_METADATA_KEY;
     const legacyKey = product.metadata[TIMELINE_METADATA_KEY];
     const legacyOffer =
-      legacyKey === 'payg' ||
-      legacyKey === 'business' ||
-      ((legacyKey === 'team' || legacyKey === 'enterprise') &&
-        product.metadata.timeline_pricing !== 'usd-monthly');
+      (legacyKey === 'team' || legacyKey === 'enterprise') &&
+      product.metadata.timeline_pricing !== 'usd-monthly';
     if (!timelineTopup && !legacyOffer) continue;
     actions.push({
       kind: 'archive_product',

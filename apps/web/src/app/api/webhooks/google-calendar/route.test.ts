@@ -40,15 +40,13 @@ function request(overrides: Record<string, string> = {}) {
   });
 }
 beforeEach(() => {
-  lookup
-    .mockReset()
-    .mockResolvedValue([
-      {
-        teamId: 'team',
-        userId: 'user',
-        tokenHash: createHash('sha256').update(token).digest('hex'),
-      },
-    ]);
+  lookup.mockReset().mockResolvedValue([
+    {
+      teamId: 'team',
+      userId: 'user',
+      tokenHash: createHash('sha256').update(token).digest('hex'),
+    },
+  ]);
   notify.mockReset().mockResolvedValue(true);
   enqueue.mockReset().mockResolvedValue(undefined);
   withTeam.mockClear();

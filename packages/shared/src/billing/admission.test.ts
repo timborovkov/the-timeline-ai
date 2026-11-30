@@ -258,14 +258,14 @@ describe('billing admission helpers', () => {
       }),
     ).toBe(15);
     expect(
-      meetingReserveMinutesForPlan('payg', {
+      meetingReserveMinutesForPlan('team', {
         aiChargeCents: 0,
         recallMinutes: 0,
         emailUnits: 0,
         storageGb: 0,
         acceptedSources: 0,
       }),
-    ).toBe(240);
+    ).toBe(360);
   });
 
   it('reserves and settles Recall minutes for a meeting', async () => {

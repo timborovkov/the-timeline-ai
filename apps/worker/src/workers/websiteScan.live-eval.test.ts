@@ -106,8 +106,8 @@ live('real website scan E2E', () => {
       await database.insert(teamMembers).values({ teamId, userId, role: 'owner' });
       await database.insert(teamBillingAccounts).values({
         teamId,
-        planId: 'payg',
-        billingState: 'payg_active',
+        planId: 'team',
+        billingState: 'team_active',
         securityState: 'normal',
         shadowBilling: true,
         walletBalanceCents: 10000,

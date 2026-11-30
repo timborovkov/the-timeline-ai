@@ -479,7 +479,6 @@ function TeamBillingSettings({
       hasActiveTeamDiscount={Boolean(activePolarDiscountId(billingDashboard.account))}
       hasPolarSubscription={Boolean(billingDashboard.account.polarSubscriptionId)}
       canManage={isAdmin}
-      planPreview={billingDashboard.planPreview}
       comp={comp}
       showOperatorLink={showOperatorLink}
       platformFeeCents={commercial?.platformFeeCents}

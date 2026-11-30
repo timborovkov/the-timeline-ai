@@ -59,9 +59,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   delete process.env.BILLING_CHARGES_ENABLED;
-  delete process.env.POLAR_PRODUCT_ID_PAYG;
   delete process.env.POLAR_PRODUCT_ID_TEAM;
-  delete process.env.POLAR_PRODUCT_ID_BUSINESS;
   delete process.env.POLAR_PRODUCT_ID_ENTERPRISE;
   resetEnvForTests();
   await pg.close();
@@ -69,9 +67,7 @@ afterEach(async () => {
 });
 
 const POLAR_PRODUCT_IDS = {
-  payg: 'prod_payg',
   team: 'prod_team',
-  business: 'prod_business',
   enterprise: 'prod_enterprise',
 } as const;
 
@@ -82,9 +78,7 @@ function enableLiveCharging(): void {
 
 function enableCoveredPolar(plan: keyof typeof POLAR_PRODUCT_IDS): string {
   process.env.BILLING_CHARGES_ENABLED = 'true';
-  process.env.POLAR_PRODUCT_ID_PAYG = POLAR_PRODUCT_IDS.payg;
   process.env.POLAR_PRODUCT_ID_TEAM = POLAR_PRODUCT_IDS.team;
-  process.env.POLAR_PRODUCT_ID_BUSINESS = POLAR_PRODUCT_IDS.business;
   process.env.POLAR_PRODUCT_ID_ENTERPRISE = POLAR_PRODUCT_IDS.enterprise;
   resetEnvForTests();
   return POLAR_PRODUCT_IDS[plan];
@@ -494,25 +488,6 @@ describe('billing scope', () => {
     expect(released.missing).toBe(false);
   });
 
-  it('returns a plan preview for the current paid plan', async () => {
-    const scope = createBillingScope({
-      db,
-      teamId: TEAM_ID,
-      userId: USER_ID,
-      ensureMember: () => Promise.resolve('owner'),
-    });
-    await scope.getAccount();
-    enableLiveCharging();
-    await pg.exec(`
-      UPDATE team_billing_accounts
-      SET shadow_billing = false, plan_id = 'payg', billing_state = 'payg_active'
-      WHERE team_id = '${TEAM_ID}';
-    `);
-    const dash = await scope.getDashboard();
-    expect(dash.planPreview.recommended).toBe('payg');
-    expect(dash.activeMemberCount).toBe(1);
-  });
-
   it('applies included discount first and leaves the Polar invoice for the remainder', async () => {
     const scope = createBillingScope({
       db,
@@ -658,12 +633,12 @@ describe('billing scope', () => {
     enableLiveCharging();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET shadow_billing = false, plan_id = 'payg', billing_state = 'read_only',
+      SET shadow_billing = false, plan_id = 'team', billing_state = 'read_only',
           wallet_balance_cents = 1000, spend_cap_cents = 0
       WHERE team_id = '${TEAM_ID}';
     `);
     const row = await scope.setSpendCap(2_500);
-    expect(row.billingState).toBe('payg_active');
+    expect(row.billingState).toBe('team_active');
     expect(row.spendCapCents).toBe(2_500);
   });
 
@@ -731,31 +706,6 @@ describe('billing scope', () => {
       invoice_reserved_cents: 0,
       wallet_lock_cents: 0,
     });
-  });
-
-  it('does not invoice PAYG usage still inside the Free floor', async () => {
-    const scope = createBillingScope({
-      db,
-      teamId: TEAM_ID,
-      userId: USER_ID,
-      ensureMember: () => Promise.resolve('owner'),
-    });
-    await scope.getAccount();
-    enableLiveCharging();
-    await pg.exec(`
-      UPDATE team_billing_accounts
-      SET shadow_billing = false, plan_id = 'payg', billing_state = 'payg_active',
-          wallet_balance_cents = 10
-      WHERE team_id = '${TEAM_ID}';
-    `);
-    const reserved = await scope.reserve({
-      operationId: 'op-payg-floor',
-      meterId: 'recall_minutes',
-      reservedNativeUnits: 10,
-      reservedChargeCents: 30,
-    });
-    expect(reserved.ok).toBe(true);
-    expect((await scope.getAccount()).reservedBalanceCents).toBe(0);
   });
 
   it('expires stale reservations and releases the wallet lock', async () => {
@@ -1895,7 +1845,7 @@ describe('billing scope', () => {
     enableLiveCharging();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET shadow_billing = false, plan_id = 'payg', billing_state = 'payg_active',
+      SET shadow_billing = false, plan_id = 'team', billing_state = 'team_active',
           included_discount_remaining_cents = 0, spend_cap_cents = 1000
       WHERE team_id = '${TEAM_ID}';
       INSERT INTO billing_usage_counters (team_id, period_ym, meter_id, native_units, customer_charge_cents)
@@ -1912,7 +1862,7 @@ describe('billing scope', () => {
     expect(settled.ok).toBe(true);
     if (!settled.duplicate) expect(settled.ledger.customerChargeCents).toBe(25);
     const after = await scope.getAccount();
-    expect(after.billingState).toBe('payg_active');
+    expect(after.billingState).toBe('team_active');
     expect(after.spendCapCents).toBe(1_000);
     const [counter] = await db
       .select()
@@ -1959,65 +1909,6 @@ describe('billing scope', () => {
     expect(after.spendCapCents).toBe(0);
   });
 
-  it('keeps standard Free allowance out of a PAYG spend cap and on the native floor', async () => {
-    const scope = createBillingScope({
-      db,
-      teamId: TEAM_ID,
-      userId: USER_ID,
-      ensureMember: () => Promise.resolve('owner'),
-    });
-    await scope.getAccount();
-    enableLiveCharging();
-    await pg.exec(`
-      UPDATE team_billing_accounts
-      SET shadow_billing = false, plan_id = 'free', billing_state = 'free',
-          arrangement = 'standard', spend_cap_cents = 0
-      WHERE team_id = '${TEAM_ID}';
-    `);
-    const settled = await scope.settle({
-      operationId: 'ai:free-allowance',
-      meterId: 'ai',
-      nativeUnits: 200,
-      customerChargeCents: 200,
-    });
-    expect(settled.ok).toBe(true);
-    const [freeCounter] = await db
-      .select()
-      .from(billingUsageCounters)
-      .where(and(eq(billingUsageCounters.teamId, TEAM_ID), eq(billingUsageCounters.meterId, 'ai')));
-    expect(Number(freeCounter?.nativeUnits)).toBe(200);
-    expect(freeCounter?.customerChargeCents).toBe(200);
-    expect(freeCounter?.capEligibleChargeCents).toBe(0);
-    const dashboard = await scope.getDashboard();
-    expect(dashboard.meters.ai).toMatchObject({
-      nativeUnits: 200,
-      customerChargeCents: 200,
-      capEligibleChargeCents: 0,
-    });
-    expect(dashboard.meteredSpendCents).toBe(0);
-    if (!settled.duplicate)
-      expect(settled.ledger.metadata).toMatchObject({ cap_eligible_cents: 0 });
-
-    await pg.exec(`
-      UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', spend_cap_cents = 500
-      WHERE team_id = '${TEAM_ID}';
-    `);
-    const reserved = await scope.reserve({
-      operationId: 'ask:after-free-upgrade',
-      meterId: 'ai',
-      reservedNativeUnits: 250,
-      reservedChargeCents: 250,
-    });
-    expect(reserved.ok).toBe(true);
-    if (reserved.ok) {
-      expect(reserved.reservation.metadata).toMatchObject({
-        metered_charge_cents: 250,
-        cap_eligible_reserved_cents: 250,
-      });
-    }
-  });
-
   it('prices a backfilled member-day with that month length', async () => {
     const scope = createBillingScope({
       db,
@@ -2028,7 +1919,7 @@ describe('billing scope', () => {
     await scope.getAccount();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active'
+      SET plan_id = 'team', billing_state = 'team_active'
       WHERE team_id = '${TEAM_ID}';
     `);
     const settled = await scope.settle({
@@ -2372,31 +2263,31 @@ describe('billing scope', () => {
     enableLiveCharging();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET shadow_billing = false, plan_id = 'payg', billing_state = 'payg_active',
+      SET shadow_billing = false, plan_id = 'enterprise', billing_state = 'enterprise_active',
           included_discount_remaining_cents = 0, spend_cap_cents = 100000
       WHERE team_id = '${TEAM_ID}';
     `);
     const reserved = await Promise.all([
       scope.reserve({
-        operationId: 'ai:admitted-payg',
+        operationId: 'ai:admitted-enterprise',
         meterId: 'ai',
         reservedNativeUnits: 600,
         reservedChargeCents: 600,
       }),
       scope.reserve({
-        operationId: 'recall:admitted-payg',
+        operationId: 'recall:admitted-enterprise',
         meterId: 'recall_minutes',
         reservedNativeUnits: 80,
         reservedChargeCents: 240,
       }),
       scope.reserve({
-        operationId: 'email:admitted-payg',
+        operationId: 'email:admitted-enterprise',
         meterId: 'email_units',
         reservedNativeUnits: 1000,
         reservedChargeCents: 250,
       }),
       scope.reserve({
-        operationId: 'sources:admitted-payg',
+        operationId: 'sources:admitted-enterprise',
         meterId: 'accepted_sources',
         reservedNativeUnits: 2000,
         reservedChargeCents: 100,
@@ -2410,7 +2301,7 @@ describe('billing scope', () => {
     ]);
     expect(reserved.every((row) => row.ok)).toBe(true);
     for (const row of reserved) {
-      if (row.ok) expect(row.reservation.admittedPlanId).toBe('payg');
+      if (row.ok) expect(row.reservation.admittedPlanId).toBe('enterprise');
     }
     await pg.exec(`
       UPDATE team_billing_accounts
@@ -2419,25 +2310,25 @@ describe('billing scope', () => {
       WHERE team_id = '${TEAM_ID}';
     `);
     const ai = await scope.settle({
-      operationId: 'ai:admitted-payg',
+      operationId: 'ai:admitted-enterprise',
       meterId: 'ai',
       nativeUnits: 600,
       customerChargeCents: 600,
     });
     const recall = await scope.settle({
-      operationId: 'recall:admitted-payg',
+      operationId: 'recall:admitted-enterprise',
       meterId: 'recall_minutes',
       nativeUnits: 80,
       customerChargeCents: 240,
     });
     const email = await scope.settle({
-      operationId: 'email:admitted-payg',
+      operationId: 'email:admitted-enterprise',
       meterId: 'email_units',
       nativeUnits: 1000,
       customerChargeCents: 250,
     });
     const sources = await scope.settle({
-      operationId: 'sources:admitted-payg',
+      operationId: 'sources:admitted-enterprise',
       meterId: 'accepted_sources',
       nativeUnits: 2000,
       customerChargeCents: 100,
@@ -2451,31 +2342,31 @@ describe('billing scope', () => {
     });
     if (!ai.duplicate) {
       expect(ai.ledger.metadata).toMatchObject({
-        pricing_plan_id: 'payg',
+        pricing_plan_id: 'enterprise',
         list_charge_cents: 600,
         discount_cents: 0,
-        invoice_cents: 400,
+        invoice_cents: 600,
       });
     }
     if (!recall.duplicate) {
       expect(recall.ledger.metadata).toMatchObject({
-        pricing_plan_id: 'payg',
+        pricing_plan_id: 'enterprise',
         discount_cents: 0,
-        invoice_cents: 60,
+        invoice_cents: 240,
       });
     }
     if (!email.duplicate) {
       expect(email.ledger.metadata).toMatchObject({
-        pricing_plan_id: 'payg',
+        pricing_plan_id: 'enterprise',
         discount_cents: 0,
-        invoice_cents: 125,
+        invoice_cents: 250,
       });
     }
     if (!sources.duplicate) {
       expect(sources.ledger.metadata).toMatchObject({
-        pricing_plan_id: 'payg',
+        pricing_plan_id: 'enterprise',
         discount_cents: 0,
-        invoice_cents: 50,
+        invoice_cents: 100,
       });
     }
     if (!forcedFree.duplicate) {
@@ -2500,14 +2391,14 @@ describe('billing scope', () => {
     await scope.getAccount();
     enableLiveCharging();
     const usageAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const paygAt = new Date(usageAt.getTime() - 24 * 60 * 60 * 1000);
+    const enterpriseAt = new Date(usageAt.getTime() - 24 * 60 * 60 * 1000);
     await pg.exec(`
       UPDATE team_billing_accounts
       SET shadow_billing = false, plan_id = 'free', billing_state = 'free',
           included_discount_remaining_cents = 6000, spend_cap_cents = 100000
       WHERE team_id = '${TEAM_ID}';
       INSERT INTO billing_plan_history (team_id, plan_id, effective_at)
-      VALUES ('${TEAM_ID}', 'payg', '${paygAt.toISOString()}');
+      VALUES ('${TEAM_ID}', 'enterprise', '${enterpriseAt.toISOString()}');
     `);
     const settled = await scope.settle({
       operationId: 'embedding:job:failed:1',
@@ -2520,9 +2411,9 @@ describe('billing scope', () => {
     expect(settled.ok).toBe(true);
     if (!settled.duplicate) {
       expect(settled.ledger.metadata).toMatchObject({
-        pricing_plan_id: 'payg',
+        pricing_plan_id: 'enterprise',
         discount_cents: 0,
-        invoice_cents: 400,
+        invoice_cents: 600,
       });
     }
     expect((await scope.getAccount()).includedDiscountRemainingCents).toBe(6_000);
@@ -3175,51 +3066,6 @@ describe('billing scope', () => {
     expect((await scope.getAccount()).reservedBalanceCents).toBe(0);
   });
 
-  it('ingests PAYG overage above the Free floor onto the Polar invoice', async () => {
-    // Keep the session within its intended month regardless of the wall clock.
-    vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
-    const provider = createFakeBillingProvider();
-    const scope = createBillingScope({
-      db,
-      teamId: TEAM_ID,
-      userId: USER_ID,
-      ensureMember: () => Promise.resolve('owner'),
-      provider,
-    });
-    await scope.getAccount();
-    enableCoveredPolar('payg');
-    await pg.exec(`
-      UPDATE team_billing_accounts
-      SET shadow_billing = false, plan_id = 'payg', billing_state = 'payg_active',
-          polar_customer_id = 'cus_test', wallet_balance_cents = 5000,
-          polar_subscription_id = 'sub_payg', polar_product_id = '${POLAR_PRODUCT_IDS.payg}'
-      WHERE team_id = '${TEAM_ID}';
-    `);
-    const settled = await scope.settle({
-      operationId: 'op-polar-1',
-      meterId: 'recall_minutes',
-      nativeUnits: 70,
-      customerChargeCents: 210,
-    });
-    expect(settled.ok).toBe(true);
-    expect(provider.events).toEqual([
-      expect.objectContaining({
-        name: 'timeline_recall_minutes',
-        units: 10,
-        externalCustomerId: TEAM_ID,
-        id: `timeline:${TEAM_ID}:op-polar-1`,
-      }),
-    ]);
-    const retry = await scope.settle({
-      operationId: 'op-polar-1',
-      meterId: 'recall_minutes',
-      nativeUnits: 70,
-      customerChargeCents: 210,
-    });
-    expect(retry.duplicate).toBe(true);
-    expect(provider.events).toHaveLength(1);
-  });
-
   it('claims Polar outbox rows so concurrent ingest sends one event', async () => {
     const provider = createFakeBillingProvider();
     const scope = createBillingScope({
@@ -3230,12 +3076,12 @@ describe('billing scope', () => {
       provider,
     });
     await scope.getAccount();
-    enableCoveredPolar('payg');
+    enableCoveredPolar('team');
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET shadow_billing = false, plan_id = 'payg', billing_state = 'payg_active',
+      SET shadow_billing = false, plan_id = 'team', billing_state = 'team_active',
           polar_customer_id = 'cus_test', wallet_balance_cents = 5000,
-          polar_subscription_id = 'sub_payg', polar_product_id = '${POLAR_PRODUCT_IDS.payg}'
+          polar_subscription_id = 'sub_team', polar_product_id = '${POLAR_PRODUCT_IDS.team}'
       WHERE team_id = '${TEAM_ID}';
     `);
     await scope.settle({
@@ -3804,32 +3650,8 @@ describe('billing scope', () => {
         code: 'free_allowance_reached',
       },
       {
-        name: 'payg inside the free floor',
-        sql: `plan_id = 'payg', billing_state = 'payg_active', arrangement = 'standard', comp_reason = NULL, comp_expires_at = NULL, included_discount_remaining_cents = 0, spend_cap_cents = 0`,
-        meterId: 'recall_minutes',
-        nativeUnits: 10,
-        chargeCents: 30,
-        code: 'allow',
-      },
-      {
-        name: 'payg overage',
-        sql: `plan_id = 'payg', billing_state = 'payg_active', arrangement = 'standard', comp_reason = NULL, comp_expires_at = NULL, included_discount_remaining_cents = 0, spend_cap_cents = 0`,
-        meterId: 'recall_minutes',
-        nativeUnits: 61,
-        chargeCents: 183,
-        code: 'spend_cap_reached',
-      },
-      {
         name: 'team covered by included credit',
         sql: `plan_id = 'team', billing_state = 'team_active', arrangement = 'standard', comp_reason = NULL, comp_expires_at = NULL, included_discount_remaining_cents = 100000, spend_cap_cents = 0`,
-        meterId: 'ai',
-        nativeUnits: 40,
-        chargeCents: 40,
-        code: 'spend_cap_reached',
-      },
-      {
-        name: 'business covered by included credit',
-        sql: `plan_id = 'business', billing_state = 'business_active', arrangement = 'standard', comp_reason = NULL, comp_expires_at = NULL, included_discount_remaining_cents = 100000, spend_cap_cents = 0`,
         meterId: 'ai',
         nativeUnits: 40,
         chargeCents: 40,
@@ -4771,7 +4593,7 @@ describe('billing scope', () => {
     await scope.getAccount();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET shadow_billing = false, plan_id = 'payg', billing_state = 'payg_active',
+      SET shadow_billing = false, plan_id = 'team', billing_state = 'team_active',
           wallet_balance_cents = 5000, polar_customer_id = 'cus_test'
       WHERE team_id = '${TEAM_ID}';
     `);

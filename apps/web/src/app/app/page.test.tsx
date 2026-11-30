@@ -55,9 +55,9 @@ const fakes = vi.hoisted(() => ({
 }));
 
 await vi.mock(
-  import.meta.resolve('@/components/payg-value-nudge'),
-  () => ({ PaygValueNudge: () => <p>Optional PAYG suggestion</p> }),
-  () => import('@/components/payg-value-nudge'),
+  import.meta.resolve('@/components/team-value-nudge'),
+  () => ({ TeamValueNudge: () => <p>Optional Team suggestion</p> }),
+  () => import('@/components/team-value-nudge'),
 );
 
 await vi.mock(
@@ -648,7 +648,7 @@ describe('HomeDashboardPage', () => {
   });
 });
 
-it('keeps Home usable when optional PAYG eligibility cannot be loaded', async () => {
+it('keeps Home usable when optional Team eligibility cannot be loaded', async () => {
   fakes.role = 'owner';
   fakes.getDashboard.mockResolvedValue({
     account: { planId: 'free' },
@@ -658,14 +658,14 @@ it('keeps Home usable when optional PAYG eligibility cannot be loaded', async ()
   fakes.hasCompletedChatAnswer.mockRejectedValue(new Error('lookup unavailable'));
   const html = await renderHome();
   expect(html).toContain('Acme Labs');
-  expect(html).not.toContain('Optional PAYG suggestion');
+  expect(html).not.toContain('Optional Team suggestion');
   expect(fakes.reportCaughtError).toHaveBeenCalledWith(expect.any(Error), {
     surface: 'render',
-    operation: 'payg_suggestion',
+    operation: 'team_suggestion',
   });
 });
 
-it('shows optional PAYG followup only for an unrestricted Free admin with an answer', async () => {
+it('shows optional Team followup only for an unrestricted Free admin with an answer', async () => {
   fakes.role = 'owner';
   fakes.getDashboard.mockResolvedValue({
     account: { planId: 'free' },
@@ -673,22 +673,22 @@ it('shows optional PAYG followup only for an unrestricted Free admin with an ans
     restrictionReason: null,
   });
   fakes.hasCompletedChatAnswer.mockResolvedValue(false);
-  expect(await renderHome()).not.toContain('Optional PAYG suggestion');
+  expect(await renderHome()).not.toContain('Optional Team suggestion');
   fakes.hasCompletedChatAnswer.mockResolvedValue(true);
-  expect(await renderHome()).toContain('Optional PAYG suggestion');
+  expect(await renderHome()).toContain('Optional Team suggestion');
   fakes.role = 'member';
-  expect(await renderHome()).not.toContain('Optional PAYG suggestion');
+  expect(await renderHome()).not.toContain('Optional Team suggestion');
   fakes.role = 'owner';
   fakes.getDashboard.mockResolvedValue({
     account: { planId: 'free' },
     nudge: null,
     restrictionReason: 'email_unverified',
   });
-  expect(await renderHome()).not.toContain('Optional PAYG suggestion');
+  expect(await renderHome()).not.toContain('Optional Team suggestion');
   fakes.getDashboard.mockResolvedValue({
-    account: { planId: 'payg' },
+    account: { planId: 'team' },
     nudge: null,
     restrictionReason: null,
   });
-  expect(await renderHome()).not.toContain('Optional PAYG suggestion');
+  expect(await renderHome()).not.toContain('Optional Team suggestion');
 });

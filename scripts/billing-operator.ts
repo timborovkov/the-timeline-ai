@@ -84,8 +84,7 @@ async function main(): Promise<void> {
   const teamId = required('team-id');
   if (command === 'assign-comp') {
     const plan = required('plan');
-    if (!isBillingPlanId(plan))
-      throw new Error('--plan must be free, payg, team, business, or enterprise');
+    if (!isBillingPlanId(plan)) throw new Error('--plan must be free, team, or enterprise');
     const provider = createPolarBillingProvider();
     await assignCompedPlan({
       db,

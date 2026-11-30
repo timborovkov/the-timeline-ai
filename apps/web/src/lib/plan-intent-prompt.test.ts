@@ -10,10 +10,7 @@ import {
 } from '@/lib/plan-intent-prompt';
 import { paidSignupPlan, parseSignupPlan } from '@/lib/signup-plan';
 
-function account(input: {
-  planId: 'free' | 'team' | 'payg' | 'business';
-  polarSubscriptionId?: string | null;
-}) {
+function account(input: { planId: 'free' | 'team'; polarSubscriptionId?: string | null }) {
   return {
     planId: input.planId,
     arrangement: 'standard' as const,
@@ -32,7 +29,7 @@ describe('plan intent never grants entitlements', () => {
     expect(paidSignupPlan(intent)).toBe('team');
     expect(parseSignupPlan(intent)).toBe('team');
     expect(planIntentGrantsEntitlements(intent, unpaid.planId)).toBe(false);
-    expect(planIntentGrantsEntitlements('business', 'free')).toBe(false);
+    expect(planIntentGrantsEntitlements('unknown', 'free')).toBe(false);
     expect(effectiveBillingPlanId(unpaid)).toBe('free');
     expect(CAPACITY_BY_PLAN[effectiveBillingPlanId(unpaid)].agentTurnsPerMonth).toBe(
       CAPACITY_BY_PLAN.free.agentTurnsPerMonth,
@@ -111,7 +108,7 @@ describe('plan intent never grants entitlements', () => {
     ).toBe(true);
     expect(
       shouldClearPlanIntentCookie({
-        intent: 'payg',
+        intent: 'unknown',
         accountPlanId: 'free',
         hasPolarSubscription: true,
       }),
