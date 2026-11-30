@@ -491,21 +491,21 @@ it('rechecks a selected data source on create, delete, move and restore, includi
   ]);
 });
 
-it('rejects endless discovery instead of returning a partial resource list', async () => {
+it('finishes discovery past one hundred pages', async () => {
   let pages = 0;
   transport.mockImplementation(() =>
     Promise.resolve(
       Response.json({
         results: [],
-        has_more: true,
+        has_more: pages < 101,
         next_cursor: `cursor-${++pages}`,
       }),
     ),
   );
   await expect(
     notionProvider.browseResources({ id: 'connection', externalAccountId: bot }, tokens),
-  ).rejects.toThrow('notion_pagination_limit');
-  expect(pages).toBe(100);
+  ).resolves.toEqual([]);
+  expect(pages).toBe(102);
 });
 
 it('bounds oversized block trees before committing a page snapshot', async () => {

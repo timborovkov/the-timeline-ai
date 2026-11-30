@@ -35,7 +35,7 @@ const checkpoint = z.object({
   createdAfter: z.iso.datetime(),
   since: z.iso.datetime().optional(),
   cursor: z.string().optional(),
-  seenCursors: z.array(z.string()).max(10_000).optional(),
+  seenCursors: z.array(z.string()).optional(),
   startedAt: z.iso.datetime().optional(),
   inventoryAt: z.iso.datetime().optional(),
   inventory: z.boolean().optional(),
@@ -202,7 +202,6 @@ async function sync(input: SyncInput) {
     if (page.hasMore) {
       if (!page.cursor || seenCursors.has(page.cursor))
         throw new Error('granola_invalid_pagination');
-      if (seenCursors.size >= 10_000) throw new Error('granola_pagination_limit');
       seenCursors.add(page.cursor);
       const continuation = { resourceType: 'granola.folder', externalId: folder };
       const next = {

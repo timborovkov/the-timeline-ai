@@ -409,29 +409,26 @@ describe('githubProvider.browseResources', () => {
     );
   });
 
-  it.each(['orgs', 'repos'])(
-    'rejects incomplete %s discovery at the request limit',
-    async (surface) => {
-      const fetchMock = vi.fn((input: string | URL | Request) => {
-        const url = new URL(
-          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
-        );
-        const items =
-          url.pathname === `/user/${surface}`
-            ? Array.from({ length: 100 }, (_, index) => ({
-                login: `org-${url.searchParams.get('page')}-${index}`,
-                full_name: `org/repo-${url.searchParams.get('page')}-${index}`,
-              }))
-            : [];
-        return Promise.resolve(Response.json(items));
-      });
-      globalThis.fetch = Object.assign(fetchMock, { preconnect: vi.fn() });
-      await expect(
-        githubProvider.browseResources({} as never, { access_token: 'gho_token' }),
-      ).rejects.toThrow('exceeded the page limit');
-      expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(21);
-    },
-  );
+  it.each(['orgs', 'repos'])('discovers %s beyond twenty pages', async (surface) => {
+    const fetchMock = vi.fn((input: string | URL | Request) => {
+      const url = new URL(
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+      );
+      const items =
+        url.pathname === `/user/${surface}` && Number(url.searchParams.get('page')) <= 21
+          ? Array.from({ length: 100 }, (_, index) => ({
+              login: `org-${url.searchParams.get('page')}-${index}`,
+              full_name: `org/repo-${url.searchParams.get('page')}-${index}`,
+            }))
+          : [];
+      return Promise.resolve(Response.json(items));
+    });
+    globalThis.fetch = Object.assign(fetchMock, { preconnect: vi.fn() });
+    await expect(
+      githubProvider.browseResources({} as never, { access_token: 'gho_token' }),
+    ).resolves.toHaveLength(2100);
+    expect(fetchMock.mock.calls.length).toBe(23);
+  });
 
   it('surfaces GitHub primary rate limits with the provider retry time', async () => {
     vi.useFakeTimers();
@@ -3692,7 +3689,7 @@ describe('githubProvider.incrementalSync', () => {
 
     expect(writeEvents.mock.calls.flatMap(([events]) => events)).toHaveLength(102);
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/repos/acme/app/commits?sha=main&per_page=100&page=2'),
+      expect.stringContaining('/repos/acme/app/commits?sha=sha-001&per_page=100&page=2'),
       expect.any(Object),
     );
     expect(savedCursor(saveCursor, 'github.repo:acme/app:commits')).toMatchObject({
@@ -5248,7 +5245,7 @@ describe('githubProvider.incrementalSync', () => {
     });
   });
 
-  it('truncates oversized initial commit history and advances the high-water cursor', async () => {
+  it('checkpoints oversized initial commit history against its immutable head', async () => {
     const fetchMock = vi.fn<
       (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>
     >((input) => {
@@ -5257,7 +5254,11 @@ describe('githubProvider.incrementalSync', () => {
       const url = new URL(requestUrl);
       if (url.pathname.endsWith('/commits')) {
         return Promise.resolve(
-          jsonResponse(Array.from({ length: 100 }, (_, index) => commit(index + 1))),
+          jsonResponse(
+            url.searchParams.get('page') === '21'
+              ? [commit(2001)]
+              : Array.from({ length: 100 }, (_, index) => commit(index + 1)),
+          ),
         );
       }
       const base = emptyGithubFetch(input);
@@ -5282,8 +5283,32 @@ describe('githubProvider.incrementalSync', () => {
     });
 
     expect(recordAudit).toHaveBeenCalledWith(
-      'github_commit_history_truncated',
+      'github_initial_commit_checkpoint',
       expect.objectContaining({ repo: 'acme/app', pages: 20, highWaterSha: 'sha-001' }),
+    );
+    expect(savedCursor(saveCursor, 'github.repo:acme/app:commits')).toMatchObject({
+      initial_commit_scan: { head: 'sha-001', nextPage: 21 },
+    });
+    const saved = savedCursor(saveCursor, 'github.repo:acme/app:commits');
+    saveCursor.mockClear();
+    const writeEvents = vi.fn<SyncContext['writeEvents']>().mockResolvedValue([]);
+    await githubProvider.incrementalSync({
+      integration: {} as never,
+      tokens: installedTestTokens(),
+      selections: [{ kind: 'github.repo', externalId: 'acme/app' }],
+      target: { resourceType: 'github.repo', externalId: 'acme/app', surface: 'commits' },
+      ctx: {
+        writeEvents,
+        recordAudit,
+        saveCursor,
+        loadCursor: (key) => Promise.resolve(key === 'github.repo:acme/app:commits' ? saved : {}),
+        persistTokens: vi.fn(),
+      },
+    });
+    expect(writeEvents.mock.calls.flatMap(([events]) => events)).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('sha=sha-001&per_page=100&page=21'),
+      expect.any(Object),
     );
     expect(savedCursor(saveCursor, 'github.repo:acme/app:commits')).toMatchObject({
       last_sha: 'sha-001',

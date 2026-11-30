@@ -19,7 +19,6 @@ import {
 const api = 'https://api.notion.com/v1';
 const request = providerFetch('notion');
 const version = '2026-03-11';
-const MAX_PAGES_PER_LIST = 100;
 const MAX_REQUESTS_PER_RUN = 1_000;
 class ExpiredNotionCursor extends Error {}
 const uuid = z.uuid();
@@ -203,7 +202,6 @@ function nextCursor(batch: z.infer<typeof results>, seen: Set<string>) {
   if (!batch.has_more) return undefined;
   if (!batch.next_cursor || seen.has(batch.next_cursor)) throw new Error('notion_invalid_cursor');
   seen.add(batch.next_cursor);
-  if (seen.size >= MAX_PAGES_PER_LIST) throw new Error('notion_pagination_limit');
   return batch.next_cursor;
 }
 

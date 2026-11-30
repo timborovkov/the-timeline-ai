@@ -132,7 +132,6 @@ function granolaNextPage(
   if (!value.hasMore) return undefined;
   if (!value.cursor || seen.has(value.cursor)) throw new Error('granola_invalid_pagination');
   seen.add(value.cursor);
-  if (seen.size >= 100) throw new Error('granola_pagination_limit');
   return value.cursor;
 }
 

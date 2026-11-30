@@ -810,7 +810,8 @@ export const linearProvider: OAuthIntegrationProvider = {
       const linearTokens = await ensureAccessToken(tokens as LinearTokens, ctx);
       const all: { id: string; name: string; key: string }[] = [];
       let after: string | null = null;
-      for (let i = 0; i < 20; i++) {
+      const seen = new Set<string>();
+      for (;;) {
         const variables: Record<string, unknown> = { after };
         const query = `query Teams($after: String) {
         teams(first: 100, after: $after) {
@@ -831,11 +832,11 @@ export const linearProvider: OAuthIntegrationProvider = {
             label: `${t.name} (${t.key})`,
             kind: 'linear.team',
           }));
-        if (!data.teams.pageInfo.endCursor || data.teams.pageInfo.endCursor === after)
+        if (!data.teams.pageInfo.endCursor || seen.has(data.teams.pageInfo.endCursor))
           throw new Error('Linear team pagination cursor is invalid');
         after = data.teams.pageInfo.endCursor;
+        seen.add(after);
       }
-      throw new Error('Linear team list exceeded the page limit');
     },
   }),
 

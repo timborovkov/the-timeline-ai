@@ -174,7 +174,6 @@ async function sentryGetAll<T>(tokens: SentryTokens, path: string): Promise<T[]>
   while (next) {
     const key = new URL(next, API_BASE + '/').href;
     if (visited.has(key)) throw new Error('Sentry pagination cursor repeated');
-    if (visited.size >= 100) throw new Error('Sentry resource list exceeded the page limit');
     visited.add(key);
     const page = await sentryGetPage(tokens, next);
     items.push(...(page.items as T[]));

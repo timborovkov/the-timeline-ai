@@ -459,12 +459,19 @@ function isGithubAppInstallationListForbidden(err: unknown): boolean {
   );
 }
 
+function checkGithubPage(seen: Set<string>, identifiers: (string | number)[]) {
+  const signature = JSON.stringify(identifiers);
+  if (seen.has(signature)) throw new Error('Repeated GitHub resource page');
+  seen.add(signature);
+}
+
 async function loadGithubAppInstallations(
   tokens: GithubTokens,
 ): Promise<GithubInstallationSummary[]> {
   const installations: GithubInstallationSummary[] = [];
   try {
-    for (let page = 1; page <= 100; page++) {
+    const seenPages = new Set<string>();
+    for (let page = 1; ; page++) {
       const body = await ghGet<unknown>(
         tokens,
         `/user/installations?per_page=100&page=${page}`,
@@ -472,6 +479,10 @@ async function loadGithubAppInstallations(
         'user',
       );
       const batch = normalizeGithubInstallations(body);
+      checkGithubPage(
+        seenPages,
+        batch.map((item) => item.id),
+      );
       installations.push(...batch);
       if (batch.length < 100) return installations;
     }
@@ -486,7 +497,6 @@ async function loadGithubAppInstallations(
     }
     throw err;
   }
-  throw new Error('github_installation_discovery_incomplete: reconnect after reviewing App access');
 }
 
 function installationIdForRepo(tokens: GithubTokens, repo: string): string | null {
@@ -973,6 +983,7 @@ interface RepoCursor {
   last_sha?: string;
   /** Previous high-water sha we still need to find while draining a large commit burst. */
   commit_gap_target_sha?: string;
+  initial_commit_scan?: { head: string; nextPage: number };
   /** New high-water sha to promote once the commit gap has been drained. */
   commit_gap_high_water_sha?: string;
   /** GitHub `until` boundary used to continue draining a large commit burst. */
@@ -2268,7 +2279,7 @@ async function syncRepo(
   options: {
     mode: 'backfill' | 'incremental';
     legacyCursor?: RepoCursor;
-    conversationSurface?: GithubConversationSurface;
+    surface?: GithubConversationSurface | 'commits';
   },
   budget?: GithubRequestBudget,
 ): Promise<{ failures: GithubSurfaceFailure[]; continuations: SyncContinuation[] }> {
@@ -2289,9 +2300,11 @@ async function syncRepo(
         : [],
     );
   try {
-    if (options.conversationSurface === 'issue_comments') {
+    if (options.surface === 'commits') {
+      failures.push(...(await syncCommitsSurface(tokens, repo, ctx, legacyCursor, budget)));
+    } else if (options.surface === 'issue_comments') {
       conversations.push(await syncIssueCommentsSurface(tokens, repo, ctx, legacyCursor, budget));
-    } else if (options.conversationSurface === 'pr_review_comments') {
+    } else if (options.surface === 'pr_review_comments') {
       conversations.push(await syncReviewCommentsSurface(tokens, repo, ctx, legacyCursor, budget));
     } else {
       failures.push(...(await syncPullRequestsSurface(tokens, repo, ctx, legacyCursor, budget)));
@@ -2335,7 +2348,8 @@ async function syncPullRequestsSurface(
   const failures: GithubSurfaceFailure[] = [];
   for (const state of ['open', 'closed'] as const) {
     try {
-      for (let page = 1; page <= MAX_SYNC_PAGES; page++) {
+      const seenPages = new Set<string>();
+      for (let page = 1; ; page++) {
         const path = `/repos/${repo}/pulls?state=${state}&sort=updated&direction=desc&per_page=100&page=${String(page)}`;
         const conditionalKey = githubConditionalPathKey('prs', path);
         const conditional =
@@ -2359,6 +2373,10 @@ async function syncPullRequestsSurface(
             ? conditional.data
             : await ghGet<GhPullRequest[]>(tokens, path, budget);
         if (prs.length === 0) break;
+        checkGithubPage(
+          seenPages,
+          prs.map((item) => item.id),
+        );
         const updated = prs.filter((p) => Date.parse(p.updated_at) > Date.parse(prsSince));
         const filtered = updated.filter(
           (pr) => !pr.merged_at || Date.parse(pr.merged_at) >= Date.parse(cursor.history_floor),
@@ -2383,13 +2401,18 @@ async function syncPullRequestsSurface(
           // Also fetch reviews for these PRs.
           for (const pr of filtered) {
             try {
-              for (let reviewPage = 1; reviewPage <= MAX_SYNC_PAGES; reviewPage++) {
+              const seenPages = new Set<string>();
+              for (let reviewPage = 1; ; reviewPage++) {
                 const reviews = await ghGet<GhReview[]>(
                   tokens,
                   `/repos/${repo}/pulls/${String(pr.number)}/reviews?per_page=100&page=${String(reviewPage)}`,
                   budget,
                 );
                 if (reviews.length === 0) break;
+                checkGithubPage(
+                  seenPages,
+                  reviews.map((item) => item.id),
+                );
                 const reviewEvents = reviews
                   .filter(
                     (review) =>
@@ -2400,14 +2423,6 @@ async function syncPullRequestsSurface(
                   .filter((e): e is IntegrationEvent => e !== null);
                 if (reviewEvents.length > 0) await ctx.writeEvents(reviewEvents);
                 if (reviews.length < 100) break;
-                if (reviewPage === MAX_SYNC_PAGES) {
-                  failures.push({
-                    repo,
-                    surface: 'prs',
-                    area: `reviews:${String(pr.number)}:page_cap`,
-                    error: `hit ${String(MAX_SYNC_PAGES)} review pages without reaching the end`,
-                  });
-                }
               }
             } catch (err) {
               if (isGithubRateLimitError(err)) throw err;
@@ -2426,14 +2441,6 @@ async function syncPullRequestsSurface(
           next.since = maxIso(next.since, pr.updated_at);
         }
         if (updated.length < prs.length || prs.length < 100) break;
-        if (page === MAX_SYNC_PAGES) {
-          failures.push({
-            repo,
-            surface: 'prs',
-            area: `prs:${state}:page_cap`,
-            error: `hit ${String(MAX_SYNC_PAGES)} pages without reaching cursor`,
-          });
-        }
       }
     } catch (err) {
       if (isGithubRateLimitError(err)) throw err;
@@ -2467,7 +2474,8 @@ async function syncIssuesSurface(
   const issuesSince = maxIso(cursor.issues_since ?? legacySince, cursor.history_floor);
   const failures: GithubSurfaceFailure[] = [];
   try {
-    for (let page = 1; page <= MAX_SYNC_PAGES; page++) {
+    const seenPages = new Set<string>();
+    for (let page = 1; ; page++) {
       const path = `/repos/${repo}/issues?state=all&since=${encodeURIComponent(issuesSince)}&sort=updated&direction=desc&per_page=100&page=${String(page)}`;
       const conditionalKey = githubConditionalPathKey('issues', path);
       const conditional =
@@ -2491,6 +2499,10 @@ async function syncIssuesSurface(
           ? conditional.data
           : await ghGet<GhIssue[]>(tokens, path, budget);
       if (issues.length === 0) break;
+      checkGithubPage(
+        seenPages,
+        issues.map((item) => item.id),
+      );
       const lifecycles = { ...(next.issue_lifecycles ?? {}) };
       const issueEvents = issues
         .map((i) => {
@@ -2517,14 +2529,6 @@ async function syncIssuesSurface(
         next.since = maxIso(next.since, i.updated_at);
       }
       if (issues.length < 100) break;
-      if (page === MAX_SYNC_PAGES) {
-        failures.push({
-          repo,
-          surface: 'issues',
-          area: 'issues:page_cap',
-          error: `hit ${String(MAX_SYNC_PAGES)} pages without reaching the end`,
-        });
-      }
     }
   } catch (err) {
     if (isGithubRateLimitError(err)) throw err;
@@ -2870,7 +2874,8 @@ async function syncReleasesSurface(
     const hasReleaseSince = Boolean(cursor.releases_since);
     const legacyLastReleaseId = cursor.last_release_id ?? 0;
     const conditionalKey = githubConditionalRequestKey('releases');
-    for (let page = 1; page <= MAX_SYNC_PAGES; page++) {
+    const seenPages = new Set<string>();
+    for (let page = 1; ; page++) {
       const path = `/repos/${repo}/releases?per_page=100&page=${String(page)}`;
       const conditional =
         mode === 'incremental' && page === 1
@@ -2893,6 +2898,10 @@ async function syncReleasesSurface(
           ? conditional.data
           : await ghGet<GhRelease[]>(tokens, path, budget);
       if (releases.length === 0) break;
+      checkGithubPage(
+        seenPages,
+        releases.map((item) => item.id),
+      );
       const newReleases = releases.filter((r) => {
         const releaseTs = r.published_at ?? r.created_at;
         return (
@@ -2918,14 +2927,6 @@ async function syncReleasesSurface(
         }
       }
       if (newReleases.length === 0 || releases.length < 100) break;
-      if (page === MAX_SYNC_PAGES) {
-        failures.push({
-          repo,
-          surface: 'releases',
-          area: 'releases:page_cap',
-          error: `hit ${String(MAX_SYNC_PAGES)} pages without reaching the end`,
-        });
-      }
     }
   } catch (err) {
     if (isGithubRateLimitError(err)) throw err;
@@ -2968,9 +2969,14 @@ async function syncCommitsSurface(
       ? `&until=${encodeURIComponent(cursor.commit_gap_until)}`
       : '';
     const sinceParam = `&since=${encodeURIComponent(cursor.history_floor)}`;
-    const canUseConditionalCommits = !cursor.commit_gap_target_sha && !cursor.commit_gap_until;
-    for (let page = 1; page <= MAX_SYNC_PAGES; page++) {
-      const path = `/repos/${repo}/commits?sha=${encodeURIComponent(meta.default_branch)}&per_page=100&page=${String(page)}${untilParam}${sinceParam}`;
+    const initial = cursor.initial_commit_scan;
+    if (initial) newest = initial.head;
+    const firstPage = initial?.nextPage ?? 1;
+    const canUseConditionalCommits = !initial && !gapTargetSha && !cursor.commit_gap_until;
+    for (let offset = 0; offset < MAX_SYNC_PAGES; offset++) {
+      const page = firstPage + offset;
+      const ref = (!lastSha && newest) || meta.default_branch;
+      const path = `/repos/${repo}/commits?sha=${encodeURIComponent(ref)}&per_page=100&page=${String(page)}${untilParam}${sinceParam}`;
       const conditionalKey = githubConditionalPathKey('commits', path);
       const conditional =
         canUseConditionalCommits && page === 1
@@ -3015,7 +3021,7 @@ async function syncCommitsSurface(
         reachedCommitEnd = true;
         break;
       }
-      if (page === MAX_SYNC_PAGES) {
+      if (offset + 1 === MAX_SYNC_PAGES) {
         if (lastSha) {
           next.commit_gap_target_sha = lastSha;
           if (newest) next.commit_gap_high_water_sha = newest;
@@ -3028,8 +3034,9 @@ async function syncCommitsSurface(
             oldestProcessedAt: oldestProcessedAt ?? null,
             pages: MAX_SYNC_PAGES,
           });
-        } else {
-          await ctx.recordAudit('github_commit_history_truncated', {
+        } else if (newest) {
+          next.initial_commit_scan = { head: newest, nextPage: page + 1 };
+          await ctx.recordAudit('github_initial_commit_checkpoint', {
             repo,
             highWaterSha: newest ?? null,
             oldestProcessedAt: oldestProcessedAt ?? null,
@@ -3045,13 +3052,15 @@ async function syncCommitsSurface(
         promotedSha: newest ?? null,
       });
     }
-    if (newest && (!lastSha || sawLastSha || reachedCommitEnd)) {
+    if (newest && (sawLastSha || reachedCommitEnd)) {
+      delete next.initial_commit_scan;
       next.last_sha = newest;
       clearCommitGap(next);
     }
   } catch (err) {
     if (isGithubRateLimitError(err)) throw err;
     if (isGithubEmptyRepositoryError(err)) {
+      delete next.initial_commit_scan;
       delete next.last_sha;
       clearCommitGap(next);
     } else {
@@ -3065,7 +3074,15 @@ async function syncCommitsSurface(
     }
   }
   if (failures.length === 0) {
-    await saveRepoSurfaceCursor(ctx, repo, 'commits', next);
+    if (next.initial_commit_scan && ctx.saveCursorWithContinuations) {
+      await ctx.saveCursorWithContinuations(
+        repoSurfaceResourceType(repo, 'commits'),
+        markPolled(next),
+        [{ resourceType: 'github.repo', externalId: repo, surface: 'commits' }],
+      );
+    } else {
+      await saveRepoSurfaceCursor(ctx, repo, 'commits', next);
+    }
   } else {
     await saveRepoSurfaceFailure(ctx, repo, 'commits', cursor, summarizeSurfaceFailures(failures));
   }
@@ -3089,7 +3106,8 @@ async function syncWorkflowRunsSurface(
   const failures: GithubSurfaceFailure[] = [];
   try {
     const conditionalKey = githubConditionalRequestKey('workflow_runs');
-    for (let page = 1; page <= MAX_SYNC_PAGES; page++) {
+    const seenPages = new Set<string>();
+    for (let page = 1; ; page++) {
       const path = `/repos/${repo}/actions/runs?per_page=100&page=${String(page)}`;
       const conditional =
         mode === 'incremental' && page === 1
@@ -3113,6 +3131,10 @@ async function syncWorkflowRunsSurface(
           : await ghGet<{ workflow_runs: GhWorkflowRun[] }>(tokens, path, budget);
       const workflowRuns = runs.workflow_runs;
       if (workflowRuns.length === 0) break;
+      checkGithubPage(
+        seenPages,
+        workflowRuns.map((item) => item.id),
+      );
       const filtered = workflowRuns.filter(
         (r) => Date.parse(r.updated_at) > Date.parse(workflowRunsSince),
       );
@@ -3124,14 +3146,6 @@ async function syncWorkflowRunsSurface(
         }
       }
       if (filtered.length === 0 || workflowRuns.length < 100) break;
-      if (page === MAX_SYNC_PAGES) {
-        failures.push({
-          repo,
-          surface: 'workflow_runs',
-          area: 'workflow_runs:page_cap',
-          error: `hit ${String(MAX_SYNC_PAGES)} pages without reaching the end`,
-        });
-      }
     }
   } catch (err) {
     if (isGithubRateLimitError(err)) throw err;
@@ -3170,7 +3184,8 @@ async function listOrgRepos(
   budget?: GithubRequestBudget,
 ): Promise<string[]> {
   const repos: string[] = [];
-  for (let page = 1; page <= 20; page++) {
+  const seenRepoPages = new Set<string>();
+  for (let page = 1; ; page++) {
     const batch = await ghGet<GhRepo[]>(
       tokens,
       `/orgs/${encodeURIComponent(org)}/repos?type=all&sort=updated&direction=desc&per_page=100&page=${String(page)}`,
@@ -3178,10 +3193,13 @@ async function listOrgRepos(
       'user',
     );
     if (!Array.isArray(batch)) throw new Error('GitHub returned an invalid repository list');
+    checkGithubPage(
+      seenRepoPages,
+      batch.map((item) => item.full_name),
+    );
     repos.push(...batch.map((repo) => repo.full_name));
     if (batch.length < 100) return repos;
   }
-  throw new Error('GitHub organization repository list exceeded the page limit');
 }
 
 async function expandGithubSelections(
@@ -3345,7 +3363,8 @@ export const githubProvider: OAuthIntegrationProvider = {
       if (ctx && !ctx.refreshTokens)
         ghTokens = await persistUpdatedGithubTokens(ctx, original, ghTokens);
       const orgs: GhOrg[] = [];
-      for (let page = 1; page <= 20; page++) {
+      const seenOrgPages = new Set<string>();
+      for (let page = 1; ; page++) {
         const batch = await ghGet<GhOrg[]>(
           ghTokens,
           `/user/orgs?per_page=100&page=${String(page)}`,
@@ -3353,9 +3372,12 @@ export const githubProvider: OAuthIntegrationProvider = {
           'user',
         );
         if (!Array.isArray(batch)) throw new Error('GitHub returned an invalid organization list');
+        checkGithubPage(
+          seenOrgPages,
+          batch.map((item) => item.login),
+        );
         orgs.push(...batch);
         if (batch.length < 100) break;
-        if (page === 20) throw new Error('GitHub organization list exceeded the page limit');
       }
       const orgResources = orgs.map((org) => ({
         externalId: org.login,
@@ -3363,13 +3385,17 @@ export const githubProvider: OAuthIntegrationProvider = {
         kind: 'github.org',
       }));
       const all: GhRepo[] = [];
-      for (let page = 1; page <= 20; page++) {
+      const seenRepoPages = new Set<string>();
+      for (let page = 1; ; page++) {
         const path = `/user/repos?sort=updated&direction=desc&per_page=100&page=${String(page)}`;
         const batch = await ghGet<GhRepo[]>(ghTokens, path, undefined, 'user');
         if (!Array.isArray(batch)) throw new Error('GitHub returned an invalid repository list');
+        checkGithubPage(
+          seenRepoPages,
+          batch.map((item) => item.full_name),
+        );
         all.push(...batch);
         if (batch.length < 100) break;
-        if (page === 20) throw new Error('GitHub repository list exceeded the page limit');
       }
       return [
         ...orgResources,
@@ -3438,9 +3464,11 @@ export const githubProvider: OAuthIntegrationProvider = {
     const repos = await expandGithubSelections(fresh, selections, ctx, history?.days === 0, budget);
     const failures: GithubSurfaceFailure[] = [];
     const continuations: SyncContinuation[] = [];
-    const targetConversationSurface =
+    const targetSurface =
       target?.resourceType === 'github.repo'
-        ? githubConversationSurface(target.surface)
+        ? target.surface === 'commits'
+          ? 'commits'
+          : githubConversationSurface(target.surface)
         : undefined;
     const logContext = {
       integrationId: integration.id,
@@ -3462,9 +3490,7 @@ export const githubProvider: OAuthIntegrationProvider = {
             {
               mode: 'incremental',
               legacyCursor,
-              ...(targetConversationSurface
-                ? { conversationSurface: targetConversationSurface }
-                : {}),
+              ...(targetSurface && { surface: targetSurface }),
             },
             budget,
           );

@@ -105,36 +105,33 @@ describe('mondayProvider', () => {
     ).rejects.toThrow('Monday account identity unavailable');
   });
 
-  it.each(['boards', 'docs'])(
-    'fails instead of returning a truncated %s resource list',
-    async (kind) => {
-      let pages = 0;
-      vi.stubGlobal(
-        'fetch',
-        vi.fn((_input: string | URL, init?: RequestInit) => {
-          const requested = requestPayload(init).query.includes('boards(') ? 'boards' : 'docs';
-          if (requested === kind) pages++;
-          return Promise.resolve(
-            jsonResponse({
-              data: {
-                [requested]:
-                  requested === kind
-                    ? Array.from({ length: 100 }, (_, index) => ({
-                        id: `${pages}-${index}`,
-                        name: 'Resource',
-                      }))
-                    : [],
-              },
-            }),
-          );
-        }),
-      );
-      await expect(
-        mondayProvider.browseResources({} as never, { access_token: 'token' }),
-      ).rejects.toThrow('list exceeded the page limit');
-      expect(pages).toBe(kind === 'boards' ? 100 : 25);
-    },
-  );
+  it.each(['boards', 'docs'])('reads %s discovery through the last page', async (kind) => {
+    let pages = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: string | URL, init?: RequestInit) => {
+        const requested = requestPayload(init).query.includes('boards(') ? 'boards' : 'docs';
+        if (requested === kind) pages++;
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              [requested]:
+                requested === kind && pages <= 101
+                  ? Array.from({ length: 100 }, (_, index) => ({
+                      id: `${pages}-${index}`,
+                      name: 'Resource',
+                    }))
+                  : [],
+            },
+          }),
+        );
+      }),
+    );
+    await expect(
+      mondayProvider.browseResources({} as never, { access_token: 'token' }),
+    ).resolves.toHaveLength(10100);
+    expect(pages).toBe(102);
+  });
 
   it.each(['http', 'graphql', 'invalid-json'])(
     'does not expose raw %s provider errors',

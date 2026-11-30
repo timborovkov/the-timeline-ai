@@ -96,17 +96,17 @@ afterEach(() => {
 });
 
 describe('Granola capture', () => {
-  it('bounds folder and transcript pagination without returning partial data', async () => {
+  it('reads folder and transcript pages past the former ceiling', async () => {
     for (const kind of ['folders', 'transcript']) {
       let calls = 0;
       vi.stubGlobal(
         'fetch',
-        vi.fn(() => json({ [kind]: [], hasMore: true, cursor: `page-${++calls}` })),
+        vi.fn(() => json({ [kind]: [], hasMore: ++calls < 102, cursor: `page-${calls}` })),
       );
       const result =
         kind === 'folders' ? listGranolaFolders(tokens) : getGranolaTranscript(tokens, note.id);
-      await expect(result).rejects.toThrow('granola_pagination_limit');
-      expect(calls).toBe(100);
+      expect(await result).toEqual(kind === 'folders' ? [] : null);
+      expect(calls).toBe(102);
     }
   });
 

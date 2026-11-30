@@ -20,6 +20,8 @@ await vi.mock(
 
 const { PGlite } = await import('@electric-sql/pglite');
 const {
+  artifactClusters,
+  artifactEvidenceAssociations,
   agentSuggestionEvidence,
   agentSuggestionItems,
   agentSuggestions,
@@ -1060,6 +1062,32 @@ describe('GitHub task proposal persistence', () => {
       })
       .returning();
     if (!task) throw new Error('task insert failed');
+
+    // A full page of newer, unrelated associations must not hide the eligible PR.
+    const [association] = await db.select().from(artifactEvidenceAssociations).limit(1);
+    if (!association) throw new Error('Missing captured work association');
+    const clusters = await db
+      .insert(artifactClusters)
+      .values(
+        Array.from({ length: 205 }, (_, index) => ({
+          teamId: TEAM_ID,
+          artifactType: 'task' as const,
+          canonicalName: 'Earlier source ' + index,
+        })),
+      )
+      .returning({ id: artifactClusters.id });
+    await db.insert(artifactEvidenceAssociations).values(
+      clusters.map(({ id }, index) => ({
+        teamId: TEAM_ID,
+        clusterId: id,
+        evidenceId: association.evidenceId,
+        role: association.role,
+        strength: association.strength,
+        associationSource: association.associationSource,
+        metadata: { provider: 'linear', external_object_id: 'a-issue-' + index },
+        dedupeKey: 'other-association-' + index,
+      })),
+    );
 
     await proposeGithubTaskUpdatesForTeam({ db: db as never, teamId: TEAM_ID });
 

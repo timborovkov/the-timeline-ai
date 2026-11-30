@@ -2455,12 +2455,15 @@ async function fetchDocsPage(tokens: MondayTokens, page: number): Promise<Monday
 
 async function listDocs(tokens: MondayTokens): Promise<MondayDoc[]> {
   const docs: MondayDoc[] = [];
-  for (let page = 1; page <= 25; page++) {
+  const seenPages = new Set<string>();
+  for (let page = 1; ; page++) {
     const batch = await fetchDocsPage(tokens, page);
+    const pageKey = JSON.stringify(batch.map((item) => item.id));
+    if (seenPages.has(pageKey)) throw new Error('Repeated monday resource page');
+    seenPages.add(pageKey);
     docs.push(...batch);
     if (batch.length < DOC_PAGE_LIMIT) return docs;
   }
-  throw new Error('Monday document list exceeded the page limit');
 }
 
 async function selectedDocMetadata(
@@ -2510,14 +2513,17 @@ async function fetchBoardsPage(
 async function listBoards(tokens: MondayTokens): Promise<MondayBoard[]> {
   const boards: MondayBoard[] = [];
   let includeWorkspace = true;
-  for (let page = 1; page <= 100; page++) {
+  const seenPages = new Set<string>();
+  for (let page = 1; ; page++) {
     const result = await fetchBoardsPage(tokens, page, includeWorkspace);
     includeWorkspace = result.includeWorkspace;
     const batch = result.boards;
+    const pageKey = JSON.stringify(batch.map((item) => item.id));
+    if (seenPages.has(pageKey)) throw new Error('Repeated monday resource page');
+    seenPages.add(pageKey);
     boards.push(...batch);
     if (batch.length < BOARD_PAGE_LIMIT) return boards;
   }
-  throw new Error('Monday board list exceeded the page limit');
 }
 
 function isSubitemsBoard(board: MondayBoard): boolean {
