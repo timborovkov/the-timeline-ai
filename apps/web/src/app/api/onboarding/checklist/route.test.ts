@@ -122,7 +122,7 @@ describe('/api/onboarding/checklist', () => {
         { key: 'daily_digest', label: 'Set up daily digests', completed: false },
         {
           key: 'first_integration',
-          label: 'Connect a source, webhook, or MCP',
+          label: 'Connect a source or webhook',
           completed: false,
         },
       ],
