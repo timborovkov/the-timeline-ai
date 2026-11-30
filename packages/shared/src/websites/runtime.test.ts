@@ -198,9 +198,9 @@ it('waits for a completion notification, deduplicates it, and resumes the existi
   const { WebsiteCrawlPending } = await import('#src/onboarding/website-scan.js');
   const { acceptFirecrawlWebhook } = await import('#src/websites/webhook.js');
   const { scope, run } = await fixture();
-  scan.mockImplementationOnce(async (_url, deps = {}) => {
-    expect(deps.webhook?.events).toEqual(['completed']);
-    await deps.onCrawlStarted?.('crawl-fixture');
+  scan.mockImplementationOnce(async (_url, deps?: ScanModule.WebsiteScanDeps) => {
+    expect(deps?.webhook?.events).toEqual(['completed']);
+    await deps?.onCrawlStarted?.('crawl-fixture');
     throw new WebsiteCrawlPending();
   });
   expect(await processPersistentWebsiteScan(db, TEAM, USER, run.id)).toBe(true);
@@ -241,8 +241,8 @@ it('recovers a missed completion notification through the scheduler without star
   const { WebsiteCrawlPending } = await import('#src/onboarding/website-scan.js');
   const { tickWebsiteSchedules } = await import('#src/websites/scheduler.js');
   const { scope, run } = await fixture();
-  scan.mockImplementationOnce(async (_url, deps = {}) => {
-    await deps.onCrawlStarted?.('crawl-recovery');
+  scan.mockImplementationOnce(async (_url, deps?: ScanModule.WebsiteScanDeps) => {
+    await deps?.onCrawlStarted?.('crawl-recovery');
     throw new WebsiteCrawlPending();
   });
   await processPersistentWebsiteScan(db, TEAM, USER, run.id);

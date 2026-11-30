@@ -11,7 +11,8 @@ from main, including native HubSpot, Notion and Granola, and then fast-forwarded
 `165b396d` on November 30. All audit work was preserved. The last upstream change
 removed raw evidence artifacts and standardized unrelated Tailwind classes; it did
 not conflict with this work. The owner authorized PR publication and CI on November
-30. No deployment, provider-setting change or live customer mutation was performed.
+30; the changes are published in [PR #649](https://github.com/timborovkov/the-timeline-ai/pull/649).
+No deployment, provider-setting change or live customer mutation was performed.
 
 This is dated evidence, not a replacement for the [integration contract](../setup/integrations.md),
 [delivery architecture](../relational-memory.md#integration-delivery), or
@@ -171,11 +172,11 @@ changed. Web route types regenerate successfully.
 
 Earlier local typecheck failures used stale package-level dependency links from a
 previous installation, including PostgreSQL and LangSmith. Removing the generated
-links and reinstalling with the frozen Bun lockfile resolved the database errors;
-full typechecking and GitHub CI are pending at publication. The live-canary script
-has pre-existing analyzer findings outside its changed version literal. No
-repository-wide green check is claimed. Runtime tests use Bun; native Bun lint is
-the supported analyzer.
+links and reinstalling with the frozen Bun lockfile resolved those errors. Two new
+Firecrawl test mocks also needed to accept the scan function's optional dependency
+argument. Full local typechecking, built-package import checks and formatting now
+pass; GitHub CI is in progress. Runtime tests use Bun; native Bun lint is the
+supported analyzer.
 
 No live OAuth rotation, provider-console registration, paid crawl, meeting bot,
 SMTP delivery or production webhook was exercised. Synthetic tests and PGlite do
