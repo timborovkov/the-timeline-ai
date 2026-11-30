@@ -39,6 +39,13 @@ import { and, desc, eq, exists, inArray, isNotNull, isNull, lte, ne, or, sql } f
 import { decryptJson, encryptJson } from '#src/crypto/secrets.js';
 import { getEnv } from '#src/env.js';
 import {
+  DEFAULT_GITHUB_HISTORY_DAYS,
+  GITHUB_HISTORY_RESOURCE,
+  githubHistoryDaysSchema,
+  githubHistoryCursorSchema,
+} from '#src/integrations/github-history.js';
+import { linkSelectedGithubProjects } from '#src/integrations/github-projects.js';
+import {
   cleanupUncoveredDriveTrackedFiles,
   deleteDriveSnapshotsForFile as deleteDriveFileSnapshots,
   deleteDriveSnapshotsForIntegration,
@@ -1853,7 +1860,14 @@ export function createIntegrationScope(deps: {
   async function activateSharedResources(input: {
     providerConnectionId: string;
     resourceShareIds: string[];
-  }): Promise<IntegrationRow & { addedSelectionCount: number; removedSelectionCount: number }> {
+    githubHistoryDays?: number;
+  }): Promise<
+    IntegrationRow & {
+      addedSelectionCount: number;
+      removedSelectionCount: number;
+      historyExpanded: boolean;
+    }
+  > {
     await ensureMember('admin');
     const connectionRows = await db
       .select()
@@ -1897,6 +1911,7 @@ export function createIntegrationScope(deps: {
         throw new Error('Granola selected folders are no longer accessible');
     }
 
+    const postCommitEffects: (() => void | Promise<void>)[] = [];
     const replacedIntegrationIds = new Set<string>();
     if (shares.length > 0) {
       const sourcePathConditions = shares.map((share) =>
@@ -2003,28 +2018,54 @@ export function createIntegrationScope(deps: {
         .returning();
       const integration = integrationRows[0];
       if (!integration) throw new Error('Failed to activate sources');
+      let historyExpanded = false;
+      if (connection.provider === 'github' && shares.length > 0) {
+        const [state] = await tx
+          .select({ cursor: integrationSyncState.cursor })
+          .from(integrationSyncState)
+          .where(
+            and(
+              eq(integrationSyncState.integrationId, integration.id),
+              eq(integrationSyncState.resourceType, GITHUB_HISTORY_RESOURCE),
+            ),
+          );
+        const prior = githubHistoryCursorSchema.safeParse(state?.cursor).data;
+        const previousDays = prior?.days ?? DEFAULT_GITHUB_HISTORY_DAYS;
+        const days = githubHistoryDaysSchema.parse(input.githubHistoryDays ?? previousDays);
+        if (!prior || days !== previousDays) {
+          const cursor = { days, since: new Date(Date.now() - days * 86_400_000).toISOString() };
+          await tx
+            .insert(integrationSyncState)
+            .values({
+              integrationId: integration.id,
+              resourceType: GITHUB_HISTORY_RESOURCE,
+              cursor,
+            })
+            .onConflictDoUpdate({
+              target: [integrationSyncState.integrationId, integrationSyncState.resourceType],
+              set: { cursor },
+            });
+          historyExpanded = days > previousDays;
+        }
+      }
+
       const existingSelections = await tx
         .select({
           selectionKind: integrationSelections.selectionKind,
           externalId: integrationSelections.externalId,
           linkedObjectId: integrationSelections.linkedObjectId,
+          createdAt: integrationSelections.createdAt,
         })
         .from(integrationSelections)
         .where(eq(integrationSelections.integrationId, integration.id));
-      const links = new Map(
-        existingSelections.map((row) => [
-          `${row.selectionKind}\x00${row.externalId}`,
-          row.linkedObjectId,
-        ]),
-      );
-      const existingSelectionKeys = new Set(
-        existingSelections.map((row) => `${row.selectionKind}\x00${row.externalId}`),
+      const priorByKey = new Map(
+        existingSelections.map((row) => [`${row.selectionKind}\x00${row.externalId}`, row]),
       );
       const selectedSelectionKeys = new Set(
         shares.map((share) => `${share.resourceKind}\x00${share.externalId}`),
       );
       const addedSelectionCount = shares.filter(
-        (share) => !existingSelectionKeys.has(`${share.resourceKind}\x00${share.externalId}`),
+        (share) => !priorByKey.has(`${share.resourceKind}\x00${share.externalId}`),
       ).length;
       const removedSelectionCount = existingSelections.filter(
         (selection) =>
@@ -2084,14 +2125,26 @@ export function createIntegrationScope(deps: {
             selectionKind: share.resourceKind,
             externalId: share.externalId,
             externalLabel: share.externalLabel,
-            linkedObjectId: links.get(`${share.resourceKind}\x00${share.externalId}`) ?? null,
+            linkedObjectId:
+              priorByKey.get(`${share.resourceKind}\x00${share.externalId}`)?.linkedObjectId ??
+              null,
+            createdAt: priorByKey.get(`${share.resourceKind}\x00${share.externalId}`)?.createdAt,
           })),
         );
       }
+      if (connection.provider === 'github')
+        await linkSelectedGithubProjects(
+          tx as unknown as Db,
+          teamId,
+          userId,
+          integration.id,
+          db,
+          postCommitEffects,
+        );
       if (connection.provider === 'granola') {
         const activatedAt = Date.now();
         for (const share of shares) {
-          if (existingSelectionKeys.has(`${share.resourceKind}\x00${share.externalId}`)) continue;
+          if (priorByKey.has(`${share.resourceKind}\x00${share.externalId}`)) continue;
           if (!['30_days', 'new_only'].includes(share.captureHistory ?? ''))
             throw new Error('granola_capture_consent_required');
           await tx
@@ -2142,11 +2195,18 @@ export function createIntegrationScope(deps: {
         targetType: 'integration',
         targetId: integration.id,
         targetVisibility: 'team',
-        metadata: { field: 'active_source_paths', selection_count: shares.length },
+        metadata: {
+          field: 'active_source_paths',
+          selection_count: shares.length,
+          ...(connection.provider === 'github' && input.githubHistoryDays !== undefined
+            ? { github_history_days: input.githubHistoryDays }
+            : {}),
+        },
       });
-      return { integration, addedSelectionCount, removedSelectionCount };
+      return { integration, addedSelectionCount, removedSelectionCount, historyExpanded };
     });
-    const { integration, addedSelectionCount, removedSelectionCount } = activation;
+    for (const effect of postCommitEffects) await effect();
+    const { integration, addedSelectionCount, removedSelectionCount, historyExpanded } = activation;
     await adminResolveConnectionAttention(db, teamId, {
       integrationId: integration.id,
       categories: ['needs_new_owner'],
@@ -2159,7 +2219,7 @@ export function createIntegrationScope(deps: {
         }),
       ),
     );
-    return { ...integration, addedSelectionCount, removedSelectionCount };
+    return { ...integration, addedSelectionCount, removedSelectionCount, historyExpanded };
   }
 
   async function listConnectionAttention() {
@@ -2199,6 +2259,7 @@ export function createIntegrationScope(deps: {
     await ensureMember('admin');
     const integration = await getIntegration(integrationId);
     if (!integration) throw new Error('Integration not found');
+    const postCommitEffects: (() => void | Promise<void>)[] = [];
     // Replace strategy: simpler than diffing and idempotent on resync.
     await db.transaction(async (tx) => {
       if (isBoardImportProvider(integration.provider)) await lockBoardImports(tx, teamId);
@@ -2207,11 +2268,12 @@ export function createIntegrationScope(deps: {
           selectionKind: integrationSelections.selectionKind,
           externalId: integrationSelections.externalId,
           linkedObjectId: integrationSelections.linkedObjectId,
+          createdAt: integrationSelections.createdAt,
         })
         .from(integrationSelections)
         .where(eq(integrationSelections.integrationId, integrationId));
-      const links = new Map(
-        existing.map((row) => [`${row.selectionKind}\x00${row.externalId}`, row.linkedObjectId]),
+      const priorByKey = new Map(
+        existing.map((row) => [`${row.selectionKind}\x00${row.externalId}`, row]),
       );
       const nextKeys = new Set(selections.map((s) => `${s.kind}\x00${s.externalId}`));
       const dropped = existing.filter(
@@ -2223,7 +2285,9 @@ export function createIntegrationScope(deps: {
           remainingSelections: selections.map((selection) => ({
             kind: selection.kind,
             externalId: selection.externalId,
-            linkedObjectId: links.get(`${selection.kind}\x00${selection.externalId}`) ?? null,
+            linkedObjectId:
+              priorByKey.get(`${selection.kind}\x00${selection.externalId}`)?.linkedObjectId ??
+              null,
           })),
           droppedSelections: dropped,
         });
@@ -2238,10 +2302,20 @@ export function createIntegrationScope(deps: {
             selectionKind: s.kind,
             externalId: s.externalId,
             externalLabel: s.label ?? null,
-            linkedObjectId: links.get(`${s.kind}\x00${s.externalId}`) ?? null,
+            linkedObjectId: priorByKey.get(`${s.kind}\x00${s.externalId}`)?.linkedObjectId ?? null,
+            createdAt: priorByKey.get(`${s.kind}\x00${s.externalId}`)?.createdAt,
           })),
         );
       }
+      if (integration.provider === 'github')
+        await linkSelectedGithubProjects(
+          tx as unknown as Db,
+          teamId,
+          userId,
+          integrationId,
+          db,
+          postCommitEffects,
+        );
       await pauseUnavailableImports(
         tx,
         teamId,
@@ -2258,6 +2332,7 @@ export function createIntegrationScope(deps: {
         metadata: { field: 'selections', selection_count: selections.length },
       });
     });
+    for (const effect of postCommitEffects) await effect();
   }
 
   async function listTeamDriveExtractCursors(
@@ -4040,7 +4115,13 @@ export async function adminListSelections(
   db: Db,
   integrationId: string,
 ): Promise<
-  { kind: string; externalId: string; label: string | null; linkedObjectId: string | null }[]
+  {
+    kind: string;
+    externalId: string;
+    label: string | null;
+    linkedObjectId: string | null;
+    selectedAt?: Date;
+  }[]
 > {
   const rows = await db
     .select()
@@ -4051,6 +4132,7 @@ export async function adminListSelections(
     externalId: r.externalId,
     label: r.externalLabel,
     linkedObjectId: r.linkedObjectId,
+    ...(r.selectionKind.startsWith('github.') && { selectedAt: r.createdAt }),
   }));
 }
 

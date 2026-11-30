@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
   agentSuggestionItems,
   agentSuggestions,
@@ -5,6 +7,7 @@ import {
   artifactEvidenceAssociations,
   entities,
   integrations,
+  integrationSelections,
   providerConnections,
   rawEvents,
   teamMembers,
@@ -327,8 +330,19 @@ function isNativeTrackerCompletion(work: CapturedWorkItem): boolean {
     ((work.provider === 'linear' && work.eventType === 'issue.completed') ||
       (work.provider === 'monday' && work.eventType === 'item.updated') ||
       (work.provider === 'github' &&
-        work.github?.kind === 'issue' &&
-        work.eventType === 'issue.closed'))
+        ((work.github?.kind === 'issue' && work.eventType === 'issue.closed') ||
+          isMergedPullRequest(work))))
+  );
+}
+
+function isMergedPullRequest(
+  work: CapturedWorkItem,
+): work is CapturedWorkItem & { github: GithubWorkItem } {
+  return (
+    work.github?.kind === 'pull_request' &&
+    work.status === 'done' &&
+    ['pr.merged', 'pull_request.merged'].includes(work.eventType) &&
+    work.externalId === `${work.github.repo}#${work.github.number}`
   );
 }
 
@@ -361,6 +375,13 @@ export async function verifyNativeTrackerCompletion(
   );
   const match = matches.length === 1 ? matches[0] : undefined;
   if (match?.task.id !== taskId || match.match === 'title') return false;
+  if (isMergedPullRequest(work) && match.match === 'alias') {
+    const identities = [work.externalId, `PR-${work.github.repo}-${work.github.number}`].map(
+      (alias) => alias.toLowerCase(),
+    );
+    if (!stringArray(match.task.aliases).some((alias) => identities.includes(alias.toLowerCase())))
+      return false;
+  }
   const taskMetadata = recordFromUnknown(match.task.metadata);
   const sourceMetadata = recordFromUnknown(source.metadata);
   if (
@@ -617,15 +638,17 @@ async function proposeGithubTaskUpdates(input: {
     ).filter((match) =>
       input.restrictToObjectId ? match.task.id === input.restrictToObjectId : true,
     );
-    const assigneeUserId = isNativeTrackerCompletion(source.workItem)
-      ? null
-      : resolveWorkItemAssignee(source.workItem, members, githubLoginsByUserId);
+    const mergedPullRequest = isMergedPullRequest(source.workItem);
+    const assigneeUserId =
+      isNativeTrackerCompletion(source.workItem) && !mergedPullRequest
+        ? null
+        : resolveWorkItemAssignee(source.workItem, members, githubLoginsByUserId);
     for (const match of entityMatches) {
       const plan = planGithubTaskProposal({
         workItem: source.workItem,
         task: match.task,
         match: match.match,
-        assigneeUserId,
+        assigneeUserId: mergedPullRequest && match.match !== 'title' ? null : assigneeUserId,
       });
       if (!plan) continue;
       try {
@@ -668,13 +691,27 @@ async function proposeGithubTaskUpdates(input: {
       );
       if (
         !plausible &&
-        (await proposeCompletedGithubTask(input.db, input.teamId, scope, source, assigneeUserId))
+        (await proposeCompletedGithubTask(
+          input.db,
+          input.teamId,
+          scope,
+          source,
+          mergedPullRequest ? null : assigneeUserId,
+        ))
       )
         created += 1;
     }
     for (const match of pendingMatches) {
       const pending = pendingCreates.find((row) => row.task.id === match.task.id);
       if (!pending || pending.editedByUser) continue;
+      if (
+        pending.suggestionDedupeKey ===
+        suggestionDedupeKey({
+          kind: 'github_completed_task',
+          externalId: source.workItem.externalId,
+        })
+      )
+        continue;
       const plan = planPendingCreateRefresh({
         workItem: source.workItem,
         pending,
@@ -706,15 +743,16 @@ async function proposeGithubTaskUpdates(input: {
   return created;
 }
 
-async function proposeCompletedGithubTask(
+async function completedGithubTaskPayload(
   db: Db,
   teamId: string,
   scope: ReturnType<typeof withTeam>,
   source: GithubProposalSource,
   assigneeUserId: string | null,
-): Promise<boolean> {
+  requireExactProject = false,
+) {
   const work = source.workItem;
-  if (work.github?.kind !== 'pull_request' || work.status !== 'done') return false;
+  if (work.github?.kind !== 'pull_request' || work.status !== 'done') return null;
   // Query the external identity separately: closed history must not consume
   // the bounded open-task recall budget. Include archived records for replay.
   const known = await loadOpenTaskCandidates(db, teamId, [source], null, true);
@@ -732,13 +770,45 @@ async function proposeCompletedGithubTask(
       return matches.length > 0 && !otherPr;
     })
   )
-    return false;
-  const projects = await scope.objects.listObjects({
-    type: 'project',
-    archived: false,
-    limit: 501,
-  });
-  if (projects.length > 500) return false; // Never infer uniqueness from truncated recall.
+    return null;
+  const [link] = await db
+    .select({ id: integrationSelections.linkedObjectId })
+    .from(rawEvents)
+    .innerJoin(
+      integrations,
+      and(
+        eq(integrations.teamId, teamId),
+        eq(integrations.provider, 'github'),
+        sql`${integrations.id}::text = ${rawEvents.sourceMetadata}->>'integration_id'`,
+      ),
+    )
+    .innerJoin(
+      integrationSelections,
+      and(
+        eq(integrationSelections.integrationId, integrations.id),
+        eq(integrationSelections.selectionKind, 'github.repo'),
+        eq(integrationSelections.visibility, 'team'),
+        sql`lower(${integrationSelections.externalId})=lower(${work.github.repo})`,
+      ),
+    )
+    .where(
+      and(
+        eq(rawEvents.id, source.rawEventId),
+        eq(rawEvents.teamId, teamId),
+        eq(rawEvents.visibility, 'team'),
+      ),
+    )
+    .limit(1);
+  const linked = link?.id ? await scope.objects.getObject(link.id) : null;
+  if (link?.id && (!linked || linked.archivedAt || linked.type !== 'project')) return null;
+  const projects = linked
+    ? [linked]
+    : await scope.objects.listObjects({
+        type: 'project',
+        archived: false,
+        limit: 501,
+      });
+  if (projects.length > 500) return null; // Never infer uniqueness from truncated recall.
   const qualified = qualifyWorkspaceHubs({
     hubs: projects
       .filter((project) => !project.archivedAt)
@@ -751,8 +821,16 @@ async function proposeCompletedGithubTask(
       })),
     text: work.github.repo,
   });
-  const project = qualified.uniqueProject;
-  if (!project || ['shipped', 'cancelled'].includes(project.status)) return false;
+  const project = linked
+    ? { id: linked.id, name: linked.canonicalName, status: linked.status }
+    : qualified.uniqueProject;
+  if (!project || ['shipped', 'cancelled'].includes(project.status)) return null;
+  if (requireExactProject && !linked) {
+    const fullName = work.github.repo.toLowerCase();
+    const exact = qualified.uniqueProject;
+    if (!exact || ![exact.name, ...exact.aliases].some((name) => name.toLowerCase() === fullName))
+      return null;
+  }
   // Canonical uniqueness covers every unmerged task, including archived tasks
   // outside the provider-identity recall set. Reserve room for the distinguishing
   // repository/PR suffix before truncating long display titles.
@@ -805,7 +883,38 @@ async function proposeCompletedGithubTask(
     );
   const occupiedNames = new Set([...occupied, ...pending].map((row) => row.name.toLowerCase()));
   const canonicalName = names.find((name) => !occupiedNames.has(name.toLowerCase()));
-  if (!canonicalName) return false;
+  if (!canonicalName) return null;
+  return {
+    canonicalName,
+    status: 'done',
+    aliases: work.aliases,
+    parentObjectId: project.id,
+    projectName: project.name,
+    metadata: {
+      integration_provider: work.provider,
+      integration_external_id: work.externalId,
+      repository: work.github.repo,
+    },
+    ...(assigneeUserId ? { assigneeUserId } : {}),
+  };
+}
+
+async function proposeCompletedGithubTask(
+  db: Db,
+  teamId: string,
+  scope: ReturnType<typeof withTeam>,
+  source: GithubProposalSource,
+  assigneeUserId: string | null,
+): Promise<boolean> {
+  const work = source.workItem;
+  const proposedPayload = await completedGithubTaskPayload(
+    db,
+    teamId,
+    scope,
+    source,
+    assigneeUserId,
+  );
+  if (!proposedPayload) return false;
   const dedupeKey = suggestionDedupeKey({
     kind: 'github_completed_task',
     externalId: work.externalId,
@@ -826,27 +935,42 @@ async function proposeCompletedGithubTask(
         operation: 'create',
         targetKind: 'task',
         targetId: null,
-        title: canonicalName,
+        title: proposedPayload.canonicalName,
         description: truncate(source.contentText, 500),
         dedupeKey: `${dedupeKey}:item`,
         evidenceRawEventIds: [source.rawEventId],
-        proposedPayload: {
-          canonicalName,
-          status: 'done',
-          aliases: work.aliases,
-          parentObjectId: project.id,
-          projectName: project.name,
-          metadata: {
-            integration_provider: work.provider,
-            integration_external_id: work.externalId,
-            repository: work.github.repo,
-          },
-          ...(assigneeUserId ? { assigneeUserId } : {}),
-        },
+        proposedPayload,
       },
     ],
   });
   return true;
+}
+
+export async function verifyCompletedGithubTaskCreate(
+  db: Db,
+  teamId: string,
+  source: { id: string; text: string | null; metadata: unknown },
+  payload: Record<string, unknown>,
+  externalId: unknown,
+) {
+  const work = capturedWorkItemFromRawMetadata(source.metadata, source.text);
+  if (!work || !isMergedPullRequest(work) || work.externalId !== externalId) return false;
+  // The merge proves completion. Assignment inferred from an actor or display
+  // name needs a separate human decision.
+  const scope = withTeam(db, teamId, PSEUDO_USER, { skipMembershipCheck: true });
+  const expected = await completedGithubTaskPayload(
+    db,
+    teamId,
+    scope,
+    {
+      workItem: work,
+      rawEventId: source.id,
+      contentText: source.text ?? work.title,
+    },
+    null,
+    true,
+  );
+  return expected !== null && isDeepStrictEqual(payload, expected);
 }
 
 async function writeGithubTaskProposal(input: {

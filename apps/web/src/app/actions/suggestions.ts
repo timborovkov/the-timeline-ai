@@ -15,6 +15,7 @@ import type { SuggestionActionState } from '@/lib/suggestion-action-result';
 
 const EXPECTED_SUGGESTION_APPLY_FAILURE_CODE = 'TIMELINE_EXPECTED_SUGGESTION_APPLY_FAILURE';
 const MAX_VISIBLE_ACCEPT_ITEMS = 500;
+const ACCEPT_BUNDLE_CONCURRENCY = 4;
 const MAX_VISIBLE_REJECT_ITEMS = 500;
 
 function trackApprovalDecision(
@@ -384,22 +385,42 @@ export async function acceptVisibleSuggestionsAction(
     const r = await resolveScope();
     if (!r.ok) return { error: r.error };
     try {
-      const results = await parsed.data.suggestions.reduce<
-        Promise<{ accepted: number; failed: number; failedItemIds?: string[] }[]>
-      >(
-        (previousResults, suggestion) =>
-          previousResults.then((settledResults) =>
-            r.scope.suggestions
-              .acceptSelected(suggestion)
-              .then((result) => [...settledResults, result]),
-          ),
-        Promise.resolve([]),
-      );
-      const failed = results.reduce((sum, result) => sum + result.failed, 0);
-      const failedItemIds = [...new Set(results.flatMap((result) => result.failedItemIds ?? []))];
+      const groups = new Map<string, Set<string>>();
+      for (const { suggestionId, itemIds } of parsed.data.suggestions) {
+        const ids = groups.get(suggestionId) ?? new Set<string>();
+        for (const id of itemIds) ids.add(id);
+        groups.set(suggestionId, ids);
+      }
+      const bundles = Array.from(groups, ([suggestionId, ids]) => ({
+        suggestionId,
+        itemIds: [...ids],
+      }));
+      let accepted = 0;
+      let failed = 0;
+      const failedItemIds: string[] = [];
+      for (let i = 0; i < bundles.length; i += ACCEPT_BUNDLE_CONCURRENCY) {
+        const batch = bundles.slice(i, i + ACCEPT_BUNDLE_CONCURRENCY);
+        const results = await Promise.all(
+          batch.map(async (bundle) => {
+            try {
+              return await r.scope.suggestions.acceptSelected(bundle);
+            } catch (err) {
+              publicActionError(err, {
+                operation: 'accept_visible_suggestion_bundle',
+                fallback: 'Failed to accept proposal bundle.',
+              });
+              return { accepted: 0, failed: bundle.itemIds.length, failedItemIds: bundle.itemIds };
+            }
+          }),
+        );
+        for (const result of results) {
+          accepted += result.accepted;
+          failed += result.failed;
+          failedItemIds.push(...result.failedItemIds);
+        }
+      }
       refreshMutation({ kind: 'suggestions-changed' }, 'revalidate_suggestion_surfaces');
       if (failed === 0) {
-        const accepted = results.reduce((sum, result) => sum + result.accepted, 0);
         trackApprovalDecision(r, 'accepted', accepted, true);
       }
       return failed > 0

@@ -235,6 +235,7 @@ export interface SyncTarget {
 }
 
 export interface SyncSelection {
+  selectedAt?: Date;
   kind: string;
   externalId: string;
 }

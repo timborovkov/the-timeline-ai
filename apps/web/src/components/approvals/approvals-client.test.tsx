@@ -6,6 +6,7 @@ import type { ComponentProps, ReactNode } from 'react';
 
 const fakes = vi.hoisted(() => ({
   refresh: vi.fn(),
+  loadSuggestionsPageAction: vi.fn(),
   acceptAllSuggestionAction: vi.fn(),
   acceptSuggestionItemAction: vi.fn(),
   undoAutomaticTaskUpdateAction: vi.fn(),
@@ -66,7 +67,7 @@ await vi.mock(
 await vi.mock(
   import.meta.resolve('@/app/actions/collection-pages'),
   () => ({
-    loadSuggestionsPageAction: vi.fn(() => Promise.resolve({ suggestions: [], nextCursor: null })),
+    loadSuggestionsPageAction: fakes.loadSuggestionsPageAction,
   }),
   () => import('@/app/actions/collection-pages'),
 );
@@ -110,6 +111,7 @@ const PARENT_ID = '66666666-6666-4666-8666-666666666666';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fakes.loadSuggestionsPageAction.mockResolvedValue({ suggestions: [], nextCursor: null });
   fakes.acceptAllSuggestionAction.mockResolvedValue({ ok: true });
   fakes.acceptSuggestionItemAction.mockResolvedValue({ ok: true });
   fakes.undoAutomaticTaskUpdateAction.mockResolvedValue({ ok: true });
@@ -135,6 +137,41 @@ afterEach(() => {
 });
 
 describe('ApprovalsClient', () => {
+  it('selects all matching pages before deciding and reports batch progress', async () => {
+    const user = userEvent.setup();
+    const first = inboxBundle(
+      'pending',
+      Array.from({ length: 20 }, (_, i) => `Task ${i}`),
+    );
+    const next = inboxBundle('pending');
+    next.id = 'more';
+    next.items = next.items.map((item) => ({ ...item, id: 'more-item' }));
+    fakes.loadSuggestionsPageAction
+      .mockResolvedValueOnce({ suggestions: [], nextCursor: 'next-page' })
+      .mockResolvedValueOnce({ suggestions: [next], nextCursor: null });
+    const decision = Promise.withResolvers<{ ok: boolean }>();
+    fakes.acceptVisibleSuggestionsAction
+      .mockResolvedValueOnce({ ok: true })
+      .mockReturnValueOnce(decision.promise);
+    render(<ApprovalsClient suggestions={[first]} nextCursor="page" projectId="project" />);
+    await user.click(screen.getByRole('button', { name: 'Select all matching' }));
+    expect(fakes.loadSuggestionsPageAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: 'next-page', projectId: 'project' }),
+    );
+    expect(screen.getByLabelText('21 proposals selected')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /^Accept$/ }));
+    await waitFor(() => {
+      expect(screen.getByText(/20 of 21 processed/)).toBeTruthy();
+    });
+    expect(fakes.acceptVisibleSuggestionsAction).toHaveBeenLastCalledWith({
+      suggestions: [{ suggestionId: 'more', itemIds: ['more-item'] }],
+    });
+    decision.resolve({ ok: true });
+    await waitFor(() => {
+      expect(screen.queryByText(/of 21 processed/)).toBeNull();
+    });
+  });
+
   it.each(['accepted', 'rejected', 'superseded'])(
     'keeps %s inbox proposals read-only',
     (status) => {

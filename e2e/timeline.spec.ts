@@ -1937,6 +1937,57 @@ for (const view of ['failed', 'pending', 'work'] as const) {
   });
 }
 
+test('approvals page bulk accept applies all 200 matching proposals across pages', async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const sql = getDbClient();
+  const scope = withTeam(getDb(), e2eTeam.id, e2eUsers.owner.id);
+  const project = await scope.objects.createObject({
+    type: 'project',
+    canonicalName: `Bulk approvals ${randomUUID()}`,
+    actor: { kind: 'user', userId: e2eUsers.owner.id },
+  });
+  const repo = `fixture/${project.id}`;
+  await sql`
+    WITH bundles AS (
+      INSERT INTO agent_suggestions (team_id, source, title, dedupe_key, visibility, confidence)
+      SELECT ${e2eTeam.id}, 'background', ${repo}::text || '#' || n, ${repo}::text || '#' || n, 'team', 'high'
+      FROM generate_series(1, 200) n
+      RETURNING id, team_id, title, dedupe_key
+    )
+    INSERT INTO agent_suggestion_items (team_id, suggestion_id, operation, target_kind, title, dedupe_key, proposed_payload)
+    SELECT team_id, id, 'create', 'task', title, dedupe_key,
+      jsonb_build_object('canonicalName', title, 'status', 'done', 'parentObjectId', ${project.id}::text,
+        'metadata', jsonb_build_object('integration_provider', 'github', 'integration_external_id', title))
+    FROM bundles
+  `;
+  const page = await newSignedInPage(browser, 'owner');
+  try {
+    await page.goto(`/app/approvals?project=${project.id}`);
+    await page.getByRole('button', { name: 'Select all matching' }).click();
+    await expect(page.getByLabel('200 proposals selected')).toBeVisible();
+    await clickBulkAccept(page);
+    await expect
+      .poll(
+        async () => {
+          const [row] = await sql`
+        SELECT count(*)::int AS completed
+        FROM agent_suggestion_items item
+        JOIN entities task ON task.id = item.result_id AND task.team_id = item.team_id
+        WHERE item.team_id = ${e2eTeam.id} AND item.proposed_payload->>'parentObjectId' = ${project.id}
+          AND item.status = 'accepted' AND task.status = 'done'
+      `;
+          return row?.completed;
+        },
+        { timeout: 120_000 },
+      )
+      .toBe(200);
+  } finally {
+    await page.context().close();
+  }
+});
+
 test('approvals page bulk accept leaves merge proposals for review', async ({ browser }) => {
   const ownerPage = await newSignedInPage(browser, 'owner');
   const db = getDb();

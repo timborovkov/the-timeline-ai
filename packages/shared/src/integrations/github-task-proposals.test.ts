@@ -539,13 +539,27 @@ describe('GitHub task proposal persistence', () => {
 
   it('preserves distinct same-title PR approvals within one repository project', async () => {
     const repo = 'alpha';
-    await db.insert(entities).values({
-      teamId: TEAM_ID,
-      type: 'project',
-      canonicalName: repo,
-      aliases: [`example/${repo}`],
-      status: 'active',
-    });
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: USER_ID,
+        provider: 'github',
+        displayName: 'GitHub — taylorbennett',
+        visibilityDefault: 'team',
+      })
+      .returning();
+    if (!integration) throw new Error('missing integration');
+    await scope.integrations.setSelections(integration.id, [
+      { kind: 'github.repo', externalId: `example/${repo}` },
+    ]);
+    const [selection] = await scope.integrations.listSelections(integration.id);
+    if (!selection?.linkedObjectId) throw new Error('missing project');
+    await db
+      .update(entities)
+      .set({ canonicalName: 'Client platform', aliases: [] })
+      .where(eq(entities.id, selection.linkedObjectId));
     for (const number of [42, 43]) {
       const [event] = await db
         .insert(rawEvents)
@@ -558,6 +572,8 @@ describe('GitHub task proposal persistence', () => {
           contentText: 'Merged: Improve navigation',
           sourceMetadata: {
             provider: 'github',
+            integration_id: integration.id,
+            actor: { externalId: 'taylorbennett' },
             signal_class: 'captured_work',
             event_type: 'pr.merged',
             external_object_id: `example/${repo}#${number}`,
@@ -591,10 +607,33 @@ describe('GitHub task proposal persistence', () => {
       new Set(items.map((item) => (item.proposedPayload as Record<string, unknown>).canonicalName))
         .size,
     ).toBe(2);
-    for (const item of items)
-      expect(
-        await withTeam(db as never, TEAM_ID, USER_ID).suggestions.acceptSuggestionItem(item.id),
-      ).toBe(true);
+    const maintenance = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+    const first = items[0];
+    if (!first) throw new Error('missing proposal');
+    const payload = first.proposedPayload as Record<string, unknown>;
+    expect(payload.parentObjectId).toBe(selection.linkedObjectId);
+    expect(payload).not.toHaveProperty('assigneeUserId');
+    await db
+      .update(agentSuggestionItems)
+      .set({ proposedPayload: { ...payload, ownerUserId: USER_ID } })
+      .where(eq(agentSuggestionItems.id, first.id));
+    expect(await maintenance.applyPendingRecordMaintenance([first.id])).toBe(0);
+    await db
+      .update(agentSuggestionItems)
+      .set({ proposedPayload: payload })
+      .where(eq(agentSuggestionItems.id, first.id));
+    expect(await maintenance.applyPendingRecordMaintenance()).toBe(2);
+    expect(await maintenance.applyPendingRecordMaintenance()).toBe(0);
+    expect(
+      (await db.select().from(agentSuggestionItems)).every(
+        (item) =>
+          item.status === 'accepted' &&
+          (item.metadata as Record<string, unknown>).approval_decision === 'automatic',
+      ),
+    ).toBe(true);
     expect((await db.select().from(entities)).filter((row) => row.type === 'task')).toHaveLength(2);
   });
 

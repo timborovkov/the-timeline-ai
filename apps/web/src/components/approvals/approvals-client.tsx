@@ -767,6 +767,7 @@ export function ApprovalsClient({
     loadError: string | null;
   }>({ extraSuggestions: [], extraCursor: null, paged: false, loadError: null });
   const [loadingMore, startLoadingMore] = useTransition();
+  const loadingPage = useRef(false);
   const pageCursor = pageState.paged ? pageState.extraCursor : nextCursor;
   const loadedSuggestions = useMemo(() => {
     const seen = new Set(suggestions.map((bundle) => bundle.id));
@@ -872,36 +873,54 @@ export function ApprovalsClient({
     });
   }
 
-  function loadMore(): void {
-    if (!pageCursor || loadingMore) return;
+  function loadMore(selectAll = false): void {
+    if (!pageCursor || loadingPage.current) return;
+    loadingPage.current = true;
     startLoadingMore(async () => {
-      const page = await loadSuggestionsPageAction({
-        cursor: pageCursor,
-        status,
-        guided,
-        boardId,
-        projectId,
-        decisionOnly,
-      });
-      if (page.error) {
+      let cursor: string | null = pageCursor;
+      const additional: SuggestionBundle[] = [];
+      try {
+        do {
+          const page = await loadSuggestionsPageAction({
+            cursor,
+            status,
+            guided,
+            boardId,
+            projectId,
+            decisionOnly,
+          });
+          if (page.error) throw new Error(page.error);
+          additional.push(...page.suggestions);
+          cursor = page.nextCursor;
+        } while (selectAll && cursor);
+        const extraCursor = cursor;
+        setPageState((current) => {
+          const seen = new Set(current.extraSuggestions.map((bundle) => bundle.id));
+          return {
+            extraSuggestions: [
+              ...current.extraSuggestions,
+              ...additional.filter((bundle) => !seen.has(bundle.id)),
+            ],
+            extraCursor,
+            paged: true,
+            loadError: null,
+          };
+        });
+        if (selectAll) {
+          const { actionableIds } = approvalSelection(
+            [...visibleSuggestions, ...additional],
+            new Set(),
+          );
+          dispatch({ type: 'selectMany', itemIds: actionableIds, checked: true });
+        }
+      } catch (err) {
         setPageState((current) => ({
           ...current,
-          loadError: page.error ?? 'Could not load more.',
+          loadError: err instanceof Error ? err.message : 'Could not load more.',
         }));
-        return;
+      } finally {
+        loadingPage.current = false;
       }
-      setPageState((current) => {
-        const seen = new Set(current.extraSuggestions.map((bundle) => bundle.id));
-        return {
-          extraSuggestions: [
-            ...current.extraSuggestions,
-            ...page.suggestions.filter((bundle) => !seen.has(bundle.id)),
-          ],
-          extraCursor: page.nextCursor,
-          paged: true,
-          loadError: null,
-        };
-      });
     });
   }
 
@@ -935,10 +954,16 @@ export function ApprovalsClient({
             allowBulkReject={allowBulkReject}
             actionFailedItemIds={actionFailedItemIds}
             busyItemIds={busyItemIds}
-            error={error ?? pageState.loadError}
+            error={error}
+            loadError={pageState.loadError}
             hasMore={pageCursor !== null}
             loadingMore={loadingMore}
-            onLoadMore={loadMore}
+            onLoadMore={() => {
+              loadMore();
+            }}
+            onSelectAllMatching={() => {
+              loadMore(true);
+            }}
             pending={pending}
             run={run}
             selectedIds={selectedIds}
@@ -1167,9 +1192,11 @@ function ApprovalListBody({
   actionFailedItemIds,
   busyItemIds,
   error,
+  loadError,
   hasMore,
   loadingMore,
   onLoadMore,
+  onSelectAllMatching,
   pending,
   run,
   selectedIds,
@@ -1186,9 +1213,11 @@ function ApprovalListBody({
   actionFailedItemIds: Set<string>;
   busyItemIds: Set<string>;
   error: string | null;
+  loadError: string | null;
   hasMore: boolean;
   loadingMore: boolean;
   onLoadMore: () => void;
+  onSelectAllMatching: () => void;
   pending: boolean;
   run: ApprovalAction;
   selectedIds: Set<string>;
@@ -1200,6 +1229,7 @@ function ApprovalListBody({
   onSelectedMany: (itemIds: string[], checked: boolean) => void;
   onClearSelection: () => void;
 }) {
+  const [progress, setProgress] = useState<string | null>(null);
   const selectable = allowBulkAccept || allowBulkReject;
   const {
     selectedItems,
@@ -1220,7 +1250,7 @@ function ApprovalListBody({
   return (
     <div className="space-y-0">
       {error ? (
-        <p className="sr-only" role="alert">
+        <p className="px-3 py-2 text-sm text-fg" role="alert">
           {error}
         </p>
       ) : null}
@@ -1231,13 +1261,18 @@ function ApprovalListBody({
           allowBulkReject={allowBulkReject}
           pending={pending}
           run={run}
+          onProgress={setProgress}
           selectedByBundle={selectedByBundle}
           allowBulkAccept={allowBulkAccept}
           selectedAccept={selectedAccept}
           selectedAcceptByBundle={selectedAcceptByBundle}
         />
       ) : null}
-      {pending && visibleSuggestions.length === 0 ? <ApprovalUpdatingState /> : null}
+      {progress ? (
+        <output className="px-3 py-2 text-xs text-fg-dim">{progress}</output>
+      ) : pending && visibleSuggestions.length === 0 ? (
+        <ApprovalUpdatingState />
+      ) : null}
       <div>
         {selectable && actionableIds.length > 0 ? (
           <div className="flex min-h-10 items-center border-b border-border bg-surface/70 px-1 sm:px-2">
@@ -1250,6 +1285,17 @@ function ApprovalListBody({
                 onSelectedMany(actionableIds, checked);
               }}
             />
+            {hasMore ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={loadingMore || pending}
+                onClick={onSelectAllMatching}
+              >
+                {loadingMore ? 'Loading proposals…' : 'Select all matching'}
+              </Button>
+            ) : null}
           </div>
         ) : null}
         <VirtualList
@@ -1277,7 +1323,7 @@ function ApprovalListBody({
       <InfiniteScroll
         hasMore={hasMore}
         loading={loadingMore}
-        error={null}
+        error={loadError}
         onLoadMore={onLoadMore}
         boundLabel="No more matching approvals"
         hideBound={visibleSuggestions.length === 0 && !hasMore}
@@ -1292,6 +1338,7 @@ function ApprovalSelectionBar({
   allowBulkReject,
   pending,
   run,
+  onProgress,
   selectedByBundle,
   allowBulkAccept,
   selectedAccept,
@@ -1302,6 +1349,7 @@ function ApprovalSelectionBar({
   allowBulkReject: boolean;
   pending: boolean;
   run: ApprovalAction;
+  onProgress: (text: string | null) => void;
   selectedByBundle: { suggestionId: string; itemIds: string[] }[];
   allowBulkAccept: boolean;
   selectedAccept: SuggestionItem[];
@@ -1322,10 +1370,9 @@ function ApprovalSelectionBar({
               onReject={(reason) => {
                 run(
                   () =>
-                    rejectVisibleSuggestionsAction({
-                      suggestions: selectedByBundle,
-                      ...(reason && { reason }),
-                    }),
+                    decideInBatches(selectedByBundle, onProgress, (suggestions) =>
+                      rejectVisibleSuggestionsAction({ suggestions, ...(reason && { reason }) }),
+                    ),
                   selectedItems.map((item) => item.id),
                   decisionMessages('reject', selectedItems.length),
                 );
@@ -1340,7 +1387,10 @@ function ApprovalSelectionBar({
               disabled={pending || selectedAccept.length === 0}
               onClick={() => {
                 run(
-                  () => acceptVisibleSuggestionsAction({ suggestions: selectedAcceptByBundle }),
+                  () =>
+                    decideInBatches(selectedAcceptByBundle, onProgress, (suggestions) =>
+                      acceptVisibleSuggestionsAction({ suggestions }),
+                    ),
                   selectedAccept.map((item) => item.id),
                   decisionMessages('accept', selectedAccept.length),
                 );
@@ -1355,6 +1405,66 @@ function ApprovalSelectionBar({
     />
   );
 }
+
+interface SelectedBundle {
+  suggestionId: string;
+  itemIds: string[];
+}
+
+async function decideInBatches(
+  selected: SelectedBundle[],
+  onProgress: (text: string | null) => void,
+  decide: (
+    batch: SelectedBundle[],
+  ) => Promise<{ ok?: boolean; error?: string; failedItemIds?: string[] }>,
+) {
+  const total = selected.reduce((sum, bundle) => sum + bundle.itemIds.length, 0);
+  const batches: SelectedBundle[][] = [];
+  let current: SelectedBundle[] = [];
+  let count = 0;
+  // Keep related items together so the server can resolve dependencies within their bundle.
+  for (const bundle of selected) {
+    if (count && count + bundle.itemIds.length > 20) {
+      batches.push(current);
+      current = [];
+      count = 0;
+    }
+    current.push(bundle);
+    count += bundle.itemIds.length;
+  }
+  if (current.length) batches.push(current);
+  let processed = 0;
+  const failedItemIds: string[] = [];
+  let error: string | undefined;
+  try {
+    for (const batch of batches) {
+      onProgress(`Updating approvals… ${processed} of ${total} processed`);
+      const ids = batch.flatMap((bundle) => bundle.itemIds);
+      try {
+        const result = await decide(batch);
+        if (result.error) {
+          error = result.error;
+          failedItemIds.push(...(result.failedItemIds?.length ? result.failedItemIds : ids));
+        }
+      } catch (err) {
+        error = err instanceof Error ? err.message : 'Approval action failed';
+        failedItemIds.push(...ids);
+      }
+      processed += ids.length;
+    }
+  } finally {
+    onProgress(null);
+  }
+  if (!error) return { ok: true };
+  return {
+    error:
+      batches.length === 1
+        ? error
+        : `Couldn’t finish ${failedItemIds.length} of ${total} proposals. ${error}`,
+    failedItemIds,
+  };
+}
+
 function approvalSelection(visibleSuggestions: SuggestionBundle[], selectedIds: Set<string>) {
   const selectedItems: SuggestionItem[] = [];
   const selectedAccept: SuggestionItem[] = [];

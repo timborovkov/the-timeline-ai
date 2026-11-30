@@ -2347,14 +2347,61 @@ describe('withTeam namespaced port', () => {
       providerConnectionId: ownerConnection.id,
       resourceShareIds: [orgShare.id, ownerRepoShare.id],
     });
+    const selections = await adminScope.integrations.listSelections(ownerIntegration.id);
+    const repoProjectId = selections.find(
+      (row) => row.selectionKind === 'github.repo',
+    )?.linkedObjectId;
+    if (!repoProjectId) throw new Error('Expected a linked repository project');
+    expect(selections.find((row) => row.selectionKind === 'github.org')?.linkedObjectId).toBeNull();
+    expect(await adminScope.objects.getObject(repoProjectId)).toMatchObject({
+      type: 'project',
+      canonicalName: 'app',
+      aliases: ['acme/app'],
+    });
     expect(ownerIntegration.addedSelectionCount).toBe(2);
     expect(ownerIntegration.removedSelectionCount).toBe(0);
+    const selectedAt = selections.find((row) => row.externalId === 'acme/app')?.createdAt;
+    expect(selectedAt).toBeInstanceOf(Date);
+    const defaultHistory = await adminScope.integrations.loadCursor(
+      ownerIntegration.id,
+      'github.history',
+    );
+    expect(defaultHistory).toMatchObject({ days: 30 });
+    // Existing connections can have a selected repository without its project link.
+    await db
+      .update(integrationSelections)
+      .set({ linkedObjectId: null })
+      .where(eq(integrationSelections.linkedObjectId, repoProjectId));
     const unchangedIntegration = await adminScope.integrations.activateSharedResources({
       providerConnectionId: ownerConnection.id,
       resourceShareIds: [orgShare.id, ownerRepoShare.id],
     });
     expect(unchangedIntegration.addedSelectionCount).toBe(0);
     expect(unchangedIntegration.removedSelectionCount).toBe(0);
+    expect(unchangedIntegration.historyExpanded).toBe(false);
+    expect(
+      (await adminScope.integrations.listSelections(ownerIntegration.id)).find(
+        (row) => row.externalId === 'acme/app',
+      )?.linkedObjectId,
+    ).toBe(repoProjectId);
+    expect(await adminScope.integrations.loadCursor(ownerIntegration.id, 'github.history')).toEqual(
+      defaultHistory,
+    );
+    const expanded = await adminScope.integrations.activateSharedResources({
+      providerConnectionId: ownerConnection.id,
+      resourceShareIds: [orgShare.id, ownerRepoShare.id],
+      githubHistoryDays: 730,
+    });
+    expect(expanded.historyExpanded).toBe(true);
+    expect(expanded.addedSelectionCount).toBe(0);
+    expect(
+      (await adminScope.integrations.listSelections(expanded.id)).find(
+        (row) => row.externalId === 'acme/app',
+      )?.createdAt,
+    ).toEqual(selectedAt);
+    expect(
+      await adminScope.integrations.loadCursor(ownerIntegration.id, 'github.history'),
+    ).toMatchObject({ days: 730 });
     await expect(adminDecryptIntegrationTokens(db as never, ownerIntegration)).resolves.toEqual({
       access_token: 'owner-token',
     });

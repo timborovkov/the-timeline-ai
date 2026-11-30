@@ -1045,6 +1045,9 @@ test.describe.serial('integrations source management', () => {
       .getByText(`${MANAGE_PREFIX} first GitHub connection`, { exact: true })
       .locator('xpath=ancestor::section[1]');
     await expect(firstCard.getByText('Shared, not syncing')).toBeVisible();
+    const history = firstCard.getByRole('combobox', { name: /Import GitHub history/ });
+    await expect(history).toHaveValue('30');
+    await history.selectOption('7');
     await clickSourceCheckbox(firstCard, sourceLabel);
     await expect(firstCard.getByText('1 source selected for team sync')).toBeVisible();
     await waitForPost(
@@ -1056,6 +1059,16 @@ test.describe.serial('integrations source management', () => {
     await expect.poll(() => activeIntegrationConnectionIdForManageRepo()).toBe(firstConnectionId);
     await expect(firstCard.getByRole('button', { name: 'Save team sync' })).toBeVisible();
 
+    await page.goto('/app/connections');
+    await openProviderDetails(page, 'GitHub');
+    await expect(history).toHaveValue('7');
+    await history.selectOption('730');
+    await waitForPost(
+      page,
+      '/api/team/integrations/activate',
+      () => firstCard.getByRole('button', { name: 'Save team sync' }).click(),
+      (response) => response.ok(),
+    );
     const secondCard = githubPanel
       .getByText(`${MANAGE_PREFIX} second GitHub connection`, { exact: true })
       .locator('xpath=ancestor::section[1]');

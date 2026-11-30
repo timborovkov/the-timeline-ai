@@ -47,6 +47,12 @@
       "import": "./dist/integrations/index.js",
       "default": "./dist/integrations/index.js"
     },
+    "./integrations/github-history": {
+      "types": "./src/integrations/github-history.ts",
+      "development": "./src/integrations/github-history.ts",
+      "import": "./dist/integrations/github-history.js",
+      "default": "./dist/integrations/github-history.js"
+    },
     "./integrations/health": {
       "types": "./src/integrations/health.ts",
       "development": "./src/integrations/health.ts",

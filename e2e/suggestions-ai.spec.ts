@@ -125,8 +125,7 @@ test('indexes an authenticated ingest webhook without creating an approval for a
   ).toBe(false);
 });
 
-test('routes a signed and replayed GitHub delivery through indexing and approval', async ({
-  browser,
+test('routes a signed and replayed GitHub merge through automatic task completion', async ({
   request,
 }) => {
   const db = getDb();
@@ -247,29 +246,11 @@ test('routes a signed and replayed GitHub delivery through indexing and approval
   );
   if (!proposalJob) throw new Error('Expected GitHub to enqueue coalesced proposal review');
   await processSuggestionJobForTests({ db }, proposalJob.data);
-  await expect(scope.objects.getObject(task.id)).resolves.toMatchObject({ status: 'doing' });
-  const visible = await scope.suggestions.listPendingSuggestions();
-  const proposed = visible
-    .flatMap((bundle) => bundle.items)
-    .filter((item) => item.targetId === task.id);
-  expect(proposed).toHaveLength(1);
-  expect(proposed[0]?.proposedPayload.status).toBe('done');
-
-  const page = await newSignedInPage(browser, 'owner');
-  try {
-    await page.goto('/app/approvals');
-    await page
-      .getByRole('button', { name: new RegExp(title, 'i') })
-      .first()
-      .click();
-    await page
-      .getByRole('region', { name: 'Review proposal' })
-      .getByRole('button', { name: 'Accept', exact: true })
-      .click();
-    await expect.poll(async () => (await scope.objects.getObject(task.id))?.status).toBe('done');
-  } finally {
-    await page.context().close();
-  }
+  await expect(scope.objects.getObject(task.id)).resolves.toMatchObject({ status: 'done' });
+  const pending = await scope.suggestions.listPendingSuggestions();
+  expect(
+    pending.flatMap((bundle) => bundle.items).filter((item) => item.targetId === task.id),
+  ).toHaveLength(0);
 });
 
 test('reviews the exact stale evidence and rejects with a reason', async ({ browser }, info) => {

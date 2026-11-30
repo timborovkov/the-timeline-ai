@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { DEFAULT_GITHUB_HISTORY_DAYS } from '@timeline/shared/integrations/github-history';
 import { ChevronRight, ExternalLink, Plug, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import {
@@ -28,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions';
+import { NativeSelect } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { readJson } from '@/lib/api-response';
 import { isGoogleDriveProviderId } from '@/lib/google-drive-limited-use';
@@ -1194,6 +1196,7 @@ function activeShareToResource(share: ResourceShare | undefined): ProviderResour
 }
 
 interface TeamShareRow {
+  githubHistoryDays?: number | undefined;
   share: ResourceShare;
   connection: ProviderConnection & { ownerLabel: string; ownerUserId: string };
   sourceLink?: {
@@ -1250,6 +1253,7 @@ export function TeamSourcesUi({
     }
     return owners;
   }, [activeShareIdSet, rows]);
+  const [historyDays, setHistoryDays] = useState<Record<string, number>>({});
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const selectedByConnection = useMemo(
     () =>
@@ -1291,6 +1295,7 @@ export function TeamSourcesUi({
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             providerConnectionId,
+            githubHistoryDays: historyDays[providerConnectionId],
             resourceShareIds: [...(selectedByConnection[providerConnectionId] ?? new Set())],
           }),
         });
@@ -1355,6 +1360,34 @@ export function TeamSourcesUi({
                 </Button>
               ) : null}
             </div>
+            {isAdmin && connection.provider === 'github' ? (
+              <label className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                Import GitHub history
+                <NativeSelect
+                  className="w-auto"
+                  value={
+                    historyDays[connectionId] ??
+                    groupRows[0]?.githubHistoryDays ??
+                    DEFAULT_GITHUB_HISTORY_DAYS
+                  }
+                  disabled={busy !== null}
+                  onChange={(event) => {
+                    const days = Number(event.currentTarget.value);
+                    setHistoryDays((current) => ({ ...current, [connectionId]: days }));
+                  }}
+                >
+                  <option value={0}>New activity only</option>
+                  <option value={7}>Past 7 days</option>
+                  <option value={30}>Past 30 days</option>
+                  <option value={90}>Past 90 days</option>
+                  <option value={365}>Past year</option>
+                  <option value={730}>Past two years</option>
+                </NativeSelect>
+                <span className="text-fg-muted">
+                  Save a longer window to import older activity.
+                </span>
+              </label>
+            ) : null}
             {connection.provider === 'granola' ? (
               <p className="px-3 py-2 text-sm text-fg-muted">
                 Activating capture shares summaries and available transcripts with this team,
