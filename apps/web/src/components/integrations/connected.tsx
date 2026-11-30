@@ -403,33 +403,11 @@ export function ConnectedIntegrations({
         return (
           <div key={c.id}>
             {missingInstallation && (
-              <section className="mb-3 rounded-md border border-border bg-surface-2 p-4">
-                <div className="flex items-start gap-3">
-                  <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-danger" />
-                  <div>
-                    <h3 className="font-semibold">Allow repository access</h3>
-                    <p className="mt-1 max-w-prose text-sm text-fg-muted">
-                      Grant the GitHub App access to your selected repositories
-                      {visibleConnected.length > 1 ? ` for ${c.displayName}` : ''}, then retry sync.
-                    </p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Button asChild size="sm">
-                        <a href="/api/integrations/github/install" target="_blank" rel="noreferrer">
-                          Set up GitHub App
-                        </a>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy !== null || !c.enabled || Boolean(c.syncPause)}
-                        onClick={() => void call(c.healthPause ? 'resume' : 'sync', c.id)}
-                      >
-                        Retry sync
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </section>
+              <GithubInstallationRecovery
+                account={visibleConnected.length > 1 ? c.displayName : undefined}
+                disabled={busy !== null || !c.enabled || Boolean(c.syncPause)}
+                onRetry={() => void call(c.healthPause ? 'resume' : 'sync', c.id)}
+              />
             )}
             {inSheet ? (
               <details
@@ -452,6 +430,41 @@ export function ConnectedIntegrations({
         );
       })}
     </>
+  );
+}
+
+function GithubInstallationRecovery({
+  account,
+  disabled,
+  onRetry,
+}: {
+  account?: string;
+  disabled: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <section className="mb-3 rounded-md border border-border bg-surface-2 p-4">
+      <div className="flex items-start gap-3">
+        <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-danger" />
+        <div>
+          <h3 className="font-semibold">Allow repository access</h3>
+          <p className="mt-1 max-w-prose text-sm text-fg-muted">
+            Grant the GitHub App access to your selected repositories
+            {account ? ` for ${account}` : ''}, then retry sync.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button asChild size="sm">
+              <a href="/api/integrations/github/install" target="_blank" rel="noreferrer">
+                Set up GitHub App
+              </a>
+            </Button>
+            <Button size="sm" variant="ghost" disabled={disabled} onClick={onRetry}>
+              Retry sync
+            </Button>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 

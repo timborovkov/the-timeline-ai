@@ -69,12 +69,10 @@ function SourceDisclosure({
   return (
     <details id={id} open={initialOpen} className="group border-b border-border">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-sm py-4 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-        <span>
-          <span role="heading" aria-level={3} className="block text-base font-medium">
-            {title}
-          </span>
+        <div>
+          <h3 className="block text-base font-medium">{title}</h3>
           <span className="mt-1 block text-sm text-fg-muted">{description}</span>
-        </span>
+        </div>
         <ChevronRight
           aria-hidden="true"
           className="size-4 shrink-0 text-fg-muted group-open:rotate-90"
