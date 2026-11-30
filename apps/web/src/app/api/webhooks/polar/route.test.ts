@@ -26,9 +26,7 @@ await vi.mock(
     ...(await import('@timeline/shared/env')),
     getEnv: () => ({
       POLAR_WEBHOOK_SECRET: 'whsec_dGVzdC1zZWNyZXQ=',
-      POLAR_PRODUCT_ID_PAYG: 'prod_payg',
       POLAR_PRODUCT_ID_TEAM: 'prod_team',
-      POLAR_PRODUCT_ID_BUSINESS: 'prod_business',
       BILLING_CHARGES_ENABLED: false,
     }),
   }),
@@ -108,9 +106,7 @@ describe('POST /api/webhooks/polar', () => {
       expect.objectContaining({
         chargesEnabled: false,
         products: {
-          payg: 'prod_payg',
           team: 'prod_team',
-          business: 'prod_business',
         },
         provider: configuredProvider,
       }),

@@ -32,9 +32,7 @@ import { applyDbMigrations } from '#src/test/pglite.js';
 const TEAM_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const USER_ID = '11111111-2222-4333-8444-555555555555';
 const PRODUCTS = {
-  payg: 'prod_payg',
   team: 'prod_team',
-  business: 'prod_business',
   enterprise: 'prod_enterprise',
 };
 
@@ -120,9 +118,9 @@ describe('Polar webhook helpers', () => {
     );
     expect(billingStateFromPolarSubscriptionStatus('team', 'active')).toBe('team_active');
     expect(billingStateFromPolarSubscriptionStatus('team', 'past_due')).toBe('past_due');
-    expect(billingStateFromPolarSubscriptionStatus('payg', 'unpaid')).toBe('past_due');
+    expect(billingStateFromPolarSubscriptionStatus('team', 'unpaid')).toBe('past_due');
     expect(billingStateFromPolarSubscriptionStatus('team', 'canceled')).toBe('canceled');
-    expect(billingStateFromPolarSubscriptionStatus('business', 'mystery')).toBe('ignore');
+    expect(billingStateFromPolarSubscriptionStatus('team', 'mystery')).toBe('ignore');
   });
 
   it('resets included discount only on new row, plan/subscription change, or new period', () => {
@@ -162,7 +160,7 @@ describe('Polar webhook helpers', () => {
     expect(
       shouldResetIncludedDiscount({
         existing: existing as never,
-        planId: 'business',
+        planId: 'enterprise',
         polarSubscriptionId: 'sub_1',
         periodEndsAt: new Date('2026-09-01T00:00:00Z'),
       }),
@@ -205,7 +203,7 @@ describe('Polar webhook helpers', () => {
     expect(
       paidSubscriptionPeriodBounds({
         existing,
-        planId: 'business',
+        planId: 'enterprise',
         polarSubscriptionId: 'sub_1',
         incomingStartedAt: new Date('2026-09-01T00:00:00.000Z'),
         incomingEndsAt: new Date('2026-10-01T00:00:00.000Z'),
@@ -223,16 +221,16 @@ describe('Polar webhook helpers', () => {
     ).toBe(0);
     expect(
       spendCapCentsForPaidActivation({
-        existing: { planId: 'payg', spendCapCents: 0 } as never,
-        plan: 'payg',
+        existing: { planId: 'team', spendCapCents: 0 } as never,
+        plan: 'team',
       }),
     ).toBe(0);
     expect(
       spendCapCentsForPaidActivation({
         existing: { planId: 'free', spendCapCents: 0 } as never,
-        plan: 'payg',
+        plan: 'team',
       }),
-    ).toBe(2_500);
+    ).toBe(10_000);
     expect(spendCapCentsForPaidActivation({ existing: undefined, plan: 'team' })).toBe(10_000);
   });
 });
@@ -640,7 +638,7 @@ describe('handlePolarWebhookEvent', () => {
         data: {
           id: 'sub_comp',
           status: 'active',
-          product_id: 'prod_business',
+          product_id: 'prod_team',
           customer: { id: 'cus_comp', external_id: TEAM_ID },
         },
       },
@@ -739,7 +737,7 @@ describe('handlePolarWebhookEvent', () => {
     await billing.getAccount();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', spend_cap_cents = 2500,
+      SET plan_id = 'team', billing_state = 'team_active', spend_cap_cents = 2500,
           pending_enterprise_terms = '{"platformFeeCents":250000,"includedActiveMembers":12,"spendCapCents":80000}'::jsonb
       WHERE team_id = '${TEAM_ID}';
     `);
@@ -782,7 +780,7 @@ describe('handlePolarWebhookEvent', () => {
     await billing.getAccount();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', spend_cap_cents = 2500,
+      SET plan_id = 'team', billing_state = 'team_active', spend_cap_cents = 2500,
           pending_enterprise_terms = '{"byCheckoutId":{"chk_early":{"platformFeeCents":100000,"spendCapCents":40000},"chk_later":{"platformFeeCents":250000,"includedActiveMembers":12,"spendCapCents":80000}}}'::jsonb
       WHERE team_id = '${TEAM_ID}';
       UPDATE teams SET lifecycle_work = '{"pendingCheckoutIds":["chk_early","chk_later"]}'
@@ -906,7 +904,7 @@ describe('handlePolarWebhookEvent', () => {
     await billing.getAccount();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', spend_cap_cents = 2500,
+      SET plan_id = 'team', billing_state = 'team_active', spend_cap_cents = 2500,
           pending_enterprise_terms = '{"byCheckoutId":{"chk_later":{"platformFeeCents":250000,"spendCapCents":80000}}}'::jsonb
       WHERE team_id = '${TEAM_ID}';
     `);
@@ -1409,7 +1407,7 @@ describe('handlePolarWebhookEvent', () => {
         data: {
           id: 'sub_new',
           status: 'active',
-          product_id: 'prod_business',
+          product_id: 'prod_team',
           customer: { id: 'cus_1', external_id: TEAM_ID },
         },
       },
@@ -1433,8 +1431,8 @@ describe('handlePolarWebhookEvent', () => {
       ensureMember: () => Promise.resolve('owner'),
     });
     const kept = await billing.getAccount();
-    expect(kept.planId).toBe('business');
-    expect(kept.billingState).toBe('business_active');
+    expect(kept.planId).toBe('team');
+    expect(kept.billingState).toBe('team_active');
 
     await handlePolarWebhookEvent({
       db,
@@ -1463,7 +1461,7 @@ describe('handlePolarWebhookEvent', () => {
         data: {
           id: 'sub_new',
           status: 'active',
-          product_id: 'prod_business',
+          product_id: 'prod_team',
           modified_at: '2020-01-01T00:00:00.000Z',
           customer: { id: 'cus_1', external_id: TEAM_ID },
         },
@@ -1490,7 +1488,7 @@ describe('handlePolarWebhookEvent', () => {
         data: {
           id: 'sub_period',
           status: 'active',
-          product_id: 'prod_business',
+          product_id: 'prod_team',
           current_period_end: '2099-02-01T00:00:00.000Z',
           modified_at: '2099-01-01T00:00:00.000Z',
           customer: { id: 'cus_1', external_id: TEAM_ID },
@@ -1507,7 +1505,7 @@ describe('handlePolarWebhookEvent', () => {
         data: {
           id: 'sub_period',
           status: 'active',
-          product_id: 'prod_business',
+          product_id: 'prod_team',
           cancel_at_period_end: true,
           ends_at: '2099-02-01T00:00:00.000Z',
           current_period_end: '2099-02-01T00:00:00.000Z',
@@ -1517,8 +1515,8 @@ describe('handlePolarWebhookEvent', () => {
       },
     });
     const scheduled = await billing.getAccount();
-    expect(scheduled.planId).toBe('business');
-    expect(scheduled.billingState).toBe('business_active');
+    expect(scheduled.planId).toBe('team');
+    expect(scheduled.billingState).toBe('team_active');
     expect(scheduled.polarSubscriptionId).toBe('sub_period');
     expect(scheduled.cancelEffectiveAt?.toISOString()).toBe('2099-02-01T00:00:00.000Z');
 
@@ -1531,7 +1529,7 @@ describe('handlePolarWebhookEvent', () => {
         data: {
           id: 'sub_period',
           status: 'canceled',
-          product_id: 'prod_business',
+          product_id: 'prod_team',
           cancel_at_period_end: true,
           ends_at: '2099-02-01T00:00:00.000Z',
           modified_at: '2099-01-03T00:00:00.000Z',
@@ -1540,13 +1538,13 @@ describe('handlePolarWebhookEvent', () => {
       },
     });
     const stillPaid = await billing.getAccount();
-    expect(stillPaid.planId).toBe('business');
+    expect(stillPaid.planId).toBe('team');
     expect(stillPaid.polarSubscriptionId).toBe('sub_period');
 
     expect(await applyElapsedScheduledCancellations(db, new Date('2099-01-15T00:00:00.000Z'))).toBe(
       0,
     );
-    expect((await billing.getAccount()).planId).toBe('business');
+    expect((await billing.getAccount()).planId).toBe('team');
 
     expect(await applyElapsedScheduledCancellations(db, new Date('2099-02-01T00:00:00.000Z'))).toBe(
       1,
@@ -1683,7 +1681,7 @@ describe('handlePolarWebhookEvent', () => {
         data: {
           id: 'sub_keep',
           status: 'active',
-          product_id: 'prod_payg',
+          product_id: 'prod_team',
           modified_at: '2099-05-01T00:00:00.000Z',
           customer: { id: 'cus_1', external_id: TEAM_ID },
         },
@@ -1715,7 +1713,7 @@ describe('handlePolarWebhookEvent', () => {
         data: {
           id: 'sub_keep',
           status: 'active',
-          product_id: 'prod_payg',
+          product_id: 'prod_team',
           cancel_at_period_end: false,
           ends_at: null,
           modified_at: '2099-05-03T00:00:00.000Z',
@@ -1724,8 +1722,8 @@ describe('handlePolarWebhookEvent', () => {
       },
     });
     const resumed = await billing.getAccount();
-    expect(resumed.planId).toBe('payg');
-    expect(resumed.billingState).toBe('payg_active');
+    expect(resumed.planId).toBe('team');
+    expect(resumed.billingState).toBe('team_active');
     expect(resumed.polarSubscriptionId).toBe('sub_keep');
     expect(resumed.cancelEffectiveAt).toBeNull();
   });
@@ -1740,7 +1738,7 @@ describe('handlePolarWebhookEvent', () => {
     await billing.getAccount();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active',
+      SET plan_id = 'team', billing_state = 'team_active',
           polar_subscription_id = 'sub_resume',
           cancel_effective_at = '2099-06-01T00:00:00.000Z',
           polar_event_modified_at = '2099-05-02T00:00:00.000Z'
@@ -1762,8 +1760,8 @@ describe('handlePolarWebhookEvent', () => {
     );
     expect(applied).toBe(0);
     const kept = await billing.getAccount();
-    expect(kept.planId).toBe('payg');
-    expect(kept.billingState).toBe('payg_active');
+    expect(kept.planId).toBe('team');
+    expect(kept.billingState).toBe('team_active');
     expect(kept.polarSubscriptionId).toBe('sub_resume');
     expect(kept.cancelEffectiveAt).toBeNull();
   });
@@ -1905,7 +1903,7 @@ describe('handlePolarWebhookEvent', () => {
     await billing.getAccount();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active',
+      SET plan_id = 'team', billing_state = 'team_active',
           pending_enterprise_terms = '{"platformFeeCents":250000,"includedActiveMembers":12,"spendCapCents":80000}'::jsonb
       WHERE team_id = '${TEAM_ID}';
     `);
@@ -1951,18 +1949,17 @@ describe('handlePolarWebhookEvent', () => {
       payload: {
         type: 'subscription.active',
         data: {
-          id: 'sub_payg',
+          id: 'sub_team',
           status: 'active',
-          product_id: 'prod_payg',
+          product_id: 'prod_team',
           modified_at: '2026-08-03T00:00:00.000Z',
           customer: { id: 'cus_enterprise', external_id: TEAM_ID },
         },
       },
     });
     const dash = await billing.getDashboard();
-    expect(dash.plan.id).toBe('payg');
+    expect(dash.plan.id).toBe('team');
     expect(dash.account.enterprisePlatformFeeCents).toBeNull();
-    expect(dash.planPreview.bills.payg.platformFeeCents).toBe(0);
   });
 
   it('applies the paid plan default spend cap when upgrading from Free', async () => {
@@ -1980,14 +1977,14 @@ describe('handlePolarWebhookEvent', () => {
       payload: {
         type: 'subscription.active',
         data: {
-          id: 'sub_payg',
+          id: 'sub_team',
           status: 'active',
-          product_id: 'prod_payg',
+          product_id: 'prod_team',
           customer: { id: 'cus_1', external_id: TEAM_ID },
         },
       },
     });
-    expect((await billing.getAccount()).spendCapCents).toBe(2_500);
+    expect((await billing.getAccount()).spendCapCents).toBe(10_000);
   });
 
   it('keeps a spend-cap freeze across an active renewal and restores it when the cap is raised', async () => {
@@ -2115,9 +2112,9 @@ describe('handlePolarWebhookEvent', () => {
       payload: {
         type: 'subscription.active',
         data: {
-          id: 'sub_payg',
+          id: 'sub_team',
           status: 'active',
-          product_id: 'prod_payg',
+          product_id: 'prod_team',
           modified_at: '2026-08-01T00:00:00.000Z',
           customer: { id: 'cus_1', external_id: TEAM_ID },
         },
@@ -2139,16 +2136,16 @@ describe('handlePolarWebhookEvent', () => {
       payload: {
         type: 'subscription.updated',
         data: {
-          id: 'sub_payg',
+          id: 'sub_team',
           status: 'active',
-          product_id: 'prod_payg',
+          product_id: 'prod_team',
           modified_at: '2026-08-02T00:00:00.000Z',
           customer: { id: 'cus_1', external_id: TEAM_ID },
         },
       },
     });
     expect((await billing.getAccount()).spendCapCents).toBe(0);
-    expect((await billing.getAccount()).billingState).toBe('payg_active');
+    expect((await billing.getAccount()).billingState).toBe('team_active');
   });
 
   it('ignores an older Polar subscription event after locking the billing account', async () => {
@@ -2237,8 +2234,8 @@ describe('handlePolarWebhookEvent', () => {
           periodStartedAt: new Date('2026-08-01T00:00:00Z'),
           polarEventModifiedAt: new Date('2026-08-20T00:00:00Z'),
           updatedAt: new Date('2026-08-20T00:00:00Z'),
-          planId: 'business',
-          billingState: 'business_active',
+          planId: 'team',
+          billingState: 'team_active',
         } as never,
         incomingSubscriptionId: 'sub_old',
         incomingPeriodStartedAt: new Date('2026-07-01T00:00:00Z'),
@@ -2255,8 +2252,8 @@ describe('handlePolarWebhookEvent', () => {
           periodStartedAt: new Date('2026-08-01T00:00:00Z'),
           polarEventModifiedAt: new Date('2026-07-01T00:00:00Z'),
           updatedAt: new Date('2026-08-20T00:00:00Z'),
-          planId: 'payg',
-          billingState: 'payg_active',
+          planId: 'team',
+          billingState: 'team_active',
         } as never,
         incomingSubscriptionId: 'sub_1',
         incomingPeriodStartedAt: new Date('2026-08-01T00:00:00Z'),
@@ -2270,8 +2267,8 @@ describe('handlePolarWebhookEvent', () => {
           periodStartedAt: new Date('2026-08-01T00:00:00Z'),
           polarEventModifiedAt: new Date('2026-08-20T00:00:00Z'),
           updatedAt: new Date('2026-07-01T00:00:00Z'),
-          planId: 'payg',
-          billingState: 'payg_active',
+          planId: 'team',
+          billingState: 'team_active',
         } as never,
         incomingSubscriptionId: 'sub_1',
         incomingPeriodStartedAt: new Date('2026-08-01T00:00:00Z'),
@@ -2376,7 +2373,7 @@ describe('handlePolarWebhookEvent', () => {
     expect(
       isRetiredPaidTopupOrder({
         products: PRODUCTS,
-        data: { product_id: 'prod_payg', billing_reason: 'subscription_cycle', amount: 0 },
+        data: { product_id: 'prod_team', billing_reason: 'subscription_cycle', amount: 0 },
       }),
     ).toBe(false);
   });
@@ -2442,7 +2439,7 @@ describe('handlePolarWebhookEvent', () => {
         type: 'order.paid',
         data: {
           id: 'ord_subscription',
-          product_id: 'prod_payg',
+          product_id: 'prod_team',
           billing_reason: 'subscription_cycle',
           amount: 0,
           customer: { id: 'cus_1', external_id: TEAM_ID },

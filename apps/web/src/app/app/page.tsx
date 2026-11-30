@@ -34,8 +34,8 @@ import { HomeTeamEmail } from '@/components/home/home-team-email';
 import { WorkspaceBrief } from '@/components/home/workspace-brief';
 import { FirstRunHomeCapture } from '@/components/onboarding/first-run-home-capture';
 import { OnboardingChecklist } from '@/components/onboarding-checklist';
-import { PaygValueNudge } from '@/components/payg-value-nudge';
 import { PinnedWorkspacePreview } from '@/components/pins/pinned-workspace-preview';
+import { TeamValueNudge } from '@/components/team-value-nudge';
 import { TimelineFeed } from '@/components/timeline-feed';
 import { resolveActiveTeam } from '@/lib/active-team';
 import { auth, getRequestIdentity } from '@/lib/auth';
@@ -91,7 +91,7 @@ async function signAudio(events: { id: string; contentAudioUrl: string | null }[
   return audioUrls;
 }
 
-async function shouldShowPaygSuggestion(input: {
+async function shouldShowTeamSuggestion(input: {
   isAdmin: boolean;
   dashboard: {
     account?: { planId: string };
@@ -108,7 +108,7 @@ async function shouldShowPaygSuggestion(input: {
   )
     return false;
   return input.hasAnswer().catch((err: unknown) => {
-    reportCaughtError(err, { surface: 'render', operation: 'payg_suggestion' });
+    reportCaughtError(err, { surface: 'render', operation: 'team_suggestion' });
     return false;
   });
 }
@@ -520,7 +520,7 @@ async function HomeBillingNudges({
   isAdmin: boolean;
 }) {
   const dashboard = await billing;
-  const showPaygSuggestion = await shouldShowPaygSuggestion({
+  const showTeamSuggestion = await shouldShowTeamSuggestion({
     isAdmin,
     dashboard,
     hasAnswer: () => scope.objects.hasCompletedChatAnswer(),
@@ -528,8 +528,8 @@ async function HomeBillingNudges({
   return (
     <>
       {isAdmin && dashboard?.nudge ? <BillingUpgradeNudge nudge={dashboard.nudge} /> : null}
-      {showPaygSuggestion ? (
-        <PaygValueNudge storageKey={`tl-coachmark:payg:${scope.userId}:${scope.teamId}`} />
+      {showTeamSuggestion ? (
+        <TeamValueNudge storageKey={`tl-coachmark:team:${scope.userId}:${scope.teamId}`} />
       ) : null}
     </>
   );

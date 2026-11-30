@@ -50,13 +50,7 @@ export function BillingBenefitsSummary({ summary }: { summary: BillingPresentati
   return (
     <div className="space-y-6" data-billing-benefits>
       {summary.includedUsage ? <IncludedUsageSummary summary={summary} /> : null}
-      {summary.allowances.length > 0 ? (
-        <p className="text-sm text-fg-muted">
-          Monthly allowances reset{' '}
-          <RegionalDate value={summary.calendarPeriod.end} timezone="UTC" /> (UTC). Each meter has
-          its own allowance.
-        </p>
-      ) : null}
+
       {credit.status !== 'not_applicable' ? <IncludedUsageCredit credit={credit} /> : null}
       <div className="rounded-lg bg-surface p-5">
         <BillingRecordedCharges charges={charges} summary={summary} credit={credit} />
@@ -186,10 +180,8 @@ function BillingSpendCapSummary({
       </p>
       <Period value={summary.calendarPeriod} />
       <p className="text-fg-muted">
-        {summary.planId === 'payg'
-          ? 'Counts usage above Free allowances and extra members.'
-          : 'Counts metered usage before included credit, plus extra members.'}{' '}
-        Excludes the plan fee and tax. This is a limit, not credit or an upfront charge.
+        Counts metered usage before included credit, plus extra members. Excludes the plan fee and
+        tax. This is a limit, not credit or an upfront charge.
       </p>
       {cap.limitCents === 0 ? (
         <p>
@@ -325,11 +317,7 @@ function RecordedChargeAmounts({
       ) : null}
       <div className="flex flex-wrap justify-between gap-2">
         <dt>
-          {summary.planId === 'payg'
-            ? 'Usage above Free allowances'
-            : summary.planId === 'free'
-              ? 'Recorded usage charges'
-              : 'Usage after included credit'}
+          {summary.planId === 'free' ? 'Recorded usage charges' : 'Usage after included credit'}
         </dt>
         <dd>
           <Money usd={usd} value={amounts.usageAfterCreditCents} />
@@ -368,13 +356,8 @@ export function BillingUsageOverview({
       <section aria-labelledby="usage-meters-heading" className="space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h2 id="usage-meters-heading" className="text-base font-semibold">
-            {summary.allowances.length > 0 ? 'Monthly allowances' : 'Usage by meter'}
+            Usage by meter
           </h2>
-          {summary.allowances.length > 0 ? (
-            <p className="text-xs text-fg-muted">
-              Resets <RegionalDate value={summary.calendarPeriod.end} timezone="UTC" /> (UTC)
-            </p>
-          ) : null}
         </div>
         {children}
       </section>

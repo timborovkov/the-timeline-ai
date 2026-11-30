@@ -80,7 +80,6 @@ export default async function UsagePage() {
       usdCharges={presentation?.paidSeats !== undefined}
       recordedCharges={recordedCalendarMeterCharges(planId, presentation)}
       planId={planId}
-      allowanceBalances={presentation?.allowances}
       comped={dashboard.account.arrangement === 'comped'}
       meters={dashboard.meters}
       capacityUsage={capacityUsage}

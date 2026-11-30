@@ -274,19 +274,19 @@ it('infers billing setup only from this team active subscription, never a manual
   expect(completedKeys(await scope().getChecklistState())).not.toContain('billing_setup');
   await pg.exec(`
     INSERT INTO team_billing_accounts (team_id, plan_id, billing_state, polar_subscription_id)
-    VALUES ('${OTHER_TEAM_ID}', 'payg', 'payg_active', 'other-sub');
+    VALUES ('${OTHER_TEAM_ID}', 'team', 'team_active', 'other-sub');
   `);
   expect(completedKeys(await scope().getChecklistState())).not.toContain('billing_setup');
   await pg.exec(`
     INSERT INTO team_billing_accounts (team_id, plan_id, billing_state)
-    VALUES ('${TEAM_ID}', 'payg', 'payg_active');
+    VALUES ('${TEAM_ID}', 'team', 'team_active');
   `);
   expect(completedKeys(await scope().getChecklistState())).not.toContain('billing_setup');
   await pg.exec(
     `UPDATE team_billing_accounts SET polar_subscription_id = 'this-sub' WHERE team_id = '${TEAM_ID}'`,
   );
   expect(completedKeys(await scope().getChecklistState())).toContain('billing_setup');
-  for (const state of ['team_active', 'business_active', 'enterprise_active']) {
+  for (const state of ['team_active', 'team_active', 'enterprise_active']) {
     await pg.exec(
       `UPDATE team_billing_accounts SET billing_state = '${state}' WHERE team_id = '${TEAM_ID}'`,
     );

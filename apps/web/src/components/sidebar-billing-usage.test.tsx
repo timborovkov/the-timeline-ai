@@ -21,8 +21,8 @@ const { SidebarBillingUsage } = await import('@/components/sidebar-billing-usage
 
 describe('SidebarBillingUsage', () => {
   const summary = {
-    planId: 'payg' as const,
-    planName: 'Pay as you go',
+    planId: 'team' as const,
+    planName: 'Team',
     progressPercent: 72,
     atLimit: false,
     detailLabel: '€18 of €25',
@@ -35,7 +35,7 @@ describe('SidebarBillingUsage', () => {
   it('renders plan and spend when expanded', () => {
     const html = renderToStaticMarkup(<SidebarBillingUsage summary={summary} expanded />);
     expect(html).toContain('data-sidebar-billing');
-    expect(html).toContain('Pay as you go');
+    expect(html).toContain('Team');
     expect(html).toContain('€18 of €25');
     expect(html).not.toContain('>72%<');
     expect(html).not.toContain('+€4.20 overage');

@@ -1223,7 +1223,7 @@ describe('document scope — visibility filter', () => {
   it('listDocumentsWithProvenancePage can target one document outside the first page', async () => {
     await pg.exec(`
       INSERT INTO team_billing_accounts (team_id, plan_id, billing_state, spend_cap_cents, shadow_billing)
-      VALUES ('${TEAM_ID}', 'payg', 'payg_active', 2500, true);
+      VALUES ('${TEAM_ID}', 'team', 'team_active', 2500, true);
     `);
     const A = withTeam(db, TEAM_ID, USER_A).documents;
     const target = await A.createDocument({

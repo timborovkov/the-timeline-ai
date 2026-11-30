@@ -30,6 +30,7 @@ import {
   assertPriceOverride,
   billingOperatorSnapshot,
   billingStateForComp,
+  isBillingPlanId,
   isPlatformAdminEmail,
   polarCheckoutUrl,
   readPendingEnterpriseTerms,
@@ -194,6 +195,9 @@ export async function assignCompedPlan(input: {
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
     return (await loadBillingOperator(input.db, input.actor, input.teamId)).assignCompedPlan(input);
+  }
+  if (!isBillingPlanId(input.entitlementsPlanId)) {
+    throw new BillingOperatorError('This plan is unavailable for new comps.');
   }
   const reason = input.reason.trim();
   if (reason.length < 3) throw new BillingOperatorError('A comp reason is required.');

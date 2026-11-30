@@ -341,9 +341,7 @@ export function createOnboardingScope({
         billing &&
         (isActiveComp(billing) ||
           (billing.polarSubscriptionId &&
-            ['payg_active', 'team_active', 'business_active', 'enterprise_active'].includes(
-              billing.billingState,
-            )))
+            ['team_active', 'enterprise_active'].includes(billing.billingState)))
       ) {
         inferred.add('billing_setup');
       }

@@ -45,7 +45,7 @@ export function AdminSearch({
           Plan
           <select name="plan" defaultValue={options.plan ?? ''} className={`${field} block`}>
             <option value="">All plans</option>
-            {['free', 'payg', 'team', 'business', 'enterprise'].map((plan) => (
+            {['free', 'team', 'enterprise'].map((plan) => (
               <option key={plan}>{plan}</option>
             ))}
           </select>

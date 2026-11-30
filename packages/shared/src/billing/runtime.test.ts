@@ -15,7 +15,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 
 import { reserveAskAi } from '#src/billing/admission.js';
 import { scopedAiOperationId } from '#src/billing/ai-call.js';
-import { BYTES_PER_GIB, BYTES_PER_MIB, FREE_STORAGE_GB } from '#src/billing/catalog.js';
+import { BYTES_PER_MIB } from '#src/billing/catalog.js';
 import {
   daysInPeriodYm,
   memberDayChargeDelta,
@@ -421,7 +421,6 @@ describe('billing runtime', () => {
     expect(accrued.extraMembers).toBe(0);
     const dash = await billing.getDashboard();
     expect(dash.activeMemberCount).toBe(3);
-    expect(dash.planPreview.recommended).toBe('payg');
   });
 
   it('accrues a member added after the first daily settlement', async () => {
@@ -434,7 +433,7 @@ describe('billing runtime', () => {
     await billing.getAccount();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', wallet_balance_cents = 5000
+      SET price_override = '{"includedActiveMembers":3}', plan_id = 'team', billing_state = 'team_active', wallet_balance_cents = 5000
       WHERE team_id = '${TEAM_ID}';
       INSERT INTO users (id, email) VALUES
         ('21111111-2222-4333-8444-555555555555', 'm2@example.test'),
@@ -549,7 +548,7 @@ describe('billing runtime', () => {
       meteredDiscountPercent: 0,
     };
     await pg.exec(`
-      UPDATE team_billing_accounts SET plan_id = 'payg', billing_state = 'past_due',
+      UPDATE team_billing_accounts SET plan_id = 'team', billing_state = 'past_due',
         price_override = '${JSON.stringify(oldOverride)}'::jsonb WHERE team_id = '${TEAM_ID}';
       INSERT INTO users (id, email) VALUES ('21111111-2222-4333-8444-555555555555', 'historical-seat@example.test');
       INSERT INTO team_members (team_id, user_id, role) VALUES ('${TEAM_ID}', '21111111-2222-4333-8444-555555555555', 'member');
@@ -561,13 +560,13 @@ describe('billing runtime', () => {
       teamId: TEAM_ID,
       actorEmail: 'operator@example.test',
       action: 'price_override_set',
-      before: { planId: 'payg', priceOverride: oldOverride, priceOverrideExpiresAt: null },
-      after: { planId: 'payg', priceOverride: newOverride, priceOverrideExpiresAt: null },
+      before: { planId: 'team', priceOverride: oldOverride, priceOverrideExpiresAt: null },
+      after: { planId: 'team', priceOverride: newOverride, priceOverrideExpiresAt: null },
       createdAt: new Date(`${utcDayOffset(-1)}T12:00:00Z`),
     });
     await db
       .update(teamBillingAccounts)
-      .set({ billingState: 'payg_active', priceOverride: newOverride })
+      .set({ billingState: 'team_active', priceOverride: newOverride })
       .where(eq(teamBillingAccounts.teamId, TEAM_ID));
     // Simulate a pre-migration fact: terms are recovered from its audit history once.
     await db
@@ -634,7 +633,7 @@ describe('billing runtime', () => {
     try {
       await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', shadow_billing = false,
+      SET plan_id = 'team', billing_state = 'team_active', shadow_billing = false,
           wallet_balance_cents = 5000, spend_cap_cents = 2500,
           polar_customer_id = 'cus_custom_members',
           price_override = '{"includedActiveMembers":1,"additionalMemberCents":400}'::jsonb
@@ -709,11 +708,11 @@ describe('billing runtime', () => {
     resetEnvForTests();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', wallet_balance_cents = 0,
+      SET price_override = '{"includedActiveMembers":3}', plan_id = 'team', billing_state = 'team_active', wallet_balance_cents = 0,
           spend_cap_cents = 0, shadow_billing = false
       WHERE team_id = '${TEAM_ID}';
       INSERT INTO billing_plan_history (team_id, plan_id, effective_at)
-      VALUES ('${TEAM_ID}', 'payg', clock_timestamp() + INTERVAL '1 millisecond');
+      VALUES ('${TEAM_ID}', 'team', clock_timestamp() + INTERVAL '1 millisecond');
       INSERT INTO users (id, email) VALUES
         ('21111111-2222-4333-8444-555555555555', 'm2@example.test'),
         ('31111111-2222-4333-8444-555555555555', 'm3@example.test'),
@@ -757,12 +756,12 @@ describe('billing runtime', () => {
     );
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', wallet_balance_cents = 5000
+      SET plan_id = 'team', billing_state = 'team_active', wallet_balance_cents = 5000
       WHERE team_id = '${TEAM_ID}';
       UPDATE team_members SET created_at = '${twoDaysAgo}T00:00:00Z'
       WHERE team_id = '${TEAM_ID}';
       INSERT INTO billing_member_day_ledger (team_id, user_id, day, role, billable, charge_cents, plan_id)
-      VALUES ('${TEAM_ID}', '${USER_ID}', '${twoDaysAgo}', 'owner', true, 0, 'payg');
+      VALUES ('${TEAM_ID}', '${USER_ID}', '${twoDaysAgo}', 'owner', true, 0, 'team');
     `);
     const accrued = await accrueTeamMemberDays({ db, teamId: TEAM_ID });
     expect(accrued.extraMembers).toBe(0);
@@ -812,7 +811,7 @@ describe('billing runtime', () => {
 
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', wallet_balance_cents = 5000
+      SET plan_id = 'team', billing_state = 'team_active', wallet_balance_cents = 5000
       WHERE team_id = '${TEAM_ID}';
     `);
     const revisited = await accrueTeamMemberDays({ db, teamId: TEAM_ID, day: '2026-08-10' });
@@ -843,7 +842,7 @@ describe('billing runtime', () => {
     ];
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'past_due', shadow_billing = false,
+      SET price_override = '{"includedActiveMembers":3}', plan_id = 'team', billing_state = 'past_due', shadow_billing = false,
           spend_cap_cents = 2500
       WHERE team_id = '${TEAM_ID}';
       INSERT INTO users (id, email) VALUES
@@ -901,12 +900,12 @@ describe('billing runtime', () => {
     ];
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', shadow_billing = false,
+      SET plan_id = 'team', billing_state = 'team_active', shadow_billing = false,
           wallet_balance_cents = 5000, spend_cap_cents = 100000
       WHERE team_id = '${TEAM_ID}';
       INSERT INTO billing_plan_history (team_id, plan_id, effective_at) VALUES
         ('${TEAM_ID}', 'team', '${day}T00:00:00Z'),
-        ('${TEAM_ID}', 'payg', '2026-08-11T00:00:00Z');
+        ('${TEAM_ID}', 'team', '2026-08-11T00:00:00Z');
       INSERT INTO users (id, email) VALUES
         ${extraIds.map((id, i) => `('${id}', 'seat${i + 2}@example.test')`).join(',\n        ')};
       INSERT INTO team_members (team_id, user_id, role) VALUES
@@ -1073,7 +1072,7 @@ describe('billing runtime', () => {
     );
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', wallet_balance_cents = 5000
+      SET plan_id = 'team', billing_state = 'team_active', wallet_balance_cents = 5000
       WHERE team_id = '${TEAM_ID}';
       UPDATE team_members
       SET created_at = '${today}T12:00:00Z',
@@ -1104,11 +1103,11 @@ describe('billing runtime', () => {
     const extraUserId = '41111111-2222-4333-8444-555555555555';
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'past_due', wallet_balance_cents = 5000,
+      SET price_override = '{"includedActiveMembers":3}', plan_id = 'team', billing_state = 'past_due', wallet_balance_cents = 5000,
           spend_cap_cents = 2500, shadow_billing = false
       WHERE team_id = '${TEAM_ID}';
       INSERT INTO billing_plan_history (team_id, plan_id, effective_at)
-      VALUES ('${TEAM_ID}', 'payg', clock_timestamp() + INTERVAL '1 millisecond');
+      VALUES ('${TEAM_ID}', 'team', clock_timestamp() + INTERVAL '1 millisecond');
       INSERT INTO users (id, email) VALUES
         ('21111111-2222-4333-8444-555555555555', 'm2@example.test'),
         ('31111111-2222-4333-8444-555555555555', 'm3@example.test'),
@@ -1128,7 +1127,7 @@ describe('billing runtime', () => {
 
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET billing_state = 'payg_active'
+      SET billing_state = 'team_active'
       WHERE team_id = '${TEAM_ID}';
     `);
     const recovered = await accrueTeamMemberDays({ db, teamId: TEAM_ID });
@@ -1164,10 +1163,10 @@ describe('billing runtime', () => {
     const extraUserId = '41111111-2222-4333-8444-555555555555';
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', wallet_balance_cents = 5000
+      SET price_override = '{"includedActiveMembers":3}', plan_id = 'team', billing_state = 'team_active', wallet_balance_cents = 5000
       WHERE team_id = '${TEAM_ID}';
       INSERT INTO billing_plan_history (team_id, plan_id, effective_at)
-      VALUES ('${TEAM_ID}', 'payg', clock_timestamp() + INTERVAL '1 millisecond');
+      VALUES ('${TEAM_ID}', 'team', clock_timestamp() + INTERVAL '1 millisecond');
       UPDATE team_members SET created_at = '${twoDaysAgo}T00:00:00Z'
       WHERE team_id = '${TEAM_ID}' AND user_id = '${USER_ID}';
       INSERT INTO users (id, email) VALUES
@@ -1333,7 +1332,7 @@ describe('billing runtime', () => {
     await billing.getAccount();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'business', billing_state = 'business_active',
+      SET plan_id = 'team', billing_state = 'team_active',
           included_discount_remaining_cents = 25000,
           period_started_at = '2026-08-20T00:00:00Z', period_ends_at = '2026-09-20T00:00:00Z'
       WHERE team_id = '${TEAM_ID}';
@@ -1345,7 +1344,7 @@ describe('billing runtime', () => {
     });
     expect(reset).toBe(false);
     const after = await billing.getAccount();
-    expect(after.planId).toBe('business');
+    expect(after.planId).toBe('team');
     expect(after.includedDiscountRemainingCents).toBe(25_000);
     expect(after.periodStartedAt?.toISOString()).toBe('2026-08-20T00:00:00.000Z');
     expect(after.periodEndsAt?.toISOString()).toBe('2026-09-20T00:00:00.000Z');
@@ -1612,11 +1611,11 @@ describe('billing runtime', () => {
     expect((await billing.getAccount()).includedDiscountRemainingCents).toBe(0);
   });
 
-  // €7.36 of usage less the €2 Free allowance leaves €5.36 before the admitted discount.
+  // €7.36 of usage costs €3.68 with a 50% discount.
   for (const scenario of [
-    { name: 'expires', initial: 50, next: 50, expired: true, invoice: 268 },
-    { name: 'changes', initial: 50, next: 10, expired: false, invoice: 268 },
-    { name: 'starts later', initial: 0, next: 50, expired: false, invoice: 536 },
+    { name: 'expires', initial: 50, next: 50, expired: true, invoice: 368 },
+    { name: 'changes', initial: 50, next: 10, expired: false, invoice: 368 },
+    { name: 'starts later', initial: 0, next: 50, expired: false, invoice: 736 },
   ]) {
     it(`keeps a failed attempt discount when the override ${scenario.name}`, async () => {
       process.env.BILLING_CHARGES_ENABLED = 'true';
@@ -1631,8 +1630,8 @@ describe('billing runtime', () => {
       await db
         .update(teamBillingAccounts)
         .set({
-          planId: 'payg',
-          billingState: 'payg_active',
+          planId: 'team',
+          billingState: 'team_active',
           shadowBilling: false,
           includedDiscountRemainingCents: 0,
           spendCapCents: 100000,
@@ -2061,9 +2060,9 @@ describe('billing runtime', () => {
   });
 
   for (const scenario of [
-    { name: 'expired', admitted: 50, current: 50, expired: true, invoice: 268 },
-    { name: 'replaced', admitted: 50, current: 10, expired: false, invoice: 268 },
-    { name: 'newly added', admitted: null, current: 50, expired: false, invoice: 536 },
+    { name: 'expired', admitted: 50, current: 50, expired: true, invoice: 368 },
+    { name: 'replaced', admitted: 50, current: 10, expired: false, invoice: 368 },
+    { name: 'newly added', admitted: null, current: 50, expired: false, invoice: 736 },
   ]) {
     it(`preserves the admitted AI discount when the override is ${scenario.name}`, async () => {
       process.env.BILLING_CHARGES_ENABLED = 'true';
@@ -2078,8 +2077,8 @@ describe('billing runtime', () => {
       await db
         .update(teamBillingAccounts)
         .set({
-          planId: 'payg',
-          billingState: 'payg_active',
+          planId: 'team',
+          billingState: 'team_active',
           shadowBilling: false,
           includedDiscountRemainingCents: 0,
           spendCapCents: 100000,
@@ -2132,64 +2131,6 @@ describe('billing runtime', () => {
       expect(counter?.capEligibleChargeCents).toBe(scenario.invoice);
     });
   }
-
-  it('settles a recovered PAYG worker call on the plan that admitted it', async () => {
-    process.env.BILLING_CHARGES_ENABLED = 'true';
-    resetEnvForTests();
-    const billing = billingScopeMod.createBillingScope({
-      db,
-      teamId: TEAM_ID,
-      userId: USER_ID,
-      ensureMember: () => Promise.resolve('owner'),
-    });
-    await billing.getAccount();
-    await pg.exec(`
-      UPDATE team_billing_accounts
-      SET shadow_billing = false, plan_id = 'payg', billing_state = 'payg_active',
-          included_discount_remaining_cents = 0, spend_cap_cents = 100000
-      WHERE team_id = '${TEAM_ID}';
-    `);
-    const operationId = 'embedding:recovered-after-downgrade';
-    const reserved = await billing.reserve({
-      operationId,
-      meterId: 'ai',
-      reservedNativeUnits: 800,
-      reservedChargeCents: 800,
-      metadata: { source: 'worker', operation_class: 'embedding' },
-    });
-    expect(reserved.ok).toBe(true);
-    if (reserved.ok) expect(reserved.reservation.admittedPlanId).toBe('payg');
-    await billing.patchReservationMetadata(operationId, {
-      provider_completed: true,
-      worker_settlement_pending: true,
-      openrouter_usd: 2,
-    });
-    await pg.exec(`
-      UPDATE team_billing_accounts
-      SET plan_id = 'free', billing_state = 'free',
-          included_discount_remaining_cents = 6000, spend_cap_cents = 100000
-      WHERE team_id = '${TEAM_ID}';
-    `);
-    expect(await settlePendingBillingReservations(db)).toBe(1);
-    const [ledger] = await db
-      .select()
-      .from(billingUsageLedger)
-      .where(eq(billingUsageLedger.operationId, operationId));
-    expect(ledger?.metadata).toMatchObject({
-      pricing_plan_id: 'payg',
-      discount_cents: 0,
-      invoice_cents: 536,
-    });
-    const [account] = await db
-      .select({
-        included: teamBillingAccounts.includedDiscountRemainingCents,
-        state: teamBillingAccounts.billingState,
-      })
-      .from(teamBillingAccounts)
-      .where(eq(teamBillingAccounts.teamId, TEAM_ID));
-    expect(account?.included).toBe(6_000);
-    expect(account?.state).toBe('free');
-  });
 
   it('retries an Ask settlement saved on the reservation', async () => {
     const billing = billingScopeMod.createBillingScope({
@@ -2346,14 +2287,14 @@ describe('billing runtime', () => {
     const ym = periodYm();
     await pg.exec(`
       UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', shadow_billing = false,
+      SET plan_id = 'enterprise', billing_state = 'enterprise_active', shadow_billing = false,
           included_discount_remaining_cents = 400, spend_cap_cents = 100000
       WHERE team_id = '${TEAM_ID}';
       INSERT INTO billing_usage_counters (team_id, period_ym, meter_id, native_units, customer_charge_cents)
       VALUES ('${TEAM_ID}', '${ym}', 'storage_gb_month', 1, 0);
       INSERT INTO billing_plan_history (team_id, plan_id, effective_at) VALUES
         ('${TEAM_ID}', 'team', '${yesterday}T00:00:00Z'),
-        ('${TEAM_ID}', 'payg', '${today}T00:00:00Z');
+        ('${TEAM_ID}', 'enterprise', '${today}T00:00:00Z');
       INSERT INTO documents (id, team_id, name, deleted_at)
       VALUES (
         'cccccccc-dddd-4eee-8fff-000000000021',
@@ -2529,57 +2470,6 @@ describe('billing runtime', () => {
       .from(billingUsageLedger)
       .where(eq(billingUsageLedger.teamId, TEAM_ID));
     expect(rows).toHaveLength(0);
-  });
-
-  it('invoices same-plan PAYG storage recovered in a prior month', async () => {
-    process.env.BILLING_CHARGES_ENABLED = 'true';
-    resetEnvForTests();
-    const billing = billingScopeMod.createBillingScope({
-      db,
-      teamId: TEAM_ID,
-      userId: USER_ID,
-      ensureMember: () => Promise.resolve('owner'),
-    });
-    await billing.getAccount();
-    const day = '2026-09-15';
-    await pg.exec(`
-      UPDATE team_billing_accounts
-      SET plan_id = 'payg', billing_state = 'payg_active', shadow_billing = false,
-          included_discount_remaining_cents = 100, spend_cap_cents = 100000
-      WHERE team_id = '${TEAM_ID}';
-      INSERT INTO billing_usage_counters (team_id, period_ym, meter_id, native_units, customer_charge_cents)
-      VALUES ('${TEAM_ID}', '2026-09', 'storage_gb_month', ${FREE_STORAGE_GB}, 0);
-      INSERT INTO documents (id, team_id, name)
-      VALUES ('cccccccc-dddd-4eee-8fff-000000000041', '${TEAM_ID}', 'prior.bin');
-      INSERT INTO document_versions (id, team_id, document_id, version, object_key, byte_size, created_at)
-      VALUES (
-        'cccccccc-dddd-4eee-8fff-000000000042',
-        '${TEAM_ID}',
-        'cccccccc-dddd-4eee-8fff-000000000041',
-        1,
-        'team/docs/prior.bin',
-        ${BYTES_PER_GIB},
-        '${day}T00:00:00Z'
-      );
-    `);
-    await snapshotTeamStorageGbMonth({ db, teamId: TEAM_ID, day });
-    const [ledger] = await db
-      .select()
-      .from(billingUsageLedger)
-      .where(eq(billingUsageLedger.operationId, `storage_gb:${TEAM_ID}:${day}`));
-    const invoiceCents = ledger?.metadata.invoice_cents;
-    expect(typeof invoiceCents).toBe('number');
-    expect(invoiceCents).toBeGreaterThan(0);
-    expect(ledger?.metadata.polar_ingest_status).not.toBe('not_required');
-    const [account] = await db
-      .select({
-        included: teamBillingAccounts.includedDiscountRemainingCents,
-        billingState: teamBillingAccounts.billingState,
-      })
-      .from(teamBillingAccounts)
-      .where(eq(teamBillingAccounts.teamId, TEAM_ID));
-    expect(account?.included).toBe(100);
-    expect(account?.billingState).toBe('payg_active');
   });
 
   it('prices storage before comp expiry on the comp plan and Free after it', async () => {

@@ -481,9 +481,9 @@ describe('processMeetingSchedulerTick', () => {
       INSERT INTO team_billing_accounts (
         team_id, plan_id, billing_state, spend_cap_cents, wallet_balance_cents, shadow_billing
       )
-      VALUES ('${TEAM_ID}', 'payg', 'read_only', 0, 0, false)
+      VALUES ('${TEAM_ID}', 'team', 'read_only', 0, 0, false)
       ON CONFLICT (team_id) DO UPDATE SET
-        plan_id = 'payg',
+        plan_id = 'team',
         billing_state = 'read_only',
         spend_cap_cents = 0,
         wallet_balance_cents = 0,

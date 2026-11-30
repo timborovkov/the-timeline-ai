@@ -8,7 +8,6 @@ import {
   parseEuroAmountToCents,
   type BillingPlanId,
 } from '@timeline/shared/billing/catalog';
-import type { CheapestPlanPreview } from '@timeline/shared/billing/preview';
 import type { FreeAllowanceRemaining, SpendCapUtilization } from '@timeline/shared/billing/status';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -29,7 +28,6 @@ import {
   type BillingRestrictionReason,
 } from '@/components/billing-restriction-notice';
 import { BillingStateBanner } from '@/components/billing-state-banner';
-import { BillingUsageSummary } from '@/components/billing-usage-summary';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import { formatDisplayCurrency, formatDisplayPercent } from '@/lib/regional-format';
 
@@ -56,7 +54,6 @@ export interface BillingSettingsPanelProps {
   /** False when this plan has no Polar subscription yet, so checkout can save a card. */
   hasPolarSubscription: boolean;
   canManage: boolean;
-  planPreview: CheapestPlanPreview;
   comp: {
     planName: string;
     expired: boolean;
@@ -181,7 +178,7 @@ export function BillingSettingsPanel(props: BillingSettingsPanelProps) {
     checkoutPending,
   } = billingPanelState(form, props);
 
-  function runCheckout(plan: 'payg' | 'team' | 'business') {
+  function runCheckout(plan: 'team') {
     updateForm({ error: null, message: null });
     startTransition(async () => {
       const result = await startBillingCheckout({ plan, discountCode: form.discountCode });
@@ -258,19 +255,9 @@ export function BillingSettingsPanel(props: BillingSettingsPanelProps) {
       }
 
       {props.presentation ? null : <ThisMonth {...props} />}
-      {props.planId === 'payg' && !props.comp && !props.presentation ? (
-        <p className="text-sm text-fg-muted">
-          Your spend cap limits monthly chargeable usage; it is not included credit or an upfront
-          charge. PAYG keeps the monthly Free allowances. Only usage above those allowances and
-          extra members counts toward your cap.{' '}
-          <Link href="/app/usage" className="underline underline-offset-4">
-            View allowances and usage
-          </Link>
-        </p>
-      ) : null}
 
       {props.presentation ? (
-        <BillingUsageDetails presentation={props.presentation} planId={props.planId} />
+        <BillingBenefitsSummary summary={props.presentation} />
       ) : (
         <p className="text-sm text-fg-muted">Charges recorded so far: Unavailable</p>
       )}
@@ -359,47 +346,6 @@ function BillingSpendCapEditor({
     </details>
   );
 }
-function BillingUsageDetails({
-  presentation,
-  planId,
-}: {
-  presentation: BillingPresentation;
-  planId: BillingPlanId;
-}) {
-  return (
-    <>
-      <BillingBenefitsSummary summary={presentation} />
-      {presentation.allowances.length > 0 ? (
-        <section className="space-y-4" aria-labelledby="billing-allowances-heading">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 id="billing-allowances-heading" className="text-base font-semibold">
-              Monthly allowances
-            </h2>
-            <Link
-              href="/app/usage"
-              className="text-sm text-fg-muted underline-offset-4 hover:underline"
-            >
-              View usage
-            </Link>
-          </div>
-          <BillingUsageSummary
-            layout="cards"
-            planId={planId}
-            meters={Object.fromEntries(
-              presentation.allowances.map((row) => [
-                row.meter,
-                { nativeUnits: row.used, customerChargeCents: 0 },
-              ]),
-            )}
-            capacityUsage={[]}
-            allowanceBalances={presentation.allowances}
-            allowancesOnly
-          />
-        </section>
-      ) : null}
-    </>
-  );
-}
 function billingPanelState(form: BillingFormState, props: BillingSettingsPanelProps) {
   const spendCapEuros = form.spendCapDraft ?? String(props.spendCapCents / 100);
   const paymentFailed = props.billingState === 'past_due' || props.billingState === 'payment_retry';
@@ -458,7 +404,7 @@ function BillingPlanControls({
   form: BillingFormState;
   updateForm: ActionDispatch<[patch: Partial<BillingFormState>]>;
   checkoutPending: boolean;
-  runCheckout: (plan: 'payg' | 'team' | 'business') => void;
+  runCheckout: (plan: 'team') => void;
 }) {
   const { locale } = useRegionalFormat();
   return (

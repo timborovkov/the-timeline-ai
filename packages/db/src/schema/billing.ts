@@ -23,9 +23,7 @@ import { users } from '#src/schema/users.js';
  */
 export const teamBillingState = pgEnum('team_billing_state', [
   'free',
-  'payg_active',
   'team_active',
-  'business_active',
   'enterprise_active',
   'balance_exhausted',
   'payment_retry',
@@ -45,13 +43,7 @@ export const teamSecurityState = pgEnum('team_security_state', [
   'terminated',
 ]);
 
-export const billingPlanId = pgEnum('billing_plan_id', [
-  'free',
-  'payg',
-  'team',
-  'business',
-  'enterprise',
-]);
+export const billingPlanId = pgEnum('billing_plan_id', ['free', 'team', 'enterprise']);
 
 export const billingMeterId = pgEnum('billing_meter_id', [
   'ai',

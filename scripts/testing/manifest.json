@@ -677,9 +677,6 @@
   "apps/web/src/components/billing-comp-notice.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/billing-plan-preview.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/components/billing-settings-panel.test.tsx": {
     "group": "dom"
   },
@@ -1070,7 +1067,7 @@
   "apps/web/src/components/password-recovery-form.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/payg-value-nudge.test.tsx": {
+  "apps/web/src/components/team-value-nudge.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/plan-intent-prompt.test.tsx": {
@@ -1878,9 +1875,6 @@
     "group": "integration"
   },
   "packages/shared/src/billing/presentation.test.ts": {
-    "group": "unit"
-  },
-  "packages/shared/src/billing/preview.test.ts": {
     "group": "unit"
   },
   "packages/shared/src/billing/recall-leave.test.ts": {

@@ -3,7 +3,6 @@ import { describe, it } from 'bun:test';
 
 import { FREE_ALLOWANCES, PLAN_CATALOG } from '#src/billing/catalog.js';
 import { buildBillingPresentation } from '#src/billing/presentation.js';
-import { cheapestPlanPreview } from '#src/billing/preview.js';
 import {
   applyBillingPresentationToSidebar,
   deriveBillingNudge,
@@ -37,13 +36,6 @@ describe('billing status', () => {
     });
     expect(remaining.aiChargeCents).toBe(FREE_ALLOWANCES.aiChargeCents - 100);
     expect(remaining.recallMinutes).toBe(10);
-  });
-
-  it('treats PAYG AI native units as gross Free-floor consumption', () => {
-    const remaining = freeAllowanceRemaining({
-      ai: { customerChargeCents: 0, nativeUnits: 100 },
-    });
-    expect(remaining.aiChargeCents).toBe(100);
   });
 
   it('nudges free workspaces near or at allowance', () => {
@@ -95,7 +87,7 @@ describe('billing status', () => {
     expect(nearStorage?.kind).toBe('free_near_limit');
 
     const commitment = deriveBillingNudge({
-      planId: 'payg',
+      planId: 'team',
       canManageBilling: true,
       utilization: spendCapUtilization(100, 2_500),
       freeRemaining: {
@@ -108,26 +100,6 @@ describe('billing status', () => {
       meteredSpendCents: Math.ceil(PLAN_CATALOG.team.includedUsageDiscountCents * 0.7),
     });
     expect(commitment).toBeNull(); // A spend threshold alone is not evidence of savings.
-  });
-
-  it('recommends a different plan only when the shared preview demonstrates savings', () => {
-    const common = {
-      canManageBilling: true,
-      utilization: spendCapUtilization(100, 100000),
-      freeRemaining: freeAllowanceRemaining({}),
-      meteredSpendCents: 4200,
-    };
-    expect(
-      deriveBillingNudge({
-        ...common,
-        planId: 'team',
-        planPreview: cheapestPlanPreview({ activeMembers: 3, meteredSpendCents: 4200 }),
-      })?.title,
-    ).not.toBe('Compare Business');
-    const preview = cheapestPlanPreview({ activeMembers: 25, meteredSpendCents: 10000 });
-    const nudge = deriveBillingNudge({ ...common, planId: 'payg', planPreview: preview });
-    expect(nudge?.kind).toBe('suggest_commitment');
-    expect(nudge?.href).toBe('/app/team?section=billing');
   });
 
   it('shows the exhausted Team allowance when additional spending is off', () => {
@@ -163,28 +135,5 @@ describe('billing status', () => {
       warningLabel: 'Included usage used up',
       secondaryLabel: 'Additional spending off',
     });
-  });
-
-  it('builds a sidebar summary with overage for PAYG', () => {
-    const summary = deriveSidebarBillingSummary({
-      planId: 'payg',
-      canManageBilling: true,
-      meteredSpendCents: 2_000,
-      spendCapCents: 2_500,
-      includedDiscountRemainingCents: 0,
-      freeRemaining: {
-        aiChargeCents: 0,
-        recallMinutes: 0,
-        emailUnits: 0,
-        storageGb: 0,
-        acceptedSources: 0,
-      },
-    });
-    expect(summary.planName).toBe('Pay as you go');
-    expect(summary.progressPercent).toBe(80);
-    expect(summary.detailLabel).toBe('€20 of €25 cap');
-    expect(summary.overageCents).toBeGreaterThan(0);
-    expect(summary.overageLabel).toMatch(/overage/);
-    expect(summary.href).toBe('/app/team?section=billing');
   });
 });

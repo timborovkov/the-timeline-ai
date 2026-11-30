@@ -32,7 +32,7 @@ Preview the plan with `bun run billing:polar-setup --dry-run` in the selected en
 
 Setup reconciles the monthly USD Team seat product, the custom Enterprise product and the selected webhook. It prices AI and native capture on those products. The application applies Team Included usage and any approved cap before recording invoice usage. Check the output against the [billing contract](../architecture/billing.md). If historical provider credits differ, review the account and schedule an explicit correction.
 
-Setup can archive superseded Timeline offers and legacy top-ups. Inventory active legacy subscriptions before changing the catalog. Keep the optional `POLAR_PRODUCT_ID_PAYG` and `POLAR_PRODUCT_ID_BUSINESS` values where legacy subscriptions still use them. Reconcile active legacy Team and Enterprise subscriptions before switching those plans' configured product IDs, since the incoming subscription upsert uses one configured product ID per plan. Use a dedicated sandbox organization, fixture-only HTTPS webhook and disposable database for registered-delivery tests. Configure campaigns in Polar and assign per-team discounts or overrides through the audited operator interface.
+Setup can archive superseded Timeline offers and legacy top-ups. Reconcile active Team and Enterprise subscriptions before switching those plans' configured product IDs, since the incoming subscription upsert uses one configured product ID per plan. Use a dedicated sandbox organization, fixture-only HTTPS webhook and disposable database for registered-delivery tests. Configure campaigns in Polar and assign per-team discounts or overrides through the audited operator interface.
 
 ## Webhook
 

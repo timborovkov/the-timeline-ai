@@ -1,7 +1,6 @@
 import {
   type Db,
   billingFreeGrants,
-  billingMemberDayLedger,
   billingUnbilledAlerts,
   billingUsageCounters,
   billingUsageLedger,
@@ -39,8 +38,6 @@ import {
   daysInPeriodYm,
   memberDayChargeDelta,
   metersPlusPendingReservations,
-  paygOverageCustomerChargeCents,
-  paygOverageNativeUnits,
   pendingCapEligibleChargeCentsInPeriod,
   pendingDiscountReservedCentsInWindow,
   pendingNativeUnitsInPeriod,
@@ -83,7 +80,6 @@ import {
   freeIncludedUsageRemainingCents,
 } from '#src/billing/policy.js';
 import { buildBillingPresentation } from '#src/billing/presentation.js';
-import { cheapestPlanPreview, type PlanCommercialOverride } from '#src/billing/preview.js';
 import type { BillingProvider, PolarUsageEvent } from '#src/billing/provider.js';
 import {
   expireStaleBillingReservations,
@@ -180,9 +176,7 @@ function pendingFailedAiAttempts(metadata: Record<string, unknown>): Record<stri
 function polarPlanProductsFromEnv(): PolarPlanProductIds {
   const env = getEnv();
   return {
-    ...(env.POLAR_PRODUCT_ID_PAYG ? { payg: env.POLAR_PRODUCT_ID_PAYG } : {}),
     ...(env.POLAR_PRODUCT_ID_TEAM ? { team: env.POLAR_PRODUCT_ID_TEAM } : {}),
-    ...(env.POLAR_PRODUCT_ID_BUSINESS ? { business: env.POLAR_PRODUCT_ID_BUSINESS } : {}),
     ...(env.POLAR_PRODUCT_ID_ENTERPRISE ? { enterprise: env.POLAR_PRODUCT_ID_ENTERPRISE } : {}),
   };
 }
@@ -752,40 +746,6 @@ export function createBillingScope(deps: BillingScopeDeps) {
               ),
             );
           const activeMemberCount = memberCountRow?.activeMemberCount ?? 0;
-          const [memberDayRow] = await tx
-            .select({
-              billableMemberDays: sql<number>`count(*)::int`,
-            })
-            .from(billingMemberDayLedger)
-            .where(
-              and(
-                eq(billingMemberDayLedger.teamId, teamId),
-                sql`${billingMemberDayLedger.day} LIKE ${`${ym}-%`}`,
-              ),
-            );
-          const previewTerms: PlanCommercialOverride = {
-            ...(commercial.platformFeeCents !== null
-              ? { platformFeeCents: commercial.platformFeeCents }
-              : {}),
-            includedActiveMembers: commercial.includedActiveMembers,
-            ...(commercial.additionalMemberCents !== null
-              ? { additionalMemberCents: commercial.additionalMemberCents }
-              : {}),
-            ...(commercial.meteredDiscountPercent !== null
-              ? { meteredDiscountPercent: commercial.meteredDiscountPercent }
-              : {}),
-          };
-          const planPreview = cheapestPlanPreview({
-            activeMembers: activeMemberCount,
-            meters: byMeter,
-            includedActiveMembers: commercial.includedActiveMembers,
-            billableMemberDays: memberDayRow?.billableMemberDays ?? 0,
-            ...(commercial.planId === 'payg' ||
-            commercial.planId === 'team' ||
-            commercial.planId === 'business'
-              ? { planTerms: { [commercial.planId]: previewTerms } }
-              : {}),
-          });
           const nudge = deriveBillingNudge({
             planId: commercial.planId,
             canManageBilling,
@@ -858,7 +818,6 @@ export function createBillingScope(deps: BillingScopeDeps) {
             meters: displayMeters,
             meteredSpendCents,
             activeMemberCount,
-            planPreview,
             /** True when live charges would block the next costly action. */
             costBearingPaused: compSuppressesPolarCharges(account)
               ? compCostBearingPaused({
@@ -1235,25 +1194,14 @@ export function createBillingScope(deps: BillingScopeDeps) {
           if (input.meterId === 'ai') {
             // Keep fractional allowance units, but round payable holds up only
             // after discounts so small calls cannot bypass a paid spend cap.
-            const billableUnits = paygOverageNativeUnits({
-              planId: entitlementsPlanId,
-              meterId: input.meterId,
-              nativeUnits: Math.max(nativeUnits, listChargeCents),
-              meters: metersForAdmission,
-            });
+            const billableUnits = Math.max(0, nativeUnits, listChargeCents);
             const discount = commercial.meteredDiscountPercent ?? 0;
             return Math.ceil(
               (billableUnits * (100 - discount)) / (usdUsage ? 100 * BILLING_EUR_PER_USD : 100),
             );
           }
           return applyMeteredDiscountCents(
-            paygOverageCustomerChargeCents({
-              planId: entitlementsPlanId,
-              meterId: input.meterId,
-              nativeUnits,
-              listChargeCents,
-              meters: metersForAdmission,
-            }),
+            Math.max(0, listChargeCents),
             commercial.meteredDiscountPercent,
           );
         };

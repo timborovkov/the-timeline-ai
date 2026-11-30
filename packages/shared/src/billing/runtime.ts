@@ -27,7 +27,7 @@ import {
   BACKGROUND_AI_RESERVE_CUSTOMER_CHARGE_CENTS,
   type BillingMeterId,
   type BillingPlanId,
-  PLAN_CATALOG,
+  isBillingPlanId,
   customerAiChargeCentsFromOpenRouterUsd,
   recallChargeCents,
   storageGbFromBytes,
@@ -985,10 +985,6 @@ function membersActiveOnDay<
       intervalOverlapsUtcDay(new Date(interval.startedAt), new Date(interval.endedAt), day),
     );
   });
-}
-
-function isBillingPlanId(value: string): value is BillingPlanId {
-  return value in PLAN_CATALOG;
 }
 
 async function planEntitlementForMemberDay(input: {
