@@ -12,7 +12,10 @@ import {
   providerResponseLimit,
   withProviderAccount,
 } from '#src/integrations/request.js';
-import { defineResourceAccess } from '#src/integrations/resource-access.js';
+import {
+  defineResourceAccess,
+  type ResourceAccessContext,
+} from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
 import { resolveSignalClassForEvent } from '#src/integrations/signal-class.js';
 import {
@@ -24,6 +27,7 @@ import {
   type OAuthCallbackOutput,
   type OAuthStartInput,
   ProviderRateLimitError,
+  ProviderAuthorizationError,
   type ProviderResource,
   type SyncContext,
   type SyncContinuation,
@@ -35,9 +39,8 @@ const fetch = providerFetch('github');
 
 // Phase 11 — GitHub provider.
 //
-// OAuth App (user-to-server) for now — straightforward, full repo:read scope.
-// A future revision swaps to a GitHub App with installation tokens for
-// finer-grained perms and first-class installation webhooks.
+// User OAuth discovers GitHub App installations; repository capture requires
+// the matching installation token.
 //
 // Sync surface per selected repo:
 //   - Pull requests (open + closed, with merged_at)
@@ -220,13 +223,20 @@ interface GithubOrgRepoCursor {
  * tokens without a refresh leg. Returns the input unchanged when no
  * refresh_token is stored (legacy install or the option is disabled).
  */
-async function ensureGithubAccessToken(tokens: GithubTokens): Promise<GithubTokens> {
+async function ensureGithubAccessToken(
+  tokens: GithubTokens,
+  ctx?: ResourceAccessContext,
+): Promise<GithubTokens> {
   const env = getEnv();
   if (!env.GITHUB_APP_CLIENT_ID || !env.GITHUB_APP_CLIENT_SECRET) return tokens;
   const now = Date.now();
   // 60s skew on access-token expiry — concurrent in-flight calls don't
   // hit a 401 race on GitHub's side.
   if (tokens.expires_at && tokens.expires_at > now + 60_000) return tokens;
+  if (ctx?.refreshTokens)
+    return (await ctx.refreshTokens(async (current) => ({
+      ...(await ensureGithubAccessToken(current as unknown as GithubTokens)),
+    }))) as unknown as GithubTokens;
   if (!tokens.refresh_token) return tokens;
   // Refresh-token has its own 6-month TTL; surfacing this lets the
   // caller catch it explicitly and surface needs_reauth.
@@ -240,7 +250,7 @@ async function ensureGithubAccessToken(tokens: GithubTokens): Promise<GithubToke
     refresh_token: tokens.refresh_token,
   });
   const access = typeof body.access_token === 'string' ? body.access_token : '';
-  if (!access) return tokens;
+  if (!access) throw new Error('GitHub refresh returned no access token');
   const expiresIn = Number(body.expires_in ?? 0);
   const refreshExpiresIn = Number(body.refresh_token_expires_in ?? 0);
   return {
@@ -272,10 +282,10 @@ async function postJson(
   if (!res.ok) {
     const quota = providerResponseLimit('github', res, text);
     if (quota) throw quota;
-    throw new Error(
-      `GitHub ${String(res.status)}: ${typeof parsed === 'string' ? parsed : JSON.stringify(parsed)}`,
-    );
+    if (res.status === 401) throw new ProviderAuthorizationError('github');
+    throw new Error(`GitHub OAuth failed: HTTP ${String(res.status)}`);
   }
+  if (recordValue(parsed)?.error) throw new ProviderAuthorizationError('github');
   return parsed as Record<string, unknown>;
 }
 
@@ -371,9 +381,7 @@ async function createGithubInstallationAccessToken(
     const quota = providerResponseLimit('github', res, text);
     if (quota) throw quota;
     throw new Error(
-      `GitHub POST /app/installations/${installationId}/access_tokens failed with status ${String(res.status)}: ${
-        typeof parsed === 'string' ? parsed : JSON.stringify(parsed)
-      }`,
+      `GitHub POST /app/installations/${installationId}/access_tokens failed with status ${String(res.status)}`,
     );
   }
   const record = recordValue(parsed);
@@ -497,12 +505,31 @@ async function ensureGithubInstallationAccessToken(
 }
 
 async function persistUpdatedGithubTokens(
-  ctx: SyncContext,
+  ctx: ResourceAccessContext,
   before: GithubTokens,
   after: GithubTokens,
 ): Promise<GithubTokens> {
   if (!githubTokensChangedForPersistence(before, after)) return after;
   const persistable = persistableGithubTokens(after);
+  if (ctx.refreshTokens) {
+    return (await ctx.refreshTokens((current) => {
+      if (
+        current.access_token !== after.access_token ||
+        current.refresh_token !== after.refresh_token
+      )
+        return Promise.resolve(current);
+      return Promise.resolve({
+        ...current,
+        ...(persistable.github_app_installations
+          ? { github_app_installations: persistable.github_app_installations }
+          : {}),
+        github_app_installation_tokens: {
+          ...(current.github_app_installation_tokens as GithubTokens['github_app_installation_tokens']),
+          ...persistable.github_app_installation_tokens,
+        },
+      });
+    })) as unknown as GithubTokens;
+  }
   await ctx.persistTokens(persistable as unknown as Record<string, unknown>);
   return persistable;
 }
@@ -700,9 +727,14 @@ function isGithubRateLimitError(err: unknown): err is ProviderRateLimitError {
 
 function githubErrorMessage(path: string, status: number, body: string): string {
   if ((status === 401 || status === 403) && /^\/repos\/[^/]+\/[^/]+\/pulls(?:\?|$)/u.test(path)) {
-    return `GitHub Pull requests read permission required; update the GitHub App repository permissions and reconnect (GET ${path} ${String(status)}): ${body}`;
+    return `GitHub Pull requests read permission required; update the GitHub App repository permissions and reconnect (GET ${path} ${String(status)})`;
   }
-  return `GitHub GET ${path} failed with status ${String(status)}: ${body}`;
+  // Preserve the empty-repository signal without carrying arbitrary provider text.
+  const detail =
+    status === 409 && /"message"\s*:\s*"Git Repository is empty\.?"/iu.test(body)
+      ? '{"message":"Git Repository is empty"}'
+      : 'request failed';
+  return `GitHub GET ${path} failed with status ${String(status)}: ${detail}`;
 }
 
 function isGithubEmptyRepositoryError(err: unknown): boolean {
@@ -3033,11 +3065,11 @@ async function listOrgRepos(
       budget,
       'user',
     );
-    if (!Array.isArray(batch) || batch.length === 0) break;
+    if (!Array.isArray(batch)) throw new Error('GitHub returned an invalid repository list');
     repos.push(...batch.map((repo) => repo.full_name));
-    if (batch.length < 100) break;
+    if (batch.length < 100) return repos;
   }
-  return repos;
+  throw new Error('GitHub organization repository list exceeded the page limit');
 }
 
 async function expandGithubSelections(
@@ -3168,45 +3200,37 @@ export const githubProvider: OAuthIntegrationProvider = {
   },
 
   ...defineResourceAccess({
-    async browseResources(_integration, tokens): Promise<ProviderResource[]> {
-      // Paginate `/user/repos`. Without this only the first 100 repos are
-      // reachable — PUT /selections rejects anything outside this set, so
-      // any repo on page 2+ can't be selected or synced.
-      // Cap at 20 pages = 2000 repos: large enough that no real user hits
-      // it, small enough that a misbehaving token can't brick a sync tick.
-      const ghTokens = tokens as GithubTokens;
-      const orgResources: ProviderResource[] = [];
-      try {
-        const orgs: GhOrg[] = [];
-        for (let page = 1; page <= 20; page++) {
-          const batch = await ghGet<GhOrg[]>(
-            ghTokens,
-            `/user/orgs?per_page=100&page=${String(page)}`,
-            undefined,
-            'user',
-          );
-          if (!Array.isArray(batch) || batch.length === 0) break;
-          orgs.push(...batch);
-          if (batch.length < 100) break;
-        }
-        orgResources.push(
-          ...orgs.map((org) => ({
-            externalId: org.login,
-            label: `${org.login} (all accessible repos)`,
-            kind: 'github.org',
-          })),
+    async browseResources(_integration, tokens, ctx): Promise<ProviderResource[]> {
+      const original = tokens as GithubTokens;
+      let ghTokens = await ensureGithubAccessToken(original, ctx);
+      if (ctx && !ctx.refreshTokens)
+        ghTokens = await persistUpdatedGithubTokens(ctx, original, ghTokens);
+      const orgs: GhOrg[] = [];
+      for (let page = 1; page <= 20; page++) {
+        const batch = await ghGet<GhOrg[]>(
+          ghTokens,
+          `/user/orgs?per_page=100&page=${String(page)}`,
+          undefined,
+          'user',
         );
-      } catch (err) {
-        if (isGithubRateLimitError(err)) throw err;
-        warnGithubFetch('listing github orgs failed', { err });
+        if (!Array.isArray(batch)) throw new Error('GitHub returned an invalid organization list');
+        orgs.push(...batch);
+        if (batch.length < 100) break;
+        if (page === 20) throw new Error('GitHub organization list exceeded the page limit');
       }
+      const orgResources = orgs.map((org) => ({
+        externalId: org.login,
+        label: `${org.login} (all accessible repos)`,
+        kind: 'github.org',
+      }));
       const all: GhRepo[] = [];
       for (let page = 1; page <= 20; page++) {
         const path = `/user/repos?sort=updated&direction=desc&per_page=100&page=${String(page)}`;
         const batch = await ghGet<GhRepo[]>(ghTokens, path, undefined, 'user');
-        if (!Array.isArray(batch) || batch.length === 0) break;
+        if (!Array.isArray(batch)) throw new Error('GitHub returned an invalid repository list');
         all.push(...batch);
         if (batch.length < 100) break;
+        if (page === 20) throw new Error('GitHub repository list exceeded the page limit');
       }
       return [
         ...orgResources,
@@ -3221,7 +3245,7 @@ export const githubProvider: OAuthIntegrationProvider = {
 
   async backfill({ integration, tokens, selections, ctx }) {
     const input = tokens as GithubTokens;
-    let fresh = await ensureGithubAccessToken(input);
+    let fresh = await ensureGithubAccessToken(input, ctx);
     fresh = await persistUpdatedGithubTokens(ctx, input, fresh);
     const budget: GithubRequestBudget = {};
     const repos = await expandGithubSelections(fresh, selections, ctx, budget);
@@ -3262,7 +3286,7 @@ export const githubProvider: OAuthIntegrationProvider = {
 
   async incrementalSync({ integration, tokens, selections, ctx, target }) {
     const input = tokens as GithubTokens;
-    let fresh = await ensureGithubAccessToken(input);
+    let fresh = await ensureGithubAccessToken(input, ctx);
     fresh = await persistUpdatedGithubTokens(ctx, input, fresh);
     const budget: GithubRequestBudget = {};
     const repos = await expandGithubSelections(fresh, selections, ctx, budget);

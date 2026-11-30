@@ -597,6 +597,8 @@ export function createWebsiteScope({
           | 'handoffAt'
           | 'providerFinishedAt'
           | 'providerStartedAt'
+          | 'providerCrawlId'
+          | 'nextProviderCheckAt'
         >
       >,
     ) {
@@ -626,6 +628,31 @@ export function createWebsiteScope({
           summary: 'A website scan is blocked. Check billing in Website sources.',
           payload: { href: '/app/connections/websites', websiteId: run.websiteId },
         });
+    },
+    async notifyProvider(
+      crawlId: string,
+    ): Promise<{ runId: string; userId: string; platformOperatorSessionId: string | null } | null> {
+      await permission('read');
+      const [run] = await db
+        .update(websiteRuns)
+        .set({
+          providerNotifiedAt: new Date(),
+          nextProviderCheckAt: new Date(),
+        })
+        .where(
+          and(
+            eq(websiteRuns.teamId, teamId),
+            eq(websiteRuns.providerCrawlId, crawlId),
+            isNull(websiteRuns.finishedAt),
+            isNull(websiteRuns.providerNotifiedAt),
+          ),
+        )
+        .returning({
+          runId: websiteRuns.id,
+          userId: websiteRuns.requestedBy,
+          platformOperatorSessionId: websiteRuns.platformOperatorSessionId,
+        });
+      return run ?? null;
     },
     async claimProvider(id: string): Promise<boolean> {
       await permission('read');

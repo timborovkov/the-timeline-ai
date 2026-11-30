@@ -11,6 +11,7 @@ type TimelineQueue<TData> = Queue<TData, unknown, string, TData, unknown, string
 export const QUEUE_NAMES = {
   transcribe: 'transcribe',
   emailInbound: 'email-inbound',
+  slackInbound: 'slack-inbound',
   // Phase 4/5 consumers — names reserved here so producers compile cleanly.
   // No worker process is started for these until those phases land.
   extract: 'extract',
@@ -682,19 +683,27 @@ export async function scheduleCalendarJobs(): Promise<void> {
 
 let _googleCalendarQueue: TimelineQueue<CalendarRecurrenceJobData> | undefined;
 
-export async function scheduleGoogleCalendarImports(): Promise<void> {
-  _googleCalendarQueue ??= createTimelineQueue<CalendarRecurrenceJobData>(
+export function getGoogleCalendarQueue() {
+  return (_googleCalendarQueue ??= createTimelineQueue<CalendarRecurrenceJobData>(
     QUEUE_NAMES.googleCalendar,
     {
       attempts: 2,
       removeOnComplete: { age: 3600, count: 24 },
       removeOnFail: { age: 24 * 3600 },
     },
+  ));
+}
+
+export async function scheduleGoogleCalendarImports(): Promise<void> {
+  await upsertCronScheduler(
+    getGoogleCalendarQueue(),
+    'google-calendar-import-minute',
+    '* * * * *',
+    {
+      name: 'poll',
+      data: {},
+    },
   );
-  await upsertCronScheduler(_googleCalendarQueue, 'google-calendar-import-minute', '* * * * *', {
-    name: 'poll',
-    data: {},
-  });
 }
 
 export async function closeGoogleCalendarQueue(): Promise<void> {
@@ -1780,6 +1789,28 @@ export async function closeChatDeliveryQueue(): Promise<void> {
 export interface EmailInboundJobData {
   emailId: string;
 }
+
+export interface SlackInboundJobData {
+  eventKey: string;
+}
+let _slackInboundQueue: TimelineQueue<SlackInboundJobData> | undefined;
+export function getSlackInboundQueue(): TimelineQueue<SlackInboundJobData> {
+  return (_slackInboundQueue ??= createTimelineQueue<SlackInboundJobData>(
+    QUEUE_NAMES.slackInbound,
+    {
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 5000 },
+      // Keep receipts through Slack's delivery retry window.
+      removeOnComplete: { age: 24 * 3600 },
+      removeOnFail: { age: 24 * 3600 },
+    },
+  ));
+}
+export async function closeSlackInboundQueue(): Promise<void> {
+  await closeQueue(_slackInboundQueue, () => {
+    _slackInboundQueue = undefined;
+  });
+}
 let _emailInboundQueue: TimelineQueue<EmailInboundJobData> | undefined;
 export function getEmailInboundQueue(): TimelineQueue<EmailInboundJobData> {
   return (_emailInboundQueue ??= createTimelineQueue<EmailInboundJobData>(
@@ -1821,8 +1852,20 @@ export function getWebsiteScanQueue(): TimelineQueue<WebsiteScanJobData> {
 }
 
 export async function enqueueWebsiteScanJob(data: WebsiteScanJobData): Promise<void> {
-  await getWebsiteScanQueue().add('scan', data, {
-    jobId: `website-scan-${data.teamId}-${data.scanId}`,
+  const queue = getWebsiteScanQueue();
+  const jobId = `website-scan-${data.teamId}-${data.scanId}`;
+  const existing = await queue.getJob(jobId);
+  if (existing) {
+    const state = await existing.getState();
+    // BullMQ retry() retains deferredFailure from an exhausted stalled job. Replace
+    // terminal receipts; durable run state prevents restarting completed work.
+    if (state === 'failed' || state === 'completed') await existing.remove();
+    else if (state !== 'unknown') return;
+  }
+  await queue.add('scan', data, {
+    jobId,
+    // Completion notifications must be able to resume a previously admitted run.
+    removeOnComplete: true,
   });
 }
 

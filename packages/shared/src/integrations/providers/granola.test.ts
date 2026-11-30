@@ -20,7 +20,7 @@ await vi.mock(
 );
 const { granolaProvider, granolaEvents, granolaFolderCovered } =
   await import('#src/integrations/providers/granola.js');
-const { granolaNote, granolaParse, getGranolaTranscript } =
+const { granolaNote, granolaParse, getGranolaTranscript, listGranolaFolders } =
   await import('#src/integrations/granola-api.js');
 const { verifyGranolaSignature, provisionGranolaWebhooks } =
   await import('#src/integrations/granola-webhooks.js');
@@ -96,6 +96,45 @@ afterEach(() => {
 });
 
 describe('Granola capture', () => {
+  it('bounds folder and transcript pagination without returning partial data', async () => {
+    for (const kind of ['folders', 'transcript']) {
+      let calls = 0;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => json({ [kind]: [], hasMore: true, cursor: `page-${++calls}` })),
+      );
+      const result =
+        kind === 'folders' ? listGranolaFolders(tokens) : getGranolaTranscript(tokens, note.id);
+      await expect(result).rejects.toThrow('granola_pagination_limit');
+      expect(calls).toBe(100);
+    }
+  });
+
+  it('rejects cursor cycles across separate continuation jobs', async () => {
+    let page = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string | URL) =>
+        String(url).includes('/folders?')
+          ? json({ folders: [root], hasMore: false, cursor: null })
+          : json({ notes: [], hasMore: true, cursor: ['A', 'B', 'A'][page++] }),
+      ),
+    );
+    const { ctx, states } = context();
+    const input = {
+      integration,
+      tokens,
+      ctx,
+      selections: [{ kind: 'granola.folder', externalId: root.id }],
+    };
+    await granolaProvider.incrementalSync(input);
+    await granolaProvider.incrementalSync(input);
+    await expect(granolaProvider.incrementalSync(input)).rejects.toThrow(
+      'granola_invalid_pagination',
+    );
+    expect(states.get('granola.folder:fol_root')).toMatchObject({ cursor: 'B' });
+  });
+
   it('keeps private notes and attachments out of immutable evidence and detects revisions', () => {
     const parsed = granolaParse(granolaNote, note);
     const events = granolaEvents(parsed, 'Transcript evidence', integration);

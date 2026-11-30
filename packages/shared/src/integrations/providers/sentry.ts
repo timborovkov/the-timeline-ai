@@ -1,9 +1,12 @@
 import { getEnv } from '#src/env.js';
 import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { providerFetch } from '#src/integrations/request.js';
-import { defineResourceAccess } from '#src/integrations/resource-access.js';
+import {
+  defineResourceAccess,
+  type ResourceAccessContext,
+} from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
-import { attachSyncContinuation } from '#src/integrations/types.js';
+import { attachSyncContinuation, ProviderAuthorizationError } from '#src/integrations/types.js';
 import type {
   IntegrationEvent,
   OAuthIntegrationProvider,
@@ -20,7 +23,7 @@ const fetch = providerFetch('sentry');
 const AUTH_URL = 'https://sentry.io/oauth/authorize/';
 const TOKEN_URL = 'https://sentry.io/oauth/token/';
 const API_BASE = 'https://sentry.io/api/0';
-const SCOPES = ['org:read', 'project:read', 'event:read', 'event:admin', 'team:read'];
+const SCOPES = ['org:read', 'project:read', 'event:read'];
 
 interface SentryTokens {
   access_token: string;
@@ -126,9 +129,11 @@ async function postForm(
     body: new URLSearchParams(body).toString(),
   });
   const text = await res.text();
-  const parsed = parseJson(text) as Record<string, unknown>;
-  if (!res.ok) throw new Error(`Sentry ${String(res.status)}: ${text}`);
-  return parsed;
+  if (!res.ok) {
+    if (res.status === 400 || res.status === 401) throw new ProviderAuthorizationError('sentry');
+    throw new Error(`Sentry token request failed (${String(res.status)})`);
+  }
+  return parseJson(text) as Record<string, unknown>;
 }
 
 async function sentryRequest(tokens: SentryTokens, pathOrUrl: string): Promise<Response> {
@@ -151,7 +156,10 @@ async function sentryGetPage(
 ): Promise<{ items: unknown[]; next: string | null }> {
   const res = await sentryRequest(tokens, pathOrUrl);
   const text = await res.text();
-  if (!res.ok) throw new Error(`Sentry API ${String(res.status)}: ${text}`);
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) throw new ProviderAuthorizationError('sentry');
+    throw new Error(`Sentry API request failed (${String(res.status)})`);
+  }
   return {
     items: parseJson(text) as unknown[],
     next: nextLink(res.headers.get('link')),
@@ -161,7 +169,12 @@ async function sentryGetPage(
 async function sentryGetAll<T>(tokens: SentryTokens, path: string): Promise<T[]> {
   const items: T[] = [];
   let next: string | null = path;
+  const visited = new Set<string>();
   while (next) {
+    const key = new URL(next, API_BASE + '/').href;
+    if (visited.has(key)) throw new Error('Sentry pagination cursor repeated');
+    if (visited.size >= 100) throw new Error('Sentry resource list exceeded the page limit');
+    visited.add(key);
     const page = await sentryGetPage(tokens, next);
     items.push(...(page.items as T[]));
     next = page.next;
@@ -267,12 +280,16 @@ async function refreshAccessToken(tokens: SentryTokens): Promise<SentryTokens> {
 
 async function ensureAccessToken(
   tokens: SentryTokens,
-  ctx?: { persistTokens(tokens: Record<string, unknown>): Promise<void> },
+  ctx?: ResourceAccessContext,
 ): Promise<SentryTokens> {
   const shouldRefresh =
     Boolean(tokens.refresh_token) &&
     (!tokens.expires_at || tokens.expires_at <= Date.now() + 60_000);
   if (!shouldRefresh) return tokens;
+  if (ctx?.refreshTokens)
+    return (await ctx.refreshTokens(async (current) => ({
+      ...(await ensureAccessToken(current as unknown as SentryTokens)),
+    }))) as unknown as SentryTokens;
   const refreshed = await refreshAccessToken(tokens);
   if (
     ctx &&
@@ -762,9 +779,24 @@ async function syncProject(
       if (state.page?.surface === 'releases' && surface === 'issues') continue;
       const boundary =
         state.page?.boundary ?? (surface === 'issues' ? state.issues_since : state.releases_since);
+      const issuesQuery = new URLSearchParams({
+        project: projectSlug,
+        query: boundary ? `lastSeen:>${new Date(Date.parse(boundary) - 1000).toISOString()}` : '',
+      });
+      // Restart legacy issue continuations on the supported endpoint. Cursor
+      // values are endpoint-specific; deduplication makes replay safe.
+      const savedNext = state.page?.next;
+      const legacyIssuesPage =
+        surface === 'issues' &&
+        savedNext &&
+        [`${base}/issues/`, `/api/0${base}/issues/`].includes(
+          new URL(savedNext, API_BASE + '/').pathname,
+        );
       let next: string | null =
-        state.page?.next ??
-        `${base}/${surface}/${surface === 'issues' ? `?query=${encodeURIComponent(boundary ? `lastSeen:>${new Date(Date.parse(boundary) - 1000).toISOString()}` : '')}` : ''}`;
+        (legacyIssuesPage ? undefined : savedNext) ??
+        (surface === 'issues'
+          ? `/organizations/${encodeURIComponent(orgSlug)}/issues/?${issuesQuery.toString()}`
+          : `${base}/releases/`);
       let latest = state.page?.latest ?? boundary ?? '';
       for (let pageNumber = 0; next && pageNumber < 10; pageNumber++) {
         state.page = { surface, next, latest, ...(boundary ? { boundary } : {}) };

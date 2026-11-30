@@ -73,6 +73,29 @@ Known jobs resume; up to three transient retries after the first attempt honour 
 reservations are released on pause/removal. In-flight provider cancellation is
 best effort. Recorded capture and any incurred AI usage stay in the ledger.
 
+## Provider completion
+
+New Cloud crawls send a completion callback URL with the API request. The worker
+persists the crawl ID and yields; a verified callback marks that existing run due
+and queues its continuation. Callback content is not captured as evidence. The
+worker reads the final status and results from Firecrawl, preserving cancellation,
+actor checks and billing settlement. A slow recovery check handles missing
+callbacks; it never starts a second crawl for a known provider job.
+
+Set `FIRECRAWL_WEBHOOK_SECRET` from Firecrawl **Account settings → Advanced** on
+web and worker services, and use a public HTTPS `AUTH_URL`. Timeline supplies
+`/api/webhooks/firecrawl` per crawl; no separate endpoint registration is needed.
+Configure the secret and apply migrations before deploying this worker change.
+Firecrawl's terminal notification is `crawl.completed` even when pages failed or
+the crawl was cancelled; its success flag is not the result of the scan. See the
+[signature contract](https://docs.firecrawl.dev/webhooks/security) and
+[event contract](https://docs.firecrawl.dev/webhooks/events).
+
+Loopback Firecrawl development without a signing secret retains bounded polling
+because the public service cannot reach it. Pre-rollout jobs with existing crawl
+checkpoints can finish without the new secret. Neither exception starts a duplicate
+paid crawl or changes the production webhook-first contract.
+
 ## Schedules and delivery
 
 Daily and weekly schedules use the explicitly displayed team timezone, local time

@@ -5,8 +5,10 @@ import { redirect } from 'next/navigation';
 
 import { trackProductEventBestEffort } from '@/lib/analytics';
 import { auth } from '@/lib/auth';
+import { connectionsHref } from '@/lib/connections';
 import { db } from '@/lib/db';
 import { safeMarkOnboardingStep } from '@/lib/onboarding';
+import { publicApiError } from '@/lib/public-error';
 
 export async function GET(req: Request): Promise<Response> {
   const session = await auth();
@@ -31,18 +33,36 @@ export async function GET(req: Request): Promise<Response> {
     redirect('/app/team/slack?error=slack_unconfigured');
   }
   const api = new slack.SlackApi('');
-  const oauth = await api.oauthV2Access({
-    clientId: env.SLACK_CLIENT_ID,
-    clientSecret: env.SLACK_CLIENT_SECRET,
-    code,
-    redirectUri: `${env.AUTH_URL.replace(/\/$/, '')}/api/slack/install/callback`,
-  });
-  const workspaceId = await slack.upsertSlackWorkspaceFromOAuth({
-    db,
-    oauth,
-    installedByUserId: session.user.id,
-    teamId: state.teamId,
-  });
+  let workspaceId: string;
+  let oauth: slack.SlackOAuthAccessResponse;
+  try {
+    oauth = await api.oauthV2Access({
+      clientId: env.SLACK_CLIENT_ID,
+      clientSecret: env.SLACK_CLIENT_SECRET,
+      code,
+      redirectUri: `${env.AUTH_URL.replace(/\/$/, '')}/api/slack/install/callback`,
+    });
+    workspaceId = await slack.upsertSlackWorkspaceFromOAuth({
+      db,
+      oauth,
+      installedByUserId: session.user.id,
+      teamId: state.teamId,
+    });
+  } catch (error) {
+    const failure = publicApiError(error, {
+      operation: 'slack_install_callback',
+      fallbackCode: 'oauth_callback_failed',
+      expected: {
+        slack_token_rotation_unsupported: { message: 'slack_token_rotation_unsupported' },
+      },
+    });
+    redirect(
+      connectionsHref({
+        error: failure.error,
+        ...(failure.reference ? { reference: failure.reference } : {}),
+      }),
+    );
+  }
   await scope.audit.record({
     action: 'slack.connect',
     targetType: 'slack_workspace',

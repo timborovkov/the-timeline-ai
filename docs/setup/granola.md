@@ -13,3 +13,12 @@ Disconnect, key replacement and folder removal stop future capture without delet
 `GRANOLA_ENABLED` defaults to false. Keep it off for general availability until a synthetic workspace canary has verified actual endpoint creation, signed delivery and durable processing, note edits, descendant folders, unavailable transcripts, duplicate delivery, key replacement and disconnect cleanup. Offline tests and a successful API-key check do not establish those facts. No live Granola verification has been recorded for this implementation.
 
 Enable it only in the isolated canary environment first, with the database migration applied, queue worker running, public HTTPS ingress, and secret encryption configured. Use synthetic notes and a disposable folder. Check the resulting evidence and citations, then remove the connection and confirm both local capture and remote endpoints have stopped. Keep the canary result in the active maintainer issue; do not record keys or meeting content. Disabling the rollout flag hides new connections; pause existing sources explicitly if rolling back capture.
+
+Webhooks are the prompt update path. Daily incremental recovery covers missed
+notifications; a separate weekly inventory revisits older notes inside the
+consented window. Timeline also repairs its registered endpoints. In Granola,
+**Settings → Connectors → Webhooks** lets an operator inspect deliveries or remove
+obsolete endpoints; ordinary activation does not require manual registration.
+Workspace API keys additionally require the target space's **Integrations →
+Granola API → Allow access with a workspace API key** setting. Keep the live canary
+gate above: source tests do not prove account permissions or callback delivery.

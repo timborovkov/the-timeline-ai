@@ -73,6 +73,32 @@ async function columnNames(pg: PGlite, table: string): Promise<string[]> {
 }
 
 describe('drizzle journal order', () => {
+  it('applies integration delivery migrations after the billing plan retirement', async () => {
+    const pg = new PGlite();
+    try {
+      const entries = readJournal();
+      const retirement = entries.find((entry) => entry.tag === '0134_retire_unused_plans');
+      if (!retirement) throw new Error('Missing billing plan retirement migration');
+      await drizzleMigrate(
+        pg,
+        entries
+          .filter((entry) => entry.when <= retirement.when)
+          .map((entry) => ({ when: entry.when, sql: readSql(entry.tag) })),
+      );
+      expect(await columnNames(pg, 'slack_message_tombstones')).toEqual([]);
+      expect(await columnNames(pg, 'google_calendar_imports')).not.toContain('watch_channel_id');
+      await drizzleMigrate(
+        pg,
+        entries.map((entry) => ({ when: entry.when, sql: readSql(entry.tag) })),
+      );
+      expect(await columnNames(pg, 'slack_message_tombstones')).toContain('message_ts');
+      expect(await columnNames(pg, 'google_calendar_imports')).toContain('watch_channel_id');
+      expect(await columnNames(pg, 'website_runs')).toContain('provider_crawl_id');
+    } finally {
+      await pg.close();
+    }
+  });
+
   it('keeps billing timestamps strictly after main and after replay corrections', () => {
     const entries = readJournal();
     for (let index = 1; index < entries.length; index += 1) {

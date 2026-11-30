@@ -702,6 +702,24 @@ removed.
 
 Deferred Slack/Telegram command delivery stores an AES-256-GCM encrypted payload in the existing Redis queue infrastructure, including the credential needed to complete that authorized send. Successful jobs are removed immediately; failed jobs expire after 24 hours. Pending quota-delayed sends remain until eligible. Delivery logs contain job IDs, never message contents or credentials. Agent answers retain their existing conversation-turn delivery path.
 
+Signed Slack event callbacks are encrypted in Redis before acknowledgement, with
+an independent one-day key expiry; job receipts contain only opaque identifiers.
+The payload contains incoming event content, not the workspace bot credential.
+Slash commands and button callbacks use the same encrypted handoff, with a
+30-minute expiry for content and temporary Slack reply URLs. These actions have
+one processing attempt because replay can duplicate a paid operation or reply.
+Processing resolves current workspace bindings and actor authority and deletes
+the temporary content after success. Interrupted jobs that may have started a
+paid run or sent an answer require inspection instead of automatic replay.
+Content-free deletion receipts remain with the Slack installation so delayed
+events cannot restore messages deleted at the source.
+
+Calendar push callbacks persist only authenticated channel routing and a due marker;
+private event details are fetched under the current importer scope. Firecrawl
+completion callbacks use its account HMAC secret and resolve a previously recorded
+crawl ID. They do not authorize new crawls or import callback page content. These
+callbacks retain the source's existing visibility, consent and billing boundaries.
+
 ## GitHub sign-in linking
 
 GitHub sign-in resolves a linked account by its stable GitHub user ID. An

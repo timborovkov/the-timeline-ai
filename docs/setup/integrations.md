@@ -18,6 +18,23 @@ For help choosing between chat, evidence capture and a one-way board import, see
 | Ingest webhooks | [Ingest webhooks](ingest-webhooks.md) |
 | Timeline as an MCP server (outbound) | [Timeline as an MCP server (outbound)](timeline-mcp.md) |
 
+## Who registers webhooks
+
+The [delivery architecture](../relational-memory.md#integration-delivery) uses
+webhooks first and slower recovery checks. Deploying callback routes alone does
+not configure a provider account. Use the deployment's public HTTPS origin and
+keep web/worker credentials consistent; verify a synthetic delivery before rollout.
+
+| Setup owner | Required action |
+| --- | --- |
+| Operator: GitHub, Linear, Slack, Notion, Sentry | Register the app's webhook/event subscriptions in the provider console. Slack also needs command and interaction URLs. Follow the provider guides above for event choices and signing secrets. |
+| Operator: HubSpot | Deploy the repository's app project and webhook subscriptions using the [HubSpot setup](hubspot.md); source changes alone do not update the registered app. |
+| Operator: Resend and Recall status | Configure the receiving/status endpoint and provider-issued signing secret in the [Resend](resend.md) or [Recall](meeting-bots.md#webhooks) dashboard. Recall transcript callbacks are supplied per bot. |
+| Operator: Telegram | Use the [provisioning command](telegram.md#4-register-the-webhook-and-command-menu) to register the bot webhook and command menu through the Bot API. |
+| Timeline: Drive, Google Calendar, Monday.com and Granola | With provider credentials, permissions and public ingress configured, Timeline creates the selected-resource subscriptions through the provider API. Follow [Calendar](../calendar.md#google-calendar-import) and [Granola](granola.md) for their separate setup and rollout requirements. |
+| Timeline: Firecrawl | Sends the callback URL with each crawl. The operator must copy the account signing secret into Timeline; see [website completion setup](../websites.md#provider-completion). |
+| External client: Timeline MCP and ingest | The client calls Timeline's configured endpoint; there is no upstream notification subscription. |
+
 ## Encryption key (required first)
 
 All integration auth (OAuth refresh + access tokens, bearer tokens, custom-header values, basic-auth credentials) is encrypted at rest with AES-256-GCM in `packages/shared/src/crypto/secrets.ts`. Generate a 32-byte key and set `SECRETS_ENCRYPTION_KEY` in your environment:
@@ -53,7 +70,7 @@ For the provider-specific mappings and examples, see [GitHub issues and merges](
 
 ## Connection health and auto-pause
 
-Native team sync (GitHub, HubSpot, Linear, Google Drive, Monday.com, Slack, and Sentry) tracks consecutive connectivity, auth, access-revoked, and permanent provider errors on the team integration. Rate limits and 5xx do not count and do not reset the clock. After `INTEGRATION_HEALTH_PAUSE_AFTER_HOURS` (default 72, minimum 1) of sustained counted failure, Timeline pauses that integration: scheduled ticks stop, the row shows a short Paused notice, and one owner is notified once. Access-revoked and auth pauses offer Reconnect; connectivity and permanent pauses offer Resume. Reconnecting the provider account or Resume clears the health clock. Resume also queues a backfill, and a retry re-queues that backfill if the pause was already cleared. Slack auth errors such as `token_revoked`, `invalid_auth`, and `account_inactive` count as access-revoked. Telegram capture, Slack capture, and Recall meeting bots are not on this scheduled sync path.
+Native team sync tracks consecutive connectivity, auth, access-revoked, and permanent provider errors on the team integration. Rate limits and 5xx do not count and do not reset the clock. After `INTEGRATION_HEALTH_PAUSE_AFTER_HOURS` (default 72, minimum 1) of sustained counted failure, Timeline pauses that integration: scheduled ticks stop, the row shows a short Paused notice, and one owner is notified once. Access-revoked and auth pauses offer Reconnect; connectivity and permanent pauses offer Resume. Reconnecting the provider account or Resume clears the health clock. Resume also queues a backfill, and a retry re-queues that backfill if the pause was already cleared. Slack auth errors such as `token_revoked`, `invalid_auth`, and `account_inactive` count as access-revoked. Telegram capture, Slack capture, and Recall meeting bots are not on this scheduled sync path.
 
 <span id="google-sign-in"></span>
 

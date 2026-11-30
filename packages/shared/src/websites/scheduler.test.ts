@@ -43,6 +43,8 @@ let pg: InstanceType<typeof PGlite>;
 let db: Db;
 beforeEach(async () => {
   process.env.FIRECRAWL_API_KEY = 'test-only';
+  process.env.FIRECRAWL_WEBHOOK_SECRET = 'fixture-secret';
+  process.env.AUTH_URL = 'https://timeline.example.com';
   process.env.WEBSITE_SCHEDULES_ENABLED = 'true';
   resetEnvForTests();
   queued.mockReset();
@@ -59,6 +61,8 @@ afterEach(async () => {
   registerOperatorContextResolver(() => Promise.resolve(null));
   delete process.env.PLATFORM_ADMIN_EMAILS;
   delete process.env.FIRECRAWL_API_KEY;
+  delete process.env.FIRECRAWL_WEBHOOK_SECRET;
+  delete process.env.AUTH_URL;
   delete process.env.WEBSITE_SCHEDULES_ENABLED;
   resetEnvForTests();
   await pg.close();

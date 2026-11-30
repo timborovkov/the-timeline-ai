@@ -33,6 +33,29 @@ function makeFetcher(responder: (input: { url: string; init: RequestInit }) => R
 }
 
 describe('createRecallProvider', () => {
+  it('uses the latest lifecycle change and bounds the status request', async () => {
+    const { fetcher, calls } = makeFetcher(() =>
+      Response.json({
+        status_changes: [
+          { code: 'joining_call', created_at: '2026-11-29T10:00:00Z' },
+          { code: 'done', created_at: '2026-11-29T10:30:00Z' },
+        ],
+      }),
+    );
+    await expect(createRecallProvider({ fetcher }).getStatus('bot-1')).resolves.toMatchObject({
+      status: 'completed',
+      rawStatus: 'done',
+    });
+    expect(calls[0]?.init.signal).toBeInstanceOf(AbortSignal);
+    expect(calls[0]?.init.redirect).toBe('error');
+  });
+
+  it('does not report a missing bot as active', async () => {
+    const { fetcher } = makeFetcher(() => new Response(null, { status: 404 }));
+    await expect(createRecallProvider({ fetcher }).getStatus('missing')).rejects.toThrow(
+      'HTTP 404',
+    );
+  });
   it('listRecallBotsForCanary calls the future bot list endpoint without creating a bot', async () => {
     const { fetcher, calls } = makeFetcher(() => Response.json({ results: [{ id: 'bot-1' }] }));
 
@@ -85,7 +108,7 @@ describe('createRecallProvider', () => {
     expect(calls).toHaveLength(1);
     const call = calls[0];
     if (!call) throw new Error('no call');
-    expect(call.url).toBe('https://api.recall.test/v1/bot');
+    expect(call.url).toBe('https://api.recall.test/v1/bot/');
     expect(call.init.method).toBe('POST');
     const headers = call.init.headers as Record<string, string>;
     expect(headers.Authorization).toBe('Token test-token');
@@ -100,8 +123,16 @@ describe('createRecallProvider', () => {
       in_call_recording_timeout: 3600,
     });
     expect(body.metadata).toBeUndefined();
+    expect(body.realtime_endpoints).toBeUndefined();
     expect(body.recording_config).toMatchObject({
       retention: { type: 'timed', hours: 1 },
+      realtime_endpoints: [
+        {
+          type: 'webhook',
+          url: 'https://example.com/webhook',
+          events: ['transcript.data'],
+        },
+      ],
       transcript: {
         provider: {
           recallai_streaming: {
@@ -131,7 +162,7 @@ describe('createRecallProvider', () => {
       transcriptWebhookUrl: 'https://example.com/webhook',
     });
 
-    await expect(promise).rejects.toThrow('Recall POST /bot failed with HTTP 422');
+    await expect(promise).rejects.toThrow('Recall POST /bot/ failed with HTTP 422');
     await expect(promise).rejects.not.toThrow('private-customer-call');
     await expect(promise).rejects.not.toThrow('do-not-persist');
   });

@@ -1075,6 +1075,8 @@ export async function runOneIntegration(
         }
         return integrationsLib.adminLoadCursor(db, integrationId, resourceType);
       },
+      refreshTokens: (refresh) =>
+        integrationsLib.adminRefreshIntegrationTokens(db, integrationId, refresh),
       async persistTokens(tokens) {
         // Provider refreshed an access token in-memory (Drive
         // `ensureAccessToken`, Linear refresh path). Write the new

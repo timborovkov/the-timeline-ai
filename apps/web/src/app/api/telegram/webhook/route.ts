@@ -8,6 +8,11 @@ import * as telegram from '@timeline/shared/telegram';
 import { trackProductEventBestEffort } from '@/lib/analytics';
 import { db } from '@/lib/db';
 import { requireRedisQueue } from '@/lib/queue';
+import {
+  payloadTooLargeResponse,
+  readCappedTextBody,
+  REQUEST_BODY_LIMITS,
+} from '@/lib/request-body';
 import { reportCaughtError, reportHandledEvent } from '@/lib/sentry-report';
 
 export const runtime = 'nodejs';
@@ -41,9 +46,11 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({ ok: false, reason: 'forbidden' }, { status: 401 });
   }
 
+  const body = await readCappedTextBody(req, REQUEST_BODY_LIMITS.integrationWebhook);
+  if (body.tooLarge) return payloadTooLargeResponse();
   let payload: unknown;
   try {
-    payload = await req.json();
+    payload = JSON.parse(body.text);
   } catch {
     reportHandledEvent({
       message: 'telegram_webhook_invalid_json',
@@ -205,11 +212,14 @@ export async function POST(req: Request): Promise<Response> {
     if (extractDeps) deps.extract = extractDeps;
     if (embedDeps) deps.embed = embedDeps;
     if (suggestionDeps) deps.suggestions = suggestionDeps;
-    await telegram.handleUpdate(deps, payload);
+    const result = await telegram.handleUpdate(deps, payload);
+    if (result.retryable) {
+      return Response.json({ ok: false, reason: 'delivery_deferred' }, { status: 503 });
+    }
   } catch (err) {
-    // Swallow — Telegram retries non-2xx, and we never want infinite retries.
     log.error({ err }, 'handler error');
     reportCaughtError(err, { surface: 'background', operation: 'telegram_webhook_handler' });
+    return Response.json({ ok: false, reason: 'delivery_deferred' }, { status: 503 });
   }
   return Response.json({ ok: true }, { status: 200 });
 }

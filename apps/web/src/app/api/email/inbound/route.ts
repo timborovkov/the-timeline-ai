@@ -3,6 +3,11 @@ import { getEnv } from '@timeline/shared/env';
 import { z } from 'zod';
 
 import { requireRedisQueue } from '@/lib/queue';
+import {
+  payloadTooLargeResponse,
+  readCappedTextBody,
+  REQUEST_BODY_LIMITS,
+} from '@/lib/request-body';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,8 +26,10 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({ ok: false, reason: 'webhook_disabled' }, { status: 503 });
   }
   let verified: unknown;
+  const body = await readCappedTextBody(req, REQUEST_BODY_LIMITS.integrationWebhook);
+  if (body.tooLarge) return payloadTooLargeResponse();
   try {
-    verified = verifyResendWebhook(await req.text(), req.headers, env.RESEND_WEBHOOK_SECRET);
+    verified = verifyResendWebhook(body.text, req.headers, env.RESEND_WEBHOOK_SECRET);
   } catch (error) {
     if (error instanceof SyntaxError)
       return Response.json({ ok: false, reason: 'invalid_event' }, { status: 400 });

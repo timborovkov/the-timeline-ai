@@ -37,7 +37,13 @@ await vi.mock(
 );
 await vi.mock(
   import.meta.resolve('@timeline/shared/integrations'),
-  () => ({ getProvider: fakes.getProvider }),
+  () => ({
+    getProvider: fakes.getProvider,
+    adminProviderConnectionCredentialContext: () => ({
+      persistTokens: vi.fn(),
+      refreshTokens: vi.fn(),
+    }),
+  }),
   () => import('@timeline/shared/integrations'),
 );
 await vi.mock(
@@ -246,7 +252,10 @@ describe('/api/connections/[id]/resources', () => {
       { id: CONNECTION_ID, externalAccountId: '42' },
       { accessToken: 'token' },
       [{ kind: 'github.org', externalId: 'openai', label: 'OpenAI' }],
-      { persistTokens: expect.any(Function) as unknown },
+      {
+        persistTokens: expect.any(Function) as unknown,
+        refreshTokens: expect.any(Function) as unknown,
+      },
     );
   });
 

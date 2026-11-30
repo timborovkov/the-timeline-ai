@@ -44,6 +44,47 @@ describe('HttpTelegramApi file downloads', () => {
     vi.unstubAllGlobals();
   });
 
+  it('does not expose credential-bearing transport errors', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('https://api.telegram.org/botSECRET/getFile'))),
+    );
+    const error = await new HttpTelegramApi('SECRET')
+      .sendChatAction({ chat_id: 42, action: 'typing' })
+      .catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).not.toContain('SECRET');
+    expect(error).not.toHaveProperty('cause');
+    await expect(new HttpTelegramApi('SECRET').downloadFile('voice.ogg')).rejects.toThrow(
+      'Telegram file download request failed',
+    );
+  });
+
+  it('does not expose arbitrary provider response bodies', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('private customer text SECRET', { status: 400 }))),
+    );
+    await expect(
+      new HttpTelegramApi('SECRET').sendChatAction({ chat_id: 42, action: 'typing' }),
+    ).rejects.toThrow('Telegram sendChatAction failed: 400');
+  });
+
+  it('preserves permanent forbidden delivery classification without provider text', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          Response.json({ description: 'Forbidden: user is deactivated PRIVATE' }, { status: 403 }),
+        ),
+      ),
+    );
+    const error = await new HttpTelegramApi('token')
+      .sendMessage({ chat_id: 42, text: 'hello' })
+      .catch((err: unknown) => err);
+    expect((error as Error).message).toBe('Telegram sendMessage failed: 403 forbidden');
+  });
+
   it('rejects files whose Content-Length exceeds the byte limit', async () => {
     vi.stubGlobal(
       'fetch',
@@ -169,7 +210,7 @@ describe('HttpTelegramApi file downloads', () => {
     });
 
     await expect(api.sendMessage({ chat_id: -123456, text: 'hello' })).rejects.toThrow(
-      'Telegram sendMessage failed: 403 bot was blocked by the user',
+      'Telegram sendMessage failed: 403 bot was blocked',
     );
     expect(persist).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -187,9 +228,7 @@ describe('HttpTelegramApi file downloads', () => {
 
     const error = await api.sendMessage(input).catch((value: unknown) => value);
     expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toContain(
-      'Telegram sendMessage failed: 400 {"ok":false,"error_code":400',
-    );
+    expect((error as Error).message).toContain('Telegram sendMessage failed: 400');
     expect((error as Error).message).not.toContain('cross-team chat migration conflict');
     expect(persist).toHaveBeenCalledTimes(1);
     expect(persist).toHaveBeenCalledWith(-123456, -1004317012921);
@@ -259,9 +298,7 @@ describe('HttpTelegramApi file downloads', () => {
 
     const error = await api.sendMessage(input).catch((value: unknown) => value);
     expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toContain(
-      'Telegram sendMessage failed: 400 {"ok":false,"error_code":400',
-    );
+    expect((error as Error).message).toContain('Telegram sendMessage failed: 400');
     expect((error as Error).message).not.toContain('cross-team chat migration conflict');
     expect(persist).not.toHaveBeenCalled();
     expect(input.chat_id).toBe(-123456);
@@ -325,9 +362,7 @@ describe('HttpTelegramApi file downloads', () => {
       () => api.sendMessage(input).catch((value: unknown) => value),
     );
     expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toContain(
-      'Telegram sendMessage failed: 400 {"ok":false,"error_code":400',
-    );
+    expect((error as Error).message).toContain('Telegram sendMessage failed: 400');
     expect(persist).toHaveBeenCalledTimes(1);
     expect(input.chat_id).toBe(OLD_CHAT_ID);
     expect(fetch).toHaveBeenCalledTimes(1);

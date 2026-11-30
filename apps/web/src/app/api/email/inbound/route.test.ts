@@ -11,6 +11,7 @@ await vi.mock(
 );
 const { resetEnvForTests } = await import('@timeline/shared/env');
 const { POST } = await import('@/app/api/email/inbound/route');
+const { REQUEST_BODY_LIMITS } = await import('@/lib/request-body');
 const backup = { ...process.env };
 const secret = `whsec_${Buffer.alloc(32, 7).toString('base64')}`;
 const emailId = '11111111-1111-4111-8111-111111111111';
@@ -50,6 +51,16 @@ afterEach(() => {
   resetEnvForTests();
 });
 describe('Resend inbound webhook', () => {
+  it('rejects oversized streamed payloads before verifying or queueing', async () => {
+    expect(
+      (
+        await POST(
+          request(undefined, 0, false, 'x'.repeat(REQUEST_BODY_LIMITS.integrationWebhook + 1)),
+        )
+      ).status,
+    ).toBe(413);
+    expect(enqueueEmailInboundJob).not.toHaveBeenCalled();
+  });
   it('queues only the received email id, including repeated deliveries', async () => {
     expect((await POST(request())).status).toBe(200);
     expect((await POST(request())).status).toBe(200);

@@ -120,6 +120,22 @@ describe('githubProvider.startOAuth', () => {
 });
 
 describe('githubProvider.handleOAuthCallback', () => {
+  it('recognizes OAuth errors returned with HTTP 200 without leaking their descriptions', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          Response.json({ error: 'bad_verification_code', error_description: 'PRIVATE details' }),
+        ),
+      ),
+    );
+    await expect(
+      githubProvider.handleOAuthCallback({
+        code: 'code',
+        redirectUri: 'https://example.test/callback',
+      }),
+    ).rejects.toThrow('github_authorization_unavailable');
+  });
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
@@ -218,7 +234,7 @@ describe('githubProvider.handleOAuthCallback', () => {
         code: 'e2e-github-oauth-success',
         redirectUri: 'https://timeline.test/api/integrations/github/callback',
       }),
-    ).rejects.toThrow('GitHub 400');
+    ).rejects.toThrow('GitHub OAuth failed: HTTP 400');
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
@@ -392,6 +408,30 @@ describe('githubProvider.browseResources', () => {
       'https://api.github.com/user/repos?sort=updated&direction=desc&per_page=100&page=2',
     );
   });
+
+  it.each(['orgs', 'repos'])(
+    'rejects incomplete %s discovery at the request limit',
+    async (surface) => {
+      const fetchMock = vi.fn((input: string | URL | Request) => {
+        const url = new URL(
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+        );
+        const items =
+          url.pathname === `/user/${surface}`
+            ? Array.from({ length: 100 }, (_, index) => ({
+                login: `org-${url.searchParams.get('page')}-${index}`,
+                full_name: `org/repo-${url.searchParams.get('page')}-${index}`,
+              }))
+            : [];
+        return Promise.resolve(Response.json(items));
+      });
+      globalThis.fetch = Object.assign(fetchMock, { preconnect: vi.fn() });
+      await expect(
+        githubProvider.browseResources({} as never, { access_token: 'gho_token' }),
+      ).rejects.toThrow('exceeded the page limit');
+      expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(21);
+    },
+  );
 
   it('surfaces GitHub primary rate limits with the provider retry time', async () => {
     vi.useFakeTimers();
@@ -4702,7 +4742,7 @@ describe('githubProvider.incrementalSync', () => {
         surface: 'commits',
         area: 'commits',
         error:
-          'GitHub GET /repos/acme/super-long-repository-name-for-status-retention-tests/commits 404: {"message":"Not Found"}',
+          'GitHub GET /repos/acme/super-long-repository-name-for-status-retention-tests/commits 404: request failed',
       },
     ]);
   });

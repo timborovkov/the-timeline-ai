@@ -93,18 +93,17 @@ change-judging, document extract, Limited Use, and no general-model training.
 
 ## Token revoke
 
-Deleting a personal Drive connection (`deleteOwnedProviderConnection`) always
-drops encrypted local tokens. It then POSTs Google revoke **only if**:
+Deleting a personal Drive connection drops its encrypted local tokens. Google
+revocation is attempted only when a usable token remains and no linked Google
+sign-in, other Drive connection for that Google subject, or Calendar import owned
+by the same Timeline user needs the grant. Calendar imports do not currently
+record the Google subject, so this check conservatively includes the owner's
+imports across workspaces.
 
-1. a decryptable refresh or access token exists, and
-2. no Auth.js `accounts` row has `provider=google` and
-   `providerAccountId=<Drive sub>`, and
-3. no other `provider_connections` row is still `google_drive` for that `sub`.
-
-Google’s revoke endpoint invalidates the **project grant**, so revoking Drive
-while Sign in with Google is linked would break sign-in. Skip is intentional.
-Revoke network/`5xx` failure is logged and does **not** fail the local
-disconnect.
+Google's revoke endpoint invalidates the whole Cloud-project grant. Skipping it
+protects the remaining Google connections; local disconnect still removes access
+through the deleted Drive connection. A provider/network failure is logged and
+does not undo local disconnect. Neither path certifies provider-side revocation.
 
 ## Retained Google-sourced events
 

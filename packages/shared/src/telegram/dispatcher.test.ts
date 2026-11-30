@@ -436,6 +436,23 @@ describe('tgUpdateSchema', () => {
 });
 
 describe('handleUpdate (fake-token guard)', () => {
+  it('keeps infrastructure failures retryable', async () => {
+    const result = await handleUpdate(
+      { db: {} as never, tg: fakeTg },
+      {
+        update_id: 9,
+        message: {
+          message_id: 4,
+          date: 1700000000,
+          chat: { id: 42, type: 'private' },
+          from: { id: 42, is_bot: false, first_name: 'Test' },
+          text: 'Capture this note',
+        },
+      },
+    );
+    expect(result).toEqual({ ok: false, retryable: true });
+  });
+
   it('returns ok:false for an invalid payload without touching db', async () => {
     // If validation passed, the fake db (which has no methods) would throw.
     // It does not throw — the schema gate catches the bad payload first.
@@ -915,6 +932,36 @@ describe('handleUpdate telegram edit visibility', () => {
     for (const spec of TELEGRAM_GROUP_COMMANDS) {
       expect(messages[0]).toContain(`/${spec.command}`);
     }
+  });
+
+  it('does not request redelivery after /new resets a session but its reply fails', async () => {
+    const message = {
+      message_id: 350,
+      date: 1700000000,
+      chat: { id: 42, type: 'private' },
+      from: { id: TG_USER_ID, username: 'alice' },
+      text: 'What changed?',
+    };
+    await handleUpdate({ db: db as never, tg: fakeTg }, { update_id: 2150, message });
+    expect(await db.select().from(chatSurfaceSessionLinks)).toHaveLength(1);
+    const result = await handleUpdate(
+      {
+        db: db as never,
+        tg: {
+          ...fakeTg,
+          sendMessage: () => Promise.reject(new Error('delivery_outcome_unknown')),
+        },
+      },
+      { update_id: 2151, message: { ...message, message_id: 351, text: '/new' } },
+    );
+    expect(await db.select().from(chatSurfaceSessionLinks)).toHaveLength(0);
+    expect(await db.select().from(chatSurfaceTurns)).toMatchObject([{ status: 'cancelled' }]);
+    expect(result).toEqual({ ok: false });
+    await handleUpdate(
+      { db: db as never, tg: fakeTg },
+      { update_id: 2152, message: { ...message, message_id: 352 } },
+    );
+    expect(await db.select().from(chatSurfaceSessionLinks)).toHaveLength(1);
   });
 
   it('cancels the active session and revokes Telegram routing together on /unlink', async () => {

@@ -79,13 +79,21 @@ source calendar remains the place to change those events. They use the same
 private visibility rules in outbound subscriptions.
 
 Calendar shows the selected calendar, the last successful sync, and connection
-recovery. The worker polls every 15 minutes, applies cancellations, and
-rebuilds its rolling import window when a cursor expires or a week passes.
+recovery. Google push notifications wake durable worker sync, which applies
+cancellations and rebuilds its rolling import window when a cursor expires or a
+week passes. Daily reconciliation recovers missed notifications. Timeline creates
+and renews notification channels automatically; channel identity, resource and
+secret are checked before an import is marked due. Disconnect or selection changes
+invalidate the local channel immediately and attempt provider cleanup; an
+unreachable old channel expires at Google.
 Changing calendars or disconnecting tombstones the old mirrors and removes
 their pending reminders.
 
 Enable Google Calendar API in the configured Google OAuth project and
-register `/api/calendar/google` on the app origin as a redirect URI. Verify
+register `/api/calendar/google` on the app origin as a redirect URI. Use a public
+HTTPS `AUTH_URL` reachable at `/api/webhooks/google-calendar`; apply migrations and
+run the standard worker before enabling import. No per-calendar webhook entry is
+needed in Google Cloud Console: Timeline calls `events.watch` after selection. Verify
 the scopes and callback using a test account before enabling them for external
 users. See [Google OAuth readiness](research/google-oauth-readiness.md).
 

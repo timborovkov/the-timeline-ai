@@ -22,6 +22,12 @@ describe('UX error messages', () => {
   it('maps connection failures to human recovery copy with an action path', () => {
     expect(connectionErrorMessage('forbidden')).toContain('Ask a team admin');
     expect(connectionErrorMessage('oauth_denied')).toContain('denied access');
+    expect(connectionErrorMessage('oauth_callback_failed')).toContain(
+      'Could not finish connecting',
+    );
+    expect(connectionErrorMessage('slack_token_rotation_unsupported')).toContain(
+      'separate Slack app',
+    );
     expect(connectionErrorMessage('oauth_start_failed')).toContain('try again');
     expect(
       connectionErrorMessage('github_rate_limited: retry after 2026-06-25T03:00:00.000Z'),
