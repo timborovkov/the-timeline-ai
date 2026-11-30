@@ -75,12 +75,12 @@ describe('connection directory helpers', () => {
             available: true,
           },
         ],
-        ownedConnections: ['granola', 'github'].map((provider) => ({
+        ownedConnections: (['granola', 'github'] as const).map((provider) => ({
           id: `${provider}-account`,
           provider,
           displayName: provider,
           lastError: 'invalid_grant',
-          lastConnectedAt: null,
+          lastConnectedAt: '2026-11-30T00:00:00.000Z',
         })),
       }),
     });
