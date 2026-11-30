@@ -4,10 +4,7 @@ Status: accepted.
 
 ## Context
 
-Timeline needs team-scoped commercial billing with Free, pay-as-you-go, optional
-Team/Business commitments, and Enterprise later. Costs are heterogeneous (AI
-tokens, Recall minutes, email, storage, accepted sources). A single opaque
-credit hides margin and confuses prospects.
+Timeline needs workspace-level usage accounting across AI tokens, meeting minutes, email, storage, and accepted sources. These resources have different costs and units. A single credit balance would obscure those costs and make usage harder for customers to understand.
 
 ## Decision
 
