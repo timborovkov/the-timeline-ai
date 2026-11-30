@@ -82,6 +82,102 @@ describe('mondayProvider', () => {
     expect(url.searchParams.get('state')).toBe('signed-state');
   });
 
+  it('requires a stable account identity instead of using a viewer or generic fallback', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL, init?: RequestInit) => {
+        if (String(input).includes('/oauth2/token'))
+          return Promise.resolve(jsonResponse({ access_token: 'token' }));
+        return Promise.resolve(
+          jsonResponse({
+            data: requestPayload(init).query.includes('account {')
+              ? { account: null }
+              : { me: { id: 'user-1', name: 'Ada' } },
+          }),
+        );
+      }),
+    );
+    await expect(
+      mondayProvider.handleOAuthCallback({
+        code: 'code',
+        redirectUri: 'https://timeline.test/callback',
+      }),
+    ).rejects.toThrow('Monday account identity unavailable');
+  });
+
+  it.each(['boards', 'docs'])(
+    'fails instead of returning a truncated %s resource list',
+    async (kind) => {
+      let pages = 0;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((_input: string | URL, init?: RequestInit) => {
+          const requested = requestPayload(init).query.includes('boards(') ? 'boards' : 'docs';
+          if (requested === kind) pages++;
+          return Promise.resolve(
+            jsonResponse({
+              data: {
+                [requested]:
+                  requested === kind
+                    ? Array.from({ length: 100 }, (_, index) => ({
+                        id: `${pages}-${index}`,
+                        name: 'Resource',
+                      }))
+                    : [],
+              },
+            }),
+          );
+        }),
+      );
+      await expect(
+        mondayProvider.browseResources({} as never, { access_token: 'token' }),
+      ).rejects.toThrow('list exceeded the page limit');
+      expect(pages).toBe(kind === 'boards' ? 100 : 25);
+    },
+  );
+
+  it.each(['http', 'graphql', 'invalid-json'])(
+    'does not expose raw %s provider errors',
+    async (kind) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() =>
+          Promise.resolve(
+            kind === 'http'
+              ? new Response('SYNTHETIC_SECRET_AND_CUSTOMER_TEXT', { status: 500 })
+              : kind === 'invalid-json'
+                ? new Response('SYNTHETIC_SECRET_AND_CUSTOMER_TEXT')
+                : jsonResponse({ errors: [{ message: 'SYNTHETIC_SECRET_AND_CUSTOMER_TEXT' }] }),
+          ),
+        ),
+      );
+      let caught: unknown;
+      try {
+        await mondayProvider.browseResources({} as never, { access_token: 'token' });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect(String(caught)).not.toContain('SYNTHETIC_SECRET_AND_CUSTOMER_TEXT');
+    },
+  );
+
+  it('propagates a WorkDoc failure instead of presenting boards as a complete resource list', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: string | URL, init?: RequestInit) =>
+        Promise.resolve(
+          requestPayload(init).query.includes('boards(')
+            ? jsonResponse({ data: { boards: [] } })
+            : new Response('private provider response', { status: 503 }),
+        ),
+      ),
+    );
+    await expect(
+      mondayProvider.browseResources({} as never, { access_token: 'token' }),
+    ).rejects.toThrow('HTTP 503');
+  });
+
   it('exchanges a monday.com OAuth code and labels the connection from the viewer', async () => {
     const fetch = vi.fn<
       (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>
@@ -102,7 +198,7 @@ describe('mondayProvider', () => {
         );
       }
 
-      expect(new Headers(init?.headers).get('api-version')).toBe('2026-04');
+      expect(new Headers(init?.headers).get('api-version')).toBe('2026-10');
       const body = requestPayload(init);
       if (body.query === 'query { account { id slug } }') {
         return Promise.resolve(
@@ -217,7 +313,7 @@ describe('mondayProvider', () => {
         code: 'oauth-code',
         redirectUri: 'https://timeline.test/api/integrations/monday/callback',
       }),
-    ).rejects.toThrow(/Query\.account/);
+    ).rejects.toThrow('monday_authorization_unavailable');
   });
 
   it('lists boards and WorkDocs as syncable resources', async () => {
@@ -1485,6 +1581,7 @@ describe('mondayProvider', () => {
               {
                 message:
                   "Unauthorized to load field 'Query.boards.workspace', Reason: missing required scopes.",
+                extensions: { code: 'missingRequiredPermissions' },
               },
             ],
           }),
@@ -1657,6 +1754,7 @@ describe('mondayProvider', () => {
               {
                 message:
                   "Unauthorized to load field 'Query.boards.workspace', Reason: missing required scopes.",
+                extensions: { code: 'missingRequiredPermissions' },
               },
             ],
           }),
@@ -2477,7 +2575,7 @@ describe('mondayProvider', () => {
       {
         resource: 'monday.board:board-1',
         surface: 'board',
-        error: 'Monday GraphQL errors: Board access was revoked',
+        error: 'Monday access revoked',
       },
     ]);
     const events = (ctx.writeEvents.mock.calls[0]?.[0] ?? []) as IntegrationEvent[];

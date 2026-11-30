@@ -8,7 +8,10 @@ import {
 } from '#src/integrations/monday-budget.js';
 import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { providerFetch } from '#src/integrations/request.js';
-import { defineResourceAccess } from '#src/integrations/resource-access.js';
+import {
+  defineResourceAccess,
+  type ResourceAccessContext,
+} from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
 import {
   attachSyncContinuations,
@@ -42,7 +45,7 @@ const fetch = providerFetch('monday');
 const AUTH_URL = 'https://auth.monday.com/oauth2/authorize';
 const TOKEN_URL = 'https://auth.monday.com/oauth2/token';
 const GRAPHQL_URL = 'https://api.monday.com/v2';
-const API_VERSION = '2026-04';
+const API_VERSION = '2026-10';
 const SCOPES = [
   'boards:read',
   'users:read',
@@ -425,10 +428,38 @@ async function postForm(
     body: new URLSearchParams(body).toString(),
   });
   const text = await res.text();
-  const parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
   if (res.status === 401 || res.status === 403) throw new ProviderAuthorizationError('monday');
-  if (!res.ok) throw new Error(`Monday ${String(res.status)}: ${text}`);
-  return parsed;
+  if (!res.ok) throw new Error(`Monday token request failed: HTTP ${String(res.status)}`);
+  return parseMondayJson(text);
+}
+
+function parseMondayJson(text: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+      return parsed as Record<string, unknown>;
+  } catch {
+    /* Provider bodies can contain credentials or customer content. */
+  }
+  throw new Error('Monday response is invalid');
+}
+
+function safeMondayGraphqlError(errors: MondayGraphQLError[]): Error {
+  const messages = errors.map((error) => error.message).join('\n');
+  // Fixed strings preserve the existing recovery branches without retaining provider text.
+  if (isMondayUnauthorizedFieldError(new Error(messages)))
+    return new Error('Monday Unauthorized field or type');
+  if (
+    /missing required scopes/i.test(messages) ||
+    errors.some((error) => error.extensions?.code === 'missingRequiredPermissions')
+  )
+    return new ProviderAuthorizationError('monday');
+  if (/creating webhook on subitems board isn't allowed/i.test(messages))
+    return new Error("Monday creating webhook on subitems board isn't allowed");
+  if (isMondayCursorError(new Error(messages)))
+    return new Error('Monday cursor expired or invalid');
+  if (/access (?:was )?revoked/i.test(messages)) return new Error('Monday access revoked');
+  return new Error('Monday GraphQL returned errors');
 }
 
 async function gql<T>(
@@ -455,8 +486,8 @@ async function gql<T>(
   const httpRateLimit = mondayRateLimitError(res, text);
   if (httpRateLimit) throw httpRateLimit;
   if (res.status === 401 || res.status === 403) throw new ProviderAuthorizationError('monday');
-  if (!res.ok) throw new Error(`Monday GraphQL ${String(res.status)}: ${text}`);
-  const json = JSON.parse(text) as { data?: T; errors?: MondayGraphQLError[] };
+  if (!res.ok) throw new Error(`Monday GraphQL request failed: HTTP ${String(res.status)}`);
+  const json = parseMondayJson(text) as { data?: T; errors?: MondayGraphQLError[] };
   if (json.errors?.length) {
     const gqlRateLimit = mondayRateLimitError(res, text, json.errors);
     if (gqlRateLimit) throw gqlRateLimit;
@@ -468,7 +499,7 @@ async function gql<T>(
       )
     )
       throw new ProviderAuthorizationError('monday');
-    throw new Error(`Monday GraphQL errors: ${json.errors.map((e) => e.message).join('; ')}`);
+    throw safeMondayGraphqlError(json.errors);
   }
   if (!json.data) throw new Error('Monday GraphQL returned no data');
   return json.data;
@@ -495,12 +526,20 @@ function mondayRateLimitError(
     parseRateLimitWaitSeconds(res.headers.get('ratelimit')) ??
     60;
   const retryAt = new Date(Date.now() + retryAfter * 1000);
-  const code = limitError?.extensions?.code ?? (res.status === 429 ? 'HTTP_429' : 'LIMIT_EXCEEDED');
+  const rawCode = limitError?.extensions?.code ?? '';
+  const code =
+    /^(DAILY_LIMIT_EXCEEDED|MINUTE_LIMIT_EXCEEDED|COMPLEXITY_BUDGET_EXHAUSTED|CONCURRENCY_LIMIT_EXCEEDED|IP_RATE_LIMIT_EXCEEDED)$/i.test(
+      rawCode,
+    )
+      ? rawCode.toUpperCase()
+      : res.status === 429
+        ? 'HTTP_429'
+        : 'LIMIT_EXCEEDED';
   return new ProviderRateLimitErrorValue({
     provider: 'monday',
     retryAt,
     retryAfterSeconds: retryAfter,
-    scope: mondayLimitScope(code, limitError?.message),
+    scope: mondayLimitScope(rawCode, limitError?.message),
     reason: code.toLowerCase(),
     message: `monday_rate_limited: Monday API ${code}; retry after ${retryAt.toISOString()}`,
   });
@@ -632,12 +671,16 @@ async function refreshAccessToken(tokens: MondayTokens): Promise<MondayTokens> {
 
 async function ensureAccessToken(
   tokens: MondayTokens,
-  ctx?: { persistTokens(tokens: Record<string, unknown>): Promise<void> },
+  ctx?: ResourceAccessContext,
 ): Promise<MondayTokens> {
   const shouldRefresh =
     Boolean(tokens.refresh_token) &&
     (!tokens.expires_at || tokens.expires_at <= Date.now() + 60_000);
   if (!shouldRefresh) return tokens;
+  if (ctx?.refreshTokens)
+    return (await ctx.refreshTokens(async (current) => ({
+      ...(await ensureAccessToken(current as unknown as MondayTokens)),
+    }))) as unknown as MondayTokens;
   const refreshed = await refreshAccessToken(tokens);
   if (
     ctx &&
@@ -2402,9 +2445,9 @@ async function listDocs(tokens: MondayTokens): Promise<MondayDoc[]> {
   for (let page = 1; page <= 25; page++) {
     const batch = await fetchDocsPage(tokens, page);
     docs.push(...batch);
-    if (batch.length < DOC_PAGE_LIMIT) break;
+    if (batch.length < DOC_PAGE_LIMIT) return docs;
   }
-  return docs;
+  throw new Error('Monday document list exceeded the page limit');
 }
 
 async function selectedDocMetadata(
@@ -2459,9 +2502,9 @@ async function listBoards(tokens: MondayTokens): Promise<MondayBoard[]> {
     includeWorkspace = result.includeWorkspace;
     const batch = result.boards;
     boards.push(...batch);
-    if (batch.length < BOARD_PAGE_LIMIT) break;
+    if (batch.length < BOARD_PAGE_LIMIT) return boards;
   }
-  return boards;
+  throw new Error('Monday board list exceeded the page limit');
 }
 
 function isSubitemsBoard(board: MondayBoard): boolean {
@@ -2863,12 +2906,9 @@ export const mondayProvider: OAuthIntegrationProvider = {
       tokens.account_id = account.id;
     }
     const me = await fetchViewerIdentity(tokens);
-    const externalAccountId =
-      account?.id ??
-      stringValue(body.account_id) ??
-      me?.id ??
-      stringValue(body.user_id) ??
-      'monday';
+    const externalAccountId = mondayIdValue(account?.id) ?? mondayIdValue(body.account_id);
+    if (!externalAccountId)
+      throw new Error('Monday account identity unavailable; reconnect required');
     if (!tokens.account_id && process.env.NODE_ENV !== 'test') {
       await adoptMondayAccountBudget(externalAccountId, tokens.access_token);
     }
@@ -2902,8 +2942,8 @@ export const mondayProvider: OAuthIntegrationProvider = {
             .join(' '),
         }));
       const docs = await listDocs(mondayTokens).catch((error: unknown) => {
-        if (error instanceof ProviderRateLimitErrorValue) throw error;
-        return [];
+        if (isMondayUnauthorizedFieldError(error)) return [];
+        throw error;
       });
       return [
         ...boards,

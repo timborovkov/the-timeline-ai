@@ -75,6 +75,14 @@ const { resetEnvForTests } = await import('@timeline/shared/env');
 
 const { GET } = await import('./route.js');
 
+it('shows actionable rotation recovery without persisting a failed install', async () => {
+  fakes.oauthV2Access.mockRejectedValueOnce(new Error('slack_token_rotation_unsupported'));
+  await expect(GET(request({ code: 'code', state: 'state' }))).rejects.toThrow(
+    'NEXT_REDIRECT:/app/connections/sources?error=slack_token_rotation_unsupported',
+  );
+  expect(fakes.upsertSlackWorkspaceFromOAuth).not.toHaveBeenCalled();
+});
+
 interface WorkspaceUpsertInput {
   db: unknown;
   oauth: { access_token?: string };

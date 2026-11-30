@@ -56,11 +56,8 @@ describe('billing catalog', () => {
     expect(PUBLIC_PLAN_ORDER).toEqual(['free', 'team', 'enterprise']);
     expect(SELF_SERVE_PLAN_ORDER).toEqual(['free', 'team']);
     expect(PLAN_CATALOG.free.platformFeeCents).toBe(0);
-    expect(PLAN_CATALOG.payg.platformFeeCents).toBe(0);
     expect(PLAN_CATALOG.team.platformFeeCents).toBe(4_900);
-    expect(PLAN_CATALOG.business.platformFeeCents).toBe(19_900);
     expect(PLAN_CATALOG.team.includedUsageDiscountCents).toBe(6_000);
-    expect(PLAN_CATALOG.business.includedUsageDiscountCents).toBe(25_000);
     expect(FREE_ALLOWANCES.aiChargeCents).toBe(200);
     expect(FREE_ALLOWANCES.agentTurns).toBe(50);
     expect(CAPACITY_BY_PLAN.free.agentTurnsPerMonth).toBe(50);
@@ -70,15 +67,11 @@ describe('billing catalog', () => {
     expect(CAPACITY_BY_PLAN.free.storageGb).toBe(FREE_STORAGE_GB);
     expect(CAPACITY_BY_PLAN.free.documents).toBe(10_000);
     expect(CAPACITY_BY_PLAN.free.indexedChunks).toBe(20_000);
-    expect(CAPACITY_BY_PLAN.payg.documents).toBeGreaterThanOrEqual(
-      CAPACITY_BY_PLAN.free.documents ?? 0,
-    );
     expect(CAPACITY_BY_PLAN.team.documents).toBeGreaterThanOrEqual(
-      CAPACITY_BY_PLAN.payg.documents ?? 0,
+      CAPACITY_BY_PLAN.free.documents ?? 0,
     );
     expect(ASK_AI_RESERVE_CUSTOMER_CHARGE_CENTS).toBe(0.1);
     expect(MEETING_MAX_DURATION_MINUTES_BY_PLAN.free).toBe(120);
-    expect(MEETING_MAX_DURATION_MINUTES_BY_PLAN.payg).toBe(240);
   });
 
   it('prices native meters from the rate card', () => {
@@ -142,7 +135,7 @@ describe('paid plan change', () => {
     ).toBeUndefined();
     expect(
       polarSubscriptionIdForPlanChange({
-        planId: 'payg',
+        planId: 'team',
         billingState: 'past_due',
         polarSubscriptionId: 'sub_paid',
       }),
@@ -156,14 +149,14 @@ describe('paid plan change', () => {
     ).toBe('sub_paid');
     expect(
       polarSubscriptionIdForPlanChange({
-        planId: 'business',
+        planId: 'team',
         billingState: 'read_only',
         polarSubscriptionId: 'sub_paid',
       }),
     ).toBe('sub_paid');
     expect(
       polarSubscriptionIdForPlanChange({
-        planId: 'payg',
+        planId: 'team',
         billingState: 'canceled',
         polarSubscriptionId: 'sub_paid',
       }),
@@ -173,8 +166,8 @@ describe('paid plan change', () => {
     const updated = await createPlanChangeSession({
       provider,
       account: {
-        planId: 'payg',
-        billingState: 'payg_active',
+        planId: 'team',
+        billingState: 'team_active',
         polarSubscriptionId: 'sub_paid',
       },
       productId: 'prod_team',
@@ -192,7 +185,7 @@ describe('paid plan change', () => {
     const checkout = await createPlanChangeSession({
       provider: fresh,
       account: { planId: 'free', billingState: 'free', polarSubscriptionId: null },
-      productId: 'prod_payg',
+      productId: 'prod_team',
       externalCustomerId: 'team-1',
       customerEmail: 'owner@example.test',
       successUrl: 'https://timeline.test/success',
@@ -222,9 +215,7 @@ describe('paid plan change', () => {
   });
 
   it('refuses an Enterprise product id on the self-serve checkout allowlist', () => {
-    process.env.POLAR_PRODUCT_ID_PAYG = 'prod_payg';
     process.env.POLAR_PRODUCT_ID_TEAM = 'prod_team';
-    process.env.POLAR_PRODUCT_ID_BUSINESS = 'prod_business';
     process.env.POLAR_PRODUCT_ID_ENTERPRISE = 'prod_enterprise';
     resetEnvForTests();
     try {
@@ -236,9 +227,7 @@ describe('paid plan change', () => {
       expect(polarProductIdForPlan('business')).toBeUndefined();
       expect(polarProductIdForPlan('enterprise')).toBeUndefined();
     } finally {
-      delete process.env.POLAR_PRODUCT_ID_PAYG;
       delete process.env.POLAR_PRODUCT_ID_TEAM;
-      delete process.env.POLAR_PRODUCT_ID_BUSINESS;
       delete process.env.POLAR_PRODUCT_ID_ENTERPRISE;
       resetEnvForTests();
     }

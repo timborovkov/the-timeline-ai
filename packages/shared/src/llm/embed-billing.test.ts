@@ -225,9 +225,9 @@ describe('embedding billing operation ids', () => {
 
   for (const { plan, discount } of [
     { plan: 'team', discount: 0 },
-    { plan: 'payg', discount: 0 },
+    { plan: 'team', discount: 0 },
     { plan: 'team', discount: 80 },
-    { plan: 'payg', discount: 80 },
+    { plan: 'team', discount: 80 },
     { plan: 'team', discount: 99 },
   ]) {
     it(`keeps fractional embedding holds behind the ${plan} paid spend cap with ${discount}% discount`, async () => {

@@ -33,6 +33,7 @@ import { startObjectSummaryWorker } from '#src/workers/objectSummary.js';
 import { startOverdueWorker } from '#src/workers/overdue.js';
 import { startReconciliationWorker } from '#src/workers/reconciliation.js';
 import { startRetiredMcpQueueDrain } from '#src/workers/retired-mcp-queue.js';
+import { startSlackInboundWorker } from '#src/workers/slackInbound.js';
 import { startSuggestionWorker } from '#src/workers/suggestions.js';
 import { startTaskCategoryWorker } from '#src/workers/taskCategory.js';
 import { startTeamExportWorker } from '#src/workers/teamExport.js';
@@ -106,6 +107,11 @@ async function main(): Promise<void> {
       name: queue.QUEUE_NAMES.emailInbound,
       start: () => startEmailInboundWorker({ db }),
       closeQueue: queue.closeEmailInboundQueue,
+    },
+    {
+      name: queue.QUEUE_NAMES.slackInbound,
+      start: () => startSlackInboundWorker({ db }),
+      closeQueue: queue.closeSlackInboundQueue,
     },
     {
       name: queue.QUEUE_NAMES.websiteScan,

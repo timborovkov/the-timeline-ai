@@ -238,6 +238,9 @@ compact plain-text presentation, normally one short paragraph or three to five
 bullets. Telegram, Slack, and future external chat providers never expose
 Timeline citation syntax, raw-event IDs, or generic source footers. Explicit
 requests for more detail may expand within the provider-safe reply limit.
+Slack command acknowledgements report acceptance only after durable admission.
+If receipt is uncertain, an ephemeral message asks the user to check for a reply
+before trying again, since the original command may still run.
 Outbound MCP agent calls use a third compact profile: citations remain inline
 for machine verification, while the response also exposes parsed artifact
 references and proposal IDs. Key creation keeps agent access visibly default-off
@@ -337,6 +340,9 @@ the former `/app/me/connections` provider directory lead to Sources. A successfu
 provider sign-in opens Your accounts in that provider’s sheet so the member can
 choose what to share. Agent tools links every member to Connected agents for AI
 app permissions.
+Connection setup failures return to Sources with recovery copy. Unsupported Slack
+token rotation points the administrator to a separate compatible app; it must not
+be shown as a successful connection.
 Inbound Email sits in its own quiet Inbox section at the top of Sources because
 it is Timeline’s team inbox, not a third-party provider. Telegram, Slack, and
 the remaining providers follow as `CollectionGroup` + `CollectionRow` (white

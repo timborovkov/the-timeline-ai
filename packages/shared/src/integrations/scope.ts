@@ -10,6 +10,7 @@ import {
   connectionAttention,
   connectionAttentionCategory,
   entities,
+  googleCalendarImports,
   integrationAuditLog,
   integrationProviderBudgets,
   integrationProvider,
@@ -73,6 +74,7 @@ import {
   readableImportSource,
 } from '#src/integrations/import-sources.js';
 import { getProvider } from '#src/integrations/registry.js';
+import type { ResourceAccessContext } from '#src/integrations/resource-access.js';
 import {
   loadIntegrationSelectionLinks,
   reconcileDriveSelectionLinkChanges,
@@ -227,10 +229,19 @@ async function maybeRevokeGoogleDriveGrantAfterDisconnect(
     )
     .limit(1);
 
+  // Calendar imports do not record a Google subject. Preserve the owner's
+  // potentially shared grant across all workspaces instead of breaking import.
+  const [calendar] = await database
+    .select({ id: googleCalendarImports.id })
+    .from(googleCalendarImports)
+    .where(eq(googleCalendarImports.userId, connection.ownerUserId))
+    .limit(1);
+
   const decision = decideGoogleDriveTokenRevoke({
     token,
     googleSignInLinked: Boolean(signIn),
     otherDriveConnectionsRemain: Boolean(otherDrive),
+    googleCalendarConnected: Boolean(calendar),
   });
   if (decision.action !== 'revoke') return;
 
@@ -2960,6 +2971,66 @@ export async function adminPersistProviderConnectionTokens(
     .where(eq(providerConnections.id, providerConnectionId));
 }
 
+/** Keep ordinary persistence and serialized refresh bound to the same credential owner. */
+export function adminProviderConnectionCredentialContext(
+  db: Db,
+  id: string,
+): ResourceAccessContext {
+  return {
+    persistTokens: (fresh) => adminPersistProviderConnectionTokens(db, id, fresh),
+    refreshTokens: (refresh) => adminRefreshProviderConnectionTokens(db, id, refresh),
+  };
+}
+
+export function adminIntegrationCredentialContext(db: Db, id: string): ResourceAccessContext {
+  return {
+    persistTokens: (fresh) => adminPersistTokens(db, id, fresh),
+    refreshTokens: (refresh) => adminRefreshIntegrationTokens(db, id, refresh),
+  };
+}
+
+export async function adminRefreshProviderConnectionTokens(
+  db: Db,
+  id: string,
+  refresh: (current: Record<string, unknown>) => Promise<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(providerConnections)
+      .where(eq(providerConnections.id, id))
+      .for('update');
+    if (!row) throw new Error('Provider connection deleted');
+    const fresh = await refresh(decryptProviderConnectionTokens(row));
+    await adminPersistProviderConnectionTokens(tx as unknown as Db, id, fresh);
+    return fresh;
+  });
+}
+
+export async function adminRefreshIntegrationTokens(
+  db: Db,
+  id: string,
+  refresh: (current: Record<string, unknown>) => Promise<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+  const integration = await adminLoadIntegration(db, id);
+  if (!integration) throw new Error('Integration deleted');
+  if (integration.providerConnectionId)
+    return adminRefreshProviderConnectionTokens(db, integration.providerConnectionId, refresh);
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(integrationsTable)
+      .where(eq(integrationsTable.id, id))
+      .for('update');
+    if (!row || row.providerConnectionId) throw new Error('Integration connection changed; retry');
+    const current = adminDecryptTokens(row);
+    if (!current) throw new Error('No tokens — reconnect required');
+    const fresh = await refresh(current);
+    await adminPersistTokens(tx as unknown as Db, id, fresh);
+    return fresh;
+  });
+}
+
 export async function adminVerifyTeamMember(
   db: Db,
   teamId: string,
@@ -4117,7 +4188,7 @@ async function reconcileWebhookSubscriptionsLocked(
       .filter((row) => row.status === 'active')
       .map(rowToWebhookSubscription),
     ctx: {
-      persistTokens: (fresh) => adminPersistTokens(db, integration.id, fresh),
+      ...adminIntegrationCredentialContext(db, integration.id),
       persistWebhookSubscription: (subscription) =>
         upsertIntegrationWebhookSubscriptions(db, integration, [subscription]),
     },
@@ -4136,7 +4207,7 @@ async function reconcileWebhookSubscriptionsLocked(
         tokens,
         subscription,
         ctx: {
-          persistTokens: (fresh) => adminPersistTokens(db, integration.id, fresh),
+          ...adminIntegrationCredentialContext(db, integration.id),
         },
       });
     }
@@ -4194,7 +4265,7 @@ async function deprovisionWebhookSubscriptionsBeforeRepair(
           expiresAt: row.expiresAt,
         },
         ctx: {
-          persistTokens: (fresh) => adminPersistTokens(db, integration.id, fresh),
+          ...adminIntegrationCredentialContext(db, integration.id),
         },
       });
       const now = new Date();
@@ -4242,7 +4313,7 @@ export async function adminDeprovisionIntegrationWebhookSubscriptions(
       tokens,
       subscription: rowToWebhookSubscription(row),
       ctx: {
-        persistTokens: (fresh) => adminPersistTokens(db, integration.id, fresh),
+        ...adminIntegrationCredentialContext(db, integration.id),
       },
     });
     await db

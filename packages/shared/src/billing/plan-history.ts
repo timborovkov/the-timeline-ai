@@ -1,7 +1,12 @@
 import { billingPlanHistory, billingUsageLedger, teamBillingAccounts, type Db } from '@timeline/db';
 import { and, asc, desc, eq, gt, lt, lte, sql } from 'drizzle-orm';
 
-import { PLAN_CATALOG, type BillingPlanId } from '#src/billing/catalog.js';
+import {
+  billingPlanOrFree,
+  isBillingPlanId,
+  PLAN_CATALOG,
+  type BillingPlanId,
+} from '#src/billing/catalog.js';
 import {
   includedDiscountWindowContaining,
   nextIncludedDiscountPeriod,
@@ -11,10 +16,6 @@ import {
   historicalPlanIdOnDay,
   type BillingArrangement,
 } from '#src/billing/operator.js';
-
-function isBillingPlanId(value: string): value is BillingPlanId {
-  return value in PLAN_CATALOG;
-}
 
 /**
  * Plan in force before this transition. Used when history is still empty so
@@ -213,8 +214,7 @@ export async function billingPlanIdOnDay(input: {
 }): Promise<BillingPlanId> {
   const history = await billingPlanHistoryOnDay(input);
   return historicalPlanIdOnDay({
-    storedPlanId:
-      history && isBillingPlanId(history.planId) ? history.planId : input.account.planId,
+    storedPlanId: history?.planId ?? input.account.planId,
     arrangement: input.account.arrangement,
     compExpiresAt: input.account.compExpiresAt,
     day: input.day,
@@ -246,7 +246,7 @@ async function billingPlanIdAtInstant(input: {
     )
     .orderBy(desc(billingPlanHistory.effectiveAt))
     .limit(1);
-  const storedPlanId = row && isBillingPlanId(row.planId) ? row.planId : input.account.planId;
+  const storedPlanId = row?.planId ?? input.account.planId;
   return historicalPlanIdOnDay({
     storedPlanId,
     arrangement: input.account.arrangement,
@@ -275,8 +275,8 @@ export async function billingPlanIdForSettlement(input: {
     compExpiresAt?: Date | null | undefined;
   };
 }): Promise<BillingPlanId> {
-  if (input.explicitPlanId) return input.explicitPlanId;
-  if (input.admittedPlanId) return input.admittedPlanId;
+  if (input.explicitPlanId) return billingPlanOrFree(input.explicitPlanId);
+  if (input.admittedPlanId) return billingPlanOrFree(input.admittedPlanId);
   const [earlier] = await input.db
     .select({ id: billingPlanHistory.id })
     .from(billingPlanHistory)
@@ -297,7 +297,7 @@ export async function billingPlanIdForSettlement(input: {
       ),
     )
     .limit(1);
-  if (!earlier || !later) return input.livePlanId;
+  if (!earlier || !later) return billingPlanOrFree(input.livePlanId);
   return billingPlanIdAtInstant({
     db: input.db,
     teamId: input.teamId,

@@ -158,7 +158,8 @@ export async function loadWebhookDeliveryWork(
       and(
         activeTargetTeam,
         eq(integrationWebhookDeliveryTargets.deliveryId, deliveryId),
-        inArray(integrationWebhookDeliveryTargets.status, ['pending', 'failed']),
+        // The stable BullMQ delivery job owns execution. Its stalled retry must resume a claimed target.
+        inArray(integrationWebhookDeliveryTargets.status, ['pending', 'failed', 'processing']),
       ),
     );
 

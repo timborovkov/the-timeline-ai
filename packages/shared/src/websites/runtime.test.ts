@@ -6,7 +6,7 @@ import { afterEach, beforeEach, it } from 'bun:test';
 import type * as ScanModule from '#src/onboarding/website-scan.js';
 import type * as QueueModule from '#src/queue/queues.js';
 
-const scan = vi.hoisted(() => vi.fn());
+const scan = vi.hoisted(() => vi.fn<typeof ScanModule.scanPublicWebsite>());
 const queued = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 await vi.mock(
   import.meta.resolve('#src/onboarding/website-scan.js'),
@@ -38,6 +38,8 @@ let pg: InstanceType<typeof PGlite>;
 let db: Db;
 beforeEach(async () => {
   process.env.FIRECRAWL_API_KEY = 'fixture-only';
+  process.env.FIRECRAWL_WEBHOOK_SECRET = 'fixture-secret';
+  process.env.AUTH_URL = 'https://timeline.example.com';
   resetEnvForTests();
   scan.mockReset();
   queued.mockClear();
@@ -50,7 +52,10 @@ beforeEach(async () => {
   );
 });
 afterEach(async () => {
+  delete process.env.FIRECRAWL_API_ORIGIN;
   delete process.env.FIRECRAWL_API_KEY;
+  delete process.env.FIRECRAWL_WEBHOOK_SECRET;
+  delete process.env.AUTH_URL;
   delete process.env.WEBSITE_CRAWLS_DISABLED;
   resetEnvForTests();
   await pg.close();
@@ -187,4 +192,96 @@ it('cleans up billing and onboarding after the actor is removed and the workspac
     )[0]?.state,
   ).toBe('released');
   expect(scan).not.toHaveBeenCalled();
+});
+
+it('waits for a completion notification, deduplicates it, and resumes the existing crawl', async () => {
+  const { WebsiteCrawlPending } = await import('#src/onboarding/website-scan.js');
+  const { acceptFirecrawlWebhook } = await import('#src/websites/webhook.js');
+  const { scope, run } = await fixture();
+  scan.mockImplementationOnce(async (_url, deps?: ScanModule.WebsiteScanDeps) => {
+    expect(deps?.webhook?.events).toEqual(['completed']);
+    await deps?.onCrawlStarted?.('crawl-fixture');
+    throw new WebsiteCrawlPending();
+  });
+  expect(await processPersistentWebsiteScan(db, TEAM, USER, run.id)).toBe(true);
+  const pending = await scope.websites.getRun(run.id);
+  expect(pending).toMatchObject({
+    status: 'crawling',
+    providerCrawlId: 'crawl-fixture',
+    finishedAt: null,
+    providerFinishedAt: null,
+    leaseUntil: null,
+  });
+  expect(pending.nextProviderCheckAt?.getTime()).toBeGreaterThan(Date.now());
+  await acceptFirecrawlWebhook(db, {
+    type: 'crawl.completed',
+    id: 'unrelated',
+    metadata: { teamId: TEAM },
+  });
+  expect(queued).not.toHaveBeenCalled();
+  queued.mockRejectedValueOnce(new Error('queue unavailable'));
+  await acceptFirecrawlWebhook(db, {
+    type: 'crawl.completed',
+    id: 'crawl-fixture',
+    data: [{ markdown: 'untrusted' }],
+  });
+  expect(queued).toHaveBeenCalledTimes(1);
+  const notified = await scope.websites.getRun(run.id);
+  expect(notified.providerNotifiedAt).toBeInstanceOf(Date);
+  expect(notified.nextProviderCheckAt?.getTime()).toBeLessThanOrEqual(Date.now());
+  await acceptFirecrawlWebhook(db, { type: 'crawl.completed', id: 'crawl-fixture' });
+  expect(queued).toHaveBeenCalledTimes(1);
+  scan.mockResolvedValueOnce({ ok: false, reason: 'no_readable_text' });
+  await processPersistentWebsiteScan(db, TEAM, USER, run.id);
+  expect(scan.mock.calls[1]?.[1]?.crawlId).toBe('crawl-fixture');
+  expect((await scope.websites.getRun(run.id)).status).toBe('failed');
+});
+
+it('recovers a missed completion notification through the scheduler without starting another crawl', async () => {
+  const { WebsiteCrawlPending } = await import('#src/onboarding/website-scan.js');
+  const { tickWebsiteSchedules } = await import('#src/websites/scheduler.js');
+  const { scope, run } = await fixture();
+  scan.mockImplementationOnce(async (_url, deps?: ScanModule.WebsiteScanDeps) => {
+    await deps?.onCrawlStarted?.('crawl-recovery');
+    throw new WebsiteCrawlPending();
+  });
+  await processPersistentWebsiteScan(db, TEAM, USER, run.id);
+  await tickWebsiteSchedules(db);
+  expect(queued).not.toHaveBeenCalled();
+  await scope.websites.updateRun(run.id, { nextProviderCheckAt: new Date(0) });
+  await tickWebsiteSchedules(db);
+  expect(queued).toHaveBeenCalledWith(
+    expect.objectContaining({ scanId: run.id, teamId: TEAM, userId: USER }),
+  );
+});
+
+it('continues a pre-rollout provider checkpoint without creating a new crawl or requiring a new secret', async () => {
+  const { scope, run, website } = await fixture();
+  await scope.onboarding.saveWebsiteCrawlId({
+    scanId: run.id,
+    url: website.url,
+    websiteSubject: website.subject,
+    crawlId: 'legacy-crawl',
+  });
+  await scope.websites.updateRun(run.id, { providerStartedAt: new Date(), status: 'crawling' });
+  delete process.env.FIRECRAWL_WEBHOOK_SECRET;
+  resetEnvForTests();
+  await processPersistentWebsiteScan(db, TEAM, USER, run.id);
+  expect(scan.mock.calls[0]?.[1]).toMatchObject({ crawlId: 'legacy-crawl' });
+  expect(scan.mock.calls[0]?.[1]?.webhook).toBeUndefined();
+});
+
+it('preserves bounded loopback scans but requires webhook configuration for new Cloud work', async () => {
+  const { run } = await fixture();
+  delete process.env.FIRECRAWL_WEBHOOK_SECRET;
+  resetEnvForTests();
+  await expect(processPersistentWebsiteScan(db, TEAM, USER, run.id)).rejects.toThrow(
+    'signing secret',
+  );
+  expect(scan).not.toHaveBeenCalled();
+  process.env.FIRECRAWL_API_ORIGIN = 'http://127.0.0.1:3002';
+  resetEnvForTests();
+  await processPersistentWebsiteScan(db, TEAM, USER, run.id);
+  expect(scan).toHaveBeenCalledTimes(1);
+  expect(scan.mock.calls[0]?.[1]?.webhook).toBeUndefined();
 });

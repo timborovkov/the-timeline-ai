@@ -27,6 +27,19 @@ afterEach(() => {
 });
 
 describe('HubSpot pipeline capture', () => {
+  it('classifies revoked CRM access as requiring reconnection', async () => {
+    transport.mockResolvedValue(
+      Response.json({ message: 'private provider detail' }, { status: 401 }),
+    );
+    await expect(
+      hubspotProvider.browseResources({ externalAccountId: '123' } as never, {
+        hub_id: '123',
+        access_token: 'synthetic',
+        refresh_token: 'refresh',
+        expiresAt: Date.now() + 90000,
+      }),
+    ).rejects.toThrow('hubspot_authorization_unavailable');
+  });
   it('verifies signed batches and rejects expired notifications', () => {
     const now = Date.now(),
       url = 'https://example.test/api/webhooks/hubspot',

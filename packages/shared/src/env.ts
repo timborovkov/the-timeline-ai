@@ -525,6 +525,7 @@ const baseSchema = z.object({
    * `https://api.firecrawl.dev`.
    */
   FIRECRAWL_API_ORIGIN: z.preprocess(emptyStringAsUnset, z.string().trim().optional()),
+  FIRECRAWL_WEBHOOK_SECRET: z.preprocess(emptyStringAsUnset, z.string().trim().min(1).optional()),
   FIRECRAWL_API_KEY: z.preprocess(emptyStringAsUnset, z.string().trim().min(1).optional()),
   // Cloudflare Turnstile (Phase 13 abuse controls). Only public/anonymous
   // forms use it: email/password registration and public support/contact.
@@ -627,9 +628,7 @@ const baseSchema = z.object({
   POLAR_ORGANIZATION_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
   POLAR_WEBHOOK_SECRET: z.string().optional(),
   POLAR_WEBHOOK_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
-  POLAR_PRODUCT_ID_PAYG: z.preprocess(emptyStringAsUnset, z.string().optional()),
   POLAR_PRODUCT_ID_TEAM: z.preprocess(emptyStringAsUnset, z.string().optional()),
-  POLAR_PRODUCT_ID_BUSINESS: z.preprocess(emptyStringAsUnset, z.string().optional()),
   /** Timeline Enterprise: custom platform fee plus the six metered prices. */
   POLAR_PRODUCT_ID_ENTERPRISE: z.preprocess(emptyStringAsUnset, z.string().optional()),
   /** When true, spend-cap gates block costly work. Default shadow = record only. */

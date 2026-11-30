@@ -1,4 +1,3 @@
-import type * as SlackModule from '@timeline/shared/slack';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
@@ -7,9 +6,9 @@ const ENV_BACKUP = { ...process.env };
 
 const fakes = vi.hoisted(() => ({
   handleSlackEnvelope: vi.fn(),
+  enqueueSlackInbound: vi.fn(),
   acceptSignedSlackNativeEvent: vi.fn().mockResolvedValue(null),
   enqueueWebhookDeliveryJob: vi.fn().mockResolvedValue(undefined),
-  slackIngestDeps: vi.fn(),
   reportCaughtError: vi.fn(),
   reportHandledEvent: vi.fn(),
   extract: { enqueueExtract: vi.fn() },
@@ -34,11 +33,6 @@ await vi.mock(
   import.meta.resolve('@/lib/db'),
   () => ({ db: {} }),
   () => import('@/lib/db'),
-);
-await vi.mock(
-  import.meta.resolve('@/app/api/slack/_shared'),
-  () => ({ slackIngestDeps: fakes.slackIngestDeps }),
-  () => import('@/app/api/slack/_shared'),
 );
 await vi.mock(
   import.meta.resolve('@/lib/sentry-report'),
@@ -85,6 +79,7 @@ await vi.mock(
     return {
       ...actual,
       handleSlackEnvelope: fakes.handleSlackEnvelope,
+      enqueueSlackInbound: fakes.enqueueSlackInbound,
     };
   },
   () => import('@timeline/shared/slack'),
@@ -113,7 +108,7 @@ beforeEach(() => {
   process.env.SLACK_SIGNING_SECRET = 'slack-secret';
   resetEnvForTests();
   fakes.handleSlackEnvelope.mockResolvedValue({ ok: true });
-  fakes.slackIngestDeps.mockReturnValue({});
+  fakes.enqueueSlackInbound.mockResolvedValue(undefined);
   vi.clearAllMocks();
 });
 
@@ -173,40 +168,63 @@ describe('POST /api/slack/events', () => {
     );
   });
 
-  it('passes Redis-backed text queues to Slack dispatcher for event callbacks', async () => {
-    process.env.REDIS_URL = 'redis://localhost:6379';
-    resetEnvForTests();
-    fakes.slackIngestDeps.mockReturnValue({
-      extract: fakes.extract,
-      embed: fakes.embed,
-      suggestions: fakes.suggestions,
-    });
-
+  it('requests redelivery when a direct message cannot reach its durable queue', async () => {
+    fakes.enqueueSlackInbound.mockRejectedValueOnce(new Error('queue unavailable'));
     const response = await POST(
       slackRequest({
         type: 'event_callback',
         team_id: 'T_SLACK',
-        event_id: 'EvText',
-        event: { type: 'message', user: 'U_SLACK' },
+        api_app_id: 'A_SLACK',
+        event_id: 'EvRetry',
+        event: {
+          type: 'message',
+          channel_type: 'im',
+          channel: 'D_SLACK',
+          user: 'U_SLACK',
+          text: 'Question',
+        },
       }),
     );
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ reason: 'delivery_deferred' });
+  });
 
-    expect(response.status).toBe(200);
+  it('awaits durable admission without dispatching channel work in the web process', async () => {
+    let accept!: () => void;
+    fakes.enqueueSlackInbound.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          accept = resolve;
+        }),
+    );
+    let settled = false;
+    const response = POST(
+      slackRequest({
+        type: 'event_callback',
+        team_id: 'T_SLACK',
+        event_id: 'EvText',
+        event: { type: 'message', user: 'U_SLACK', channel: 'C_SLACK', ts: '1.0', text: 'Capture' },
+      }),
+    ).then((value) => {
+      settled = true;
+      return value;
+    });
     await vi.waitFor(() => {
-      expect(fakes.handleSlackEnvelope).toHaveBeenCalled();
+      expect(fakes.enqueueSlackInbound).toHaveBeenCalled();
     });
-    const [deps, envelope] = fakes.handleSlackEnvelope.mock.calls[0] as Parameters<
-      typeof SlackModule.handleSlackEnvelope
-    >;
-    expect(deps).toMatchObject({
-      db: {},
-      extract: fakes.extract,
-      embed: fakes.embed,
-      suggestions: fakes.suggestions,
-    });
-    expect(typeof deps.onAgentToolError).toBe('function');
-    expect(typeof deps.onAgentError).toBe('function');
-    expect(envelope).toEqual(expect.objectContaining({ event_id: 'EvText' }));
+    expect(settled).toBe(false);
+    expect(fakes.handleSlackEnvelope).not.toHaveBeenCalled();
+    accept();
+    expect((await response).status).toBe(200);
+  });
+
+  it('requests redelivery when a channel event cannot be queued', async () => {
+    fakes.enqueueSlackInbound.mockRejectedValueOnce(new Error('queue unavailable'));
+    const response = await POST(
+      slackRequest({ type: 'event_callback', team_id: 'T_SLACK', event_id: 'EvChannel' }),
+    );
+    expect(response.status).toBe(503);
+    expect(fakes.handleSlackEnvelope).not.toHaveBeenCalled();
   });
 });
 

@@ -677,9 +677,6 @@
   "apps/web/src/components/billing-comp-notice.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/billing-plan-preview.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/components/billing-settings-panel.test.tsx": {
     "group": "dom"
   },
@@ -1061,7 +1058,7 @@
   "apps/web/src/components/password-recovery-form.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/payg-value-nudge.test.tsx": {
+  "apps/web/src/components/team-value-nudge.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/plan-intent-prompt.test.tsx": {
@@ -1874,9 +1871,6 @@
   "packages/shared/src/billing/presentation.test.ts": {
     "group": "unit"
   },
-  "packages/shared/src/billing/preview.test.ts": {
-    "group": "unit"
-  },
   "packages/shared/src/billing/recall-leave.test.ts": {
     "group": "unit"
   },
@@ -1893,6 +1887,9 @@
   },
   "packages/shared/src/boards/index.test.ts": {
     "group": "integration"
+  },
+  "packages/shared/src/calendar/google.test.ts": {
+    "group": "unit"
   },
   "packages/shared/src/calendar/locking.test.ts": {
     "group": "unit"
@@ -2375,6 +2372,9 @@
   "packages/shared/src/slack/dispatcher.test.ts": {
     "group": "integration"
   },
+  "packages/shared/src/slack/inbound.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/slack/outbound.test.ts": {
     "group": "unit"
   },
@@ -2608,5 +2608,11 @@
   },
   "apps/web/src/app/api/integrations/granola/connect/route.test.ts": {
     "group": "unit"
+  },
+  "apps/web/src/app/api/webhooks/firecrawl/route.test.ts": {
+    "group": "integration"
+  },
+  "apps/web/src/app/api/webhooks/google-calendar/route.test.ts": {
+    "group": "integration"
   }
 }

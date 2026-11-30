@@ -685,7 +685,7 @@ describe('googleDriveProvider', () => {
           refresh_token: 'refresh-token',
           expires_in: 3600,
           token_type: 'Bearer',
-          scope: 'drive-scope',
+          scope: GOOGLE_DRIVE_OAUTH_SCOPES.join(' '),
         }),
       )
       .mockResolvedValueOnce(jsonResponse({ sub: 'google-sub-1', email: 'ada@example.com' }));
@@ -710,7 +710,13 @@ describe('googleDriveProvider', () => {
       'fetch',
       vi
         .fn()
-        .mockResolvedValueOnce(jsonResponse({ access_token: 'access-token', expires_in: 3600 }))
+        .mockResolvedValueOnce(
+          jsonResponse({
+            access_token: 'access-token',
+            refresh_token: 'refresh-token',
+            expires_in: 3600,
+          }),
+        )
         .mockResolvedValueOnce(jsonResponse({ email: 'ada@example.com' })),
     );
 
@@ -720,6 +726,88 @@ describe('googleDriveProvider', () => {
         redirectUri: 'https://timeline.test/callback',
       }),
     ).rejects.toThrow('google_userinfo_lookup_failed');
+  });
+
+  it('rejects partial Drive consent before declaring the account connected', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          access_token: 'access',
+          refresh_token: 'refresh',
+          expires_in: 3600,
+          scope: 'openid email',
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ sub: 'subject' }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      googleDriveProvider.handleOAuthCallback({
+        code: 'code',
+        redirectUri: 'https://timeline.test/callback',
+      }),
+    ).rejects.toThrow('Google Drive missing required scopes');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires offline access before accepting a Drive connection', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          jsonResponse({
+            access_token: 'access',
+            expires_in: 3600,
+            scope: GOOGLE_DRIVE_OAUTH_SCOPES.join(' '),
+          }),
+        )
+        .mockResolvedValueOnce(jsonResponse({ sub: 'subject' })),
+    );
+    await expect(
+      googleDriveProvider.handleOAuthCallback({
+        code: 'code',
+        redirectUri: 'https://timeline.test/callback',
+      }),
+    ).rejects.toThrow('Google Drive offline access missing');
+  });
+
+  it('keeps provider response bodies out of resource-list errors', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('PRIVATE provider payload', { status: 500 }))),
+    );
+    const error = await googleDriveProvider
+      .browseResources(
+        { id: 'integration-1', externalAccountId: 'sub-1' },
+        { access_token: 'access', expires_at: Date.now() + 3600000 },
+      )
+      .catch((err: unknown) => err);
+    expect(String(error)).not.toContain('PRIVATE');
+    expect(String(error)).toContain('500');
+  });
+
+  it('includes shared drives after the first resource page', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          drives: [{ id: 'drive-1', name: 'First' }],
+          nextPageToken: 'next',
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ drives: [{ id: 'drive-2', name: 'Second' }] }));
+    vi.stubGlobal('fetch', fetch);
+    const resources = await googleDriveProvider.browseResources({ id: 'i' } as never, {
+      access_token: 'access',
+      expires_at: Date.now() + 3600_000,
+    });
+    expect(resources.map((resource) => resource.externalId)).toEqual([
+      'root',
+      'drive-1',
+      'drive-2',
+    ]);
+    expect(new URL(String(fetch.mock.calls[1]?.[0])).searchParams.get('pageToken')).toBe('next');
   });
 
   it('lists My Drive plus shared drives using the current access token', async () => {
@@ -3107,6 +3195,53 @@ describe('googleDriveProvider', () => {
         .invocationCallOrder[0] ?? 0,
     );
   });
+
+  it.each(['comments', 'permissions'])(
+    'does not commit incomplete %s snapshots',
+    async (surface) => {
+      let metadataCalls = 0;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((input: string | URL | Request) => {
+          const url = requestUrl(input);
+          if (isGoogleDocsGet(url))
+            return Promise.resolve(googleDocsPlainResponse('Project status.'));
+          if (url.pathname.endsWith(`/${surface}`)) {
+            metadataCalls++;
+            return Promise.resolve(jsonResponse({ [surface]: [], nextPageToken: 'repeated' }));
+          }
+          if (url.pathname.endsWith('/comments'))
+            return Promise.resolve(jsonResponse({ comments: [] }));
+          if (url.pathname.endsWith('/permissions'))
+            return Promise.resolve(jsonResponse({ permissions: [] }));
+          if (url.pathname.endsWith('/files/file-1'))
+            return Promise.resolve(
+              jsonResponse({
+                id: 'file-1',
+                name: 'Status',
+                mimeType: 'application/vnd.google-apps.document',
+                parents: ['root'],
+                modifiedTime: '2026-06-20T10:00:00.000Z',
+              }),
+            );
+          throw new Error('Unexpected test request');
+        }),
+      );
+      const ctx = syncContext();
+      await expect(
+        googleDriveProvider.incrementalSync({
+          integration: { id: 'integration-1', teamId: 'team-1' } as never,
+          tokens: { access_token: 'access-token', expires_at: Date.now() + 600_000 },
+          selections: [{ kind: 'drive.file', externalId: 'file-1' }],
+          ctx,
+          target: { resourceType: 'drive.file', externalId: 'file-1' },
+        }),
+      ).rejects.toThrow('Drive metadata pagination cursor repeated');
+      expect(metadataCalls).toBe(2);
+      expect(ctx.writeEvents).not.toHaveBeenCalled();
+      expect(ctx.drive.saveDriveSnapshot).not.toHaveBeenCalled();
+    },
+  );
 
   it('fingerprints comments from later pages before skipping a comment-only change', async () => {
     const snapshotText = 'Contract amount is forty eight thousand dollars for Northstar.';

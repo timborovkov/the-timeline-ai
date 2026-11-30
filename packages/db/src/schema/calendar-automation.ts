@@ -42,10 +42,17 @@ export const googleCalendarImports = pgTable(
     lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
     nextSyncAt: timestamp('next_sync_at', { withTimezone: true }).notNull().defaultNow(),
     syncStatus: text('sync_status'),
+    notificationVersion: integer('notification_version').notNull().default(0),
+    watchChannelId: uuid('watch_channel_id'),
+    watchTokenHash: text('watch_token_hash'),
+    watchResourceId: text('watch_resource_id'),
+    watchExpiresAt: timestamp('watch_expires_at', { withTimezone: true }),
+    watchMessageNumber: text('watch_message_number'),
     revision: integer('revision').notNull().default(0),
   },
   (table) => [
     uniqueIndex('google_calendar_imports_team_user_unq').on(table.teamId, table.userId),
+    uniqueIndex('google_calendar_imports_watch_idx').on(table.watchChannelId),
     index('google_calendar_imports_due_idx')
       .on(table.nextSyncAt)
       .where(sql`${table.calendarId} IS NOT NULL`),

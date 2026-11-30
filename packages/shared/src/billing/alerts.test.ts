@@ -51,7 +51,7 @@ describe('billingUsageAlertKindsForState', () => {
   it('stacks spend-cap thresholds through the current warn level', () => {
     expect(
       billingUsageAlertKindsForState({
-        planId: 'payg',
+        planId: 'team',
         spendCapCents: 100_00,
         meteredSpendCents: 90_00,
         freeRemaining: freeAllowanceRemaining({}),
@@ -71,7 +71,7 @@ describe('billingUsageAlertKindsForState', () => {
   it('skips paid alerts below 50%', () => {
     expect(
       billingUsageAlertKindsForState({
-        planId: 'business',
+        planId: 'team',
         spendCapCents: 100_00,
         meteredSpendCents: 49_00,
         freeRemaining: freeAllowanceRemaining({}),

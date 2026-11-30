@@ -84,6 +84,9 @@ export async function GET(
     const failure = publicApiError(err, {
       operation: 'integration_oauth_callback',
       fallbackCode: 'oauth_callback_failed',
+      expected: {
+        slack_token_rotation_unsupported: { message: 'slack_token_rotation_unsupported' },
+      },
     });
     return NextResponse.redirect(
       appUrl(

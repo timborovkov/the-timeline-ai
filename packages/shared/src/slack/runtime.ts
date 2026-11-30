@@ -1,12 +1,8 @@
-import { bucketAnalyticsCount } from '@timeline/shared/analytics';
-import { getEnv } from '@timeline/shared/env';
-import { getAudioBucket, getDocumentsBucket, getS3Client, putObject } from '@timeline/shared/s3';
-import type * as slack from '@timeline/shared/slack';
+import { getEnv } from '#src/env.js';
+import { getAudioBucket, getDocumentsBucket, getS3Client, putObject } from '#src/s3/index.js';
+import type { SlackIngestDeps } from '#src/slack/dispatcher.js';
 
-import { trackProductEventBestEffort } from '@/lib/analytics';
-import { requireRedisQueue } from '@/lib/queue';
-
-export function slackIngestDeps() {
+export function slackCaptureDeps() {
   const env = getEnv();
   const s3Ready = Boolean(
     env.S3_ENDPOINT &&
@@ -17,20 +13,7 @@ export function slackIngestDeps() {
   );
   const audioReady = s3Ready && Boolean(env.S3_BUCKET_AUDIO);
   const documentsReady = s3Ready && Boolean(env.S3_BUCKET_DOCUMENTS);
-  return {
-    agentDeps: {
-      onApprovalDecision: ({ teamId, userId, decision, itemCount, isBulk }) => {
-        trackProductEventBestEffort(
-          { kind: 'user', userId, teamId },
-          'approval_decision_submitted',
-          {
-            decision,
-            itemCountBucket: bucketAnalyticsCount(itemCount),
-            isBulk,
-          },
-        );
-      },
-    },
+  const deps = {
     audio: audioReady
       ? {
           async upload(input: { key: string; body: Buffer; contentType: string }) {
@@ -42,7 +25,7 @@ export function slackIngestDeps() {
             });
           },
           async enqueueTranscribe(input: { rawEventId: string; teamId: string; audioKey: string }) {
-            const queue = await requireRedisQueue();
+            const queue = await import('#src/queue/index.js');
             await queue.enqueueTranscribeJob(input);
           },
           buildAudioKey(input: {
@@ -67,7 +50,7 @@ export function slackIngestDeps() {
             });
           },
           async enqueueExtract(input: { documentVersionId: string; teamId: string }) {
-            const queue = await requireRedisQueue();
+            const queue = await import('#src/queue/index.js');
             await queue.enqueueDocumentExtractJob(input);
           },
         }
@@ -75,7 +58,7 @@ export function slackIngestDeps() {
     extract: env.REDIS_URL
       ? {
           async enqueueExtract(input: { rawEventId: string; teamId: string }) {
-            const queue = await requireRedisQueue();
+            const queue = await import('#src/queue/index.js');
             await queue.enqueueExtractJob(input);
           },
         }
@@ -83,7 +66,7 @@ export function slackIngestDeps() {
     embed: env.REDIS_URL
       ? {
           async enqueueEmbed(input: { rawEventId: string; teamId: string }) {
-            const queue = await requireRedisQueue();
+            const queue = await import('#src/queue/index.js');
             await queue.enqueueEmbedJob(input);
           },
         }
@@ -91,10 +74,17 @@ export function slackIngestDeps() {
     suggestions: env.REDIS_URL
       ? {
           async enqueueSuggestion(input: { rawEventId: string; teamId: string }) {
-            const queue = await requireRedisQueue();
+            const queue = await import('#src/queue/index.js');
             await queue.enqueueSuggestionJob(input);
           },
         }
       : undefined,
-  } satisfies Omit<slack.SlackIngestDeps, 'db'>;
+  };
+  return {
+    ...(deps.audio ? { audio: deps.audio } : {}),
+    ...(deps.documents ? { documents: deps.documents } : {}),
+    ...(deps.extract ? { extract: deps.extract } : {}),
+    ...(deps.embed ? { embed: deps.embed } : {}),
+    ...(deps.suggestions ? { suggestions: deps.suggestions } : {}),
+  } satisfies Omit<SlackIngestDeps, 'db'>;
 }

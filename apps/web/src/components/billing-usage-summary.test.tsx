@@ -55,50 +55,7 @@ describe('BillingUsageSummary', () => {
   });
 });
 
-it('keeps all PAYG meters visible and separates included usage from chargeable spend', () => {
-  const html = renderToStaticMarkup(
-    <BillingUsageSummary
-      planId="payg"
-      spendCapCents={2500}
-      meteredSpendCents={0}
-      meters={{ ai: { nativeUnits: 1, customerChargeCents: 1, capEligibleChargeCents: 0 } }}
-      capacityUsage={[]}
-    />,
-  );
-  for (const meter of [
-    'ai',
-    'recall_minutes',
-    'email_units',
-    'storage_gb_month',
-    'accepted_sources',
-    'member_days',
-  ]) {
-    expect(html).toContain(`data-billing-meter="${meter}"`);
-  }
-  expect(html).toContain('Monthly spend cap:');
-  expect(html).toContain('€25');
-  expect(html).toContain('Included: €2');
-  expect(html).toContain('Remaining: €1.99');
-  expect(html).toContain('Included: 60 min');
-  // Earlier Free AI usage retains its measured value but must not appear as a charge.
-  expect(html.match(/€0\.01/g)).toHaveLength(2);
-  expect(html).toContain('>€0</span>');
-});
-
-it('shows exhausted PAYG allowance and actual chargeable overage', () => {
-  const html = renderToStaticMarkup(
-    <BillingUsageSummary
-      planId="payg"
-      meters={{ ai: { nativeUnits: 600, customerChargeCents: 101, capEligibleChargeCents: 100 } }}
-      capacityUsage={[]}
-    />,
-  );
-  expect(html).toContain('Remaining: €0');
-  expect(html).toContain('>€1<');
-  expect(html).not.toContain('€1.01');
-});
-
-it('does not imply that Team has the PAYG native allowances', () => {
+it('shows Team usage without native allowances', () => {
   const html = renderToStaticMarkup(
     <BillingUsageSummary planId="team" meters={{}} capacityUsage={[]} />,
   );

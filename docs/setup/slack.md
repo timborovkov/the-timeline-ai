@@ -17,6 +17,12 @@ Slack is a first-party conversational surface like Telegram: direct text talks t
 
 Slack bot tokens are stored encrypted at rest with `SECRETS_ENCRYPTION_KEY`. Generate that key before installing Slack.
 
+Timeline currently supports Slack apps without token rotation. Expiring installation
+grants are rejected during setup because their refresh credentials cannot yet be
+maintained across source sync and conversation delivery. Slack does not allow
+rotation to be disabled once enabled: configure a separate app without rotation
+for Timeline instead. See [Slack token rotation](https://docs.slack.dev/authentication/using-token-rotation/).
+
 <span id="urls"></span>
 
 ## 2. Configure URLs
@@ -81,7 +87,9 @@ The bot must be present in a private channel before Slack will deliver history/e
 
 In a DM, ordinary text and `/ask <question>` create durable agent turns. `/timeline note <text>` captures evidence, `/timeline new` resets private history, `/timeline team` lists eligible teams, `/timeline team <number>` switches and resets history, `/timeline whereami` shows the route, and `/timeline help` prints the command guide. Messages with files always ingest, including their captions.
 
-Direct turns react with `:thinking_face:` while the `conversation-agent` worker runs. Notes and file captures react with `:eyes:`. The webhook persists and enqueues the turn before returning; the worker has a 180-second deadline and posts the final answer as a normal DM. Profile refreshes and reaction delivery do not delay the webhook response after that durable enqueue. Installed workspace tokens remain encrypted in Postgres and are decrypted only when the worker reconstructs the delivery adapter. Slack AI Assistant status is optional and is not required for classic DMs or the scope list above.
+Event, slash-command and button delivery require Redis and the standard worker: the webhook queues the encrypted request before acknowledging it. Keep the worker running for capture, DM admission and interactive commands, and apply database migrations before enabling delivery. Failed event admission requests Slack redelivery. Commands and buttons have one processing attempt; interrupted or ambiguous actions need inspection before replay. Their queued reply URLs expire after 30 minutes, matching Slack's response window.
+
+Direct turns react with `:thinking_face:` while the `conversation-agent` worker runs. Notes and file captures react with `:eyes:`. The agent worker has a 180-second deadline and posts the final answer as a normal DM. Installed workspace tokens remain encrypted in Postgres and are decrypted only when needed for authorized processing. Slack AI Assistant status is optional and is not required for classic DMs or the scope list above.
 
 <span id="live-canary"></span>
 

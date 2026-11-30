@@ -29,7 +29,7 @@ Fill in at minimum:
 
 - `AUTH_SECRET` — `openssl rand -base64 32`
 - `OPENROUTER_API_KEY` — a funded development key for demo indexing, semantic search, and AI features.
-- `FIRECRAWL_API_KEY` — enables website scanning with Firecrawl Cloud. Firecrawl Local accepts a loopback origin outside production (see below).
+- Firecrawl Cloud needs its API key, webhook signing secret and a reachable HTTPS app origin; follow [website completion setup](../websites.md#provider-completion). Firecrawl Local accepts a loopback origin outside production (see below).
 - `SECRETS_ENCRYPTION_KEY` — 32-byte base64 key required as soon as you connect any integration. Generate with `openssl rand -base64 32`. See [integrations setup](integrations.md).
 
 Other third-party service keys can stay empty for the demo.
@@ -56,7 +56,7 @@ Then in `.env` (non-production only):
     FIRECRAWL_API_ORIGIN=http://localhost:3002
     FIRECRAWL_API_KEY=
 
-Leave the key empty or set a dummy. `FIRECRAWL_API_ORIGIN` may only be loopback `http` (`localhost`, `127.0.0.1`, `[::1]`) or an `https` origin outside production; production refuses any value other than `https://api.firecrawl.dev`. Do not set this override on Railway or other production hosts.
+Leave the key empty or set a dummy, and leave `FIRECRAWL_WEBHOOK_SECRET` unset. This loopback mode uses bounded polling because it cannot receive public callbacks. `FIRECRAWL_API_ORIGIN` may only be loopback `http` (`localhost`, `127.0.0.1`, `[::1]`) or an `https` origin outside production; production refuses any value other than `https://api.firecrawl.dev`. Do not set this override on Railway or other production hosts.
 
 For the opt-in live scan with Firecrawl Local, export the origin (and `OPENROUTER_API_KEY`), start local RustFS, then run `bun run test:website-scan:live`.
 

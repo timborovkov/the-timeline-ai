@@ -963,7 +963,7 @@ async function checkMondayBoardContract(): Promise<LiveIntegrationCanaryResult> 
       method: 'POST',
       headers: {
         authorization: token,
-        'api-version': '2026-04',
+        'api-version': '2026-10',
         'content-type': 'application/json',
       },
       body: JSON.stringify({ query, variables }),

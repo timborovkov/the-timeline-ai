@@ -643,4 +643,182 @@ describe('verifyLinearSignature', () => {
   it('rejects a bad signature', () => {
     expect(verifyLinearSignature('{}', 'deadbeef')).toBe(false);
   });
+
+  it('rejects non-ASCII signatures without throwing', () => {
+    expect(verifyLinearSignature('{}', 'é'.repeat(64))).toBe(false);
+  });
+});
+
+describe('Linear token lifecycle', () => {
+  beforeEach(() => {
+    vi.stubEnv('LINEAR_CLIENT_ID', 'synthetic-client');
+    vi.stubEnv('LINEAR_CLIENT_SECRET', 'synthetic-secret');
+    resetEnvForTests();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    resetEnvForTests();
+  });
+
+  function emptyTeams() {
+    return jsonResponse({
+      data: { teams: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } },
+    });
+  }
+
+  it('reuses credentials refreshed by another caller before acquiring the credential lock', async () => {
+    const fetch = vi.fn((_url: string | URL, init?: RequestInit) => {
+      expect(String(_url)).toBe('https://api.linear.app/graphql');
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer already-refreshed');
+      return Promise.resolve(emptyTeams());
+    });
+    vi.stubGlobal('fetch', fetch);
+    const persistTokens = vi.fn();
+    await linearProvider.browseResources(
+      { id: 'connection', externalAccountId: 'org' },
+      {
+        access_token: 'stale',
+        refresh_token: 'spent',
+        expires_at: 1,
+      },
+      {
+        persistTokens,
+        refreshTokens: (refresh) =>
+          refresh({
+            access_token: 'already-refreshed',
+            refresh_token: 'replacement',
+            expires_at: Date.now() + 86400000,
+          }),
+      },
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(persistTokens).not.toHaveBeenCalled();
+  });
+
+  it('persists rotated credentials before browsing with an expired token', async () => {
+    let persisted: Record<string, unknown> | undefined;
+    const fetch = vi.fn((_url: string | URL, init?: RequestInit) => {
+      if (String(_url).endsWith('/oauth/token')) {
+        expect(
+          new URLSearchParams(typeof init?.body === 'string' ? init.body : '').get('refresh_token'),
+        ).toBe('old-refresh');
+        return Promise.resolve(
+          jsonResponse({
+            access_token: 'new-access',
+            refresh_token: 'new-refresh',
+            expires_in: 86399,
+          }),
+        );
+      }
+      expect(persisted?.refresh_token).toBe('new-refresh');
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer new-access');
+      return Promise.resolve(emptyTeams());
+    });
+    vi.stubGlobal('fetch', fetch);
+    await linearProvider.browseResources(
+      { id: 'connection', externalAccountId: 'org' },
+      {
+        access_token: 'old-access',
+        refresh_token: 'old-refresh',
+        expires_at: Date.now() - 1000,
+      },
+      {
+        persistTokens: (tokens) => {
+          persisted = tokens;
+          return Promise.resolve();
+        },
+      },
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(Number(persisted?.expires_at)).toBeGreaterThan(Date.now() + 23 * 3600_000);
+  });
+
+  it('does not refresh a valid daily access token during sync', async () => {
+    const fetch = vi.fn((_url: string | URL, init?: RequestInit) => {
+      expect(String(_url)).toBe('https://api.linear.app/graphql');
+      const { query } = requestPayload(init);
+      const collection = query.includes('issues(first')
+        ? 'issues'
+        : query.includes('comments(first')
+          ? 'comments'
+          : 'projects';
+      return Promise.resolve(
+        jsonResponse({
+          data: {
+            [collection]: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+          },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetch);
+    const persistTokens = vi.fn();
+    await linearProvider.incrementalSync({
+      integration: { id: 'connection' } as never,
+      tokens: {
+        access_token: 'access',
+        refresh_token: 'refresh',
+        expires_at: Date.now() + 3600_000,
+      },
+      selections: [{ kind: 'linear.team', externalId: 'team-1' }],
+      ctx: {
+        loadCursor: () => Promise.resolve({}),
+        saveCursor: vi.fn(),
+        writeEvents: vi.fn(),
+        persistTokens,
+        recordAudit: vi.fn(),
+      },
+    });
+    expect(persistTokens).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed rotation without using or persisting old credentials', async () => {
+    const fetch = vi.fn(() =>
+      Promise.resolve(jsonResponse({ access_token: 'new-access', expires_in: -1 })),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const persistTokens = vi.fn();
+    await expect(
+      linearProvider.browseResources(
+        { id: 'connection', externalAccountId: 'org' },
+        {
+          access_token: 'old-access',
+          refresh_token: 'old-refresh',
+          expires_at: 1,
+        },
+        { persistTokens },
+      ),
+    ).rejects.toThrow('Linear token response is invalid');
+    expect(persistTokens).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not return a truncated team picker when the page budget is exhausted', async () => {
+    let page = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          jsonResponse({
+            data: {
+              teams: {
+                nodes: [{ id: `team-${++page}`, name: 'Team', key: 'T' }],
+                pageInfo: { hasNextPage: true, endCursor: `page-${page}` },
+              },
+            },
+          }),
+        ),
+      ),
+    );
+    await expect(
+      linearProvider.browseResources(
+        { id: 'connection', externalAccountId: 'org' },
+        {
+          access_token: 'access',
+          expires_at: Date.now() + 3600_000,
+        },
+      ),
+    ).rejects.toThrow('Linear team list exceeded the page limit');
+  });
 });

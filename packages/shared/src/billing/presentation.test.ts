@@ -74,19 +74,6 @@ describe('billing presentation', () => {
     });
     expect(result.recurringFeeCents).toBe(4900);
     expect(result.cap.usedCents).toBe(2100);
-    expect(result.allowances).toEqual([]);
-  });
-  it('reads configured Business credit and an overridden fee', () => {
-    const result = summary({
-      account: {
-        ...account,
-        planId: 'business',
-        includedDiscountRemainingCents: 25000,
-        priceOverride: { platformFeeCents: 12345 },
-      },
-    });
-    expect(result.credit).toMatchObject({ totalCents: 25000, usedCents: 0, remainingCents: 25000 });
-    expect(result.recurringFeeCents).toBe(12345);
   });
   it('preserves the denomination of legacy and provider-verified Enterprise fees', () => {
     const legacy = {
@@ -107,28 +94,18 @@ describe('billing presentation', () => {
     );
   });
 
-  it('shows one Free pool and keeps the legacy PAYG allowances separate', () => {
+  it('shows the shared Free usage pool', () => {
     const meters = { ai: { nativeUnits: 184 }, recall_minutes: { nativeUnits: 20 } };
     const free = summary({
       account: { ...account, planId: 'free', includedDiscountRemainingCents: 0 },
       meters,
       settlements: [],
     });
-    expect(free.allowances).toEqual([]);
     expect(free.includedUsage).toEqual({
       totalCents: 400,
       remainingCents: 140,
       resetAt: free.calendarPeriod.end,
     });
-
-    const payg = summary({
-      account: { ...account, planId: 'payg', includedDiscountRemainingCents: 0 },
-      meters,
-      settlements: [],
-    });
-    expect(payg.includedUsage).toBeUndefined();
-    expect(payg.allowances).toHaveLength(5);
-    expect(payg.allowances.find((row) => row.meter === 'recall_minutes')?.remaining).toBe(40);
   });
   it('marks missing and elapsed periods as updating without resetting balances', () => {
     for (const periodEndsAt of [null, new Date('2026-10-19')]) {

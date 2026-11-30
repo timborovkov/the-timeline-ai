@@ -11,6 +11,7 @@ const FIRECRAWL_CRAWL_TIMEOUT_MS = 45_000;
 const FIRECRAWL_POLL_INTERVAL_MS = 1_000;
 const FIRECRAWL_MIN_TEXT_CHARS = 80;
 const FIRECRAWL_MAX_TEXT_CHARS = 20_000;
+const FIRECRAWL_MAX_RESULT_PAGES = 10;
 
 /**
  * Crawl (not scrape) matches the first-run job: one worker task, persist up to
@@ -44,6 +45,7 @@ export type FirecrawlCrawlOutcome =
       partialFailureReason?: FirecrawlPartialFailureReason;
     }
   | { kind: 'failure'; reason: FirstRunScanFailureReason; providerCredits?: number }
+  | { kind: 'pending' }
   | { kind: 'retryable'; retryAfterMs?: number; providerRejected?: boolean };
 
 export type FirecrawlFetch = (
@@ -53,6 +55,7 @@ export type FirecrawlFetch = (
 
 export interface FirecrawlCrawlDeps {
   apiKey: string;
+  webhook?: { url: string; events: string[] };
   crawlId?: string;
   onCrawlStarted?: (crawlId: string) => Promise<void>;
   fetchImpl?: FirecrawlFetch;
@@ -302,12 +305,16 @@ async function collectStatusPages(
   fetchImpl: FirecrawlFetch,
   startUrl: string,
   apiKey: string,
+  deadlineExceeded: () => boolean,
 ): Promise<{ status: FirecrawlCrawlStatus; documents: FirecrawlDocument[] }> {
   const documents: FirecrawlDocument[] = [];
   let nextUrl: string | null = startUrl;
   let status: FirecrawlCrawlStatus = {};
   const seen = new Set<string>();
-  while (nextUrl && isFirecrawlResultUrl(nextUrl) && !seen.has(nextUrl)) {
+  while (nextUrl && isFirecrawlResultUrl(nextUrl)) {
+    if (seen.has(nextUrl) || seen.size >= FIRECRAWL_MAX_RESULT_PAGES || deadlineExceeded()) {
+      throw new FirecrawlRetryableError('Firecrawl result pagination incomplete');
+    }
     seen.add(nextUrl);
     const payload = await firecrawlJson(fetchImpl, nextUrl, { method: 'GET' }, apiKey);
     const record = asRecord(payload) ?? {};
@@ -321,7 +328,9 @@ async function collectStatusPages(
     };
     documents.push(...collectDocuments(record.data));
     const following = asString(record.next);
-    nextUrl = following.length > 0 && isFirecrawlResultUrl(following) ? following : null;
+    if (following && !isFirecrawlResultUrl(following))
+      throw new FirecrawlRetryableError('Firecrawl result pagination origin rejected');
+    nextUrl = following || null;
     if (asString(status.status) !== 'completed' && documents.length >= WEBSITE_SCAN_PAGE_CAP) {
       break;
     }
@@ -349,7 +358,11 @@ export async function crawlPublicWebsiteWithFirecrawl(
         firecrawlUrl('/v2/crawl'),
         {
           method: 'POST',
-          body: JSON.stringify({ url: origin.toString(), ...CRAWL_BODY }),
+          body: JSON.stringify({
+            url: origin.toString(),
+            ...CRAWL_BODY,
+            ...(deps.webhook ? { webhook: deps.webhook } : {}),
+          }),
         },
         deps.apiKey,
       );
@@ -369,12 +382,14 @@ export async function crawlPublicWebsiteWithFirecrawl(
       }
     }
 
+    if (deps.webhook && !deps.crawlId) return { kind: 'pending' };
     let lastDocuments: FirecrawlDocument[] = [];
     while (!deadlineExceeded()) {
       const page = await collectStatusPages(
         fetchImpl,
         firecrawlUrl(`/v2/crawl/${encodeURIComponent(crawlId)}`),
         deps.apiKey,
+        deadlineExceeded,
       );
       lastDocuments = page.documents;
       const status = asString(page.status.status);
@@ -415,6 +430,7 @@ export async function crawlPublicWebsiteWithFirecrawl(
         }
         return { kind: 'failure', reason: 'no_readable_text', ...usage };
       }
+      if (deps.webhook) return { kind: 'pending' };
       await sleep(FIRECRAWL_POLL_INTERVAL_MS);
     }
     return { kind: 'retryable' };

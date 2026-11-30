@@ -1303,7 +1303,7 @@ describe('withTeam namespaced port', () => {
       await scope.billing.getAccount();
       await pg.exec(`
         UPDATE team_billing_accounts
-        SET plan_id = 'payg', billing_state = 'payg_active', spend_cap_cents = 0, shadow_billing = false
+        SET plan_id = 'team', billing_state = 'team_active', spend_cap_cents = 0, shadow_billing = false
         WHERE team_id = '${TEAM_A}';
         INSERT INTO billing_usage_counters (team_id, period_ym, meter_id, native_units, customer_charge_cents)
         VALUES ('${TEAM_A}', '${periodYm()}', 'ai', 500, 0);

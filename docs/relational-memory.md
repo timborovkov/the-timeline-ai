@@ -2,6 +2,21 @@
 
 Timeline preserves selected source evidence, retrieves it under the viewer's visibility, and proposes changes to durable workspace state. This document owns the current processing and authority model. [Domain ownership](architecture/ownership.md) maps code, [ADRs](adr/README.md) explain decisions, [rollout gates](#cross-source-evidence-rollout) control evidence-pack promotion, and [the roadmap](../todo.md) owns unfinished work.
 
+## Integration delivery
+
+Use provider webhooks or push notifications for timely updates wherever the
+provider supports them. Authenticate and durably admit notifications before
+acknowledging them; workers then recheck workspace authority and fetch only the
+selected source data needed. A webhook may be a wake-up signal rather than the
+source of truth. Duplicate, delayed and reordered deliveries must converge without
+repeating paid operations or restoring deleted source content.
+
+Keep slower, bounded reconciliation for missed notifications, interrupted work,
+subscription renewal and providers or environments that cannot deliver callbacks.
+Recovery follows provider quotas and saved checkpoints; it must not recreate
+continuous polling beside a healthy webhook path. Provisioning and credential
+requirements belong in [integration setup](setup/integrations.md).
+
 ## Source envelope and immutable persistence
 
 Normalize provider input into a source-independent envelope with stable source identity, occurrence time, attribution, visibility and processing class. Persist source-ingested raw content immutably; derive corrections and projections rather than rewriting evidence. Retries use stable identities and preserve chronology. A provider webhook's receipt time is not automatically the upstream action time.

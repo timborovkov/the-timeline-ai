@@ -192,6 +192,7 @@ export interface SyncContext {
    * The worker writes via `adminPersistTokens` (AES-256-GCM at rest).
    */
   persistTokens: (tokens: Record<string, unknown>) => Promise<void>;
+  refreshTokens?: NonNullable<ResourceAccessContext['refreshTokens']>;
 }
 
 export interface SyncPartialFailure {
@@ -263,7 +264,7 @@ export interface ProviderSyncPolicy {
 
 export const PROVIDER_SYNC_POLICIES: Record<NativeProviderId, ProviderSyncPolicy> = {
   granola: {
-    reconciliationIntervalMs: 15 * 60_000,
+    reconciliationIntervalMs: 24 * HOUR_MS,
     ingestionPosture: 'webhook_wakeup',
     budgetScopes: ['requests'],
     supportsWebhookIngress: true,

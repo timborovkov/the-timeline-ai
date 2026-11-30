@@ -2,6 +2,8 @@
 
 The local durable ledger owns admission, reservations and recorded usage. Polar is merchant of record for collection. [ADR 0018](../adr/0018-polar-native-meter-billing.md) explains the choice, and [Polar setup](../setup/polar.md) owns configuration and recovery. The [shared billing catalog](../../packages/shared/src/billing/catalog.ts) defines prices, allowances, meter identifiers and capacity limits.
 
+Supported plans are Free, Team and Enterprise. Unrecognized plan IDs resolve to Free. Additional spending on Team requires an explicit cap. Operators can use Enterprise checkout for negotiated agreements.
+
 ## Admission and settlement
 
 Cost-bearing work reserves capacity before execution, then settles reported work or releases unused reservation. Account locks precede reservation locks across reserve, settle, release and expiry. Durable operation identities prevent replay from charging twice. Failed or interrupted work may still incur reported provider cost; never erase that cost merely because the product result failed.
@@ -16,7 +18,7 @@ Full workspace membership uses an explicit role allowlist. Guests have no paid-s
 
 ## Meter semantics
 
-Free and seat-priced Team bundle email, accepted sources and storage within plan limits. Only AI and native meeting capture use the shared allowance. On seat-priced Team those two meters can produce additional invoice charges after explicit opt-in. The launch USD Enterprise catalog bundles ordinary infrastructure and prices AI and native meeting capture in USD. Admission and retries retain the original subscription target. Storage backfill uses the recorded billing history across renewals and downgrades. Existing legacy subscriptions and ledger rows retain their recorded terms.
+Free and seat-priced Team bundle email, accepted sources and storage within plan limits. Only AI and native meeting capture use the shared allowance. On seat-priced Team those two meters can produce additional invoice charges after explicit opt-in. The launch USD Enterprise catalog bundles ordinary infrastructure and prices AI and native meeting capture in USD. Admission and retries retain the original subscription target. Storage backfill uses the recorded billing history across renewals and downgrades.
 
 | Meter | Boundary |
 | --- | --- |

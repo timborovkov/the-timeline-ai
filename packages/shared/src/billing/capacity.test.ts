@@ -360,10 +360,9 @@ describe('billing capacity (not Polar meters)', () => {
     });
     const dash = await billing.getDashboard({ canManageBilling: true });
     expect(dash.meters.storage_gb_month.nativeUnits).toBeCloseTo(storage?.used ?? 0, 8);
-    expect(dash.presentation?.allowances).toEqual([]);
   });
 
-  it('does not price live stored GiB as a full GB-month in the plan preview', async () => {
+  it('reports live stored GiB independently of invoice pricing', async () => {
     const liveGb = 25;
     const now = new Date();
     const periodYm = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -390,8 +389,6 @@ describe('billing capacity (not Polar meters)', () => {
     const dash = await billing.getDashboard({ canManageBilling: true });
     expect(dash.meters.storage_gb_month.nativeUnits).toBeCloseTo(liveGb, 8);
     expect(storageChargeCents(liveGb)).toBeGreaterThan(0);
-    expect(dash.planPreview.bills.payg.meteredAfterDiscountCents).toBe(0);
-    expect(dash.planPreview.bills.payg.totalCents).toBe(0);
   });
 
   it('rejects new seats when billing is paused', async () => {

@@ -59,7 +59,8 @@ Copy [`.env.example`](../.env.example) to `.env` and fill at least:
   to; model ids remain code-owned
 - `FIRECRAWL_API_KEY` — required before the web app boots (instrumentation check);
   website scanning also needs it on the worker
-- `AUTH_URL` — the public origin of your deployment
+- `AUTH_URL` — the public origin of your deployment; Calendar push and Firecrawl completion require reachable HTTPS
+- `FIRECRAWL_WEBHOOK_SECRET` — the account signing secret; follow [website completion setup](websites.md#provider-completion) before enabling Cloud scans
 
 Optional connectors (Slack, Telegram, GitHub, Google Drive, Linear, Monday.com,
 Sentry, Resend, meeting bots, billing, Turnstile, and others) are configured by

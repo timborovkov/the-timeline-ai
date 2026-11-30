@@ -1,11 +1,7 @@
 'use client';
 
 import type { BillingPresentation } from '@timeline/shared/billing';
-import {
-  FREE_ALLOWANCES,
-  formatStorageGb,
-  type BillingMeterId,
-} from '@timeline/shared/billing/catalog';
+import { formatStorageGb, type BillingMeterId } from '@timeline/shared/billing/catalog';
 import type { PlanCapacityKind, PlanCapacityUsageRow } from '@timeline/shared/billing/status';
 
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
@@ -21,26 +17,13 @@ const METER_LABELS: Record<BillingMeterId, string> = {
   member_days: 'Extra members',
 };
 
-const ALLOWANCE_METERS = [
+const WORKSPACE_USAGE_METERS = [
   'ai',
   'recall_minutes',
   'email_units',
   'storage_gb_month',
   'accepted_sources',
 ] as const satisfies readonly BillingMeterId[];
-
-function AllowanceBar({ used, allowance }: { used: number; allowance: number }) {
-  const scale = Math.max(used, allowance);
-  const safeScale = scale > 0 ? scale : 1;
-  const included = (Math.min(Math.max(used, 0), allowance) / safeScale) * 100;
-  const over = (Math.max(0, used - allowance) / safeScale) * 100;
-  return (
-    <div className="mt-1.5 flex h-1 w-full overflow-hidden rounded-sm bg-border" aria-hidden="true">
-      <div className="h-full bg-fg-muted" style={{ width: `${included}%` }} />
-      <div className="h-full bg-fg" style={{ width: `${over}%` }} />
-    </div>
-  );
-}
 
 function formatCapacityNumber(kind: PlanCapacityKind, value: number, locale: string): string {
   if (kind === 'storage_gb') return formatStorageGb(value);
@@ -57,23 +40,6 @@ function formatCapacityValue(row: PlanCapacityUsageRow, locale: string): string 
       : 'Not included';
   }
   return `${formatCapacityNumber(row.kind, row.used, locale)} of ${formatCapacityNumber(row.kind, row.limit, locale)}`;
-}
-
-function allowanceLimit(meter: BillingMeterId): number | null {
-  switch (meter) {
-    case 'ai':
-      return FREE_ALLOWANCES.aiChargeCents;
-    case 'recall_minutes':
-      return FREE_ALLOWANCES.recallMinutes;
-    case 'email_units':
-      return FREE_ALLOWANCES.emailUnits;
-    case 'storage_gb_month':
-      return FREE_ALLOWANCES.storageGb;
-    case 'accepted_sources':
-      return FREE_ALLOWANCES.acceptedSources;
-    case 'member_days':
-      return null;
-  }
 }
 
 function amountLabel(meter: BillingMeterId, nativeUnits: number, locale: string): string {
@@ -105,13 +71,9 @@ function meterHint(
 export function BillingUsageSummary({
   planId,
   layout = 'table',
-  allowancesOnly = false,
   usdCharges = false,
-  allowanceBalances,
   recordedCharges,
   comped = false,
-  spendCapCents,
-  meteredSpendCents,
   meters,
   capacityUsage,
   includedActiveMembers,
@@ -120,13 +82,9 @@ export function BillingUsageSummary({
 }: {
   planId: string;
   layout?: 'table' | 'cards';
-  allowancesOnly?: boolean;
   usdCharges?: boolean;
-  allowanceBalances?: BillingPresentation['allowances'];
   recordedCharges?: BillingPresentation['charges']['amounts'];
   comped?: boolean;
-  spendCapCents?: number;
-  meteredSpendCents?: number;
   meters: Partial<
     Record<
       string,
@@ -146,11 +104,8 @@ export function BillingUsageSummary({
   const rows = (Object.keys(METER_LABELS) as BillingMeterId[])
     .map((meter) => {
       const row = meters[meter];
-      const balance = allowanceBalances?.find((item) => item.meter === meter);
       const nativeUnits =
-        meter === 'storage_gb_month' && liveStorage
-          ? liveStorage.used
-          : (balance?.used ?? row?.nativeUnits ?? 0);
+        meter === 'storage_gb_month' && liveStorage ? liveStorage.used : (row?.nativeUnits ?? 0);
       const customerChargeCents =
         recordedCharges === undefined
           ? (row?.capEligibleChargeCents ??
@@ -158,28 +113,19 @@ export function BillingUsageSummary({
           : (recordedCharges?.invoiceCentsByMeter[meter] ?? 0);
       const active = nativeUnits > 0 || customerChargeCents > 0;
       const showMeter =
-        (ALLOWANCE_METERS as readonly string[]).includes(meter) ||
-        (!allowancesOnly && planId !== 'free');
+        (WORKSPACE_USAGE_METERS as readonly string[]).includes(meter) || planId !== 'free';
       if (!active && !showMeter) return null;
       return {
         meter,
         nativeUnits,
         customerChargeCents,
-        allowance: balance?.included ?? (planId === 'payg' ? allowanceLimit(meter) : null),
       };
     })
     .filter((row) => row !== null);
 
   return (
     <div className={cn('space-y-4', className)}>
-      <MeteredUsageNotes
-        planId={planId}
-        comped={comped}
-        spendCapCents={spendCapCents}
-        meteredSpendCents={meteredSpendCents}
-        allowancesOnly={allowancesOnly}
-        usdCharges={usdCharges}
-      />
+      <MeteredUsageNotes planId={planId} comped={comped} usdCharges={usdCharges} />
       {layout === 'cards' ? (
         <UsageMeterCards
           rows={rows}
@@ -193,7 +139,7 @@ export function BillingUsageSummary({
           <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-4 px-3 py-2 text-fg-muted">
             <span>Meter</span>
             <span>Usage</span>
-            <span className="text-right">{allowancesOnly ? 'Remaining' : 'Usage charges'}</span>
+            <span className="text-right">Usage charges</span>
           </div>
           <ul>
             {rows.map((row) => {
@@ -217,36 +163,19 @@ export function BillingUsageSummary({
                       {METER_LABELS[row.meter]}
                     </p>
                     {hint ? <p className="mt-1 text-xs text-fg-muted">{hint}</p> : null}
-                    {row.allowance === null ? null : (
-                      <>
-                        <p className="mt-1 text-xs text-fg-muted">
-                          Used: {amountLabel(row.meter, row.nativeUnits, locale)} · Included:{' '}
-                          {amountLabel(row.meter, row.allowance, locale)} · Remaining:{' '}
-                          {amountLabel(
-                            row.meter,
-                            Math.max(0, row.allowance - row.nativeUnits),
-                            locale,
-                          )}
-                          {row.nativeUnits >= row.allowance ? ' · Allowance used up' : ''}
-                        </p>
-                        <AllowanceBar used={row.nativeUnits} allowance={row.allowance} />
-                      </>
-                    )}
                   </div>
                   <span className="font-mono text-fg-muted">
                     {amountLabel(row.meter, row.nativeUnits, locale)}
                   </span>
                   <span className="text-right font-mono text-fg">
-                    {allowancesOnly && row.allowance !== null
-                      ? amountLabel(row.meter, Math.max(0, row.allowance - row.nativeUnits), locale)
-                      : comped || recordedCharges === null
-                        ? '—'
-                        : formatDisplayCurrency(
-                            row.customerChargeCents,
-                            usdMeterCharges ? 'USD' : 'EUR',
-                            locale,
-                            true,
-                          )}
+                    {comped || recordedCharges === null
+                      ? '—'
+                      : formatDisplayCurrency(
+                          row.customerChargeCents,
+                          usdMeterCharges ? 'USD' : 'EUR',
+                          locale,
+                          true,
+                        )}
                   </span>
                 </li>
               );
@@ -284,52 +213,19 @@ export function BillingUsageSummary({
 function MeteredUsageNotes({
   planId,
   comped,
-  spendCapCents,
-  meteredSpendCents,
-  allowancesOnly,
   usdCharges,
 }: {
   planId: string;
   comped: boolean | undefined;
-  spendCapCents: number | undefined;
-  meteredSpendCents: number | undefined;
-  allowancesOnly: boolean;
   usdCharges: boolean;
 }) {
-  const { locale } = useRegionalFormat();
   return (
     <>
-      {planId === 'payg' &&
-      !comped &&
-      spendCapCents !== undefined &&
-      meteredSpendCents !== undefined ? (
-        <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
-          <p>
-            Chargeable usage this month:{' '}
-            <span className="font-mono">
-              {formatDisplayCurrency(meteredSpendCents, 'EUR', locale, true)}
-            </span>
-          </p>
-          <p>
-            Monthly spend cap:{' '}
-            <span className="font-mono">
-              {formatDisplayCurrency(spendCapCents, 'EUR', locale, true)}
-            </span>
-          </p>
-        </div>
-      ) : null}
-      {!allowancesOnly && planId === 'payg' && !comped ? (
-        <p className="text-sm text-fg-muted">
-          Your monthly Free allowances are included. You pay for usage above each allowance and
-          extra members. Charges below exclude Free-plan usage; final invoices may include discounts
-          and tax.
-        </p>
-      ) : null}
       {comped ? (
         <p className="text-sm text-fg-muted">
           This team is comped. Usage is tracked without Polar charges.
         </p>
-      ) : !usdCharges && planId !== 'free' && planId !== 'payg' ? (
+      ) : !usdCharges && planId !== 'free' ? (
         <p className="text-sm text-fg-muted">
           Metered charges shown before included plan credit, provider discounts and tax.
         </p>
@@ -350,7 +246,6 @@ function UsageMeterCards({
     meter: BillingMeterId;
     nativeUnits: number;
     customerChargeCents: number;
-    allowance: number | null;
   }[];
   comped: boolean;
   includedActiveMembers?: number | null;
@@ -364,8 +259,6 @@ function UsageMeterCards({
           { meter: row.meter, includedActiveMembers, additionalMemberCents },
           locale,
         );
-        const remaining =
-          row.allowance === null ? null : Math.max(0, row.allowance - row.nativeUnits);
         return (
           <li
             key={row.meter}
@@ -378,25 +271,9 @@ function UsageMeterCards({
               <span className="font-mono text-2xl tracking-tight text-fg">
                 {amountLabel(row.meter, row.nativeUnits, locale)}
               </span>
-              {row.allowance !== null ? (
-                <span className="text-xs text-fg-muted">
-                  / {amountLabel(row.meter, row.allowance, locale)} included
-                </span>
-              ) : (
-                <span className="text-xs text-fg-muted">used</span>
-              )}
+              <span className="text-xs text-fg-muted">used</span>
             </p>
-            {row.allowance !== null ? (
-              <AllowanceBar used={row.nativeUnits} allowance={row.allowance} />
-            ) : null}
             <div className="space-y-1 text-xs text-fg-muted">
-              {remaining !== null ? (
-                <p>
-                  {remaining === 0
-                    ? 'Allowance used up'
-                    : `${amountLabel(row.meter, remaining, locale)} remaining`}
-                </p>
-              ) : null}
               {hint ? <p>{hint}</p> : null}
               {!comped && row.customerChargeCents > 0 ? (
                 <p>

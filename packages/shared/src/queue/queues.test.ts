@@ -152,6 +152,18 @@ afterEach(() => {
 });
 
 describe('queue wrappers', () => {
+  it('bounds Slack ingress retries and retains receipts for provider redelivery', async () => {
+    const queues = await importQueues();
+    const queue = queues.getSlackInboundQueue() as unknown as FakeQueue;
+    expect(queue.options.defaultJobOptions).toEqual({
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: { age: 24 * 3600 },
+      removeOnFail: { age: 24 * 3600 },
+    });
+    await queues.closeSlackInboundQueue();
+    expect(queue.close).toHaveBeenCalledOnce();
+  });
   it.each(['waiting', 'active', 'delayed', 'completed'])(
     'keeps %s email audio jobs instead of creating replacements',
     async (state) => {
@@ -234,10 +246,27 @@ describe('queue wrappers', () => {
     expect(queue?.addCalls[0]).toEqual({
       name: 'scan',
       data,
-      opts: { jobId: `website-scan-${data.teamId}-${data.scanId}` },
+      opts: { jobId: `website-scan-${data.teamId}-${data.scanId}`, removeOnComplete: true },
     });
     await queues.closeWebsiteScanQueue();
     expect(queue?.close).toHaveBeenCalledOnce();
+  });
+
+  it('revives a retained stalled website job and replaces a pre-rollout completed receipt', async () => {
+    const queues = await importQueues();
+    const data = { teamId: 'team', userId: 'user', scanId: 'scan' };
+    await queues.enqueueWebsiteScanJob(data);
+    const queue = fakes.queues.find((item) => item.name === 'website-scan');
+    if (!queue) throw new Error('Missing website queue');
+    const id = 'website-scan-team-scan';
+    queue.jobStates.set(id, 'failed');
+    await queues.enqueueWebsiteScanJob(data);
+    expect(queue.retriedJobs).toEqual([]);
+    expect(queue.addCalls).toHaveLength(2);
+    queue.jobStates.set(id, 'completed');
+    await queues.enqueueWebsiteScanJob(data);
+    expect(queue.addCalls).toHaveLength(3);
+    expect(queue.jobStates.get(id)).toBe('waiting');
   });
 
   it('constructs core queues with stable names and retry/backoff defaults', async () => {

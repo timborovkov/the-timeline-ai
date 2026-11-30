@@ -757,7 +757,7 @@ export function polarSubscriptionIdForPlanChange(account: {
   polarSubscriptionId: string | null;
 }): string | undefined {
   if (!account.polarSubscriptionId) return undefined;
-  if (account.planId !== 'payg' && account.planId !== 'team' && account.planId !== 'business') {
+  if (account.planId !== 'team') {
     return undefined;
   }
   if (POLAR_PLAN_CHANGE_CANCELED_STATES.has(account.billingState)) {

@@ -30,7 +30,7 @@ Timeline uses a server-side OAuth web flow and requests Drive read-only access. 
 
 Selected file changes become cited timeline evidence; full Drive documents are not harvested into the document drive. Native Docs/Sheets capture every tab; PDF/Office extraction uses the credential-thin document extractor. Processing and extraction budgets may defer work.
 
-[Drive lifecycle](../architecture/drive.md) owns change detection, selection inheritance, transactional rebinding, retries and cleanup. [Google OAuth readiness](../research/google-oauth-readiness.md) owns publication evidence. Disconnect revokes/removes the connection as allowed by shared sign-in authorization; it does not erase captured history.
+[Drive lifecycle](../architecture/drive.md) owns change detection, selection inheritance, transactional rebinding, retries and cleanup. [Google OAuth readiness](../research/google-oauth-readiness.md) owns publication evidence. Disconnect revokes/removes the connection as allowed by shared Google sign-in, Calendar imports and other Drive connections; it does not erase captured history.
 
 For failed extraction, inspect the integration audit and worker health, fix configuration and retry through the existing recovery path. Never clear cursors or S3 objects manually to force progress.
 
