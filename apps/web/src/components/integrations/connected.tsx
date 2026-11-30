@@ -413,9 +413,9 @@ export function ConnectedIntegrations({
               <details
                 className="text-sm"
                 open={Boolean(
-                  remainingAttention.length ||
-                  pause ||
-                  (!missingInstallation && (healthPause || c.lastError)),
+                  remainingAttention.length > 0 ||
+                  Boolean(pause) ||
+                  (!missingInstallation && (healthPause ?? c.lastError)),
                 )}
               >
                 <summary className="cursor-pointer py-2 text-fg-muted">

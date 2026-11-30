@@ -1307,10 +1307,12 @@ export function TeamSourcesUi({
             : 'Sources were saved, but the initial import could not be queued. Retry team sync.';
         onSaved?.(providerConnectionId);
         setChoices((previous) => {
-          const next = { ...previous };
-          for (const row of rows)
-            if (row.connection.id === providerConnectionId) delete next[row.share.id];
-          return next;
+          const saved = new Set(
+            rows
+              .filter((row) => row.connection.id === providerConnectionId)
+              .map((row) => row.share.id),
+          );
+          return Object.fromEntries(Object.entries(previous).filter(([id]) => !saved.has(id)));
         });
         return { ok: true };
       },

@@ -251,9 +251,9 @@ function ProviderDetailsBody({
             {teamSourceRows.length > 0 && (
               <ProviderTeamSyncSection
                 suggestions={suggestions}
-                onSaved={(id) =>
-                  setSuggestions((current) => ({ ...current, [id]: new Set<string>() }))
-                }
+                onSaved={(id) => {
+                  setSuggestions((current) => ({ ...current, [id]: new Set<string>() }));
+                }}
                 providerId={provider.id}
                 isAdmin={isAdmin}
                 model={model}
@@ -265,12 +265,12 @@ function ProviderDetailsBody({
               initialOpen={!teamSourceRows.length}
               provider={provider}
               ownedConnections={ownedConnections}
-              onShared={(id, keys) =>
+              onShared={(id, keys) => {
                 setSuggestions((current) => ({
                   ...current,
                   [id]: new Set([...(current[id] ?? []), ...keys]),
-                }))
-              }
+                }));
+              }}
             />
             <ProviderSlackCaptureSection providerId={provider.id} />
           </>
