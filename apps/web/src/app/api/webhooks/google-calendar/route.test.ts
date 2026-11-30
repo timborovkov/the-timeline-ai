@@ -40,7 +40,15 @@ function request(overrides: Record<string, string> = {}) {
   });
 }
 beforeEach(() => {
-  lookup.mockReset().mockResolvedValue([{ teamId: 'team', userId: 'user' }]);
+  lookup
+    .mockReset()
+    .mockResolvedValue([
+      {
+        teamId: 'team',
+        userId: 'user',
+        tokenHash: createHash('sha256').update(token).digest('hex'),
+      },
+    ]);
   notify.mockReset().mockResolvedValue(true);
   enqueue.mockReset().mockResolvedValue(undefined);
   withTeam.mockClear();
@@ -70,4 +78,11 @@ it('ignores unknown or duplicate channels and keeps accepted work recoverable du
   expect((await POST(request())).status).toBe(204);
   notify.mockRejectedValueOnce(new Error('database unavailable'));
   expect((await POST(request())).status).toBe(503);
+});
+
+it('rejects a wrong channel token before scoped admission or queueing', async () => {
+  expect((await POST(request({ 'x-goog-channel-token': 'a'.repeat(64) }))).status).toBe(204);
+  expect(withTeam).not.toHaveBeenCalled();
+  expect(notify).not.toHaveBeenCalled();
+  expect(enqueue).not.toHaveBeenCalled();
 });
