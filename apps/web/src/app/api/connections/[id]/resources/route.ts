@@ -86,6 +86,12 @@ export async function GET(
   } catch (err) {
     return publicApiErrorResponse(err, {
       operation: 'list_owned_connection_resources',
+      expected: {
+        github_authorization_unavailable: {
+          message: 'Reconnect GitHub to list resources.',
+          status: 409,
+        },
+      },
       fallbackCode: 'list_resources_failed',
       fallbackStatus: 502,
     });
