@@ -37,9 +37,10 @@ async function recordDisconnectAuditBestEffort(
 async function deprovisionWebhooksBestEffort(
   scope: TeamScope,
   integration: { id: string; provider: string },
-): Promise<void> {
+): Promise<boolean> {
   try {
     await integrationsLib.adminDeprovisionIntegrationWebhookSubscriptions(db, integration.id);
+    return false;
   } catch (err) {
     await recordDisconnectAuditBestEffort(
       scope,
@@ -50,6 +51,7 @@ async function deprovisionWebhooksBestEffort(
       },
       integration.id,
     );
+    return true;
   }
 }
 
@@ -71,7 +73,9 @@ export async function POST(
   if (!integration) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   try {
     // react-doctor-disable-next-line react-doctor/async-parallel -- Cleanup must run before deletion, and success audit only after the delete commits.
-    await deprovisionWebhooksBestEffort(scope, integration);
+    if (integration.provider === 'granola')
+      await scope.integrations.setIntegrationEnabled(integration.id, false);
+    const cleanupPending = await deprovisionWebhooksBestEffort(scope, integration);
     await scope.integrations.deleteIntegration(integration.id);
     await recordDisconnectAuditBestEffort(
       scope,
@@ -84,7 +88,10 @@ export async function POST(
       'integration_management_action_completed',
       { action: 'disconnect', kind: 'native', provider: integration.provider },
     );
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({
+      ok: true,
+      ...(integration.provider === 'granola' && cleanupPending ? { cleanupPending: true } : {}),
+    });
   } catch (err) {
     log.warn(
       { err, integrationId: integration.id, provider: integration.provider },

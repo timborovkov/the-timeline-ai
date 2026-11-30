@@ -88,6 +88,53 @@ describe('writeIntegrationEvents visibility', () => {
     await pg.close();
   });
 
+  it('keeps Granola capture idempotent and rejects stale capture after selection removal or key change', async () => {
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: USER_ID,
+        provider: 'granola',
+        displayName: 'Granola',
+        visibilityDefault: 'team',
+      })
+      .returning();
+    if (!integration) throw new Error('missing integration');
+    await pg.exec(
+      `INSERT INTO integration_selections(integration_id,selection_kind,external_id) VALUES ('${integration.id}', 'granola.folder', 'fol_selected')`,
+    );
+    const event = {
+      provider: 'granola',
+      eventType: 'meeting.summary',
+      externalObjectId: 'not_synthetic',
+      occurredAt: new Date(),
+      dedupKey: 'granola:synthetic:revision',
+      contentText: 'Synthetic meeting summary',
+      signalClass: 'communication' as const,
+      extra: {
+        url: 'https://notes.granola.ai/d/synthetic',
+        granola_selected_folders: ['fol_selected'],
+      },
+    };
+    const write = (dedupKey = event.dedupKey) =>
+      writeIntegrationEvents({ db: db as never, integration, events: [{ ...event, dedupKey }] });
+    await write();
+    await write();
+    expect(await db.select().from(rawEvents)).toHaveLength(1);
+    await db
+      .update(integrations)
+      .set({ captureGeneration: 1 })
+      .where(eq(integrations.id, integration.id));
+    await expect(write('granola:stale')).rejects.toThrow('granola_capture_settings_changed');
+    await db
+      .update(integrations)
+      .set({ captureGeneration: 0 })
+      .where(eq(integrations.id, integration.id));
+    await pg.exec(`DELETE FROM integration_selections WHERE integration_id='${integration.id}'`);
+    await expect(write('granola:removed')).rejects.toThrow('granola_capture_selection_removed');
+    expect(await db.select().from(rawEvents)).toHaveLength(1);
+  });
+
   it('proposes a witnessed Notion date change once for its linked project and respects private evidence', async () => {
     const pageId = crypto.randomUUID(),
       projectId = crypto.randomUUID();

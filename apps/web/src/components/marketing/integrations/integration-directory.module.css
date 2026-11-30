@@ -205,18 +205,6 @@
 .captureDetails dd {
   color: var(--fg-muted);
 }
-.context {
-  margin-top: 1.25rem;
-  line-height: 1.65;
-}
-.context p {
-  max-width: 70ch;
-  margin-block: 0.75rem;
-  color: var(--fg-muted);
-}
-.context h3 {
-  font-weight: 600;
-}
 .textLink {
   display: inline-flex;
   align-items: center;

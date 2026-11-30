@@ -14,7 +14,7 @@ import {
   attachSyncContinuations,
   ProviderAuthorizationError,
   type IntegrationEvent,
-  type IntegrationProvider,
+  type OAuthIntegrationProvider,
   type ObjectMapping,
   type OAuthCallbackInput,
   ProviderRateLimitError as ProviderRateLimitErrorValue,
@@ -2806,7 +2806,7 @@ async function syncBoard(
   };
 }
 
-export const mondayProvider: IntegrationProvider = {
+export const mondayProvider: OAuthIntegrationProvider = {
   id: 'monday',
   displayLabel: NATIVE_PROVIDER_LABELS.monday,
   syncSelectionPolicy: {

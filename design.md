@@ -196,6 +196,7 @@ Ask, Work, Documents, Meetings, Connections, Usage, and Team.
   the selected title on the same row and does not show a session count. It uses
   the collection header band (48px, 18px title) with its rule running to the
   history sidebar; the shell gutters apply to the conversation below it.
+- Granola uses the Connections sheet for API-key entry and replacement. Folder sharing opens an explicit team-sharing confirmation with a history choice before admin activation. Capture includes summaries and available transcripts; the confirmation explains exclusions, that Granola summaries may incorporate private notes, and retained history. Workspace-key setup directs admins to Granola’s separate Workspace API keys screen. Key replacement pauses capture and directs the owner to review and reactivate sources.
 - Task, object, and board previews, inspectors, and Connections drawers share the modal `Sheet` reading surface:
   fixed to the viewport, up to 48rem (768px), full-width on smaller screens.
   Opening or closing an overlay must preserve the underlying page width and

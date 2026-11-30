@@ -93,7 +93,7 @@ export function FirstRecordScreen({
               <span className="rounded-sm bg-signal-soft px-1 font-mono text-[11px] text-signal">
                 {source.n}
               </span>
-              <span className="w-[5.5rem] text-xs text-fg-dim">{source.kind}</span>
+              <span className="w-22 text-xs text-fg-dim">{source.kind}</span>
               {source.href ? (
                 <Link href={source.href} className="text-sm text-fg hover:underline">
                   {source.title}

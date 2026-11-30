@@ -376,6 +376,7 @@ const baseSchema = z.object({
   // Redis (optional in Phase 1; required from Phase 3)
   REDIS_URL: z.url().optional(),
   INTEGRATION_REQUEST_GOVERNOR_PROVIDERS: z.string().default(NATIVE_PROVIDER_IDS.join(',')),
+  GRANOLA_ENABLED: z.preprocess(booleanString, z.boolean().default(false)),
   INTEGRATION_RECOVERY_PROVIDERS: z.string().default(NATIVE_PROVIDER_IDS.join(',')),
 
   // Qdrant (Phase 5+)

@@ -903,6 +903,13 @@ async function checkOAuthAuthorizeEndpoint(
   }
   try {
     const provider = getProvider(canary.provider);
+    if (provider.authentication === 'api_key')
+      return {
+        name: canary.name,
+        status: 'skip',
+        detail: 'API-key providers require their own lifecycle canary',
+        docs: canary.docs,
+      };
     const { authorizeUrl } = await provider.startOAuth({
       teamId: 'live-canary-team',
       userId: 'live-canary-user',

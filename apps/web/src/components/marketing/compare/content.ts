@@ -19,7 +19,7 @@ type CompareSlug = (typeof COMPARE_SLUGS)[number];
 
 export const LEGACY_COMPARE_REDIRECTS = {
   hubspot: '/integrations/hubspot',
-  jira: '/integrations/jira',
+  jira: '/integrations',
   linear: '/integrations/linear',
   notion: '/integrations/notion',
 } as const;
@@ -141,7 +141,7 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'The Timeline can hold people, company and deal records that come from the conversation record, with an evidence-linked review queue for proposals. A selected HubSpot pipeline can sync to a Timeline board. Native capture from Attio and Pipedrive is unavailable. Timeline does not prospect, enrich leads, or record sales calls onto a CRM phone number.',
+      'The Timeline can hold people, company and deal records that come from the conversation record, with an evidence-linked review queue for proposals. A selected HubSpot pipeline can sync to a Timeline board. Timeline does not prospect, enrich leads, or record sales calls onto a CRM phone number.',
     whenCompetitorBetter:
       "Choose Folk when you want an AI CRM for the sales motion: prospecting, enrichment, multi-channel outreach and calls recorded on Folk's own number. That is the product Folk publishes on folk.app.",
   },
@@ -447,8 +447,8 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      "The Timeline keeps a team's whole work record current from selected Slack, Telegram, email, calls, Notion pages and HubSpot pipeline changes, with sources on every line and Approvals for proposed canonical writes. Meeting capture is one source among those.",
-    more: { href: '/guides/what-is-a-company-brain', label: 'What is a company brain' },
+      "The Timeline keeps a team's whole work record current from selected Slack, Telegram, email, calls, Notion pages and HubSpot pipeline changes, with sources on every line and Approvals for proposed canonical writes. Meeting capture is one source among those. Granola users can keep Granola for their meetings and bring selected meeting context alongside the rest of their work. Native API-key capture is being validated and is not generally available yet.",
+    more: { href: '/integrations/granola', label: 'Granola setup and capture limits' },
     whenCompetitorBetter:
       'Choose Granola when you want an AI notepad for back-to-back meetings that transcribes from device audio without inviting a meeting bot, with calendar briefs, notes and action items after the call. That is the product Granola publishes on granola.ai.',
   },

@@ -12,10 +12,13 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { toast } from 'sonner';
 
 import { EmptyState } from '@/components/empty-state';
 import { InlineError } from '@/components/inline-error';
 import { GoogleDriveConnectDisclosure } from '@/components/integrations/google-drive-connect-disclosure';
+import { GranolaConnect } from '@/components/integrations/granola-connect';
+import { GranolaSharing } from '@/components/integrations/granola-sharing';
 import {
   type ObjectSearchResponse,
   visibleObjectSearchResultsForQuery,
@@ -204,7 +207,7 @@ function PersonalConnectionFlow() {
       <div className="grid gap-2 md:grid-cols-3">
         <div>
           <p className="font-medium text-fg">1. Provider account</p>
-          <p className="mt-1 text-fg-muted">Your OAuth grant. It belongs to you, not the team.</p>
+          <p className="mt-1 text-fg-muted">Your provider authorization belongs to you.</p>
         </div>
         <div>
           <p className="font-medium text-fg">2. Shared sources</p>
@@ -346,6 +349,49 @@ function PersonalConnectionToolbar({
   );
 }
 
+async function deleteProviderAccount(connection: ProviderConnection) {
+  return notifyAction({
+    id: `connection:${connection.id}:delete`,
+    loading: 'Deleting provider account…',
+    success: 'Provider account deleted',
+    error: 'Couldn’t delete provider account',
+    run: async () => {
+      try {
+        const res = await fetch(`/api/connections/${connection.id}`, { method: 'DELETE' });
+        const result = await readJson<{ cleanupPending?: boolean }>(res, { emptyValue: {} });
+        if (result.cleanupPending)
+          toast.warning(
+            'Capture stopped. Remove the remaining Timeline webhooks in Granola’s webhook settings.',
+            { duration: 20000 },
+          );
+        return { ok: true };
+      } catch {
+        return { error: 'failed' };
+      }
+    },
+  });
+}
+
+async function reconnectProviderAccount(connection: ProviderConnection) {
+  return notifyAction({
+    id: `connection:${connection.id}:reconnect`,
+    loading: 'Opening sign-in…',
+    success: 'Opening sign-in',
+    error: 'Couldn’t start reconnection',
+    run: async () => {
+      const res = await fetch(`/api/integrations/${connection.provider}/start`, {
+        method: 'POST',
+      });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        return { error: data.error ?? connectionErrorMessage(data.error, res.status) };
+      }
+      window.location.href = data.url;
+      return { ok: true };
+    },
+  });
+}
+
 function ConnectionSources({
   connection,
   compact = false,
@@ -358,6 +404,8 @@ function ConnectionSources({
   const [state, dispatch] = useReducer(sourcePickerReducer, initialSourcePickerState);
   const [driveParentId, setDriveParentId] = useState('');
   const [driveCrumbs, setDriveCrumbs] = useState([{ id: '', label: 'Google Drive' }]);
+  const [granolaOpen, setGranolaOpen] = useState(false);
+  const [granolaSharingOpen, setGranolaSharingOpen] = useState(false);
   const [driveDisclosureOpen, setDriveDisclosureOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
@@ -469,17 +517,10 @@ function ConnectionSources({
     dispatch({ type: 'toggle', key: resourceKey(resource), currentSelected: selected });
   }
 
-  async function save() {
+  async function save(captureHistory?: '30_days' | 'new_only') {
     dispatch({ type: 'busy', busy: 'save' });
     dispatch({ type: 'error', error: null });
-    const chosen = [...selected]
-      .map(
-        (key) =>
-          resourceByKey.get(key) ??
-          knownResourcesRef.current.get(key) ??
-          activeShareToResource(activeShareByKey.get(key)),
-      )
-      .filter((resource): resource is ProviderResource => Boolean(resource));
+    const chosen = selectableResources.filter((resource) => selected.has(resourceKey(resource)));
     const result = await notifyAction({
       id: `connection:${connection.id}:save`,
       loading: 'Saving sources…',
@@ -491,6 +532,7 @@ function ConnectionSources({
             method: 'PUT',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
+              ...(captureHistory ? { granolaConsent: true, captureHistory } : {}),
               resources: chosen.map((resource) => ({
                 kind: resource.kind,
                 externalId: resource.externalId,
@@ -516,48 +558,15 @@ function ConnectionSources({
 
   async function deleteConnection() {
     dispatch({ type: 'busy', busy: 'delete' });
-    dispatch({ type: 'error', error: null });
-    const result = await notifyAction({
-      id: `connection:${connection.id}:delete`,
-      loading: 'Deleting provider account…',
-      success: 'Provider account deleted',
-      error: 'Couldn’t delete provider account',
-      run: async () => {
-        try {
-          const res = await fetch(`/api/connections/${connection.id}`, { method: 'DELETE' });
-          await readJson(res, { emptyValue: {} });
-          return { ok: true };
-        } catch {
-          return { error: 'failed' };
-        }
-      },
-    });
+    const result = await deleteProviderAccount(connection);
     dispatch({ type: 'busy', busy: null });
     if (!result.error) router.refresh();
   }
 
   async function reconnect() {
     dispatch({ type: 'busy', busy: 'reconnect' });
-    dispatch({ type: 'error', error: null });
-    const result = await notifyAction({
-      id: `connection:${connection.id}:reconnect`,
-      loading: 'Opening sign-in…',
-      success: 'Opening sign-in',
-      error: 'Couldn’t start reconnection',
-      run: async () => {
-        const res = await fetch(`/api/integrations/${connection.provider}/start`, {
-          method: 'POST',
-        });
-        const data = (await res.json()) as { url?: string; error?: string };
-        if (!res.ok || !data.url) {
-          return { error: data.error ?? connectionErrorMessage(data.error, res.status) };
-        }
-        window.location.href = data.url;
-        return { ok: true };
-      },
-    });
+    await reconnectProviderAccount(connection);
     dispatch({ type: 'busy', busy: null });
-    if (result.error) return;
   }
 
   return (
@@ -612,7 +621,10 @@ function ConnectionSources({
         onQueryChange={(nextQuery) => {
           dispatch({ type: 'query', query: nextQuery });
         }}
-        onSave={() => void save()}
+        onSave={() => {
+          if (connection.provider === 'granola' && selected.size) setGranolaSharingOpen(true);
+          else void save();
+        }}
         onDelete={() => {
           dispatch({ type: 'openDeleteConfirmation' });
         }}
@@ -622,6 +634,10 @@ function ConnectionSources({
           deleteButtonRef.current?.focus();
         }}
         onReconnect={() => {
+          if (connection.provider === 'granola') {
+            setGranolaOpen(true);
+            return;
+          }
           if (isGoogleDriveProviderId(connection.provider)) {
             setDriveDisclosureOpen(true);
             return;
@@ -633,6 +649,30 @@ function ConnectionSources({
         }}
         onToggle={toggle}
         onClearSearch={clearSearch}
+      />
+      <GranolaConnect
+        open={granolaOpen}
+        onOpenChange={setGranolaOpen}
+        connectionId={connection.id}
+        onConnected={() => {
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.providerConnectionResourcesPrefix(connection.id),
+          });
+        }}
+      />
+      <GranolaSharing
+        open={granolaSharingOpen}
+        onOpenChange={setGranolaSharingOpen}
+        folders={[...selected].map(
+          (key) =>
+            knownResourcesRef.current.get(key)?.label ??
+            activeShareByKey.get(key)?.externalLabel ??
+            key,
+        )}
+        onConfirm={(history) => {
+          setGranolaSharingOpen(false);
+          void save(history);
+        }}
       />
       <GoogleDriveConnectDisclosure
         open={driveDisclosureOpen}
@@ -714,6 +754,7 @@ function ConnectionSourcesPanel({
           <PersonalConnectionHeader connection={connection} />
         </div>
         <ConnectionReconnectControls
+          apiKey={connection.provider === 'granola'}
           lastError={connection.lastError}
           busy={busy}
           onReconnect={onReconnect}
@@ -792,22 +833,26 @@ function ConnectionSourcesPanel({
 }
 
 function ConnectionReconnectControls({
+  apiKey,
   lastError,
   busy,
   onReconnect,
 }: {
+  apiKey: boolean;
   lastError: string | null;
   busy: SourcePickerState['busy'];
   onReconnect: () => void;
 }) {
-  if (!lastError) return null;
+  if (!lastError && !apiKey) return null;
   return (
     <>
-      <span className="rounded-sm border border-destructive/40 px-1.5 py-0.5 text-xs text-destructive">
-        Needs reconnect
-      </span>
+      {lastError ? (
+        <span className="rounded-sm border border-destructive/40 px-1.5 py-0.5 text-xs text-destructive">
+          Needs reconnect
+        </span>
+      ) : null}
       <Button size="sm" variant="outline" disabled={busy !== null} onClick={onReconnect}>
-        {busy === 'reconnect' ? 'Redirecting…' : 'Reconnect'}
+        {apiKey ? 'Replace key' : busy === 'reconnect' ? 'Redirecting…' : 'Reconnect'}
       </Button>
     </>
   );
@@ -1277,6 +1322,14 @@ export function TeamSourcesUi({
                 </Button>
               ) : null}
             </div>
+            {connection.provider === 'granola' ? (
+              <p className="px-3 py-2 text-sm text-fg-muted">
+                Activating capture shares summaries and available transcripts with this team,
+                including notes in subfolders. Separate private-note fields and attachments are
+                excluded, but Granola summaries may incorporate private notes. History follows the
+                connection owner’s choice; captured history is retained after disconnect.
+              </p>
+            ) : null}
             <div className="divide-y divide-border">
               {groupRows.map((row) => {
                 const checked = selected.has(row.share.id);

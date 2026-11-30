@@ -335,7 +335,7 @@ it('converts a retired account to Free while preserving its usage and security s
   const pg = new PGlite();
   try {
     for (const entry of readJournal()) {
-      if (entry.tag === '0133_retire_unused_plans') break;
+      if (entry.tag === '0134_retire_unused_plans') break;
       await applySql(pg, readSql(entry.tag));
     }
     const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -348,7 +348,7 @@ it('converts a retired account to Free while preserving its usage and security s
       INSERT INTO billing_usage_reservations (team_id, operation_id, meter_id, reserved_native_units, reserved_charge_cents, admitted_plan_id, expires_at)
       VALUES ('${id}', 'test-reservation', 'ai', 9, 9, 'payg', now());
     `);
-    await applySql(pg, readSql('0133_retire_unused_plans'));
+    await applySql(pg, readSql('0134_retire_unused_plans'));
     expect(
       (
         await pg.query(

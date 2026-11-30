@@ -10,7 +10,7 @@ import {
 } from '#src/integrations/types.js';
 import type {
   IntegrationEvent,
-  IntegrationProvider,
+  OAuthIntegrationProvider,
   OAuthCallbackInput,
   ProviderRateLimitError,
   ProviderResource,
@@ -361,7 +361,7 @@ async function syncChannel(
 }
 
 async function syncSlackResources(
-  { integration, tokens, selections, ctx }: Parameters<IntegrationProvider['backfill']>[0],
+  { integration, tokens, selections, ctx }: Parameters<OAuthIntegrationProvider['backfill']>[0],
   full: boolean,
 ) {
   const slackTokens = tokens as SlackTokens;
@@ -392,7 +392,7 @@ async function syncSlackResources(
   return continuations.length ? { continuations } : undefined;
 }
 
-export const slackProvider: IntegrationProvider = {
+export const slackProvider: OAuthIntegrationProvider = {
   id: 'slack',
   displayLabel: NATIVE_PROVIDER_LABELS.slack,
   syncSelectionPolicy: {

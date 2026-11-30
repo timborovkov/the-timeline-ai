@@ -10,10 +10,7 @@ import {
   CAPTURE_SURFACES,
   type CaptureSurfaceContent,
 } from '@/components/marketing/integrations/capture-surface-content';
-import {
-  CONNECTORS,
-  getConnectorCapabilityTiers,
-} from '@/components/marketing/integrations/connector-content';
+import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
 import { DirectoryStructuredData } from '@/components/marketing/integrations/connector-seo';
 import styles from '@/components/marketing/integrations/integration-directory.module.css';
 import {
@@ -42,7 +39,6 @@ const surfaces = [...CAPTURE_SURFACES].sort(
 );
 
 export function IntegrationDirectory() {
-  const tiers = getConnectorCapabilityTiers();
   return (
     <PublicShell width="wide" footerLabel="The Timeline integrations" currentSection="integrations">
       <DirectoryStructuredData />
@@ -148,18 +144,17 @@ export function IntegrationDirectory() {
               Request an integration
             </Link>
           </section>
-          <section className={styles.section} aria-labelledby="planned">
-            <h2 id="planned">Coming later</h2>
-            <p>Native capture is planned for these sources.</p>
+          <section className={styles.section} aria-labelledby="validation">
+            <h2 id="validation">In validation</h2>
+            <p>
+              These integrations are implemented and undergoing live validation before general
+              availability.
+            </p>
             <div className={styles.rows}>
               {WORKS_WITH_TOOLS.filter((tool) => tool.status === 'coming-soon').map((tool) => (
                 <ToolRow key={tool.slug} tool={tool} />
               ))}
             </div>
-            <details className={styles.context}>
-              <summary>All planned native integrations</summary>
-              <p>{tiers.plannedProviders.join(', ')}</p>
-            </details>
           </section>
         </MarketingContainer>
       </main>

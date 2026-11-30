@@ -32,6 +32,8 @@ export async function POST(
 
   try {
     const p = integrationsLib.getProvider(provider);
+    if (p.authentication === 'api_key')
+      return NextResponse.json({ error: 'api_key_required' }, { status: 400 });
     const { authorizeUrl } = await p.startOAuth({
       teamId: active.teamId,
       userId: session.user.id,
