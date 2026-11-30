@@ -399,7 +399,7 @@ function MobileSessionNavContent({
   }
 
   return (
-    <nav aria-label="Chat sessions" className="mb-3 shrink-0 md:hidden">
+    <nav aria-label="Chat sessions" className="mt-4 mb-3 shrink-0 md:hidden">
       <details className="group rounded-sm border border-border bg-surface">
         <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 px-3 text-sm font-medium marker:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
           <span className="min-w-0 truncate">

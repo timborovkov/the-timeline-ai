@@ -201,7 +201,7 @@ text; inline citations are mono lime superscripts, not raw chips. Tool
 execution details are collapsed. Status badges distinguish running, approval needed, denied, completed, failed, interrupted, and unavailable historical results; only active calls spin. Approval previews show effective defaults and before/after values, including lane kinds and removal consequences. Only the latest assistant turn offers actionable approval controls. Ask object
 bindings always have a human label and read **About {name}**, not Pin. Prompts
 handed off from Home are stored
-briefly in team-scoped session storage and never in the URL. A completed answer shows whether it saved to history. If the write fails, the open chat keeps the answer available for a save-only retry. An unresolved saved-session turn pauses new prompts and tool approvals until the history is saved or the user leaves the conversation.
+briefly in team-scoped session storage and never in the URL. Successful saves are silent. If the write fails, the open chat keeps the answer available for a save-only retry. An unresolved saved-session turn pauses new prompts and tool approvals until the history is saved or the user leaves the conversation.
 
 The desktop session list stays dense: last-activity age under each title in
 mono 11px, a centered 60% hairline between rows, and archive revealed on row
@@ -213,6 +213,8 @@ The Ask heading stays on one row. When a conversation is selected, its title
 sits beside the heading as truncated muted text. The mobile session summary
 uses that same resolved title, including deep-linked chats outside the recent
 list. Session counts do not appear in the header.
+
+The desktop transcript scrolls up to the Ask header rule. A quiet Report an issue link sits below the composer for a completed conversation.
 
 The full Ask composer grows with the draft to a viewport-aware limit, then
 scrolls internally. Enter sends, Shift+Enter adds a line break, and

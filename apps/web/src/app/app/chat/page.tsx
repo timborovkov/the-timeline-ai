@@ -86,7 +86,7 @@ export default async function ChatPage({
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <AskHeader activeTitle={activeTitle} teamName={team?.name ?? active.teamName} />
-        <div className="flex min-h-0 flex-1 flex-col px-4 pb-5 pt-4 md:px-8 md:pb-6">
+        <div className="flex min-h-0 flex-1 flex-col px-4 pb-5 md:px-8 md:pb-6">
           <MobileSessionNav
             activeSessionId={activeSessionId}
             activeTitle={activeTitle}
