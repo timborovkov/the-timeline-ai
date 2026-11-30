@@ -120,7 +120,7 @@ function blockingAttentionAction(
   ) {
     return {
       href: `/app/connections/sources#${encodeURIComponent(provider)}-accounts`,
-      label: 'Reconnect account',
+      label: provider === 'granola' ? 'Replace API key' : 'Reconnect account',
     };
   }
   if (attention.some((item) => item.category === 'needs_new_owner')) {
@@ -146,6 +146,20 @@ function dedupeAttention(attention: ConnectedAttention[]): ConnectedAttention[] 
     deduped.push(item);
   }
   return deduped;
+}
+
+function connectionHealthPause(c: ConnectedRow) {
+  return c.healthPause
+    ? {
+        notice: formatHealthPauseNotice({
+          provider: c.provider,
+          kind: c.healthPause.kind,
+          firstFailedAt: c.healthPause.firstFailedAt,
+          providerLabel: providerLabel(c.provider),
+        }),
+        action: healthPauseAction(c.healthPause.kind, c.provider),
+      }
+    : null;
 }
 
 export function ConnectedIntegrations({
@@ -228,17 +242,7 @@ export function ConnectedIntegrations({
     <>
       {visibleConnected.map((c) => {
         const pause = syncPauseText(c.syncPause);
-        const healthPause = c.healthPause
-          ? {
-              notice: formatHealthPauseNotice({
-                provider: c.provider,
-                kind: c.healthPause.kind,
-                firstFailedAt: c.healthPause.firstFailedAt,
-                providerLabel: providerLabel(c.provider),
-              }),
-              action: healthPauseAction(c.healthPause.kind, c.provider),
-            }
-          : null;
+        const healthPause = connectionHealthPause(c);
         const attention = dedupeAttention(c.attention);
         const missingInstallation =
           c.provider === 'github' &&
@@ -252,15 +256,22 @@ export function ConnectedIntegrations({
           attention.length === 0 && needsReplacementFromLastError(c.lastError);
         const blockingAction =
           (healthPause?.action.action === 'reconnect' && healthPause.action.href
-            ? { href: healthPause.action.href, label: healthPause.action.label }
+            ? {
+                href: healthPause.action.href,
+                label: c.provider === 'granola' ? 'Replace API key' : healthPause.action.label,
+              }
             : null) ??
           blockingAttentionAction(c.provider, attention, sourceRecoveryHref) ??
           (needsReplacement ? { href: sourceRecoveryHref, label: 'Choose replacement' } : null);
+        const needsSlackEvents =
+          c.provider === 'slack' &&
+          (c.setupRequired === true || c.lastError?.startsWith('Slack setup required:') === true);
         const syncDisabled =
           busy !== null ||
           !c.enabled ||
           Boolean(c.syncPause) ||
           Boolean(c.healthPause) ||
+          needsSlackEvents ||
           hasBlockingAttention(attention) ||
           needsReplacement;
         const settings = (
@@ -276,9 +287,6 @@ export function ConnectedIntegrations({
                   {c.pendingSync ? (
                     <span className="text-[11px] text-fg-dim">Setup or recovery pending</span>
                   ) : null}
-                  {c.setupRequired ? (
-                    <span className="text-[11px] text-fg-dim">Slack event setup required</span>
-                  ) : null}
                   {!c.enabled ? <span className="text-[11px] text-fg-dim">Disabled</span> : null}
                   <RelativeTimestamp
                     prefix="Last synced"
@@ -292,6 +300,12 @@ export function ConnectedIntegrations({
                   {missingInstallation ? null : blockingAction ? (
                     <Button asChild size="sm" variant="outline">
                       <a href={blockingAction.href}>{blockingAction.label}</a>
+                    </Button>
+                  ) : needsSlackEvents ? (
+                    <Button asChild size="sm" variant="outline">
+                      <a href="https://api.slack.com/apps" target="_blank" rel="noreferrer">
+                        Open Slack app settings
+                      </a>
                     </Button>
                   ) : healthPause?.action.action === 'resume' ? (
                     <Button
@@ -341,6 +355,13 @@ export function ConnectedIntegrations({
               </CollectionRow.Actions>
             </CollectionRow>
             <div className="space-y-2 px-3 pb-3">
+              {needsSlackEvents && (
+                <p className="text-sm text-fg-muted">
+                  Ask your Slack app admin to enable channel message and reaction events and
+                  reinstall the app if its permissions changed. Invite the app to a selected channel
+                  and send a test message there to verify delivery.
+                </p>
+              )}
               {remainingAttention.length > 0 ? (
                 <IntegrationAttentionPanel attention={remainingAttention} details={c.lastError} />
               ) : null}
@@ -353,6 +374,7 @@ export function ConnectedIntegrations({
                 </output>
               ) : null}
               {c.lastError &&
+              !(needsSlackEvents && c.lastError.startsWith('Slack setup required:')) &&
               !missingInstallation &&
               !pause &&
               !healthPause &&
@@ -413,6 +435,7 @@ export function ConnectedIntegrations({
               <details
                 className="text-sm"
                 open={Boolean(
+                  needsSlackEvents ||
                   remainingAttention.length > 0 ||
                   Boolean(pause) ||
                   (!missingInstallation && (healthPause ?? c.lastError)),
@@ -468,6 +491,13 @@ function GithubInstallationRecovery({
   );
 }
 
+function needsOAuthPermissions(item: ConnectedAttention) {
+  return (
+    item.category === 'needs_reconnect' &&
+    item.summary.includes('connection is missing required OAuth scopes (')
+  );
+}
+
 function IntegrationAttentionPanel({
   attention,
   details,
@@ -477,6 +507,10 @@ function IntegrationAttentionPanel({
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const sorted = [...attention].sort((a, b) => a.category.localeCompare(b.category));
+  const permissionDetails = sorted.find(needsOAuthPermissions)?.summary;
+  const diagnostic = [permissionDetails, details === permissionDetails ? null : details]
+    .filter(Boolean)
+    .join('\n');
   const softStatus = hasOnlyWebhookDegradedAttention(sorted);
   return (
     <div className={softStatus ? 'text-sm text-fg' : 'text-sm text-danger'}>
@@ -486,11 +520,15 @@ function IntegrationAttentionPanel({
             <span className={softStatus ? 'font-medium text-signal' : 'font-medium'}>
               {attentionTitle(item.category)}:
             </span>{' '}
-            <span>{item.summary}</span>
+            <span>
+              {needsOAuthPermissions(item)
+                ? 'Reconnect the account and approve the requested permissions. If a permission is unavailable, ask the provider app administrator to enable it first.'
+                : item.summary}
+            </span>
           </li>
         ))}
       </ul>
-      {details ? (
+      {diagnostic ? (
         <div className="mt-2">
           <button
             type="button"
@@ -504,7 +542,7 @@ function IntegrationAttentionPanel({
           </button>
           {showDetails ? (
             <pre className="mt-1 overflow-auto rounded-sm bg-bg/60 p-2 font-mono text-[11px] text-fg-muted">
-              {details}
+              {diagnostic}
             </pre>
           ) : null}
         </div>

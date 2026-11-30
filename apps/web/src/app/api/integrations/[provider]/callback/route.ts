@@ -85,6 +85,7 @@ export async function GET(
       operation: 'integration_oauth_callback',
       fallbackCode: 'oauth_callback_failed',
       expected: {
+        hubspot_missing_read_scopes: { message: 'hubspot_missing_read_scopes' },
         slack_token_rotation_unsupported: { message: 'slack_token_rotation_unsupported' },
       },
     });
