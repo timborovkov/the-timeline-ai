@@ -234,6 +234,7 @@ interface MondayDoc {
 }
 
 interface MondayCursor {
+  history_since?: string;
   activity_since?: string | undefined;
   activity_after_id?: string | undefined;
   activity_seen_ids?: string[] | undefined;
@@ -280,6 +281,7 @@ function isMondayStatusColumnType(type: string | null | undefined): boolean {
 }
 
 interface MondayConversationCursor {
+  history_since?: string;
   update_boundary?: MondayUpdateBoundary;
   update_page_hint?: number;
   reply_next_pages?: Record<string, number>;
@@ -713,8 +715,16 @@ function parseActivityData(data?: string | null): Record<string, unknown> {
 }
 
 function mondayStatus(text?: string | null): NonNullable<ObjectMapping['status']> {
-  const lowered = text?.toLowerCase() ?? '';
-  if (lowered.includes('done') || lowered.includes('complete') || lowered.includes('won')) {
+  const value = text?.startsWith('{') ? parseActivityData(text) : null;
+  const label = value && typeof value === 'object' && 'label' in value ? value.label : null;
+  const statusText =
+    typeof label === 'string'
+      ? label
+      : label && typeof label === 'object' && 'text' in label && typeof label.text === 'string'
+        ? label.text
+        : text;
+  const lowered = statusText?.trim().toLowerCase() ?? '';
+  if (['done', 'complete', 'completed', 'won', 'closed won'].includes(lowered)) {
     return 'done';
   }
   if (lowered.includes('working') || lowered.includes('progress') || lowered.includes('active')) {
@@ -1708,6 +1718,7 @@ function mondayConversationCursor(value: unknown): MondayConversationCursor {
   const updatePageHint = positiveConversationPage(input.update_page_hint, 1);
   const legacyUpdatePage = positiveConversationPage(input.update_next_page, 2);
   return {
+    ...(typeof input.history_since === 'string' && { history_since: input.history_since }),
     ...(updateBoundary ? { update_boundary: updateBoundary } : {}),
     ...(updatePageHint ? { update_page_hint: updatePageHint } : {}),
     ...(Object.keys(replyNextPages).length > 0 ? { reply_next_pages: replyNextPages } : {}),
@@ -1974,16 +1985,17 @@ async function hydrateItemConversationsForSync(
   options?: { includeUpdatePages?: boolean; maxConversationEvents?: number },
 ): Promise<HydratedMondayConversations & { progress: MondayConversationProgress }> {
   const cursorKey = mondayConversationCursorKey(boardId, item.id);
-  const previous = mondayConversationCursor(await ctx.loadCursor(cursorKey));
+  const saved = mondayConversationCursor(await ctx.loadCursor(cursorKey));
+  const previous = ctx.historySince && saved.history_since !== ctx.historySince ? {} : saved;
   const hydrated = await hydrateItemConversations(tokens, item, previous, options);
   return {
     ...hydrated,
     progress: {
       cursorKey,
-      cursor: hydrated.cursor,
+      cursor: { ...hydrated.cursor, ...(ctx.historySince && { history_since: ctx.historySince }) },
       continuations: hydrated.continuations,
       shouldPersist:
-        hasMondayConversationCursor(previous) || hasMondayConversationCursor(hydrated.cursor),
+        hasMondayConversationCursor(saved) || hasMondayConversationCursor(hydrated.cursor),
     },
   };
 }
@@ -2221,6 +2233,7 @@ async function syncWorkDoc(
     return;
   }
   const event = docEvent(doc);
+  if (ctx.historySince && event.occurredAt.getTime() < Date.parse(ctx.historySince)) return;
   const eventIds = await ctx.writeEvents([event]);
   const docSince = event.occurredAt.toISOString();
   if (ctx.harvestDocument && (eventIds.length > 0 || cursor.doc_since !== docSince)) {
@@ -2442,12 +2455,15 @@ async function fetchDocsPage(tokens: MondayTokens, page: number): Promise<Monday
 
 async function listDocs(tokens: MondayTokens): Promise<MondayDoc[]> {
   const docs: MondayDoc[] = [];
-  for (let page = 1; page <= 25; page++) {
+  const seenPages = new Set<string>();
+  for (let page = 1; ; page++) {
     const batch = await fetchDocsPage(tokens, page);
+    const pageKey = JSON.stringify(batch.map((item) => item.id));
+    if (seenPages.has(pageKey)) throw new Error('Repeated monday resource page');
+    seenPages.add(pageKey);
     docs.push(...batch);
     if (batch.length < DOC_PAGE_LIMIT) return docs;
   }
-  throw new Error('Monday document list exceeded the page limit');
 }
 
 async function selectedDocMetadata(
@@ -2497,14 +2513,17 @@ async function fetchBoardsPage(
 async function listBoards(tokens: MondayTokens): Promise<MondayBoard[]> {
   const boards: MondayBoard[] = [];
   let includeWorkspace = true;
-  for (let page = 1; page <= 100; page++) {
+  const seenPages = new Set<string>();
+  for (let page = 1; ; page++) {
     const result = await fetchBoardsPage(tokens, page, includeWorkspace);
     includeWorkspace = result.includeWorkspace;
     const batch = result.boards;
+    const pageKey = JSON.stringify(batch.map((item) => item.id));
+    if (seenPages.has(pageKey)) throw new Error('Repeated monday resource page');
+    seenPages.add(pageKey);
     boards.push(...batch);
     if (batch.length < BOARD_PAGE_LIMIT) return boards;
   }
-  throw new Error('Monday board list exceeded the page limit');
 }
 
 function isSubitemsBoard(board: MondayBoard): boolean {
@@ -2653,10 +2672,14 @@ async function syncBoard(
       },
     };
   }
+  if (options.ctx.historySince && cursor.history_since !== options.ctx.historySince) {
+    cursor = { item_lifecycles: cursor.item_lifecycles };
+  }
   const resumingBackfill = options.incremental && cursor.activity_scan_kind === 'backfill';
   const from =
     (resumingBackfill ? cursor.activity_scan_from : undefined) ??
-    cursor.activity_since ??
+    (options.incremental ? cursor.activity_since : undefined) ??
+    options.ctx.historySince ??
     new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const to = (resumingBackfill ? cursor.activity_scan_to : undefined) ?? new Date().toISOString();
   const activityComplete = resumingBackfill && cursor.activity_backfill_complete;
@@ -2665,7 +2688,9 @@ async function syncBoard(
   const itemInput = {
     ...(options.incremental && !resumingBackfill && cursor.item_since
       ? { updatedSince: cursor.item_since }
-      : {}),
+      : options.ctx.historySince
+        ? { updatedSince: options.ctx.historySince }
+        : {}),
     ...(pageCursor ? { pageCursor } : {}),
     ...(board.hierarchy_type === 'multi_level' ? { allItems: true } : {}),
   };
@@ -2811,6 +2836,7 @@ async function syncBoard(
       cursorRestarted: Boolean(itemBatch.restarted),
     },
     cursor: {
+      ...(options.ctx.historySince && { history_since: options.ctx.historySince }),
       activity_since: hasMoreActivity ? cursor.activity_since : to,
       ...(hasMoreActivity && cursor.activity_after_id
         ? { activity_after_id: cursor.activity_after_id }
@@ -2969,9 +2995,11 @@ export const mondayProvider: OAuthIntegrationProvider = {
       accountTokens(tokens as MondayTokens, integration.externalAccountId),
       ctx,
     );
+    const root = ctx;
     const partialFailures: SyncPartialFailure[] = [];
     const continuations: SyncContinuation[] = [];
     for (const selection of selections.filter((item) => item.kind === 'monday.board')) {
+      const ctx = root.forSource?.(selection.kind, selection.externalId) ?? root;
       try {
         const cursor = (await ctx.loadCursor(
           `monday.board:${selection.externalId}`,
@@ -3022,6 +3050,7 @@ export const mondayProvider: OAuthIntegrationProvider = {
       }
     }
     for (const selection of selections.filter((item) => item.kind === 'monday.doc')) {
+      const ctx = root.forSource?.(selection.kind, selection.externalId) ?? root;
       try {
         const cursor = (await ctx.loadCursor(`monday.doc:${selection.externalId}`)) as MondayCursor;
         await syncWorkDoc(mondayTokens, selection.externalId, cursor, ctx);
@@ -3057,19 +3086,26 @@ export const mondayProvider: OAuthIntegrationProvider = {
     if (target?.resourceType === 'monday.item') {
       const [boardId, itemId, updateId, replyId] = target.externalId.split(':');
       if (boardId && itemId) {
-        const continuations = await syncTargetedItem(mondayTokens, boardId, itemId, ctx, {
-          ...(updateId ? { updateId } : {}),
-          ...(replyId ? { replyId } : {}),
-          ...(target.reason === 'provider_pagination_continuation' && !target.surface
-            ? { surface: 'conversation_continuation' }
-            : target.surface
-              ? { surface: target.surface }
-              : {}),
-        });
+        const continuations = await syncTargetedItem(
+          mondayTokens,
+          boardId,
+          itemId,
+          ctx.forSource?.('monday.board', boardId) ?? ctx,
+          {
+            ...(updateId ? { updateId } : {}),
+            ...(replyId ? { replyId } : {}),
+            ...(target.reason === 'provider_pagination_continuation' && !target.surface
+              ? { surface: 'conversation_continuation' }
+              : target.surface
+                ? { surface: target.surface }
+                : {}),
+          },
+        );
         return continuations.length > 0 ? { continuations } : undefined;
       }
       return;
     }
+    const root = ctx;
     const partialFailures: SyncPartialFailure[] = [];
     const continuations: SyncContinuation[] = [];
     for (const selection of selections.filter(
@@ -3078,6 +3114,7 @@ export const mondayProvider: OAuthIntegrationProvider = {
         (!target ||
           (target.resourceType === 'monday.board' && target.externalId === item.externalId)),
     )) {
+      const ctx = root.forSource?.(selection.kind, selection.externalId) ?? root;
       try {
         const cursor = (await ctx.loadCursor(
           `monday.board:${selection.externalId}`,
@@ -3150,7 +3187,12 @@ export const mondayProvider: OAuthIntegrationProvider = {
     }
     if (target?.resourceType === 'monday.doc' && target.surface === 'backfill_restart') {
       for (const { selection, cursor } of dueDocs) {
-        await syncWorkDoc(mondayTokens, selection.externalId, cursor, ctx);
+        await syncWorkDoc(
+          mondayTokens,
+          selection.externalId,
+          cursor,
+          ctx.forSource?.(selection.kind, selection.externalId) ?? ctx,
+        );
       }
       return;
     }
@@ -3164,7 +3206,12 @@ export const mondayProvider: OAuthIntegrationProvider = {
       try {
         const metadata = docMetadata.get(selection.externalId);
         if (metadata && cursor.doc_since !== metadata.updated_at) {
-          await syncWorkDoc(mondayTokens, selection.externalId, cursor, ctx);
+          await syncWorkDoc(
+            mondayTokens,
+            selection.externalId,
+            cursor,
+            ctx.forSource?.(selection.kind, selection.externalId) ?? ctx,
+          );
         } else {
           await ctx.saveCursor(`monday.doc:${selection.externalId}`, {
             ...cursor,

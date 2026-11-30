@@ -101,7 +101,11 @@ beforeEach(() => {
   fakes.fakeSuggestions.acceptSuggestionItemWithOutcome.mockResolvedValue('accepted');
   fakes.fakeSuggestions.rejectSuggestionItem.mockResolvedValue(true);
   fakes.fakeSuggestions.acceptAll.mockResolvedValue({ accepted: 2, failed: 0 });
-  fakes.fakeSuggestions.acceptSelected.mockResolvedValue({ accepted: 2, failed: 0 });
+  fakes.fakeSuggestions.acceptSelected.mockResolvedValue({
+    accepted: 2,
+    failed: 0,
+    failedItemIds: [],
+  });
   fakes.fakeSuggestions.reviseSuggestionItem.mockResolvedValue({
     id: ITEM_ID,
     status: 'pending',
@@ -627,38 +631,35 @@ describe('accept-visible suggestions action', () => {
     expectSuggestionSurfacesRevalidated();
   });
 
-  it('accepts visible suggestion groups in order before revalidating', async () => {
-    const secondSuggestionId = '55555555-5555-4555-8555-555555555555';
-    let resolveFirst!: (result: { accepted: number; failed: number }) => void;
-    const firstAcceptance = new Promise<{ accepted: number; failed: number }>((resolve) => {
-      resolveFirst = resolve;
+  it('limits concurrent bundles, merges duplicate selections and continues after a failure', async () => {
+    const groups = Array.from({ length: 5 }, () => ({
+      suggestionId: crypto.randomUUID(),
+      itemIds: [crypto.randomUUID()],
+    }));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
     });
     fakes.fakeSuggestions.acceptSelected
-      .mockReturnValueOnce(firstAcceptance)
-      .mockResolvedValueOnce({ accepted: 1, failed: 0 });
+      .mockImplementationOnce(async () => {
+        await gate;
+        return { accepted: 1, failed: 0, failedItemIds: [] };
+      })
+      .mockRejectedValueOnce(new Error('bundle unavailable'));
 
-    const action = acceptVisibleSuggestionsAction({
-      suggestions: [
-        { suggestionId: SUGGESTION_ID, itemIds: [ITEM_ID] },
-        {
-          suggestionId: secondSuggestionId,
-          itemIds: ['66666666-6666-4666-8666-666666666666'],
-        },
-      ],
-    });
-
+    const action = acceptVisibleSuggestionsAction({ suggestions: [...groups, groups[0]] });
     await vi.waitFor(() => {
-      expect(fakes.fakeSuggestions.acceptSelected).toHaveBeenCalledTimes(1);
+      expect(fakes.fakeSuggestions.acceptSelected).toHaveBeenCalledTimes(4);
     });
     expect(fakes.fakeRevalidatePath).not.toHaveBeenCalled();
+    release();
 
-    resolveFirst({ accepted: 1, failed: 0 });
-    await expect(action).resolves.toEqual({ ok: true });
-
-    expect(fakes.fakeSuggestions.acceptSelected).toHaveBeenNthCalledWith(2, {
-      suggestionId: secondSuggestionId,
-      itemIds: ['66666666-6666-4666-8666-666666666666'],
+    await expect(action).resolves.toEqual({
+      error: '1 item(s) failed to apply',
+      failedItemIds: groups[1]?.itemIds,
     });
+    expect(fakes.fakeSuggestions.acceptSelected).toHaveBeenCalledTimes(5);
+    expect(fakes.fakeSuggestions.acceptSelected).toHaveBeenCalledWith(groups[4]);
     expectSuggestionSurfacesRevalidated();
   });
 });

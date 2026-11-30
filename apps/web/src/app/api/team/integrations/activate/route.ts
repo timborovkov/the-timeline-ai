@@ -1,4 +1,5 @@
 import * as integrationsLib from '@timeline/shared/integrations';
+import { githubHistoryDaysSchema } from '@timeline/shared/integrations/github-history';
 import { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -16,6 +17,8 @@ export const dynamic = 'force-dynamic';
 const activateSchema = z.object({
   providerConnectionId: z.uuid(),
   resourceShareIds: z.array(z.uuid()),
+  historyDays: githubHistoryDaysSchema.optional(),
+  githubHistoryDays: githubHistoryDaysSchema.optional(),
 });
 
 async function markFirstIntegrationAfterActivation(
@@ -189,7 +192,8 @@ export async function POST(req: Request): Promise<Response> {
     (attention) =>
       attention.integrationId === integration.id && attention.category === 'sync_error',
   );
-  const syncRequired = integration.addedSelectionCount > 0 || unresolvedSyncError;
+  const syncRequired =
+    integration.addedSelectionCount > 0 || integration.historyExpanded || unresolvedSyncError;
   const [syncQueued, , completedFirstIntegration] = await Promise.all([
     syncRequired
       ? enqueueInitialBackfillBestEffort(scope, integration, active.teamId, session.user.id)

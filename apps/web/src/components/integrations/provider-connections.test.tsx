@@ -1102,6 +1102,38 @@ describe('PersonalConnectionsUi', () => {
     expect(screen.getByText(/Select the sources this team should import/i)).toBeTruthy();
   });
 
+  it.each(['github', 'slack', 'linear', 'monday', 'sentry', 'hubspot', 'notion'])(
+    'lets admins request older %s history for an active source',
+    async (provider) => {
+      const user = userEvent.setup();
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(
+          new Response(JSON.stringify({ ok: true, syncRequired: true, syncQueued: true })),
+        );
+      const source = row({ id: 'repo', connectionId: 'conn', ownerLabel: 'Taylor', provider });
+      render(
+        <TeamSourcesUi isAdmin activeShareIds={['repo']} rows={[{ ...source, historyDays: 90 }]} />,
+      );
+      const days = screen.getByRole<HTMLSelectElement>('combobox', { name: /Import .*history/ });
+      expect(days.value).toBe('90');
+      await user.selectOptions(days, '730');
+      await user.click(screen.getByRole('button', { name: 'Save team sync' }));
+      await waitFor(() => {
+        expect(fetchSpy).toHaveBeenCalledWith(
+          '/api/team/integrations/activate',
+          expect.objectContaining({
+            body: JSON.stringify({
+              providerConnectionId: 'conn',
+              historyDays: 730,
+              resourceShareIds: ['repo'],
+            }),
+          }),
+        );
+      });
+    },
+  );
+
   it('confirms that an initial backfill was queued after team activation', async () => {
     const user = userEvent.setup();
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(

@@ -181,6 +181,30 @@ it('captures text, skips child resources, deduplicates replays and distinguishes
   });
 });
 
+it('retains an old launch-date baseline and emits the first change after activation', async () => {
+  const { input, events } = harness();
+  let current = row('Launch', '2026-12-10', '2026-11-01T12:00:00.000Z');
+  const scoped = { ...input, ctx: { ...input.ctx, historySince: '2026-11-02T00:00:00.000Z' } };
+  transport.mockImplementation((url) =>
+    Promise.resolve(
+      Response.json(
+        url.endsWith('/pages/' + id)
+          ? current
+          : { results: [], has_more: false, next_cursor: null },
+      ),
+    ),
+  );
+  await notionProvider.backfill(scoped);
+  expect(events).toHaveLength(0);
+  current = row('Launch', '2026-12-18', '2026-11-03T12:00:00.000Z');
+  await notionProvider.incrementalSync(scoped);
+  expect(events).toHaveLength(1);
+  expect(events[0]?.extra?.notion).toMatchObject({
+    launch_date_changed: true,
+    launch_date: '2026-12-18',
+  });
+});
+
 it('checks current database membership before downloading content and checkpoints a continuation', async () => {
   const { input, events } = harness('notion.data_source');
   const p = row('Launch', '2026-12-10', '2026-11-01T12:00:00.000Z');
@@ -491,21 +515,21 @@ it('rechecks a selected data source on create, delete, move and restore, includi
   ]);
 });
 
-it('rejects endless discovery instead of returning a partial resource list', async () => {
+it('finishes discovery past one hundred pages', async () => {
   let pages = 0;
   transport.mockImplementation(() =>
     Promise.resolve(
       Response.json({
         results: [],
-        has_more: true,
+        has_more: pages < 101,
         next_cursor: `cursor-${++pages}`,
       }),
     ),
   );
   await expect(
     notionProvider.browseResources({ id: 'connection', externalAccountId: bot }, tokens),
-  ).rejects.toThrow('notion_pagination_limit');
-  expect(pages).toBe(100);
+  ).resolves.toEqual([]);
+  expect(pages).toBe(102);
 });
 
 it('bounds oversized block trees before committing a page snapshot', async () => {

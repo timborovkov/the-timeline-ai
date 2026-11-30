@@ -19,7 +19,6 @@ import {
 const api = 'https://api.notion.com/v1';
 const request = providerFetch('notion');
 const version = '2026-03-11';
-const MAX_PAGES_PER_LIST = 100;
 const MAX_REQUESTS_PER_RUN = 1_000;
 class ExpiredNotionCursor extends Error {}
 const uuid = z.uuid();
@@ -70,6 +69,7 @@ const cursor = z.object({
   dataSourceId: uuid.nullable().optional(),
   parentLossGeneration: z.number().int().nonnegative().default(0),
   launchDigest: z.string().nullable(),
+  baselineOnly: z.boolean().optional(),
   revision: z.string(),
   generation: z.number().int().nonnegative().default(0),
   unavailable: z.boolean().default(false),
@@ -81,6 +81,7 @@ const availability = z.object({
   generation: z.number().int().nonnegative(),
 });
 const checkpoint = z.object({
+  historySince: z.string().optional(),
   since: z.string().optional(),
   next: z.string().optional(),
   latest: z.string().optional(),
@@ -202,7 +203,6 @@ function nextCursor(batch: z.infer<typeof results>, seen: Set<string>) {
   if (!batch.has_more) return undefined;
   if (!batch.next_cursor || seen.has(batch.next_cursor)) throw new Error('notion_invalid_cursor');
   seen.add(batch.next_cursor);
-  if (seen.size >= MAX_PAGES_PER_LIST) throw new Error('notion_pagination_limit');
   return batch.next_cursor;
 }
 
@@ -355,7 +355,10 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
     parentLosses.set(id, loss);
     return loss;
   }
+  const root = ctx;
   async function capture(id: string, parent?: string) {
+    const ctx =
+      root.forSource?.(parent ? 'notion.data_source' : 'notion.page', parent ?? id) ?? root;
     const key = 'notion.snapshot:' + id;
     const previous = cursor.safeParse(await ctx.loadCursor(key));
     const prior = previous.data;
@@ -411,6 +414,8 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
     const observations: IntegrationEvent[] = [];
     for (const item of comments) {
       openIds.add(item.id);
+      if (ctx.historySince && Date.parse(item.last_edited_time) < Date.parse(ctx.historySince))
+        continue;
       const value = flatten(item.rich_text);
       const fingerprint = createHash('sha256')
         .update(JSON.stringify([item.last_edited_time, value]))
@@ -466,6 +471,8 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
       await ctx.writeEvents(observations);
       await ctx.saveCursor(commentKey, commentStates);
     }
+    const baselineOnly =
+      !!ctx.historySince && Date.parse(p.last_edited_time) < Date.parse(ctx.historySince);
     const dataSourceId = verified.parent.data_source_id ?? null;
     const parentLossGeneration = dataSourceId ? await lastParentLoss(dataSourceId) : 0;
     // A successful read after parent loss witnesses this page again, even if its contents are identical.
@@ -473,7 +480,13 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
       prior &&
       parentLossGeneration > 0 &&
       (prior.dataSourceId !== dataSourceId || prior.parentLossGeneration !== parentLossGeneration);
-    if (prior && !prior.unavailable && !revalidated && prior.digest === digest) {
+    if (
+      prior &&
+      (!prior.baselineOnly || baselineOnly) &&
+      !prior.unavailable &&
+      !revalidated &&
+      prior.digest === digest
+    ) {
       if (prior.revision !== p.last_edited_time || prior.dataSourceId !== dataSourceId)
         await ctx.saveCursor('notion.snapshot:' + id, {
           ...prior,
@@ -527,11 +540,12 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
         },
       },
     };
-    await ctx.writeEvents([event]);
+    if (!baselineOnly) await ctx.writeEvents([event]);
     await ctx.saveCursor('notion.snapshot:' + id, {
       digest,
       dataSourceId,
       launchDigest,
+      ...(baselineOnly && { baselineOnly }),
       parentLossGeneration,
       generation: snapshotGeneration,
       unavailable: false,
@@ -561,6 +575,7 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
     return;
   }
   for (const selection of selections) {
+    const ctx = root.forSource?.(selection.kind, selection.externalId) ?? root;
     const id = uuid.parse(selection.externalId);
     const key = selection.kind + ':' + id;
     if (selection.kind === 'notion.page') {
@@ -608,7 +623,8 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
       await ctx.saveCursor(key, {});
       continue;
     }
-    const prior = checkpoint.parse((await ctx.loadCursor(key)) ?? {});
+    const saved = checkpoint.parse((await ctx.loadCursor(key)) ?? {});
+    const prior = saved.historySince === ctx.historySince ? saved : {};
     // Comments can change without advancing a row's last_edited_time. A new recovery pass visits every row.
     let since = prior.next || prior.latest ? prior.since : undefined;
     let next = prior.next;
@@ -664,9 +680,11 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
         break;
       }
       if (ctx.saveCursorWithContinuations) {
-        await ctx.saveCursorWithContinuations(key, { since, next, latest }, [
-          { resourceType: selection.kind, externalId: id },
-        ]);
+        await ctx.saveCursorWithContinuations(
+          key,
+          { since, next, latest, ...(ctx.historySince && { historySince: ctx.historySince }) },
+          [{ resourceType: selection.kind, externalId: id }],
+        );
         break;
       }
     }

@@ -294,7 +294,7 @@ async function paginate<T extends { updatedAt: string }>(
     latest?: string;
     selectionKey?: string;
   };
-  const selectionKey = [...progress.teamIds].sort().join(',');
+  const selectionKey = [...progress.teamIds].sort().join(',') + (progress.ctx.historySince ?? '');
   if ((saved.after || saved.complete) && saved.selectionKey !== selectionKey) saved = {};
   if (saved.complete) return saved.latest ?? '';
   let after: string | null = saved.after ?? null;
@@ -577,6 +577,36 @@ function buildAuthorizeUrl(input: OAuthStartInput): string {
   return url.toString();
 }
 
+function teamHistoryFilter(
+  ctx: SyncContext,
+  ids: string[],
+  scope: (ids: string) => string,
+): string[] {
+  if (!ctx.forSource || !ctx.historySince) return [];
+  const groups = new Map<string, string[]>();
+  for (const id of ids) {
+    const floor = ctx.forSource('linear.team', id).historySince ?? ctx.historySince;
+    const group = groups.get(floor) ?? [];
+    group.push(id);
+    groups.set(floor, group);
+  }
+  if ([...groups.keys()].every((floor) => floor === ctx.historySince)) return [];
+  return [
+    'or: [' +
+      [...groups]
+        .map(
+          ([floor, teams]) =>
+            '{ ' +
+            scope(JSON.stringify(teams)) +
+            ', updatedAt: { gte: ' +
+            JSON.stringify(floor) +
+            ' } }',
+        )
+        .join(', ') +
+      ']',
+  ];
+}
+
 async function paginateIssues(
   tokens: LinearTokens,
   since: string | null,
@@ -592,6 +622,7 @@ async function paginateIssues(
   const filterClauses: string[] = [];
   if (since) filterClauses.push('updatedAt: { gt: $since }');
   if (teamIds.length > 0) filterClauses.push('team: { id: { in: $teamIds } }');
+  filterClauses.push(...teamHistoryFilter(ctx, teamIds, (ids) => `team: { id: { in: ${ids} } }`));
   const filter = filterClauses.length > 0 ? `filter: { ${filterClauses.join(', ')} },` : '';
   const argSig = ['$after: String'];
   if (since) argSig.push('$since: DateTimeOrDuration!');
@@ -653,6 +684,9 @@ async function paginateComments(
   const filterClauses: string[] = [];
   if (since) filterClauses.push('updatedAt: { gt: $since }');
   if (teamIds.length > 0) filterClauses.push('issue: { team: { id: { in: $teamIds } } }');
+  filterClauses.push(
+    ...teamHistoryFilter(ctx, teamIds, (ids) => `issue: { team: { id: { in: ${ids} } } }`),
+  );
   const filter = filterClauses.length > 0 ? `filter: { ${filterClauses.join(', ')} },` : '';
   const argSig = ['$after: String'];
   if (since) argSig.push('$since: DateTimeOrDuration!');
@@ -699,6 +733,9 @@ async function paginateProjects(
   const filterClauses: string[] = [];
   if (since) filterClauses.push('updatedAt: { gt: $since }');
   if (teamIds.length > 0) filterClauses.push('accessibleTeams: { id: { in: $teamIds } }');
+  filterClauses.push(
+    ...teamHistoryFilter(ctx, teamIds, (ids) => `accessibleTeams: { id: { in: ${ids} } }`),
+  );
   const filter = filterClauses.length > 0 ? `filter: { ${filterClauses.join(', ')} },` : '';
   const argSig = ['$after: String'];
   if (since) argSig.push('$since: DateTimeOrDuration!');
@@ -810,7 +847,8 @@ export const linearProvider: OAuthIntegrationProvider = {
       const linearTokens = await ensureAccessToken(tokens as LinearTokens, ctx);
       const all: { id: string; name: string; key: string }[] = [];
       let after: string | null = null;
-      for (let i = 0; i < 20; i++) {
+      const seen = new Set<string>();
+      for (;;) {
         const variables: Record<string, unknown> = { after };
         const query = `query Teams($after: String) {
         teams(first: 100, after: $after) {
@@ -831,11 +869,11 @@ export const linearProvider: OAuthIntegrationProvider = {
             label: `${t.name} (${t.key})`,
             kind: 'linear.team',
           }));
-        if (!data.teams.pageInfo.endCursor || data.teams.pageInfo.endCursor === after)
+        if (!data.teams.pageInfo.endCursor || seen.has(data.teams.pageInfo.endCursor))
           throw new Error('Linear team pagination cursor is invalid');
         after = data.teams.pageInfo.endCursor;
+        seen.add(after);
       }
-      throw new Error('Linear team list exceeded the page limit');
     },
   }),
 
@@ -850,13 +888,23 @@ export const linearProvider: OAuthIntegrationProvider = {
     const cursor = (await ctx.loadCursor('linear.issues')) as LinearCursor;
     const issues = await paginateIssues(
       linearTokens,
-      null,
+      ctx.historySince ?? null,
       teamIds,
       ctx,
       cursor.issue_statuses ?? {},
     );
-    const latestComments = await paginateComments(linearTokens, null, teamIds, ctx);
-    const latestProjects = await paginateProjects(linearTokens, null, teamIds, ctx);
+    const latestComments = await paginateComments(
+      linearTokens,
+      ctx.historySince ?? null,
+      teamIds,
+      ctx,
+    );
+    const latestProjects = await paginateProjects(
+      linearTokens,
+      ctx.historySince ?? null,
+      teamIds,
+      ctx,
+    );
     if (issues.latest) {
       await ctx.saveCursor('linear.issues', {
         updated_after: issues.latest,

@@ -794,7 +794,7 @@ describe('Linear token lifecycle', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('does not return a truncated team picker when the page budget is exhausted', async () => {
+  it('reads all teams across more than twenty pages', async () => {
     let page = 0;
     vi.stubGlobal(
       'fetch',
@@ -804,7 +804,7 @@ describe('Linear token lifecycle', () => {
             data: {
               teams: {
                 nodes: [{ id: `team-${++page}`, name: 'Team', key: 'T' }],
-                pageInfo: { hasNextPage: true, endCursor: `page-${page}` },
+                pageInfo: { hasNextPage: page < 22, endCursor: `page-${page}` },
               },
             },
           }),
@@ -819,6 +819,6 @@ describe('Linear token lifecycle', () => {
           expires_at: Date.now() + 3600_000,
         },
       ),
-    ).rejects.toThrow('Linear team list exceeded the page limit');
+    ).resolves.toHaveLength(22);
   });
 });

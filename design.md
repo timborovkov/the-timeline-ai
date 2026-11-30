@@ -196,7 +196,7 @@ Ask, Work, Documents, Meetings, Connections, Usage, and Team.
   the selected title on the same row and does not show a session count. It uses
   the collection header band (48px, 18px title) with its rule running to the
   history sidebar; the shell gutters apply to the conversation below it.
-- Native provider sheets lead with actionable recovery. When Slack event delivery awaits verification, show the channel test and app setup action. Granola account recovery names the API key replacement. Team sync and Your accounts use expandable summaries, with team sources first when available. Connection settings contain visibility and maintenance controls. Saving account sharing preselects newly shared sources for the current admin’s review. Only the explicit team sync action activates them.
+- Native provider sheets lead with actionable recovery. When Slack event delivery awaits verification, show the channel test and app setup action. Granola account recovery names the API key replacement. Team sync and Your accounts use expandable summaries, with team sources first when available. Connection settings contain visibility and maintenance controls. Saving account sharing preselects newly shared sources for the current admin’s review. Only the explicit team sync action activates them. GitHub team sync shows the import window beside the source choices. Admins can save a longer window there to request older activity.
 - Connections lists implemented providers without roadmap placeholders. Granola is available without a rollout switch and uses the Connections sheet for API-key entry and replacement. Folder sharing opens an explicit team-sharing confirmation with a history choice before admin activation. Capture includes summaries and available transcripts; the confirmation explains exclusions, that Granola summaries may incorporate private notes, and retained history. Workspace-key setup directs admins to Granola’s separate Workspace API keys screen. Key replacement pauses capture and directs the owner to review and reactivate sources.
 - Task, object, and board previews, inspectors, and Connections drawers share the modal `Sheet` reading surface:
   fixed to the viewport, up to 48rem (768px), full-width on smaller screens.
@@ -210,6 +210,7 @@ Ask, Work, Documents, Meetings, Connections, Usage, and Team.
   toolbar or group; Calendar uses 24px below tabs before its standalone controls,
   and creation and merge forms retain breathing room. Loading states mirror the
   same header alignment, tab spacing, toolbars, and row geometry.
+- Approvals supports selecting visible proposals or all matching pages. Bulk decisions show the processed count while the queue updates.
 - Objects cleanup is a quiet toolbar action beside New object. It opens a review
   dialog with a pending count and an explicit empty state, rather than adding
   a separate strip above the list. Objects and Tasks use the full collection

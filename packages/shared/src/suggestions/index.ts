@@ -78,7 +78,10 @@ import {
 } from '#src/calendar/locking.js';
 import { documentProposalEvidenceIsCurrent } from '#src/documents/visibility.js';
 import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
-import { verifyNativeTrackerCompletion } from '#src/integrations/github-task-proposals.js';
+import {
+  verifyNativeTrackerCompletion,
+  verifyCompletedGithubTaskCreate,
+} from '#src/integrations/github-task-proposals.js';
 import { notionDateIsCurrent } from '#src/integrations/notion-project-dates.js';
 import { chatStructured as defaultChatStructured } from '#src/llm/chat.js';
 import { childLogger } from '#src/logger.js';
@@ -3931,6 +3934,17 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       if (!candidateTargetKinds.includes('object')) candidateTargetKinds.push('object');
       if (!candidateTargetKinds.includes('task')) candidateTargetKinds.push('task');
     }
+    // Distinct GitHub PR identities already fail pendingCreateIdentitiesConflict.
+    // Leave unqualified and legacy proposals eligible for the full comparison.
+    const metadata = recordFromUnknown(recordFromUnknown(item.proposedPayload).metadata);
+    const externalId = metadata.integration_external_id;
+    const hasGithubIdentity =
+      item.operation === 'create' &&
+      item.targetKind === 'task' &&
+      metadata.integration_provider === 'github' &&
+      typeof externalId === 'string' &&
+      /^[a-z0-9_.-]+\/[a-z0-9_.-]+#\d+$/i.test(externalId);
+    const candidateId = sql`lower(${agentSuggestionItems.proposedPayload} #>> '{metadata,integration_external_id}')`;
     const candidateRows = await db
       .select({ item: agentSuggestionItems, suggestion: agentSuggestions })
       .from(agentSuggestionItems)
@@ -3940,6 +3954,14 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
           eq(agentSuggestionItems.teamId, teamId),
           inArray(agentSuggestionItems.status, ACTIONABLE_ITEM_STATUSES),
           inArray(agentSuggestionItems.targetKind, candidateTargetKinds),
+          hasGithubIdentity
+            ? sql`(
+                ${agentSuggestionItems.operation} = 'create'
+                AND ${agentSuggestionItems.proposedPayload} #>> '{metadata,integration_provider}' = 'github'
+                AND ${candidateId} ~ '^[a-z0-9_.-]+/[a-z0-9_.-]+#[0-9]+$'
+                AND ${candidateId} <> ${externalId.toLowerCase()}
+              ) IS NOT TRUE`
+            : undefined,
           inArray(agentSuggestions.status, ['pending', 'partially_resolved']),
         ),
       );
@@ -5252,6 +5274,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
   async function applyObjectCreateItem(
     item: typeof agentSuggestionItems.$inferSelect,
     payload: Record<string, unknown>,
+    automatic: AutomaticApproval | null,
   ): Promise<string> {
     const parsed = objectCreatePayload.parse(
       await resolvePayloadMemberRefs(normalizeSuggestionSourceEventPayload(payload), {
@@ -5315,7 +5338,9 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       if (evidence) input.plannedDateEvidence = evidence;
     }
     if (maintainedRecordFields(type).length)
-      input.taskFieldEvidence = await getTaskFieldEvidence(item, parsed);
+      input.taskFieldEvidence = automatic?.nativeStatus
+        ? { status: automatic.nativeStatus }
+        : await getTaskFieldEvidence(item, parsed);
     if (project) input.parentObjectId = project.id;
     if (precomputedTaskCategory) input.precomputedTaskCategory = precomputedTaskCategory;
     if (initialManualTaskCategory) input.initialManualTaskCategory = initialManualTaskCategory;
@@ -6060,7 +6085,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       item.operation === 'create' &&
       (item.targetKind === 'task' || item.targetKind === 'object')
     ) {
-      return applyObjectCreateItem(item, normalizeLifecyclePayload(item));
+      return applyObjectCreateItem(item, normalizeLifecyclePayload(item), automatic);
     }
     const existingResultId = await existingResultForItem(item);
     if (existingResultId) return existingResultId;
@@ -6818,6 +6843,17 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       item.targetKind === 'task' &&
       item.operation === 'update' &&
       item.targetId !== null;
+    const nativeCreate =
+      metadata.kind === 'github_completed_task' &&
+      suggestion.dedupeKey ===
+        suggestionDedupeKey({
+          kind: 'github_completed_task',
+          externalId: metadata.github_external_id,
+        }) &&
+      suggestion.confidence === 'high' &&
+      item.targetKind === 'task' &&
+      item.operation === 'create' &&
+      item.targetId === null;
     const relationship = item.targetKind === 'object_relationship' && item.operation === 'create';
     const merge = item.targetKind === 'object_merge' && item.operation === 'merge';
     const auditedConversation = String(metadata.suggestion_model_version).includes(
@@ -6831,6 +6867,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       (merge
         ? metadata.cleanup_kind !== 'merge' && !auditedConversation
         : !native &&
+          !nativeCreate &&
           (!auditedConversation ||
             (!relationship && item.targetKind !== 'task' && item.targetKind !== 'object')))
     )
@@ -6897,7 +6934,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       sources.some(
         (source) =>
           source.visibility !== 'team' ||
-          !(native
+          !(native || nativeCreate
             ? source.source === 'integration'
             : ['slack', 'telegram', 'email', 'meeting'].includes(source.source)) ||
           recordFromUnknown(source.metadata).signal_class === 'pulse',
@@ -6965,6 +7002,21 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         .limit(1);
       if (laterRemoval) return null;
       return { revision, relationship: resolvedRelationship };
+    }
+    if (nativeCreate) {
+      const [source] = sources;
+      if (!source || sources.length !== 1 || !requiredSources.includes(source.id)) return null;
+      if (
+        !(await verifyCompletedGithubTaskCreate(
+          db,
+          teamId,
+          source,
+          payload,
+          metadata.github_external_id,
+        ))
+      )
+        return null;
+      return { revision, nativeStatus: { rawEventId: source.id, assertedAt: source.occurredAt } };
     }
     if (native) {
       const cited = sources.filter((source) => requiredSources.includes(source.id));
@@ -7334,7 +7386,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
             or(
               sql`${agentSuggestions.metadata} ->> 'suggestion_model_version' LIKE '%-communication-completeness-v%'`,
               sql`${agentSuggestions.metadata} ->> 'cleanup_kind' = 'merge'`,
-              sql`${agentSuggestions.metadata} ->> 'kind' = 'github_task_proposal'`,
+              sql`${agentSuggestions.metadata} ->> 'kind' IN ('github_task_proposal', 'github_completed_task')`,
             ),
             trackerExternalId
               ? sql`${agentSuggestions.metadata} ->> 'github_external_id' = ${trackerExternalId}`

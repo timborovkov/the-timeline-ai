@@ -209,7 +209,11 @@ beforeEach(() => {
   fakes.adminRecordAudit.mockResolvedValue(undefined);
   fakes.adminLoadCursor.mockImplementation((_db, _id, resource) =>
     Promise.resolve(
-      resource === 'slack.webhook' ? { verified_at: '2026-06-28T00:00:00.000Z', app_id: 'A1' } : {},
+      typeof resource === 'string' && resource.endsWith('.history')
+        ? { days: 30, since: '2026-06-01T00:00:00.000Z' }
+        : resource === 'slack.webhook'
+          ? { verified_at: '2026-06-28T00:00:00.000Z', app_id: 'A1' }
+          : {},
     ),
   );
   fakes.adminSaveCursor.mockResolvedValue(undefined);
@@ -562,6 +566,28 @@ describe('runOneIntegration attention classification', () => {
         selections: [{ kind: 'github.repo', externalId: 'acme/app' }],
       }),
     );
+  });
+
+  it('anchors new-only history to each selected source without advancing the earlier grant', async () => {
+    const january = '2026-01-01T00:00:00.000Z',
+      february = '2026-02-01T00:00:00.000Z';
+    fakes.adminLoadIntegration.mockResolvedValueOnce({ ...integration, provider: 'monday' });
+    fakes.adminLoadCursor.mockImplementation((_db, _id, key) =>
+      Promise.resolve(key === 'monday.history' ? { days: 0, since: january } : {}),
+    );
+    fakes.adminListSelections.mockResolvedValueOnce([
+      { kind: 'monday.board', externalId: 'first', selectedAt: new Date(january) },
+      { kind: 'monday.board', externalId: 'second', selectedAt: new Date(february) },
+    ]);
+    fakes.incrementalSync.mockImplementationOnce(
+      ({ ctx }: { ctx: TimelineShared.integrations.SyncContext }) => {
+        expect(ctx.forSource?.('monday.board', 'first').historySince).toBe(january);
+        expect(ctx.forSource?.('monday.board', 'second').historySince).toBe(february);
+        return Promise.resolve();
+      },
+    );
+    await runOneIntegration({} as never, INTEGRATION_ID, 'incremental');
+    expect(fakes.incrementalSync).toHaveBeenCalled();
   });
 
   it('passes targeted Monday item jobs through the selected parent board', async () => {
@@ -2168,9 +2194,11 @@ describe('runOneIntegration attention classification', () => {
     ]);
     fakes.adminLoadCursor.mockImplementation((_db, _id, resource) =>
       Promise.resolve(
-        resource === 'slack.webhook'
-          ? { verified_at: '2026-06-28T00:00:00Z', app_id: 'A1' }
-          : { latest_ts: '1781999999.000000' },
+        resource === 'slack.history'
+          ? { days: 30, since: '2026-06-01T00:00:00.000Z' }
+          : resource === 'slack.webhook'
+            ? { verified_at: '2026-06-28T00:00:00Z', app_id: 'A1' }
+            : { latest_ts: '1781999999.000000', history_since: '2026-06-01T00:00:00.000Z' },
       ),
     );
     fakes.getProvider.mockReturnValueOnce(integrations.slackProvider);
@@ -2242,6 +2270,7 @@ describe('runOneIntegration attention classification', () => {
       INTEGRATION_ID,
       'slack.channel:C123',
       {
+        history_since: '2026-06-01T00:00:00.000Z',
         latest_ts: '1782000000.000100',
         initialized: true,
         history_page: undefined,
@@ -2256,6 +2285,7 @@ describe('runOneIntegration attention classification', () => {
         {
           resourceType: 'slack.channel:C123',
           cursor: {
+            history_since: '2026-06-01T00:00:00.000Z',
             latest_ts: '1782000000.000100',
             initialized: true,
             history_page: undefined,

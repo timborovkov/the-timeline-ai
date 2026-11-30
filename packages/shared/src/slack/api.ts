@@ -217,7 +217,7 @@ export class SlackApi {
     const out: SlackConversation[] = [];
     let cursor: string | undefined;
     const seen = new Set<string>();
-    for (let i = 0; i < 10; i++) {
+    for (;;) {
       const res = await this.call<SlackResponse & { channels?: SlackConversation[] }>(
         'conversations.list',
         { types, limit: 200, exclude_archived: true, cursor },
@@ -228,7 +228,6 @@ export class SlackApi {
       if (seen.has(cursor)) throw new Error('Slack channel pagination cursor repeated');
       seen.add(cursor);
     }
-    throw new Error('Slack channel list exceeded the page limit');
   }
 
   async conversationsOpen(users: string): Promise<{ id: string }> {

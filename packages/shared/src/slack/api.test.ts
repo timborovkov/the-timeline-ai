@@ -55,7 +55,7 @@ describe('SlackApi message posting', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects an unfinished channel list at the request budget', async () => {
+  it('finishes channel discovery past ten pages', async () => {
     let page = 0;
     vi.stubGlobal(
       'fetch',
@@ -64,13 +64,13 @@ describe('SlackApi message posting', () => {
           Response.json({
             ok: true,
             channels: [],
-            response_metadata: { next_cursor: `page-${++page}` },
+            response_metadata: { next_cursor: ++page < 12 ? `page-${page}` : '' },
           }),
         ),
       ),
     );
-    await expect(new SlackApi('token').conversationsList()).rejects.toThrow('page limit');
-    expect(page).toBe(10);
+    await expect(new SlackApi('token').conversationsList()).resolves.toEqual([]);
+    expect(page).toBe(12);
   });
 
   it('never sends a Slack credential to an external file host', async () => {

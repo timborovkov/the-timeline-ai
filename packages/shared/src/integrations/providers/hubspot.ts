@@ -63,6 +63,7 @@ const tracked = z.object({
       current: z.array(id),
       revisions: z.record(id, id),
       startedAt: z.string(),
+      historySince: z.string().optional(),
     })
     .optional(),
 });
@@ -218,7 +219,9 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
   const token = await authorized(tokens, account, ctx);
   const available = await pipelines(token);
   const companies = new Map<string, z.infer<typeof company>>();
+  const root = ctx;
   for (const selection of selections) {
+    const ctx = root.forSource?.(selection.kind, selection.externalId) ?? root;
     if (selection.kind !== 'hubspot.pipeline') continue;
     const source = available.find((p) => p.id === selection.externalId);
     if (!source) throw new Error('hubspot_selected_pipeline_unavailable');
@@ -226,6 +229,7 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
     const previous = tracked.safeParse(await ctx.loadCursor(cursorKey));
     const missing = new Set(previous.success ? previous.data.ids : []);
     const prior = previous.success ? previous.data : undefined;
+    if (prior?.scan && prior.scan.historySince !== ctx.historySince) delete prior.scan;
     const current = new Set<string>(prior?.scan?.current);
     for (const seen of current) missing.delete(seen);
     const revisions = { ...prior?.scan?.revisions };
@@ -286,6 +290,10 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
             Math.max(Date.parse(startedAt), Date.parse(visit.observedAt) + 1),
           ).toISOString(),
         };
+      }
+      if (ctx.historySince && Date.parse(record.updatedAt) < Date.parse(ctx.historySince)) {
+        revisions[dealId] = record.updatedAt;
+        return null;
       }
       const associated = [];
       for (const companyId of await associatedCompanyIds(token, record)) {
@@ -365,6 +373,12 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
     let deferred = false;
     for (;;) {
       const filters = [{ propertyName: 'pipeline', operator: 'EQ', value: source.id }];
+      if (ctx.historySince)
+        filters.push({
+          propertyName: 'hs_lastmodifieddate',
+          operator: 'GTE',
+          value: String(Date.parse(ctx.historySince)),
+        });
       if (afterId) filters.push({ propertyName: 'hs_object_id', operator: 'GT', value: afterId });
       const page = z
         .object({ results: z.array(z.object({ id: z.string().regex(/^\d+$/) })) })
@@ -395,7 +409,13 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
             revisions: prior?.revisions ?? {},
             stages,
             visits,
-            scan: { afterId, current: [...current], revisions, startedAt },
+            scan: {
+              afterId,
+              current: [...current],
+              revisions,
+              startedAt,
+              ...(ctx.historySince && { historySince: ctx.historySince }),
+            },
           },
           [{ resourceType: selection.kind, externalId: source.id }],
         );

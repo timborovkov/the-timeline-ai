@@ -1,5 +1,10 @@
 import { ingestWebhookCredentials, ingestWebhooks, users } from '@timeline/db';
 import * as integrationsLib from '@timeline/shared/integrations';
+import {
+  githubHistoryCursorSchema,
+  historyResource,
+  supportsTeamHistory,
+} from '@timeline/shared/integrations/github-history';
 import { withTeam } from '@timeline/shared/team-scope';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
@@ -196,6 +201,15 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
       });
     }
   }
+  const historyByConnectionId = new Map<string, number>();
+  for (const [index, integration] of connected.entries()) {
+    if (!supportsTeamHistory(integration.provider) || !integration.providerConnectionId) continue;
+    const state = recoveryStates[index]?.find(
+      (row) => row.resourceType === historyResource(integration.provider),
+    );
+    const history = githubHistoryCursorSchema.safeParse(state?.cursor).data;
+    if (history) historyByConnectionId.set(integration.providerConnectionId, history.days);
+  }
   const teamSourceRows: TeamSourceUiRow[] = resourceShares.map((row) => {
     const sourceLink = linkableSelectionByShareId.get(row.share.id);
     return {
@@ -219,6 +233,7 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
         lastError: row.connection.lastError,
         lastConnectedAt: row.connection.lastConnectedAt.toISOString(),
       },
+      historyDays: historyByConnectionId.get(row.connection.id),
       ...(sourceLink ? { sourceLink } : {}),
     };
   });

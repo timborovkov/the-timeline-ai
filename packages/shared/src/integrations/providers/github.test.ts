@@ -1,6 +1,6 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
-import { afterEach, beforeEach, describe, it } from 'bun:test';
+import { afterEach, beforeEach, describe, it, setSystemTime } from 'bun:test';
 
 import type * as ExternalFetch from '#src/http/external-fetch.js';
 import type { SyncContext } from '#src/integrations/index.js';
@@ -409,29 +409,26 @@ describe('githubProvider.browseResources', () => {
     );
   });
 
-  it.each(['orgs', 'repos'])(
-    'rejects incomplete %s discovery at the request limit',
-    async (surface) => {
-      const fetchMock = vi.fn((input: string | URL | Request) => {
-        const url = new URL(
-          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
-        );
-        const items =
-          url.pathname === `/user/${surface}`
-            ? Array.from({ length: 100 }, (_, index) => ({
-                login: `org-${url.searchParams.get('page')}-${index}`,
-                full_name: `org/repo-${url.searchParams.get('page')}-${index}`,
-              }))
-            : [];
-        return Promise.resolve(Response.json(items));
-      });
-      globalThis.fetch = Object.assign(fetchMock, { preconnect: vi.fn() });
-      await expect(
-        githubProvider.browseResources({} as never, { access_token: 'gho_token' }),
-      ).rejects.toThrow('exceeded the page limit');
-      expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(21);
-    },
-  );
+  it.each(['orgs', 'repos'])('discovers %s beyond twenty pages', async (surface) => {
+    const fetchMock = vi.fn((input: string | URL | Request) => {
+      const url = new URL(
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+      );
+      const items =
+        url.pathname === `/user/${surface}` && Number(url.searchParams.get('page')) <= 21
+          ? Array.from({ length: 100 }, (_, index) => ({
+              login: `org-${url.searchParams.get('page')}-${index}`,
+              full_name: `org/repo-${url.searchParams.get('page')}-${index}`,
+            }))
+          : [];
+      return Promise.resolve(Response.json(items));
+    });
+    globalThis.fetch = Object.assign(fetchMock, { preconnect: vi.fn() });
+    await expect(
+      githubProvider.browseResources({} as never, { access_token: 'gho_token' }),
+    ).resolves.toHaveLength(2100);
+    expect(fetchMock.mock.calls.length).toBe(23);
+  });
 
   it('surfaces GitHub primary rate limits with the provider retry time', async () => {
     vi.useFakeTimers();
@@ -634,6 +631,46 @@ describe('githubProvider.handleWebhook', () => {
         reason: 'github_repo_webhook',
       },
     ]);
+  });
+
+  it('captures a merge on close without recreating it on a later edit or review', async () => {
+    const handle = githubProvider.handleWebhook?.bind(githubProvider);
+    if (!handle) throw new Error('no handleWebhook');
+    for (const action of ['closed', 'edited', 'submitted']) {
+      const result = await handle({
+        integration: { id: 'integration-1', teamId: 'team-1' } as never,
+        payload: {
+          action,
+          repository: { full_name: 'acme/orbit' },
+          pull_request: {
+            id: 7,
+            number: 7,
+            title: 'Ship Orbit',
+            state: 'closed',
+            html_url: 'https://github.com/acme/orbit/pull/7',
+            merged_at: '2026-06-25T10:00:00Z',
+            updated_at: '2026-11-30T10:00:00Z',
+            base: { ref: 'main' },
+            head: { ref: 'feature' },
+          },
+          ...(action === 'submitted' && {
+            review: {
+              id: 9,
+              body: 'Reviewed',
+              state: 'COMMENTED',
+              submitted_at: '2026-11-30T10:00:00Z',
+              user: { login: 'reviewer' },
+              html_url: 'https://github.com/acme/orbit/pull/7#pullrequestreview-9',
+            },
+          }),
+        },
+      });
+      const events = Array.isArray(result) ? result : result.events;
+      expect(events.some((event) => event.eventType === 'pr.merged')).toBe(action === 'closed');
+      if (action === 'closed')
+        expect(events[0]?.occurredAt.toISOString()).toBe('2026-06-25T10:00:00.000Z');
+      if (action === 'submitted') expect(events).toHaveLength(1);
+    }
   });
 
   it('keeps issue and PR dedup keys stable across same-lifecycle updated_at churn', async () => {
@@ -1422,6 +1459,8 @@ describe('githubProvider.handleWebhook', () => {
 });
 
 describe('githubProvider.backfill', () => {
+  beforeEach(() => setSystemTime(new Date('2026-06-25T12:00:00.000Z')));
+  afterEach(() => setSystemTime());
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
@@ -1623,6 +1662,8 @@ describe('githubProvider.backfill', () => {
 });
 
 describe('githubProvider selected-repository conversation sync', () => {
+  beforeEach(() => setSystemTime(new Date('2026-06-25T12:00:00.000Z')));
+  afterEach(() => setSystemTime());
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
@@ -1831,6 +1872,8 @@ describe('githubProvider selected-repository conversation sync', () => {
 });
 
 describe('githubProvider.incrementalSync', () => {
+  beforeEach(() => setSystemTime(new Date('2026-06-25T12:00:00.000Z')));
+  afterEach(() => setSystemTime());
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
@@ -2103,6 +2146,148 @@ describe('githubProvider.incrementalSync', () => {
     }
     return undefined;
   }
+
+  it('bounds every GitHub surface and reopens saved cursors only when the requested window changes', async () => {
+    const old = '2025-09-01T00:00:00Z';
+    const now = '2026-06-25T12:00:00.000Z';
+    const ancient = { ...pullRequest(), state: 'closed', merged_at: old, updated_at: old };
+    const oldCommit = commit(9);
+    oldCommit.commit.committer.date = old;
+    const cursors = new Map<string, unknown>();
+    const requests: URL[] = [];
+    const fetchMock = vi.fn<
+      (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>
+    >((input) => {
+      const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+      requests.push(url);
+      if (url.pathname.endsWith('/pulls'))
+        return Promise.resolve(
+          jsonResponse(
+            url.searchParams.get('state') === 'closed'
+              ? [ancient, { ...ancient, id: 8, number: 8, updated_at: now }]
+              : [pullRequest()],
+          ),
+        );
+      if (url.pathname.endsWith('/reviews'))
+        return Promise.resolve(
+          jsonResponse([
+            { ...review(1), submitted_at: url.pathname.endsWith('/8/reviews') ? now : old },
+          ]),
+        );
+      if (url.pathname.endsWith('/issues'))
+        return Promise.resolve(jsonResponse([{ ...issueRow(9), updated_at: old }]));
+      if (url.pathname.endsWith('/releases'))
+        return Promise.resolve(jsonResponse([release(1, old)]));
+      if (url.pathname.endsWith('/commits')) return Promise.resolve(jsonResponse([oldCommit]));
+      if (url.pathname.endsWith('/actions/runs'))
+        return Promise.resolve(
+          jsonResponse({
+            workflow_runs: [workflowRun(9, old)],
+          }),
+        );
+      return Promise.resolve(emptyGithubFetch(input) ?? jsonResponse([], 404));
+    });
+    globalThis.fetch = Object.assign(fetchMock, { preconnect: vi.fn() });
+    const writeEvents = vi.fn<SyncContext['writeEvents']>().mockResolvedValue([]);
+    const ctx: SyncContext = {
+      loadCursor: (key) => Promise.resolve(cursors.get(key) ?? {}),
+      saveCursor: (key, value) => {
+        cursors.set(key, value);
+        return Promise.resolve();
+      },
+      recordAudit: vi.fn(),
+      persistTokens: vi.fn(),
+      writeEvents,
+    };
+    const options = {
+      integration: {} as never,
+      tokens: installedTestTokens(),
+      selections: [{ kind: 'github.repo', externalId: 'acme/app' }],
+      ctx,
+    };
+    await githubProvider.backfill(options);
+    const eventTypes = () =>
+      writeEvents.mock.calls.flatMap(([batch]) => batch.map((event) => event.eventType));
+    expect(eventTypes()).toEqual(['pr.updated', 'pr.review.approved']);
+    for (const path of ['issues', 'issues/comments', 'pulls/comments', 'commits']) {
+      expect(
+        requests
+          .find((url) => url.pathname === `/repos/acme/app/${path}`)
+          ?.searchParams.get('since'),
+      ).toBe('2026-05-26T12:00:00.000Z');
+    }
+    const since = '2024-06-25T12:00:00.000Z';
+    cursors.set('github.history', { days: 730, since });
+    writeEvents.mockClear();
+    await githubProvider.backfill(options);
+    expect(eventTypes()).toEqual(
+      expect.arrayContaining([
+        'pr.merged',
+        'pr.review.approved',
+        'issue.updated',
+        'release.published',
+        'commit.pushed',
+        'workflow_run.success',
+      ]),
+    );
+    expect(cursors.get('github.repo:acme/app:prs')).toMatchObject({
+      history_floor: since,
+      history_request: since,
+      prs_since: now,
+    });
+    writeEvents.mockClear();
+    await githubProvider.incrementalSync(options);
+    expect(eventTypes()).not.toContain('pr.merged');
+  });
+
+  it('applies the current duration to a newly selected repo and anchors new-only capture to activation', async () => {
+    const requested = '2025-01-01T00:00:00.000Z';
+    const selectedAt = new Date('2026-06-25T10:00:00.000Z');
+    const requests: URL[] = [];
+    globalThis.fetch = Object.assign(
+      vi.fn<(...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>>(
+        (input) => {
+          const url = new URL(
+            typeof input === 'string' || input instanceof URL ? input : input.url,
+          );
+          requests.push(url);
+          if (url.pathname === '/orgs/acme/repos')
+            return Promise.resolve(jsonResponse([{ full_name: 'acme/app' }]));
+          return Promise.resolve(emptyGithubFetch(input) ?? jsonResponse([]));
+        },
+      ),
+      { preconnect: vi.fn() },
+    );
+    for (const [kind, days, expected] of [
+      ['github.repo', 30, '2026-05-26T12:00:00.000Z'],
+      ['github.repo', 0, selectedAt.toISOString()],
+      ['github.org', 0, '2026-06-25T12:00:00.000Z'],
+    ] as const) {
+      requests.length = 0;
+      await githubProvider.backfill({
+        integration: {} as never,
+        tokens: installedTestTokens(),
+        selections: [{ kind, externalId: kind === 'github.org' ? 'acme' : 'acme/app', selectedAt }],
+        ctx: {
+          loadCursor: (key) => {
+            if (key === 'github.history') return Promise.resolve({ days, since: requested });
+            if (key === 'github.org:acme:repos')
+              return Promise.resolve({ repos: [], fetched_at: requested });
+            return Promise.resolve({});
+          },
+          saveCursor: vi.fn(),
+          recordAudit: vi.fn(),
+          persistTokens: vi.fn(),
+          writeEvents: vi.fn(),
+        },
+      });
+      expect(
+        requests
+          .find((url) => url.pathname.endsWith('/issues/comments'))
+          ?.searchParams.get('since'),
+      ).toBe(expected);
+    }
+  });
 
   it('shares same-second edited comment revision identities between webhook delivery and REST reconciliation', async () => {
     const createdAt = '2026-06-25T10:00:00Z';
@@ -3216,7 +3401,7 @@ describe('githubProvider.incrementalSync', () => {
   });
 
   it('checkpoints a later-page comment rate limit before retrying from a safe overlap', async () => {
-    const initialSince = '1970-01-01T00:00:00.000Z';
+    const initialSince = '2026-05-26T12:00:00.000Z';
     const firstSecond = '2026-06-10T12:00:00Z';
     const secondSecond = '2026-06-10T12:00:01Z';
     const cursors = new Map<string, TestGithubCursor>();
@@ -3508,7 +3693,7 @@ describe('githubProvider.incrementalSync', () => {
 
     expect(writeEvents.mock.calls.flatMap(([events]) => events)).toHaveLength(102);
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/repos/acme/app/commits?sha=main&per_page=100&page=2'),
+      expect.stringContaining('/repos/acme/app/commits?sha=sha-001&per_page=100&page=2'),
       expect.any(Object),
     );
     expect(savedCursor(saveCursor, 'github.repo:acme/app:commits')).toMatchObject({
@@ -3517,7 +3702,8 @@ describe('githubProvider.incrementalSync', () => {
   });
 
   it('uses commit ETags to skip unchanged commit reconciliation', async () => {
-    const commitPath = '/repos/acme/app/commits?sha=main&per_page=100&page=1';
+    const commitPath =
+      '/repos/acme/app/commits?sha=main&per_page=100&page=1&since=2026-05-26T12%3A00%3A00.000Z';
     const fetchMock = vi.fn<
       (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>
     >((input, init) => {
@@ -5063,7 +5249,7 @@ describe('githubProvider.incrementalSync', () => {
     });
   });
 
-  it('truncates oversized initial commit history and advances the high-water cursor', async () => {
+  it('checkpoints oversized initial commit history against its immutable head', async () => {
     const fetchMock = vi.fn<
       (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>
     >((input) => {
@@ -5072,7 +5258,11 @@ describe('githubProvider.incrementalSync', () => {
       const url = new URL(requestUrl);
       if (url.pathname.endsWith('/commits')) {
         return Promise.resolve(
-          jsonResponse(Array.from({ length: 100 }, (_, index) => commit(index + 1))),
+          jsonResponse(
+            url.searchParams.get('page') === '21'
+              ? [commit(2001)]
+              : Array.from({ length: 100 }, (_, index) => commit(index + 1)),
+          ),
         );
       }
       const base = emptyGithubFetch(input);
@@ -5097,8 +5287,32 @@ describe('githubProvider.incrementalSync', () => {
     });
 
     expect(recordAudit).toHaveBeenCalledWith(
-      'github_commit_history_truncated',
+      'github_initial_commit_checkpoint',
       expect.objectContaining({ repo: 'acme/app', pages: 20, highWaterSha: 'sha-001' }),
+    );
+    expect(savedCursor(saveCursor, 'github.repo:acme/app:commits')).toMatchObject({
+      initial_commit_scan: { head: 'sha-001', nextPage: 21 },
+    });
+    const saved = savedCursor(saveCursor, 'github.repo:acme/app:commits');
+    saveCursor.mockClear();
+    const writeEvents = vi.fn<SyncContext['writeEvents']>().mockResolvedValue([]);
+    await githubProvider.incrementalSync({
+      integration: {} as never,
+      tokens: installedTestTokens(),
+      selections: [{ kind: 'github.repo', externalId: 'acme/app' }],
+      target: { resourceType: 'github.repo', externalId: 'acme/app', surface: 'commits' },
+      ctx: {
+        writeEvents,
+        recordAudit,
+        saveCursor,
+        loadCursor: (key) => Promise.resolve(key === 'github.repo:acme/app:commits' ? saved : {}),
+        persistTokens: vi.fn(),
+      },
+    });
+    expect(writeEvents.mock.calls.flatMap(([events]) => events)).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('sha=sha-001&per_page=100&page=21'),
+      expect.any(Object),
     );
     expect(savedCursor(saveCursor, 'github.repo:acme/app:commits')).toMatchObject({
       last_sha: 'sha-001',

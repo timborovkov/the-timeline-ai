@@ -121,7 +121,6 @@ const SHEETS_BATCH_RANGE_LIMIT = 40;
 const MAX_HARVEST_BYTES = 20 * 1024 * 1024;
 /** Same page size and page cap as folder listing so comment/ACL fingerprints stay bounded. */
 const DRIVE_METADATA_PAGE_SIZE = '100';
-const DRIVE_METADATA_MAX_PAGES = 10;
 const FILE_FIELDS =
   'id,name,mimeType,modifiedTime,headRevisionId,md5Checksum,webViewLink,parents,driveId,owners(displayName,emailAddress),shortcutDetails(targetId,targetMimeType)';
 export const DRIVE_EVENT_CONTENT_MAX_CHARS = 4000;
@@ -333,37 +332,74 @@ function resourceFromFile(file: DriveFile): ProviderResource {
   };
 }
 
-async function listFolderChildren(
-  tokens: DriveTokens,
-  parentId: string,
+async function listDriveResources(
+  readPage: (
+    pageToken: string | undefined,
+  ) => Promise<{ resources: ProviderResource[]; nextPageToken?: string | undefined }>,
 ): Promise<ProviderResource[]> {
-  const items: ProviderResource[] = [];
-  let pageToken: string | undefined;
+  const resources: ProviderResource[] = [];
   const seen = new Set<string>();
-  let safety = 0;
-  while (safety++ < 10) {
+  let token: string | undefined;
+  do {
+    const page = await readPage(token);
+    resources.push(...page.resources);
+    token = page.nextPageToken;
+    if (token && seen.has(token)) throw new Error('Google Drive pagination cursor repeated');
+    if (token) seen.add(token);
+  } while (token);
+  return resources;
+}
+
+function listDriveFiles(tokens: DriveTokens, query: string, corpora?: string) {
+  return listDriveResources(async (pageToken) => {
     const page = await driveGet<{ files?: DriveFile[]; nextPageToken?: string }>(tokens, '/files', {
-      q: `'${driveQueryLiteral(parentId)}' in parents and trashed = false and (${supportedMimeQuery()})`,
+      q: query,
       fields: `files(${FILE_FIELDS}),nextPageToken`,
       pageSize: '100',
       supportsAllDrives: 'true',
       includeItemsFromAllDrives: 'true',
-      ...(pageToken ? { pageToken } : {}),
+      ...(corpora && { corpora }),
+      ...(pageToken && { pageToken }),
     });
-    for (const file of page.files ?? []) {
-      if (
-        file.mimeType === 'application/vnd.google-apps.folder' ||
-        isSupportedDriveMimeType(file.mimeType)
-      ) {
-        items.push(resourceFromFile(file));
-      }
-    }
-    if (!page.nextPageToken) return items;
-    if (seen.has(page.nextPageToken)) throw new Error('Google Drive pagination cursor repeated');
-    seen.add(page.nextPageToken);
-    pageToken = page.nextPageToken;
-  }
-  throw new Error('Google Drive folder exceeded the page limit; search for a specific source');
+    return {
+      resources: (page.files ?? [])
+        .filter(
+          (file) =>
+            file.mimeType === 'application/vnd.google-apps.folder' ||
+            isSupportedDriveMimeType(file.mimeType),
+        )
+        .map(resourceFromFile),
+      nextPageToken: page.nextPageToken,
+    };
+  });
+}
+
+function listSharedDrives(tokens: DriveTokens, q?: string) {
+  return listDriveResources(async (pageToken) => {
+    const page = await driveGet<{
+      drives?: { id: string; name: string }[];
+      nextPageToken?: string;
+    }>(tokens, '/drives', {
+      pageSize: '100',
+      ...(q && { q }),
+      ...(pageToken && { pageToken }),
+    });
+    return {
+      resources: (page.drives ?? []).map((drive) => ({
+        externalId: drive.id,
+        label: drive.name,
+        kind: DRIVE_SHARED_DRIVE_KIND,
+      })),
+      nextPageToken: page.nextPageToken,
+    };
+  });
+}
+
+function listFolderChildren(tokens: DriveTokens, parentId: string) {
+  return listDriveFiles(
+    tokens,
+    `'${driveQueryLiteral(parentId)}' in parents and trashed = false and (${supportedMimeQuery()})`,
+  );
 }
 
 async function searchDriveResources(
@@ -372,40 +408,18 @@ async function searchDriveResources(
 ): Promise<ProviderResource[]> {
   const needle = driveQueryLiteral(query.trim().slice(0, 100));
   if (!needle) return [];
-  const page = await driveGet<{ files?: DriveFile[] }>(tokens, '/files', {
-    q: `trashed = false and name contains '${needle}' and (${supportedMimeQuery()})`,
-    fields: `files(${FILE_FIELDS})`,
-    pageSize: '50',
-    corpora: 'user',
-    supportsAllDrives: 'true',
-    includeItemsFromAllDrives: 'true',
-  });
-  const items: ProviderResource[] = [];
-  for (const file of page.files ?? []) {
-    if (
-      file.mimeType === 'application/vnd.google-apps.folder' ||
-      isSupportedDriveMimeType(file.mimeType)
-    ) {
-      items.push(resourceFromFile(file));
-    }
-  }
+  const items = await listDriveFiles(
+    tokens,
+    `trashed = false and name contains '${needle}' and (${supportedMimeQuery()})`,
+    'user',
+  );
   try {
-    const drives = await driveGet<{ drives?: { id: string; name: string }[] }>(tokens, '/drives', {
-      pageSize: '100',
-      q: `name contains '${needle}'`,
-    });
-    for (const drive of drives.drives ?? []) {
-      items.push({
-        externalId: drive.id,
-        label: drive.name,
-        kind: DRIVE_SHARED_DRIVE_KIND,
-      });
-    }
+    return items.concat(await listSharedDrives(tokens, `name contains '${needle}'`));
   } catch (error) {
     if (isProviderRateLimitError(error)) throw error;
     log.warn({ err: error }, 'drive shared-drive search failed');
+    return items;
   }
-  return items;
 }
 
 async function validateDriveResourceSelections(
@@ -456,28 +470,10 @@ async function validateDriveResourceSelections(
 }
 
 async function listTopLevelResources(tokens: DriveTokens): Promise<ProviderResource[]> {
-  const items: ProviderResource[] = [
+  return [
     { externalId: 'root', label: 'My Drive (root)', kind: DRIVE_FOLDER_KIND },
+    ...(await listSharedDrives(tokens)),
   ];
-  let pageToken: string | undefined;
-  const seen = new Set<string>();
-  for (let page = 0; page < 100; page++) {
-    const drives = await driveGet<{
-      drives?: { id: string; name: string }[];
-      nextPageToken?: string;
-    }>(tokens, '/drives', {
-      pageSize: '100',
-      ...(pageToken ? { pageToken } : {}),
-    });
-    for (const drive of drives.drives ?? []) {
-      items.push({ externalId: drive.id, label: drive.name, kind: DRIVE_SHARED_DRIVE_KIND });
-    }
-    if (!drives.nextPageToken) return items;
-    if (seen.has(drives.nextPageToken)) throw new Error('Google Drive pagination cursor repeated');
-    seen.add(drives.nextPageToken);
-    pageToken = drives.nextPageToken;
-  }
-  throw new Error('Google Drive resource list exceeded the page limit');
 }
 
 async function resolveDriveScope(
@@ -835,8 +831,7 @@ async function paginateDriveList<TItem>(
   const items: TItem[] = [];
   let pageToken: string | undefined;
   const seen = new Set<string>();
-  let safety = 0;
-  while (safety++ < DRIVE_METADATA_MAX_PAGES) {
+  for (;;) {
     const page = await driveGetOptional<Record<string, unknown>>(tokens, path, {
       ...params,
       pageSize: DRIVE_METADATA_PAGE_SIZE,
@@ -849,7 +844,6 @@ async function paginateDriveList<TItem>(
     seen.add(next);
     pageToken = next;
   }
-  throw new Error('Drive metadata list exceeded the page limit');
 }
 
 async function listDriveComments(tokens: DriveTokens, fileId: string): Promise<DriveComment[]> {

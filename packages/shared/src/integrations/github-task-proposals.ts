@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
   agentSuggestionItems,
   agentSuggestions,
@@ -5,6 +7,7 @@ import {
   artifactEvidenceAssociations,
   entities,
   integrations,
+  integrationSelections,
   providerConnections,
   rawEvents,
   teamMembers,
@@ -33,9 +36,6 @@ import { rawEventIsActive } from '#src/visibility.js';
 const log = childLogger('integrations:github-task-proposals');
 const PSEUDO_USER = NIL_UUID;
 const OPEN_TASK_STATUSES_EXCLUDED = ['done', 'cancelled', 'canceled', 'shipped'] as const;
-const TASK_CANDIDATE_LIMIT = 500;
-const PENDING_CREATE_LIMIT = 200;
-const CLUSTER_SCAN_LIMIT = 200;
 const GITHUB_DISPLAY_NAME_LOGIN = /^GitHub\s+[—–-]\s+(\S+)$/u;
 const GITHUB_PULL_REQUEST_EVENT_TYPES = new Set([
   'pr.merged',
@@ -327,8 +327,19 @@ function isNativeTrackerCompletion(work: CapturedWorkItem): boolean {
     ((work.provider === 'linear' && work.eventType === 'issue.completed') ||
       (work.provider === 'monday' && work.eventType === 'item.updated') ||
       (work.provider === 'github' &&
-        work.github?.kind === 'issue' &&
-        work.eventType === 'issue.closed'))
+        ((work.github?.kind === 'issue' && work.eventType === 'issue.closed') ||
+          isMergedPullRequest(work))))
+  );
+}
+
+function isMergedPullRequest(
+  work: CapturedWorkItem,
+): work is CapturedWorkItem & { github: GithubWorkItem } {
+  return (
+    work.github?.kind === 'pull_request' &&
+    work.status === 'done' &&
+    ['pr.merged', 'pull_request.merged'].includes(work.eventType) &&
+    work.externalId === `${work.github.repo}#${work.github.number}`
   );
 }
 
@@ -354,13 +365,19 @@ export async function verifyNativeTrackerCompletion(
     null,
     true,
   );
-  if (candidates.length >= TASK_CANDIDATE_LIMIT) return false;
   const matches = matchOpenTasksToCapturedWorkItem(
     work,
     candidates.filter((task) => task.archivedAt === null),
   );
   const match = matches.length === 1 ? matches[0] : undefined;
   if (match?.task.id !== taskId || match.match === 'title') return false;
+  if (isMergedPullRequest(work) && match.match === 'alias') {
+    const identities = [work.externalId, `PR-${work.github.repo}-${work.github.number}`].map(
+      (alias) => alias.toLowerCase(),
+    );
+    if (!stringArray(match.task.aliases).some((alias) => identities.includes(alias.toLowerCase())))
+      return false;
+  }
   const taskMetadata = recordFromUnknown(match.task.metadata);
   const sourceMetadata = recordFromUnknown(source.metadata);
   if (
@@ -419,8 +436,16 @@ export async function verifyNativeTrackerCompletion(
                     ${rawEvents.sourceMetadata}->>'external_object_id',
                     ${rawEvents.sourceMetadata}->>'externalObjectId') = ${work.externalId}`,
         sql`${rawEvents.id} <> ${source.id}`,
+        isMergedPullRequest(work)
+          ? sql`not (
+          coalesce(${rawEvents.sourceMetadata}->>'event_type', '') in ('pr.merged', 'pull_request.merged')
+          and coalesce(${rawEvents.sourceMetadata}->'object_map'->>'status', '') = 'done'
+          and ${rawEvents.occurredAt} = ${source.occurredAt.toISOString()}::timestamptz
+        )`
+          : undefined,
         sql`${rawEvents.occurredAt} >= ${source.occurredAt.toISOString()}::timestamptz`,
-        sql`coalesce(${rawEvents.sourceMetadata}->>'signal_class', '') <> 'pulse'`,
+        sql`coalesce(${rawEvents.sourceMetadata}->>'signal_class','captured_work') = 'captured_work'`,
+        sql`(${rawEvents.sourceMetadata}->>'integration_id') IS NOT DISTINCT FROM ${stringValue(recordFromUnknown(source.metadata).integration_id) ?? null}`,
       ),
     )
     .limit(1);
@@ -475,16 +500,27 @@ export async function enqueueGithubTaskProposalJob(input: {
 }
 
 export async function proposeGithubTaskUpdatesForExternalObject(input: {
+  integrationId: string;
   db: Db;
   teamId: string;
   externalObjectId: string;
 }): Promise<number> {
-  const scope = withTeam(input.db, input.teamId, PSEUDO_USER, { skipMembershipCheck: true });
-  const [row] = await scope.timeline.listEvents({
-    source: 'integration',
-    externalObjectId: input.externalObjectId,
-    limit: 1,
-  });
+  const [row] = await input.db
+    .select()
+    .from(rawEvents)
+    .where(
+      and(
+        eq(rawEvents.teamId, input.teamId),
+        eq(rawEvents.visibility, 'team'),
+        eq(rawEvents.source, 'integration'),
+        rawEventIsActive(),
+        sql`${rawEvents.sourceMetadata}->>'integration_id' = ${input.integrationId}`,
+        sql`${rawEvents.sourceMetadata}->>'external_object_id' = ${input.externalObjectId}`,
+        sql`coalesce(${rawEvents.sourceMetadata}->>'signal_class','captured_work') = 'captured_work'`,
+      ),
+    )
+    .orderBy(desc(rawEvents.occurredAt), desc(rawEvents.createdAt), desc(rawEvents.id))
+    .limit(1);
   if (!row) return 0;
   return proposeGithubTaskUpdatesFromRawEvent({
     db: input.db,
@@ -499,91 +535,97 @@ export async function proposeGithubTaskUpdatesForTeam(input: {
   restrictToObjectId?: string;
   restrictToExternalObjectId?: string;
 }): Promise<number> {
-  const clusterRows = await input.db
-    .select({
-      clusterId: artifactClusters.id,
-      status: artifactClusters.status,
-      canonicalName: artifactClusters.canonicalName,
-      canonicalEntityId: artifactClusters.canonicalEntityId,
-      rawEventId: artifactEvidenceAssociations.rawEventId,
-      metadata: artifactEvidenceAssociations.metadata,
-    })
-    .from(artifactEvidenceAssociations)
-    .innerJoin(artifactClusters, eq(artifactClusters.id, artifactEvidenceAssociations.clusterId))
-    .where(
-      and(
-        eq(artifactEvidenceAssociations.teamId, input.teamId),
-        eq(artifactClusters.teamId, input.teamId),
-        isNull(artifactClusters.archivedAt),
-        eq(artifactClusters.artifactType, 'task'),
-        or(
-          sql`${artifactEvidenceAssociations.metadata} ->> 'signal_class' = 'captured_work'`,
-          sql`${artifactEvidenceAssociations.metadata} ->> 'provider' in ('github', 'linear', 'monday')`,
+  const metadata = artifactEvidenceAssociations.metadata;
+  const externalObjectId = sql<string>`${metadata}->>'external_object_id'`;
+  let after: string | undefined;
+  let created = 0;
+  for (;;) {
+    const batch = await input.db
+      .selectDistinctOn([externalObjectId], {
+        externalObjectId,
+        clusterId: artifactClusters.id,
+        status: artifactClusters.status,
+        canonicalName: artifactClusters.canonicalName,
+        canonicalEntityId: artifactClusters.canonicalEntityId,
+        rawEventId: artifactEvidenceAssociations.rawEventId,
+        metadata: artifactEvidenceAssociations.metadata,
+      })
+      .from(artifactEvidenceAssociations)
+      .innerJoin(artifactClusters, eq(artifactClusters.id, artifactEvidenceAssociations.clusterId))
+      .where(
+        and(
+          eq(artifactEvidenceAssociations.teamId, input.teamId),
+          eq(artifactClusters.teamId, input.teamId),
+          isNull(artifactClusters.archivedAt),
+          sql`${externalObjectId} <> ''`,
+          after ? sql`${externalObjectId} > ${after}` : undefined,
+          eq(artifactClusters.artifactType, 'task'),
+          or(
+            sql`${artifactEvidenceAssociations.metadata} ->> 'signal_class' = 'captured_work'`,
+            sql`${artifactEvidenceAssociations.metadata} ->> 'provider' in ('github', 'linear', 'monday')`,
+          ),
+          input.restrictToExternalObjectId
+            ? sql`${artifactEvidenceAssociations.metadata} ->> 'external_object_id' = ${input.restrictToExternalObjectId}`
+            : undefined,
         ),
-        input.restrictToExternalObjectId
-          ? sql`${artifactEvidenceAssociations.metadata} ->> 'external_object_id' = ${input.restrictToExternalObjectId}`
-          : undefined,
+      )
+      .orderBy(
+        externalObjectId,
+        desc(artifactEvidenceAssociations.createdAt),
+        desc(artifactEvidenceAssociations.id),
+      )
+      .limit(200);
+    const last = batch.at(-1);
+    if (!last) break;
+    after = last.externalObjectId;
+    const rawEventIds = [
+      ...new Set(
+        batch.map((row) => row.rawEventId).filter((id): id is string => typeof id === 'string'),
       ),
-    )
-    .orderBy(desc(artifactEvidenceAssociations.createdAt))
-    .limit(CLUSTER_SCAN_LIMIT);
-  const latestByExternal = new Map<
-    string,
-    (typeof clusterRows)[number] & { externalObjectId: string }
-  >();
-  for (const row of clusterRows) {
-    const externalId = stringValue(recordFromUnknown(row.metadata).external_object_id);
-    if (!externalId || latestByExternal.has(externalId)) continue;
-    latestByExternal.set(externalId, { ...row, externalObjectId: externalId });
-  }
-  const rawEventIds = [
-    ...new Set(
-      [...latestByExternal.values()]
-        .map((row) => row.rawEventId)
-        .filter((id): id is string => typeof id === 'string'),
-    ),
-  ];
-  const rawEventRows =
-    rawEventIds.length > 0
-      ? await input.db
-          .select({
-            id: rawEvents.id,
-            contentText: rawEvents.contentText,
-            sourceMetadata: rawEvents.sourceMetadata,
-            visibility: rawEvents.visibility,
-          })
-          .from(rawEvents)
-          .where(
-            and(
-              eq(rawEvents.teamId, input.teamId),
-              inArray(rawEvents.id, rawEventIds),
-              eq(rawEvents.visibility, 'team'),
-            ),
-          )
-      : [];
-  const rawEventById = new Map(rawEventRows.map((row) => [row.id, row]));
-  const sources: GithubProposalSource[] = [];
-  for (const row of latestByExternal.values()) {
-    if (!row.rawEventId) continue;
-    const rawEvent = rawEventById.get(row.rawEventId);
-    if (!rawEvent) continue;
-    const workItem =
-      capturedWorkItemFromRawMetadata(rawEvent.sourceMetadata, rawEvent.contentText) ??
-      capturedWorkItemFromClusterRow(row);
-    if (!workItem) continue;
-    sources.push({
-      workItem,
-      rawEventId: rawEvent.id,
-      contentText: rawEvent.contentText ?? workItem.title,
-      canonicalEntityId: row.canonicalEntityId,
+    ];
+    const rawEventRows =
+      rawEventIds.length > 0
+        ? await input.db
+            .select({
+              id: rawEvents.id,
+              contentText: rawEvents.contentText,
+              sourceMetadata: rawEvents.sourceMetadata,
+              visibility: rawEvents.visibility,
+            })
+            .from(rawEvents)
+            .where(
+              and(
+                eq(rawEvents.teamId, input.teamId),
+                inArray(rawEvents.id, rawEventIds),
+                eq(rawEvents.visibility, 'team'),
+              ),
+            )
+        : [];
+    const rawEventById = new Map(rawEventRows.map((row) => [row.id, row]));
+    const sources: GithubProposalSource[] = [];
+    for (const row of batch) {
+      if (!row.rawEventId) continue;
+      const rawEvent = rawEventById.get(row.rawEventId);
+      if (!rawEvent) continue;
+      const workItem =
+        capturedWorkItemFromRawMetadata(rawEvent.sourceMetadata, rawEvent.contentText) ??
+        capturedWorkItemFromClusterRow(row);
+      if (!workItem) continue;
+      sources.push({
+        workItem,
+        rawEventId: rawEvent.id,
+        contentText: rawEvent.contentText ?? workItem.title,
+        canonicalEntityId: row.canonicalEntityId,
+      });
+    }
+    created += await proposeGithubTaskUpdates({
+      db: input.db,
+      teamId: input.teamId,
+      sources,
+      ...(input.restrictToObjectId ? { restrictToObjectId: input.restrictToObjectId } : {}),
     });
   }
-  return proposeGithubTaskUpdates({
-    db: input.db,
-    teamId: input.teamId,
-    sources,
-    ...(input.restrictToObjectId ? { restrictToObjectId: input.restrictToObjectId } : {}),
-  });
+  return created;
 }
 
 async function proposeGithubTaskUpdates(input: {
@@ -617,15 +659,17 @@ async function proposeGithubTaskUpdates(input: {
     ).filter((match) =>
       input.restrictToObjectId ? match.task.id === input.restrictToObjectId : true,
     );
-    const assigneeUserId = isNativeTrackerCompletion(source.workItem)
-      ? null
-      : resolveWorkItemAssignee(source.workItem, members, githubLoginsByUserId);
+    const mergedPullRequest = isMergedPullRequest(source.workItem);
+    const assigneeUserId =
+      isNativeTrackerCompletion(source.workItem) && !mergedPullRequest
+        ? null
+        : resolveWorkItemAssignee(source.workItem, members, githubLoginsByUserId);
     for (const match of entityMatches) {
       const plan = planGithubTaskProposal({
         workItem: source.workItem,
         task: match.task,
         match: match.match,
-        assigneeUserId,
+        assigneeUserId: mergedPullRequest && match.match !== 'title' ? null : assigneeUserId,
       });
       if (!plan) continue;
       try {
@@ -654,11 +698,7 @@ async function proposeGithubTaskUpdates(input: {
       source.workItem,
       pendingCreates.map((row) => row.task),
     );
-    if (
-      pendingMatches.length === 0 &&
-      tasks.length < TASK_CANDIDATE_LIMIT &&
-      pendingCreates.length < PENDING_CREATE_LIMIT
-    ) {
+    if (pendingMatches.length === 0) {
       // A failed ambiguous match is not proof that this is new work. Closed
       // and archived identities are checked separately before creation.
       const plausible = [...tasks, ...pendingCreates.map((row) => row.task)].some(
@@ -668,13 +708,27 @@ async function proposeGithubTaskUpdates(input: {
       );
       if (
         !plausible &&
-        (await proposeCompletedGithubTask(input.db, input.teamId, scope, source, assigneeUserId))
+        (await proposeCompletedGithubTask(
+          input.db,
+          input.teamId,
+          scope,
+          source,
+          mergedPullRequest ? null : assigneeUserId,
+        ))
       )
         created += 1;
     }
     for (const match of pendingMatches) {
       const pending = pendingCreates.find((row) => row.task.id === match.task.id);
       if (!pending || pending.editedByUser) continue;
+      if (
+        pending.suggestionDedupeKey ===
+        suggestionDedupeKey({
+          kind: 'github_completed_task',
+          externalId: source.workItem.externalId,
+        })
+      )
+        continue;
       const plan = planPendingCreateRefresh({
         workItem: source.workItem,
         pending,
@@ -706,20 +760,19 @@ async function proposeGithubTaskUpdates(input: {
   return created;
 }
 
-async function proposeCompletedGithubTask(
+async function completedGithubTaskPayload(
   db: Db,
   teamId: string,
   scope: ReturnType<typeof withTeam>,
   source: GithubProposalSource,
   assigneeUserId: string | null,
-): Promise<boolean> {
+  requireExactProject = false,
+) {
   const work = source.workItem;
-  if (work.github?.kind !== 'pull_request' || work.status !== 'done') return false;
-  // Query the external identity separately: closed history must not consume
-  // the bounded open-task recall budget. Include archived records for replay.
+  if (work.github?.kind !== 'pull_request' || work.status !== 'done') return null;
+  // Check closed and archived identities before creating a task from replayed evidence.
   const known = await loadOpenTaskCandidates(db, teamId, [source], null, true);
   if (
-    known.length >= TASK_CANDIDATE_LIMIT ||
     known.some((task) => {
       const matches = matchOpenTasksToCapturedWorkItem(work, [task]);
       if (matches.some((match) => match.match !== 'title')) return true;
@@ -732,13 +785,45 @@ async function proposeCompletedGithubTask(
       return matches.length > 0 && !otherPr;
     })
   )
-    return false;
-  const projects = await scope.objects.listObjects({
-    type: 'project',
-    archived: false,
-    limit: 501,
-  });
-  if (projects.length > 500) return false; // Never infer uniqueness from truncated recall.
+    return null;
+  const [link] = await db
+    .select({ id: integrationSelections.linkedObjectId })
+    .from(rawEvents)
+    .innerJoin(
+      integrations,
+      and(
+        eq(integrations.teamId, teamId),
+        eq(integrations.provider, 'github'),
+        sql`${integrations.id}::text = ${rawEvents.sourceMetadata}->>'integration_id'`,
+      ),
+    )
+    .innerJoin(
+      integrationSelections,
+      and(
+        eq(integrationSelections.integrationId, integrations.id),
+        eq(integrationSelections.selectionKind, 'github.repo'),
+        eq(integrationSelections.visibility, 'team'),
+        sql`lower(${integrationSelections.externalId})=lower(${work.github.repo})`,
+      ),
+    )
+    .where(
+      and(
+        eq(rawEvents.id, source.rawEventId),
+        eq(rawEvents.teamId, teamId),
+        eq(rawEvents.visibility, 'team'),
+      ),
+    )
+    .limit(1);
+  const linked = link?.id ? await scope.objects.getObject(link.id) : null;
+  if (link?.id && (!linked || linked.archivedAt || linked.type !== 'project')) return null;
+  const projects = linked
+    ? [linked]
+    : await scope.objects.listObjects({
+        type: 'project',
+        archived: false,
+        limit: 501,
+      });
+  if (projects.length > 500) return null; // Never infer uniqueness from truncated recall.
   const qualified = qualifyWorkspaceHubs({
     hubs: projects
       .filter((project) => !project.archivedAt)
@@ -751,8 +836,16 @@ async function proposeCompletedGithubTask(
       })),
     text: work.github.repo,
   });
-  const project = qualified.uniqueProject;
-  if (!project || ['shipped', 'cancelled'].includes(project.status)) return false;
+  const project = linked
+    ? { id: linked.id, name: linked.canonicalName, status: linked.status }
+    : qualified.uniqueProject;
+  if (!project || ['shipped', 'cancelled'].includes(project.status)) return null;
+  if (requireExactProject && !linked) {
+    const fullName = work.github.repo.toLowerCase();
+    const exact = qualified.uniqueProject;
+    if (!exact || ![exact.name, ...exact.aliases].some((name) => name.toLowerCase() === fullName))
+      return null;
+  }
   // Canonical uniqueness covers every unmerged task, including archived tasks
   // outside the provider-identity recall set. Reserve room for the distinguishing
   // repository/PR suffix before truncating long display titles.
@@ -805,7 +898,38 @@ async function proposeCompletedGithubTask(
     );
   const occupiedNames = new Set([...occupied, ...pending].map((row) => row.name.toLowerCase()));
   const canonicalName = names.find((name) => !occupiedNames.has(name.toLowerCase()));
-  if (!canonicalName) return false;
+  if (!canonicalName) return null;
+  return {
+    canonicalName,
+    status: 'done',
+    aliases: work.aliases,
+    parentObjectId: project.id,
+    projectName: project.name,
+    metadata: {
+      integration_provider: work.provider,
+      integration_external_id: work.externalId,
+      repository: work.github.repo,
+    },
+    ...(assigneeUserId ? { assigneeUserId } : {}),
+  };
+}
+
+async function proposeCompletedGithubTask(
+  db: Db,
+  teamId: string,
+  scope: ReturnType<typeof withTeam>,
+  source: GithubProposalSource,
+  assigneeUserId: string | null,
+): Promise<boolean> {
+  const work = source.workItem;
+  const proposedPayload = await completedGithubTaskPayload(
+    db,
+    teamId,
+    scope,
+    source,
+    assigneeUserId,
+  );
+  if (!proposedPayload) return false;
   const dedupeKey = suggestionDedupeKey({
     kind: 'github_completed_task',
     externalId: work.externalId,
@@ -826,27 +950,42 @@ async function proposeCompletedGithubTask(
         operation: 'create',
         targetKind: 'task',
         targetId: null,
-        title: canonicalName,
+        title: proposedPayload.canonicalName,
         description: truncate(source.contentText, 500),
         dedupeKey: `${dedupeKey}:item`,
         evidenceRawEventIds: [source.rawEventId],
-        proposedPayload: {
-          canonicalName,
-          status: 'done',
-          aliases: work.aliases,
-          parentObjectId: project.id,
-          projectName: project.name,
-          metadata: {
-            integration_provider: work.provider,
-            integration_external_id: work.externalId,
-            repository: work.github.repo,
-          },
-          ...(assigneeUserId ? { assigneeUserId } : {}),
-        },
+        proposedPayload,
       },
     ],
   });
   return true;
+}
+
+export async function verifyCompletedGithubTaskCreate(
+  db: Db,
+  teamId: string,
+  source: { id: string; text: string | null; metadata: unknown },
+  payload: Record<string, unknown>,
+  externalId: unknown,
+) {
+  const work = capturedWorkItemFromRawMetadata(source.metadata, source.text);
+  if (!work || !isMergedPullRequest(work) || work.externalId !== externalId) return false;
+  // The merge proves completion. Assignment inferred from an actor or display
+  // name needs a separate human decision.
+  const scope = withTeam(db, teamId, PSEUDO_USER, { skipMembershipCheck: true });
+  const expected = await completedGithubTaskPayload(
+    db,
+    teamId,
+    scope,
+    {
+      workItem: work,
+      rawEventId: source.id,
+      contentText: source.text ?? work.title,
+    },
+    null,
+    true,
+  );
+  return expected !== null && isDeepStrictEqual(payload, expected);
 }
 
 async function writeGithubTaskProposal(input: {
@@ -1397,8 +1536,7 @@ async function loadOpenTaskCandidates(
           : sql`lower(${entities.status}) not in ('done', 'cancelled', 'canceled', 'shipped')`,
         restrictToObjectId ? eq(entities.id, restrictToObjectId) : or(...identityClauses),
       ),
-    )
-    .limit(TASK_CANDIDATE_LIMIT);
+    );
   return rows.filter(
     (row) =>
       includeClosed || !OPEN_TASK_STATUSES_EXCLUDED.includes(row.status.toLowerCase() as never),
@@ -1431,8 +1569,7 @@ async function loadPendingTaskCreates(db: Db, teamId: string): Promise<PendingTa
         isNull(agentSuggestionItems.targetId),
       ),
     )
-    .orderBy(desc(agentSuggestionItems.updatedAt))
-    .limit(PENDING_CREATE_LIMIT);
+    .orderBy(desc(agentSuggestionItems.updatedAt));
   return rows.flatMap((row) => {
     const pending = pendingCreateFromRow(row);
     return pending ? [pending] : [];
@@ -1491,8 +1628,7 @@ async function loadTeamMembers(
     .select({ userId: teamMembers.userId, name: users.name, email: users.email })
     .from(teamMembers)
     .innerJoin(users, eq(users.id, teamMembers.userId))
-    .where(and(eq(teamMembers.teamId, teamId), isNull(teamMembers.removedAt)))
-    .limit(100);
+    .where(and(eq(teamMembers.teamId, teamId), isNull(teamMembers.removedAt)));
 }
 
 async function loadGithubLoginsByUserId(db: Db, teamId: string): Promise<Map<string, string[]>> {

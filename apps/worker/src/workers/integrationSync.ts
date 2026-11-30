@@ -12,6 +12,12 @@ import {
 } from '@timeline/shared';
 import { NIL_UUID } from '@timeline/shared/identifiers';
 import {
+  DEFAULT_GITHUB_HISTORY_DAYS,
+  githubHistoryCursorSchema,
+  historyResource,
+  supportsTeamHistory,
+} from '@timeline/shared/integrations/github-history';
+import {
   driveSyncIntentKind,
   driveTargetCompletesFeedRecovery,
 } from '@timeline/shared/integrations/google-drive-scheduling';
@@ -1040,9 +1046,63 @@ export async function runOneIntegration(
       );
     };
 
+    const boundedHistory =
+      integration.provider !== 'github' && supportsTeamHistory(integration.provider);
+    const history = boundedHistory
+      ? githubHistoryCursorSchema.safeParse(
+          await integrationsLib.adminLoadCursor(
+            db,
+            integrationId,
+            historyResource(integration.provider),
+          ),
+        ).data
+      : undefined;
+    const legacyHistory =
+      boundedHistory && !history
+        ? githubHistoryCursorSchema.safeParse(
+            await integrationsLib.adminLoadCursor(db, integrationId, 'sync.initial_history'),
+          ).data
+        : undefined;
+    const historySince = boundedHistory
+      ? (history?.since ??
+        legacyHistory?.since ??
+        new Date(Date.now() - DEFAULT_GITHUB_HISTORY_DAYS * 86_400_000).toISOString())
+      : undefined;
+    const selectionBounds = new Map<string, string>();
+    const days = history?.days ?? legacyHistory?.days ?? DEFAULT_GITHUB_HISTORY_DAYS;
+    for (const selection of allSelections) {
+      if (!selection.selectedAt || !historySince) continue;
+      const floor = new Date(selection.selectedAt.getTime() - days * 86_400_000).toISOString();
+      selectionBounds.set(
+        selection.kind + ':' + selection.externalId,
+        floor > historySince ? floor : historySince,
+      );
+    }
     const ctx: integrationsLib.SyncContext = {
+      forSource(kind, externalId) {
+        let floor = selectionBounds.get(kind + ':' + externalId);
+        if (kind === 'sentry.project') {
+          const org = selectionBounds.get('sentry.org:' + (externalId.split('/')[0] ?? ''));
+          if (org && (!floor || org < floor)) floor = org;
+        }
+        if (!floor || floor === historySince) return ctx;
+        const since = Date.parse(floor);
+        return {
+          ...ctx,
+          historySince: floor,
+          writeEvents: (events) =>
+            ctx.writeEvents(events.filter((event) => event.occurredAt.getTime() >= since)),
+        };
+      },
+      ...(historySince && { historySince }),
       async writeEvents(events) {
-        return integrationsLib.writeIntegrationEvents({ db, integration, events });
+        return integrationsLib.writeIntegrationEvents({
+          db,
+          integration,
+          events: historySince
+            ? events.filter((event) => event.occurredAt.getTime() >= Date.parse(historySince))
+            : events,
+        });
       },
       async recordAudit(auditKind, payload) {
         await integrationsLib.adminRecordAudit(db, integration.teamId, auditKind, payload, {
@@ -1098,6 +1158,12 @@ export async function runOneIntegration(
           }
         : {}),
     };
+    if (boundedHistory && !history && !legacyHistory && historySince) {
+      await ctx.saveCursor('sync.initial_history', {
+        days: DEFAULT_GITHUB_HISTORY_DAYS,
+        since: historySince,
+      });
+    }
     if (integration.provider === 'google_drive') {
       ctx.drive = createDriveCaptureServices({
         integrations: teamScope.integrations,

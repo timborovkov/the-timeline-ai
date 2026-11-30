@@ -72,6 +72,7 @@ interface SentryRelease {
 }
 
 interface SentryCursor {
+  history_since?: string;
   page?: { surface: 'issues' | 'releases'; next: string; latest: string; boundary?: string };
 
   issues_since?: string | undefined;
@@ -173,7 +174,6 @@ async function sentryGetAll<T>(tokens: SentryTokens, path: string): Promise<T[]>
   while (next) {
     const key = new URL(next, API_BASE + '/').href;
     if (visited.has(key)) throw new Error('Sentry pagination cursor repeated');
-    if (visited.size >= 100) throw new Error('Sentry resource list exceeded the page limit');
     visited.add(key);
     const page = await sentryGetPage(tokens, next);
     items.push(...(page.items as T[]));
@@ -892,13 +892,20 @@ async function syncSentryResources(
   const sentryTokens = await ensureAccessToken(tokens as SentryTokens, ctx);
   const projects = await selectedProjects(sentryTokens, selections, ctx);
   const continuations: SyncContinuation[] = [];
+  const root = ctx;
   for (const project of projects) {
+    const ctx = root.forSource?.('sentry.project', project) ?? root;
     const [orgSlug, projectSlug] = project.split('/');
     if (!orgSlug || !projectSlug) continue;
     const cursor = (await ctx.loadCursor(`sentry.project:${project}`)) as SentryCursor;
-    if (full && !cursor.page) {
-      delete cursor.issues_since;
-      delete cursor.releases_since;
+    const changed = Boolean(ctx.historySince && ctx.historySince !== cursor.history_since);
+    if (changed && ctx.historySince) {
+      delete cursor.page;
+      cursor.history_since = ctx.historySince;
+    }
+    if (changed || (full && !cursor.page)) {
+      cursor.issues_since = ctx.historySince;
+      cursor.releases_since = ctx.historySince;
     }
     continuations.push(...(await syncProject(sentryTokens, orgSlug, projectSlug, cursor, ctx)));
   }
