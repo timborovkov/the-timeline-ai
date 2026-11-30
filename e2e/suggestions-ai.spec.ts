@@ -403,12 +403,23 @@ test('shows coverage, diagnostics and an interrupted workflow on reload', async 
   });
   const desktop = await newSignedInPage(browser, 'owner');
   try {
+    await desktop.emulateMedia({ colorScheme: 'dark' });
     await desktop.goto(`/app/chat?session=${session.id}`);
+    const header = desktop
+      .locator('header')
+      .filter({ has: desktop.getByRole('heading', { name: 'Ask', exact: true }) });
+    const transcript = desktop.getByRole('region', { name: 'Conversation transcript' });
+    const headerBox = await header.boundingBox();
+    const scrollBox = await transcript.boundingBox();
+    expect(scrollBox!.y).toBe(headerBox!.y + headerBox!.height);
     await desktop.getByText('Sources checked · partial coverage', { exact: true }).click();
     await expect(desktop.getByText('Still indexing', { exact: false })).toBeVisible();
     await expect(desktop.getByText('Document v4', { exact: false })).toBeVisible();
     await screenshot(desktop, info, 'answer-source-coverage');
-    await desktop.getByRole('link', { name: 'Report an issue' }).click();
+    const reportLink = desktop.getByRole('link', { name: 'Report an issue' });
+    const inputBox = await desktop.getByRole('textbox', { name: 'Ask the timeline' }).boundingBox();
+    expect((await reportLink.boundingBox())!.y).toBeGreaterThan(inputBox!.y + inputBox!.height);
+    await reportLink.click();
     await desktop
       .getByLabel('Issue with the answer (optional)')
       .selectOption('wrong_document_version');
@@ -423,6 +434,7 @@ test('shows coverage, diagnostics and an interrupted workflow on reload', async 
   });
   try {
     const page = await mobile.newPage();
+    await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto(`/app/chat?session=${session.id}`);
     // Visible label is aria-hidden; the accessible name lives in the sr-only twin.
     await expect(
