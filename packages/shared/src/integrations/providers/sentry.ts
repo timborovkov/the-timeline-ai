@@ -72,6 +72,7 @@ interface SentryRelease {
 }
 
 interface SentryCursor {
+  history_since?: string;
   page?: { surface: 'issues' | 'releases'; next: string; latest: string; boundary?: string };
 
   issues_since?: string | undefined;
@@ -896,9 +897,14 @@ async function syncSentryResources(
     const [orgSlug, projectSlug] = project.split('/');
     if (!orgSlug || !projectSlug) continue;
     const cursor = (await ctx.loadCursor(`sentry.project:${project}`)) as SentryCursor;
-    if (full && !cursor.page) {
-      delete cursor.issues_since;
-      delete cursor.releases_since;
+    const changed = Boolean(ctx.historySince && ctx.historySince !== cursor.history_since);
+    if (changed && ctx.historySince) {
+      delete cursor.page;
+      cursor.history_since = ctx.historySince;
+    }
+    if (changed || (full && !cursor.page)) {
+      cursor.issues_since = ctx.historySince;
+      cursor.releases_since = ctx.historySince;
     }
     continuations.push(...(await syncProject(sentryTokens, orgSlug, projectSlug, cursor, ctx)));
   }

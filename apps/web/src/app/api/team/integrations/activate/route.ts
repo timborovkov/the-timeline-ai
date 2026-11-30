@@ -17,6 +17,7 @@ export const dynamic = 'force-dynamic';
 const activateSchema = z.object({
   providerConnectionId: z.uuid(),
   resourceShareIds: z.array(z.uuid()),
+  historyDays: githubHistoryDaysSchema.optional(),
   githubHistoryDays: githubHistoryDaysSchema.optional(),
 });
 

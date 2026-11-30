@@ -1541,6 +1541,7 @@ export async function processSuggestionJobForTests(
     });
     if (!slot.allowed) return { delayed: true, retryAfterMs: slot.retryAfterMs };
     await integrations.proposeGithubTaskUpdatesForExternalObject({
+      integrationId: data.integrationId,
       db: deps.db,
       teamId: data.teamId,
       externalObjectId: data.externalObjectId,

@@ -131,6 +131,7 @@ export interface HarvestDocumentInput {
 }
 
 export interface SyncContext {
+  historySince?: string;
   /**
    * Persist a batch of events. Idempotent — duplicate dedup_keys are
    * silently skipped. Returns the ids of the newly inserted raw_events

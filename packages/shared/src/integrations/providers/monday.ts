@@ -234,6 +234,7 @@ interface MondayDoc {
 }
 
 interface MondayCursor {
+  history_since?: string;
   activity_since?: string | undefined;
   activity_after_id?: string | undefined;
   activity_seen_ids?: string[] | undefined;
@@ -280,6 +281,7 @@ function isMondayStatusColumnType(type: string | null | undefined): boolean {
 }
 
 interface MondayConversationCursor {
+  history_since?: string;
   update_boundary?: MondayUpdateBoundary;
   update_page_hint?: number;
   reply_next_pages?: Record<string, number>;
@@ -713,8 +715,16 @@ function parseActivityData(data?: string | null): Record<string, unknown> {
 }
 
 function mondayStatus(text?: string | null): NonNullable<ObjectMapping['status']> {
-  const lowered = text?.toLowerCase() ?? '';
-  if (lowered.includes('done') || lowered.includes('complete') || lowered.includes('won')) {
+  const value = text?.startsWith('{') ? parseActivityData(text) : null;
+  const label = value && typeof value === 'object' && 'label' in value ? value.label : null;
+  const statusText =
+    typeof label === 'string'
+      ? label
+      : label && typeof label === 'object' && 'text' in label && typeof label.text === 'string'
+        ? label.text
+        : text;
+  const lowered = statusText?.trim().toLowerCase() ?? '';
+  if (['done', 'complete', 'completed', 'won', 'closed won'].includes(lowered)) {
     return 'done';
   }
   if (lowered.includes('working') || lowered.includes('progress') || lowered.includes('active')) {
@@ -1708,6 +1718,7 @@ function mondayConversationCursor(value: unknown): MondayConversationCursor {
   const updatePageHint = positiveConversationPage(input.update_page_hint, 1);
   const legacyUpdatePage = positiveConversationPage(input.update_next_page, 2);
   return {
+    ...(typeof input.history_since === 'string' && { history_since: input.history_since }),
     ...(updateBoundary ? { update_boundary: updateBoundary } : {}),
     ...(updatePageHint ? { update_page_hint: updatePageHint } : {}),
     ...(Object.keys(replyNextPages).length > 0 ? { reply_next_pages: replyNextPages } : {}),
@@ -1974,16 +1985,17 @@ async function hydrateItemConversationsForSync(
   options?: { includeUpdatePages?: boolean; maxConversationEvents?: number },
 ): Promise<HydratedMondayConversations & { progress: MondayConversationProgress }> {
   const cursorKey = mondayConversationCursorKey(boardId, item.id);
-  const previous = mondayConversationCursor(await ctx.loadCursor(cursorKey));
+  const saved = mondayConversationCursor(await ctx.loadCursor(cursorKey));
+  const previous = ctx.historySince && saved.history_since !== ctx.historySince ? {} : saved;
   const hydrated = await hydrateItemConversations(tokens, item, previous, options);
   return {
     ...hydrated,
     progress: {
       cursorKey,
-      cursor: hydrated.cursor,
+      cursor: { ...hydrated.cursor, ...(ctx.historySince && { history_since: ctx.historySince }) },
       continuations: hydrated.continuations,
       shouldPersist:
-        hasMondayConversationCursor(previous) || hasMondayConversationCursor(hydrated.cursor),
+        hasMondayConversationCursor(saved) || hasMondayConversationCursor(hydrated.cursor),
     },
   };
 }
@@ -2221,6 +2233,7 @@ async function syncWorkDoc(
     return;
   }
   const event = docEvent(doc);
+  if (ctx.historySince && event.occurredAt.getTime() < Date.parse(ctx.historySince)) return;
   const eventIds = await ctx.writeEvents([event]);
   const docSince = event.occurredAt.toISOString();
   if (ctx.harvestDocument && (eventIds.length > 0 || cursor.doc_since !== docSince)) {
@@ -2653,10 +2666,14 @@ async function syncBoard(
       },
     };
   }
+  if (options.ctx.historySince && cursor.history_since !== options.ctx.historySince) {
+    cursor = { item_lifecycles: cursor.item_lifecycles };
+  }
   const resumingBackfill = options.incremental && cursor.activity_scan_kind === 'backfill';
   const from =
     (resumingBackfill ? cursor.activity_scan_from : undefined) ??
-    cursor.activity_since ??
+    (options.incremental ? cursor.activity_since : undefined) ??
+    options.ctx.historySince ??
     new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const to = (resumingBackfill ? cursor.activity_scan_to : undefined) ?? new Date().toISOString();
   const activityComplete = resumingBackfill && cursor.activity_backfill_complete;
@@ -2665,7 +2682,9 @@ async function syncBoard(
   const itemInput = {
     ...(options.incremental && !resumingBackfill && cursor.item_since
       ? { updatedSince: cursor.item_since }
-      : {}),
+      : options.ctx.historySince
+        ? { updatedSince: options.ctx.historySince }
+        : {}),
     ...(pageCursor ? { pageCursor } : {}),
     ...(board.hierarchy_type === 'multi_level' ? { allItems: true } : {}),
   };
@@ -2811,6 +2830,7 @@ async function syncBoard(
       cursorRestarted: Boolean(itemBatch.restarted),
     },
     cursor: {
+      ...(options.ctx.historySince && { history_since: options.ctx.historySince }),
       activity_since: hasMoreActivity ? cursor.activity_since : to,
       ...(hasMoreActivity && cursor.activity_after_id
         ? { activity_after_id: cursor.activity_after_id }

@@ -7,3 +7,11 @@ export const githubHistoryCursorSchema = z.object({
   days: githubHistoryDaysSchema,
   since: z.iso.datetime(),
 });
+
+export function supportsTeamHistory(provider: string): boolean {
+  return ['github', 'slack', 'linear', 'monday', 'sentry', 'hubspot', 'notion'].includes(provider);
+}
+
+export function historyResource(provider: string): string {
+  return provider + '.history';
+}

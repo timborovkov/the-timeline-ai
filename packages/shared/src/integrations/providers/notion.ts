@@ -81,6 +81,7 @@ const availability = z.object({
   generation: z.number().int().nonnegative(),
 });
 const checkpoint = z.object({
+  historySince: z.string().optional(),
   since: z.string().optional(),
   next: z.string().optional(),
   latest: z.string().optional(),
@@ -411,6 +412,8 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
     const observations: IntegrationEvent[] = [];
     for (const item of comments) {
       openIds.add(item.id);
+      if (ctx.historySince && Date.parse(item.last_edited_time) < Date.parse(ctx.historySince))
+        continue;
       const value = flatten(item.rich_text);
       const fingerprint = createHash('sha256')
         .update(JSON.stringify([item.last_edited_time, value]))
@@ -466,6 +469,7 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
       await ctx.writeEvents(observations);
       await ctx.saveCursor(commentKey, commentStates);
     }
+    if (ctx.historySince && Date.parse(p.last_edited_time) < Date.parse(ctx.historySince)) return;
     const dataSourceId = verified.parent.data_source_id ?? null;
     const parentLossGeneration = dataSourceId ? await lastParentLoss(dataSourceId) : 0;
     // A successful read after parent loss witnesses this page again, even if its contents are identical.
@@ -608,7 +612,8 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
       await ctx.saveCursor(key, {});
       continue;
     }
-    const prior = checkpoint.parse((await ctx.loadCursor(key)) ?? {});
+    const saved = checkpoint.parse((await ctx.loadCursor(key)) ?? {});
+    const prior = saved.historySince === ctx.historySince ? saved : {};
     // Comments can change without advancing a row's last_edited_time. A new recovery pass visits every row.
     let since = prior.next || prior.latest ? prior.since : undefined;
     let next = prior.next;
@@ -664,9 +669,11 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
         break;
       }
       if (ctx.saveCursorWithContinuations) {
-        await ctx.saveCursorWithContinuations(key, { since, next, latest }, [
-          { resourceType: selection.kind, externalId: id },
-        ]);
+        await ctx.saveCursorWithContinuations(
+          key,
+          { since, next, latest, ...(ctx.historySince && { historySince: ctx.historySince }) },
+          [{ resourceType: selection.kind, externalId: id }],
+        );
         break;
       }
     }

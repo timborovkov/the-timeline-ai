@@ -209,7 +209,11 @@ beforeEach(() => {
   fakes.adminRecordAudit.mockResolvedValue(undefined);
   fakes.adminLoadCursor.mockImplementation((_db, _id, resource) =>
     Promise.resolve(
-      resource === 'slack.webhook' ? { verified_at: '2026-06-28T00:00:00.000Z', app_id: 'A1' } : {},
+      resource.endsWith('.history')
+        ? { days: 30, since: '2026-06-01T00:00:00.000Z' }
+        : resource === 'slack.webhook'
+          ? { verified_at: '2026-06-28T00:00:00.000Z', app_id: 'A1' }
+          : {},
     ),
   );
   fakes.adminSaveCursor.mockResolvedValue(undefined);
@@ -2168,9 +2172,11 @@ describe('runOneIntegration attention classification', () => {
     ]);
     fakes.adminLoadCursor.mockImplementation((_db, _id, resource) =>
       Promise.resolve(
-        resource === 'slack.webhook'
-          ? { verified_at: '2026-06-28T00:00:00Z', app_id: 'A1' }
-          : { latest_ts: '1781999999.000000' },
+        resource === 'slack.history'
+          ? { days: 30, since: '2026-06-01T00:00:00.000Z' }
+          : resource === 'slack.webhook'
+            ? { verified_at: '2026-06-28T00:00:00Z', app_id: 'A1' }
+            : { latest_ts: '1781999999.000000', history_since: '2026-06-01T00:00:00.000Z' },
       ),
     );
     fakes.getProvider.mockReturnValueOnce(integrations.slackProvider);
@@ -2242,6 +2248,7 @@ describe('runOneIntegration attention classification', () => {
       INTEGRATION_ID,
       'slack.channel:C123',
       {
+        history_since: '2026-06-01T00:00:00.000Z',
         latest_ts: '1782000000.000100',
         initialized: true,
         history_page: undefined,
@@ -2256,6 +2263,7 @@ describe('runOneIntegration attention classification', () => {
         {
           resourceType: 'slack.channel:C123',
           cursor: {
+            history_since: '2026-06-01T00:00:00.000Z',
             latest_ts: '1782000000.000100',
             initialized: true,
             history_page: undefined,

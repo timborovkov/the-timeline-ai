@@ -40,11 +40,12 @@ import { decryptJson, encryptJson } from '#src/crypto/secrets.js';
 import { getEnv } from '#src/env.js';
 import {
   DEFAULT_GITHUB_HISTORY_DAYS,
-  GITHUB_HISTORY_RESOURCE,
+  historyResource,
+  supportsTeamHistory,
   githubHistoryDaysSchema,
   githubHistoryCursorSchema,
 } from '#src/integrations/github-history.js';
-import { linkSelectedGithubProjects } from '#src/integrations/github-projects.js';
+import { linkSelectedSoftwareProjects } from '#src/integrations/github-projects.js';
 import {
   cleanupUncoveredDriveTrackedFiles,
   deleteDriveSnapshotsForFile as deleteDriveFileSnapshots,
@@ -1860,6 +1861,7 @@ export function createIntegrationScope(deps: {
   async function activateSharedResources(input: {
     providerConnectionId: string;
     resourceShareIds: string[];
+    historyDays?: number;
     githubHistoryDays?: number;
   }): Promise<
     IntegrationRow & {
@@ -2019,26 +2021,28 @@ export function createIntegrationScope(deps: {
       const integration = integrationRows[0];
       if (!integration) throw new Error('Failed to activate sources');
       let historyExpanded = false;
-      if (connection.provider === 'github' && shares.length > 0) {
+      if (supportsTeamHistory(connection.provider) && shares.length > 0) {
         const [state] = await tx
           .select({ cursor: integrationSyncState.cursor })
           .from(integrationSyncState)
           .where(
             and(
               eq(integrationSyncState.integrationId, integration.id),
-              eq(integrationSyncState.resourceType, GITHUB_HISTORY_RESOURCE),
+              eq(integrationSyncState.resourceType, historyResource(connection.provider)),
             ),
           );
         const prior = githubHistoryCursorSchema.safeParse(state?.cursor).data;
         const previousDays = prior?.days ?? DEFAULT_GITHUB_HISTORY_DAYS;
-        const days = githubHistoryDaysSchema.parse(input.githubHistoryDays ?? previousDays);
+        const days = githubHistoryDaysSchema.parse(
+          input.historyDays ?? input.githubHistoryDays ?? previousDays,
+        );
         if (!prior || days !== previousDays) {
           const cursor = { days, since: new Date(Date.now() - days * 86_400_000).toISOString() };
           await tx
             .insert(integrationSyncState)
             .values({
               integrationId: integration.id,
-              resourceType: GITHUB_HISTORY_RESOURCE,
+              resourceType: historyResource(connection.provider),
               cursor,
             })
             .onConflictDoUpdate({
@@ -2132,12 +2136,13 @@ export function createIntegrationScope(deps: {
           })),
         );
       }
-      if (connection.provider === 'github')
-        await linkSelectedGithubProjects(
+      if (connection.provider === 'github' || connection.provider === 'sentry')
+        await linkSelectedSoftwareProjects(
           tx as unknown as Db,
           teamId,
           userId,
           integration.id,
+          connection.provider,
           db,
           postCommitEffects,
         );
@@ -2198,6 +2203,9 @@ export function createIntegrationScope(deps: {
         metadata: {
           field: 'active_source_paths',
           selection_count: shares.length,
+          ...(supportsTeamHistory(connection.provider) && input.historyDays !== undefined
+            ? { history_days: input.historyDays }
+            : {}),
           ...(connection.provider === 'github' && input.githubHistoryDays !== undefined
             ? { github_history_days: input.githubHistoryDays }
             : {}),
@@ -2307,12 +2315,13 @@ export function createIntegrationScope(deps: {
           })),
         );
       }
-      if (integration.provider === 'github')
-        await linkSelectedGithubProjects(
+      if (integration.provider === 'github' || integration.provider === 'sentry')
+        await linkSelectedSoftwareProjects(
           tx as unknown as Db,
           teamId,
           userId,
           integrationId,
+          integration.provider,
           db,
           postCommitEffects,
         );

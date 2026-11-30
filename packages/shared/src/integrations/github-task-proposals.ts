@@ -37,7 +37,6 @@ const log = childLogger('integrations:github-task-proposals');
 const PSEUDO_USER = NIL_UUID;
 const OPEN_TASK_STATUSES_EXCLUDED = ['done', 'cancelled', 'canceled', 'shipped'] as const;
 const TASK_CANDIDATE_LIMIT = 500;
-const PENDING_CREATE_LIMIT = 200;
 const CLUSTER_SCAN_LIMIT = 200;
 const GITHUB_DISPLAY_NAME_LOGIN = /^GitHub\s+[—–-]\s+(\S+)$/u;
 const GITHUB_PULL_REQUEST_EVENT_TYPES = new Set([
@@ -441,7 +440,8 @@ export async function verifyNativeTrackerCompletion(
                     ${rawEvents.sourceMetadata}->>'externalObjectId') = ${work.externalId}`,
         sql`${rawEvents.id} <> ${source.id}`,
         sql`${rawEvents.occurredAt} >= ${source.occurredAt.toISOString()}::timestamptz`,
-        sql`coalesce(${rawEvents.sourceMetadata}->>'signal_class', '') <> 'pulse'`,
+        sql`coalesce(${rawEvents.sourceMetadata}->>'signal_class','captured_work') = 'captured_work'`,
+        sql`(${rawEvents.sourceMetadata}->>'integration_id') IS NOT DISTINCT FROM ${stringValue(recordFromUnknown(source.metadata).integration_id) ?? null}`,
       ),
     )
     .limit(1);
@@ -496,16 +496,27 @@ export async function enqueueGithubTaskProposalJob(input: {
 }
 
 export async function proposeGithubTaskUpdatesForExternalObject(input: {
+  integrationId: string;
   db: Db;
   teamId: string;
   externalObjectId: string;
 }): Promise<number> {
-  const scope = withTeam(input.db, input.teamId, PSEUDO_USER, { skipMembershipCheck: true });
-  const [row] = await scope.timeline.listEvents({
-    source: 'integration',
-    externalObjectId: input.externalObjectId,
-    limit: 1,
-  });
+  const [row] = await input.db
+    .select()
+    .from(rawEvents)
+    .where(
+      and(
+        eq(rawEvents.teamId, input.teamId),
+        eq(rawEvents.visibility, 'team'),
+        eq(rawEvents.source, 'integration'),
+        rawEventIsActive(),
+        sql`${rawEvents.sourceMetadata}->>'integration_id' = ${input.integrationId}`,
+        sql`${rawEvents.sourceMetadata}->>'external_object_id' = ${input.externalObjectId}`,
+        sql`coalesce(${rawEvents.sourceMetadata}->>'signal_class','captured_work') = 'captured_work'`,
+      ),
+    )
+    .orderBy(desc(rawEvents.occurredAt), desc(rawEvents.createdAt), desc(rawEvents.id))
+    .limit(1);
   if (!row) return 0;
   return proposeGithubTaskUpdatesFromRawEvent({
     db: input.db,
@@ -677,11 +688,7 @@ async function proposeGithubTaskUpdates(input: {
       source.workItem,
       pendingCreates.map((row) => row.task),
     );
-    if (
-      pendingMatches.length === 0 &&
-      tasks.length < TASK_CANDIDATE_LIMIT &&
-      pendingCreates.length < PENDING_CREATE_LIMIT
-    ) {
+    if (pendingMatches.length === 0 && tasks.length < TASK_CANDIDATE_LIMIT) {
       // A failed ambiguous match is not proof that this is new work. Closed
       // and archived identities are checked separately before creation.
       const plausible = [...tasks, ...pendingCreates.map((row) => row.task)].some(
@@ -1555,8 +1562,7 @@ async function loadPendingTaskCreates(db: Db, teamId: string): Promise<PendingTa
         isNull(agentSuggestionItems.targetId),
       ),
     )
-    .orderBy(desc(agentSuggestionItems.updatedAt))
-    .limit(PENDING_CREATE_LIMIT);
+    .orderBy(desc(agentSuggestionItems.updatedAt));
   return rows.flatMap((row) => {
     const pending = pendingCreateFromRow(row);
     return pending ? [pending] : [];

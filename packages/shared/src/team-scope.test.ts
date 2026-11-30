@@ -2283,6 +2283,44 @@ describe('withTeam namespaced port', () => {
     });
   });
 
+  it('links an explicitly selected Sentry project and lets the admin expand its history', async () => {
+    const scope = withTeam(db as never, TEAM_A, USER_A);
+    const connection = await scope.integrations.upsertProviderConnection({
+      provider: 'sentry',
+      displayName: 'Sentry',
+      externalAccountId: 'sentry-acme',
+      scopes: ['project:read'],
+      tokens: { access_token: 'sentry-token' },
+    });
+    await scope.integrations.shareProviderResources(connection.id, [
+      { kind: 'sentry.project', externalId: 'acme/orbit', label: 'Orbit' },
+    ]);
+    const shares = await scope.integrations.listOwnedTeamResourceShares();
+    const resourceShareIds = shares
+      .filter((row) => row.connection.id === connection.id)
+      .map((row) => row.share.id);
+    const input = { providerConnectionId: connection.id, resourceShareIds };
+    const first = await scope.integrations.activateSharedResources(input);
+    const [selection] = await scope.integrations.listSelections(first.id);
+    if (!selection?.linkedObjectId) throw new Error('Expected a linked Sentry project');
+    expect(await scope.objects.getObject(selection.linkedObjectId)).toMatchObject({
+      type: 'project',
+      canonicalName: 'orbit',
+      metadata: { sentry_project: 'acme/orbit' },
+    });
+    const expanded = await scope.integrations.activateSharedResources({
+      ...input,
+      historyDays: 730,
+    });
+    expect(expanded.historyExpanded).toBe(true);
+    expect(await scope.integrations.loadCursor(first.id, 'sentry.history')).toMatchObject({
+      days: 730,
+    });
+    expect((await scope.integrations.listSelections(first.id))[0]?.linkedObjectId).toBe(
+      selection.linkedObjectId,
+    );
+  });
+
   // Provider connections are personal grants, while team integration scopes are
   // admin-activated source paths. This regression covers the ownership,
   // activation, duplicate-source, token, and revocation contracts together.

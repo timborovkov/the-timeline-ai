@@ -294,7 +294,7 @@ async function paginate<T extends { updatedAt: string }>(
     latest?: string;
     selectionKey?: string;
   };
-  const selectionKey = [...progress.teamIds].sort().join(',');
+  const selectionKey = [...progress.teamIds].sort().join(',') + (progress.ctx.historySince ?? '');
   if ((saved.after || saved.complete) && saved.selectionKey !== selectionKey) saved = {};
   if (saved.complete) return saved.latest ?? '';
   let after: string | null = saved.after ?? null;
@@ -850,13 +850,23 @@ export const linearProvider: OAuthIntegrationProvider = {
     const cursor = (await ctx.loadCursor('linear.issues')) as LinearCursor;
     const issues = await paginateIssues(
       linearTokens,
-      null,
+      ctx.historySince ?? null,
       teamIds,
       ctx,
       cursor.issue_statuses ?? {},
     );
-    const latestComments = await paginateComments(linearTokens, null, teamIds, ctx);
-    const latestProjects = await paginateProjects(linearTokens, null, teamIds, ctx);
+    const latestComments = await paginateComments(
+      linearTokens,
+      ctx.historySince ?? null,
+      teamIds,
+      ctx,
+    );
+    const latestProjects = await paginateProjects(
+      linearTokens,
+      ctx.historySince ?? null,
+      teamIds,
+      ctx,
+    );
     if (issues.latest) {
       await ctx.saveCursor('linear.issues', {
         updated_after: issues.latest,

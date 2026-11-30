@@ -1,7 +1,10 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { DEFAULT_GITHUB_HISTORY_DAYS } from '@timeline/shared/integrations/github-history';
+import {
+  DEFAULT_GITHUB_HISTORY_DAYS,
+  supportsTeamHistory,
+} from '@timeline/shared/integrations/github-history';
 import { ChevronRight, ExternalLink, Plug, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import {
@@ -1196,7 +1199,7 @@ function activeShareToResource(share: ResourceShare | undefined): ProviderResour
 }
 
 interface TeamShareRow {
-  githubHistoryDays?: number | undefined;
+  historyDays?: number | undefined;
   share: ResourceShare;
   connection: ProviderConnection & { ownerLabel: string; ownerUserId: string };
   sourceLink?: {
@@ -1295,7 +1298,7 @@ export function TeamSourcesUi({
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             providerConnectionId,
-            githubHistoryDays: historyDays[providerConnectionId],
+            historyDays: historyDays[providerConnectionId],
             resourceShareIds: [...(selectedByConnection[providerConnectionId] ?? new Set())],
           }),
         });
@@ -1360,14 +1363,16 @@ export function TeamSourcesUi({
                 </Button>
               ) : null}
             </div>
-            {isAdmin && connection.provider === 'github' ? (
+            {isAdmin && supportsTeamHistory(connection.provider) ? (
               <label className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-                Import GitHub history
+                {connection.provider === 'github'
+                  ? 'Import GitHub history'
+                  : 'Import activity history'}
                 <NativeSelect
                   className="w-auto"
                   value={
                     historyDays[connectionId] ??
-                    groupRows[0]?.githubHistoryDays ??
+                    groupRows[0]?.historyDays ??
                     DEFAULT_GITHUB_HISTORY_DAYS
                   }
                   disabled={busy !== null}

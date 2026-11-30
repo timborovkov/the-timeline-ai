@@ -10,6 +10,12 @@ import {
   queue,
   withTeam,
 } from '@timeline/shared';
+import {
+  DEFAULT_GITHUB_HISTORY_DAYS,
+  githubHistoryCursorSchema,
+  historyResource,
+  supportsTeamHistory,
+} from '@timeline/shared/integrations/github-history';
 import { NIL_UUID } from '@timeline/shared/identifiers';
 import {
   driveSyncIntentKind,
@@ -1040,9 +1046,38 @@ export async function runOneIntegration(
       );
     };
 
+    const boundedHistory =
+      integration.provider !== 'github' && supportsTeamHistory(integration.provider);
+    const history = boundedHistory
+      ? githubHistoryCursorSchema.safeParse(
+          await integrationsLib.adminLoadCursor(
+            db,
+            integrationId,
+            historyResource(integration.provider),
+          ),
+        ).data
+      : undefined;
+    const legacyHistory =
+      boundedHistory && !history
+        ? githubHistoryCursorSchema.safeParse(
+            await integrationsLib.adminLoadCursor(db, integrationId, 'sync.initial_history'),
+          ).data
+        : undefined;
+    const historySince = boundedHistory
+      ? (history?.since ??
+        legacyHistory?.since ??
+        new Date(Date.now() - DEFAULT_GITHUB_HISTORY_DAYS * 86_400_000).toISOString())
+      : undefined;
     const ctx: integrationsLib.SyncContext = {
+      ...(historySince && { historySince }),
       async writeEvents(events) {
-        return integrationsLib.writeIntegrationEvents({ db, integration, events });
+        return integrationsLib.writeIntegrationEvents({
+          db,
+          integration,
+          events: historySince
+            ? events.filter((event) => event.occurredAt.getTime() >= Date.parse(historySince))
+            : events,
+        });
       },
       async recordAudit(auditKind, payload) {
         await integrationsLib.adminRecordAudit(db, integration.teamId, auditKind, payload, {
@@ -1098,6 +1133,12 @@ export async function runOneIntegration(
           }
         : {}),
     };
+    if (boundedHistory && !history && !legacyHistory && historySince) {
+      await ctx.saveCursor('sync.initial_history', {
+        days: DEFAULT_GITHUB_HISTORY_DAYS,
+        since: historySince,
+      });
+    }
     if (integration.provider === 'google_drive') {
       ctx.drive = createDriveCaptureServices({
         integrations: teamScope.integrations,
