@@ -6,7 +6,6 @@ describe('help content browser boundary', () => {
     const result = await Bun.build({
       entrypoints: [new URL('./help-content.ts', import.meta.url).pathname],
       target: 'browser',
-      write: false,
     });
 
     expect(result.logs.filter((log) => log.level === 'error')).toEqual([]);
