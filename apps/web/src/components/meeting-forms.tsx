@@ -393,7 +393,7 @@ function FormError({
       hidden={!message}
       role={message ? 'alert' : undefined}
       tabIndex={-1}
-      className="rounded-sm border border-danger/40 p-3 text-sm text-danger"
+      className="notice-badge"
     >
       {message ?? ''}
     </p>
