@@ -586,25 +586,54 @@ export const WORKFLOW_GUIDES = [
   {
     slug: 'telegram-vs-slack-for-work',
     route: '/guides/telegram-vs-slack-for-work',
-    title: 'When your team works in both Telegram and Slack',
+    title: 'Telegram vs Slack for work: which fits your team?',
     shortTitle: 'Telegram vs Slack for work',
     summary:
-      'Keep customer conversations in Telegram connected to the delivery work happening in Slack.',
+      'Telegram fits mobile conversations with customers and distributed groups. Slack fits organized internal work with channels, threads and workplace integrations.',
     machineSummary:
-      'Keep customer conversations in Telegram connected to the delivery work happening in Slack.',
+      'Telegram fits mobile conversations with customers and distributed groups. Slack fits organized internal work with channels, threads and workplace integrations.',
     nativeConnectors: ['Telegram', 'Slack'],
     topics: ['telegram vs slack', 'telegram for work', 'telegram work group'],
     answer: {
-      title: 'One project, two conversations',
-      body: 'If you are choosing one chat app, start with where your team and customers can participate and the administration you need. Timeline does not make that choice for you.',
+      title: 'Choose for the people and work involved',
+      body: 'Choose Telegram when participants already use it and quick mobile messages, voice notes and group conversations matter most. Choose Slack when the team needs a dedicated workspace organized around projects and recurring internal collaboration.',
       checklist: [],
     },
     context: [
-      'If you are choosing one chat app, start with where your team and customers can participate and the administration you need. Timeline does not make that choice for you.',
+      'Choose Telegram when participants already use it and quick mobile messages, voice notes and group conversations matter most. Choose Slack when the team needs a dedicated workspace organized around projects and recurring internal collaboration.',
       'If you already use both, the handoff is the problem: a customer changes a requirement in Telegram while the team plans delivery in Slack. Capture the selected conversations so an answer can account for both.',
     ],
-    contextHeading: 'One project, two conversations',
-    workflowHeading: 'Try it with your team',
+    contextHeading: 'Choose for the people and work involved',
+    exampleTable: {
+      heading: 'The practical tradeoffs',
+      intro:
+        'Check the current plan limits and administration options before committing your team.',
+      caption: 'Telegram and Slack for work',
+      columns: ['Need', 'Telegram', 'Slack'],
+      rows: [
+        [
+          'Participation',
+          'Easy for customers and partners who already use Telegram',
+          'A dedicated workspace; guests or shared channels require setup',
+        ],
+        [
+          'Organization',
+          'Groups and topics suit lightweight coordination',
+          'Channels and threads help separate projects and teams',
+        ],
+        [
+          'Mobile work',
+          'Voice notes and quick group messages suit field conversations',
+          'Mobile access to the same internal workspace and tools',
+        ],
+        [
+          'Administration and history',
+          'Check group permissions and bot access; ordinary group chats are not end-to-end encrypted',
+          'Check your plan’s history retention, identity controls and app permissions',
+        ],
+      ],
+    },
+    workflowHeading: 'If your team already uses both',
     workflowIntro: '',
     workflow: [
       {

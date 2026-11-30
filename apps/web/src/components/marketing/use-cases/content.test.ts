@@ -11,30 +11,29 @@ import {
 } from '@/components/marketing/use-cases/content';
 
 describe('use-case content', () => {
-  it('publishes six distinct jobs plus a hub without inventing customers', () => {
-    expect(USE_CASES).toHaveLength(6);
+  it('publishes five distinct jobs plus a hub without inventing customers', () => {
+    expect(USE_CASES).toHaveLength(5);
     expect(USE_CASE_CANONICAL_ROUTES).toEqual(USE_CASES.map((useCase) => useCase.route));
-    expect(new Set(USE_CASES.map((useCase) => useCase.seoTitle)).size).toBe(6);
+    expect(new Set(USE_CASES.map((useCase) => useCase.seoTitle)).size).toBe(5);
     expect(USE_CASE_HUB.route).toBe('/use-cases');
 
     const copy = JSON.stringify({ hub: USE_CASE_HUB, useCases: USE_CASES });
     expect(copy).not.toMatch(/WhatsApp|Slack Connect|Teams chat/iu);
     const dailyLog = findUseCase('team-daily-log');
-    const workHistory = findUseCase('work-history');
-    expect(dailyLog?.howItWorks?.join(' ')).toContain('Work → Updates');
+    expect(findUseCase('work-history')).toBeUndefined();
+    expect(dailyLog?.faqs.some((faq) => faq.more?.href === '/help/updates')).toBe(true);
     expect(dailyLog?.faqs[0]?.answer).toContain('A workspace admin manages delivery');
-    expect(workHistory?.boundary).toContain('Neither is a complete account');
-    expect(workHistory?.summary).toContain('filter Timeline by author');
-    expect(JSON.stringify(workHistory)).not.toContain('personal recap');
+    expect(dailyLog?.boundary).toContain('do not record hours');
+    expect(dailyLog?.blocks?.[0]?.body).toContain('Filter Timeline by author');
+    expect(JSON.stringify(dailyLog)).not.toContain('personal recap');
     expect(copy).not.toMatch(/Small teams/u);
     expect(findUseCase('customer-context')?.boundary).toContain(
       'People, company and deal records live in the same work record, so contacts stay current without a separate tool.',
     );
-    expect(workHistory?.faqs[0]?.answer).toContain('billable hours');
-    expect(JSON.stringify(workHistory)).not.toMatch(
+    expect(JSON.stringify(dailyLog)).not.toMatch(
       /seamless|unlock|supercharge|game-changer|fast-paced|whether you're|whether you’re/iu,
     );
-    expect(JSON.stringify(workHistory)).not.toContain('—');
+    expect(JSON.stringify(dailyLog)).not.toContain('—');
     expect(copy).not.toMatch(/testimonial|customer data|Northline/iu);
 
     for (const useCase of USE_CASES) {
@@ -47,9 +46,8 @@ describe('use-case content', () => {
   });
 
   it('keeps the footer aligned with the use-case hub and handoff route', () => {
-    expect(USE_CASE_NAV_ITEMS.map((item) => item.href)).toEqual([
-      ...USE_CASE_CANONICAL_ROUTES,
-      '/solutions/client-project-handoffs',
-    ]);
+    expect(USE_CASE_NAV_ITEMS.map((item) => item.href).sort()).toEqual(
+      [...USE_CASE_CANONICAL_ROUTES].sort(),
+    );
   });
 });

@@ -59,7 +59,7 @@ composition edit is the integration seam for sitemap and LLM discovery. Route
 modules can resolve their document by canonical path and pass it to
 `metadataForPublicDocument` and `buildPublicStructuredData`; serialize JSON-LD
 with `stringifyJsonLdForHtml` before embedding it in a script element.
-`use-cases`, `compare`, `solutions`, `integrations`, and `how-it-works` contributions receive
+`use-cases`, `compare`, `integrations`, and `how-it-works` contributions receive
 their own stable sections in both LLM files. Empty contribution sections are
 omitted, so adding the first document is what makes its section appear.
 Editorial walkthroughs under `/guides` are registered with the how-it-works
@@ -98,13 +98,13 @@ Integrations footer, after Google Drive.
 The Integrations header link opens the directory. The footer retains native and
 capture destinations, including native HubSpot pipeline sync and Notion page
 and database capture. Slack and Telegram retain dedicated pages. Notion covers selected pages and database sources. Jira and the planned CRM pages follow the
-planned-page discovery policy below. The Features hub is registered with the
-public product pages. The integration directory's capability table and both LLM files share the same answers for
+planned-page discovery policy below. The capability overview belongs to How it works; `/features` redirects there. The integration directory's capability table and both LLM files share the same answers for
 native sync, deliberate capture, historical coverage, and
 permissions. The agents hub and product-tour documents
-are registered with the core public pages. Outcome-led solution documents remain under
-[`components/marketing/solutions`](../apps/web/src/components/marketing/solutions)
-for the remaining client-handoff page. Do not create title-swapped or orphaned
+are registered with the core public pages. Outcome-led documents live under
+[`components/marketing/use-cases`](../apps/web/src/components/marketing/use-cases).
+The former solution handoff and work-history URLs redirect to their consolidated
+use cases; they are absent from the registry and sitemap. Do not create title-swapped or orphaned
 search variants.
 
 Do not register speculative routes. A registry entry asserts that its canonical
@@ -179,7 +179,7 @@ aliases `/llms.txt`. The compact index starts with product context and routes re
 setup, new-account setup, and already-connected agents separately. Installation
 steps belong in `setup.md`; tool selection and operating rules belong in `SKILL.md`.
 Product, guide, integration, pricing, trust, and support links come from the registry.
-Use cases, solutions, comparisons, and companion references appear under `Optional`. `SKILL.md` is served from
+Use cases, comparisons, and companion references appear under `Optional`. `SKILL.md` is served from
 `plugins/timeline/skills/timeline/SKILL.md` and must stay byte-identical.
 
 `sitemap.xml` uses Next.js's default metadata-route caching and is generated at

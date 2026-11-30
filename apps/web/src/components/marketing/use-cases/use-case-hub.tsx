@@ -9,7 +9,6 @@ import {
   findUseCaseByRoute,
   USE_CASE_HUB,
   USE_CASE_JOB_GROUPS,
-  USE_CASE_JOB_OUTCOMES,
   USE_CASE_ROUTES,
 } from '@/components/marketing/use-cases/content';
 import { USE_CASE_PUBLIC_DOCUMENTS } from '@/components/marketing/use-cases/public-documents';
@@ -63,8 +62,7 @@ export function UseCaseHubPage() {
                 if (!useCase) throw new Error(`Missing use case: ${slug}`);
                 return (
                   <Link key={useCase.route} href={useCase.route} className={styles.job}>
-                    <span className={styles.jobName}>{useCase.cardTitle}</span>
-                    <h4>{USE_CASE_JOB_OUTCOMES[slug]}</h4>
+                    <h4>{useCase.cardTitle}</h4>
                     <p>{useCase.cardBody}</p>
                     <ArrowRight aria-hidden="true" className="size-5" />
                   </Link>

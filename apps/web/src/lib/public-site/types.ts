@@ -25,7 +25,6 @@ export const NATIVE_INGESTION_PROVIDERS = [
 export const PUBLIC_LLM_SECTIONS = [
   'primary',
   'product-guides',
-  'solutions',
   'use-cases',
   'compare',
   'integrations',

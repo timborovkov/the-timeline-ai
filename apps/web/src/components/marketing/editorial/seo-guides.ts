@@ -7,9 +7,9 @@ export const SEO_GUIDES = [
     title: 'Why keep a decision log, and how to keep it current',
     shortTitle: 'Decision log',
     summary:
-      'Keep the choice, its reason, and what changed later together—so the next person can pick up the work without reopening every debate.',
+      'A decision log records what was decided, why, who agreed and what changed later. Use it to recover the reasoning and check whether a choice still holds.',
     machineSummary:
-      'Keep the choice, its reason, and what changed later together—so the next person can pick up the work without reopening every debate.',
+      'A decision log records what was decided, why, who agreed and what changed later. Use it to recover the reasoning and check whether a choice still holds.',
     nativeConnectors: ['Slack', 'Telegram'],
     topics: ['decision log', 'decision log example', 'what is a decision log'],
     answer: {

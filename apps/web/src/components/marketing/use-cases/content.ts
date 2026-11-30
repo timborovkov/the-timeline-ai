@@ -4,7 +4,6 @@ import type { PublicCanonicalPath } from '@/lib/public-site';
 
 export const USE_CASE_ROUTES = {
   teamDailyLog: '/use-cases/team-daily-log',
-  workHistory: '/use-cases/work-history',
   communicationTrail: '/use-cases/communication-trail',
   customerContext: '/use-cases/customer-context',
   taskBoard: '/use-cases/task-board',
@@ -65,20 +64,28 @@ export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'team-daily-log',
     route: '/use-cases/team-daily-log',
-    navLabel: 'Team daily log',
-    cardTitle: 'Catch up on the day',
+    navLabel: 'Catching up',
+    cardTitle: 'Catch up on what changed',
     cardBody: 'A daily update for the workspace, written from what the team said and shipped.',
     seoTitle: 'Team daily log, written from your conversations',
     seoDescription:
       'A daily update for your workspace: who did what, what was decided and what’s blocked, written from what the team said and shipped, with links to supporting sources.',
-    eyebrow: 'Use case · Team daily log',
+    eyebrow: 'Use case · Catching up',
     title: 'Catch up on what changed.',
     summary:
       'Read highlights and follow-ups from captured activity, then ask about a project, customer or time window.',
     howItWorks: [
-      'Open Work → Updates to choose a personal briefing, schedule and delivery destination.',
+      'Read the highlights, follow-ups and open blockers from activity captured across your team’s tools.',
       'Ask what a person worked on in a date range, or what changed for a customer or project. Both draw on captured activity you have permission to see.',
     ],
+    blocks: [
+      {
+        title: 'Catch up on someone’s work',
+        body: 'Ask “What did Priya work on this week?” to connect recorded assignments, mentions and contributions. Filter Timeline by author when you need the messages and notes that person contributed.',
+      },
+    ],
+    boundary:
+      'Filters and answers use captured activity you can see. They do not record hours or provide a complete account of someone’s work.',
     example: {
       label: 'Example',
       lines: [
@@ -96,6 +103,12 @@ export const USE_CASES: readonly UseCaseContent[] = [
           href: '/guides/automate-daily-team-updates-in-slack',
           label: 'Automate daily team updates',
         },
+      },
+      {
+        question: 'How do I schedule a daily update?',
+        answer:
+          'Choose a personal briefing and its delivery schedule in Work → Updates. Shared Slack or Telegram delivery is managed separately by a workspace admin.',
+        more: { href: '/help/updates', label: 'Set up daily updates' },
       },
       {
         question: 'Can I see past days?',
@@ -122,70 +135,19 @@ export const USE_CASES: readonly UseCaseContent[] = [
         ],
       },
     ],
-    relatedRoutes: ['/use-cases/work-history', '/use-cases/communication-trail'],
-  },
-  {
-    slug: 'work-history',
-    route: '/use-cases/work-history',
-    navLabel: 'Work history',
-    cardTitle: 'Catch up on someone’s work',
-    cardBody: 'Ask about a person’s captured activity and follow the sources.',
-    seoTitle: 'See captured work by person',
-    seoDescription:
-      'Filter the chronology by person, or ask what someone worked on in a date range. Both use captured activity you can see. Not a timesheet.',
-    eyebrow: 'Use case · Work history',
-    title: 'See captured work by person.',
-    summary:
-      'Ask what someone worked on in a date range, or filter Timeline by author to find what they contributed.',
-    howItWorks: [
-      'Filter Timeline by author to find messages and notes they contributed.',
-      'Ask about a person and date range to connect their recorded work with its context. Open the sources in the web app.',
-    ],
-    example: {
-      label: 'Example',
-      title: 'What did Priya work on this week?',
-      lines: [
-        'You: “What did Priya work on this week?”',
-        'The Timeline: “Priya merged the migration callback [01]. Onboarding copy was approved [02]. SSO validation is still the launch blocker [03].”',
-        '[01] GitHub · PR #482 · [02] Slack · #acme-rollout · [03] Meeting · launch review',
-      ],
-    },
-    boundary:
-      'An author filter shows who contributed a record. Ask can also use recorded assignments and mentions. Neither is a complete account of someone’s work or time spent.',
-    faqs: [
-      {
-        question: 'Does this track hours?',
-        answer:
-          'No. Filters and answers list captured activity you can see. They do not record time spent or billable hours.',
-      },
-      {
-        question: 'Can the team see my private notes?',
-        answer: 'Only what visibility rules allow them to see.',
-      },
-    ],
-    screenshots: [
-      {
-        file: '31-ask-status-dark.png',
-        alt: 'Ask answer about recent work, with each claim linked to its source.',
-        caption: 'Ask about a person’s captured activity, with each claim linked to its source.',
-        reshoot:
-          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing.',
-        placement: 'after-subhead',
-      },
-    ],
-    relatedRoutes: ['/use-cases/team-daily-log'],
+    relatedRoutes: ['/use-cases/communication-trail', '/use-cases/onboarding-and-repeat-questions'],
   },
   {
     slug: 'communication-trail',
     route: '/use-cases/communication-trail',
-    navLabel: 'Communication trail',
-    cardTitle: 'Find what was agreed',
+    navLabel: 'Decisions',
+    cardTitle: 'Recover a decision',
     cardBody: 'Find what was agreed, by whom and where, across chat, email and calls.',
     seoTitle: 'A communication trail across chat, email and calls',
     seoDescription:
       'Find an agreement across chat, email and calls without retracing every conversation.',
-    eyebrow: 'Use case · Communication trail',
-    title: 'Find what was agreed.',
+    eyebrow: 'Use case · Decisions',
+    title: 'Recover a decision and what changed it.',
     summary: 'Find an agreement across chat, email and calls without retracing every conversation.',
     howItWorks: [
       'Ask in the web app, Slack or Telegram about the agreement and any later change.',
@@ -234,14 +196,14 @@ export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'customer-context',
     route: '/use-cases/customer-context',
-    navLabel: 'Customer context',
+    navLabel: 'Customer calls',
     cardTitle: 'Prepare for a customer call',
     cardBody: 'Know what was promised, what changed and what needs a follow-up.',
     seoTitle: 'Prepare for customer calls with the work in context',
     seoDescription:
       'See customer commitments, delivery progress and open follow-ups together before your next call.',
-    eyebrow: 'Use case · Customer context',
-    title: 'Go into the customer call knowing where work stands.',
+    eyebrow: 'Use case · Customer calls',
+    title: 'Prepare for a customer call.',
     summary:
       'Bring the customer’s requests, your team’s delivery progress and the open commitments into one view.',
     howItWorks: [
@@ -268,12 +230,19 @@ export const USE_CASES: readonly UseCaseContent[] = [
       label: 'Before the call',
       title: 'What can I tell Northstar?',
       lines: [
-        'Promised: a pilot export the customer can validate.',
-        'Progress: the implementation is merged; customer validation is still open.',
-        'Next: confirm the validation result and agree the broader rollout date.',
+        'Customer email: Elena delays field-mapping confirmation.',
+        'Team voice memo: Avery keeps the CSV fallback until confirmation arrives.',
+        'Linked task: Mika’s pilot-export validation remains blocked.',
+        'Before the call: ask for the new confirmation date; do not promise the wider rollout yet.',
       ],
     },
     faqs: [
+      {
+        question: 'Can I inspect this example in the product?',
+        answer:
+          'The tour follows the fictional Northstar project from Avery’s voice memo to the linked project, blocked task and cited handoff answer.',
+        more: { href: '/product-tour', label: 'Follow the Northstar example' },
+      },
       {
         question: 'Can changes here update my CRM?',
         answer: 'Deal updates flow from HubSpot into Timeline. Edit the source deal in HubSpot.',
@@ -300,14 +269,14 @@ export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'task-board',
     route: '/use-cases/task-board',
-    navLabel: 'Task board',
+    navLabel: 'Follow-ups',
     cardTitle: 'Follow through on commitments',
     cardBody: 'Keep tasks connected to the conversations that change them.',
     seoTitle: 'Task boards that keep up with the conversation',
     seoDescription:
       'A first report can suggest a task. Later evidence can suggest an owner, planned date or status change. Kanban and list views included.',
-    eyebrow: 'Use case · Task board',
-    title: 'Keep tasks connected to the conversation.',
+    eyebrow: 'Use case · Follow-ups',
+    title: 'Follow through on commitments.',
     summary:
       'A reported problem becomes a task. Later messages can update the owner, date or status, with the source kept in its history.',
     howItWorks: [
@@ -358,19 +327,19 @@ export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'onboarding-and-repeat-questions',
     route: '/use-cases/onboarding-and-repeat-questions',
-    navLabel: 'Picking up work',
-    cardTitle: 'Take over a project',
+    navLabel: 'Handoffs',
+    cardTitle: 'Hand over work',
     cardBody: 'Get the current state, reasons and next steps when you join ongoing work.',
     seoTitle: 'Pick up work with its context',
     seoDescription:
       'Prepare a handover with the current project state, decisions, customer commitments and open work.',
-    eyebrow: 'Use case · Picking up work',
-    title: 'Pick up work with its context.',
+    eyebrow: 'Use case · Handoffs',
+    title: 'Hand over work with its context.',
     summary:
       'Recover the decision, open questions and next step when taking over work, with links to the original sources.',
     howItWorks: [
-      'Ask in Telegram, Slack or the web app.',
-      'Request a handoff brief for a new owner: decisions, current state, blockers and commitments.',
+      'Ask for a handoff brief for one project: decisions, current state, blockers, owners and commitments.',
+      'Open the sources for consequential claims. The incoming owner can check what is settled, what changed and what still needs confirmation.',
     ],
     whoItsFor:
       'Frontline staff on Telegram, client teams at agencies and consultancies, and anyone joining a project mid-flight.',
@@ -420,7 +389,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
     blocks: [
       {
         title: 'For a client handoff',
-        body: 'Include the agreed scope, delivered work, acceptance criteria and next customer contact. The incoming owner should verify access and deployment state.',
+        body: 'Include the agreed scope, delivered work, acceptance criteria and next customer contact. A closed task or merged change does not prove deployment or customer acceptance. The incoming owner should verify those separately, along with access.',
       },
     ],
   },
@@ -440,26 +409,16 @@ export const USE_CASE_HUB = {
 
 export const USE_CASE_PROCESS_HEADINGS = {
   'team-daily-log': 'Keep the team in the loop.',
-  'work-history': 'Filter the record or ask by person.',
   'communication-trail': 'Follow the agreement back to its source.',
   'customer-context': 'Keep the relationship in context.',
   'task-board': 'From commitment to next step.',
   'onboarding-and-repeat-questions': 'Give the next person a head start.',
 } as const satisfies Record<UseCaseSlug, string>;
 
-export const USE_CASE_JOB_OUTCOMES = {
-  'communication-trail': 'Find the promise. See where it was made.',
-  'customer-context': 'Keep the customer context together.',
-  'task-board': 'Follow a commitment through to completion.',
-  'team-daily-log': 'See what moved, and what needs attention.',
-  'work-history': 'Filter the record or ask by person.',
-  'onboarding-and-repeat-questions': 'Give the next person a running start.',
-} as const satisfies Record<UseCaseSlug, string>;
-
 export const USE_CASE_JOB_GROUPS = [
   {
     title: 'Understand what happened',
-    slugs: ['team-daily-log', 'work-history', 'communication-trail'],
+    slugs: ['team-daily-log', 'communication-trail'],
   },
   { title: 'Keep work moving', slugs: ['customer-context', 'task-board'] },
   { title: 'Share the context', slugs: ['onboarding-and-repeat-questions'] },

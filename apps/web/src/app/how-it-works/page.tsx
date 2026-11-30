@@ -14,6 +14,7 @@ import {
   buildHowItWorksStructuredData,
   createHowItWorksMetadata,
 } from '@/components/marketing/editorial/metadata';
+import { FEATURE_GROUPS } from '@/components/marketing/features-content';
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
 import { MarketingContainer, MarketingSectionGrid } from '@/components/marketing/marketing-layout';
 import { PreservesStrip } from '@/components/marketing/preserves-strip';
@@ -135,6 +136,33 @@ export default function HowItWorksPage() {
         </MarketingContainer>
       </section>
 
+      <section id="views" className="border-b border-border">
+        <MarketingContainer className="py-16 sm:py-20">
+          <h2 className={`${heading.h2} text-3xl sm:text-4xl`}>Choose how to explore the work.</h2>
+          <p className="mt-4 max-w-2xl leading-relaxed text-fg-muted">
+            Ask a question, read an update or open a view. Each starts from the same shared work
+            record.
+          </p>
+          {FEATURE_GROUPS.map((group) => (
+            <div key={group.title} className="mt-10">
+              <h3 className={heading.cardTitle}>{group.title}</h3>
+              <ul className="mt-5 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                {group.items.map((item) => (
+                  <li key={item.title}>
+                    <Link
+                      href={item.href}
+                      className="inline-flex min-h-11 items-center font-medium underline underline-offset-4"
+                    >
+                      {item.title}
+                    </Link>
+                    <p className="max-w-sm text-sm leading-relaxed text-fg-muted">{item.body}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </MarketingContainer>
+      </section>
       <section>
         <MarketingContainer className="py-16 sm:py-20">
           <MarketingSectionGrid>

@@ -8,9 +8,7 @@ import { AGENTS_HUB_DOCUMENT } from '@/components/marketing/agents/public-docume
 import { ClaudeMcpExample } from '@/components/marketing/claude-mcp-example';
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
-import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
-import { TIMELINE_MCP_COMMAND } from '@/lib/agent-install-content';
 import { buildPublicStructuredData } from '@/lib/public-site';
 import { getSiteUrl } from '@/lib/site-url';
 
@@ -37,9 +35,8 @@ export function AgentsHubPage() {
             <h2 id="agent-proof-title">The context is already there.</h2>
             <p>
               Your agent can find decisions, owners and commitments in the same record your team
-              uses. Before investigating the login issue, an agent can find the original report and
-              see who took ownership. After a staging check, it can record what it tried and leave
-              customer verification open.
+              uses. For the Northstar pilot, it can recover the CSV fallback decision and Mika’s
+              validation task before checking the sample export.
             </p>
             <p>
               This illustrative Claude exchange follows a customer commitment back to its email and
@@ -53,17 +50,12 @@ export function AgentsHubPage() {
           <div>
             <h2 id="report-in-title">{AGENTS_HUB.reportIn.title}</h2>
             <p>{AGENTS_HUB.reportIn.body}</p>
-            <p>
-              <Link href="/help/agents" className={styles.textLink}>
-                Set up access and progress notes
-              </Link>
-            </p>
           </div>
           <aside className={styles.note} aria-label={AGENTS_HUB.example.label}>
             <h3>{AGENTS_HUB.example.title}</h3>
             <blockquote>
-              “I checked the login flow in staging. Can someone verify it in the customer’s
-              environment after release?”
+              “I checked the sample export. Field-mapping confirmation is still needed before Mika
+              can validate it.”
             </blockquote>
             <p>{AGENTS_HUB.example.body}</p>
             <p className={styles.boundary}>{AGENTS_HUB.example.boundary}</p>
@@ -82,33 +74,6 @@ export function AgentsHubPage() {
           <p className={styles.setupNote}>
             Sign in or create an account, choose your team, and approve access in the browser.
           </p>
-          <MarketingProductScreenshot
-            file={AGENTS_HUB.screenshot.file}
-            alt={AGENTS_HUB.screenshot.alt}
-            caption={AGENTS_HUB.screenshot.caption}
-          />
-          <details className={styles.technical}>
-            <summary>Manual connection, tools and permissions</summary>
-            <p>
-              Compatible clients open <code>{AGENTS_HUB.readOut.endpoint}</code>.{' '}
-              {AGENTS_HUB.readOut.body}
-            </p>
-            <pre>{TIMELINE_MCP_COMMAND}</pre>
-            <dl className={styles.paths}>
-              {AGENTS_HUB.reportIn.paths.map((path) => (
-                <div key={path.name}>
-                  <dt>{path.name.includes('.') ? <code>{path.name}</code> : path.name}</dt>
-                  <dd>{path.body}</dd>
-                </div>
-              ))}
-            </dl>
-            <ul>
-              <li>{AGENTS_HUB.readOut.toolsIntro}</li>
-              {AGENTS_HUB.readOut.facts.map((fact) => (
-                <li key={fact}>{fact}</li>
-              ))}
-            </ul>
-          </details>
           <Link className={styles.textLink} href={AGENTS_HUB.installGuide.href}>
             {AGENTS_HUB.installGuide.label}
           </Link>

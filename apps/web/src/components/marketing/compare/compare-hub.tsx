@@ -65,13 +65,14 @@ export function CompareHubPage() {
             These tools serve different primary jobs. Use these short comparisons if they are
             already part of your evaluation.
           </p>
-          <ul className="mt-3 flex flex-wrap gap-6">
+          <ul className="mt-3 grid gap-6 sm:grid-cols-3">
             {COMPARE_PAGES.filter((page) => ['Day AI', 'Folk', 'Glean'].includes(page.name)).map(
               (page) => (
                 <li key={page.route}>
                   <Link href={page.route} className="underline underline-offset-4">
                     {page.navLabel}
                   </Link>
+                  <p className="mt-2 text-fg-muted">{page.summary}</p>
                 </li>
               ),
             )}

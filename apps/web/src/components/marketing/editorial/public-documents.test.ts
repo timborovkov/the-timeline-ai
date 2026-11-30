@@ -58,18 +58,22 @@ describe('editorial public documents', () => {
 
   it('dates the reviewed overview and guides', () => {
     expect(findEditorialPublicDocument(HOW_IT_WORKS_ROUTE).dates).toEqual({
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-11-30',
+      reviewed: '2026-11-30',
     });
     for (const guide of EDITORIAL_GUIDES) {
       expect(findEditorialPublicDocument(guide.route).dates).toEqual({
-        modified: '2026-11-29',
-        reviewed: '2026-11-29',
+        modified: ['decision-log-template', 'telegram-vs-slack-for-work'].includes(guide.slug)
+          ? '2026-11-30'
+          : '2026-11-29',
+        reviewed: ['decision-log-template', 'telegram-vs-slack-for-work'].includes(guide.slug)
+          ? '2026-11-30'
+          : '2026-11-29',
       });
     }
     expect(findEditorialPublicDocument(GUIDES_ROUTE).dates).toEqual({
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-11-30',
+      reviewed: '2026-11-30',
     });
   });
 

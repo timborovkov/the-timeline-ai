@@ -85,12 +85,6 @@
   align-items: flex-start;
   padding-right: 1.5rem;
 }
-.jobName {
-  color: var(--fg-muted);
-  font-size: 0.9375rem;
-  order: 1;
-  margin-top: 1rem;
-}
 .job h4 {
   font-size: 1.5rem;
   font-weight: var(--public-card-heading-weight);
@@ -98,7 +92,6 @@
   letter-spacing: -0.025em;
 }
 .job p {
-  order: 2;
   margin-top: 0.5rem;
   color: var(--fg-muted);
   font-size: 0.9375rem;

@@ -12,7 +12,7 @@ const faqDocument = findFaqPublicDocument();
 
 export function FaqHubPage() {
   return (
-    <PublicShell footerLabel="Questions" currentSection="help">
+    <PublicShell footerLabel="Questions" currentSection="faq">
       <EditorialStructuredData data={buildPublicStructuredData(faqDocument, getSiteUrl())} />
       <main id="main" tabIndex={-1} data-faq-hub>
         <article>

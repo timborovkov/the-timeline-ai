@@ -1,6 +1,3 @@
-import { definePublicDocuments } from '@/lib/public-site/registry';
-import type { PublicDocument } from '@/lib/public-site/types';
-
 export const WORK_VIEWS = [
   {
     title: 'Task boards',
@@ -75,27 +72,3 @@ export const FEATURE_GROUPS = [
     ],
   },
 ] as const;
-
-export const FEATURES_DOCUMENT = {
-  canonicalPath: '/features',
-  kind: 'product',
-  title: 'Features',
-  description:
-    'Explore the shared work record: timeline, questions, daily updates, task boards, customer context, calendar, files, meetings and AI agents.',
-  indexability: 'index',
-  dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
-  capability: { kind: 'current-product' },
-  sitemap: { changeFrequency: 'monthly', priority: 0.8 },
-  structuredData: [{ type: 'collection-page' }],
-  llms: {
-    section: 'primary',
-    order: 13,
-    summary: 'Ways to keep up with the work and open the right view from the shared record.',
-    sections: FEATURE_GROUPS.map((group) => ({
-      title: group.title,
-      body: group.items.map((item) => `${item.title}. ${item.body}`).join(' '),
-    })),
-  },
-} as const satisfies PublicDocument;
-
-export const FEATURES_PUBLIC_DOCUMENTS = definePublicDocuments('features', [FEATURES_DOCUMENT]);

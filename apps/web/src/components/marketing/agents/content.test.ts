@@ -3,7 +3,6 @@ import { describe, it } from 'bun:test';
 
 import { AGENTS_HUB } from '@/components/marketing/agents/content';
 import { AGENT_SETUP_CARD, TIMELINE_AGENT_SETUP_COMMAND } from '@/components/marketing/copy';
-import { TIMELINE_HOSTED_MCP_TOOLS } from '@/lib/agent-install-content';
 
 describe('agents marketing copy', () => {
   it('keeps the confirmed setup-card title and body', () => {
@@ -20,19 +19,11 @@ describe('agents marketing copy', () => {
   it('teaches both write and read paths without inventing product', () => {
     const copy = JSON.stringify({ card: AGENT_SETUP_CARD, hub: AGENTS_HUB });
 
-    expect(AGENTS_HUB.reportIn.paths.map((path) => path.name)).toEqual([
-      'timeline.remember',
-      'Ingest email',
-      'Ingest webhook',
-    ]);
-    for (const tool of TIMELINE_HOSTED_MCP_TOOLS) {
-      expect(AGENTS_HUB.readOut.toolsIntro).toContain(tool);
-    }
     expect(copy).toContain('attributed evidence');
     expect(copy).toContain('does not directly change a task, project or decision');
-    expect(copy).toContain('tli_');
-    expect(copy).toContain('one-time URL');
-    expect(copy).toContain('agent:ask');
+    expect(copy).not.toContain('tli_');
+    expect(copy).not.toContain('one-time URL');
+    expect(copy).not.toContain('agent:ask');
     expect(copy).not.toMatch(/WhatsApp|Slack Connect|Teams chat/iu);
     expect(copy).not.toMatch(/\bweekly\b/iu);
     expect(copy).not.toMatch(/structured memory/iu);
@@ -41,10 +32,10 @@ describe('agents marketing copy', () => {
     expect(AGENTS_HUB.setupPrerequisite.body).toContain('choose your team');
   });
 
-  it('keeps attributed staging evidence separate from customer verification', () => {
+  it('keeps an agent’s check separate from customer confirmation', () => {
     expect(AGENTS_HUB.example.label).toBe('Example');
     expect(AGENTS_HUB.example.title).toContain('An agent');
-    expect(AGENTS_HUB.example.boundary).toContain('customer outcome still needs verification');
+    expect(AGENTS_HUB.example.boundary).toContain('still need their own evidence');
     expect(AGENT_SETUP_CARD.title).not.toContain('Grok');
     expect(AGENT_SETUP_CARD.body).not.toContain('Grok');
     expect(AGENTS_HUB.title).not.toContain('Grok');

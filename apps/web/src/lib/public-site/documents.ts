@@ -5,11 +5,9 @@ import { AGENTS_PUBLIC_DOCUMENTS } from '@/components/marketing/agents/public-do
 import { COMPARE_PUBLIC_DOCUMENTS } from '@/components/marketing/compare/public-documents';
 import { EDITORIAL_PUBLIC_DOCUMENTS } from '@/components/marketing/editorial/public-documents';
 import { FAQ_PUBLIC_DOCUMENTS } from '@/components/marketing/faq/public-documents';
-import { FEATURES_PUBLIC_DOCUMENTS } from '@/components/marketing/features-content';
 import { CONNECTOR_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/connector-public-documents';
 import { WORKS_WITH_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/works-with-public-documents';
 import { PRICING_FAQS } from '@/components/marketing/pricing-faq-content';
-import { SOLUTION_PUBLIC_DOCUMENTS } from '@/components/marketing/solutions/public-documents';
 import {
   PRODUCT_TOUR_DOCUMENT,
   USE_CASE_PUBLIC_DOCUMENTS,
@@ -528,9 +526,7 @@ export const PUBLIC_DOCUMENT_REGISTRY = createPublicDocumentRegistry(
   CONNECTOR_PUBLIC_DOCUMENTS,
   WORKS_WITH_PUBLIC_DOCUMENTS,
   EDITORIAL_PUBLIC_DOCUMENTS,
-  SOLUTION_PUBLIC_DOCUMENTS,
   USE_CASE_PUBLIC_DOCUMENTS,
-  FEATURES_PUBLIC_DOCUMENTS,
   COMPARE_PUBLIC_DOCUMENTS,
   AGENTS_PUBLIC_DOCUMENTS,
   FAQ_PUBLIC_DOCUMENTS,

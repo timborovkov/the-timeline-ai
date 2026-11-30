@@ -38,7 +38,7 @@ export function ClaudeMcpExample() {
         </li>
       </ol>
       <p className="px-4 py-4 text-sm leading-7 text-fg-muted">
-        Northstar Works committed to send the final sample export by July 8
+        Northstar Works committed to send the final sample export
         <SourceLink n={1} label="Email from Elena Park" />. Avery handed export validation to Mika,
         and the team decided to use the CSV fallback
         <SourceLink n={2} label="Call transcript" />.

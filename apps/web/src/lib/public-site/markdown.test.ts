@@ -32,7 +32,7 @@ describe('public markdown twins', () => {
     expect(htmlMarkdownAlternatePath('/pricing')).toBe('/pricing.md');
     expect(htmlMarkdownAlternatePath('/')).toBeNull();
     expect(markdownAlternateForPath('/pricing')).toBe('/pricing.md');
-    expect(markdownAlternateForPath('/use-cases/work-history')).toBe('/use-cases/work-history.md');
+    expect(markdownAlternateForPath('/use-cases/work-history')).toBeNull();
     expect(markdownTwinPath('/guides/telegram-summary-bot-for-work-groups')).toBe(
       '/guides/telegram-summary-bot-for-work-groups.md',
     );
@@ -89,15 +89,15 @@ describe('public markdown twins', () => {
   });
 
   it('mirrors visible page headings for use-case and FAQ twins', () => {
-    const workHistory = PUBLIC_DOCUMENT_REGISTRY.get('/use-cases/work-history');
+    const workHistory = PUBLIC_DOCUMENT_REGISTRY.get('/use-cases/team-daily-log');
     if (!workHistory) throw new Error('work-history document missing');
     const workHistoryMarkdown = renderPublicDocumentMarkdown(workHistory, 'https://thetimeline.cc');
-    const workHistoryCopy = findUseCase('work-history');
+    const workHistoryCopy = findUseCase('team-daily-log');
     if (!workHistoryCopy) throw new Error('work-history copy missing');
 
-    expect(workHistoryMarkdown).toContain('# See captured work by person.');
+    expect(workHistoryMarkdown).toContain('# Catch up on what changed.');
     expect(workHistoryMarkdown).toContain(workHistoryCopy.summary);
-    expect(workHistoryMarkdown).toContain('## Filter the record or ask by person.');
+    expect(workHistoryMarkdown).toContain('## Keep the team in the loop.');
     expect(workHistoryMarkdown).toContain('## What to know');
     expect(workHistoryMarkdown).toContain('## Common questions.');
     expect(workHistoryMarkdown).not.toContain('# See what you worked on this week');

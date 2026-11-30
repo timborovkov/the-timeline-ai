@@ -13,15 +13,6 @@ const previews = {
       ['Blocked', 'SSO validation before launch'],
     ],
   },
-  'work-history': {
-    title: 'What did Priya work on this week?',
-    label: 'Captured activity, filtered by person.',
-    rows: [
-      ['Merged', 'Migration callback'],
-      ['Approved', 'Onboarding copy'],
-      ['Blocked', 'SSO validation before launch'],
-    ],
-  },
   'communication-trail': {
     title: 'An update by the 14th.',
     label: 'A promise, with its history attached.',
@@ -35,10 +26,10 @@ const previews = {
     title: 'A customer, in context.',
     label: 'People, commitments and open questions.',
     rows: [
-      ['Promised', 'Pilot export for customer validation'],
-      ['Progress', 'Implementation merged'],
-      ['Still open', 'Customer validation'],
-      ['Next step', 'Confirm the result before wider rollout'],
+      ['Customer email', 'Field-mapping confirmation delayed'],
+      ['Team decision', 'Keep the CSV fallback'],
+      ['Linked task', 'Pilot-export validation blocked'],
+      ['Before the call', 'Confirm the new date with Elena'],
     ],
   },
   'task-board': {

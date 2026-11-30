@@ -1,10 +1,9 @@
 import { AGENTS_HUB } from '@/components/marketing/agents/content';
 import { AGENT_SETUP_CARD, TIMELINE_AGENT_SETUP_COMMAND } from '@/components/marketing/copy';
-import { TIMELINE_MCP_COMMAND } from '@/lib/agent-install-content';
 import type { PublicDocument } from '@/lib/public-site';
 import { definePublicDocuments } from '@/lib/public-site/registry';
 
-const REVIEW_DATE = '2026-11-29' as const;
+const REVIEW_DATE = '2026-11-30' as const;
 
 export const AGENTS_HUB_DOCUMENT = {
   canonicalPath: AGENTS_HUB.route,
@@ -39,7 +38,6 @@ export const AGENTS_HUB_DOCUMENT = {
       {
         title: AGENTS_HUB.reportIn.title,
         body: AGENTS_HUB.reportIn.body,
-        items: AGENTS_HUB.reportIn.paths.map((path) => `${path.name}: ${path.body}`),
       },
       {
         title: AGENTS_HUB.example.label,
@@ -47,8 +45,13 @@ export const AGENTS_HUB_DOCUMENT = {
       },
       {
         title: AGENTS_HUB.readOut.title,
-        body: `Hosted MCP lives at ${AGENTS_HUB.readOut.endpoint}. ${AGENTS_HUB.readOut.body} ${AGENTS_HUB.readOut.toolsIntro} ${AGENTS_HUB.readOut.facts.join(' ')}`,
-        codeBlock: { content: TIMELINE_MCP_COMMAND, language: 'bash' },
+        body: AGENTS_HUB.setupPrerequisite.body,
+        links: [
+          {
+            ...AGENTS_HUB.installGuide,
+            href: `https://thetimeline.cc${AGENTS_HUB.installGuide.href}`,
+          },
+        ],
       },
     ],
   },

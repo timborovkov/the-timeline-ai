@@ -43,7 +43,7 @@ and give the next person or agent a concrete check with evidence. Keep the
 official client marks and the selectable setup command. The example sits beside
 the introduction and setup at wide widths, then stacks before setup on phones.
 On narrow screens the command takes a full row and Copy stays at least 44px tall.
-The agents page gives the same command with permissions and setup guidance.
+The agents page gives the same command with an account prerequisite and a link to setup help.
 
 The login example keeps its source details visible alongside the answer on
 desktop and stacked on mobile. Numbered references match the visible source
@@ -89,9 +89,10 @@ narrow layouts stack stages. One-shot source-to-answer and external-agent diagra
 
 ## Navigation and destinations
 
-The public header has Product, Integrations, Pricing, and Resources. Product
-opens How it works, Product tour, Features, and For AI agents. Resources opens
-Documentation, Guides, and Security & privacy. Integrations and Pricing link
+The public header has Product, Use cases, Integrations, Pricing, and Resources.
+Product opens How it works, Product tour, and AI agents. Use cases leads to
+Customer calls, Catching up, Decisions, Follow-ups, and Handoffs. Resources opens
+Guides, Help & setup, Compare, FAQ, and Security & privacy. Help links directly to `/help`. Integrations and Pricing link
 directly to their hubs. Desktop and mobile share this hierarchy. Escape closes
 the focused disclosure and returns focus to its summary. The mobile disclosure
 dismisses nested groups before the outer menu. Dropdowns and the outer menu close
@@ -107,6 +108,11 @@ account action sit in the brand row. Legal and cookie controls use the bottom ro
 The footer uses sentence-case Switzer labels and two
 columns on phones, with 44px-tall link and cookie-setting targets. Mobile homepage scenes keep 48px vertical padding;
 the hero starts at 40px and stacks its evidence example below the opening copy.
+Features are explained within How it works. Person-based catch-up belongs in
+the daily-update use case, and client handoffs belong in the handoff use case.
+Their former URLs permanently redirect, including Markdown counterparts.
+Sales/search comparisons stay accessible from Compare rather than global navigation.
+
 `/compare` is a
 thin hub for head-to-head pages versus Day AI, Folk, Glean, Geekbot, Suda,
 MemoryCrow, Achiral, GBrain, and Granola. Those pages keep the honest “vs” framing and also
@@ -119,16 +125,10 @@ directly to its source panel in Connections.
 Jira, Confluence, Attio, and Pipedrive remain planned. The retired MCP guide redirects to the integration directory. Retired `/compare/{hubspot,jira,linear,notion}` URLs
 permanent-redirect to the matching integrations page.
 
-The Features hub links to timeline, cited questions, daily updates, boards,
-customer context, calendar, files, agent access, and optional meeting capture.
-Use cases stay discoverable from Features and the footer. Work history is
-filtering the record or Ask by person beside the team daily log, not a
-timesheet and not a separate personal recap product.
-The old work-record
-route redirects to How it works and the old CRM routes redirect directly to
-Customer context. Client project handoffs retain their existing route.
-The homepage and tour share an illustrative login issue. The tour uses a
-separately labeled set of existing product screenshots. The homepage hero’s
+The old work-record route redirects to How it works and the old CRM routes
+redirect directly to Customer calls. The homepage explains an illustrative login
+issue; the tour follows the fictional Northstar handoff through real product
+captures. The homepage hero’s
 secondary action opens the tour and provides a placement for a founder
 recording when one is available. Product
 screenshots live in `apps/web/public/marketing/screenshots` under the filenames
@@ -382,15 +382,16 @@ Websites shows capture history before
 its concrete scan price. Related tools use compact rows with readable status.
 
 The use-case hub pairs its introduction with an illustrative shared record,
-then groups six distinct outcomes by the visitor’s job. The integrations hub
+then leads with five concrete jobs. Each link has one job title and a short
+outcome, without a second tagline. The integrations hub
 leads with capture, native history choices, followed by a
 compact two-column directory that stacks on mobile. Planned support is
 subordinate and explicitly unavailable. Keep complete capture boundaries in
 native disclosures; do not use long connector introductions as directory copy.
 
-Agents keeps its copyable setup command visible beside the introduction and a
-read/contribute example. Notes add evidence, not canonical changes. Manual commands,
-scopes and key details belong in an optional disclosure. Show how external agents can read and contribute to Timeline.
+Agents follows one illustrative Northstar task from retrieved context to an
+attributed progress note, then offers one copyable setup command. Notes add evidence, not canonical changes. Manual commands, scopes and key details belong in `/help/agents` and machine
+setup documents. Show how external agents can read and contribute to Timeline.
 How it works follows one reported problem from capture to a linked task, a cited
 answer and a later correction. The product tour follows one demo project through
 source, project, task and handoff views; captions describe the evidence actually

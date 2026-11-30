@@ -1,5 +1,3 @@
-import { TIMELINE_HOSTED_MCP_TOOLS_LIST } from '@/lib/agent-install-content';
-
 export const AGENTS_HUB = {
   route: '/agents',
   kicker: 'Agents',
@@ -8,47 +6,26 @@ export const AGENTS_HUB = {
     'Agents can recover why a decision was made, do their part, and leave an attributed progress note for the next person or agent.',
   seoTitle: 'AI agents and the shared work record',
   seoDescription:
-    'Agents read cited team context and add attributed updates to The Timeline. They get decisions, owners and history from the shared work record, and they add notes through remember, email or a webhook.',
+    'Agents read cited team context and add attributed updates to The Timeline. They recover decisions, owners and history, then leave progress for the next person or agent.',
   llmsSummary:
-    'External agents read the same permitted, cited work record as the team and contribute attributed progress notes. Write paths: timeline.remember, ingest email, authenticated ingest webhooks. Read path: hosted MCP tools timeline.search, timeline.get, timeline.subject, and timeline.ask. One copyable setup command for Claude, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok, OpenClaw and Hermes.',
+    'External agents recover permitted team context, do their work and contribute attributed progress notes. Connect through the shared setup command; exact permissions and configuration are in Help & setup.',
   reportIn: {
     index: '01',
     label: 'Read and write',
     title: 'Agents read the context, and they write updates.',
     body: 'An agent’s note becomes attributed evidence. It does not directly change a task, project or decision. A later answer can cite what the agent reported.',
-    paths: [
-      {
-        name: 'timeline.remember',
-        body: 'Stores a cited note. OAuth capture is a separate consent checkbox, on by default, so remember works; uncheck it for a read-only grant.',
-      },
-      {
-        name: 'Ingest email',
-        body: 'Forward, CC or BCC mail to the team inbound address. The sending address must be a team member or an allowed sender.',
-      },
-      {
-        name: 'Ingest webhook',
-        body: 'Authenticated POST /api/webhooks/ingest accepts a tli_ bearer key or a one-time URL.',
-      },
-    ],
   },
   example: {
     label: 'Example',
     title: 'An agent leaves the next step open.',
-    body: 'After checking the staging login flow, the agent records what it tried and leaves customer verification open. A later answer cites the note as the agent’s report.',
+    body: 'The agent records its check and the unresolved field mapping. Mika can retrieve that note alongside Elena’s email and the earlier fallback decision.',
     boundary:
-      'The staging result comes from the agent’s note. The customer outcome still needs verification.',
+      'The check comes from the agent’s note. Customer confirmation and completed validation still need their own evidence.',
   },
   readOut: {
     index: '02',
     label: 'Read out',
     title: 'Agents read the same cited record.',
-    body: 'Sign in, choose a team, and approve scopes in the browser. Static team keys (tla_) are a manual fallback and see team-visible data only.',
-    endpoint: 'https://thetimeline.cc/api/mcp/server',
-    toolsIntro: `The hosted server advertises seven tools: ${TIMELINE_HOSTED_MCP_TOOLS_LIST}.`,
-    facts: [
-      'timeline.ask needs a separate owner or admin agent:ask scope.',
-      'The Timeline skill lives in plugins/timeline and is bundled for Codex and Claude Code.',
-    ],
   },
   setupPrerequisite: {
     title: 'Account and team first',
@@ -61,10 +38,5 @@ export const AGENTS_HUB = {
   cta: {
     title: 'Start free. Agents can read the record and add notes.',
     body: 'Create your workspace, then connect your agent.',
-  },
-  screenshot: {
-    file: '19-agent-tools-dark.png',
-    alt: 'Agent tools in Connections, with access management and the Timeline MCP endpoint.',
-    caption: 'Use the Timeline MCP endpoint to connect an external agent to your workspace.',
   },
 } as const;

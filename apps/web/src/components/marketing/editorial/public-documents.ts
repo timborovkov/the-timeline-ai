@@ -7,12 +7,13 @@ import {
   type GuideRoute,
 } from '@/components/marketing/editorial/content';
 import { moreLinkText } from '@/components/marketing/editorial-more';
+import { FEATURE_GROUPS } from '@/components/marketing/features-content';
 import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 
 const GUIDE_REVIEW_DATE = '2026-11-29' as const;
-const HOW_IT_WORKS_REVIEW_DATE = '2026-11-29' as const;
-const GUIDES_INDEX_REVIEW_DATE = '2026-11-29' as const;
+const HOW_IT_WORKS_REVIEW_DATE = '2026-11-30' as const;
+const GUIDES_INDEX_REVIEW_DATE = '2026-11-30' as const;
 
 const GUIDE_DATES = { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE } as const;
 
@@ -56,6 +57,10 @@ const howItWorksDocument = {
         title: 'Ask or explore',
         body: 'Ask what you can tell a customer before the next call. Follow the answer to its sources, open the linked work or read an update. Connected agents can use the same permitted context and leave progress notes.',
       },
+      ...FEATURE_GROUPS.map((group) => ({
+        title: group.title,
+        body: group.items.map((item) => `${item.title}. ${item.body}`).join(' '),
+      })),
       ...EVIDENCE_FRESHNESS_FAQS.map((faq) => ({ title: faq.question, body: faq.answer })),
     ],
   },
@@ -67,7 +72,9 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
   title: guide.title,
   description: guide.summary,
   indexability: 'index',
-  dates: GUIDE_DATES,
+  dates: ['decision-log-template', 'telegram-vs-slack-for-work'].includes(guide.slug)
+    ? { modified: '2026-11-30', reviewed: '2026-11-30' }
+    : GUIDE_DATES,
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
   structuredData: [
