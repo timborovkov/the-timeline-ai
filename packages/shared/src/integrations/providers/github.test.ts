@@ -3384,77 +3384,88 @@ describe('githubProvider.incrementalSync', () => {
     expect(ctx.writeEvents).not.toHaveBeenCalled();
   });
 
-  it('uses GitHub App installation tokens for repository syncs without persisting the transient bearer', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-06-25T02:00:00.000Z'));
-    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-    process.env.GITHUB_APP_ID = '999';
-    process.env.GITHUB_APP_PRIVATE_KEY = privateKey
-      .export({ format: 'pem', type: 'pkcs1' })
-      .toString()
-      .replaceAll('\n', '\\n');
-    resetEnvForTests();
-    const fetchMock = vi.fn<
-      (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>
-    >((input, init) => {
-      const requestUrl =
-        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      const url = new URL(requestUrl);
-      if (url.pathname === '/app/installations/123/access_tokens') {
-        const headers = init?.headers as Record<string, string> | undefined;
-        expect(init?.method).toBe('POST');
-        expect(headers?.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/u);
-        return Promise.resolve(
-          jsonResponse({
-            token: 'ghs_installation',
-            expires_at: '2026-06-25T03:00:00.000Z',
-          }),
-        );
-      }
-      const base = emptyGithubFetch(input);
-      return Promise.resolve(base ?? jsonResponse({ message: 'unexpected' }, 404));
-    });
-    /* Fetch's optional Bun connection hint is irrelevant to this request mock. */ globalThis.fetch =
-      Object.assign(fetchMock, { preconnect: vi.fn() });
-    const persistTokens = vi.fn<SyncContext['persistTokens']>().mockResolvedValue(undefined);
+  it.each(['123', 'removed'])(
+    'syncs using the current GitHub installation when the cached installation ID is %s',
+    async (cachedId) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-06-25T02:00:00.000Z'));
+      const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+      process.env.GITHUB_APP_ID = '999';
+      process.env.GITHUB_APP_PRIVATE_KEY = privateKey
+        .export({ format: 'pem', type: 'pkcs1' })
+        .toString()
+        .replaceAll('\n', '\\n');
+      resetEnvForTests();
+      const fetchMock = vi.fn<
+        (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>
+      >((input, init) => {
+        const requestUrl =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const url = new URL(requestUrl);
+        if (url.pathname === '/app/installations/removed/access_tokens')
+          return Promise.resolve(jsonResponse({}, 404));
+        if (url.pathname === '/user/installations')
+          return Promise.resolve(
+            jsonResponse({ installations: [{ id: 123, account: { login: 'acme' } }] }),
+          );
+        if (url.pathname === '/app/installations/123/access_tokens') {
+          const headers = init?.headers as Record<string, string> | undefined;
+          expect(init?.method).toBe('POST');
+          expect(headers?.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/u);
+          return Promise.resolve(
+            jsonResponse({
+              token: 'ghs_installation',
+              expires_at: '2026-06-25T03:00:00.000Z',
+            }),
+          );
+        }
+        const base = emptyGithubFetch(input);
+        return Promise.resolve(base ?? jsonResponse({ message: 'unexpected' }, 404));
+      });
+      /* Fetch's optional Bun connection hint is irrelevant to this request mock. */ globalThis.fetch =
+        Object.assign(fetchMock, { preconnect: vi.fn() });
+      const persistTokens = vi.fn<SyncContext['persistTokens']>().mockResolvedValue(undefined);
 
-    await githubProvider.incrementalSync({
-      integration: {} as never,
-      tokens: {
+      await githubProvider.incrementalSync({
+        integration: {} as never,
+        tokens: {
+          access_token: 'ghu_user',
+          github_app_installations: [{ id: cachedId, account_login: 'acme' }],
+        },
+        selections: [{ kind: 'github.repo', externalId: 'acme/app' }],
+        ctx: {
+          writeEvents: vi.fn().mockResolvedValue([]),
+          recordAudit: vi.fn(),
+          saveCursor: vi.fn().mockResolvedValue(undefined),
+          loadCursor: vi.fn().mockResolvedValue({}),
+          persistTokens,
+        },
+      });
+
+      const repoCalls = fetchMock.mock.calls.filter(([input]) => {
+        const requestUrl =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        return new URL(requestUrl).pathname.startsWith('/repos/acme/app');
+      });
+      expect(repoCalls.length).toBeGreaterThan(0);
+      expect(
+        repoCalls.every(([, init]) => {
+          const headers = init?.headers as Record<string, string> | undefined;
+          return headers?.authorization === 'Bearer ghs_installation';
+        }),
+      ).toBe(true);
+      expect(persistTokens).toHaveBeenCalledWith({
         access_token: 'ghu_user',
         github_app_installations: [{ id: '123', account_login: 'acme' }],
-      },
-      selections: [{ kind: 'github.repo', externalId: 'acme/app' }],
-      ctx: {
-        writeEvents: vi.fn().mockResolvedValue([]),
-        recordAudit: vi.fn(),
-        saveCursor: vi.fn().mockResolvedValue(undefined),
-        loadCursor: vi.fn().mockResolvedValue({}),
-        persistTokens,
-      },
-    });
-
-    const repoCalls = fetchMock.mock.calls.filter(([input]) => {
-      const requestUrl =
-        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      return new URL(requestUrl).pathname.startsWith('/repos/acme/app');
-    });
-    expect(repoCalls.length).toBeGreaterThan(0);
-    expect(
-      repoCalls.every(([, init]) => {
-        const headers = init?.headers as Record<string, string> | undefined;
-        return headers?.authorization === 'Bearer ghs_installation';
-      }),
-    ).toBe(true);
-    expect(persistTokens).toHaveBeenCalledWith({
-      access_token: 'ghu_user',
-      github_app_installations: [{ id: '123', account_login: 'acme' }],
-      github_app_installation_tokens: {
-        '123': { token: 'ghs_installation', expires_at: Date.parse('2026-06-25T03:00:00.000Z') },
-      },
-    });
-    expect(persistTokens.mock.calls[0]?.[0]).not.toHaveProperty('github_installation_access_token');
-  });
+        github_app_installation_tokens: {
+          '123': { token: 'ghs_installation', expires_at: Date.parse('2026-06-25T03:00:00.000Z') },
+        },
+      });
+      expect(persistTokens.mock.calls[0]?.[0]).not.toHaveProperty(
+        'github_installation_access_token',
+      );
+    },
+  );
 
   it('paginates commit bursts so polling does not drop events beyond the first page', async () => {
     const fetchMock = vi.fn<

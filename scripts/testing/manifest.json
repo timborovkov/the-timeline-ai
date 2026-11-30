@@ -2606,6 +2606,9 @@
   "apps/web/src/components/integrations/granola.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/app/api/integrations/github/install/route.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/api/integrations/granola/connect/route.test.ts": {
     "group": "unit"
   },

@@ -95,7 +95,7 @@ describe('integration health classification', () => {
     ).toEqual({ counted: true, kind: 'auth' });
     expect(
       classifyIntegrationHealthFailure(
-        'github_installation_missing: install the GitHub App for the selected repository and reconnect',
+        'github_installation_missing: install the GitHub App for the selected repository and retry sync',
       ),
     ).toEqual({ counted: true, kind: 'auth' });
     expect(isReconnectWithoutRetryFailure('invalid_grant')).toBe(true);
