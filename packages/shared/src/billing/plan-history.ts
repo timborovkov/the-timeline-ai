@@ -1,7 +1,12 @@
 import { billingPlanHistory, billingUsageLedger, teamBillingAccounts, type Db } from '@timeline/db';
 import { and, asc, desc, eq, gt, lt, lte, sql } from 'drizzle-orm';
 
-import { billingPlanOrFree, isBillingPlanId, PLAN_CATALOG, type BillingPlanId } from '#src/billing/catalog.js';
+import {
+  billingPlanOrFree,
+  isBillingPlanId,
+  PLAN_CATALOG,
+  type BillingPlanId,
+} from '#src/billing/catalog.js';
 import {
   includedDiscountWindowContaining,
   nextIncludedDiscountPeriod,
@@ -11,7 +16,6 @@ import {
   historicalPlanIdOnDay,
   type BillingArrangement,
 } from '#src/billing/operator.js';
-
 
 /**
  * Plan in force before this transition. Used when history is still empty so

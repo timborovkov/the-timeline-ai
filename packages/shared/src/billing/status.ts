@@ -55,11 +55,7 @@ export interface PlanCapacityUsageRow {
 }
 
 export type BillingNudgeKind =
-  | 'none'
-  | 'approaching_cap'
-  | 'at_cap'
-  | 'free_near_limit'
-  | 'free_exhausted';
+  'none' | 'approaching_cap' | 'at_cap' | 'free_near_limit' | 'free_exhausted';
 
 export interface BillingNudge {
   kind: BillingNudgeKind;

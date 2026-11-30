@@ -987,7 +987,6 @@ function membersActiveOnDay<
   });
 }
 
-
 async function planEntitlementForMemberDay(input: {
   db: Db;
   teamId: string;

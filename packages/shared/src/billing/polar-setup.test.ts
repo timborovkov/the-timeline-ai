@@ -274,9 +274,7 @@ describe('planPolarSetup', () => {
     ];
     const plan = planPolarSetup(snapshot, request);
     expect(actionsOf(plan, 'create_product').map((action) => action.productKey)).toEqual(['team']);
-    expect(actionsOf(plan, 'archive_product').map((action) => action.id)).toEqual([
-      'product-team',
-    ]);
+    expect(actionsOf(plan, 'archive_product').map((action) => action.id)).toEqual(['product-team']);
   });
 
   it('archives a duplicate meter price and a wrong enterprise fee', () => {
