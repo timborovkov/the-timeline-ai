@@ -49,7 +49,6 @@ function model(overrides: Partial<IntegrationsPageModel> = {}): IntegrationsPage
     totalSharedSources: 0,
     hasAnything: true,
     nativeCatalog,
-    plannedCatalog: [],
     ingestWebhookList: [],
     activeShareIds: [],
     teamSourceRows: [],

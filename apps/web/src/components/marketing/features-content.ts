@@ -67,7 +67,7 @@ export const FEATURE_GROUPS = [
       {
         title: 'Optional meeting capture',
         href: '/integrations#meeting-capture',
-        body: 'Invite Timeline to a supported call or add existing notes or a text transcript as a document.',
+        body: 'Connect Granola for selected meeting summaries and transcripts, invite Timeline’s meeting bot to a supported call, or upload existing notes.',
       },
     ],
   },

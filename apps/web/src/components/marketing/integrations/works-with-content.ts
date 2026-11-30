@@ -4,7 +4,7 @@ export const WORKS_WITH_SLUGS = ['linear', 'notion', 'hubspot', 'granola'] as co
 
 type WorksWithSlug = (typeof WORKS_WITH_SLUGS)[number];
 
-type WorksWithStatus = 'native-sync' | 'coming-soon';
+type WorksWithStatus = 'native-sync';
 
 export interface WorksWithTool {
   slug: WorksWithSlug;
@@ -25,7 +25,6 @@ export interface WorksWithTool {
   whenAloneBetter: string;
   nativeConnector: boolean;
   reviewedOn?: `${number}-${number}-${number}`;
-  availabilityNote?: string;
   setupSections?: readonly {
     id: string;
     title: string;
@@ -39,9 +38,7 @@ export function worksWithStatusHeadings(tool: Pick<WorksWithTool, 'name' | 'stat
   today: string;
   later: string;
 } {
-  return tool.status === 'native-sync'
-    ? { today: 'What Timeline captures', later: `What stays in ${tool.name}` }
-    : { today: 'Without native capture', later: 'Native capture' };
+  return { today: 'What Timeline captures', later: `What stays in ${tool.name}` };
 }
 
 export const WORKS_WITH_TOOLS: readonly WorksWithTool[] = [
@@ -131,6 +128,4 @@ export function findWorksWithToolByRoute(route: string): WorksWithTool | undefin
   return WORKS_WITH_TOOLS.find((tool) => tool.route === route);
 }
 
-export const NATIVE_WORKS_WITH_PAGES = WORKS_WITH_PAGE_TOOLS.filter(
-  (tool) => tool.status === 'native-sync',
-);
+export const NATIVE_WORKS_WITH_PAGES = WORKS_WITH_PAGE_TOOLS;

@@ -58,8 +58,7 @@ const DESKTOP_SHOTS = [
   {
     stem: '19-agent-tools',
     path: '/app/connections/agent-tools',
-    wait: /Agent access|Timeline MCP|Coming soon/,
-    prepare: collapseComingSoon,
+    wait: /Agent access|Timeline MCP/,
   },
   {
     stem: '22-client-northstar',
@@ -167,15 +166,6 @@ const STEM_FILTER = new Set(
 function selectShots(shots) {
   if (STEM_FILTER.size === 0) return shots;
   return shots.filter((shot) => STEM_FILTER.has(shot.stem));
-}
-
-async function collapseComingSoon(page) {
-  const button = page.getByRole('button', { name: /Coming soon/i }).first();
-  if ((await button.count()) === 0) return;
-  if ((await button.getAttribute('aria-expanded')) === 'true') {
-    await button.click();
-    await page.waitForTimeout(200);
-  }
 }
 
 async function filterHandoffSidebar(page) {

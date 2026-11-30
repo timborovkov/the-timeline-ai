@@ -139,7 +139,7 @@ export const WORKFLOW_GUIDES = [
       {
         index: '01',
         title: 'Capture the commitment',
-        body: 'Add the meeting transcript or note and forward the follow-up email. Connect the channel where the team reports progress.',
+        body: 'Connect a Granola folder or add the meeting transcript or note, then forward the follow-up email. Connect the channel where the team reports progress. Granola summaries remain labelled as generated or edited material; available transcripts are captured separately.',
         output: '',
       },
       {

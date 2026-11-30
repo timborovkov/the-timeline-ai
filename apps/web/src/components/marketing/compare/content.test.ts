@@ -101,8 +101,8 @@ describe('compare content', () => {
     const granola = findComparePage('the-timeline-vs-granola');
     expect(JSON.stringify(gbrain)).toContain('ingestion');
     expect(JSON.stringify(granola)).toContain('MCP');
-    expect(granola?.timelineSide).toContain('Native Granola API-key capture is implemented');
-    expect(granola?.timelineSide).toContain('not generally available yet');
+    expect(granola?.timelineSide).toContain('Connect Granola with an API key');
+    expect(granola?.timelineSide).not.toMatch(/not generally available|in validation|coming soon/i);
     expect(
       gbrain?.facts.some((fact) => fact.source.href.includes('github.com/garrytan/gbrain')),
     ).toBe(true);

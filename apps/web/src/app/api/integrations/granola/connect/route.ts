@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 
-import { getEnv } from '@timeline/shared/env';
 import {
   granolaCredentials,
   listGranolaFolders,
@@ -25,8 +24,6 @@ const input = z.object({
 export async function POST(request: Request) {
   const session = await auth();
   if (!session?.user.id) return Response.json({ error: 'unauthorized' }, { status: 401 });
-  if (!getEnv().GRANOLA_ENABLED)
-    return Response.json({ error: 'granola_not_enabled' }, { status: 404 });
   const origin = request.headers.get('origin');
   if (origin && origin !== new URL(request.url).origin)
     return Response.json({ error: 'forbidden' }, { status: 403 });

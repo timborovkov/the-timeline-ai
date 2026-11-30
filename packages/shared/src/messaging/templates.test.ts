@@ -349,7 +349,7 @@ describe('messaging templates', () => {
     });
 
     expect(message.textBody).toContain(
-      'AI processing and native meeting capture share this allowance.',
+      'AI processing and Timeline’s meeting bot share this allowance.',
     );
     expect(message.htmlBody).toContain('review Team for more Included usage');
     expect(message.metadata).toMatchObject({ billing_alert_kind: 'free_near_limit' });
@@ -373,7 +373,7 @@ describe('messaging templates', () => {
     expect(message.textBody).toContain(
       'Review Team: https://timeline.test/app/team?section=billing',
     );
-    expect(message.textBody).toContain('New AI processing and native meeting capture are paused.');
+    expect(message.textBody).toContain('New AI processing and Timeline’s meeting bot are paused.');
     expect(message.htmlBody).toContain('Reading and export remain available.');
     expect(message.metadata).toMatchObject({ billing_alert_kind: 'free_exhausted' });
   });

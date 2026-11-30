@@ -240,7 +240,6 @@ export function ConnectionsWorkspace({
         {tab === 'agent' ? (
           <ConnectionsAgentTools
             isAdmin={isAdmin}
-            comingSoon={model.plannedCatalog}
             query={query}
             selectedId={openToolSheet}
             onOpenSheet={openHash}

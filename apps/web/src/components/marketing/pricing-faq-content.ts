@@ -12,7 +12,7 @@ export const PRICING_FAQS = [
   {
     question: 'What happens when Included usage runs out?',
     answer:
-      'You can still access existing records. New AI processing and native meeting capture pause until the allowance renews, or until a Team admin enables extra spending within a monthly cap.',
+      'You can still access existing records. New AI processing and Timeline’s meeting bot pause until the allowance renews, or until a Team admin enables extra spending within a monthly cap.',
   },
   {
     question: 'How do I cancel or update my payment details?',

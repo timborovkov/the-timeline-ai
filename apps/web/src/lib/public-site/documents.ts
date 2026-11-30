@@ -97,7 +97,7 @@ const LANDING_SECTIONS = [
   },
   {
     title: 'Main capture surfaces',
-    body: 'Native surfaces include the web app, Telegram, Slack, inbound email, calendar, document uploads, optional meeting bot capture on supported Google Meet, Microsoft Teams and Zoom calls, and first-party integrations for GitHub, Linear, Google Drive, Monday.com, Slack workspace history, Sentry, selected Notion pages and databases, and HubSpot pipelines. Native integrations create durable cited events that Ask and suggestions can use.',
+    body: 'Native surfaces include the web app, Telegram, Slack, inbound email, calendar, document uploads, optional meeting bot capture on supported Google Meet, Microsoft Teams and Zoom calls, and first-party integrations for GitHub, Linear, Google Drive, Monday.com, Slack workspace history, Sentry, selected Notion pages and databases, HubSpot pipelines, and Granola meeting summaries and available transcripts. Native integrations create durable cited events that Ask and suggestions can use.',
   },
 ] as const;
 
@@ -208,7 +208,7 @@ const coreDocuments = definePublicDocuments('public-core', [
           'Connected clients, projects, tasks and decisions from selected tools and sources',
           'Automatic capture in activated Slack channels and linked Telegram groups, plus optional notes, documents and meeting capture',
           'Cited status, handoffs, blockers, decisions, and commitments',
-          'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, Sentry, Notion, and HubSpot',
+          'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, Sentry, Notion, HubSpot and Granola',
           'Source, time, and visibility preserved with captured evidence',
           'Source-linked history for applied changes and a review queue for exceptions',
         ],
@@ -290,11 +290,11 @@ const coreDocuments = definePublicDocuments('public-core', [
       summary:
         'Free for up to three members, Team at $10 per member per month, and custom Enterprise.',
       fullSummary:
-        'AI processing and optional native meeting capture use a shared monthly allowance. Team admins can opt into capped additional usage.',
+        'AI processing and optional capture by Timeline’s meeting bot use a shared monthly allowance. Team admins can opt into capped additional usage.',
       sections: [
         {
           title: 'Plans and usage',
-          body: 'Free supports up to three members and includes $4 of shared monthly usage at internal rates. Team is $10 per full member per month in USD, excluding taxes; each paid seat adds $12 to the monthly usage pool. AI processing consumes four times reported model cost. Native meeting capture consumes $0.03 per minute, including joining and waiting. These allowances are not cash credits.',
+          body: 'Free supports up to three members and includes $4 of shared monthly usage at internal rates. Team is $10 per full member per month in USD, excluding taxes; each paid seat adds $12 to the monthly usage pool. AI processing consumes four times reported model cost. Timeline’s meeting bot consumes $0.03 per minute, including joining and waiting. Importing Granola notes has no meeting-bot per-minute charge; AI analysis still uses the allowance. These allowances are not cash credits.',
         },
         {
           title: 'Questions',

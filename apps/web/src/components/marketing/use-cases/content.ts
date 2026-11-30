@@ -244,6 +244,12 @@ export const USE_CASES: readonly UseCaseContent[] = [
         more: { href: '/product-tour', label: 'Follow the Northstar example' },
       },
       {
+        question: 'Can I use my Granola meeting notes?',
+        answer:
+          'Yes. Connect Granola and select the customer’s meeting folders. Captured summaries and available transcripts sit alongside the later discussion and delivery work, so you can ask what was promised and what changed.',
+        more: { href: '/integrations/granola', label: 'Connect Granola' },
+      },
+      {
         question: 'Can changes here update my CRM?',
         answer: 'Deal updates flow from HubSpot into Timeline. Edit the source deal in HubSpot.',
       },
@@ -292,6 +298,12 @@ export const USE_CASES: readonly UseCaseContent[] = [
       ],
     },
     faqs: [
+      {
+        question: 'Can commitments come from Granola?',
+        answer:
+          'Yes. Capture a selected Granola folder, then connect the discussion and delivery sources that follow the meeting. A captured commitment can support a task proposal; later evidence can update the plan under your workspace’s approval policy.',
+        more: { href: '/integrations/granola', label: 'Use Granola meeting context' },
+      },
       {
         question: 'Is this another task tool to maintain?',
         answer:

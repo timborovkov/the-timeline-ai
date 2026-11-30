@@ -4,30 +4,28 @@ export const GRANOLA_WORKS_WITH: WorksWithTool = {
   slug: 'granola',
   route: '/integrations/granola',
   name: 'Granola',
-  navLabel: 'Granola · Native capture in validation',
+  navLabel: 'Granola · Native sync',
   logo: '/connectors/granola.svg',
-  status: 'coming-soon',
-  statusLabel: 'Native capture in validation',
+  status: 'native-sync',
+  statusLabel: 'Native sync',
   title: 'Keep your meeting notes connected to what happens next.',
   summary:
     'Keep taking notes in Granola. Bring selected meeting context into the same work record as your conversations, projects and delivery updates.',
   seoTitle: 'Granola integration: setup, sharing and capture limits',
   seoDescription:
-    'Preview Granola meeting capture in The Timeline: API-key setup, selected folders, summaries, transcripts, team sharing and retained history. Not generally available yet.',
+    'Connect Granola to The Timeline: API-key setup, selected folders, summaries, transcripts, team sharing and retained history.',
   howItPlugsIn:
-    'A customer meeting can explain why a project changed. With Granola capture enabled, Ask can put that meeting summary beside the Slack discussion and GitHub change, with links to the captured sources. Ask “What did we promise the customer, and what has shipped since?” Granola remains where you take, edit and organize meeting notes.',
+    'A customer meeting can explain why a project changed. Ask can put that meeting summary beside the Slack discussion and GitHub change, with links to the captured sources. Ask “What did we promise the customer, and what has shipped since?” Granola remains where you take, edit and organize meeting notes.',
   today:
-    'Native Granola capture is being validated and is not generally available yet. You can upload meeting notes or text transcripts you are allowed to share as documents today.',
+    'Capture summaries and available transcripts from selected Granola folders, including their descendants. Ask about commitments alongside the discussions and delivery work that follow.',
   later:
-    'The integration uses a Granola API key to capture selected folders. Timeline manages webhook notifications and checks for missed updates. It does not edit or delete notes in Granola.',
+    'Keep taking, editing and organizing meeting notes in Granola. Timeline captures selected content without editing or deleting the original notes.',
   gettingStarted:
     'You may not need every meeting in the team record. Start with a dedicated customer or project folder, review its summaries, and share only the context your team needs.',
   whenAloneBetter:
     'Stay in Granola alone when meeting preparation, notes and follow-ups cover what you need. Add Timeline when you need to connect those conversations to work in other tools.',
   nativeConnector: false,
-  reviewedOn: '2026-11-29',
-  availabilityNote:
-    'Not generally available yet. The steps below apply only where Granola capture has been enabled for validation.',
+  reviewedOn: '2026-11-30',
   setupSections: [
     {
       id: 'setup',

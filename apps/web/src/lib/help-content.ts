@@ -74,7 +74,7 @@ export const HELP_PAGES: HelpPage[] = [
       },
       {
         title: 'Understand Included usage',
-        body: 'Free includes $4 of shared monthly usage at internal rates. On Team each paid seat contributes $12 to the shared pool. AI consumes four times reported model cost, including background work. Native meeting capture consumes three cents per minute, including joining and waiting.',
+        body: 'Free includes $4 of shared monthly usage at internal rates. On Team each paid seat contributes $12 to the shared pool. AI consumes four times reported model cost, including background work. Timeline’s meeting bot consumes three cents per minute, including joining and waiting. Importing Granola notes has no meeting-bot per-minute charge; AI analysis still uses the shared allowance.',
         items: [
           'Ordinary ingestion and storage are bundled. File sizes, storage, source volume and processing concurrency still have fair-use limits.',
           'When Included usage runs out, new AI processing and native capture pause. Your existing records remain accessible.',
@@ -132,7 +132,7 @@ export const HELP_PAGES: HelpPage[] = [
           'Slack and Telegram messages, files, and voice memos from linked spaces.',
           'Configured Slack channels and linked Telegram groups capture subsequent activity within their scope. Plain-text questions in a direct chat ask the agent. Use explicit capture to add a note.',
           'Forwarded, CCed, or BCCed email sent to your team address.',
-          'Optional meeting transcripts from bots that join supported calls. You can also upload existing notes or text transcripts as documents.',
+          'Selected Granola folders contribute summaries and available transcripts. You can also invite Timeline’s meeting bot to supported calls or upload existing notes and text transcripts.',
           'Document uploads that become searchable chunks after extraction.',
         ],
         appLink: {
@@ -340,7 +340,7 @@ export const HELP_PAGES: HelpPage[] = [
         title: 'Connected sources',
         body: 'Native integrations and ingest paths capture evidence that Ask can cite and suggestions can use under the same visibility rules.',
         items: [
-          'Connect supported sources including Slack, GitHub, Linear, Google Drive, Monday.com, Sentry, Notion and HubSpot. Select the source and have an admin activate it.',
+          'Connect supported sources including Slack, GitHub, Linear, Google Drive, Monday.com, Sentry, Notion, HubSpot and Granola. Select the source and have an admin activate it.',
           'Telegram, email, notes, meetings and uploads provide additional capture paths.',
           'Notion captures selected pages and database rows. HubSpot imports selected deal pipelines and associated companies; it is a one-way workflow.',
         ],
@@ -348,7 +348,7 @@ export const HELP_PAGES: HelpPage[] = [
         resourceLinks: [
           {
             href: '/integrations/granola',
-            label: 'Granola capture: setup preview and limits (not generally available yet)',
+            label: 'Granola setup, sharing and capture limits',
           },
         ],
       },
@@ -638,18 +638,32 @@ export const HELP_PAGES: HelpPage[] = [
     icon: PlugZap,
     updatedAt: '2026-11-29',
     related: ['integrations', 'slack', 'capture'],
-    sections: CONNECTORS.map((connector) => ({
-      id: connector.slug,
-      title: connector.name,
-      body: connector.captureLimits.join(' '),
-      items: [...connector.limitations],
-      resourceLinks: [
-        {
-          href: `/integrations/${connector.slug}`,
-          label: `${connector.name} setup and permissions`,
-        },
-      ],
-    })),
+    sections: [
+      ...CONNECTORS.map((connector) => ({
+        id: connector.slug,
+        title: connector.name,
+        body: connector.captureLimits.join(' '),
+        items: [...connector.limitations],
+        resourceLinks: [
+          {
+            href: `/integrations/${connector.slug}`,
+            label: `${connector.name} setup and permissions`,
+          },
+        ],
+      })),
+      {
+        id: 'granola',
+        title: 'Granola',
+        body: 'Capture selected folders and their descendants. Choose Last 30 days or New notes only when an admin activates a source; coverage uses the note’s creation date. Already active folders retain their original cutoff.',
+        items: [
+          'Only notes with generated summaries are exposed by Granola. Restricted or missing transcripts produce summary-only capture. Summaries are generated or edited material, not verbatim transcripts.',
+          'Selected summaries and available transcripts become team-visible evidence. Separate private-note fields, recordings and attachments are excluded, but summaries may contain private-note information. Review them before sharing.',
+          'Webhooks prompt capture of updates; periodic checks recover missed notifications. Timeline does not edit or delete notes in Granola.',
+          'Removing folders, disconnecting, deleting upstream notes or changing upstream access does not erase captured history. Replacing a key pauses capture until an admin reviews and reactivates the sources. Contact support to request deletion of captured evidence.',
+        ],
+        resourceLinks: [{ href: '/integrations/granola', label: 'Granola setup and permissions' }],
+      },
+    ],
   },
 ];
 

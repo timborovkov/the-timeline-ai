@@ -91,7 +91,7 @@ export const FAQ_GROUPS = [
       {
         question: 'What uses the monthly allowance?',
         answer:
-          'AI answers, source analysis, background record maintenance and native meeting capture share Included usage. Free includes $4 at internal rates; each paid Team seat contributes $12. These are usage allowances, not cash credits. Pricing and billing help explain the rates.',
+          'AI answers, source analysis, background record maintenance and Timeline’s meeting bot share Included usage. Free includes $4 at internal rates; each paid Team seat contributes $12. These are usage allowances, not cash credits. Pricing and billing help explain the rates.',
       },
       {
         question: 'What happens when usage runs out?',

@@ -63,6 +63,7 @@ const NATIVE_AND_CAPTURE_NAV_ITEMS = [
   },
   { href: '/integrations/google-drive' as const, label: 'Google Drive' },
   { href: '/integrations/notion' as const, label: 'Notion' },
+  { href: '/integrations/granola' as const, label: 'Granola' },
   { href: '/integrations/github' as const, label: 'GitHub' },
   { href: '/integrations/hubspot' as const, label: 'HubSpot' },
   { href: '/integrations/linear' as const, label: 'Linear' },

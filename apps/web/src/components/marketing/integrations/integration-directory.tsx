@@ -15,7 +15,7 @@ import { DirectoryStructuredData } from '@/components/marketing/integrations/con
 import styles from '@/components/marketing/integrations/integration-directory.module.css';
 import {
   NATIVE_WORKS_WITH_PAGES,
-  WORKS_WITH_TOOLS,
+  type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { ProviderLogo } from '@/components/provider-logo';
@@ -144,18 +144,6 @@ export function IntegrationDirectory() {
               Request an integration
             </Link>
           </section>
-          <section className={styles.section} aria-labelledby="validation">
-            <h2 id="validation">In validation</h2>
-            <p>
-              These integrations are implemented and undergoing live validation before general
-              availability.
-            </p>
-            <div className={styles.rows}>
-              {WORKS_WITH_TOOLS.filter((tool) => tool.status === 'coming-soon').map((tool) => (
-                <ToolRow key={tool.slug} tool={tool} />
-              ))}
-            </div>
-          </section>
         </MarketingContainer>
       </main>
     </PublicShell>
@@ -202,7 +190,7 @@ function CapabilityLinks({ links }: { links: readonly { label: string; href: str
   );
 }
 
-function ToolRow({ tool }: { tool: (typeof WORKS_WITH_TOOLS)[number] }) {
+function ToolRow({ tool }: { tool: WorksWithTool }) {
   return (
     <Link href={tool.route} className={styles.providerRow}>
       <ProviderLogo src={tool.logo} size="md" />

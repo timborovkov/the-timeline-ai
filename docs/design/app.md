@@ -354,9 +354,8 @@ Save sharing control, short user-facing copy (no webhook or API jargon), a
 full-width search field, and a single checkbox list without nested cards or
 orphan checkboxes. Provider logos stay on white tiles. Available providers sit below as a Connect /
 Set up list. A quiet search on the tab chrome filters the open section. Agent
-tools holds compact rows for Timeline MCP and Connected agents;
-planned native integrations such as Figma sit in Coming soon with
-no Connect action. Developer holds ingest webhooks, integration audit, and job
+tools holds compact rows for Timeline MCP and Connected agents. Unimplemented
+providers are absent from the connection directory. Developer holds ingest webhooks, integration audit, and job
 recovery.
 Connect your agent leads with the shared AgentSetupCard and generic
 llms.txt setup prompt. A closed Client-specific setup disclosure contains the client picker: official vendor

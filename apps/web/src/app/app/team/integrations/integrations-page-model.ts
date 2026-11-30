@@ -290,7 +290,6 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
       totalSharedSources > 0 ||
       ingestWebhookList.length > 0,
     nativeCatalog,
-    plannedCatalog: integrationsLib.listCatalog().filter((entry) => entry.status === 'coming_soon'),
     ingestWebhookList,
     activeShareIds,
     teamSourceRows,

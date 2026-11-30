@@ -616,7 +616,7 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access. Native meeting capture is one supported source. Granola users can bring selected meeting context alongside the rest of their work. Native Granola API-key capture is implemented and undergoing live validation; it is not generally available yet.',
+      'Connect Granola with an API key and choose folders to capture summaries and available transcripts. Keep taking notes in Granola. Use that meeting context alongside customer conversations, project history and delivery updates to prepare for the next call or follow through on commitments. People and agents use the same record, within their access.',
     more: { href: '/integrations/granola', label: 'Granola setup and capture limits' },
     whenCompetitorBetter:
       'Choose Granola when your main need is a meeting notepad and recall across calls, especially device-audio capture without a bot.',
@@ -625,7 +625,7 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
         label: 'Capture',
         competitor: 'Meeting notes from device audio, without inviting a meeting bot.',
         timeline:
-          'Native meeting capture or supplied transcripts, alongside selected chats, email, documents and provider activity.',
+          'Selected Granola folders, Timeline’s meeting bot or uploaded notes, alongside chats, email, documents and provider activity.',
       },
       {
         label: 'Continue afterwards',

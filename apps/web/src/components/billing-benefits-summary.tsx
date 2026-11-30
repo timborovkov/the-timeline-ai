@@ -157,7 +157,7 @@ function IncludedUsageSummary({ summary }: { summary: BillingPresentation }) {
           {isTeam
             ? `Each paid seat contributes ${formatDisplayCurrency(TEAM_MONTHLY_USAGE_PER_SEAT_CENTS, 'USD', locale, true)} in monthly usage at internal rates.`
             : `Free includes ${formatDisplayCurrency(usage.totalCents, 'USD', locale, true)} in monthly usage at internal rates.`}{' '}
-          AI uses four times reported model cost. Native meeting capture uses three cents per
+          AI uses four times reported model cost. Timeline’s meeting bot uses three cents per
           minute. Background analysis uses the same allowance.
         </p>
       </details>

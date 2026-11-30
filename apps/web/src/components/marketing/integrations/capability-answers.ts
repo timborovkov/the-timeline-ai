@@ -1,7 +1,7 @@
 export const MEETING_CAPTURE_FAQ = {
   question: 'Do we have to invite a bot to meetings?',
   answer:
-    'No. You can invite Timeline to a supported call to capture a transcript, or upload existing notes or a text transcript as a document. Uploads follow the document workflow. Support for a bot joining a call is separate from importing transcripts from another meeting tool.',
+    'No. Connect Granola to capture summaries and available transcripts from selected folders, or upload existing notes or a text transcript as a document. You can also invite Timeline’s meeting bot to a supported call. Granola imports existing meeting context; connecting it does not invite a bot to your calls.',
 } as const;
 
 export const INTEGRATION_CONNECTION_MODES = [

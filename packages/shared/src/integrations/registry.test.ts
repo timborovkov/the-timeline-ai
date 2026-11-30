@@ -52,8 +52,12 @@ describe('integration registry catalog visibility', () => {
     resetEnv();
 
     expect(listAvailableProviders()).toHaveLength(listRegisteredNativeProviderIds().length);
-    expect(listAvailableProviders().every((entry) => !entry.available)).toBe(true);
-    expect(listFeaturedCatalog().filter((entry) => entry.kind === 'native')).toEqual([]);
+    expect(
+      listAvailableProviders()
+        .filter((entry) => entry.available)
+        .map((entry) => entry.id),
+    ).toEqual(['granola']);
+    expect(listFeaturedCatalog().map((entry) => entry.id)).toEqual(['granola']);
   });
 
   it('shows only native providers whose required env vars are configured', () => {
@@ -66,12 +70,8 @@ describe('integration registry catalog visibility', () => {
       listAvailableProviders()
         .filter((entry) => entry.available)
         .map((entry) => entry.id),
-    ).toEqual(['github']);
-    expect(
-      listFeaturedCatalog()
-        .filter((entry) => entry.kind === 'native')
-        .map((entry) => entry.id),
-    ).toEqual(['github']);
+    ).toEqual(['granola', 'github']);
+    expect(listFeaturedCatalog().map((entry) => entry.id)).toEqual(['granola', 'github']);
   });
 
   it('shows Slack native sync when OAuth credentials are configured without Events API signing', () => {
@@ -87,66 +87,23 @@ describe('integration registry catalog visibility', () => {
       listAvailableProviders()
         .filter((entry) => entry.available)
         .map((entry) => entry.id),
-    ).toEqual(['slack']);
+    ).toEqual(['granola', 'slack']);
   });
 
-  it('tracks the required first-party ingestion catalog', () => {
+  it('publishes only implemented providers, including Granola without a rollout env', () => {
     resetEnv();
-
-    const required = [
-      'google_drive',
-      'notion',
-      'confluence',
-      'figma',
-      'linear',
-      'jira',
-      'asana',
-      'monday',
-      'trello',
-      'basecamp',
-      'github',
-      'gitlab',
-      'bitbucket',
-      'sentry',
-      'datadog',
-      'slack',
-      'discord',
-      'salesforce',
-      'hubspot',
-      'pipedrive',
-      'attio',
-      'close',
-      'stripe',
-      'zendesk',
-      'intercom',
-    ];
-    const byId = new Map(listCatalog().map((entry) => [entry.id, entry]));
-
-    for (const id of required) {
-      const entry = byId.get(id);
-      expect(entry, `${id} should be represented in the integration catalog`).toBeDefined();
-      expect(
-        entry?.ingestStatus,
-        `${id} should be implemented or on the first-party ingestion roadmap`,
-      ).toMatch(/^(implemented|coming_soon)$/);
+    const catalog = listCatalog();
+    expect(catalog.map((entry) => entry.id).sort()).toEqual(listRegisteredNativeProviderIds());
+    for (const entry of catalog) {
+      expect(entry.kind).toBe('native');
+      expect(entry.ingestStatus).toBe('implemented');
+      expect(entry.connectablePath).toBe('/app/connections/sources');
     }
-
-    expect(byId.get('google_drive')?.ingestStatus).toBe('implemented');
-    expect(byId.get('linear')?.ingestStatus).toBe('implemented');
-    expect(byId.get('github')?.ingestStatus).toBe('implemented');
-    expect(byId.get('hubspot')).toMatchObject({
-      kind: 'native',
+    expect(catalog.find((entry) => entry.id === 'granola')).toMatchObject({
+      status: 'native_available',
       ingestStatus: 'implemented',
-      connectablePath: '/app/connections/sources',
+      featured: true,
     });
-    expect(byId.get('monday')?.ingestStatus).toBe('implemented');
-    expect(byId.get('slack')?.ingestStatus).toBe('implemented');
-    expect(byId.get('sentry')?.ingestStatus).toBe('implemented');
-    for (const entry of byId.values()) {
-      if (entry.kind !== 'planned') continue;
-      expect(entry.status).toBe('coming_soon');
-      expect(entry.connectablePath).toBeUndefined();
-    }
   });
 
   it('has a shared sync policy for every registered native provider', () => {

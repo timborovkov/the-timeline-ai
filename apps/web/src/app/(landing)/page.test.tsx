@@ -158,7 +158,7 @@ describe('LandingPage', () => {
       lastReviewed: '2026-11-24',
     });
     expect(application?.featureList).toContain(
-      'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, Sentry, Notion, and HubSpot',
+      'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, Sentry, Notion, HubSpot and Granola',
     );
     expect(application?.featureList).toContain(
       'Source-linked history for applied changes and a review queue for exceptions',
@@ -212,7 +212,7 @@ describe('LandingPage', () => {
     expect(answer?.querySelector('h2')?.textContent).toBe('Ask where things stand.');
     expect(
       intake?.querySelectorAll('ul[aria-label="Ways to send work to Timeline"] > li'),
-    ).toHaveLength(14);
+    ).toHaveLength(15);
     for (const name of [
       'Websites',
       'Documents',
@@ -223,6 +223,7 @@ describe('LandingPage', () => {
       'Sentry',
       'HubSpot',
       'Notion',
+      'Granola',
       'Ingest webhooks',
     ]) {
       expect(intake?.textContent).toContain(name);

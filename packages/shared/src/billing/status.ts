@@ -138,7 +138,7 @@ export function deriveBillingNudge(input: {
       return {
         kind: 'free_near_limit',
         title: 'Approaching Free allowance',
-        body: 'AI processing and native meeting capture share your Included usage. Check Usage to see when it resets.',
+        body: 'AI processing and Timeline’s meeting bot share your Included usage. Check Usage to see when it resets.',
         href: manage ? billingHref : usageHref,
         ctaLabel: manage ? 'Review billing' : 'View usage',
       };
