@@ -9,7 +9,6 @@ import type {
   InboundEmailSettings,
   TelegramSetupSnapshot,
 } from '@/app/app/connections/connection-directory';
-import { ConnectionHealthNotices } from '@/components/integrations/connection-health-notices';
 import {
   connectionsIntegrationIdFallback,
   connectionsTabFromSearch,
@@ -27,6 +26,7 @@ import {
 } from '@/app/app/connections/connections-tool-panels';
 import { ProviderDetailsPanel } from '@/app/app/connections/provider-details-panel';
 import type { IntegrationsPageModel } from '@/app/app/team/integrations/integrations-page-model';
+import { ConnectionHealthNotices } from '@/components/integrations/connection-health-notices';
 import { subscribeToClientUrlChanges } from '@/lib/client-url-changes';
 import { connectionsTabFromPathname } from '@/lib/connections';
 

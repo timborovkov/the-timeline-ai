@@ -6,12 +6,12 @@ import {
   needsAttention,
   type IntegrationsPageModel,
 } from '@/app/app/team/integrations/integrations-page-model';
-import { ConnectionHealthNotices } from '@/components/integrations/connection-health-notices';
 import { ActionChip } from '@/components/action-chip';
 import { Breadcrumb } from '@/components/breadcrumb';
 import { EmptyState } from '@/components/empty-state';
 import { IntegrationsCatalog } from '@/components/integrations/catalog';
 import { ConnectedIntegrations } from '@/components/integrations/connected';
+import { ConnectionHealthNotices } from '@/components/integrations/connection-health-notices';
 import type { IngestWebhookRow } from '@/components/integrations/ingest-webhooks';
 import { IngestWebhooksUi } from '@/components/integrations/ingest-webhooks';
 import { TeamSourcesUi } from '@/components/integrations/provider-connections';
