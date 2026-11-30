@@ -690,14 +690,11 @@ function SearchControls({
       </form>
 
       {dateErrors.from || dateErrors.to ? (
-        <div
-          role="alert"
-          className="space-y-2 rounded-sm border border-danger/40 bg-surface px-3 py-2 text-sm"
-        >
+        <div role="alert" className="space-y-2 text-sm">
           {(['from', 'to'] as const).map((edge) =>
             dateErrors[edge] ? (
               <div key={edge} className="flex flex-wrap items-center gap-2">
-                <span id={'search-' + edge + '-error'} className="text-danger">
+                <span id={'search-' + edge + '-error'} className="notice-badge">
                   {dateErrors[edge]}
                 </span>
                 <button

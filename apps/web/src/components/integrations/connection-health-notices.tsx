@@ -1,5 +1,3 @@
-import { Badge } from '@/components/ui/badge';
-
 interface ConnectionHealthNoticesProps {
   blockingAttentionCount: number;
   webhookDegradedCount: number;
@@ -17,10 +15,10 @@ export function ConnectionHealthNotices({
     <div className="space-y-2 text-sm text-fg-muted">
       {blockingAttentionCount > 0 && (
         <div role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Badge variant="outline" className="border-danger/25 bg-danger/5 text-danger">
+          <span className="notice-badge">
             {blockingAttentionCount} {blockingAttentionCount === 1 ? 'issue needs' : 'issues need'}{' '}
             attention
-          </Badge>
+          </span>
           <span>{recoveryHint}</span>
         </div>
       )}

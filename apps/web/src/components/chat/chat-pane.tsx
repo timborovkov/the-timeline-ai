@@ -1047,8 +1047,8 @@ function ChatSaveNotice({
     );
   }
   return (
-    <div className="shrink-0 rounded-sm border border-danger/30 bg-danger/5 px-3 py-2">
-      <p role="alert" className="text-sm text-danger">
+    <div className="min-w-0 shrink-0">
+      <p role="alert" className="notice-badge">
         {save.status === 'conflict'
           ? 'Chat history changed before this answer could be saved.'
           : 'This answer could not be saved to chat history.'}
@@ -1070,8 +1070,8 @@ function ChatSaveNotice({
 function ChatError({ error }: { error: Error | undefined }) {
   if (!error) return null;
   return (
-    <div role="alert" className="shrink-0 rounded-sm border border-danger/30 bg-danger/5 px-3 py-2">
-      <p className="text-sm text-danger">{error.message || 'Unable to answer right now.'}</p>
+    <div role="alert" className="min-w-0 shrink-0">
+      <p className="notice-badge">{error.message || 'Unable to answer right now.'}</p>
       <p className="mt-1 text-xs text-fg-muted">
         Check your connection and send your question again. Timeline history is still available.
       </p>

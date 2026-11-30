@@ -97,9 +97,9 @@ function AuthorizationError({ message }: { message: string }) {
       title="Authorization request unavailable"
       subtitle="Timeline did not redirect because the app’s callback could not be trusted."
     >
-      <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-4">
-        <p className="text-sm leading-6 text-fg">{message}</p>
-      </div>
+      <p role="alert" className="notice-badge">
+        {message}
+      </p>
       <div className="flex flex-wrap gap-2">
         <Button asChild>
           <Link href="/app">Return to Timeline</Link>
@@ -252,8 +252,8 @@ function OAuthConsentPage({
         </div>
       </div>
 
-      <div role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-3">
-        <p className="text-sm font-semibold text-fg">Verify this app before continuing</p>
+      <div role="alert">
+        <p className="notice-badge notice-badge-attention">Verify this app before continuing</p>
         <p className="mt-1 text-xs leading-5 text-fg-muted">
           The app name and identity details are provided by the client, not verified by Timeline.
           Continue only if you started this connection and recognize its client ID and callback.
@@ -274,8 +274,8 @@ function OAuthConsentPage({
       </dl>
 
       {loopbackRedirect ? (
-        <div role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-3">
-          <p className="text-sm font-semibold text-fg">This callback stays on your device</p>
+        <div role="alert">
+          <p className="notice-badge notice-badge-attention">This callback stays on your device</p>
           <p className="mt-1 text-xs leading-5 text-fg-muted">
             The app will send the authorization result to a local loopback address. Continue only if
             you started and trust the local app requesting access.
@@ -284,9 +284,9 @@ function OAuthConsentPage({
       ) : null}
 
       {consentError ? (
-        <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3">
-          <p className="text-sm leading-6 text-fg">{consentError}</p>
-        </div>
+        <p role="alert" className="notice-badge">
+          {consentError}
+        </p>
       ) : null}
 
       <div className="space-y-3">

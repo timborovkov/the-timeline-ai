@@ -19,15 +19,6 @@ interface InlineErrorProps {
   className?: string;
 }
 
-/**
- * Inline error banner for actionable errors. Replaces raw `res.text()` in
- * dialogs and label-only error chips. Shows a human sentence, an optional
- * "Try again" button bound to a retry handler, and a collapsible "Details"
- * for the raw error string so power users and logs lose nothing.
- *
- * Uses the danger token (the design system's single destructive hue), no
- * shadow, `rounded-sm`. Not a modal — sits inline where the error matters.
- */
 export function InlineError({
   message,
   details,
@@ -37,18 +28,12 @@ export function InlineError({
   className,
 }: InlineErrorProps) {
   return (
-    <div
-      role="alert"
-      className={cn(
-        'flex flex-col gap-2 rounded-sm border border-danger/40 bg-danger/10 p-3',
-        className,
-      )}
-    >
-      <div className="flex items-start gap-2">
-        <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger" />
-        <p className="min-w-0 flex-1 text-sm text-danger">{message}</p>
+    <div role="alert" className={cn('min-w-0 space-y-2', className)}>
+      <div className="notice-badge">
+        <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
+        <p className="min-w-0">{message}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {onRetry ? (
           <Button
             type="button"
