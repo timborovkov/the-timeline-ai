@@ -6,7 +6,7 @@ These credentials are separate from `SENTRY_DSN`. Timeline uses Sentry OAuth to 
 
 2.  Add the redirect URI: `https://thetimeline.cc/api/integrations/sentry/callback`.
 
-3.  Sentry OAuth scopes are requested by Timeline in the authorize URL; the app page may not have a separate scope picker. Timeline requests `org:read`, `project:read`, `event:read`, `event:admin`, and `team:read`.
+3.  Sentry OAuth scopes are requested by Timeline in the authorize URL; the app page may not have a separate scope picker. Only read access is needed. Reauthorizing does not prove that an older, broader grant was revoked; review existing grants in Sentry if reducing previously granted permissions.
 
 4.  Use a confidential/server-side OAuth app that exposes a client secret. If the page says *Public Client* and only shows a client id, that PKCE-only app is not compatible with the current Timeline provider until the Sentry adapter adds PKCE support.
 

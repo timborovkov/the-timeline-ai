@@ -10,6 +10,7 @@ import { childLogger } from '#src/logger.js';
 import { cancelWebsiteCrawl } from '#src/onboarding/firecrawl-website-scan.js';
 import type { FirstRunScanFailureReason } from '#src/onboarding/first-run.js';
 import {
+  WebsiteCrawlPending,
   renderWebsitePageContent,
   scanPublicWebsite,
   type WebsiteScanResult,
@@ -23,6 +24,7 @@ import { withTeam, type TeamScope } from '#src/team-scope.js';
 import { authorizeWebsitePrincipal } from '#src/websites/authorization.js';
 import { WEBSITE_PAGE_LIMIT, websiteSourceUnits } from '#src/websites/policy.js';
 import { failWebsiteRun, settleCapturedWebsiteRun } from '#src/websites/recovery.js';
+import { firecrawlWebhookConfig, WEBSITE_PROVIDER_RECOVERY_MS } from '#src/websites/webhook.js';
 
 export function websiteContentHash(text: string): string {
   return createHash('sha256').update(text.replace(/\r\n/g, '\n').trim()).digest('hex');
@@ -59,6 +61,7 @@ export async function startWebsiteScan(
   if (!input.permissionConfirmed) throw new Error('Confirm permission to submit this website');
   if (!isFirecrawlConfigured()) throw new Error('Website scanning is not configured');
   if (getEnv().WEBSITE_CRAWLS_DISABLED) throw new Error('Website scanning is temporarily disabled');
+  firecrawlWebhookConfig();
   const run = await scope.websites.admit({ ...input, trigger: input.trigger ?? 'manual' });
   if (input.notification) await scope.websites.attachNotification(run.id, input.notification);
   if (run.status !== 'queued') {
@@ -178,11 +181,21 @@ export async function processPersistentWebsiteScan(
       await failOnboardingScan(scope, run, 'unreachable');
       return true;
     }
+    // Jobs admitted before webhook rollout already have a provider checkpoint. Finish them
+    // without demanding a new signing secret or creating another paid crawl.
+    const webhook =
+      crawlId && !run.providerCrawlId && !getEnv().FIRECRAWL_WEBHOOK_SECRET
+        ? undefined
+        : firecrawlWebhookConfig();
     if (!(await scope.websites.claimProvider(scanId))) throw new Error('website_provider_busy');
     let result: WebsiteScanResult;
     try {
+      await scope.websites.updateRun(scanId, {
+        nextProviderCheckAt: new Date(Date.now() + WEBSITE_PROVIDER_RECOVERY_MS),
+      });
       result = await scanPublicWebsite(source.url, {
         firecrawlApiKey: getEnv().FIRECRAWL_API_KEY ?? '',
+        ...(webhook ? { webhook } : {}),
         ...(crawlId ? { crawlId } : {}),
         onCrawlStarted: async (id) => {
           await scope.onboarding.saveWebsiteCrawlId({
@@ -191,12 +204,14 @@ export async function processPersistentWebsiteScan(
             websiteSubject: source.subject,
             crawlId: id,
           });
+          await scope.websites.updateRun(scanId, { providerCrawlId: id });
           const latest = await scope.websites.get(source.id);
           if (latest.paused || latest.archivedAt || getEnv().WEBSITE_CRAWLS_DISABLED)
             await cancelWebsiteCrawl(id, getEnv().FIRECRAWL_API_KEY ?? '').catch(() => undefined);
         },
       });
     } catch (error) {
+      if (error instanceof WebsiteCrawlPending) return true;
       if (error instanceof Error && 'providerRejected' in error && error.providerRejected === true)
         await scope.websites.updateRun(scanId, { providerStartedAt: null });
       throw error;

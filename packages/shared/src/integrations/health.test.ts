@@ -11,7 +11,15 @@ import {
   integrationHealthPauseAfterMs,
   isReconnectWithoutRetryFailure,
 } from '#src/integrations/health.js';
+import { ProviderAuthorizationError } from '#src/integrations/types.js';
 describe('integration health classification', () => {
+  it('requires reconnect instead of retrying unavailable provider authorization', () => {
+    for (const provider of ['linear', 'google_drive', 'hubspot', 'notion']) {
+      const { message } = new ProviderAuthorizationError(provider);
+      expect(classifyIntegrationHealthFailure(message)).toEqual({ counted: true, kind: 'auth' });
+      expect(isReconnectWithoutRetryFailure(message)).toBe(true);
+    }
+  });
   it('counts 401/403/404 and lost GitHub access as access_revoked', () => {
     expect(classifyIntegrationHealthFailure('GitHub GET /repos/acme/app: 403 forbidden')).toEqual({
       counted: true,

@@ -11,6 +11,7 @@ import {
 } from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
 import type { IntegrationEvent, OAuthIntegrationProvider } from '#src/integrations/types.js';
+import { ProviderAuthorizationError } from '#src/integrations/types.js';
 
 const request = providerFetch('hubspot');
 const scopes = ['oauth', 'crm.objects.deals.read', 'crm.objects.companies.read'];
@@ -86,11 +87,8 @@ async function exchange(fields: Record<string, string>) {
     const error = z
       .object({ error: z.literal('invalid_grant') })
       .safeParse(await response.json().catch(() => null));
-    throw new Error(
-      error.success
-        ? 'HubSpot invalid_grant'
-        : 'HubSpot OAuth token exchange failed: HTTP ' + String(response.status),
-    );
+    if (error.success || response.status === 401) throw new ProviderAuthorizationError('hubspot');
+    throw new Error('HubSpot OAuth token exchange failed: HTTP ' + String(response.status));
   }
   const grant = tokenResponse.parse(await response.json());
   let portal = grant.hub_id,
@@ -135,9 +133,24 @@ async function authorized(raw: unknown, account: string | null, ctx?: ResourceAc
   let tokens = storedTokens.parse(raw);
   if (!account || tokens.hub_id !== account) throw new Error('hubspot_account_mismatch');
   if (tokens.expiresAt < Date.now() + 60000) {
+    if (!ctx) throw new Error('HubSpot token refresh requires credential persistence');
+    if (ctx.refreshTokens) {
+      const fresh = await ctx.refreshTokens(async (current) => {
+        const latest = storedTokens.parse(current);
+        if (latest.hub_id !== account) throw new Error('hubspot_account_mismatch');
+        if (latest.expiresAt >= Date.now() + 60000) return current;
+        const rotated = await exchange({
+          grant_type: 'refresh_token',
+          refresh_token: latest.refresh_token,
+        });
+        if (rotated.hub_id !== account) throw new Error('hubspot_account_mismatch');
+        return rotated;
+      });
+      return storedTokens.parse(fresh).access_token;
+    }
     tokens = await exchange({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token });
     if (tokens.hub_id !== account) throw new Error('hubspot_account_mismatch');
-    await ctx?.persistTokens(tokens);
+    await ctx.persistTokens(tokens);
   }
   return tokens.access_token;
 }
@@ -154,6 +167,8 @@ async function read(
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   if (allowMissing && response.status === 404) return null;
+  if (response.status === 401 || response.status === 403)
+    throw new ProviderAuthorizationError('hubspot');
   if (!response.ok) throw new Error('HubSpot CRM read failed: HTTP ' + String(response.status));
   return response.json();
 }

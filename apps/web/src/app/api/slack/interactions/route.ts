@@ -4,7 +4,6 @@ import { childLogger } from '@timeline/shared/logger';
 import * as rateLimit from '@timeline/shared/rate-limit';
 import * as slack from '@timeline/shared/slack';
 
-import { db } from '@/lib/db';
 import {
   payloadTooLargeResponse,
   readCappedTextBody,
@@ -53,9 +52,17 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({ ok: true }, { status: 200 });
   }
 
-  void slack.handleSlackInteraction({ db }, payload).catch((err: unknown) => {
-    log.error({ err }, 'slack interaction handler failed');
-    reportCaughtError(err, { surface: 'background', operation: 'slack_interaction' });
-  });
+  try {
+    await slack.enqueueSlackInteraction(payload);
+  } catch (error) {
+    reportCaughtError(error, { surface: 'background', operation: 'slack_interaction_admission' });
+    return Response.json(
+      {
+        response_type: 'ephemeral',
+        text: 'Timeline could not confirm this action. Check for a reply before trying again.',
+      },
+      { status: 503 },
+    );
+  }
   return Response.json({ response_type: 'ephemeral', text: 'Working on it…' }, { status: 200 });
 }

@@ -78,8 +78,7 @@ export async function GET(
       { id: connection.id, externalAccountId: connection.externalAccountId },
       tokens,
       {
-        persistTokens: (fresh) =>
-          integrationsLib.adminPersistProviderConnectionTokens(db, connection.id, fresh),
+        ...integrationsLib.adminProviderConnectionCredentialContext(db, connection.id),
         ...(parentId ? { parentId } : {}),
         ...(query ? { query } : {}),
       },
@@ -134,8 +133,7 @@ export async function PUT(
     tokens,
     parsed.data.resources,
     {
-      persistTokens: (fresh) =>
-        integrationsLib.adminPersistProviderConnectionTokens(db, connection.id, fresh),
+      ...integrationsLib.adminProviderConnectionCredentialContext(db, connection.id),
     },
   );
   const allowed = new Set(available.map((r) => `${r.kind}\x00${r.externalId}`));

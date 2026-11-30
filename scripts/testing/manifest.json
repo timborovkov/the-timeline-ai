@@ -1900,6 +1900,9 @@
   "packages/shared/src/boards/index.test.ts": {
     "group": "integration"
   },
+  "packages/shared/src/calendar/google.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/calendar/locking.test.ts": {
     "group": "unit"
   },
@@ -2381,6 +2384,9 @@
   "packages/shared/src/slack/dispatcher.test.ts": {
     "group": "integration"
   },
+  "packages/shared/src/slack/inbound.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/slack/outbound.test.ts": {
     "group": "unit"
   },
@@ -2614,5 +2620,11 @@
   },
   "apps/web/src/app/api/integrations/granola/connect/route.test.ts": {
     "group": "unit"
+  },
+  "apps/web/src/app/api/webhooks/firecrawl/route.test.ts": {
+    "group": "integration"
+  },
+  "apps/web/src/app/api/webhooks/google-calendar/route.test.ts": {
+    "group": "integration"
   }
 }

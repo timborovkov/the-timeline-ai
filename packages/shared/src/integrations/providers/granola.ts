@@ -30,11 +30,12 @@ import type {
   SyncPartialFailure,
 } from '#src/integrations/types.js';
 
-const DAY = 86_400_000;
+const FULL_INVENTORY_MS = 7 * 86_400_000;
 const checkpoint = z.object({
   createdAfter: z.iso.datetime(),
   since: z.iso.datetime().optional(),
   cursor: z.string().optional(),
+  seenCursors: z.array(z.string()).max(10_000).optional(),
   startedAt: z.iso.datetime().optional(),
   inventoryAt: z.iso.datetime().optional(),
   inventory: z.boolean().optional(),
@@ -176,7 +177,7 @@ async function sync(input: SyncInput) {
     const now = new Date().toISOString();
     const inventory = state.cursor
       ? Boolean(state.inventory)
-      : !state.inventoryAt || Date.now() - Date.parse(state.inventoryAt) >= DAY;
+      : !state.inventoryAt || Date.now() - Date.parse(state.inventoryAt) >= FULL_INVENTORY_MS;
     const startedAt = state.startedAt ?? now;
     const params = new URLSearchParams({
       folder_id: folder,
@@ -186,21 +187,31 @@ async function sync(input: SyncInput) {
     if (state.cursor) params.set('cursor', state.cursor);
     if (!inventory && state.since) params.set('updated_after', state.since);
     let raw: unknown;
+    let seenCursors = new Set(state.seenCursors ?? (state.cursor ? [state.cursor] : []));
     try {
       raw = await granolaRequest(tokens, `/notes?${params.toString()}`);
     } catch (error) {
       if (!(state.cursor && error instanceof GranolaHttpError && error.status === 400)) throw error;
       // Restart an expired page cursor inside the same consented time window.
       params.delete('cursor');
+      seenCursors = new Set();
       raw = await granolaRequest(tokens, `/notes?${params.toString()}`);
     }
     const page = granolaParse(granolaNoteList, raw);
     for (const note of page.notes) if (!note.deleted_at) await capture(note.id);
     if (page.hasMore) {
-      if (!page.cursor || page.cursor === state.cursor)
+      if (!page.cursor || seenCursors.has(page.cursor))
         throw new Error('granola_invalid_pagination');
+      if (seenCursors.size >= 10_000) throw new Error('granola_pagination_limit');
+      seenCursors.add(page.cursor);
       const continuation = { resourceType: 'granola.folder', externalId: folder };
-      const next = { ...state, cursor: page.cursor, startedAt, inventory };
+      const next = {
+        ...state,
+        cursor: page.cursor,
+        seenCursors: [...seenCursors],
+        startedAt,
+        inventory,
+      };
       if (ctx.saveCursorWithContinuations)
         await ctx.saveCursorWithContinuations(`granola.folder:${folder}`, next, [continuation]);
       else await ctx.saveCursor(`granola.folder:${folder}`, next);

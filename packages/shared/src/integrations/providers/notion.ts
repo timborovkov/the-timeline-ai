@@ -19,6 +19,8 @@ import {
 const api = 'https://api.notion.com/v1';
 const request = providerFetch('notion');
 const version = '2026-03-11';
+const MAX_PAGES_PER_LIST = 100;
+const MAX_REQUESTS_PER_RUN = 1_000;
 class ExpiredNotionCursor extends Error {}
 const uuid = z.uuid();
 const text = z.array(z.object({ plain_text: z.string() }));
@@ -137,12 +139,14 @@ function client(raw: unknown, account: string | null, ctx?: ResourceAccessContex
   let grant = stored.parse(raw);
   if (grant.bot_id !== account) throw new Error('notion_account_mismatch');
   let nextRequestAt = 0;
+  let requestCount = 0;
   return async (
     path: string,
     body?: Record<string, unknown>,
     allowMissing = false,
   ): Promise<unknown> => {
     const send = async () => {
+      if (requestCount++ >= MAX_REQUESTS_PER_RUN) throw new Error('notion_request_limit');
       // Notion allows an average of three requests per second per connection.
       const delay = nextRequestAt - Date.now();
       if (delay > 0) await Bun.sleep(delay);
@@ -159,14 +163,23 @@ function client(raw: unknown, account: string | null, ctx?: ResourceAccessContex
     };
     let response = await send();
     if (response.status === 401 && grant.refresh_token && ctx) {
-      const fresh = await exchange({
-        grant_type: 'refresh_token',
-        refresh_token: grant.refresh_token,
-      });
-      if (fresh.workspace_id !== grant.workspace_id || fresh.bot_id !== account)
-        throw new Error('notion_account_mismatch');
-      await ctx.persistTokens(fresh);
-      grant = fresh;
+      const rotate = async (current: Record<string, unknown>) => {
+        const latest = stored.parse(current);
+        if (latest.workspace_id !== grant.workspace_id || latest.bot_id !== account)
+          throw new Error('notion_account_mismatch');
+        if (latest.access_token !== grant.access_token) return latest;
+        if (!latest.refresh_token) throw new ProviderAuthorizationError('notion');
+        const fresh = await exchange({
+          grant_type: 'refresh_token',
+          refresh_token: latest.refresh_token,
+        });
+        if (fresh.workspace_id !== grant.workspace_id || fresh.bot_id !== account)
+          throw new Error('notion_account_mismatch');
+        return fresh;
+      };
+      const fresh = ctx.refreshTokens ? await ctx.refreshTokens(rotate) : await rotate(grant);
+      if (!ctx.refreshTokens) await ctx.persistTokens(fresh);
+      grant = stored.parse(fresh);
       response = await send();
     }
     if (allowMissing && response.status === 404) return null;
@@ -189,6 +202,7 @@ function nextCursor(batch: z.infer<typeof results>, seen: Set<string>) {
   if (!batch.has_more) return undefined;
   if (!batch.next_cursor || seen.has(batch.next_cursor)) throw new Error('notion_invalid_cursor');
   seen.add(batch.next_cursor);
+  if (seen.size >= MAX_PAGES_PER_LIST) throw new Error('notion_pagination_limit');
   return batch.next_cursor;
 }
 

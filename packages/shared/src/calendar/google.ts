@@ -11,9 +11,18 @@ import {
 import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
+import {
+  CALENDAR_RECOVERY_MS,
+  CALENDAR_WATCH_RENEW_MS,
+  newCalendarWatch,
+  createCalendarWatch,
+  stopCalendarWatch,
+  type calendarNotification,
+} from '#src/calendar/google-watch.js';
 import type { CalendarScopeDeps } from '#src/calendar/scope.js';
 import { decryptJson, encryptJson } from '#src/crypto/secrets.js';
 import { getEnv } from '#src/env.js';
+import { providerRetryAt } from '#src/integrations/request.js';
 import { assertValidTimezone } from '#src/time/index.js';
 
 const GOOGLE_CALENDAR_SCOPES = [
@@ -22,7 +31,7 @@ const GOOGLE_CALENDAR_SCOPES = [
 ] as const;
 
 const API = 'https://www.googleapis.com/calendar/v3';
-const POLL_MS = 15 * 60_000;
+const RETRY_MS = 15 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_PAGES = 100;
 const connectionToken = z.object({ refreshToken: z.string().min(1) });
@@ -34,11 +43,40 @@ const tokenResponse = z.object({
 
 class GoogleCalendarError extends Error {
   readonly status: number;
+  retryAt?: Date;
 
   constructor(status: number) {
     super('Google Calendar request failed');
     this.status = status;
   }
+}
+
+async function responseError(response: Response): Promise<GoogleCalendarError> {
+  const body: unknown = await response.json().catch(() => null);
+  const reasons = z
+    .object({
+      error: z.object({
+        errors: z.array(z.object({ reason: z.string() })).optional(),
+        status: z.string().optional(),
+      }),
+    })
+    .safeParse(body);
+  const quota =
+    response.status === 429 ||
+    (response.status === 403 &&
+      reasons.success &&
+      (reasons.data.error.status === 'RESOURCE_EXHAUSTED' ||
+        reasons.data.error.errors?.some(({ reason }) =>
+          [
+            'rateLimitExceeded',
+            'userRateLimitExceeded',
+            'quotaExceeded',
+            'dailyLimitExceeded',
+          ].includes(reason),
+        )));
+  const error = new GoogleCalendarError(quota ? 429 : response.status);
+  if (quota) error.retryAt = providerRetryAt(response.headers);
+  return error;
 }
 
 function googleCredentials() {
@@ -68,9 +106,10 @@ async function fetchToken(params: Record<string, string>) {
     method: 'POST',
     body: new URLSearchParams({ ...googleCredentials(), ...params }),
     signal: AbortSignal.timeout(15_000),
+    redirect: 'error',
     cache: 'no-store',
   });
-  if (!response.ok) throw new GoogleCalendarError(response.status);
+  if (!response.ok) throw await responseError(response);
   return tokenResponse.parse(await response.json());
 }
 
@@ -110,9 +149,10 @@ async function fetchPage<T>(
   const response = await fetch(`${API}/${path}?${params.toString()}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal: AbortSignal.timeout(15_000),
+    redirect: 'error',
     cache: 'no-store',
   });
-  if (!response.ok) throw new GoogleCalendarError(response.status);
+  if (!response.ok) throw await responseError(response);
   return schema.parse(await response.json());
 }
 
@@ -316,6 +356,92 @@ export function createGoogleCalendarScope({ db, teamId, userId, ensureMember }: 
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtextextended(${`calendar-import:${teamId}:${userId}`}, 0))`,
     );
+    // Notification admission updates this row too. Hold it through mirror/cursor commit
+    // so a late notification cannot have its due marker overwritten by this sync.
+    await tx
+      .select({ id: googleCalendarImports.id })
+      .from(googleCalendarImports)
+      .where(ownsConnection)
+      .for('update');
+  }
+
+  const clearWatch = {
+    watchChannelId: null,
+    watchTokenHash: null,
+    watchResourceId: null,
+    watchExpiresAt: null,
+    watchMessageNumber: null,
+  };
+
+  async function cleanupWatch(connection: Connection | null) {
+    if (!connection?.watchChannelId || !connection.watchResourceId) return;
+    try {
+      await stopCalendarWatch(
+        await readAccessToken(connection),
+        connection.watchChannelId,
+        connection.watchResourceId,
+      );
+    } catch {
+      // Local invalidation is authoritative; an unreachable remote channel expires on Google.
+    }
+  }
+
+  async function ensureWatch(connection: Connection, token: string, now: Date): Promise<Date> {
+    if (!connection.calendarId) throw new Error('No selected calendar');
+    if (
+      connection.watchResourceId &&
+      connection.watchExpiresAt &&
+      connection.watchExpiresAt.getTime() > now.getTime() + CALENDAR_WATCH_RENEW_MS
+    )
+      return connection.watchExpiresAt;
+    const watch = newCalendarWatch(now);
+    const [claimed] = await db
+      .update(googleCalendarImports)
+      .set({
+        watchChannelId: watch.id,
+        watchTokenHash: watch.tokenHash,
+        watchResourceId: null,
+        watchExpiresAt: watch.expiresAt,
+        watchMessageNumber: null,
+      })
+      .where(
+        and(
+          ownsConnection,
+          eq(googleCalendarImports.id, connection.id),
+          eq(googleCalendarImports.revision, connection.revision),
+          connection.watchChannelId
+            ? eq(googleCalendarImports.watchChannelId, connection.watchChannelId)
+            : isNull(googleCalendarImports.watchChannelId),
+        ),
+      )
+      .returning({ id: googleCalendarImports.id });
+    if (!claimed) throw new Error('Google Calendar selection changed during watch setup');
+    try {
+      const created = await createCalendarWatch(connection.calendarId, token, watch);
+      const [saved] = await db
+        .update(googleCalendarImports)
+        .set({ watchResourceId: created.resourceId, watchExpiresAt: created.expiresAt })
+        .where(
+          and(
+            ownsConnection,
+            eq(googleCalendarImports.id, connection.id),
+            eq(googleCalendarImports.watchChannelId, watch.id),
+          ),
+        )
+        .returning({ id: googleCalendarImports.id });
+      if (!saved) {
+        await stopCalendarWatch(token, watch.id, created.resourceId).catch(() => undefined);
+        throw new Error('Google Calendar selection changed during watch setup');
+      }
+      await cleanupWatch(connection);
+      return created.expiresAt;
+    } catch (error) {
+      await db
+        .update(googleCalendarImports)
+        .set(clearWatch)
+        .where(and(ownsConnection, eq(googleCalendarImports.watchChannelId, watch.id)));
+      throw error;
+    }
   }
 
   return {
@@ -364,6 +490,7 @@ export function createGoogleCalendarScope({ db, teamId, userId, ensureMember }: 
             .update(googleCalendarImports)
             .set({
               ...secret,
+              ...clearWatch,
               syncToken: null,
               nextSyncAt: new Date(),
               syncStatus: null,
@@ -378,6 +505,7 @@ export function createGoogleCalendarScope({ db, teamId, userId, ensureMember }: 
         }
         await tx.insert(googleCalendarImports).values({ teamId, userId, ...secret });
       });
+      await cleanupWatch(prior);
     },
     async listChoices() {
       await ensureMember();
@@ -390,7 +518,7 @@ export function createGoogleCalendarScope({ db, teamId, userId, ensureMember }: 
       if (!connection) return false;
       const choice = (await listChoices(connection)).find((item) => item.id === calendarId);
       if (!choice) return false;
-      return db.transaction(async (tx) => {
+      const selected = await db.transaction(async (tx) => {
         await lockSelection(tx);
         const active = await load(tx);
         if (active?.id !== connection.id) return false;
@@ -398,6 +526,7 @@ export function createGoogleCalendarScope({ db, teamId, userId, ensureMember }: 
         await tx
           .update(googleCalendarImports)
           .set({
+            ...clearWatch,
             calendarId: choice.id,
             calendarName: choice.name,
             timezone: choice.timezone,
@@ -411,9 +540,12 @@ export function createGoogleCalendarScope({ db, teamId, userId, ensureMember }: 
           .where(ownsConnection);
         return true;
       });
+      if (selected) await cleanupWatch(connection);
+      return selected;
     },
     async disconnect() {
       await ensureMember();
+      const previous = await load();
       await db.transaction(async (tx) => {
         await lockSelection(tx);
         const active = await load(tx);
@@ -421,6 +553,34 @@ export function createGoogleCalendarScope({ db, teamId, userId, ensureMember }: 
         await removeMirrors(tx, active, new Date());
         await tx.delete(googleCalendarImports).where(ownsConnection);
       });
+      await cleanupWatch(previous);
+    },
+    async notify(
+      notification: NonNullable<ReturnType<typeof calendarNotification>>,
+      now = new Date(),
+    ) {
+      await ensureMember();
+      const [accepted] = await db
+        .update(googleCalendarImports)
+        .set({
+          notificationVersion: sql`${googleCalendarImports.notificationVersion} + 1`,
+          watchMessageNumber: notification.message,
+          nextSyncAt: sql`CASE WHEN ${googleCalendarImports.syncStatus} IS NULL THEN LEAST(${googleCalendarImports.nextSyncAt}, ${now}) ELSE ${googleCalendarImports.nextSyncAt} END`,
+        })
+        .where(
+          and(
+            ownsConnection,
+            eq(googleCalendarImports.watchChannelId, notification.channelId),
+            eq(googleCalendarImports.watchTokenHash, notification.tokenHash),
+            sql`${googleCalendarImports.watchExpiresAt} > ${now}`,
+            notification.state === 'sync'
+              ? sql`(${googleCalendarImports.watchResourceId} IS NULL OR ${googleCalendarImports.watchResourceId} = ${notification.resourceId})`
+              : eq(googleCalendarImports.watchResourceId, notification.resourceId),
+            sql`(${googleCalendarImports.watchMessageNumber} IS NULL OR ${googleCalendarImports.watchMessageNumber}::numeric < ${notification.message}::numeric)`,
+          ),
+        )
+        .returning({ id: googleCalendarImports.id });
+      return Boolean(accepted);
     },
     async sync(now = new Date()) {
       await ensureMember();
@@ -439,6 +599,7 @@ export function createGoogleCalendarScope({ db, teamId, userId, ensureMember }: 
           cursor = null;
           return fetchEvents(connection, token, null, now);
         });
+        const watchExpiresAt = await ensureWatch(connection, token, now);
         await ensureMember();
         await db.transaction(async (tx) => {
           await lockSelection(tx);
@@ -534,7 +695,15 @@ export function createGoogleCalendarScope({ db, teamId, userId, ensureMember }: 
             .set({
               lastSyncAt: stamp,
               syncToken: result.nextSyncToken,
-              nextSyncAt: new Date(stamp.getTime() + POLL_MS),
+              nextSyncAt:
+                current.notificationVersion !== connection.notificationVersion
+                  ? stamp
+                  : new Date(
+                      Math.min(
+                        stamp.getTime() + CALENDAR_RECOVERY_MS,
+                        watchExpiresAt.getTime() - CALENDAR_WATCH_RENEW_MS,
+                      ),
+                    ),
               ...(cursor ? {} : { lastFullSyncAt: stamp }),
               syncStatus: null,
               revision: current.revision + 1,
@@ -548,7 +717,12 @@ export function createGoogleCalendarScope({ db, teamId, userId, ensureMember }: 
           .update(googleCalendarImports)
           .set({
             syncStatus: reconnect ? 'reconnect' : 'retrying',
-            nextSyncAt: new Date(now.getTime() + (reconnect ? 24 * POLL_MS : POLL_MS)),
+            nextSyncAt: new Date(
+              Math.max(
+                now.getTime() + (reconnect ? 24 * RETRY_MS : RETRY_MS),
+                error instanceof GoogleCalendarError ? (error.retryAt?.getTime() ?? 0) : 0,
+              ),
+            ),
           })
           .where(
             and(

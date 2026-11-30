@@ -32,10 +32,7 @@ export async function sendTeamSlackDirectMessage(input: {
   try {
     await api.postMessage({ channel: input.slackUserId, text: input.text });
   } catch (error) {
-    if (
-      input.scheduledUpdate &&
-      (!(error instanceof Error) || !error.message.includes('channel_not_found'))
-    ) {
+    if (!(error instanceof Error) || !error.message.includes('channel_not_found')) {
       throw error;
     }
     const opened = await api.conversationsOpen(input.slackUserId);

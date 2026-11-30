@@ -6,11 +6,13 @@ import { getEnv } from '#src/env.js';
 import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { providerFetch } from '#src/integrations/request.js';
 import { defineResourceAccess } from '#src/integrations/resource-access.js';
+import type { ResourceAccessContext } from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
 import {
   attachSyncContinuation,
   ProviderSyncDeferredError,
   isProviderRateLimitError,
+  ProviderAuthorizationError,
 } from '#src/integrations/types.js';
 import type {
   IntegrationEvent,
@@ -61,47 +63,78 @@ interface LinearTokens {
   expires_at?: number;
 }
 
-/**
- * Refresh a Linear access token. Linear access tokens default to ~1 year
- * but can be invalidated by user revoke / scope changes; refresh_token
- * grants survive those for our scopes when Linear hands one back.
- * Returns the input unchanged if no refresh_token is stored, or if the
- * current token has more than 24h of life left — refreshing more
- * frequently than that burns API quota without benefit.
- */
-async function ensureAccessToken(tokens: LinearTokens): Promise<LinearTokens> {
+function parseTokens(
+  body: Record<string, unknown>,
+  now = Date.now(),
+): LinearTokens & { expires_at: number } {
+  // Authorization-code credentials rotate daily; never assume a year-long token.
+  const expiresIn = body.expires_in;
+  if (
+    typeof body.access_token !== 'string' ||
+    !body.access_token ||
+    typeof body.refresh_token !== 'string' ||
+    !body.refresh_token ||
+    typeof expiresIn !== 'number' ||
+    !Number.isFinite(expiresIn) ||
+    expiresIn <= 0 ||
+    !Number.isFinite(new Date(now + expiresIn * 1000).getTime())
+  )
+    throw new Error('Linear token response is invalid');
+  return {
+    access_token: body.access_token,
+    refresh_token: body.refresh_token,
+    token_type: 'Bearer',
+    expires_in: expiresIn,
+    expires_at: now + expiresIn * 1000,
+    scope: Array.isArray(body.scope)
+      ? body.scope.filter((s): s is string => typeof s === 'string').join(' ')
+      : typeof body.scope === 'string'
+        ? body.scope
+        : SCOPES.join(' '),
+  };
+}
+
+function needsTokenRefresh(tokens: LinearTokens): boolean {
+  return Boolean(
+    tokens.refresh_token && (!tokens.expires_at || tokens.expires_at <= Date.now() + 60_000),
+  );
+}
+
+async function refreshAccessToken(tokens: LinearTokens): Promise<LinearTokens> {
   const env = getEnv();
-  if (!env.LINEAR_CLIENT_ID || !env.LINEAR_CLIENT_SECRET) {
+  if (
+    !env.LINEAR_CLIENT_ID ||
+    !env.LINEAR_CLIENT_SECRET ||
+    !tokens.refresh_token ||
+    !needsTokenRefresh(tokens)
+  )
     return tokens;
-  }
   const now = Date.now();
-  // Refresh skew: 24h. Linear tokens are long-lived enough that the
-  // 60s skew used by short-lived OAuth flows would never trigger.
-  const SKEW_MS = 24 * 60 * 60 * 1000;
-  if (tokens.expires_at && tokens.expires_at > now + SKEW_MS) return tokens;
-  if (!tokens.refresh_token) {
-    // No refresh token issued for this connection — leave the
-    // access_token in place. The next failing API call surfaces
-    // `last_error` and the operator reconnects.
-    return tokens;
-  }
   const body = await postForm(TOKEN_URL, {
     grant_type: 'refresh_token',
     refresh_token: tokens.refresh_token,
     client_id: env.LINEAR_CLIENT_ID,
     client_secret: env.LINEAR_CLIENT_SECRET,
   });
-  const access = typeof body.access_token === 'string' ? body.access_token : '';
-  if (!access) return tokens;
-  const expiresIn = Number(body.expires_in ?? 365 * 24 * 3600);
-  return {
-    ...tokens,
-    access_token: access,
-    expires_in: expiresIn,
-    expires_at: now + expiresIn * 1000,
-    ...(typeof body.refresh_token === 'string' ? { refresh_token: body.refresh_token } : {}),
-    ...(typeof body.scope === 'string' ? { scope: body.scope } : {}),
-  };
+  return { ...tokens, ...parseTokens(body, now) };
+}
+
+async function ensureAccessToken(
+  tokens: LinearTokens,
+  ctx?: ResourceAccessContext,
+): Promise<LinearTokens> {
+  const env = getEnv();
+  if (!env.LINEAR_CLIENT_ID || !env.LINEAR_CLIENT_SECRET || !needsTokenRefresh(tokens))
+    return tokens;
+  if (!ctx) throw new Error('Linear token refresh requires credential persistence');
+  if (ctx.refreshTokens) {
+    return (await ctx.refreshTokens(async (current) => ({
+      ...(await refreshAccessToken(current as unknown as LinearTokens)),
+    }))) as unknown as LinearTokens;
+  }
+  const refreshed = await refreshAccessToken(tokens);
+  await ctx.persistTokens({ ...refreshed });
+  return refreshed;
 }
 
 async function postForm(
@@ -121,10 +154,11 @@ async function postForm(
     parsed = text;
   }
   if (!res.ok) {
-    throw new Error(
-      `Linear ${String(res.status)}: ${typeof parsed === 'string' ? parsed : JSON.stringify(parsed)}`,
-    );
+    if (res.status === 400 || res.status === 401) throw new ProviderAuthorizationError('linear');
+    throw new Error(`Linear token request failed (${String(res.status)})`);
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new Error('Linear token response is invalid');
   return parsed as Record<string, unknown>;
 }
 
@@ -143,11 +177,12 @@ async function gql<T>(
   });
   const text = await res.text();
   if (!res.ok) {
-    throw new Error(`Linear GraphQL ${String(res.status)}: ${text}`);
+    if (res.status === 401) throw new ProviderAuthorizationError('linear');
+    throw new Error(`Linear GraphQL request failed (${String(res.status)})`);
   }
   const json = JSON.parse(text) as { data?: T; errors?: { message: string }[] };
   if (json.errors && json.errors.length > 0) {
-    throw new Error(`Linear GraphQL errors: ${json.errors.map((e) => e.message).join('; ')}`);
+    throw new Error('Linear GraphQL returned errors');
   }
   if (!json.data) throw new Error('Linear GraphQL returned no data');
   return json.data;
@@ -702,7 +737,7 @@ async function paginateProjects(
 
 export function verifyLinearSignature(body: string, signature: string | null): boolean {
   const env = getEnv();
-  if (!env.LINEAR_WEBHOOK_SECRET || !signature) return false;
+  if (!env.LINEAR_WEBHOOK_SECRET || !signature || !/^[a-f0-9]{64}$/.test(signature)) return false;
   const expected = createHmac('sha256', env.LINEAR_WEBHOOK_SECRET).update(body).digest('hex');
   if (expected.length !== signature.length) return false;
   return timingSafeEqual(Buffer.from(expected, 'utf8'), Buffer.from(signature, 'utf8'));
@@ -736,20 +771,7 @@ export const linearProvider: OAuthIntegrationProvider = {
       client_secret: env.LINEAR_CLIENT_SECRET,
       redirect_uri: input.redirectUri,
     });
-    const access = typeof body.access_token === 'string' ? body.access_token : '';
-    if (!access) throw new Error('Linear token exchange returned no access_token');
-    const expiresIn = Number(body.expires_in ?? 365 * 24 * 3600);
-    const tokens: LinearTokens = {
-      access_token: access,
-      token_type: typeof body.token_type === 'string' ? body.token_type : 'Bearer',
-      expires_in: expiresIn,
-      expires_at: Date.now() + expiresIn * 1000,
-      scope: typeof body.scope === 'string' ? body.scope : SCOPES.join(','),
-      // Capture refresh_token when Linear issues one — without this the
-      // worker can't refresh after the access token lapses and the only
-      // recovery path is a manual reconnect.
-      ...(typeof body.refresh_token === 'string' ? { refresh_token: body.refresh_token } : {}),
-    };
+    const tokens = parseTokens(body);
     // externalAccountId MUST be the stable Linear org id so reconnects
     // upsert on the existing integration row. A random fallback would
     // silently produce duplicate integrations every reconnect — fail
@@ -774,18 +796,18 @@ export const linearProvider: OAuthIntegrationProvider = {
       displayName: orgName,
       scopes: SCOPES,
       tokens: tokens as unknown as Record<string, unknown>,
-      accessTokenExpiresAt: new Date(tokens.expires_at ?? Date.now() + expiresIn * 1000),
+      accessTokenExpiresAt: new Date(tokens.expires_at),
     };
   },
 
   ...defineResourceAccess({
-    async browseResources(_integration, tokens): Promise<ProviderResource[]> {
+    async browseResources(_integration, tokens, ctx): Promise<ProviderResource[]> {
       // Paginate `teams`. Linear caps a single page at 100; without
       // following `pageInfo.endCursor` orgs with >100 teams would have
       // teams beyond page 1 silently dropped — and PUT /selections rejects
       // anything outside this set. Cap at 20 pages = 2000 teams (well past
       // any realistic Linear org).
-      const linearTokens = tokens as LinearTokens;
+      const linearTokens = await ensureAccessToken(tokens as LinearTokens, ctx);
       const all: { id: string; name: string; key: string }[] = [];
       let after: string | null = null;
       for (let i = 0; i < 20; i++) {
@@ -803,14 +825,17 @@ export const linearProvider: OAuthIntegrationProvider = {
           };
         }>(linearTokens, query, variables);
         all.push(...data.teams.nodes);
-        if (!data.teams.pageInfo.hasNextPage || !data.teams.pageInfo.endCursor) break;
+        if (!data.teams.pageInfo.hasNextPage)
+          return all.map((t) => ({
+            externalId: t.id,
+            label: `${t.name} (${t.key})`,
+            kind: 'linear.team',
+          }));
+        if (!data.teams.pageInfo.endCursor || data.teams.pageInfo.endCursor === after)
+          throw new Error('Linear team pagination cursor is invalid');
         after = data.teams.pageInfo.endCursor;
       }
-      return all.map((t) => ({
-        externalId: t.id,
-        label: `${t.name} (${t.key})`,
-        kind: 'linear.team',
-      }));
+      throw new Error('Linear team list exceeded the page limit');
     },
   }),
 
@@ -821,13 +846,7 @@ export const linearProvider: OAuthIntegrationProvider = {
     // teamIds is empty and pulls the entire org — inconsistent with the
     // webhook path (which drops empty-selection events).
     if (teamIds.length === 0) return;
-    const input = tokens as LinearTokens;
-    const linearTokens = await ensureAccessToken(input);
-    if (linearTokens.access_token !== input.access_token) {
-      // Refreshed in-memory; write the new ciphertext back so the next
-      // sync starts from current state.
-      await ctx.persistTokens(linearTokens as unknown as Record<string, unknown>);
-    }
+    const linearTokens = await ensureAccessToken(tokens as LinearTokens, ctx);
     const cursor = (await ctx.loadCursor('linear.issues')) as LinearCursor;
     const issues = await paginateIssues(
       linearTokens,
@@ -853,11 +872,7 @@ export const linearProvider: OAuthIntegrationProvider = {
   async incrementalSync({ tokens, selections, ctx }) {
     const teamIds = selections.filter((s) => s.kind === 'linear.team').map((s) => s.externalId);
     if (teamIds.length === 0) return;
-    const input = tokens as LinearTokens;
-    const linearTokens = await ensureAccessToken(input);
-    if (linearTokens.access_token !== input.access_token) {
-      await ctx.persistTokens(linearTokens as unknown as Record<string, unknown>);
-    }
+    const linearTokens = await ensureAccessToken(tokens as LinearTokens, ctx);
     const fallback = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
     const issuesCursor = (await ctx.loadCursor('linear.issues')) as LinearCursor;
     const commentsCursor = (await ctx.loadCursor('linear.comments')) as LinearCursor;

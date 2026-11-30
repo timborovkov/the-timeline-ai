@@ -490,3 +490,50 @@ it('rechecks a selected data source on create, delete, move and restore, includi
     'data_source.available',
   ]);
 });
+
+it('rejects endless discovery instead of returning a partial resource list', async () => {
+  let pages = 0;
+  transport.mockImplementation(() =>
+    Promise.resolve(
+      Response.json({
+        results: [],
+        has_more: true,
+        next_cursor: `cursor-${++pages}`,
+      }),
+    ),
+  );
+  await expect(
+    notionProvider.browseResources({ id: 'connection', externalAccountId: bot }, tokens),
+  ).rejects.toThrow('notion_pagination_limit');
+  expect(pages).toBe(100);
+});
+
+it('bounds oversized block trees before committing a page snapshot', async () => {
+  const h = harness();
+  let calls = 0;
+  transport.mockImplementation((url) => {
+    calls++;
+    if (url.includes('/pages/'))
+      return Promise.resolve(Response.json(row('Status', '2026-07-01', '2026-06-25T00:00:00Z')));
+    if (url.includes('/comments'))
+      return Promise.resolve(Response.json({ results: [], has_more: false, next_cursor: null }));
+    return Promise.resolve(
+      Response.json({
+        results: [
+          {
+            id: crypto.randomUUID(),
+            type: 'paragraph',
+            has_children: true,
+            paragraph: { rich_text: [] },
+          },
+        ],
+        has_more: false,
+        next_cursor: null,
+      }),
+    );
+  });
+  await expect(notionProvider.incrementalSync(h.input)).rejects.toThrow('notion_request_limit');
+  expect(calls).toBe(1_000);
+  expect(h.events).toHaveLength(0);
+  expect(h.saved.size).toBe(0);
+});

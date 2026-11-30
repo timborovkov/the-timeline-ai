@@ -5,8 +5,6 @@ import { childLogger } from '@timeline/shared/logger';
 import * as rateLimit from '@timeline/shared/rate-limit';
 import * as slack from '@timeline/shared/slack';
 
-import { slackIngestDeps } from '@/app/api/slack/_shared';
-import { db } from '@/lib/db';
 import {
   payloadTooLargeResponse,
   readCappedTextBody,
@@ -85,28 +83,19 @@ export async function POST(req: Request): Promise<Response> {
     });
   }
 
-  const dispatch = slack.handleSlackSlashCommand(
-    {
-      db,
-      ...slackIngestDeps(),
-      onAgentToolError(err, context) {
-        reportCaughtError(err, {
-          surface: 'background',
-          operation: 'slack_agent_tool_call',
-          tags: { tool: context.tool },
-        });
+  try {
+    await slack.enqueueSlackCommand(input);
+  } catch (error) {
+    reportDispatchFailure(error);
+    // Slack displays command error messages only on HTTP 200. Admission may
+    // still complete after a timeout, so a generic delivery-failed prompt is unsafe.
+    return Response.json(
+      {
+        response_type: 'ephemeral',
+        text: 'Timeline could not confirm this command. Check for a reply before trying again.',
       },
-      onAgentError(err) {
-        reportCaughtError(err, { surface: 'background', operation: 'slack_agent_run' });
-      },
-    },
-    input,
-    { deferStatelessAsk: true },
-  );
-  if (input.command === '/ask') {
-    await dispatch.catch(reportDispatchFailure);
-  } else {
-    void dispatch.catch(reportDispatchFailure);
+      { status: 200 },
+    );
   }
   return Response.json(
     {

@@ -105,6 +105,9 @@ export const websiteRuns = pgTable(
     providerCredits: integer('provider_credits'),
     estimatedProviderCostEur: doublePrecision('estimated_provider_cost_eur'),
     failureReason: text('failure_reason'),
+    providerCrawlId: text('provider_crawl_id'),
+    nextProviderCheckAt: timestamp('next_provider_check_at', { withTimezone: true }),
+    providerNotifiedAt: timestamp('provider_notified_at', { withTimezone: true }),
     providerFinishedAt: timestamp('provider_finished_at', { withTimezone: true }),
     providerStartedAt: timestamp('provider_started_at', { withTimezone: true }),
     leaseUntil: timestamp('lease_until', { withTimezone: true }),
@@ -113,6 +116,7 @@ export const websiteRuns = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
+    uniqueIndex('website_runs_crawl_idx').on(t.providerCrawlId),
     uniqueIndex('website_runs_idempotency').on(t.teamId, t.idempotencyKey),
     uniqueIndex('website_runs_one_active_team')
       .on(t.teamId)

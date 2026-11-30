@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { getEnv, resetEnvForTests } from '#src/env.js';
 import {
   isAllowedFirecrawlResultUrl,
+  crawlPublicWebsiteWithFirecrawl,
   type FirecrawlFetch,
 } from '#src/onboarding/firecrawl-website-scan.js';
 import { WEBSITE_SCAN_PAGE_CAP } from '#src/onboarding/first-run.js';
@@ -187,14 +188,14 @@ describe('website scan Firecrawl crawl', () => {
     ).toBe(false);
   });
 
-  it('follows crawl pagination next URLs on the configured origin and ignores others', async () => {
+  it('rejects foreign pagination without accepting an incomplete crawl', async () => {
     process.env.NODE_ENV = 'test';
     process.env.FIRECRAWL_API_ORIGIN = 'http://localhost:3002';
     resetEnvForTests();
     const seen: string[] = [];
-    const result = await scanPublicWebsite(HOME, {
-      firecrawlApiKey: 'local',
-      firecrawlFetch: (input, init) => {
+    const result = await crawlPublicWebsiteWithFirecrawl(new URL(HOME), {
+      apiKey: 'local',
+      fetchImpl: (input, init) => {
         const url = requestUrl(input);
         seen.push(url);
         const method = (init?.method ?? 'GET').toUpperCase();
@@ -221,9 +222,35 @@ describe('website scan Firecrawl crawl', () => {
         return Promise.resolve(new Response('unexpected', { status: 500 }));
       },
     });
-    expect(result.ok).toBe(true);
+    expect(result).toEqual({ kind: 'retryable' });
     expect(seen.some((url) => url.includes('evil.example'))).toBe(false);
   });
+
+  it.each(['cycle', 'unbounded', 'deadline'])(
+    'bounds %s crawl-result pagination without accepting a partial result',
+    async (mode) => {
+      let calls = 0;
+      let clock = 0;
+      const result = await crawlPublicWebsiteWithFirecrawl(new URL(HOME), {
+        apiKey: FIRECRAWL_KEY,
+        crawlId: 'crawl-1',
+        now: () => clock,
+        fetchImpl: () => {
+          calls++;
+          if (mode === 'deadline') clock = 46_000;
+          return Promise.resolve(
+            Response.json({
+              status: 'completed',
+              data: [],
+              next: `${firecrawlApiOrigin()}/v2/crawl/crawl-1?skip=${mode === 'cycle' ? 1 : calls}`,
+            }),
+          );
+        },
+      });
+      expect(result).toEqual({ kind: 'retryable' });
+      expect(calls).toBe(mode === 'cycle' ? 2 : mode === 'deadline' ? 1 : 10);
+    },
+  );
 
   it('rejects local addresses before calling Firecrawl', async () => {
     let called = false;
@@ -352,4 +379,44 @@ describe('website scan Firecrawl crawl', () => {
     expect(result.ok).toBe(true);
     expect(methods).not.toContain('POST');
   });
+});
+
+it('registers a completion callback and yields without status polling after provider admission', async () => {
+  const requests: string[] = [];
+  let saved: string | undefined;
+  const result = await crawlPublicWebsiteWithFirecrawl(new URL(HOME), {
+    apiKey: FIRECRAWL_KEY,
+    webhook: { url: 'https://timeline.example.com/api/webhooks/firecrawl', events: ['completed'] },
+    onCrawlStarted: (id) => {
+      saved = id;
+      return Promise.resolve();
+    },
+    fetchImpl: (url, init) => {
+      requests.push(requestUrl(url));
+      expect(
+        (JSON.parse(init?.body as string) as { webhook: { events: string[] } }).webhook.events,
+      ).toEqual(['completed']);
+      return Promise.resolve(Response.json({ id: 'crawl-admitted' }));
+    },
+  });
+  expect(result).toEqual({ kind: 'pending' });
+  expect(saved).toBe('crawl-admitted');
+  expect(requests).toHaveLength(1);
+});
+
+it('checks an unfinished existing crawl once and yields for webhook or slow recovery', async () => {
+  let calls = 0;
+  const result = await crawlPublicWebsiteWithFirecrawl(new URL(HOME), {
+    apiKey: FIRECRAWL_KEY,
+    crawlId: 'running',
+    webhook: { url: 'https://timeline.example.com/api/webhooks/firecrawl', events: ['completed'] },
+    fetchImpl: (_url, init) => {
+      expect(init?.method ?? 'GET').toBe('GET');
+      calls++;
+      return Promise.resolve(Response.json({ status: 'scraping', data: [] }));
+    },
+    sleep: () => Promise.reject(new Error('must not poll')),
+  });
+  expect(result).toEqual({ kind: 'pending' });
+  expect(calls).toBe(1);
 });

@@ -526,6 +526,7 @@ const baseSchema = z.object({
    * `https://api.firecrawl.dev`.
    */
   FIRECRAWL_API_ORIGIN: z.preprocess(emptyStringAsUnset, z.string().trim().optional()),
+  FIRECRAWL_WEBHOOK_SECRET: z.preprocess(emptyStringAsUnset, z.string().trim().min(1).optional()),
   FIRECRAWL_API_KEY: z.preprocess(emptyStringAsUnset, z.string().trim().min(1).optional()),
   // Cloudflare Turnstile (Phase 13 abuse controls). Only public/anonymous
   // forms use it: email/password registration and public support/contact.
