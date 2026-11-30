@@ -4141,7 +4141,7 @@ export async function adminListSelections(
     externalId: r.externalId,
     label: r.externalLabel,
     linkedObjectId: r.linkedObjectId,
-    ...(r.selectionKind.startsWith('github.') && { selectedAt: r.createdAt }),
+    selectedAt: r.createdAt,
   }));
 }
 

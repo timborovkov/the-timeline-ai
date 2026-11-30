@@ -577,6 +577,36 @@ function buildAuthorizeUrl(input: OAuthStartInput): string {
   return url.toString();
 }
 
+function teamHistoryFilter(
+  ctx: SyncContext,
+  ids: string[],
+  scope: (ids: string) => string,
+): string[] {
+  if (!ctx.forSource || !ctx.historySince) return [];
+  const groups = new Map<string, string[]>();
+  for (const id of ids) {
+    const floor = ctx.forSource('linear.team', id).historySince ?? ctx.historySince;
+    const group = groups.get(floor) ?? [];
+    group.push(id);
+    groups.set(floor, group);
+  }
+  if ([...groups.keys()].every((floor) => floor === ctx.historySince)) return [];
+  return [
+    'or: [' +
+      [...groups]
+        .map(
+          ([floor, teams]) =>
+            '{ ' +
+            scope(JSON.stringify(teams)) +
+            ', updatedAt: { gte: ' +
+            JSON.stringify(floor) +
+            ' } }',
+        )
+        .join(', ') +
+      ']',
+  ];
+}
+
 async function paginateIssues(
   tokens: LinearTokens,
   since: string | null,
@@ -592,6 +622,7 @@ async function paginateIssues(
   const filterClauses: string[] = [];
   if (since) filterClauses.push('updatedAt: { gt: $since }');
   if (teamIds.length > 0) filterClauses.push('team: { id: { in: $teamIds } }');
+  filterClauses.push(...teamHistoryFilter(ctx, teamIds, (ids) => `team: { id: { in: ${ids} } }`));
   const filter = filterClauses.length > 0 ? `filter: { ${filterClauses.join(', ')} },` : '';
   const argSig = ['$after: String'];
   if (since) argSig.push('$since: DateTimeOrDuration!');
@@ -653,6 +684,9 @@ async function paginateComments(
   const filterClauses: string[] = [];
   if (since) filterClauses.push('updatedAt: { gt: $since }');
   if (teamIds.length > 0) filterClauses.push('issue: { team: { id: { in: $teamIds } } }');
+  filterClauses.push(
+    ...teamHistoryFilter(ctx, teamIds, (ids) => `issue: { team: { id: { in: ${ids} } } }`),
+  );
   const filter = filterClauses.length > 0 ? `filter: { ${filterClauses.join(', ')} },` : '';
   const argSig = ['$after: String'];
   if (since) argSig.push('$since: DateTimeOrDuration!');
@@ -699,6 +733,9 @@ async function paginateProjects(
   const filterClauses: string[] = [];
   if (since) filterClauses.push('updatedAt: { gt: $since }');
   if (teamIds.length > 0) filterClauses.push('accessibleTeams: { id: { in: $teamIds } }');
+  filterClauses.push(
+    ...teamHistoryFilter(ctx, teamIds, (ids) => `accessibleTeams: { id: { in: ${ids} } }`),
+  );
   const filter = filterClauses.length > 0 ? `filter: { ${filterClauses.join(', ')} },` : '';
   const argSig = ['$after: String'];
   if (since) argSig.push('$since: DateTimeOrDuration!');

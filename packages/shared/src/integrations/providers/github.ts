@@ -2398,42 +2398,42 @@ async function syncPullRequestsSurface(
           );
           if (prunedPrLifecycles) next.pr_lifecycles = prunedPrLifecycles;
           else delete next.pr_lifecycles;
-          // Also fetch reviews for these PRs.
-          for (const pr of filtered) {
-            try {
-              const seenPages = new Set<string>();
-              for (let reviewPage = 1; ; reviewPage++) {
-                const reviews = await ghGet<GhReview[]>(
-                  tokens,
-                  `/repos/${repo}/pulls/${String(pr.number)}/reviews?per_page=100&page=${String(reviewPage)}`,
-                  budget,
-                );
-                if (reviews.length === 0) break;
-                checkGithubPage(
-                  seenPages,
-                  reviews.map((item) => item.id),
-                );
-                const reviewEvents = reviews
-                  .filter(
-                    (review) =>
-                      review.submitted_at &&
-                      Date.parse(review.submitted_at) >= Date.parse(cursor.history_floor),
-                  )
-                  .map((r) => reviewToEvent(repo, pr.number, r))
-                  .filter((e): e is IntegrationEvent => e !== null);
-                if (reviewEvents.length > 0) await ctx.writeEvents(reviewEvents);
-                if (reviews.length < 100) break;
-              }
-            } catch (err) {
-              if (isGithubRateLimitError(err)) throw err;
-              warnGithubFetch('fetching reviews failed', { err, repo, pr: pr.number });
-              failures.push({
-                repo,
-                surface: 'prs',
-                area: `reviews:${String(pr.number)}`,
-                error: err instanceof Error ? err.message : String(err),
-              });
+        }
+        // A recent review can belong to a PR whose merge predates the window.
+        for (const pr of updated) {
+          try {
+            const seenPages = new Set<string>();
+            for (let reviewPage = 1; ; reviewPage++) {
+              const reviews = await ghGet<GhReview[]>(
+                tokens,
+                `/repos/${repo}/pulls/${String(pr.number)}/reviews?per_page=100&page=${String(reviewPage)}`,
+                budget,
+              );
+              if (reviews.length === 0) break;
+              checkGithubPage(
+                seenPages,
+                reviews.map((item) => item.id),
+              );
+              const reviewEvents = reviews
+                .filter(
+                  (review) =>
+                    review.submitted_at &&
+                    Date.parse(review.submitted_at) >= Date.parse(cursor.history_floor),
+                )
+                .map((r) => reviewToEvent(repo, pr.number, r))
+                .filter((e): e is IntegrationEvent => e !== null);
+              if (reviewEvents.length > 0) await ctx.writeEvents(reviewEvents);
+              if (reviews.length < 100) break;
             }
+          } catch (err) {
+            if (isGithubRateLimitError(err)) throw err;
+            warnGithubFetch('fetching reviews failed', { err, repo, pr: pr.number });
+            failures.push({
+              repo,
+              surface: 'prs',
+              area: `reviews:${String(pr.number)}`,
+              error: err instanceof Error ? err.message : String(err),
+            });
           }
         }
         for (const pr of updated) {

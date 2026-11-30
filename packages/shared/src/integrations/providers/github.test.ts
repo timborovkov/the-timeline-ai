@@ -2164,12 +2164,16 @@ describe('githubProvider.incrementalSync', () => {
         return Promise.resolve(
           jsonResponse(
             url.searchParams.get('state') === 'closed'
-              ? [ancient, { ...ancient, id: 8, updated_at: now }]
+              ? [ancient, { ...ancient, id: 8, number: 8, updated_at: now }]
               : [pullRequest()],
           ),
         );
       if (url.pathname.endsWith('/reviews'))
-        return Promise.resolve(jsonResponse([{ ...review(1), submitted_at: old }]));
+        return Promise.resolve(
+          jsonResponse([
+            { ...review(1), submitted_at: url.pathname.endsWith('/8/reviews') ? now : old },
+          ]),
+        );
       if (url.pathname.endsWith('/issues'))
         return Promise.resolve(jsonResponse([{ ...issueRow(9), updated_at: old }]));
       if (url.pathname.endsWith('/releases'))
@@ -2204,7 +2208,7 @@ describe('githubProvider.incrementalSync', () => {
     await githubProvider.backfill(options);
     const eventTypes = () =>
       writeEvents.mock.calls.flatMap(([batch]) => batch.map((event) => event.eventType));
-    expect(eventTypes()).toEqual(['pr.updated']);
+    expect(eventTypes()).toEqual(['pr.updated', 'pr.review.approved']);
     for (const path of ['issues', 'issues/comments', 'pulls/comments', 'commits']) {
       expect(
         requests

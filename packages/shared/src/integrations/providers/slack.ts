@@ -374,9 +374,12 @@ async function syncSlackResources(
   if (!teamId) throw new Error('slack_missing_team_id');
   const continuations: SyncContinuation[] = [];
   for (const selection of selections.filter((item) => item.kind === 'slack.channel')) {
-    let cursor = (await ctx.loadCursor(`slack.channel:${selection.externalId}`)) as SlackCursor;
-    if (ctx.historySince && cursor.history_since !== ctx.historySince)
-      cursor = { history_since: ctx.historySince };
+    const sourceCtx = ctx.forSource?.(selection.kind, selection.externalId) ?? ctx;
+    let cursor = (await sourceCtx.loadCursor(
+      `slack.channel:${selection.externalId}`,
+    )) as SlackCursor;
+    if (sourceCtx.historySince && cursor.history_since !== sourceCtx.historySince)
+      cursor = { history_since: sourceCtx.historySince };
     // A migration-paused initial import can resume via the scheduled worker.
     // Keep its unbounded initial window stable across all continuation pages.
     if (!cursor.initialized && !cursor.latest_ts) cursor.full_walk = true;
@@ -391,7 +394,7 @@ async function syncSlackResources(
         teamId,
         selection.externalId,
         cursor,
-        ctx,
+        sourceCtx,
         slackTokens.authed_user?.access_token,
       )),
     );

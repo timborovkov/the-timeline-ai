@@ -2995,9 +2995,11 @@ export const mondayProvider: OAuthIntegrationProvider = {
       accountTokens(tokens as MondayTokens, integration.externalAccountId),
       ctx,
     );
+    const root = ctx;
     const partialFailures: SyncPartialFailure[] = [];
     const continuations: SyncContinuation[] = [];
     for (const selection of selections.filter((item) => item.kind === 'monday.board')) {
+      const ctx = root.forSource?.(selection.kind, selection.externalId) ?? root;
       try {
         const cursor = (await ctx.loadCursor(
           `monday.board:${selection.externalId}`,
@@ -3048,6 +3050,7 @@ export const mondayProvider: OAuthIntegrationProvider = {
       }
     }
     for (const selection of selections.filter((item) => item.kind === 'monday.doc')) {
+      const ctx = root.forSource?.(selection.kind, selection.externalId) ?? root;
       try {
         const cursor = (await ctx.loadCursor(`monday.doc:${selection.externalId}`)) as MondayCursor;
         await syncWorkDoc(mondayTokens, selection.externalId, cursor, ctx);
@@ -3083,19 +3086,26 @@ export const mondayProvider: OAuthIntegrationProvider = {
     if (target?.resourceType === 'monday.item') {
       const [boardId, itemId, updateId, replyId] = target.externalId.split(':');
       if (boardId && itemId) {
-        const continuations = await syncTargetedItem(mondayTokens, boardId, itemId, ctx, {
-          ...(updateId ? { updateId } : {}),
-          ...(replyId ? { replyId } : {}),
-          ...(target.reason === 'provider_pagination_continuation' && !target.surface
-            ? { surface: 'conversation_continuation' }
-            : target.surface
-              ? { surface: target.surface }
-              : {}),
-        });
+        const continuations = await syncTargetedItem(
+          mondayTokens,
+          boardId,
+          itemId,
+          ctx.forSource?.('monday.board', boardId) ?? ctx,
+          {
+            ...(updateId ? { updateId } : {}),
+            ...(replyId ? { replyId } : {}),
+            ...(target.reason === 'provider_pagination_continuation' && !target.surface
+              ? { surface: 'conversation_continuation' }
+              : target.surface
+                ? { surface: target.surface }
+                : {}),
+          },
+        );
         return continuations.length > 0 ? { continuations } : undefined;
       }
       return;
     }
+    const root = ctx;
     const partialFailures: SyncPartialFailure[] = [];
     const continuations: SyncContinuation[] = [];
     for (const selection of selections.filter(
@@ -3104,6 +3114,7 @@ export const mondayProvider: OAuthIntegrationProvider = {
         (!target ||
           (target.resourceType === 'monday.board' && target.externalId === item.externalId)),
     )) {
+      const ctx = root.forSource?.(selection.kind, selection.externalId) ?? root;
       try {
         const cursor = (await ctx.loadCursor(
           `monday.board:${selection.externalId}`,
@@ -3176,7 +3187,12 @@ export const mondayProvider: OAuthIntegrationProvider = {
     }
     if (target?.resourceType === 'monday.doc' && target.surface === 'backfill_restart') {
       for (const { selection, cursor } of dueDocs) {
-        await syncWorkDoc(mondayTokens, selection.externalId, cursor, ctx);
+        await syncWorkDoc(
+          mondayTokens,
+          selection.externalId,
+          cursor,
+          ctx.forSource?.(selection.kind, selection.externalId) ?? ctx,
+        );
       }
       return;
     }
@@ -3190,7 +3206,12 @@ export const mondayProvider: OAuthIntegrationProvider = {
       try {
         const metadata = docMetadata.get(selection.externalId);
         if (metadata && cursor.doc_since !== metadata.updated_at) {
-          await syncWorkDoc(mondayTokens, selection.externalId, cursor, ctx);
+          await syncWorkDoc(
+            mondayTokens,
+            selection.externalId,
+            cursor,
+            ctx.forSource?.(selection.kind, selection.externalId) ?? ctx,
+          );
         } else {
           await ctx.saveCursor(`monday.doc:${selection.externalId}`, {
             ...cursor,

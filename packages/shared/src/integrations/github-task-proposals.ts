@@ -436,6 +436,13 @@ export async function verifyNativeTrackerCompletion(
                     ${rawEvents.sourceMetadata}->>'external_object_id',
                     ${rawEvents.sourceMetadata}->>'externalObjectId') = ${work.externalId}`,
         sql`${rawEvents.id} <> ${source.id}`,
+        isMergedPullRequest(work)
+          ? sql`not (
+          coalesce(${rawEvents.sourceMetadata}->>'event_type', '') in ('pr.merged', 'pull_request.merged')
+          and coalesce(${rawEvents.sourceMetadata}->'object_map'->>'status', '') = 'done'
+          and ${rawEvents.occurredAt} = ${source.occurredAt.toISOString()}::timestamptz
+        )`
+          : undefined,
         sql`${rawEvents.occurredAt} >= ${source.occurredAt.toISOString()}::timestamptz`,
         sql`coalesce(${rawEvents.sourceMetadata}->>'signal_class','captured_work') = 'captured_work'`,
         sql`(${rawEvents.sourceMetadata}->>'integration_id') IS NOT DISTINCT FROM ${stringValue(recordFromUnknown(source.metadata).integration_id) ?? null}`,

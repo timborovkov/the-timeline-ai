@@ -70,8 +70,8 @@ const TEAM_ID = '11111111-1111-1111-1111-111111111111';
 const USER_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const OTHER_USER_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
-function githubPrWorkItem(overrides: Record<string, unknown> = {}) {
-  return githubWorkItemFromIntegrationEvent({
+function githubMergeEvent(): Parameters<typeof githubWorkItemFromIntegrationEvent>[0] {
+  return {
     dedupKey: 'github:pr:10:merged',
     provider: 'github',
     externalObjectId: 'timborovkov/audit-ai#10',
@@ -98,8 +98,11 @@ function githubPrWorkItem(overrides: Record<string, unknown> = {}) {
       status: 'done',
       aliases: ['PR-timborovkov/audit-ai-10'],
     },
-    ...overrides,
-  });
+  };
+}
+
+function githubPrWorkItem(overrides: Record<string, unknown> = {}) {
+  return githubWorkItemFromIntegrationEvent({ ...githubMergeEvent(), ...overrides });
 }
 
 describe('GitHub task proposal matching', () => {
@@ -1445,6 +1448,51 @@ describe('GitHub task proposal persistence', () => {
       status: 'done',
       assigneeUserId: USER_ID,
     });
+  });
+
+  it('accepts concordant polling and webhook merge evidence for the same linked task', async () => {
+    const event = githubMergeEvent();
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: USER_ID,
+        provider: 'github',
+        displayName: 'GitHub',
+        visibilityDefault: 'team',
+      })
+      .returning();
+    if (!integration) throw new Error('missing integration');
+    const [task] = await db
+      .insert(entities)
+      .values({
+        teamId: TEAM_ID,
+        type: 'task',
+        canonicalName: 'Fix theme detection',
+        status: 'todo',
+        aliases: ['timborovkov/audit-ai#10'],
+      })
+      .returning();
+    if (!task) throw new Error('missing task');
+    await writeIntegrationEvents({
+      db: db as never,
+      integration,
+      events: [event, { ...event, dedupKey: event.dedupKey + ':webhook' }],
+    });
+    await proposeGithubTaskUpdatesForExternalObject({
+      db: db as never,
+      teamId: TEAM_ID,
+      integrationId: integration.id,
+      externalObjectId: 'timborovkov/audit-ai#10',
+    });
+    const automation = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+    expect(await automation.applyPendingRecordMaintenance()).toBe(1);
+    expect((await db.select().from(entities).where(eq(entities.id, task.id)))[0]?.status).toBe(
+      'done',
+    );
   });
 
   it('applies GitHub issue closure to one hard-matched task', async () => {

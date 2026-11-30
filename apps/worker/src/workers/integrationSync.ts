@@ -1068,7 +1068,32 @@ export async function runOneIntegration(
         legacyHistory?.since ??
         new Date(Date.now() - DEFAULT_GITHUB_HISTORY_DAYS * 86_400_000).toISOString())
       : undefined;
+    const selectionBounds = new Map<string, string>();
+    const days = history?.days ?? legacyHistory?.days ?? DEFAULT_GITHUB_HISTORY_DAYS;
+    for (const selection of allSelections) {
+      if (!selection.selectedAt || !historySince) continue;
+      const floor = new Date(selection.selectedAt.getTime() - days * 86_400_000).toISOString();
+      selectionBounds.set(
+        selection.kind + ':' + selection.externalId,
+        floor > historySince ? floor : historySince,
+      );
+    }
     const ctx: integrationsLib.SyncContext = {
+      forSource(kind, externalId) {
+        let floor = selectionBounds.get(kind + ':' + externalId);
+        if (kind === 'sentry.project') {
+          const org = selectionBounds.get('sentry.org:' + (externalId.split('/')[0] ?? ''));
+          if (org && (!floor || org < floor)) floor = org;
+        }
+        if (!floor || floor === historySince) return ctx;
+        const since = Date.parse(floor);
+        return {
+          ...ctx,
+          historySince: floor,
+          writeEvents: (events) =>
+            ctx.writeEvents(events.filter((event) => event.occurredAt.getTime() >= since)),
+        };
+      },
       ...(historySince && { historySince }),
       async writeEvents(events) {
         return integrationsLib.writeIntegrationEvents({

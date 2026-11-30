@@ -219,7 +219,9 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
   const token = await authorized(tokens, account, ctx);
   const available = await pipelines(token);
   const companies = new Map<string, z.infer<typeof company>>();
+  const root = ctx;
   for (const selection of selections) {
+    const ctx = root.forSource?.(selection.kind, selection.externalId) ?? root;
     if (selection.kind !== 'hubspot.pipeline') continue;
     const source = available.find((p) => p.id === selection.externalId);
     if (!source) throw new Error('hubspot_selected_pipeline_unavailable');

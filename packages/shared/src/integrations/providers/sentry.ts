@@ -892,7 +892,9 @@ async function syncSentryResources(
   const sentryTokens = await ensureAccessToken(tokens as SentryTokens, ctx);
   const projects = await selectedProjects(sentryTokens, selections, ctx);
   const continuations: SyncContinuation[] = [];
+  const root = ctx;
   for (const project of projects) {
+    const ctx = root.forSource?.('sentry.project', project) ?? root;
     const [orgSlug, projectSlug] = project.split('/');
     if (!orgSlug || !projectSlug) continue;
     const cursor = (await ctx.loadCursor(`sentry.project:${project}`)) as SentryCursor;
