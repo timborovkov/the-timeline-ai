@@ -1,8 +1,7 @@
 'use client';
 
-import { AlertTriangle, ChevronDown, RotateCw } from 'lucide-react';
+import { AlertTriangle, ChevronDown } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 interface InlineErrorProps {
@@ -44,28 +43,23 @@ export function InlineError({
       </div>
       <div className="inline-error-actions">
         {onRetry ? (
-          <Button
+          <button
             type="button"
-            variant="outline"
-            size="sm"
             disabled={retrying}
-            onClick={() => {
-              onRetry();
-            }}
-            className="gap-1.5"
+            onClick={onRetry}
+            className="min-h-6 cursor-pointer rounded-sm text-left text-xs font-medium text-fg underline underline-offset-2 focus-visible:outline-2 disabled:opacity-50"
           >
-            <RotateCw aria-hidden="true" className="size-3.5" />
             {retrying ? 'Retrying…' : retryLabel}
-          </Button>
+          </button>
         ) : null}
         {details ? (
           <details className="group min-w-0 open:basis-full">
-            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm text-xs text-fg-muted transition-colors marker:hidden hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
+            <summary className="inline-flex min-h-6 cursor-pointer list-none items-center gap-1 rounded-sm text-xs text-fg-muted transition-colors marker:hidden hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
+              Technical details
               <ChevronDown
                 aria-hidden="true"
                 className="size-3 transition-transform group-open:rotate-180"
               />
-              Technical details
             </summary>
             <pre className="mt-2 max-w-full whitespace-pre-wrap break-words rounded-sm bg-bg/60 p-2 font-mono text-[11px] text-fg-muted">
               {details}
