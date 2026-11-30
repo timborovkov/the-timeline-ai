@@ -3,6 +3,19 @@ import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 
+import type * as ExternalFetch from '#src/http/external-fetch.js';
+await vi.mock(
+  import.meta.resolve('#src/http/external-fetch.js'),
+  async (importOriginal) => {
+    const actual = await importOriginal<typeof ExternalFetch>();
+    return {
+      ...actual,
+      externalFetch: (input: string | URL, init?: RequestInit) => globalThis.fetch(input, init),
+    };
+  },
+  () => import('#src/http/external-fetch.js'),
+);
+
 type PGlite = PGliteType;
 
 await vi.mock(
@@ -20,6 +33,7 @@ await vi.mock(
 
 const { PGlite } = await import('@electric-sql/pglite');
 const {
+  entityRelationships,
   artifactClusters,
   artifactEvidenceAssociations,
   agentSuggestionEvidence,
@@ -44,6 +58,7 @@ const {
   matchOpenTasksToGithubWorkItem,
   planGithubTaskProposal,
   proposeGithubTaskUpdatesForTeam,
+  proposeGithubTaskUpdatesForExternalObject,
   proposeGithubTaskUpdatesFromRawEvent,
   resolveGithubLoginToUserId,
 } = await import('#src/integrations/github-task-proposals.js');
@@ -537,6 +552,123 @@ describe('GitHub task proposal persistence', () => {
         await withTeam(db as never, TEAM_ID, USER_ID).suggestions.acceptSuggestionItem(item.id),
       ).toBe(true);
     expect((await db.select().from(entities)).filter((row) => row.type === 'task')).toHaveLength(2);
+  });
+
+  it('applies a polled historical merge to its repository project and deduplicates a backfill replay', async () => {
+    const { githubProvider } = await import('#src/integrations/providers/github.js');
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: USER_ID,
+        provider: 'github',
+        displayName: 'GitHub',
+        visibilityDefault: 'team',
+      })
+      .returning();
+    if (!integration) throw new Error('missing integration');
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const selections = [{ kind: 'github.repo', externalId: 'acme/orbit' }];
+    await scope.integrations.setSelections(integration.id, selections);
+    const [selection] = await scope.integrations.listSelections(integration.id);
+    if (!selection?.linkedObjectId) throw new Error('missing repository project');
+    const merged = new Date(Date.now() - 7 * 86400000).toISOString();
+    const pr = {
+      id: 71,
+      number: 7,
+      title: 'Publish Orbit report',
+      state: 'closed',
+      merged_at: merged,
+      updated_at: merged,
+      user: { login: 'octo' },
+      base: { ref: 'main' },
+      head: { ref: 'report' },
+      html_url: 'https://github.com/acme/orbit/pull/7',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : input.toString());
+        if (url.pathname === '/repos/acme/orbit')
+          return Promise.resolve(Response.json({ default_branch: 'main' }));
+        if (url.pathname.endsWith('/actions/runs'))
+          return Promise.resolve(Response.json({ workflow_runs: [] }));
+        return Promise.resolve(
+          Response.json(
+            url.pathname.endsWith('/pulls') && url.searchParams.get('state') === 'closed'
+              ? [pr]
+              : [],
+          ),
+        );
+      }),
+    );
+    try {
+      const backfill = () =>
+        githubProvider.backfill({
+          integration,
+          selections,
+          tokens: {
+            access_token: 'gho_test',
+            github_app_installations: [{ id: 'i', account_login: 'acme' }],
+            github_app_installation_tokens: {
+              i: { token: 'ghs_test', expires_at: Date.now() + 3600000 },
+            },
+          },
+          ctx: {
+            loadCursor: async () => ({}),
+            saveCursor: async () => {},
+            persistTokens: async () => {},
+            recordAudit: async () => {},
+            writeEvents: (events) =>
+              writeIntegrationEvents({ db: db as never, integration, events }),
+          },
+        });
+      const externalObjectId = 'acme/orbit#7';
+      const maintenance = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+        skipMembershipCheck: true,
+        recordMaintenanceWorker: true,
+      }).suggestions;
+      expect(await backfill()).toBeUndefined();
+      expect(enqueueSuggestionJob).toHaveBeenCalledWith(
+        {
+          scope: 'github_task_proposal',
+          teamId: TEAM_ID,
+          integrationId: integration.id,
+          externalObjectId,
+        },
+        expect.anything(),
+      );
+      const propose = () =>
+        proposeGithubTaskUpdatesForExternalObject({
+          db: db as never,
+          teamId: TEAM_ID,
+          integrationId: integration.id,
+          externalObjectId,
+        });
+      await propose();
+      expect(await maintenance.applyPendingRecordMaintenance(undefined, externalObjectId)).toBe(1);
+      expect(await backfill()).toBeUndefined();
+      await propose();
+      expect(await maintenance.applyPendingRecordMaintenance()).toBe(0);
+      expect(
+        await db.select().from(rawEvents).where(eq(rawEvents.source, 'integration')),
+      ).toHaveLength(1);
+      const tasks = (await db.select().from(entities)).filter((row) => row.type === 'task');
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]?.status).toBe('done');
+      expect(await db.select().from(entityRelationships)).toContainEqual(
+        expect.objectContaining({
+          fromEntityId: tasks[0]?.id,
+          toEntityId: selection.linkedObjectId,
+          kind: 'child',
+        }),
+      );
+      expect(await db.select().from(agentSuggestionItems)).toMatchObject([
+        { status: 'accepted', metadata: { approval_decision: 'automatic' } },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('preserves distinct same-title PR approvals within one repository project', async () => {
