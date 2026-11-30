@@ -8,10 +8,6 @@ import {
 } from '#src/billing/catalog.js';
 import { type FreeAllowanceRemaining, allFreeAllowancesExhausted } from '#src/billing/policy.js';
 import type { BillingPresentation } from '#src/billing/presentation.js';
-import {
-  shouldShowPlanRecommendation,
-  type CheapestPlanPreview,
-} from '#src/billing/recommendation.js';
 
 export {
   type FreeAllowanceRemaining,
@@ -25,7 +21,6 @@ export {
   restoredSpendCapCentsAfterShortfallUnfreeze,
   costBearingPausedFromAccount,
   freeAllowanceConsumedForMeter,
-  freeAllowanceFloorCents,
 } from '#src/billing/policy.js';
 
 /**
@@ -64,9 +59,7 @@ export type BillingNudgeKind =
   | 'approaching_cap'
   | 'at_cap'
   | 'free_near_limit'
-  | 'free_exhausted'
-  | 'suggest_payg'
-  | 'suggest_commitment';
+  | 'free_exhausted';
 
 export interface BillingNudge {
   kind: BillingNudgeKind;
@@ -118,7 +111,6 @@ export function deriveBillingNudge(input: {
   utilization: SpendCapUtilization;
   freeRemaining: FreeAllowanceRemaining;
   meteredSpendCents: number;
-  planPreview?: CheapestPlanPreview;
 }): BillingNudge | null {
   const billingHref = '/app/team?section=billing';
   const usageHref = '/app/usage';
@@ -174,21 +166,6 @@ export function deriveBillingNudge(input: {
       body: `You have used ${formatEuroFromCents(input.utilization.meteredSpendCents)} of ${formatEuroFromCents(input.utilization.spendCapCents)}.`,
       href: usageHref,
       ctaLabel: 'View usage',
-    };
-  }
-
-  if (
-    manage &&
-    input.planPreview &&
-    shouldShowPlanRecommendation(input.planPreview, input.planId)
-  ) {
-    const target = PLAN_CATALOG[input.planPreview.recommended];
-    return {
-      kind: 'suggest_commitment',
-      title: `Compare ${target.name}`,
-      body: 'Your recorded usage and member costs suggest this plan may cost less. Review the estimate before changing plans; future usage can differ.',
-      href: billingHref,
-      ctaLabel: 'Review estimate',
     };
   }
 
@@ -263,10 +240,7 @@ export function deriveSidebarBillingSummary(input: {
   }
 
   const includedDiscount = plan.includedUsageDiscountCents;
-  const overageCents =
-    input.planId === 'payg'
-      ? Math.max(0, input.meteredSpendCents)
-      : Math.max(0, input.meteredSpendCents - includedDiscount);
+  const overageCents = Math.max(0, input.meteredSpendCents - includedDiscount);
 
   // Prefer spend-cap progress when a positive cap exists; otherwise show metered vs discount.
   const utilization = spendCapUtilization(input.meteredSpendCents, input.spendCapCents);
@@ -404,6 +378,6 @@ export function formatSidebarBillingLabels(
   }
   return {
     detailLabel: capLabel,
-    secondaryLabel: presentation.planId === 'payg' ? 'View remaining allowances' : null,
+    secondaryLabel: null,
   };
 }

@@ -13,7 +13,7 @@ function subscribe(listener: () => void) {
 }
 
 /** A per-user/team suggestion; never replaces billing warnings or restrictions. */
-export function PaygValueNudge({ storageKey }: { storageKey: string }) {
+export function TeamValueNudge({ storageKey }: { storageKey: string }) {
   const [dismissed, setDismissed] = useState(false);
   const storedDismissal = useSyncExternalStore(
     subscribe,

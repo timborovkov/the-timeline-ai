@@ -12,7 +12,6 @@ import {
   localChargeSpendCapApplies,
   resolveTeamCommercialTerms,
 } from '#src/billing/operator.js';
-import { cheapestPlanPreview } from '#src/billing/preview.js';
 import { createFakeBillingProvider } from '#src/billing/provider.js';
 
 const base = {
@@ -22,6 +21,23 @@ const base = {
 };
 
 describe('historical plan on a UTC day', () => {
+  it('resolves unknown plan IDs to Free without paid terms', () => {
+    for (const planId of ['payg', 'business', 'unknown', 'constructor']) {
+      const account = {
+        ...base,
+        planId: planId as never,
+        priceOverride: { platformFeeCents: 500 },
+      };
+      expect(resolveTeamCommercialTerms(account)).toMatchObject({
+        planId: 'free',
+        platformFeeCents: 0,
+      });
+      expect(historicalPlanIdOnDay({ storedPlanId: account.planId, day: '2026-11-30' })).toBe(
+        'free',
+      );
+    }
+  });
+
   it('keeps a comped plan through the day before expiry', () => {
     expect(
       historicalPlanIdOnDay({
@@ -108,7 +124,7 @@ describe('comped plans', () => {
 });
 
 describe('spend cap vs invoice eligibility', () => {
-  const plans = ['free', 'payg', 'team', 'business', 'enterprise'] as const;
+  const plans = ['free', 'team', 'enterprise'] as const;
   const arrangements = [
     { comped: false, enterpriseContract: false },
     { comped: true, enterpriseContract: false },
@@ -178,13 +194,13 @@ describe('custom pricing', () => {
       resolveTeamCommercialTerms(
         {
           ...base,
-          planId: 'payg',
-          billingState: 'payg_active',
+          planId: 'team',
+          billingState: 'team_active',
           enterprisePlatformFeeCents: 250_000,
         },
         now,
       ).platformFeeCents,
-    ).toBe(0);
+    ).toBe(4_900);
     expect(applyMeteredDiscountCents(1_000, 10)).toBe(900);
   });
 
@@ -232,15 +248,5 @@ describe('custom pricing', () => {
     await expect(
       checkoutDiscountId({ account, submittedCode: 'CODE', productId: 'prod', provider, now }),
     ).rejects.toThrow('provider unavailable');
-  });
-
-  it('changes only the overridden plan in the cheapest-plan preview', () => {
-    const preview = cheapestPlanPreview({
-      activeMembers: 1,
-      meteredSpendCents: 0,
-      planTerms: { team: { platformFeeCents: 100, meteredDiscountPercent: 0 } },
-    });
-    expect(preview.bills.team.platformFeeCents).toBe(100);
-    expect(preview.bills.business.platformFeeCents).toBe(19_900);
   });
 });

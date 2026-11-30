@@ -8,7 +8,7 @@ export const TEAM_MONTHLY_SEAT_CENTS = 1_000;
 export const TEAM_MONTHLY_USAGE_PER_SEAT_CENTS = 1_200;
 export const FREE_MONTHLY_USAGE_CENTS = 400;
 
-export type BillingPlanId = 'free' | 'payg' | 'team' | 'business' | 'enterprise';
+export type BillingPlanId = 'free' | 'team' | 'enterprise';
 
 export { polarEventNameForMeter, type BillingMeterId } from '#src/billing/meters.js';
 
@@ -49,11 +49,11 @@ export const OVERAGE_RATES = {
 export const BYTES_PER_MIB = 1024 ** 2;
 export const BYTES_PER_GIB = 1024 ** 3;
 
-/** Free storage ceiling (also the PAYG included floor): 100 MiB. */
+/** Free storage ceiling: 100 MiB. */
 export const FREE_STORAGE_MIB = 100;
 export const FREE_STORAGE_GB = FREE_STORAGE_MIB / 1024;
 
-/** Free-plan native allowances (also the PAYG included floor before overage). */
+/** Free-plan native allowances. */
 export const FREE_ALLOWANCES = {
   aiChargeCents: 200,
   recallMinutes: 60,
@@ -100,21 +100,6 @@ export const PLAN_CATALOG: Record<BillingPlanId, PlanCommercial> = {
     supportLabel: 'Best effort',
     cta: { label: 'Start free', href: '/sign-up' },
   },
-  payg: {
-    id: 'payg',
-    name: 'Pay as you go',
-    tagline: '€0 platform fee. Free allowance remains; pay for measured overage.',
-    platformFeeCents: 0,
-    includedActiveMembers: 3,
-    additionalMemberCents: 200,
-    maxActiveMembers: 500,
-    includedUsageDiscountCents: 0,
-    defaultSpendCapCents: 2_500,
-    paymentMethodRequired: true,
-    supportLabel: 'Standard',
-    highlighted: true,
-    cta: { label: 'Add payment method', href: '/sign-up' },
-  },
   team: {
     id: 'team',
     name: 'Team',
@@ -128,20 +113,6 @@ export const PLAN_CATALOG: Record<BillingPlanId, PlanCommercial> = {
     paymentMethodRequired: true,
     supportLabel: 'Priority email target',
     cta: { label: 'Choose Team', href: '/sign-up' },
-  },
-  business: {
-    id: 'business',
-    name: 'Business',
-    tagline: 'Larger included members and up to €250 usage on the invoice.',
-    platformFeeCents: 19_900,
-    includedActiveMembers: 100,
-    additionalMemberCents: 200,
-    maxActiveMembers: 500,
-    includedUsageDiscountCents: 25_000,
-    defaultSpendCapCents: 50_000,
-    paymentMethodRequired: true,
-    supportLabel: 'Faster target + onboarding',
-    cta: { label: 'Choose Business', href: '/sign-up' },
   },
   enterprise: {
     id: 'enterprise',
@@ -158,6 +129,14 @@ export const PLAN_CATALOG: Record<BillingPlanId, PlanCommercial> = {
     cta: { label: 'Contact sales', href: '/help/support' },
   },
 };
+
+export function isBillingPlanId(value: unknown): value is BillingPlanId {
+  return typeof value === 'string' && Object.hasOwn(PLAN_CATALOG, value);
+}
+
+export function billingPlanOrFree(value: unknown): BillingPlanId {
+  return isBillingPlanId(value) ? value : 'free';
+}
 
 export const PUBLIC_PLAN_ORDER = ['free', 'team', 'enterprise'] as const;
 export const SELF_SERVE_PLAN_ORDER = ['free', 'team'] as const;
@@ -193,19 +172,6 @@ export const CAPACITY_BY_PLAN: Record<BillingPlanId, CapacityEntitlements> = {
     concurrentRecallBots: 1,
     costlyWorkerConcurrency: 1,
   },
-  payg: {
-    agentTurnsPerMonth: 5_000,
-    acceptedSourcesPerMonth: 100_000,
-    webhookRequestsPerMonth: 250_000,
-    inboundEmailPerMonth: 5_000,
-    storageGb: 25,
-    documents: 10_000,
-    indexedChunks: 50_000,
-    semanticSearchesPerMonth: 20_000,
-    recallMinutesPerMonth: 3_000,
-    concurrentRecallBots: 2,
-    costlyWorkerConcurrency: 5,
-  },
   team: {
     agentTurnsPerMonth: 10_000,
     acceptedSourcesPerMonth: 250_000,
@@ -218,19 +184,6 @@ export const CAPACITY_BY_PLAN: Record<BillingPlanId, CapacityEntitlements> = {
     recallMinutesPerMonth: 6_000,
     concurrentRecallBots: 3,
     costlyWorkerConcurrency: 10,
-  },
-  business: {
-    agentTurnsPerMonth: 50_000,
-    acceptedSourcesPerMonth: 1_000_000,
-    webhookRequestsPerMonth: 2_500_000,
-    inboundEmailPerMonth: 25_000,
-    storageGb: 250,
-    documents: 50_000,
-    indexedChunks: 500_000,
-    semanticSearchesPerMonth: 100_000,
-    recallMinutesPerMonth: 30_000,
-    concurrentRecallBots: 5,
-    costlyWorkerConcurrency: 25,
   },
   enterprise: {
     agentTurnsPerMonth: null,
@@ -314,9 +267,7 @@ export function recallChargeCents(minutes: number): number {
  */
 export const MEETING_MAX_DURATION_MINUTES_BY_PLAN: Record<BillingPlanId, number> = {
   free: 120,
-  payg: 240,
   team: 360,
-  business: 360,
   enterprise: 360,
 };
 

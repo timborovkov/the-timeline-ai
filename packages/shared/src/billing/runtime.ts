@@ -27,7 +27,7 @@ import {
   BACKGROUND_AI_RESERVE_CUSTOMER_CHARGE_CENTS,
   type BillingMeterId,
   type BillingPlanId,
-  PLAN_CATALOG,
+  isBillingPlanId,
   customerAiChargeCentsFromOpenRouterUsd,
   recallChargeCents,
   storageGbFromBytes,
@@ -987,9 +987,6 @@ function membersActiveOnDay<
   });
 }
 
-function isBillingPlanId(value: string): value is BillingPlanId {
-  return value in PLAN_CATALOG;
-}
 
 async function planEntitlementForMemberDay(input: {
   db: Db;

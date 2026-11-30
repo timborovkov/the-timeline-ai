@@ -256,7 +256,7 @@ describe('planPolarSetup', () => {
     expect(plan.actions).toEqual([]);
   });
 
-  it('replaces an annual product with a monthly one and retires tagged legacy offers', () => {
+  it('replaces an annual Team product without managing unrelated offers', () => {
     const snapshot = readySnapshot();
     const team = snapshot.products.find((item) => item.id === 'product-team');
     if (!team) throw new Error('missing team');
@@ -276,7 +276,6 @@ describe('planPolarSetup', () => {
     expect(actionsOf(plan, 'create_product').map((action) => action.productKey)).toEqual(['team']);
     expect(actionsOf(plan, 'archive_product').map((action) => action.id)).toEqual([
       'product-team',
-      'old-business',
     ]);
   });
 

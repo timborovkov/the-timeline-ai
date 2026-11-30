@@ -51,11 +51,12 @@ function OperatorCompForm(props: { teamId: string; account: OperatorAccount }) {
         <input type="hidden" name="teamId" value={props.teamId} />
         <label className="block text-sm">
           <span className="text-fg-muted">Entitlements</span>
-          <select name="plan" defaultValue={props.account.planId} className={FIELD_CLASS}>
+          <select name="plan" required defaultValue={props.account.planId} className={FIELD_CLASS}>
+            <option value="" disabled>
+              Choose a plan
+            </option>
             <option value="free">Free</option>
-            <option value="payg">Pay as you go</option>
             <option value="team">Team</option>
-            <option value="business">Business</option>
             <option value="enterprise">Enterprise</option>
           </select>
         </label>

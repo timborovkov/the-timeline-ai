@@ -1,7 +1,6 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { buildBillingPresentation } from '@timeline/shared/billing';
 import { FREE_ALLOWANCES } from '@timeline/shared/billing/catalog';
-import type { CheapestPlanPreview } from '@timeline/shared/billing/preview';
 import { expect, vi } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -38,33 +37,6 @@ const { BillingSettingsPanel } = await import('@/components/billing-settings-pan
 const { startBillingCheckout } = await import('@/app/actions/billing');
 afterEach(cleanup);
 
-const planPreview: CheapestPlanPreview = {
-  recommended: 'payg',
-  bills: {
-    payg: {
-      planId: 'payg',
-      platformFeeCents: 0,
-      extraMemberCents: 0,
-      meteredAfterDiscountCents: 0,
-      totalCents: 0,
-    },
-    team: {
-      planId: 'team',
-      platformFeeCents: 4900,
-      extraMemberCents: 0,
-      meteredAfterDiscountCents: 0,
-      totalCents: 4900,
-    },
-    business: {
-      planId: 'business',
-      platformFeeCents: 19900,
-      extraMemberCents: 0,
-      meteredAfterDiscountCents: 0,
-      totalCents: 19900,
-    },
-  },
-};
-
 function panelElement(overrides: Partial<BillingSettingsPanelProps> = {}) {
   return (
     <BillingSettingsPanel
@@ -90,7 +62,6 @@ function panelElement(overrides: Partial<BillingSettingsPanelProps> = {}) {
       polarConfigured
       hasPolarSubscription={false}
       canManage
-      planPreview={planPreview}
       comp={null}
       showOperatorLink={false}
       {...overrides}
@@ -254,8 +225,8 @@ describe('BillingSettingsPanel', () => {
 
   it('shows the past_due banner and a payment-method update', () => {
     const html = panel({
-      planId: 'payg',
-      planName: 'Pay as you go',
+      planId: 'team',
+      planName: 'Team',
       billingState: 'past_due',
       costBearingPaused: true,
     });
@@ -268,9 +239,9 @@ describe('BillingSettingsPanel', () => {
 
   it('shows one spend-cap banner when the cap is reached', () => {
     const html = panel({
-      planId: 'payg',
-      planName: 'Pay as you go',
-      billingState: 'payg_active',
+      planId: 'team',
+      planName: 'Team',
+      billingState: 'team_active',
       spendCapCents: 2500,
       meteredSpendCents: 2500,
       utilization: {
@@ -412,27 +383,20 @@ it('does not treat a checkout return hint as activation or offer another checkou
 it('confirms the requested plan only after its active subscription is persisted', () => {
   const html = panel({
     checkoutReturned: true,
-    checkoutPlan: 'payg',
-    planId: 'payg',
-    planName: 'Pay as you go',
+    checkoutPlan: 'team',
+    planId: 'team',
+    planName: 'Team',
     hasPolarSubscription: true,
-    billingState: 'payg_active',
+    billingState: 'team_active',
   });
-  expect(html).toContain('Pay as you go is active for this team.');
+  expect(html).toContain('Team is active for this team.');
   expect(
     panel({
       checkoutReturned: true,
-      checkoutPlan: 'business',
-      planId: 'payg',
+      checkoutPlan: 'team',
+      planId: 'free',
       hasPolarSubscription: true,
-      billingState: 'payg_active',
+      billingState: 'team_active',
     }),
   ).toContain('Waiting for your plan');
-});
-
-it('explains the PAYG spend cap separately from its Free allowances', () => {
-  const html = panel({ planId: 'payg', planName: 'Pay as you go', spendCapCents: 2500 });
-  expect(html).toContain('€25 spend cap');
-  expect(html).toContain('not included credit or an upfront charge');
-  expect(html).toContain('View allowances and usage');
 });

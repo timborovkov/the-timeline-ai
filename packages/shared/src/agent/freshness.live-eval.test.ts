@@ -181,7 +181,7 @@ live('freshness end-to-end live evaluation', () => {
         'Synthetic freshness evaluation',
       ]);
       await pg.query(
-        "INSERT INTO team_billing_accounts(team_id,plan_id,billing_state,spend_cap_cents,shadow_billing) VALUES ($1,'payg','payg_active',100000,true)",
+        "INSERT INTO team_billing_accounts(team_id,plan_id,billing_state,spend_cap_cents,shadow_billing) VALUES ($1,'team','team_active',100000,true)",
         [teamId],
       );
       for (const [id, email] of [

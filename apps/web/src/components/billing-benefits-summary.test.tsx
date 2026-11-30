@@ -8,10 +8,7 @@ import {
 } from '@/components/billing-benefits-summary';
 import { WorkspaceTimezoneProvider } from '@/components/workspace-timezone-context';
 
-function fixture(
-  planId: 'free' | 'payg' | 'team' | 'business' | 'enterprise' = 'team',
-  comped = false,
-) {
+function fixture(planId: 'free' | 'team' | 'enterprise' = 'team', comped = false) {
   return buildBillingPresentation({
     account: {
       planId,
@@ -79,12 +76,7 @@ describe('BillingBenefitsSummary', () => {
     expect(html).toContain('Unavailable');
     expect(html).not.toContain('Total recorded usage charges');
   });
-  it('explains PAYG resets and keeps comp and Enterprise fees honest', () => {
-    const payg = renderToStaticMarkup(<BillingBenefitsSummary summary={fixture('payg')} />);
-    expect(payg).toContain('Monthly allowances reset');
-    expect(payg).toContain('>Nov 1, 2026</time> (UTC)');
-    expect(payg).toContain('Usage above Free allowances');
-    expect(payg).toContain('not credit or an upfront charge');
+  it('shows comp and Enterprise fees', () => {
     const comp = renderToStaticMarkup(<BillingBenefitsSummary summary={fixture('team', true)} />);
     expect(comp).toContain('No new Polar usage charges');
     expect(comp).not.toContain('€49');
@@ -172,8 +164,8 @@ it('localizes UTC billing dates without moving reset boundaries into the viewer 
       timezone="Asia/Tokyo"
       region={{ locale: 'de-DE', timezone: 'America/Los_Angeles' }}
     >
-      <BillingBenefitsSummary summary={fixture('payg')} />
+      <BillingBenefitsSummary summary={fixture('team')} />
     </WorkspaceTimezoneProvider>,
   );
-  expect(html).toContain('<time dateTime="2026-11-01T00:00:00.000Z">01.11.2026</time> (UTC)');
+  expect(html).toContain('<time dateTime="2026-10-15T00:00:00.000Z">15.10.2026</time>');
 });

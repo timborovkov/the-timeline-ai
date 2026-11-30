@@ -261,13 +261,13 @@ it('uses reviewed configuration for lifecycle events and never blocks billing on
     await analytics.captureConfiguredProductEvent(
       { kind: 'team', teamId: 'team-1' },
       'billing_plan_activated',
-      { plan: 'payg' },
+      { plan: 'team' },
     );
     expect(captureImmediate).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'billing_plan_activated',
         distinctId: analytics.pseudonymizeAnalyticsId('a'.repeat(32), 'team', 'team-1'),
-        properties: expect.objectContaining({ plan: 'payg' }) as unknown,
+        properties: expect.objectContaining({ plan: 'team' }) as unknown,
       }),
     );
     captureImmediate.mockRejectedValueOnce(new Error('provider unavailable'));

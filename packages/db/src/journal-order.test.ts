@@ -330,3 +330,54 @@ describe('drizzle journal order', () => {
     }
   });
 });
+
+it('converts a retired account to Free while preserving its usage and security state', async () => {
+  const pg = new PGlite();
+  try {
+    for (const entry of readJournal()) {
+      if (entry.tag === '0133_retire_unused_plans') break;
+      await applySql(pg, readSql(entry.tag));
+    }
+    const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    await pg.exec(`
+      INSERT INTO teams (id, slug, name) VALUES ('${id}', 'retired', 'Retired');
+      INSERT INTO team_billing_accounts (team_id, plan_id, billing_state, security_state, arrangement,
+        spend_cap_cents, polar_subscription_id, polar_product_id, price_override)
+      VALUES ('${id}', 'payg', 'payg_active', 'restricted', 'comped', 900, 'old-sub', 'old-product', '{"platformFeeCents":100}');
+      INSERT INTO billing_plan_history (team_id, plan_id) VALUES ('${id}', 'business');
+      INSERT INTO billing_usage_reservations (team_id, operation_id, meter_id, reserved_native_units, reserved_charge_cents, admitted_plan_id, expires_at)
+      VALUES ('${id}', 'test-reservation', 'ai', 9, 9, 'payg', now());
+    `);
+    await applySql(pg, readSql('0133_retire_unused_plans'));
+    expect(
+      (
+        await pg.query(
+          'SELECT plan_id, billing_state, security_state, arrangement, spend_cap_cents, polar_subscription_id, polar_product_id, price_override FROM team_billing_accounts',
+        )
+      ).rows,
+    ).toEqual([
+      {
+        plan_id: 'free',
+        billing_state: 'free',
+        security_state: 'restricted',
+        arrangement: 'standard',
+        spend_cap_cents: 0,
+        polar_subscription_id: null,
+        polar_product_id: null,
+        price_override: null,
+      },
+    ]);
+    expect((await pg.query('SELECT plan_id FROM billing_plan_history')).rows).toEqual([
+      { plan_id: 'free' },
+    ]);
+    expect(
+      (
+        await pg.query(
+          'SELECT admitted_plan_id, reserved_native_units::integer AS units FROM billing_usage_reservations',
+        )
+      ).rows,
+    ).toEqual([{ admitted_plan_id: 'free', units: 9 }]);
+  } finally {
+    await pg.close();
+  }
+});

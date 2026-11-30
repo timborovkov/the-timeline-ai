@@ -4,7 +4,6 @@ import {
   FREE_MONTHLY_USAGE_CENTS,
   OVERAGE_RATES,
   PLAN_CATALOG,
-  storageChargeCents,
   type BillingMeterId,
   type BillingPlanId,
 } from '#src/billing/catalog.js';
@@ -104,26 +103,19 @@ export function allFreeAllowancesExhausted(remaining: FreeAllowanceRemaining): b
 export function billingStateAllowsReservation(billingState: string): boolean {
   return (
     billingState === 'free' ||
-    billingState === 'payg_active' ||
     billingState === 'team_active' ||
-    billingState === 'business_active' ||
     billingState === 'enterprise_active' ||
     billingState === 'grace'
   );
 }
 
-export type PaidActiveBillingState =
-  'payg_active' | 'team_active' | 'business_active' | 'enterprise_active';
+export type PaidActiveBillingState = 'team_active' | 'enterprise_active';
 
 /** Active commercial state for a paid plan. Free / unknown plans return null. */
 export function billingStateForPaidPlan(planId: BillingPlanId): PaidActiveBillingState | null {
   switch (planId) {
-    case 'payg':
-      return 'payg_active';
     case 'team':
       return 'team_active';
-    case 'business':
-      return 'business_active';
     case 'enterprise':
       return 'enterprise_active';
     default:
@@ -175,7 +167,6 @@ export function costBearingPausedFromAccount(input: {
       ? allFreeGone
       : input.freeRemaining.includedUsageCents <= 0;
   if (input.shadowBilling || input.billingState === 'enterprise_active') return false;
-  if (input.planId === 'payg' && !allFreeGone) return false;
   if (input.spendCapCents <= 0 || input.meteredSpendCents >= input.spendCapCents) return true;
   return false;
 }
@@ -189,7 +180,7 @@ export function freeAllowanceConsumedForMeter(
   switch (meterId) {
     case 'ai':
       return {
-        // Gross AI cents live on nativeUnits. PAYG customerChargeCents is
+        // Gross AI cents live on nativeUnits. customerChargeCents is
         // post-floor overage and would otherwise reset the Free floor every call.
         consumed: Math.max(meters.ai?.nativeUnits ?? 0, meters.ai?.customerChargeCents ?? 0),
         limit: FREE_ALLOWANCES.aiChargeCents,
@@ -222,15 +213,4 @@ export function freeAllowanceConsumedForMeter(
     case 'member_days':
       return null;
   }
-}
-
-/** Retail euro value of the monthly Free native floor (for overage display). */
-export function freeAllowanceFloorCents(): number {
-  return (
-    FREE_ALLOWANCES.aiChargeCents +
-    FREE_ALLOWANCES.recallMinutes * 3 +
-    Math.round((FREE_ALLOWANCES.emailUnits * 250) / 1000) +
-    storageChargeCents(FREE_ALLOWANCES.storageGb) +
-    Math.round((FREE_ALLOWANCES.acceptedSources * 50) / 1000)
-  );
 }

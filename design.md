@@ -216,7 +216,7 @@ Ask, Work, Documents, Meetings, Connections, Usage, and Team.
   on wide screens and a focus-managed bottom sheet below 1280px. Keep the title,
   pin, close, and full-width, quiet outlined “Open object” action together at the top.
 - Billing settings and Usage share the Included usage bar, its reset date,
-  and the explanation of what pauses. See the
+  and the explanation of what pauses. Show stored bytes as a usage quantity. Only AI and native meeting capture draw on the shared allowance. See the
   [billing presentation contract](docs/design/app.md#billing-benefits-and-recorded-charges).
 
 - Team settings use URL-backed `SettingsNav`: Members, General, Preferences,
