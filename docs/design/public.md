@@ -119,11 +119,9 @@ MemoryCrow, Achiral, GBrain, and Granola. Those pages keep the honest “vs” f
 target “[competitor] alternatives” in the document title and meta description
 on the existing URLs rather than extra doorway routes or stuffed hero copy;
 every competitor fact cites and links that competitor's own site. Notion stays under Integrations, never as a vs page.
-Works-with pages live under `/integrations` (Linear, Jira, Notion, HubSpot,
-Attio, Pipedrive). Linear and Notion have native capture. Both appear in the homepage intake list. The Notion page links
-directly to its source panel in Connections.
-Jira, Confluence, Attio, and Pipedrive remain planned. The retired MCP guide redirects to the integration directory. Retired `/compare/{hubspot,jira,linear,notion}` URLs
-permanent-redirect to the matching integrations page.
+Works-with pages live under `/integrations` (Linear, Notion, HubSpot, Granola). Linear and Notion have native capture. Both appear in the homepage intake list. The Notion page links
+directly to its source panel in Connections. Granola uses the [official spiral icon](https://www.granola.ai/favicon/favicon.svg) from its website across public pages and connection settings. Its setup page uses the same layout with a validation notice and anchored setup, sharing, history, webhook and connection-management sections. Its comparison, Help and directory links lead to that setup owner; there is no Connect call to action before general availability.
+Unimplemented integrations have no public listings or setup pages. The retired MCP guide and `/compare/jira` redirect to the integration directory. Retired `/compare/{hubspot,linear,notion}` URLs permanent-redirect to the matching integrations page.
 
 The old work-record route redirects to How it works and the old CRM routes
 redirect directly to Customer calls. The homepage explains an illustrative login
@@ -173,18 +171,17 @@ separate page jobs without repeating the authenticated application's density. Mo
 hierarchy, use transforms and opacity, and opt in only under
 `prefers-reduced-motion: no-preference`; the default HTML is a complete static
 narrative. Public pages still use one lime signal, hairline structure, and no
-decorative AI gradients. Connector references distinguish native ingestion and planned support. Links to explanatory pages must not suggest that the connection itself can be enabled. The landing claim owns the largest display
+decorative AI gradients. Connector references cover implemented integrations and state any remaining availability limits. Links to explanatory pages must not suggest that the connection itself can be enabled. The landing claim owns the largest display
 scale. Integration directory and connector-detail titles use a subordinate,
 capped display scale so long provider headlines preserve the first viewport's
 explanation and evidence.
 Review dates, implementation labels and indexing state belong in metadata and
 the typed content manifest. Visible capability labels explain the available
-connection and its capture scope. The directory links to capture, native sync and planned integrations. Telegram
+connection and its capture scope. The directory links to capture, native sync and implemented integrations undergoing validation. Telegram
 and Slack conversation capture lead the compact capture rows; email forwarding,
 meeting transcripts, ingest webhooks and websites remain available with their
 existing boundaries. Capture details and limits stay in closed native
-disclosures. Six native provider connectors have descriptive rows with visible
-Native sync labels. Planned integrations have a separate disclosure. Provider detail pages
+disclosures. Native provider connectors have descriptive rows with visible Native sync labels. Integrations undergoing live validation appear separately; the internal planned-provider catalog is not published. Provider detail pages
 supply the specific evidence examples; the directory prioritizes finding a source.
 The capability overview gives native sync and activity capture
 one short column each on wider screens, with coverage and permission details
@@ -363,15 +360,14 @@ Use-case details pair a clear outcome and acquisition action with a readable,
 semantic example of the work: chronology, daily update, person-filtered record, agreement,
 customer, proposed task or handoff. Examples are labelled illustrative and never imitate
 clickable product controls. Preserve approval and visibility boundaries in the
-example; CRM explicitly distinguishes Timeline records from planned external
-CRM sync. A full-width, theme-matched product capture follows the explanation,
+example; CRM distinguishes Timeline records from supported external pipeline sync. A full-width, theme-matched product capture follows the explanation,
 with further captures and FAQs supporting the specific use case. Keep complete
 screenshot frames. The fictional Acme examples and Northstar product captures
 remain separate. Source entries may arrive once with a brief transform/opacity
 sequence; content is visible by default and reduced motion is static.
 
 Integration details use short benefit headlines, explicit capability labels and
-provider-specific evidence previews. Native sync, deliberate capture and planned integrations must be distinguishable in the first viewport.
+provider-specific evidence previews. Native sync, deliberate capture and integrations undergoing validation must be distinguishable in the first viewport.
 Provider setup and recovery belong in anchored sections after the value and
 example; do not duplicate raw errors or OAuth prerequisites in the hero.
 Native pages preserve captured-record lists, provider ownership, permissions,

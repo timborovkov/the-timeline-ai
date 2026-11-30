@@ -49,6 +49,8 @@ export async function GET(
   }
 
   const p = integrationsLib.getProvider(provider);
+  if (p.authentication === 'api_key')
+    return NextResponse.json({ error: 'api_key_required' }, { status: 400 });
   const redirectUri = integrationOAuthRedirectUri(provider);
   try {
     const result = await p.handleOAuthCallback({ code, redirectUri });

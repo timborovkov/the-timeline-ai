@@ -18,13 +18,18 @@ describe('compare content', () => {
     expect(COMPARE_HUB.route).toBe('/compare');
     expect(COMPARE_PAGES).toHaveLength(9);
     expect(COMPARE_PAGES.map((page) => page.slug)).toEqual([...COMPARE_SLUGS]);
-    expect(COMPARE_NAV_ITEMS.map((item) => item.href)).toEqual(
-      COMPARE_PAGES.map((page) => page.route),
-    );
+    expect(COMPARE_NAV_ITEMS.map((item) => item.href)).toEqual([
+      '/compare/the-timeline-vs-geekbot',
+      '/compare/the-timeline-vs-suda',
+      '/compare/the-timeline-vs-memorycrow',
+      '/compare/the-timeline-vs-achiral',
+      '/compare/the-timeline-vs-gbrain',
+      '/compare/the-timeline-vs-granola',
+    ]);
 
     expect(LEGACY_COMPARE_REDIRECTS).toEqual({
       hubspot: '/integrations/hubspot',
-      jira: '/integrations/jira',
+      jira: '/integrations',
       linear: '/integrations/linear',
       notion: '/integrations/notion',
     });
@@ -96,7 +101,8 @@ describe('compare content', () => {
     const granola = findComparePage('the-timeline-vs-granola');
     expect(JSON.stringify(gbrain)).toContain('ingestion');
     expect(JSON.stringify(granola)).toContain('MCP');
-    expect(granola?.timelineSide).toContain('does not have a native Granola connection');
+    expect(granola?.timelineSide).toContain('Native Granola API-key capture is implemented');
+    expect(granola?.timelineSide).toContain('not generally available yet');
     expect(
       gbrain?.facts.some((fact) => fact.source.href.includes('github.com/garrytan/gbrain')),
     ).toBe(true);

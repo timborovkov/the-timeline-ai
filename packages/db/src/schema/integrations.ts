@@ -81,6 +81,7 @@ export const integrations = pgTable(
   'integrations',
   {
     id: uuid('id').defaultRandom().primaryKey(),
+    captureGeneration: integer('capture_generation').notNull().default(0),
     teamId: uuid('team_id')
       .notNull()
       .references(() => teams.id, { onDelete: 'cascade' }),
@@ -216,6 +217,7 @@ export const mondayConversationTombstoneInvalidations = pgTable(
 export const teamProviderResourceShares = pgTable(
   'team_provider_resource_shares',
   {
+    captureHistory: text('capture_history'),
     id: uuid('id').defaultRandom().primaryKey(),
     teamId: uuid('team_id')
       .notNull()
@@ -554,6 +556,9 @@ export const integrationWebhookDeliveryTargets = pgTable(
 export const integrationWebhookSubscriptions = pgTable(
   'integration_webhook_subscriptions',
   {
+    signingSecretCiphertext: bytea('signing_secret_ciphertext'),
+    signingSecretIv: bytea('signing_secret_iv'),
+    signingSecretTag: bytea('signing_secret_tag'),
     id: uuid('id').defaultRandom().primaryKey(),
     integrationId: uuid('integration_id').references(() => integrations.id, {
       onDelete: 'cascade',

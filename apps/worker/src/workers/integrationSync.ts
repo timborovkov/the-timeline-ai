@@ -1235,6 +1235,9 @@ export async function runOneIntegration(
         kind !== 'targeted' && partialFailures.length === 0 && continuations.length === 0;
       await integrationsLib.adminCommitIntegrationSyncCheckpoint(db, {
         integrationId,
+        ...(integration.provider === 'granola'
+          ? { expectedCaptureGeneration: integration.captureGeneration }
+          : {}),
         cursors: [...cursorCheckpoints.values()],
         continuations,
         ...(clearsIntegrationHealth ? { markSynced: {} } : {}),
@@ -1412,6 +1415,9 @@ export async function runOneIntegration(
         });
         await integrationsLib.adminCommitIntegrationSyncCheckpoint(db, {
           integrationId,
+          ...(integration.provider === 'granola'
+            ? { expectedCaptureGeneration: integration.captureGeneration }
+            : {}),
           cursors: [...cursorCheckpoints.values()],
           continuations: rateLimitedContinuations,
         });
@@ -1437,6 +1443,9 @@ export async function runOneIntegration(
       includeCurrentContinuationWhenMissing(errorContinuations, target);
       await integrationsLib.adminCommitIntegrationSyncCheckpoint(db, {
         integrationId,
+        ...(integration.provider === 'granola'
+          ? { expectedCaptureGeneration: integration.captureGeneration }
+          : {}),
         cursors: [...cursorCheckpoints.values()],
         continuations: errorContinuations,
       });

@@ -362,3 +362,20 @@ describe('/api/connections/[id]/resources', () => {
     ]);
   });
 });
+
+it('requires explicit Granola team-sharing consent and history choice', async () => {
+  fakes.getOwnedProviderConnection.mockResolvedValue({ ...connection, provider: 'granola' });
+  fakes.validateResourceSelections.mockResolvedValue([
+    { kind: 'granola.folder', externalId: 'fol_example' },
+  ]);
+  const resources = [{ kind: 'granola.folder', externalId: 'fol_example' }];
+  const rejected = await PUT(request({ resources }), params());
+  expect(rejected.status).toBe(400);
+  expect(fakes.shareProviderResources).not.toHaveBeenCalled();
+  const accepted = await PUT(
+    request({ resources, granolaConsent: true, captureHistory: 'new_only' }),
+    params(),
+  );
+  expect(accepted.status).toBe(200);
+  expect(fakes.shareProviderResources).toHaveBeenCalledWith(CONNECTION_ID, resources, 'new_only');
+});

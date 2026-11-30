@@ -53,7 +53,7 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
       sections: [
         {
           title: 'What Compare means here',
-          body: 'Compare tools for shared context, meeting notes and team updates. Each comparison includes dated first-party references. For supported connections, see /integrations.',
+          body: 'Compare tools for shared context, meeting notes and team updates. Each comparison includes dated first-party references. Setup pages for implemented connections live under /integrations, with availability limits stated explicitly.',
         },
       ],
     },

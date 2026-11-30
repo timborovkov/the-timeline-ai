@@ -344,6 +344,7 @@ beforeEach(() => {
   fakes.incrementalSync.mockResolvedValue(undefined);
   fakes.getProvider.mockImplementation((id: TimelineShared.integrations.NativeProviderId) => ({
     syncSelectionPolicy: {
+      granola: integrations.granolaProvider,
       github: integrations.githubProvider,
       hubspot: integrations.hubspotProvider,
       notion: integrations.notionProvider,

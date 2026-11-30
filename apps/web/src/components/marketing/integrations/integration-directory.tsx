@@ -1,4 +1,3 @@
-import { listCatalog } from '@timeline/shared/integrations/registry';
 import { ArrowRight, Globe, Mail, Video, Webhook } from 'lucide-react';
 import Link from 'next/link';
 
@@ -11,15 +10,12 @@ import {
   CAPTURE_SURFACES,
   type CaptureSurfaceContent,
 } from '@/components/marketing/integrations/capture-surface-content';
-import {
-  CONNECTORS,
-  getConnectorCapabilityTiers,
-} from '@/components/marketing/integrations/connector-content';
+import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
 import { DirectoryStructuredData } from '@/components/marketing/integrations/connector-seo';
 import styles from '@/components/marketing/integrations/integration-directory.module.css';
 import {
   NATIVE_WORKS_WITH_PAGES,
-  type WORKS_WITH_TOOLS,
+  WORKS_WITH_TOOLS,
 } from '@/components/marketing/integrations/works-with-content';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { ProviderLogo } from '@/components/provider-logo';
@@ -43,7 +39,6 @@ const surfaces = [...CAPTURE_SURFACES].sort(
 );
 
 export function IntegrationDirectory() {
-  const tiers = getConnectorCapabilityTiers(listCatalog());
   return (
     <PublicShell width="wide" footerLabel="The Timeline integrations" currentSection="integrations">
       <DirectoryStructuredData />
@@ -149,19 +144,17 @@ export function IntegrationDirectory() {
               Request an integration
             </Link>
           </section>
-          <section className={styles.section} aria-labelledby="planned">
-            <h2 id="planned">Need another connection?</h2>
+          <section className={styles.section} aria-labelledby="validation">
+            <h2 id="validation">In validation</h2>
             <p>
-              Jira, Attio and Pipedrive capture is planned and unavailable.{' '}
-              <Link href="/help/support" className="underline underline-offset-4">
-                Request an integration
-              </Link>
-              .
+              These integrations are implemented and undergoing live validation before general
+              availability.
             </p>
-            <details className={styles.context}>
-              <summary>Planned connections</summary>
-              <p>{tiers.plannedProviders.join(', ')}</p>
-            </details>
+            <div className={styles.rows}>
+              {WORKS_WITH_TOOLS.filter((tool) => tool.status === 'coming-soon').map((tool) => (
+                <ToolRow key={tool.slug} tool={tool} />
+              ))}
+            </div>
           </section>
         </MarketingContainer>
       </main>

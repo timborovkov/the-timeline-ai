@@ -10,6 +10,7 @@ import {
 import { Plug } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useActionState, useId, useState } from 'react';
+import { toast } from 'sonner';
 
 import { setIntegrationVisibilityDefaultAction } from '@/app/actions/visibility';
 import { CollectionRow } from '@/components/collections/collection-row';
@@ -199,6 +200,12 @@ export function ConnectedIntegrations({
           const data = (await res.json().catch(() => ({}))) as { error?: string };
           return { error: connectionErrorMessage(data.error, res.status) };
         }
+        const payload = (await res.json().catch(() => ({}))) as { cleanupPending?: boolean };
+        if (payload.cleanupPending)
+          toast.warning(
+            'Capture stopped. Remove the remaining Timeline webhooks in Granola’s webhook settings.',
+            { duration: 20000 },
+          );
         return { ok: true };
       },
     });

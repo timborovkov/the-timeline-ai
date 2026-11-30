@@ -37,14 +37,17 @@ describe('public analytics route registry', () => {
     expect(classifyPublicAnalyticsPath('/compare/the-timeline-vs-granola')).toBe('compare_granola');
     expect(classifyPublicAnalyticsPath('/integrations/hubspot')).toBe('integration_hubspot');
     expect(classifyPublicAnalyticsPath('/integrations/notion')).toBe('integration_notion');
-    expect(classifyPublicAnalyticsPath('/integrations/mcp')).toBeUndefined();
+    expect(classifyPublicAnalyticsPath('/integrations/granola')).toBe('integration_granola');
+    for (const slug of ['mcp', 'jira', 'attio', 'pipedrive', 'stripe']) {
+      expect(classifyPublicAnalyticsPath(`/integrations/${slug}`)).toBeUndefined();
+    }
     expect(classifyPublicAnalyticsPath('/agents')).toBe('agents');
     expect(classifyPublicAnalyticsPath('/use-cases/work-history')).toBe('use_case_work_history');
     expect(classifyPublicAnalyticsPath('/faq')).toBe('faq');
     expect(classifyPublicAnalyticsPath('/use-cases/customer-context')).toBe('use_case_crm');
     expect(classifyPublicAnalyticsPath('/product-tour')).toBe('product_tour');
     expect(classifyPublicAnalyticsPath('/integrations/telegram')).toBe('integration_telegram');
-    expect(Object.keys(PUBLIC_ANALYTICS_ROUTES)).toHaveLength(55);
+    expect(Object.keys(PUBLIC_ANALYTICS_ROUTES)).toHaveLength(53);
   });
 
   it.each([

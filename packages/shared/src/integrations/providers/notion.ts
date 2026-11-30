@@ -12,7 +12,7 @@ import {
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
 import {
   ProviderAuthorizationError,
-  type IntegrationProvider,
+  type OAuthIntegrationProvider,
   type IntegrationEvent,
 } from '#src/integrations/types.js';
 
@@ -318,7 +318,7 @@ function fieldValue(field: z.infer<typeof property>) {
   }
 }
 
-type SyncInput = Omit<Parameters<IntegrationProvider['incrementalSync']>[0], 'purpose'>;
+type SyncInput = Omit<Parameters<OAuthIntegrationProvider['incrementalSync']>[0], 'purpose'>;
 async function sync({ integration, tokens, selections, ctx, target }: SyncInput) {
   const account = integration.externalAccountId;
   const read = client(tokens, account, ctx);
@@ -660,7 +660,7 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
   return undefined;
 }
 
-export const notionProvider: IntegrationProvider = {
+export const notionProvider: OAuthIntegrationProvider = {
   id: 'notion',
   displayLabel: 'Notion',
   syncSelectionPolicy: {

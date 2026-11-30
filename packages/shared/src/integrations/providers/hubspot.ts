@@ -10,7 +10,7 @@ import {
   type ResourceAccessContext,
 } from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
-import type { IntegrationEvent, IntegrationProvider } from '#src/integrations/types.js';
+import type { IntegrationEvent, OAuthIntegrationProvider } from '#src/integrations/types.js';
 
 const request = providerFetch('hubspot');
 const scopes = ['oauth', 'crm.objects.deals.read', 'crm.objects.companies.read'];
@@ -196,7 +196,7 @@ async function associatedCompanyIds(token: string, record: z.infer<typeof deal>)
   return ids;
 }
 
-type SyncInput = Omit<Parameters<IntegrationProvider['backfill']>[0], 'purpose'>;
+type SyncInput = Omit<Parameters<OAuthIntegrationProvider['backfill']>[0], 'purpose'>;
 async function sync({ tokens, integration, selections, ctx }: SyncInput) {
   const account = integration.externalAccountId;
   if (!account) throw new Error('hubspot_account_missing');
@@ -397,7 +397,7 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
   return undefined;
 }
 
-export const hubspotProvider: IntegrationProvider = {
+export const hubspotProvider: OAuthIntegrationProvider = {
   id: 'hubspot',
   displayLabel: NATIVE_PROVIDER_LABELS.hubspot,
   syncSelectionPolicy: { recovery: 'per_resource', resolveTarget: exactTargetSelections },

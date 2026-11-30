@@ -2596,5 +2596,17 @@
   },
   "apps/web/src/components/guest-record-details.test.tsx": {
     "group": "dom"
+  },
+  "packages/shared/src/integrations/providers/granola.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/integrations/granola-ingress.test.ts": {
+    "group": "integration"
+  },
+  "apps/web/src/components/integrations/granola.test.tsx": {
+    "group": "dom"
+  },
+  "apps/web/src/app/api/integrations/granola/connect/route.test.ts": {
+    "group": "unit"
   }
 }

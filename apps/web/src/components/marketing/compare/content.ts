@@ -19,7 +19,7 @@ type CompareSlug = (typeof COMPARE_SLUGS)[number];
 
 export const LEGACY_COMPARE_REDIRECTS = {
   hubspot: '/integrations/hubspot',
-  jira: '/integrations/jira',
+  jira: '/integrations',
   linear: '/integrations/linear',
   notion: '/integrations/notion',
 } as const;
@@ -616,11 +616,8 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access. Native meeting capture is one supported source. Timeline does not have a native Granola connection.',
-    more: {
-      href: '/guides/what-is-a-company-brain',
-      label: 'What is a company brain',
-    },
+      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access. Native meeting capture is one supported source. Granola users can bring selected meeting context alongside the rest of their work. Native Granola API-key capture is implemented and undergoing live validation; it is not generally available yet.',
+    more: { href: '/integrations/granola', label: 'Granola setup and capture limits' },
     whenCompetitorBetter:
       'Choose Granola when your main need is a meeting notepad and recall across calls, especially device-audio capture without a bot.',
     dimensions: [

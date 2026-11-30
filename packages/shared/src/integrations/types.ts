@@ -5,6 +5,7 @@ import type {
 import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import type { NativeProviderId } from '@timeline/db/integration-providers';
 
+import type { EncryptedSecret } from '#src/crypto/secrets.js';
 import type { TimelineEventClass } from '#src/event-class.js';
 import type { DriveCaptureServices } from '#src/integrations/google-drive-context.js';
 import type {
@@ -261,6 +262,14 @@ export interface ProviderSyncPolicy {
 }
 
 export const PROVIDER_SYNC_POLICIES: Record<NativeProviderId, ProviderSyncPolicy> = {
+  granola: {
+    reconciliationIntervalMs: 15 * 60_000,
+    ingestionPosture: 'webhook_wakeup',
+    budgetScopes: ['requests'],
+    supportsWebhookIngress: true,
+    supportsTargetedSync: true,
+    provisioningModel: 'provider_managed',
+  },
   google_drive: {
     reconciliationIntervalMs: 24 * HOUR_MS,
     ingestionPosture: 'webhook_first',
@@ -593,6 +602,7 @@ export interface WebhookDeprovisionInput {
 }
 
 export interface WebhookSubscription {
+  signingSecret?: EncryptedSecret;
   externalSubscriptionId?: string | null;
   resourceKind: string;
   externalResourceId: string;
@@ -668,22 +678,10 @@ export interface OAuthCallbackOutput {
   accessTokenExpiresAt?: Date;
 }
 
-export interface IntegrationProvider extends ProviderResourceAccess {
+export interface IntegrationProviderBase extends ProviderResourceAccess {
   id: NativeProviderId;
   displayLabel: string;
   syncSelectionPolicy: SyncSelectionPolicy;
-  /**
-   * Build the OAuth authorize URL. Returns the URL only — the route
-   * handler is responsible for redirecting the browser. The `state`
-   * field must be embedded verbatim so the callback can recover it.
-   */
-  startOAuth(input: OAuthStartInput): Promise<OAuthStartOutput>;
-  /**
-   * Exchange the OAuth code for tokens and a stable account
-   * identifier. Throws on any error — the route handler converts that
-   * into a user-visible failure message and an audit row.
-   */
-  handleOAuthCallback(input: OAuthCallbackInput): Promise<OAuthCallbackOutput>;
   /**
    * Full backfill of the chosen resources. Idempotent under the
    * dedup_key index. Must paginate internally and call
@@ -729,3 +727,23 @@ export interface IntegrationProvider extends ProviderResourceAccess {
   provisionWebhooks?(input: WebhookProvisionInput): Promise<WebhookSubscription[]>;
   deprovisionWebhook?(input: WebhookDeprovisionInput): Promise<void>;
 }
+
+export interface OAuthIntegrationProvider extends IntegrationProviderBase {
+  authentication?: 'oauth';
+  /**
+   * Build the OAuth authorize URL. Returns the URL only — the route
+   * handler is responsible for redirecting the browser. The `state`
+   * field must be embedded verbatim so the callback can recover it.
+   */
+  startOAuth(input: OAuthStartInput): Promise<OAuthStartOutput>;
+  /**
+   * Exchange the OAuth code for tokens and a stable account
+   * identifier. Throws on any error — the route handler converts that
+   * into a user-visible failure message and an audit row.
+   */
+  handleOAuthCallback(input: OAuthCallbackInput): Promise<OAuthCallbackOutput>;
+}
+export interface ApiKeyIntegrationProvider extends IntegrationProviderBase {
+  authentication: 'api_key';
+}
+export type IntegrationProvider = OAuthIntegrationProvider | ApiKeyIntegrationProvider;

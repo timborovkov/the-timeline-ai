@@ -19,7 +19,7 @@ import {
   attachSyncContinuation,
   attachSyncContinuations,
   type IntegrationEvent,
-  type IntegrationProvider,
+  type OAuthIntegrationProvider,
   type OAuthCallbackInput,
   type OAuthCallbackOutput,
   type OAuthStartInput,
@@ -3075,7 +3075,7 @@ async function expandGithubSelections(
   return [...repos].sort();
 }
 
-export const githubProvider: IntegrationProvider = {
+export const githubProvider: OAuthIntegrationProvider = {
   id: 'github',
   displayLabel: NATIVE_PROVIDER_LABELS.github,
   syncSelectionPolicy: {

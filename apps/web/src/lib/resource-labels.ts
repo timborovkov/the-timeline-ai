@@ -11,6 +11,7 @@ export interface ResourceShareLike {
 }
 
 const KIND_LABELS: Record<string, string> = {
+  'granola.folder': 'Granola folder',
   'github.org': 'GitHub organization',
   'github.repo': 'GitHub repository',
   'notion.page': 'Notion page',

@@ -86,7 +86,7 @@ export function CompareHubPage() {
           >
             Integrations
           </Link>
-          , with native sync and coming-soon tools labelled for what ships today.
+          , with setup guidance and availability limits for implemented connections.
         </p>
       </section>
 

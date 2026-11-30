@@ -10,6 +10,8 @@ const fakes = vi.hoisted(() => ({
   auth: vi.fn(),
   resolveActiveTeam: vi.fn(),
   deleteOwnedProviderConnection: vi.fn(),
+  getOwnedProviderConnection: vi.fn(),
+  changeGranolaConnection: vi.fn(),
   loggerWarn: vi.fn(),
   reportCaughtError: vi.fn(),
 }));
@@ -47,6 +49,8 @@ await vi.mock(
     withTeam: () => ({
       integrations: {
         deleteOwnedProviderConnection: fakes.deleteOwnedProviderConnection,
+        getOwnedProviderConnection: fakes.getOwnedProviderConnection,
+        changeGranolaConnection: fakes.changeGranolaConnection,
       },
     }),
   }),
@@ -64,6 +68,7 @@ beforeEach(() => {
   fakes.auth.mockResolvedValue({ user: { id: USER_ID } });
   fakes.resolveActiveTeam.mockResolvedValue({ active: { teamId: TEAM_ID, role: 'member' } });
   fakes.deleteOwnedProviderConnection.mockResolvedValue(true);
+  fakes.getOwnedProviderConnection.mockResolvedValue({ provider: 'linear' });
 });
 
 describe('DELETE /api/connections/[id]', () => {
@@ -121,4 +126,14 @@ describe('DELETE /api/connections/[id]', () => {
       operation: 'provider_connection_delete',
     });
   });
+});
+
+it('reports Granola remote cleanup failures while confirming local deletion', async () => {
+  fakes.getOwnedProviderConnection.mockResolvedValue({ provider: 'granola' });
+  fakes.changeGranolaConnection.mockResolvedValue({ deleted: true, cleanupPending: true });
+  const response = await DELETE(new Request('https://timeline.test'), {
+    params: Promise.resolve({ id: CONNECTION_ID }),
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ ok: true, cleanupPending: true });
 });

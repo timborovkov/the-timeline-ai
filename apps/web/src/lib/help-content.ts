@@ -344,11 +344,13 @@ export const HELP_PAGES: HelpPage[] = [
           'Telegram, email, notes, meetings and uploads provide additional capture paths.',
           'Notion captures selected pages and database rows. HubSpot imports selected deal pipelines and associated companies; it is a one-way workflow.',
         ],
-        appLink: {
-          href: '/app/connections',
-          label: 'Open connections',
-        },
-        resourceLinks: [],
+        appLink: { href: '/app/connections', label: 'Open connections' },
+        resourceLinks: [
+          {
+            href: '/integrations/granola',
+            label: 'Granola capture: setup preview and limits (not generally available yet)',
+          },
+        ],
       },
       {
         title: 'Security model',

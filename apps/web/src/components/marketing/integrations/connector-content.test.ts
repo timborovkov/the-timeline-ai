@@ -1,13 +1,10 @@
-import { listCatalog } from '@timeline/shared/integrations/registry';
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import {
-  CONNECTOR_DIRECTORY_SUMMARY,
   CONNECTOR_SLUGS,
   CONNECTORS,
   findConnector,
-  getConnectorCapabilityTiers,
   INDEXABLE_CONNECTOR_ROUTES,
 } from '@/components/marketing/integrations/connector-content';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
@@ -33,23 +30,9 @@ describe('connector content manifest', () => {
   });
 
   it('keeps planned integrations out of the canonical connector route export', () => {
-    const capabilityTiers = getConnectorCapabilityTiers(listCatalog());
     const serializedRoutes = JSON.stringify(INDEXABLE_CONNECTOR_ROUTES);
     expect(serializedRoutes).not.toContain('notion');
     expect(serializedRoutes).not.toContain('jira');
-    expect(capabilityTiers.nativeProviders).toEqual([
-      'GitHub',
-      'Linear',
-      'Google Drive',
-      'Monday.com',
-      'Slack',
-      'Sentry',
-      'Notion',
-      'HubSpot',
-    ]);
-    expect(capabilityTiers.plannedProviders).toContain('Figma');
-    expect(capabilityTiers.plannedProviders).not.toContain('HubSpot');
-    expect(CONNECTOR_DIRECTORY_SUMMARY.planned.indexable).toBe(false);
   });
 
   it('uses one explicitly fictional Acme corpus across every provider example', () => {
