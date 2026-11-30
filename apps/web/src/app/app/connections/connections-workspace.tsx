@@ -9,6 +9,7 @@ import type {
   InboundEmailSettings,
   TelegramSetupSnapshot,
 } from '@/app/app/connections/connection-directory';
+import { ConnectionHealthNotices } from '@/components/integrations/connection-health-notices';
 import {
   connectionsIntegrationIdFallback,
   connectionsTabFromSearch,
@@ -54,31 +55,6 @@ function readConnectionsLocation(
     connectedRows,
     integrationId,
   });
-}
-
-function ConnectionHealthNotices({ model }: { model: IntegrationsPageModel }) {
-  if (model.blockingAttentionCount === 0 && model.webhookDegradedCount === 0) return null;
-  return (
-    <div className="space-y-2">
-      {model.blockingAttentionCount > 0 ? (
-        <div
-          role="alert"
-          className="border-y border-danger/25 bg-danger/5 px-3 py-2 text-sm text-danger"
-        >
-          {String(model.blockingAttentionCount)} integration item
-          {model.blockingAttentionCount === 1 ? '' : 's'} need attention. Open the affected provider
-          to reconnect, replace the connection, or retry failed sync.
-        </div>
-      ) : null}
-      {model.webhookDegradedCount > 0 ? (
-        <output className="block bg-surface-2 px-3 py-2 text-sm text-fg-muted">
-          {String(model.webhookDegradedCount)} webhook subscription
-          {model.webhookDegradedCount === 1 ? '' : 's'} degraded. Reconciliation remains active
-          while provider webhook delivery is repaired.
-        </output>
-      ) : null}
-    </div>
-  );
 }
 
 export function ConnectionsWorkspace({
@@ -221,7 +197,11 @@ export function ConnectionsWorkspace({
           setQueryByTab((current) => ({ ...current, [tab]: value }));
         }}
       />
-      <ConnectionHealthNotices model={model} />
+      <ConnectionHealthNotices
+        blockingAttentionCount={model.blockingAttentionCount}
+        webhookDegradedCount={model.webhookDegradedCount}
+        recoveryHint="Open the affected provider to reconnect, replace the connection, or retry sync."
+      />
       <div
         role="tabpanel"
         id={`connections-panel-${tab}`}

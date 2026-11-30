@@ -6,6 +6,7 @@ import {
   needsAttention,
   type IntegrationsPageModel,
 } from '@/app/app/team/integrations/integrations-page-model';
+import { ConnectionHealthNotices } from '@/components/integrations/connection-health-notices';
 import { ActionChip } from '@/components/action-chip';
 import { Breadcrumb } from '@/components/breadcrumb';
 import { EmptyState } from '@/components/empty-state';
@@ -65,21 +66,11 @@ export function IntegrationsPageView({
         success={params.connected ? 'Source connected' : null}
       />
 
-      {model.blockingAttentionCount > 0 ? (
-        <div role="alert" className="text-sm text-danger">
-          {String(model.blockingAttentionCount)} integration item
-          {model.blockingAttentionCount === 1 ? '' : 's'} need attention. Use the affected provider
-          below to reconnect credentials, replace the connection, narrow shared sources, or retry
-          failed sync.
-        </div>
-      ) : null}
-      {model.webhookDegradedCount > 0 ? (
-        <output className="block text-sm text-fg-muted">
-          {String(model.webhookDegradedCount)} webhook subscription
-          {model.webhookDegradedCount === 1 ? '' : 's'} degraded. Reconciliation remains active
-          while provider webhook delivery is repaired.
-        </output>
-      ) : null}
+      <ConnectionHealthNotices
+        blockingAttentionCount={model.blockingAttentionCount}
+        webhookDegradedCount={model.webhookDegradedCount}
+        recoveryHint="Open the affected provider to reconnect, replace the connection, narrow shared sources, or retry sync."
+      />
 
       <IntegrationWorkflow
         sourceRows={model.teamSourceRows}
