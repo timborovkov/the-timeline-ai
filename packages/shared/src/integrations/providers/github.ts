@@ -2975,7 +2975,7 @@ async function syncCommitsSurface(
     const canUseConditionalCommits = !initial && !gapTargetSha && !cursor.commit_gap_until;
     for (let offset = 0; offset < MAX_SYNC_PAGES; offset++) {
       const page = firstPage + offset;
-      const ref = (!lastSha && newest) || meta.default_branch;
+      const ref = lastSha ? meta.default_branch : (newest ?? meta.default_branch);
       const path = `/repos/${repo}/commits?sha=${encodeURIComponent(ref)}&per_page=100&page=${String(page)}${untilParam}${sinceParam}`;
       const conditionalKey = githubConditionalPathKey('commits', path);
       const conditional =
@@ -3038,7 +3038,7 @@ async function syncCommitsSurface(
           next.initial_commit_scan = { head: newest, nextPage: page + 1 };
           await ctx.recordAudit('github_initial_commit_checkpoint', {
             repo,
-            highWaterSha: newest ?? null,
+            highWaterSha: newest,
             oldestProcessedAt: oldestProcessedAt ?? null,
             pages: MAX_SYNC_PAGES,
           });

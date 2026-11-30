@@ -209,7 +209,7 @@ beforeEach(() => {
   fakes.adminRecordAudit.mockResolvedValue(undefined);
   fakes.adminLoadCursor.mockImplementation((_db, _id, resource) =>
     Promise.resolve(
-      resource.endsWith('.history')
+      typeof resource === 'string' && resource.endsWith('.history')
         ? { days: 30, since: '2026-06-01T00:00:00.000Z' }
         : resource === 'slack.webhook'
           ? { verified_at: '2026-06-28T00:00:00.000Z', app_id: 'A1' }

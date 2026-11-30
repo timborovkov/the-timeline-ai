@@ -1186,6 +1186,50 @@ function decisionMessages(
     : { id, loading: `Rejecting ${count} proposals`, success: `Rejected ${count} proposals` };
 }
 
+function ApprovalListSelectionControls({
+  actionableIds,
+  allVisibleSelected,
+  hasMore,
+  loadingMore,
+  pending,
+  onSelectedMany,
+  onSelectAllMatching,
+}: {
+  actionableIds: string[];
+  allVisibleSelected: boolean;
+  hasMore: boolean;
+  loadingMore: boolean;
+  pending: boolean;
+  onSelectedMany: (ids: string[], checked: boolean) => void;
+  onSelectAllMatching: () => void;
+}) {
+  if (!actionableIds.length) return null;
+  return (
+    <div className="flex min-h-10 items-center border-b border-border bg-surface/70 px-1 sm:px-2">
+      <ApprovalSelectAllControl
+        checked={allVisibleSelected}
+        count={actionableIds.length}
+        label="Select all visible proposals"
+        visibleLabel="Select all visible"
+        onChange={(checked) => {
+          onSelectedMany(actionableIds, checked);
+        }}
+      />
+      {hasMore ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={loadingMore || pending}
+          onClick={onSelectAllMatching}
+        >
+          {loadingMore ? 'Loading proposals…' : 'Select all matching'}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function ApprovalListBody({
   allowBulkAccept,
   allowBulkReject,
@@ -1274,30 +1318,17 @@ function ApprovalListBody({
         <ApprovalUpdatingState />
       ) : null}
       <div>
-        {selectable && actionableIds.length > 0 ? (
-          <div className="flex min-h-10 items-center border-b border-border bg-surface/70 px-1 sm:px-2">
-            <ApprovalSelectAllControl
-              checked={allVisibleSelected}
-              count={actionableIds.length}
-              label="Select all visible proposals"
-              visibleLabel="Select all visible"
-              onChange={(checked) => {
-                onSelectedMany(actionableIds, checked);
-              }}
-            />
-            {hasMore ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={loadingMore || pending}
-                onClick={onSelectAllMatching}
-              >
-                {loadingMore ? 'Loading proposals…' : 'Select all matching'}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
+        {selectable && (
+          <ApprovalListSelectionControls
+            actionableIds={actionableIds}
+            allVisibleSelected={allVisibleSelected}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            pending={pending}
+            onSelectedMany={onSelectedMany}
+            onSelectAllMatching={onSelectAllMatching}
+          />
+        )}
         <VirtualList
           items={visibleSuggestions}
           getItemKey={(bundle) => bundle.id}
@@ -1441,6 +1472,7 @@ async function decideInBatches(
       onProgress(`Updating approvals… ${processed} of ${total} processed`);
       const ids = batch.flatMap((bundle) => bundle.itemIds);
       try {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- The server already processes independent bundles concurrently. One request at a time bounds writes and reports completed progress.
         const result = await decide(batch);
         if (result.error) {
           error = result.error;

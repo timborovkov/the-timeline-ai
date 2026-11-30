@@ -615,10 +615,10 @@ describe('GitHub task proposal persistence', () => {
             },
           },
           ctx: {
-            loadCursor: async () => ({}),
-            saveCursor: async () => {},
-            persistTokens: async () => {},
-            recordAudit: async () => {},
+            loadCursor: () => Promise.resolve({}),
+            saveCursor: () => Promise.resolve(),
+            persistTokens: () => Promise.resolve(),
+            recordAudit: () => Promise.resolve(),
             writeEvents: (events) =>
               writeIntegrationEvents({ db: db as never, integration, events }),
           },
@@ -1204,7 +1204,7 @@ describe('GitHub task proposal persistence', () => {
         Array.from({ length: 205 }, (_, index) => ({
           teamId: TEAM_ID,
           artifactType: 'task' as const,
-          canonicalName: 'Earlier source ' + index,
+          canonicalName: 'Earlier source ' + String(index),
         })),
       )
       .returning({ id: artifactClusters.id });
@@ -1216,8 +1216,8 @@ describe('GitHub task proposal persistence', () => {
         role: association.role,
         strength: association.strength,
         associationSource: association.associationSource,
-        metadata: { provider: 'linear', external_object_id: 'a-issue-' + index },
-        dedupeKey: 'other-association-' + index,
+        metadata: { provider: 'linear', external_object_id: 'a-issue-' + String(index) },
+        dedupeKey: 'other-association-' + String(index),
       })),
     );
 

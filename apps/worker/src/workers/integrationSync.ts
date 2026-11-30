@@ -10,13 +10,13 @@ import {
   queue,
   withTeam,
 } from '@timeline/shared';
+import { NIL_UUID } from '@timeline/shared/identifiers';
 import {
   DEFAULT_GITHUB_HISTORY_DAYS,
   githubHistoryCursorSchema,
   historyResource,
   supportsTeamHistory,
 } from '@timeline/shared/integrations/github-history';
-import { NIL_UUID } from '@timeline/shared/identifiers';
 import {
   driveSyncIntentKind,
   driveTargetCompletesFeedRecovery,
