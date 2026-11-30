@@ -53,7 +53,7 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
       sections: [
         {
           title: 'What Compare means here',
-          body: "Head-to-head pages compare The Timeline with Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow, Achiral, GBrain and Granola, including for people searching those alternatives. Every competitor fact cites that company's own site. Works-with pages live under /integrations and are labelled for native sync or coming soon.",
+          body: "Head-to-head pages compare The Timeline with Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow, Achiral, GBrain and Granola, including for people searching those alternatives. Every competitor fact cites that company's own site. Setup pages for implemented connections live under /integrations, with availability limits stated explicitly.",
         },
       ],
     },

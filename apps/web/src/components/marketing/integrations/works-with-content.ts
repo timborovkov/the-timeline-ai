@@ -1,11 +1,6 @@
-export const WORKS_WITH_SLUGS = [
-  'linear',
-  'jira',
-  'notion',
-  'hubspot',
-  'attio',
-  'pipedrive',
-] as const;
+import { GRANOLA_WORKS_WITH } from '@/components/marketing/integrations/granola-content';
+
+export const WORKS_WITH_SLUGS = ['linear', 'notion', 'hubspot', 'granola'] as const;
 
 type WorksWithSlug = (typeof WORKS_WITH_SLUGS)[number];
 
@@ -29,6 +24,15 @@ export interface WorksWithTool {
   gettingStarted: string;
   whenAloneBetter: string;
   nativeConnector: boolean;
+  reviewedOn?: `${number}-${number}-${number}`;
+  availabilityNote?: string;
+  setupSections?: readonly {
+    id: string;
+    title: string;
+    body: string;
+    steps?: readonly string[];
+    links?: readonly { label: string; href: string }[];
+  }[];
 }
 
 export function worksWithStatusHeadings(tool: Pick<WorksWithTool, 'name' | 'status'>): {
@@ -66,30 +70,7 @@ export const WORKS_WITH_TOOLS: readonly WorksWithTool[] = [
       'Stay in Linear alone when issue tracking is the whole job: boards, cycles, assignees and workflow. The Timeline is the conversation and cross-tool record around that work, not a second issue tracker.',
     nativeConnector: true,
   },
-  {
-    slug: 'jira',
-    route: '/integrations/jira',
-    name: 'Jira',
-    navLabel: 'Jira · Native capture planned',
-    logo: '/connectors/jira.svg',
-    status: 'coming-soon',
-    statusLabel: 'Native capture planned',
-    title: 'Keep your issue workflow in Jira.',
-    summary:
-      'Timeline can keep a conversation record alongside Jira. Native Jira capture is planned.',
-    seoTitle: 'Jira and The Timeline',
-    seoDescription:
-      'Keep the conversations around Jira work in The Timeline. Native Jira capture is planned.',
-    howItPlugsIn:
-      'Connect the Slack channels, Telegram groups, email, or calls where your team discusses Jira work. Jira remains the source for its issues, sprints, and workflows.',
-    today: 'Ask can cite captured discussions about Jira work.',
-    later: 'Native Jira capture is planned. You can request the connection you need.',
-    gettingStarted:
-      'You may not need another integration. Start with a source that contains useful conversations about the work, such as a Slack channel or Telegram group.',
-    whenAloneBetter:
-      'Stay in Jira alone when Jira workflows, sprints and permissions are the system of record you need, and you do not need a conversation work record beside them.',
-    nativeConnector: false,
-  },
+
   {
     slug: 'notion',
     route: '/integrations/notion',
@@ -136,56 +117,8 @@ export const WORKS_WITH_TOOLS: readonly WorksWithTool[] = [
     whenAloneBetter: 'Stay in HubSpot alone when you only need to maintain the CRM pipeline.',
     nativeConnector: true,
   },
-  {
-    slug: 'attio',
-    route: '/integrations/attio',
-    name: 'Attio',
-    navLabel: 'Attio · Native capture planned',
-    logo: '/connectors/attio.svg',
-    status: 'coming-soon',
-    statusLabel: 'Native capture planned',
-    title: 'Keep Attio. Connect the context.',
-    summary:
-      'If Attio already holds people, companies and lists, keep it. The Timeline writes down what was said in Slack or Telegram, email and calls.',
-    seoTitle: 'Attio and The Timeline',
-    seoDescription:
-      'Keep Attio as the CRM. The Timeline covers the conversation record from Slack, Telegram, email and calls. Native Attio capture is unavailable.',
-    howItPlugsIn:
-      'Today Attio does not sync into The Timeline. Conversation evidence still lands from Slack, Telegram, email and calls. Native people, company, list, note, task and pipeline-event ingest is planned.',
-    today:
-      'Send work to Timeline from Slack, Telegram, email and calls. Timeline does not sync Attio people, companies, lists or pipeline events.',
-    later: 'Native Attio capture is planned. Timeline has no built-in Attio lookup.',
-    gettingStarted:
-      'You may not need Attio in Timeline yet. Start with the conversation record. Add a CRM connection later if Attio objects should join that chronology.',
-    whenAloneBetter:
-      'Stay in Attio alone when its data model is the CRM you need, and you do not need a cited conversation record beside it. The Timeline does not sync Attio today.',
-    nativeConnector: false,
-  },
-  {
-    slug: 'pipedrive',
-    route: '/integrations/pipedrive',
-    name: 'Pipedrive',
-    navLabel: 'Pipedrive · Native capture planned',
-    logo: '/connectors/pipedrive.svg',
-    status: 'coming-soon',
-    statusLabel: 'Native capture planned',
-    title: 'Keep Pipedrive. Connect the context.',
-    summary:
-      'If Pipedrive already holds the pipeline, keep it. The Timeline writes down what was said in Slack or Telegram, email and calls.',
-    seoTitle: 'Pipedrive and The Timeline',
-    seoDescription:
-      'Keep Pipedrive as the CRM. The Timeline covers the conversation record from Slack, Telegram, email and calls. Native Pipedrive capture is unavailable.',
-    howItPlugsIn:
-      'Today Pipedrive does not sync into The Timeline. Conversation evidence still lands from Slack, Telegram, email and calls. Native deal, person, organization, activity, note and pipeline-stage ingest is planned.',
-    today:
-      'Send work to Timeline from Slack, Telegram, email and calls. Timeline does not sync Pipedrive deals, people, organizations or activities.',
-    later: 'Native Pipedrive capture is planned. Timeline has no built-in Pipedrive lookup.',
-    gettingStarted:
-      'You may not need Pipedrive in Timeline yet. Start with one Slack channel or Telegram group. Add a CRM connection later if pipeline stages should join that chronology.',
-    whenAloneBetter:
-      'Stay in Pipedrive alone when the sales pipeline is the whole job. The Timeline is the conversation record around that work, and it does not sync Pipedrive today.',
-    nativeConnector: false,
-  },
+
+  GRANOLA_WORKS_WITH,
 ];
 
 export const WORKS_WITH_PAGE_TOOLS = WORKS_WITH_TOOLS.filter((tool) => !tool.nativeConnector);

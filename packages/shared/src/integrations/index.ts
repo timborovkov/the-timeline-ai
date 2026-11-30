@@ -106,3 +106,13 @@ export {
 export { boardImportConfig } from '#src/integrations/board-imports.js';
 export { notionProvider } from '#src/integrations/providers/notion.js';
 export { hubspotProvider } from '#src/integrations/providers/hubspot.js';
+
+export {
+  granolaCredentials,
+  listGranolaFolders,
+  granolaRequest,
+  GranolaHttpError,
+} from '#src/integrations/granola-api.js';
+export { granolaNotification, verifyGranolaSignature } from '#src/integrations/granola-webhooks.js';
+export { granolaProvider } from '#src/integrations/providers/granola.js';
+export { acceptGranolaDelivery } from '#src/integrations/granola-ingress.js';

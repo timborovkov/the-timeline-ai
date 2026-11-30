@@ -24,7 +24,7 @@ describe('compare content', () => {
 
     expect(LEGACY_COMPARE_REDIRECTS).toEqual({
       hubspot: '/integrations/hubspot',
-      jira: '/integrations/jira',
+      jira: '/integrations',
       linear: '/integrations/linear',
       notion: '/integrations/notion',
     });

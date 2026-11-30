@@ -346,8 +346,9 @@ export const USE_CASES: readonly UseCaseContent[] = [
           'Boards organize the same tasks you can inspect individually or ask about. Use the view that suits the work.',
       },
       {
-        question: 'Does it replace Jira or Linear?',
-        answer: 'No. Linear syncs selected sources. Native Jira capture is planned.',
+        question: 'Does it replace Linear?',
+        answer:
+          'No. Linear syncs selected sources into Timeline and remains the place to manage your issue workflow.',
       },
     ],
     screenshots: [

@@ -97,8 +97,7 @@ Notion remains compare-page-free. It is a native sync destination in the
 Integrations footer, after Google Drive.
 The Integrations header link opens the directory. The footer retains native and
 capture destinations, including native HubSpot pipeline sync and Notion page
-and database capture. Slack and Telegram retain dedicated pages. Notion covers selected pages and database sources. Jira and the planned CRM pages follow the
-planned-page discovery policy below. The Features hub is registered with the
+and database capture. Slack and Telegram retain dedicated pages. Notion covers selected pages and database sources. Unimplemented integrations have no public pages or directory listings. Granola’s implemented setup preview follows the restricted discovery policy below while live validation is pending: it has canonical metadata and a social card, but remains noindex and excluded as a destination from the sitemap and LLM document lists. Help and comparison content can link to the preview with its availability caveat. The Features hub is registered with the
 public product pages. The integration directory's capability table and both LLM files share the same answers for
 native sync, deliberate capture, historical coverage, and
 permissions. The agents hub and product-tour documents
@@ -171,7 +170,7 @@ Indexable HTML public documents also have Markdown twins at the same path plus
 from the same registry `llms.sections` as `llms-full.txt`, rewritten internally
 to `/md/...`, advertised with `rel="alternate" type="text/markdown"` only when
 `documentHasMarkdownTwin` is true, and linked from compact `llms.txt`. Planned
-noindex pages such as `/integrations/jira` do not advertise a `.md` URL. When
+noindex pages such as `/integrations/granola` do not advertise a `.md` URL. When
 `llms.fullLabel` is set, the twin H1 is the visible page heading and the lead
 is the page summary, not the SEO title or meta description. The homepage has no
 twin. `/.well-known/llms.txt`

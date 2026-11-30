@@ -4,6 +4,7 @@ import { getEnv } from '#src/env.js';
 import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { githubProvider } from '#src/integrations/providers/github.js';
 import { googleDriveProvider } from '#src/integrations/providers/google-drive.js';
+import { granolaProvider } from '#src/integrations/providers/granola.js';
 import { hubspotProvider } from '#src/integrations/providers/hubspot.js';
 import { linearProvider } from '#src/integrations/providers/linear.js';
 import { mondayProvider } from '#src/integrations/providers/monday.js';
@@ -11,10 +12,15 @@ import { notionProvider } from '#src/integrations/providers/notion.js';
 import { sentryProvider } from '#src/integrations/providers/sentry.js';
 import { slackProvider } from '#src/integrations/providers/slack.js';
 import { withProviderRequestContext } from '#src/integrations/request.js';
-import type { IntegrationProvider, NativeProviderId } from '#src/integrations/types.js';
+import type {
+  IntegrationProvider,
+  NativeProviderId,
+  OAuthCallbackInput,
+} from '#src/integrations/types.js';
 
 // Native adapters drive sync. The settings catalog also includes planned integrations.
 const _registry: Record<NativeProviderId, IntegrationProvider> = {
+  granola: granolaProvider,
   google_drive: googleDriveProvider,
   linear: linearProvider,
   github: githubProvider,
@@ -34,6 +40,7 @@ export function getProvider(id: string): IntegrationProvider {
   const env = getEnv();
   const appKey =
     {
+      granola: 'granola',
       google_drive: env.GOOGLE_CLIENT_ID,
       linear: env.LINEAR_CLIENT_ID,
       hubspot: env.HUBSPOT_CLIENT_ID,
@@ -74,8 +81,12 @@ export function getProvider(id: string): IntegrationProvider {
             ),
         }
       : {}),
-    handleOAuthCallback: (input) =>
-      run('setup', undefined, () => provider.handleOAuthCallback(input)),
+    ...(provider.authentication !== 'api_key'
+      ? {
+          handleOAuthCallback: (input: OAuthCallbackInput) =>
+            run('setup', undefined, () => provider.handleOAuthCallback(input)),
+        }
+      : {}),
     browseResources: (integration, tokens, ctx) =>
       run('setup', integration.externalAccountId, () =>
         provider.browseResources(integration, tokens, ctx),
@@ -158,6 +169,19 @@ interface CatalogSeed extends Omit<CatalogEntry, 'status'> {
 }
 
 const CATALOG_SEEDS: CatalogSeed[] = [
+  {
+    id: 'granola',
+    label: 'Granola',
+    description: 'Capture selected meeting summaries and transcripts with an API key.',
+    logo: '/connectors/granola.svg',
+    category: 'productivity',
+    kind: 'native',
+    featured: false,
+    ingestStatus: 'implemented',
+    examplePrompt: 'What did we promise the customer, and what has shipped since?',
+    connectablePath: '/app/connections/sources',
+    envCheck: () => getEnv().GRANOLA_ENABLED,
+  },
   // ─────────────────────── Native adapters ───────────────────────────
   {
     id: 'github',
@@ -533,7 +557,10 @@ function resolveStatus(seed: CatalogSeed): IntegrationStatus {
 export function listCatalog(): CatalogEntry[] {
   return CATALOG_SEEDS.map((seed) => {
     const { envCheck: _envCheck, staticStatus: _staticStatus, ...rest } = seed;
-    return { ...rest, status: resolveStatus(seed) };
+    const status = resolveStatus(seed);
+    if (seed.id === 'granola' && status !== 'native_available')
+      return { ...rest, status: 'coming_soon', ingestStatus: 'coming_soon' };
+    return { ...rest, status };
   });
 }
 

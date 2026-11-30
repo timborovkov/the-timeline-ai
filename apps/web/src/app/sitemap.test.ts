@@ -51,7 +51,7 @@ describe('sitemap', () => {
 
     expect(second).toEqual(first);
     expect(byUrl.get('https://thetimeline.cc/')).toBe('2026-11-24');
-    expect(byUrl.get('https://thetimeline.cc/integrations')).toBe('2026-11-24');
+    expect(byUrl.get('https://thetimeline.cc/integrations')).toBe('2026-11-30');
     expect(byUrl.get('https://thetimeline.cc/use-cases')).toBe('2026-11-29');
     expect(byUrl.get('https://thetimeline.cc/use-cases/work-history')).toBe('2026-11-29');
     expect(byUrl.get('https://thetimeline.cc/faq')).toBe('2026-11-29');
