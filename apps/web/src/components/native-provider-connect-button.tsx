@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { InlineError } from '@/components/inline-error';
 import { GoogleDriveConnectDisclosure } from '@/components/integrations/google-drive-connect-disclosure';
+import { GranolaConnect } from '@/components/integrations/granola-connect';
 import { isGoogleDriveProviderId } from '@/lib/google-drive-limited-use';
 import { notifyAction } from '@/lib/notify';
 import { cn } from '@/lib/utils';
@@ -23,9 +24,14 @@ export function NativeProviderConnectButton({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ message: string; details: string } | null>(null);
   const [driveDisclosureOpen, setDriveDisclosureOpen] = useState(false);
+  const [granolaOpen, setGranolaOpen] = useState(false);
   const busyLabel = 'Opening sign-in…';
 
   function requestConnect() {
+    if (providerId === 'granola') {
+      setGranolaOpen(true);
+      return;
+    }
     if (isGoogleDriveProviderId(providerId)) {
       setDriveDisclosureOpen(true);
       return;
@@ -99,6 +105,7 @@ export function NativeProviderConnectButton({
           void startConnect();
         }}
       />
+      <GranolaConnect open={granolaOpen} onOpenChange={setGranolaOpen} />
     </div>
   );
 }

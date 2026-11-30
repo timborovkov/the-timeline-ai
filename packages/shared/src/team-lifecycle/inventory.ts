@@ -184,6 +184,7 @@ export const INDIRECT_AND_ACCOUNT_TABLES = [
   'retired_team_routes',
   'sessions',
   'slack_users',
+  'slack_message_tombstones',
   'slack_workspaces',
   'teams',
   'telegram_users',

@@ -674,7 +674,7 @@ export const CONNECTORS: readonly ConnectorContent[] = [
       'Check that activity from a selected project appears on Timeline.',
     ],
     permissions: [
-      'Timeline requests org:read, project:read, event:read, event:admin, and team:read.',
+      'New Sentry authorizations request org:read, project:read, and event:read. Existing grants may retain broader permissions until revoked in Sentry.',
       'A confidential OAuth app with a client secret is required; the current adapter does not use a PKCE-only public client.',
       'The integration sees only organizations and projects available to the authorizing Sentry account.',
       'Activated organization/project selections scope capture. Webhook processing rechecks the selection, including queued retries; ambiguous deliveries are ignored.',

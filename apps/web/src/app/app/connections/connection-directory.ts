@@ -204,7 +204,7 @@ export function buildDirectoryProviders(input: {
     const status = isConnected ? providerRowStatus({ attention, teamSyncing }) : 'connected';
     const primaryAction: DirectoryProvider['primaryAction'] = !isConnected
       ? 'connect'
-      : attention && providerNeedsReconnect(providerRows, owned)
+      : provider.id !== 'granola' && attention && providerNeedsReconnect(providerRows, owned)
         ? 'reconnect'
         : 'open';
     const entry: DirectoryProvider = {

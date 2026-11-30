@@ -32,7 +32,7 @@ export const GRANOLA_WORKS_WITH: WorksWithTool = {
       title: 'Connect Granola and choose folders.',
       body: 'Granola API access requires Business or Enterprise. Your Granola administrator can restrict API access, scopes and transcripts. You need an API key; there is no OAuth app to register and no MCP connection to configure for this capture.',
       steps: [
-        'In Granola, open Settings → Connectors → API keys to create a personal key with note access. Workspace admins can instead use Settings → Connectors → Workspace API keys and choose All spaces or selected spaces. Notes by ID keys cannot support folder discovery.',
+        'In Granola, open Settings → Connectors → API keys to create a personal key with note access. Workspace admins can instead use Settings → Connectors → Workspace API keys and choose All spaces or selected spaces. For workspace keys, enable Integrations → Granola API → Allow access with a workspace API key in each target space. Notes by ID keys cannot support folder discovery.',
         'In Timeline, open Connections → Sources, choose Granola and paste the key. Select Personal key or Workspace key. For a personal key, match the access scopes enabled in Granola.',
         'Choose the folders to share. Their subfolders are included. Review the team-sharing confirmation and choose Last 30 days or New notes only.',
         'A Timeline workspace admin reviews and activates the shared folders. Connecting the key alone does not start capture.',

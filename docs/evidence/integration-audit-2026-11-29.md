@@ -181,7 +181,7 @@ supported analyzer.
 No live OAuth rotation, provider-console registration, paid crawl, meeting bot,
 SMTP delivery or production webhook was exercised. Synthetic tests and PGlite do
 not establish deployed configuration, real multi-process PostgreSQL locking or
-actual process-crash recovery. Granola stays disabled pending its live canary.
+actual process-crash recovery.
 Slack optional token rotation is explicitly unsupported. Existing broader Sentry
 grants are not claimed revoked. Drive's Calendar guard uses owner identity because
 Calendar stores no Google subject; it is conservative, not proof that every
