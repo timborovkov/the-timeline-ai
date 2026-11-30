@@ -35,7 +35,7 @@ describe('works-with public documents', () => {
     );
     const options = { registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL };
     for (const slug of ['jira', 'attio', 'pipedrive', 'stripe']) {
-      const route = `/integrations/${slug}`;
+      const route = `/integrations/${slug}` as const;
       expect(PUBLIC_DOCUMENT_REGISTRY.get(route)).toBeUndefined();
       expect(findPublicSocialCardByPath(route)).toBeUndefined();
       expect(sitemapUrls).not.toContain(`${SITE_URL}${route}`);
