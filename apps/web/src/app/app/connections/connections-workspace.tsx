@@ -173,8 +173,10 @@ export function ConnectionsWorkspace({
   useEffect(() => {
     if (!hash) return;
     const section = document.getElementById(hash);
-    if (section?.closest('[data-slot="sheet-content"]'))
+    if (section?.closest('[data-slot="sheet-content"]')) {
+      if (section instanceof HTMLDetailsElement) section.open = true;
       section.scrollIntoView({ block: 'nearest' });
+    }
   }, [hash, tab]);
 
   function selectTab(next: ConnectionsTab) {

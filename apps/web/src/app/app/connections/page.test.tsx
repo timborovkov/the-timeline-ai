@@ -545,9 +545,15 @@ describe('SourcesPageView', () => {
         .map((heading) => heading.textContent);
       expect(headings.indexOf('Team sync')).toBeGreaterThan(-1);
       expect(headings.indexOf('Your accounts')).toBeGreaterThan(headings.indexOf('Team sync'));
+      const accountEditor = dialog.querySelector('details[id="google_drive-accounts"]');
+      const teamEditor = dialog.querySelector('details[id="google_drive-team-sources"]');
+      expect(accountEditor?.hasAttribute('open')).toBe(false);
+      expect(teamEditor?.hasAttribute('open')).toBe(false);
+      await user.click(within(dialog).getByText('Connection settings'));
       expect(
         within(dialog).getByRole('combobox', { name: 'Default visibility for Google Drive' }),
       ).toBeTruthy();
+      await user.click(within(dialog).getByText('Your accounts'));
       const picker = dialog.querySelector(
         '[data-slot="provider-resource-picker"][data-provider="google_drive"]',
       );

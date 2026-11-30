@@ -1,6 +1,7 @@
 'use client';
 
 import { isBoardImportProvider } from '@timeline/db/integration-providers';
+import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
 
@@ -52,11 +53,45 @@ function ProviderPanelSection({
   );
 }
 
+function SourceDisclosure({
+  id,
+  title,
+  description,
+  children,
+  initialOpen,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  children: ReactNode;
+  initialOpen?: boolean;
+}) {
+  return (
+    <details id={id} open={initialOpen} className="group border-b border-border">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-sm py-4 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <span>
+          <span role="heading" aria-level={3} className="block text-base font-medium">
+            {title}
+          </span>
+          <span className="mt-1 block text-sm text-fg-muted">{description}</span>
+        </span>
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 shrink-0 text-fg-muted group-open:rotate-90"
+        />
+      </summary>
+      <div className="space-y-3 pb-4">{children}</div>
+    </details>
+  );
+}
+
 function ProviderAccountsSection({
   provider,
   ownedConnections,
   onShared,
+  initialOpen,
 }: {
+  initialOpen: boolean;
   onShared: (id: string, keys: string[]) => void;
   provider: DirectoryProvider;
   ownedConnections: IntegrationsPageModel['ownedConnections'];
@@ -68,19 +103,23 @@ function ProviderAccountsSection({
       disabled={!provider.available}
     />
   );
+  if (!ownedConnections.length)
+    return (
+      <ProviderPanelSection id={`${provider.id}-accounts`} title="Your accounts">
+        <p className="text-sm text-fg-muted">Connect an account to choose what to share.</p>
+        {connect}
+      </ProviderPanelSection>
+    );
   return (
-    <ProviderPanelSection
+    <SourceDisclosure
       id={`${provider.id}-accounts`}
       title="Your accounts"
-      action={ownedConnections.length ? connect : null}
+      description={ownedConnections.map((account) => account.displayName).join(', ')}
+      initialOpen={initialOpen}
     >
-      <PersonalConnectionsUi
-        compact
-        connections={ownedConnections}
-        onShared={onShared}
-        connectControl={ownedConnections.length ? undefined : connect}
-      />
-    </ProviderPanelSection>
+      <PersonalConnectionsUi compact connections={ownedConnections} onShared={onShared} />
+      {connect}
+    </SourceDisclosure>
   );
 }
 
@@ -101,8 +140,29 @@ function ProviderTeamSyncSection({
   teamSourceRows: IntegrationsPageModel['teamSourceRows'];
   connectedRows: IntegrationsPageModel['connectedRows'];
 }) {
+  const activeIds = new Set(model.activeShareIds);
+  const activeCount = teamSourceRows.filter((row) => activeIds.has(row.share.id)).length;
+  const pending =
+    isAdmin &&
+    teamSourceRows.some(
+      (row) =>
+        suggestions[row.connection.id]?.has(
+          `${row.share.resourceKind}\x00${row.share.externalId}`,
+        ) && !activeIds.has(row.share.id),
+    );
   return (
-    <ProviderPanelSection id={`${providerId}-team-sources`} title="Team sync">
+    <SourceDisclosure
+      id={`${providerId}-team-sources`}
+      title="Team sync"
+      description={
+        pending
+          ? 'New sources ready to review'
+          : activeCount
+            ? `${activeCount} ${activeCount === 1 ? 'source' : 'sources'} selected for sync`
+            : 'Choose shared sources to start syncing'
+      }
+      initialOpen={pending}
+    >
       <p className="text-sm text-fg-muted">
         {isAdmin
           ? 'Choose which shared sources to sync. Changes take effect when you save team sync.'
@@ -121,14 +181,7 @@ function ProviderTeamSyncSection({
           Import and keep in sync
         </Link>
       )}
-      {connectedRows.length > 0 ? (
-        <ConnectedIntegrations
-          connected={connectedRows}
-          members={model.connectedMembers}
-          sourceRecoveryHref={`#${providerId}-team-sources`}
-        />
-      ) : null}
-    </ProviderPanelSection>
+    </SourceDisclosure>
   );
 }
 
@@ -180,7 +233,7 @@ function ProviderDetailsBody({
         </div>
         <SheetDescription>{provider.description}</SheetDescription>
       </SheetHeader>
-      <SheetBody className="space-y-6">
+      <SheetBody className="space-y-3">
         {provider.id === 'telegram' ? (
           <TelegramSetupBody setup={telegramSetup} isAdmin={isAdmin} />
         ) : null}
@@ -189,6 +242,14 @@ function ProviderDetailsBody({
         ) : null}
         {provider.kind === 'native' ? (
           <>
+            {connectedRows.length > 0 && (
+              <ConnectedIntegrations
+                inSheet
+                connected={connectedRows}
+                members={model.connectedMembers}
+                sourceRecoveryHref={`#${provider.id}-${teamSourceRows.length ? 'team-sources' : 'accounts'}`}
+              />
+            )}
             {teamSourceRows.length > 0 && (
               <ProviderTeamSyncSection
                 suggestions={suggestions}
@@ -202,14 +263,8 @@ function ProviderDetailsBody({
                 connectedRows={connectedRows}
               />
             )}
-            {teamSourceRows.length === 0 && connectedRows.length > 0 && (
-              <ConnectedIntegrations
-                connected={connectedRows}
-                members={model.connectedMembers}
-                sourceRecoveryHref={`#${provider.id}-accounts`}
-              />
-            )}
             <ProviderAccountsSection
+              initialOpen={!teamSourceRows.length}
               provider={provider}
               ownedConnections={ownedConnections}
               onShared={(id, keys) =>
@@ -251,6 +306,7 @@ export function ProviderDetailsPanel({
       <SheetContent>
         {provider ? (
           <ProviderDetailsBody
+            key={provider.id}
             provider={provider}
             isAdmin={isAdmin}
             model={model}

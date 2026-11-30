@@ -7,7 +7,7 @@ import {
   healthPauseAction,
   type IntegrationHealthPauseKind,
 } from '@timeline/shared/integrations/health';
-import { Plug } from 'lucide-react';
+import { CircleAlert, Plug } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useActionState, useId, useState } from 'react';
 import { toast } from 'sonner';
@@ -150,9 +150,11 @@ function dedupeAttention(attention: ConnectedAttention[]): ConnectedAttention[] 
 
 export function ConnectedIntegrations({
   connected,
+  inSheet = false,
   members = EMPTY_MEMBERS,
   sourceRecoveryHref = '#available-shared-sources',
 }: {
+  inSheet?: boolean;
   connected: ConnectedRow[];
   members?: MemberOption[];
   sourceRecoveryHref?: string;
@@ -261,8 +263,8 @@ export function ConnectedIntegrations({
           Boolean(c.healthPause) ||
           hasBlockingAttention(attention) ||
           needsReplacement;
-        return (
-          <div key={c.id}>
+        const settings = (
+          <div>
             <CollectionRow>
               <CollectionRow.Leading>
                 <ProviderLogo src={providerLogoSrc(c.provider)} />
@@ -287,13 +289,7 @@ export function ConnectedIntegrations({
               </CollectionRow.Metadata>
               <CollectionRow.Actions>
                 <ItemActionGroup label={`Actions for ${c.displayName}`}>
-                  {missingInstallation ? (
-                    <Button asChild size="sm" variant="outline">
-                      <a href="/api/integrations/github/install" target="_blank" rel="noreferrer">
-                        Set up GitHub App
-                      </a>
-                    </Button>
-                  ) : blockingAction ? (
+                  {missingInstallation ? null : blockingAction ? (
                     <Button asChild size="sm" variant="outline">
                       <a href={blockingAction.href}>{blockingAction.label}</a>
                     </Button>
@@ -345,24 +341,6 @@ export function ConnectedIntegrations({
               </CollectionRow.Actions>
             </CollectionRow>
             <div className="space-y-2 px-3 pb-3">
-              {missingInstallation ? (
-                <div className="space-y-2 text-sm">
-                  <p className="font-medium">GitHub App needs repository access</p>
-                  <p className="text-fg-muted">
-                    Open GitHub, choose the account that owns the repository, and grant the app
-                    access. If your organization requires approval, ask an owner to approve it. Then
-                    return here and retry sync.
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy !== null || !c.enabled || Boolean(c.syncPause)}
-                    onClick={() => void call(c.healthPause ? 'resume' : 'sync', c.id)}
-                  >
-                    Retry sync
-                  </Button>
-                </div>
-              ) : null}
               {remainingAttention.length > 0 ? (
                 <IntegrationAttentionPanel attention={remainingAttention} details={c.lastError} />
               ) : null}
@@ -420,6 +398,56 @@ export function ConnectedIntegrations({
               ) : null}
               <IntegrationVisibilityForm integration={c} members={members} />
             </div>
+          </div>
+        );
+        return (
+          <div key={c.id}>
+            {missingInstallation && (
+              <section className="mb-3 rounded-md border border-border bg-surface-2 p-4">
+                <div className="flex items-start gap-3">
+                  <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-danger" />
+                  <div>
+                    <h3 className="font-semibold">Allow repository access</h3>
+                    <p className="mt-1 max-w-prose text-sm text-fg-muted">
+                      Grant the GitHub App access to your selected repositories
+                      {visibleConnected.length > 1 ? ` for ${c.displayName}` : ''}, then retry sync.
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button asChild size="sm">
+                        <a href="/api/integrations/github/install" target="_blank" rel="noreferrer">
+                          Set up GitHub App
+                        </a>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy !== null || !c.enabled || Boolean(c.syncPause)}
+                        onClick={() => void call(c.healthPause ? 'resume' : 'sync', c.id)}
+                      >
+                        Retry sync
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+            {inSheet ? (
+              <details
+                className="text-sm"
+                open={Boolean(
+                  remainingAttention.length ||
+                  pause ||
+                  (!missingInstallation && (healthPause || c.lastError)),
+                )}
+              >
+                <summary className="cursor-pointer py-2 text-fg-muted">
+                  Connection settings{visibleConnected.length > 1 ? ` · ${c.displayName}` : ''}
+                </summary>
+                {settings}
+              </details>
+            ) : (
+              settings
+            )}
           </div>
         );
       })}
