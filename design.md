@@ -229,7 +229,7 @@ strip or loaded-count heading.
 
 ## States and responsive behavior
 
-Inline warnings and errors use a content-width label that wraps on small screens. Keep recovery guidance, technical details, and actions alongside or below the label.
+Inline warnings and errors use a content-width label that wraps on small screens. Group actionable inline errors in a compact panel. Lead with the message and a danger icon, then align retry and technical details beneath the message.
 
 - Loading skeletons mirror the live page structure and announce busy state.
   Collection routes use the collection header skeleton and `CollectionRowsSkeleton`.

@@ -27,13 +27,22 @@ export function InlineError({
   retrying = false,
   className,
 }: InlineErrorProps) {
-  return (
-    <div role="alert" className={cn('min-w-0 space-y-2', className)}>
-      <div className="notice-badge">
+  if (!onRetry && !details) {
+    return (
+      <div role="alert" className={cn('notice-badge', className)}>
         <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
         <p className="min-w-0">{message}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+    );
+  }
+
+  return (
+    <div role="alert" className={cn('inline-error-panel', className)}>
+      <div className="flex items-start gap-2">
+        <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger" />
+        <p className="min-w-0 text-sm font-medium text-fg">{message}</p>
+      </div>
+      <div className="inline-error-actions">
         {onRetry ? (
           <Button
             type="button"
@@ -50,7 +59,7 @@ export function InlineError({
           </Button>
         ) : null}
         {details ? (
-          <details className="group min-w-0 basis-full">
+          <details className="group min-w-0 open:basis-full">
             <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm text-xs text-fg-muted transition-colors marker:hidden hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
               <ChevronDown
                 aria-hidden="true"
