@@ -129,8 +129,8 @@ Shared variables for `web` and `worker` (not the credential-thin `document-extra
     MONDAY_CLIENT_ID=<monday oauth app client id>
     MONDAY_CLIENT_SECRET=<monday oauth app client secret>
     MONDAY_WEBHOOK_SECRET=<monday webhook URL token>
-    GITHUB_APP_CLIENT_ID=<github oauth/app client id>
-    GITHUB_APP_CLIENT_SECRET=<github oauth/app client secret>
+    GITHUB_APP_CLIENT_ID=<github app client id>
+    GITHUB_APP_CLIENT_SECRET=<github app client secret>
     GITHUB_APP_ID=<github app numeric id>
     GITHUB_APP_PRIVATE_KEY=<github app private key pem, use \n escapes for single-line secrets>
     GITHUB_WEBHOOK_SECRET=<github webhook hmac secret>
