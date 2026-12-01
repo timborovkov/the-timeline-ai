@@ -79,7 +79,7 @@ if (!values.sync) {
 }
 const client = new Client();
 const { datasetName, corpusHash, data } = await syncBenchmark(
-  client as unknown as Parameters<typeof syncBenchmark>[0],
+  client,
   suite,
   communications ? COMMUNICATION_CASES : SUGGESTION_CASES,
   selection.corpus,

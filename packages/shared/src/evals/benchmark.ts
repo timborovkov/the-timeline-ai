@@ -1,7 +1,22 @@
 import { createHash } from 'node:crypto';
 
-import type { Client } from 'langsmith';
 import type { Example } from 'langsmith/schemas';
+
+/** Structural so bun-hoisted and leftover pnpm langsmith Client copies stay assignable. */
+interface BenchmarkClient {
+  listDatasets: (query: { datasetName: string }) => AsyncIterable<{ id: string; name: string }>;
+  createDataset: (
+    name: string,
+    extra: { description: string; metadata: Record<string, unknown> },
+  ) => Promise<{ id: string }>;
+  listExamples: (query: { datasetId: string }) => AsyncIterable<Example>;
+  createExample: (example: {
+    dataset_id: string;
+    inputs: Record<string, unknown>;
+    outputs?: Record<string, unknown>;
+    metadata?: Record<string, unknown>;
+  }) => Promise<Example>;
+}
 
 import { stableStringify } from '#src/suggestions/dedupe-key.js';
 
@@ -55,7 +70,7 @@ export function validateCases(cases: BenchmarkCase[]) {
 
 /** Git fixtures are authoritative; remote text is never executed. */
 export async function syncBenchmark<T extends BenchmarkCase>(
-  client: Client,
+  client: BenchmarkClient,
   suite: string,
   allCases: T[],
   corpus: T[],
@@ -93,7 +108,7 @@ export async function syncBenchmark<T extends BenchmarkCase>(
           dataset_id: dataset.id,
           inputs: { caseId: row.id },
           outputs: reference(row),
-          metadata: { ...row, corpusHash, synthetic: true },
+          metadata: { ...(row as Record<string, unknown>), corpusHash, synthetic: true },
         }),
       );
   }
