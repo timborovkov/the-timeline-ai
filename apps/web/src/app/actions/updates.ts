@@ -49,7 +49,7 @@ export async function saveUpdateAction(
           time: form.get('time'),
           channel: form.get('channel'),
           detail: form.get('detail'),
-          includeContent: !workspace && form.get('includeContent') === 'on',
+          includeContent: form.get('includeContent') === 'on',
           lookbackDays: Number(form.get('lookbackDays')),
           upcomingDays: Number(form.get('upcomingDays')),
           sections: form.getAll('sections'),

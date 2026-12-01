@@ -66,6 +66,7 @@ it('lets an admin configure a default and keeps personal changes scoped to the m
   const ownerScope = withTeam(db, teamId, owner).updates;
   const memberScope = withTeam(db, teamId, member).updates;
   expect((await memberScope.list()).schedules[0]?.settings.enabled).toBe(true);
+  expect((await memberScope.current('default')).schedule?.settings.includeContent).toBe(true);
   await expect(memberScope.save('default', DEFAULT_UPDATE_SETTINGS, true)).rejects.toThrow();
   await ownerScope.save('default', { ...DEFAULT_UPDATE_SETTINGS, time: '09:45' }, true);
   await memberScope.save(emailKey, {
@@ -85,7 +86,7 @@ it('lets an admin configure a default and keeps personal changes scoped to the m
 
   const ownerSchedules = (await ownerScope.list()).schedules;
   expect(ownerSchedules).toMatchObject([
-    { key: 'default', inherited: true, settings: { time: '09:45' } },
+    { key: 'default', inherited: true, settings: { time: '09:45', includeContent: true } },
   ]);
   const memberSchedules = (await memberScope.list()).schedules;
   expect(memberSchedules.map(({ key, settings }) => [key, settings.enabled])).toEqual([
