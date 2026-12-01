@@ -377,18 +377,23 @@ function SaveHandoffButton({ sessionId, messageId }: { sessionId: string; messag
       type="button"
       disabled={saving}
       title="Save a snapshot for teammates who can read the project and its sources"
-      onClick={() => {
+      onClick={async () => {
         setSaving(true);
-        void notifyAction({
-          id: `handoff:${messageId}`,
-          loading: 'Saving handoff…',
-          success: 'Handoff saved',
-          error: 'Couldn’t save handoff',
-          run: () => saveProjectHandoff(sessionId, messageId),
-        }).then((result) => {
-          setSaving(false);
+        const id = `handoff:${messageId}`;
+        try {
+          const result = await notifyAction({
+            id,
+            loading: 'Saving handoff…',
+            success: 'Handoff saved',
+            error: 'Couldn’t save handoff',
+            run: () => saveProjectHandoff(sessionId, messageId),
+          });
           if ('id' in result && result.id) router.push(`/app/handoffs/${result.id}`);
-        });
+        } catch {
+          notifyError(id, 'Couldn’t complete handoff');
+        } finally {
+          setSaving(false);
+        }
       }}
     >
       Save handoff
