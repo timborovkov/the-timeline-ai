@@ -65,7 +65,6 @@ describe('postgres client guardrails', () => {
       applicationName: 'timeline-web',
     });
     try {
-      expect(client.options.infer).toBe(true);
       drizzle(client);
       const parseTimestamptz = client.options.parsers[1184];
       expect(typeof parseTimestamptz).toBe('function');

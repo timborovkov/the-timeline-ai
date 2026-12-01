@@ -92,7 +92,7 @@ export async function syncBenchmark<T extends BenchmarkCase>(
         await client.createExample({
           dataset_id: dataset.id,
           inputs: { caseId: row.id },
-          reference_outputs: reference(row),
+          outputs: reference(row),
           metadata: { ...row, corpusHash, synthetic: true },
         }),
       );
