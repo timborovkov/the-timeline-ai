@@ -343,6 +343,15 @@ describe('githubProvider.browseResources', () => {
     vi.restoreAllMocks();
   });
 
+  it('requires reconnection when GitHub rejects the user token', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+    globalThis.fetch = Object.assign(fetchMock, { preconnect: vi.fn() });
+
+    await expect(
+      githubProvider.browseResources({} as never, { access_token: 'revoked' }),
+    ).rejects.toThrow('github_authorization_unavailable');
+  });
+
   it('paginates accessible repos and returns github.repo selections', async () => {
     const fetchMock = vi.fn<
       (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>

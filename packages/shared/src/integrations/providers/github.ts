@@ -656,6 +656,9 @@ function handleGithubResponseStatus(
   if (!res.ok) {
     const rateLimit = githubRateLimitError(path, res, text, tokens);
     if (rateLimit) throw rateLimit;
+    if (res.status === 401 && /^\/user\/(?:orgs|repos)(?:\?|$)/u.test(path)) {
+      throw new ProviderAuthorizationError('github');
+    }
     throw new Error(githubErrorMessage(path, res.status, text));
   }
 }
