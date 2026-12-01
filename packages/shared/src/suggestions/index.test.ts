@@ -1440,7 +1440,7 @@ describe('suggestion scope', () => {
         teamId: TEAM_ID,
         source: 'background',
         status: 'partially_resolved',
-        title: 'Remember Jonne Granqvist and DFK',
+        title: 'Remember Riley Example and NVP',
         dedupeKey: 'accepted-sibling-local-ref',
         visibility: 'team',
       })
@@ -1455,12 +1455,12 @@ describe('suggestion scope', () => {
         targetKind: 'object',
         targetId: null,
         resultId: objectId,
-        title: 'Jonne Granqvist',
+        title: 'Riley Example',
         dedupeKey: 'accepted-sibling-local-ref:person',
         proposedPayload: {
           type: 'person',
-          canonicalName: 'Jonne Granqvist',
-          localRef: 'jonne-granqvist',
+          canonicalName: 'Riley Example',
+          localRef: 'riley-example',
         },
       },
       {
@@ -1470,10 +1470,10 @@ describe('suggestion scope', () => {
         operation: 'create',
         targetKind: 'object_relationship',
         targetId: null,
-        title: 'Relate Jonne Granqvist and DFK',
+        title: 'Relate Riley Example and NVP',
         dedupeKey: 'accepted-sibling-local-ref:relationship',
         proposedPayload: {
-          fromRef: 'jonne-granqvist',
+          fromRef: 'riley-example',
           toEntityId: '66666666-6666-4666-8666-666666666666',
           kind: 'related',
         },
@@ -2730,12 +2730,12 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const first = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'AuditAI',
+      canonicalName: 'CedarAI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const second = await scope.objects.createObject({
       type: 'vendor',
-      canonicalName: 'Audit AI',
+      canonicalName: 'Cedar AI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
@@ -2781,12 +2781,12 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const first = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'Bulk AuditAI',
+      canonicalName: 'Bulk CedarAI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const second = await scope.objects.createObject({
       type: 'vendor',
-      canonicalName: 'Bulk Audit AI',
+      canonicalName: 'Bulk Cedar AI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
@@ -2939,22 +2939,22 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const first = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'AuditAI',
+      canonicalName: 'CedarAI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const second = await scope.objects.createObject({
       type: 'vendor',
-      canonicalName: 'Audit AI',
+      canonicalName: 'Cedar AI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const third = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'AuditAI Ltd',
+      canonicalName: 'CedarAI Ltd',
       actor: { kind: 'user', userId: USER_ID },
     });
     await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Merge duplicate objects: AuditAI / AuditAI Ltd',
+      title: 'Merge duplicate objects: CedarAI / CedarAI Ltd',
       dedupeKey: 'merge-first-third',
       metadata: { kind: 'object_cleanup' },
       items: [
@@ -2962,7 +2962,7 @@ describe('suggestion scope', () => {
           operation: 'merge',
           targetKind: 'object_merge',
           targetId: first.id,
-          title: 'Review merge for AuditAI',
+          title: 'Review merge for CedarAI',
           dedupeKey: 'merge-first-third:item',
           proposedPayload: {
             objectIds: [first.id, third.id],
@@ -2973,7 +2973,7 @@ describe('suggestion scope', () => {
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Merge duplicate objects: Audit AI / AuditAI Ltd',
+      title: 'Merge duplicate objects: Cedar AI / CedarAI Ltd',
       dedupeKey: 'merge-second-third',
       metadata: { kind: 'object_cleanup' },
       items: [
@@ -2981,7 +2981,7 @@ describe('suggestion scope', () => {
           operation: 'merge',
           targetKind: 'object_merge',
           targetId: second.id,
-          title: 'Review merge for Audit AI',
+          title: 'Review merge for Cedar AI',
           dedupeKey: 'merge-second-third:item',
           proposedPayload: {
             objectIds: [second.id, third.id],
@@ -3028,22 +3028,22 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const first = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'AuditAI',
+      canonicalName: 'CedarAI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const second = await scope.objects.createObject({
       type: 'vendor',
-      canonicalName: 'Audit AI',
+      canonicalName: 'Cedar AI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const third = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'AuditAI Ltd',
+      canonicalName: 'CedarAI Ltd',
       actor: { kind: 'user', userId: USER_ID },
     });
     const staleBundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Merge duplicate objects: Audit AI / AuditAI Ltd',
+      title: 'Merge duplicate objects: Cedar AI / CedarAI Ltd',
       dedupeKey: 'merge-stale-second-third',
       metadata: { kind: 'object_cleanup' },
       items: [
@@ -3051,7 +3051,7 @@ describe('suggestion scope', () => {
           operation: 'merge',
           targetKind: 'object_merge',
           targetId: second.id,
-          title: 'Review merge for Audit AI',
+          title: 'Review merge for Cedar AI',
           dedupeKey: 'merge-stale-second-third:item',
           proposedPayload: {
             objectIds: [second.id, third.id],
@@ -3062,7 +3062,7 @@ describe('suggestion scope', () => {
     });
     const currentBundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Merge duplicate objects: AuditAI / AuditAI Ltd',
+      title: 'Merge duplicate objects: CedarAI / CedarAI Ltd',
       dedupeKey: 'merge-current-first-third',
       metadata: { kind: 'object_cleanup' },
       items: [
@@ -3070,7 +3070,7 @@ describe('suggestion scope', () => {
           operation: 'merge',
           targetKind: 'object_merge',
           targetId: first.id,
-          title: 'Review merge for AuditAI',
+          title: 'Review merge for CedarAI',
           dedupeKey: 'merge-current-first-third:item',
           proposedPayload: {
             objectIds: [first.id, third.id],
@@ -4210,31 +4210,31 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, PSEUDO_USER, { skipMembershipCheck: true });
     const typed = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create AuditAI company',
+      title: 'Create CedarAI company',
       dedupeKey: 'typed-object-create',
       visibility: 'team',
       items: [
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'AuditAI',
+          title: 'CedarAI',
           dedupeKey: 'typed-object-create:item',
-          proposedPayload: { type: 'company', canonicalName: 'AuditAI' },
+          proposedPayload: { type: 'company', canonicalName: 'CedarAI' },
         },
       ],
     });
     const untyped = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create AuditAI object',
+      title: 'Create CedarAI object',
       dedupeKey: 'untyped-object-create',
       visibility: 'team',
       items: [
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'AuditAI',
+          title: 'CedarAI',
           dedupeKey: 'untyped-object-create:item',
-          proposedPayload: { canonicalName: 'AuditAI' },
+          proposedPayload: { canonicalName: 'CedarAI' },
         },
       ],
     });
@@ -4507,7 +4507,7 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const first = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create AuditAI company',
+      title: 'Create CedarAI company',
       dedupeKey: 'specific-audience-company:older',
       visibility: 'specific_users',
       visibilityOwnerUserId: USER_ID,
@@ -4516,15 +4516,15 @@ describe('suggestion scope', () => {
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'AuditAI',
+          title: 'CedarAI',
           dedupeKey: 'specific-audience-company:older:item',
-          proposedPayload: { type: 'company', canonicalName: 'AuditAI' },
+          proposedPayload: { type: 'company', canonicalName: 'CedarAI' },
         },
       ],
     });
     const duplicate = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create Audit AI company',
+      title: 'Create Cedar AI company',
       dedupeKey: 'specific-audience-company:newer',
       visibility: 'specific_users',
       visibilityOwnerUserId: USER_ID,
@@ -4533,9 +4533,9 @@ describe('suggestion scope', () => {
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'Audit AI',
+          title: 'Cedar AI',
           dedupeKey: 'specific-audience-company:newer:item',
-          proposedPayload: { type: 'company', canonicalName: 'Audit AI' },
+          proposedPayload: { type: 'company', canonicalName: 'Cedar AI' },
         },
       ],
     });
@@ -4564,31 +4564,31 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, PSEUDO_USER, { skipMembershipCheck: true });
     const company = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create AuditAI company',
-      dedupeKey: 'company-auditai:older',
+      title: 'Create CedarAI company',
+      dedupeKey: 'company-cedarai:older',
       visibility: 'team',
       items: [
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'AuditAI',
-          dedupeKey: 'company-auditai:older:item',
-          proposedPayload: { type: 'company', canonicalName: 'AuditAI' },
+          title: 'CedarAI',
+          dedupeKey: 'company-cedarai:older:item',
+          proposedPayload: { type: 'company', canonicalName: 'CedarAI' },
         },
       ],
     });
     const companyDuplicate = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create Audit AI company',
-      dedupeKey: 'company-auditai:newer',
+      title: 'Create Cedar AI company',
+      dedupeKey: 'company-cedarai:newer',
       visibility: 'team',
       items: [
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'Audit AI',
-          dedupeKey: 'company-auditai:newer:item',
-          proposedPayload: { type: 'company', canonicalName: 'Audit AI' },
+          title: 'Cedar AI',
+          dedupeKey: 'company-cedarai:newer:item',
+          proposedPayload: { type: 'company', canonicalName: 'Cedar AI' },
         },
       ],
     });
@@ -5834,12 +5834,12 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const oldTarget = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'Audit AI',
+      canonicalName: 'Cedar AI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const survivor = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'AuditAI',
+      canonicalName: 'CedarAI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
@@ -5853,7 +5853,7 @@ describe('suggestion scope', () => {
           targetId: oldTarget.id,
           title: 'Rename stale company',
           dedupeKey: 'stale-merged-target:item',
-          proposedPayload: { canonicalName: 'AuditAI Inc' },
+          proposedPayload: { canonicalName: 'CedarAI Inc' },
         },
       ],
     });
@@ -7986,7 +7986,7 @@ describe('suggestion scope', () => {
       sourceMetadata: {
         tg_sender_name: 'Cameron (Casey)',
         tg_username: 'casey',
-        tg_chat_title: 'AuditAI founders',
+        tg_chat_title: 'CedarAI founders',
       },
       occurredAt: new Date('2026-07-23T07:24:00.000Z'),
       visibility: 'team',
@@ -8089,7 +8089,7 @@ describe('suggestion scope', () => {
     const prompt = chatStructured.mock.calls[0]?.[0]?.prompt ?? '';
     expect(prompt).toContain('"senderName":"Cameron (Casey)"');
     expect(prompt).toContain('"senderHandle":"@casey"');
-    expect(prompt).toContain('"conversationName":"AuditAI founders"');
+    expect(prompt).toContain('"conversationName":"CedarAI founders"');
     const [source] = await db
       .select({ contentText: rawEvents.contentText })
       .from(rawEvents)
@@ -8101,7 +8101,7 @@ describe('suggestion scope', () => {
     const chatStructured = vi.fn(() =>
       Promise.resolve({
         object: {
-          title: 'Casey owns the AuditAI relationship',
+          title: 'Casey owns the CedarAI relationship',
           description: 'Corrected the relationship wording.',
           proposedPayload: {
             fromEntityId: REVIEWER_ID,
@@ -8118,13 +8118,13 @@ describe('suggestion scope', () => {
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'chat',
-      title: 'AuditAI ownership',
+      title: 'CedarAI ownership',
       dedupeKey: 'fixed-relationship-target',
       items: [
         {
           operation: 'create',
           targetKind: 'object_relationship',
-          title: 'Taylor owns AuditAI',
+          title: 'Taylor owns CedarAI',
           dedupeKey: 'fixed-relationship-target:item',
           proposedPayload: {
             fromEntityId: USER_ID,
@@ -8143,7 +8143,7 @@ describe('suggestion scope', () => {
 
     expect(revised).toMatchObject({
       id: itemId,
-      title: 'Casey owns the AuditAI relationship',
+      title: 'Casey owns the CedarAI relationship',
       proposedPayload: {
         fromEntityId: USER_ID,
         toEntityId: REVIEWER_ID,
@@ -9154,14 +9154,14 @@ describe('suggestion scope', () => {
       teamId: TEAM_ID,
       authorUserId: USER_ID,
       source: 'web',
-      contentText: 'DFK pilot discussion needs to be scheduled.',
+      contentText: 'NVP pilot discussion needs to be scheduled.',
       occurredAt: new Date('2026-08-01T10:00:00.000Z'),
       visibility: 'team',
     });
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'DFK pilot discussion',
+      title: 'NVP pilot discussion',
       dedupeKey: 'calendar-create-missing-range',
       metadata: { evidence_pack_fingerprint: 'a'.repeat(64) },
       evidence: [{ rawEventId: TEAM_RAW_EVENT_ID }],
@@ -9169,10 +9169,10 @@ describe('suggestion scope', () => {
         {
           operation: 'create',
           targetKind: 'calendar_event',
-          title: 'DFK pilot discussion',
+          title: 'NVP pilot discussion',
           dedupeKey: 'calendar-create-missing-range:item',
           proposedPayload: {
-            description: 'Proposed pilot discussion with DFK.',
+            description: 'Proposed pilot discussion with NVP.',
           },
           evidenceRawEventIds: [TEAM_RAW_EVENT_ID],
         },
@@ -9200,7 +9200,7 @@ describe('suggestion scope', () => {
     });
 
     const eventsAfterFailure = await pg.query<{ count: string }>(
-      `SELECT count(*)::text FROM calendar_events WHERE team_id = '${TEAM_ID}' AND title = 'DFK pilot discussion'`,
+      `SELECT count(*)::text FROM calendar_events WHERE team_id = '${TEAM_ID}' AND title = 'NVP pilot discussion'`,
     );
     expect(eventsAfterFailure.rows[0]?.count).toBe('0');
 
@@ -9208,7 +9208,7 @@ describe('suggestion scope', () => {
       .update(agentSuggestionItems)
       .set({
         proposedPayload: {
-          title: 'DFK pilot discussion',
+          title: 'NVP pilot discussion',
           start: '2026-08-14T10:00:00.000Z',
           end: '2026-08-14T11:00:00.000Z',
           visibility: 'team',
@@ -9219,7 +9219,7 @@ describe('suggestion scope', () => {
 
     await expect(scope.suggestions.acceptSuggestionItem(itemId ?? '')).resolves.toBe(true);
     const eventsAfterRetry = await pg.query<{ count: string }>(
-      `SELECT count(*)::text FROM calendar_events WHERE team_id = '${TEAM_ID}' AND title = 'DFK pilot discussion'`,
+      `SELECT count(*)::text FROM calendar_events WHERE team_id = '${TEAM_ID}' AND title = 'NVP pilot discussion'`,
     );
     expect(eventsAfterRetry.rows[0]?.count).toBe('1');
   });
@@ -10649,32 +10649,32 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const company = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Remember Jonne Granqvist and DFK',
+      title: 'Remember Riley Example and NVP',
       dedupeKey: 'mixed-local-ref-existing-relationship',
       items: [
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'Jonne Granqvist',
+          title: 'Riley Example',
           dedupeKey: 'mixed-local-ref-existing-relationship:person',
           proposedPayload: {
             type: 'person',
-            canonicalName: 'Jonne Granqvist',
-            localRef: 'jonne-granqvist',
+            canonicalName: 'Riley Example',
+            localRef: 'riley-example',
           },
         },
         {
           operation: 'create',
           targetKind: 'object_relationship',
-          title: 'Relate Jonne Granqvist and DFK',
+          title: 'Relate Riley Example and NVP',
           dedupeKey: 'mixed-local-ref-existing-relationship:relationship',
           proposedPayload: {
-            fromRef: 'jonne-granqvist',
+            fromRef: 'riley-example',
             toEntityId: company.id,
             kind: 'related',
           },
@@ -10692,7 +10692,7 @@ describe('suggestion scope', () => {
     expect(detail?.relationships).toEqual([
       expect.objectContaining({
         kind: 'related',
-        otherName: 'Jonne Granqvist',
+        otherName: 'Riley Example',
         otherType: 'person',
       }),
     ]);
@@ -13242,7 +13242,7 @@ describe('suggestion scope', () => {
         teamId: TEAM_ID,
         authorUserId: USER_ID,
         source: 'web',
-        contentText: 'Daily meeting: refine the FSLI scoping process.',
+        contentText: 'Daily meeting: refine the batch sizing process.',
         occurredAt: new Date('2026-06-25T13:08:00.000Z'),
         visibility: 'team',
       },
@@ -13258,10 +13258,10 @@ describe('suggestion scope', () => {
         {
           operation: 'create',
           targetKind: 'task',
-          title: 'Scope in all over-PM FSLIs even when netting below PM',
+          title: 'Include oversized batches even when the daily total is below quota',
           dedupeKey: 'task-create-ambiguous-invalid-source-event-id:item',
           proposedPayload: {
-            canonicalName: 'Scope in all over-PM FSLIs even when netting below PM',
+            canonicalName: 'Include oversized batches even when the daily total is below quota',
             status: 'todo',
             sourceEventId: 'daily-meeting',
           },
@@ -13287,7 +13287,7 @@ describe('suggestion scope', () => {
       `SELECT id, source_event_id
        FROM entities
        WHERE team_id = '${TEAM_ID}'
-         AND canonical_name = 'Scope in all over-PM FSLIs even when netting below PM'`,
+         AND canonical_name = 'Include oversized batches even when the daily total is below quota'`,
     );
     expect(result.rows[0]?.source_event_id).toBeNull();
 
@@ -13295,7 +13295,7 @@ describe('suggestion scope', () => {
     expect(detail?.provenance.whyThisExists).toEqual([
       expect.objectContaining({
         id: itemId,
-        title: 'Scope in all over-PM FSLIs even when netting below PM',
+        title: 'Include oversized batches even when the daily total is below quota',
       }),
     ]);
     expect(detail?.provenance.whyThisExists[0]?.evidence).toEqual(
@@ -13308,7 +13308,7 @@ describe('suggestion scope', () => {
         expect.objectContaining({
           rawEventId: secondRawEventId,
           source: 'web',
-          contentText: 'Daily meeting: refine the FSLI scoping process.',
+          contentText: 'Daily meeting: refine the batch sizing process.',
         }),
       ]),
     );
@@ -13333,7 +13333,7 @@ describe('suggestion scope', () => {
         teamId: TEAM_ID,
         authorUserId: REVIEWER_ID,
         source: 'web',
-        contentText: 'Private note: refine the FSLI scoping process.',
+        contentText: 'Private note: refine the batch sizing process.',
         occurredAt: new Date('2026-06-25T13:08:00.000Z'),
         visibility: 'private',
         visibilityOwnerUserId: REVIEWER_ID,
@@ -13530,7 +13530,7 @@ describe('suggestion scope', () => {
       teamId: TEAM_ID,
       authorUserId: USER_ID,
       source: 'web',
-      contentText: 'Daily meeting: refine the FSLI scoping process.',
+      contentText: 'Daily meeting: refine the batch sizing process.',
       occurredAt: new Date('2026-06-25T13:07:00.000Z'),
       visibility: 'team',
     });
@@ -13545,10 +13545,10 @@ describe('suggestion scope', () => {
         {
           operation: 'create',
           targetKind: 'task',
-          title: 'Refine FSLI scoping process',
+          title: 'Refine batch sizing process',
           dedupeKey: 'task-create-legacy-invalid-source-event-id:item',
           proposedPayload: {
-            canonicalName: 'Refine FSLI scoping process',
+            canonicalName: 'Refine batch sizing process',
             status: 'todo',
           },
         },
@@ -13561,7 +13561,7 @@ describe('suggestion scope', () => {
       .update(agentSuggestionItems)
       .set({
         proposedPayload: {
-          canonicalName: 'Refine FSLI scoping process',
+          canonicalName: 'Refine batch sizing process',
           status: 'todo',
           sourceEventId: 'daily-meeting',
         },
@@ -13574,7 +13574,7 @@ describe('suggestion scope', () => {
       `SELECT source_event_id
        FROM entities
        WHERE team_id = '${TEAM_ID}'
-         AND canonical_name = 'Refine FSLI scoping process'`,
+         AND canonical_name = 'Refine batch sizing process'`,
     );
     expect(result.rows[0]?.source_event_id).toBeNull();
   });

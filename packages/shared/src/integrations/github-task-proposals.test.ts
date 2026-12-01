@@ -74,16 +74,16 @@ function githubMergeEvent(): Parameters<typeof githubWorkItemFromIntegrationEven
   return {
     dedupKey: 'github:pr:10:merged',
     provider: 'github',
-    externalObjectId: 'timborovkov/audit-ai#10',
+    externalObjectId: 'example-org/cedar-ai#10',
     eventType: 'pr.merged',
     occurredAt: new Date('2026-06-01T12:00:00Z'),
     actor: { externalId: 'taylorbennett', name: 'taylorbennett' },
     contentText:
-      'GitHub PR timborovkov/audit-ai#10 — Fix theme system detection broken until page reload',
+      'GitHub PR example-org/cedar-ai#10 — Refresh the sample list when the filter changes',
     extra: {
       github: {
         type: 'pull_request',
-        repo: 'timborovkov/audit-ai',
+        repo: 'example-org/cedar-ai',
         number: 10,
         merged_at: '2026-06-01T12:00:00Z',
         state: 'closed',
@@ -92,11 +92,11 @@ function githubMergeEvent(): Parameters<typeof githubWorkItemFromIntegrationEven
     },
     objectMap: {
       type: 'task',
-      canonicalName: 'timborovkov/audit-ai#10: Fix theme system detection broken until page reload',
-      displayTitle: 'audit-ai: Fix theme system detection broken until page reload',
-      externalId: 'timborovkov/audit-ai#10',
+      canonicalName: 'example-org/cedar-ai#10: Refresh the sample list when the filter changes',
+      displayTitle: 'cedar-ai: Refresh the sample list when the filter changes',
+      externalId: 'example-org/cedar-ai#10',
       status: 'done',
-      aliases: ['PR-timborovkov/audit-ai-10'],
+      aliases: ['PR-example-org/cedar-ai-10'],
     },
   };
 }
@@ -155,7 +155,7 @@ describe('GitHub task proposal matching', () => {
       aliases: [],
       metadata: {
         integration_provider: 'github',
-        integration_external_id: 'timborovkov/audit-ai#10',
+        integration_external_id: 'example-org/cedar-ai#10',
       },
       status: 'todo',
       ownerUserId: null,
@@ -163,7 +163,7 @@ describe('GitHub task proposal matching', () => {
     };
     const titleTask = {
       id: '22222222-2222-4222-8222-222222222222',
-      canonicalName: 'Fix theme system detection broken until page reload in audit-ai PR #10',
+      canonicalName: 'Refresh the sample list when the filter changes in cedar-ai PR #10',
       aliases: [],
       metadata: {},
       status: 'todo',
@@ -201,7 +201,7 @@ describe('GitHub task proposal matching', () => {
     if (!workItem) throw new Error('expected work item');
     const first = {
       id: '33333333-3333-4333-8333-333333333333',
-      canonicalName: 'Fix theme system detection broken until page reload in audit-ai PR #10',
+      canonicalName: 'Refresh the sample list when the filter changes in cedar-ai PR #10',
       aliases: [],
       metadata: {},
       status: 'todo',
@@ -210,7 +210,7 @@ describe('GitHub task proposal matching', () => {
     };
     const second = {
       id: '44444444-4444-4444-8444-444444444444',
-      canonicalName: 'Fix theme system detection broken until page reload audit-ai#10 follow-up',
+      canonicalName: 'Refresh the sample list when the filter changes cedar-ai#10 follow-up',
       aliases: [],
       metadata: {},
       status: 'todo',
@@ -225,7 +225,7 @@ describe('GitHub task proposal matching', () => {
     if (!workItem) throw new Error('expected work item');
     const task = {
       id: '55555555-5555-4555-8555-555555555555',
-      canonicalName: 'Fix theme system detection broken until page reload in audit-ai PR #10',
+      canonicalName: 'Refresh the sample list when the filter changes in cedar-ai PR #10',
       aliases: [],
       metadata: {},
       status: 'todo',
@@ -261,24 +261,24 @@ describe('GitHub task proposal matching', () => {
     const workItem = githubWorkItemFromIntegrationEvent({
       dedupKey: 'github:pr:11:closed',
       provider: 'github',
-      externalObjectId: 'timborovkov/audit-ai#11',
+      externalObjectId: 'example-org/cedar-ai#11',
       eventType: 'pr.closed',
       occurredAt: new Date('2026-06-01T12:00:00Z'),
       actor: { externalId: 'taylorbennett', name: 'taylorbennett' },
-      contentText: 'GitHub PR timborovkov/audit-ai#11 — Abandoned experiment',
+      contentText: 'GitHub PR example-org/cedar-ai#11 — Abandoned experiment',
       extra: {
         github: {
           type: 'pull_request',
-          repo: 'timborovkov/audit-ai',
+          repo: 'example-org/cedar-ai',
           number: 11,
           state: 'closed',
         },
       },
       objectMap: {
         type: 'task',
-        canonicalName: 'timborovkov/audit-ai#11: Abandoned experiment',
-        displayTitle: 'audit-ai: Abandoned experiment',
-        externalId: 'timborovkov/audit-ai#11',
+        canonicalName: 'example-org/cedar-ai#11: Abandoned experiment',
+        displayTitle: 'cedar-ai: Abandoned experiment',
+        externalId: 'example-org/cedar-ai#11',
         status: 'cancelled',
       },
     });
@@ -288,7 +288,7 @@ describe('GitHub task proposal matching', () => {
         workItem,
         task: {
           id: '66666666-6666-4666-8666-666666666666',
-          canonicalName: 'Abandoned experiment in audit-ai PR #11',
+          canonicalName: 'Abandoned experiment in cedar-ai PR #11',
           aliases: [],
           metadata: {},
           status: 'todo',
@@ -311,11 +311,11 @@ describe('GitHub task proposal matching', () => {
         {
           provider: 'github',
           event_type: 'issue_comment.created',
-          external_object_id: 'timborovkov/audit-ai#10:comment:99',
+          external_object_id: 'example-org/cedar-ai#10:comment:99',
           actor: { externalId: 'taylorbennett', name: 'taylorbennett' },
           github: {
             type: 'issue_comment',
-            repo: 'timborovkov/audit-ai',
+            repo: 'example-org/cedar-ai',
             parent: { type: 'pull_request', number: 10 },
           },
         },
@@ -326,7 +326,7 @@ describe('GitHub task proposal matching', () => {
       githubWorkItemFromIntegrationEvent({
         dedupKey: 'github:review:1',
         provider: 'github',
-        externalObjectId: 'timborovkov/audit-ai#10:review:1',
+        externalObjectId: 'example-org/cedar-ai#10:review:1',
         eventType: 'pr.review.approved',
         occurredAt: new Date('2026-06-01T12:00:00Z'),
         actor: { externalId: 'taylorbennett', name: 'taylorbennett' },
@@ -334,7 +334,7 @@ describe('GitHub task proposal matching', () => {
         extra: {
           github: {
             type: 'review',
-            repo: 'timborovkov/audit-ai',
+            repo: 'example-org/cedar-ai',
             pr_number: 10,
             state: 'approved',
           },
@@ -381,20 +381,20 @@ describe('GitHub task proposal matching', () => {
 
   it('matches Monday captured-work completion by envelope objectMap aliases', () => {
     const workItem = capturedWorkItemFromIntegrationEvent({
-      dedupKey: 'monday:item:1771812728:done',
+      dedupKey: 'monday:item:9000000202:done',
       provider: 'monday',
       signalClass: 'captured_work',
-      externalObjectId: '1771812728',
+      externalObjectId: '9000000202',
       eventType: 'item.updated',
       occurredAt: new Date('2026-06-01T12:00:00Z'),
       contentText: 'Monday item updated on Faba-ext: login QA',
       objectMap: {
         type: 'task',
-        canonicalName: 'Monday record 1771812728: login QA',
+        canonicalName: 'Monday record 9000000202: login QA',
         displayTitle: 'login QA',
-        externalId: '1771812728',
+        externalId: '9000000202',
         status: 'done',
-        aliases: ['1771812728', 'monday:1771812728'],
+        aliases: ['9000000202', 'monday:9000000202'],
       },
     });
     if (!workItem) throw new Error('expected captured work item');
@@ -403,7 +403,7 @@ describe('GitHub task proposal matching', () => {
       {
         id: '77777777-7777-4777-8777-777777777777',
         canonicalName: 'Login QA',
-        aliases: ['1771812728'],
+        aliases: ['9000000202'],
         metadata: {},
         status: 'todo',
         ownerUserId: null,
@@ -450,17 +450,17 @@ describe('GitHub task proposal matching', () => {
       {
         provider: 'github',
         event_type: 'pr.merged',
-        external_object_id: 'timborovkov/audit-ai#88',
+        external_object_id: 'example-org/cedar-ai#88',
         actor: { externalId: 'taylorbennett', name: 'taylorbennett' },
         github: {
           type: 'pull_request',
-          repo: 'timborovkov/audit-ai',
+          repo: 'example-org/cedar-ai',
           number: 88,
           merged_at: '2026-06-02T09:00:00Z',
           assignees: [{ login: 'taylorbennett' }],
         },
       },
-      'GitHub PR timborovkov/audit-ai#88 — Fix command palette Engagements route 404',
+      'GitHub PR example-org/cedar-ai#88 — Fix broken link to the sample catalog',
     );
     expect(workItem).toMatchObject({
       kind: 'pull_request',
@@ -482,7 +482,7 @@ describe('GitHub task proposal persistence', () => {
     await applyDbMigrations(pg);
     db = drizzle(pg);
     await pg.exec(`
-      INSERT INTO teams (id, slug, name) VALUES ('${TEAM_ID}', 'audit-ai', 'AuditAI');
+      INSERT INTO teams (id, slug, name) VALUES ('${TEAM_ID}', 'cedar-ai', 'CedarAI');
       INSERT INTO users (id, email, name) VALUES
         ('${USER_ID}', 'taylor@example.com', 'Taylor Bennett'),
         ('${OTHER_USER_ID}', 'other@example.com', 'Other Person');
@@ -985,7 +985,7 @@ describe('GitHub task proposal persistence', () => {
       Array.from({ length: 500 }, (_, index) => ({
         teamId: TEAM_ID,
         type: 'task' as const,
-        canonicalName: `audit-ai historical work ${index}`,
+        canonicalName: `cedar-ai historical work ${index}`,
         status: 'done',
       })),
     );
@@ -995,7 +995,7 @@ describe('GitHub task proposal persistence', () => {
       .values({
         teamId: TEAM_ID,
         type: 'task',
-        canonicalName: 'Fix theme system detection broken until page reload in audit-ai PR #10',
+        canonicalName: 'Refresh the sample list when the filter changes in cedar-ai PR #10',
         status: 'todo',
       })
       .returning();
@@ -1008,16 +1008,16 @@ describe('GitHub task proposal persistence', () => {
         {
           dedupKey: 'github:pr:10:merged',
           provider: 'github',
-          externalObjectId: 'timborovkov/audit-ai#10',
+          externalObjectId: 'example-org/cedar-ai#10',
           eventType: 'pr.merged',
           occurredAt: new Date('2026-06-01T12:00:00Z'),
           actor: { externalId: 'taylorbennett', name: 'taylorbennett' },
           contentText:
-            'GitHub PR timborovkov/audit-ai#10 — Fix theme system detection broken until page reload',
+            'GitHub PR example-org/cedar-ai#10 — Refresh the sample list when the filter changes',
           extra: {
             github: {
               type: 'pull_request',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               number: 10,
               merged_at: '2026-06-01T12:00:00Z',
               state: 'closed',
@@ -1026,11 +1026,11 @@ describe('GitHub task proposal persistence', () => {
           objectMap: {
             type: 'task',
             canonicalName:
-              'timborovkov/audit-ai#10: Fix theme system detection broken until page reload',
-            displayTitle: 'audit-ai: Fix theme system detection broken until page reload',
-            externalId: 'timborovkov/audit-ai#10',
+              'example-org/cedar-ai#10: Refresh the sample list when the filter changes',
+            displayTitle: 'cedar-ai: Refresh the sample list when the filter changes',
+            externalId: 'example-org/cedar-ai#10',
             status: 'done',
-            aliases: ['PR-timborovkov/audit-ai-10'],
+            aliases: ['PR-example-org/cedar-ai-10'],
           },
         },
       ],
@@ -1041,7 +1041,7 @@ describe('GitHub task proposal persistence', () => {
         scope: 'github_task_proposal',
         teamId: TEAM_ID,
         integrationId: integration.id,
-        externalObjectId: 'timborovkov/audit-ai#10',
+        externalObjectId: 'example-org/cedar-ai#10',
       },
       { delayMs: GITHUB_TASK_PROPOSAL_COALESCE_MS },
     );
@@ -1092,7 +1092,7 @@ describe('GitHub task proposal persistence', () => {
       .values({
         teamId: TEAM_ID,
         type: 'task',
-        canonicalName: 'Fix sidebar nav targeting wrong workspace in audit-ai PR #12',
+        canonicalName: 'Keep sample list filters when switching tabs in cedar-ai PR #12',
         status: 'todo',
       })
       .returning();
@@ -1105,16 +1105,16 @@ describe('GitHub task proposal persistence', () => {
         {
           dedupKey: 'github:pr:12:merged',
           provider: 'github',
-          externalObjectId: 'timborovkov/audit-ai#12',
+          externalObjectId: 'example-org/cedar-ai#12',
           eventType: 'pr.merged',
           occurredAt: new Date('2026-06-01T12:00:00Z'),
           actor: { externalId: 'coworker', name: 'coworker' },
           contentText:
-            'GitHub PR timborovkov/audit-ai#12 — Fix sidebar nav targeting wrong workspace',
+            'GitHub PR example-org/cedar-ai#12 — Keep sample list filters when switching tabs',
           extra: {
             github: {
               type: 'pull_request',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               number: 12,
               merged_at: '2026-06-01T12:00:00Z',
               assignees: [{ login: 'coworker' }],
@@ -1122,9 +1122,9 @@ describe('GitHub task proposal persistence', () => {
           },
           objectMap: {
             type: 'task',
-            canonicalName: 'timborovkov/audit-ai#12: Fix sidebar nav targeting wrong workspace',
-            displayTitle: 'audit-ai: Fix sidebar nav targeting wrong workspace',
-            externalId: 'timborovkov/audit-ai#12',
+            canonicalName: 'example-org/cedar-ai#12: Keep sample list filters when switching tabs',
+            displayTitle: 'cedar-ai: Keep sample list filters when switching tabs',
+            externalId: 'example-org/cedar-ai#12',
             status: 'done',
           },
         },
@@ -1160,25 +1160,24 @@ describe('GitHub task proposal persistence', () => {
         {
           dedupKey: 'github:pr:88:merged',
           provider: 'github',
-          externalObjectId: 'timborovkov/audit-ai#88',
+          externalObjectId: 'example-org/cedar-ai#88',
           eventType: 'pr.merged',
           occurredAt: new Date('2026-06-02T09:00:00Z'),
           actor: { externalId: 'taylorbennett', name: 'taylorbennett' },
-          contentText:
-            'GitHub PR timborovkov/audit-ai#88 — Fix command palette Engagements route 404',
+          contentText: 'GitHub PR example-org/cedar-ai#88 — Fix broken link to the sample catalog',
           extra: {
             github: {
               type: 'pull_request',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               number: 88,
               merged_at: '2026-06-02T09:00:00Z',
             },
           },
           objectMap: {
             type: 'task',
-            canonicalName: 'timborovkov/audit-ai#88: Fix command palette Engagements route 404',
-            displayTitle: 'audit-ai: Fix command palette Engagements route 404',
-            externalId: 'timborovkov/audit-ai#88',
+            canonicalName: 'example-org/cedar-ai#88: Fix broken link to the sample catalog',
+            displayTitle: 'cedar-ai: Fix broken link to the sample catalog',
+            externalId: 'example-org/cedar-ai#88',
             status: 'done',
           },
         },
@@ -1192,7 +1191,7 @@ describe('GitHub task proposal persistence', () => {
       .values({
         teamId: TEAM_ID,
         type: 'task',
-        canonicalName: 'Fix command palette Engagements route 404 in audit-ai PR #88',
+        canonicalName: 'Fix broken link to the sample catalog in cedar-ai PR #88',
         status: 'todo',
       })
       .returning();
@@ -1267,10 +1266,10 @@ describe('GitHub task proposal persistence', () => {
       status: 'pending',
       operation: 'create',
       targetKind: 'task',
-      title: 'Fix theme system detection broken until page reload in audit-ai PR #10',
+      title: 'Refresh the sample list when the filter changes in cedar-ai PR #10',
       dedupeKey: 'pending-theme-create:item',
       proposedPayload: {
-        canonicalName: 'Fix theme system detection broken until page reload in audit-ai PR #10',
+        canonicalName: 'Refresh the sample list when the filter changes in cedar-ai PR #10',
         status: 'open',
       },
     });
@@ -1282,16 +1281,16 @@ describe('GitHub task proposal persistence', () => {
         {
           dedupKey: 'github:pr:10:merged',
           provider: 'github',
-          externalObjectId: 'timborovkov/audit-ai#10',
+          externalObjectId: 'example-org/cedar-ai#10',
           eventType: 'pr.merged',
           occurredAt: new Date('2026-06-01T12:00:00Z'),
           actor: { externalId: 'taylorbennett', name: 'taylorbennett' },
           contentText:
-            'GitHub PR timborovkov/audit-ai#10 — Fix theme system detection broken until page reload',
+            'GitHub PR example-org/cedar-ai#10 — Refresh the sample list when the filter changes',
           extra: {
             github: {
               type: 'pull_request',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               number: 10,
               merged_at: '2026-06-01T12:00:00Z',
               state: 'closed',
@@ -1300,11 +1299,11 @@ describe('GitHub task proposal persistence', () => {
           objectMap: {
             type: 'task',
             canonicalName:
-              'timborovkov/audit-ai#10: Fix theme system detection broken until page reload',
-            displayTitle: 'audit-ai: Fix theme system detection broken until page reload',
-            externalId: 'timborovkov/audit-ai#10',
+              'example-org/cedar-ai#10: Refresh the sample list when the filter changes',
+            displayTitle: 'cedar-ai: Refresh the sample list when the filter changes',
+            externalId: 'example-org/cedar-ai#10',
             status: 'done',
-            aliases: ['PR-timborovkov/audit-ai-10'],
+            aliases: ['PR-example-org/cedar-ai-10'],
           },
         },
       ],
@@ -1333,7 +1332,7 @@ describe('GitHub task proposal persistence', () => {
     const aliases = Object.hasOwn(pendingPayload, 'aliases')
       ? (pendingPayload as { aliases: unknown }).aliases
       : [];
-    expect(Array.isArray(aliases) ? aliases : []).toContain('PR-timborovkov/audit-ai-10');
+    expect(Array.isArray(aliases) ? aliases : []).toContain('PR-example-org/cedar-ai-10');
     const evidence = await db.select().from(agentSuggestionEvidence);
     expect(evidence).toHaveLength(1);
   });
@@ -1357,7 +1356,7 @@ describe('GitHub task proposal persistence', () => {
       .values({
         teamId: TEAM_ID,
         type: 'task',
-        canonicalName: 'Fix theme system detection broken until page reload in audit-ai PR #10',
+        canonicalName: 'Refresh the sample list when the filter changes in cedar-ai PR #10',
         status: 'todo',
       })
       .returning();
@@ -1370,16 +1369,16 @@ describe('GitHub task proposal persistence', () => {
         {
           dedupKey: 'github:pr:10:opened',
           provider: 'github',
-          externalObjectId: 'timborovkov/audit-ai#10',
+          externalObjectId: 'example-org/cedar-ai#10',
           eventType: 'pr.opened',
           occurredAt: new Date('2026-06-01T11:00:00Z'),
           actor: { externalId: 'taylorbennett', name: 'taylorbennett' },
           contentText:
-            'GitHub PR timborovkov/audit-ai#10 — Fix theme system detection broken until page reload',
+            'GitHub PR example-org/cedar-ai#10 — Refresh the sample list when the filter changes',
           extra: {
             github: {
               type: 'pull_request',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               number: 10,
               state: 'open',
             },
@@ -1387,11 +1386,11 @@ describe('GitHub task proposal persistence', () => {
           objectMap: {
             type: 'task',
             canonicalName:
-              'timborovkov/audit-ai#10: Fix theme system detection broken until page reload',
-            displayTitle: 'audit-ai: Fix theme system detection broken until page reload',
-            externalId: 'timborovkov/audit-ai#10',
+              'example-org/cedar-ai#10: Refresh the sample list when the filter changes',
+            displayTitle: 'cedar-ai: Refresh the sample list when the filter changes',
+            externalId: 'example-org/cedar-ai#10',
             status: 'open',
-            aliases: ['PR-timborovkov/audit-ai-10'],
+            aliases: ['PR-example-org/cedar-ai-10'],
           },
         },
       ],
@@ -1410,16 +1409,16 @@ describe('GitHub task proposal persistence', () => {
         {
           dedupKey: 'github:pr:10:merged',
           provider: 'github',
-          externalObjectId: 'timborovkov/audit-ai#10',
+          externalObjectId: 'example-org/cedar-ai#10',
           eventType: 'pr.merged',
           occurredAt: new Date('2026-06-01T12:00:00Z'),
           actor: { externalId: 'taylorbennett', name: 'taylorbennett' },
           contentText:
-            'GitHub PR timborovkov/audit-ai#10 — Fix theme system detection broken until page reload',
+            'GitHub PR example-org/cedar-ai#10 — Refresh the sample list when the filter changes',
           extra: {
             github: {
               type: 'pull_request',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               number: 10,
               merged_at: '2026-06-01T12:00:00Z',
               state: 'closed',
@@ -1428,11 +1427,11 @@ describe('GitHub task proposal persistence', () => {
           objectMap: {
             type: 'task',
             canonicalName:
-              'timborovkov/audit-ai#10: Fix theme system detection broken until page reload',
-            displayTitle: 'audit-ai: Fix theme system detection broken until page reload',
-            externalId: 'timborovkov/audit-ai#10',
+              'example-org/cedar-ai#10: Refresh the sample list when the filter changes',
+            displayTitle: 'cedar-ai: Refresh the sample list when the filter changes',
+            externalId: 'example-org/cedar-ai#10',
             status: 'done',
-            aliases: ['PR-timborovkov/audit-ai-10'],
+            aliases: ['PR-example-org/cedar-ai-10'],
           },
         },
       ],
@@ -1470,7 +1469,7 @@ describe('GitHub task proposal persistence', () => {
         type: 'task',
         canonicalName: 'Fix theme detection',
         status: 'todo',
-        aliases: ['timborovkov/audit-ai#10'],
+        aliases: ['example-org/cedar-ai#10'],
       })
       .returning();
     if (!task) throw new Error('missing task');
@@ -1483,7 +1482,7 @@ describe('GitHub task proposal persistence', () => {
       db: db as never,
       teamId: TEAM_ID,
       integrationId: integration.id,
-      externalObjectId: 'timborovkov/audit-ai#10',
+      externalObjectId: 'example-org/cedar-ai#10',
     });
     const automation = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
       skipMembershipCheck: true,
@@ -1514,9 +1513,9 @@ describe('GitHub task proposal persistence', () => {
       .values({
         teamId: TEAM_ID,
         type: 'task',
-        canonicalName: 'Document the audit seed contract in audit-ai issue #22',
+        canonicalName: 'Document the sample import format in cedar-ai issue #22',
         status: 'todo',
-        aliases: ['timborovkov/audit-ai#issue:22'],
+        aliases: ['example-org/cedar-ai#issue:22'],
       })
       .returning();
     if (!task) throw new Error('task insert failed');
@@ -1528,26 +1527,26 @@ describe('GitHub task proposal persistence', () => {
         {
           dedupKey: 'github:issue:22:closed',
           provider: 'github',
-          externalObjectId: 'timborovkov/audit-ai#issue:22',
+          externalObjectId: 'example-org/cedar-ai#issue:22',
           eventType: 'issue.closed',
           occurredAt: new Date('2026-06-03T12:00:00Z'),
           actor: { externalId: 'taylorbennett', name: 'taylorbennett' },
-          contentText: 'GitHub Issue timborovkov/audit-ai#22 — Document the audit seed contract',
+          contentText: 'GitHub Issue example-org/cedar-ai#22 — Document the sample import format',
           extra: {
             github: {
               type: 'issue',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               number: 22,
               state: 'closed',
             },
           },
           objectMap: {
             type: 'task',
-            canonicalName: 'timborovkov/audit-ai#issue:22: Document the audit seed contract',
-            displayTitle: 'audit-ai: Document the audit seed contract',
-            externalId: 'timborovkov/audit-ai#issue:22',
+            canonicalName: 'example-org/cedar-ai#issue:22: Document the sample import format',
+            displayTitle: 'cedar-ai: Document the sample import format',
+            externalId: 'example-org/cedar-ai#issue:22',
             status: 'done',
-            aliases: ['ISSUE-timborovkov/audit-ai-22'],
+            aliases: ['ISSUE-example-org/cedar-ai-22'],
           },
         },
       ],

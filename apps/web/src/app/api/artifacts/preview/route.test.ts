@@ -157,7 +157,7 @@ beforeEach(() => {
       visibility: 'team',
       authorUserId: null,
       sourceMetadata: {
-        tg_chat_title: 'AuditAI Founders',
+        tg_chat_title: 'CedarAI Founders',
         tg_sender_name: 'Casey',
         tg_username: 'casey',
       },
@@ -355,11 +355,11 @@ describe('POST /api/artifacts/preview', () => {
     expect(response.status).toBe(200);
     const body = await response.text();
     expect(body).toContain('"title":"Telegram from Cameron (Casey, @casey)"');
-    expect(body).toContain('"subtitle":"AuditAI Founders');
+    expect(body).toContain('"subtitle":"CedarAI Founders');
     expect(body).toContain('"badges":["Telegram"]');
     expect(body).toContain('"label":"Source","value":"Telegram"');
     expect(body).toContain('"label":"Sender","value":"Cameron (Casey, @casey)"');
-    expect(body).toContain('"label":"Conversation","value":"AuditAI Founders"');
+    expect(body).toContain('"label":"Conversation","value":"CedarAI Founders"');
     expect(body).toContain('"label":"Open on Timeline"');
     expect(body).toContain(`/app/timeline?event=${IDS.event}#ev-${IDS.event}`);
     expect(body).toContain('"original":');

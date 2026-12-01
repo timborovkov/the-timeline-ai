@@ -87,7 +87,7 @@ beforeEach(() => {
   fakes.getFirstRun.mockResolvedValue(null);
   fakes.auth.mockResolvedValue({ user: { id: 'user-1' } });
   fakes.resolveActiveTeam.mockResolvedValue({
-    active: { teamId: 'team-1', teamName: 'AuditAI' },
+    active: { teamId: 'team-1', teamName: 'CedarAI' },
   });
   fakes.getApprovalItemCounts.mockResolvedValue({ failed: 4, pending: 0 });
   fakes.getCalendarSettings.mockResolvedValue({ defaultTimezone: 'UTC' });

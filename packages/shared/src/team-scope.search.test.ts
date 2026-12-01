@@ -730,13 +730,13 @@ describe('withTeam timeline semantic search', () => {
       INSERT INTO raw_events
         (id, team_id, author_user_id, visibility_owner_user_id, source, content_text, occurred_at, visibility, visibility_user_ids, source_metadata)
       VALUES
-        ('${WORKFLOW_CI_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow "CI" #1603 on timborovkov/audit-ai success', '2026-06-27T18:32:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb),
-        ('${WORKFLOW_METADATA_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow run #1604 on timborovkov/audit-ai success', '2026-06-27T18:40:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","workflow_name":"CI","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main","workflow_name":"CI"}}'::jsonb),
-        ('${WORKFLOW_DEPLOY_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow "Deploy" #44 on timborovkov/audit-ai success', '2026-06-27T18:36:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb);
+        ('${WORKFLOW_CI_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow "CI" #1603 on example-org/cedar-ai success', '2026-06-27T18:32:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb),
+        ('${WORKFLOW_METADATA_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow run #1604 on example-org/cedar-ai success', '2026-06-27T18:40:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","workflow_name":"CI","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main","workflow_name":"CI"}}'::jsonb),
+        ('${WORKFLOW_DEPLOY_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow "Deploy" #44 on example-org/cedar-ai success', '2026-06-27T18:36:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb);
     `);
 
     const plan = timelineMomentLookupPlan(
-      'moment:integration:github:workflow_run:timborovkov/audit-ai:CI:main:2026-06-27',
+      'moment:integration:github:workflow_run:example-org/cedar-ai:CI:main:2026-06-27',
     );
     expect(plan).not.toBeNull();
     if (!plan) throw new Error('Expected GitHub workflow moment lookup plan');

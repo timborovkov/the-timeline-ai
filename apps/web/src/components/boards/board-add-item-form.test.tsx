@@ -99,7 +99,7 @@ describe('BoardAddItemForm', () => {
             id: 'object-1',
             canonicalName: 'MyAuditor',
             type: 'company',
-            aliases: ['AuditAI'],
+            aliases: ['CedarAI'],
           }),
           objectRow({ id: 'object-2', canonicalName: 'Subcontracting', type: 'topic' }),
         ],
@@ -148,7 +148,7 @@ describe('BoardAddItemForm', () => {
       id: 'object-1',
       canonicalName: 'MyAuditor',
       type: 'company',
-      aliases: ['AuditAI'],
+      aliases: ['CedarAI'],
     });
     fakes.addBoardItemAction.mockResolvedValue({
       ok: true,

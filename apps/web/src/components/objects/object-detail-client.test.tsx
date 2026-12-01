@@ -694,14 +694,14 @@ describe('ObjectDetailClient', () => {
       detail: {
         ...detail,
         type: 'company',
-        canonicalName: 'DFK',
+        canonicalName: 'NVP',
         connectedWork: {
           openTasks: [
             {
               ...detail,
               id: 'task-1',
               type: 'task',
-              canonicalName: 'Send message to DFK with proposed meeting times',
+              canonicalName: 'Send message to NVP with proposed meeting times',
               status: 'todo',
               assigneeUserId: 'user-mika',
             },
@@ -711,7 +711,7 @@ describe('ObjectDetailClient', () => {
               ...detail,
               id: 'task-2',
               type: 'task',
-              canonicalName: 'Send pilot times to DFK',
+              canonicalName: 'Send pilot times to NVP',
               status: 'done',
             },
           ],
@@ -720,7 +720,7 @@ describe('ObjectDetailClient', () => {
           calendarEvents: [
             {
               id: 'calendar-1',
-              title: 'Meeting with DFK Finland Oy',
+              title: 'Meeting with NVP Example Ltd',
               startAt: new Date('2026-06-17T12:00:00.000Z'),
               endAt: new Date('2026-06-17T13:00:00.000Z'),
               showAs: 'busy',
@@ -730,7 +730,7 @@ describe('ObjectDetailClient', () => {
             {
               id: 'event-1',
               source: 'web',
-              contentText: 'Jonne from DFK discussed the pilot scope.',
+              contentText: 'Riley from NVP discussed the pilot scope.',
               reason: 'Possible discussion · matching wording',
               startMs: 65000,
               occurredAt: new Date('2026-06-16T10:00:00.000Z'),
@@ -739,7 +739,7 @@ describe('ObjectDetailClient', () => {
           objects: [
             {
               id: 'person-1',
-              canonicalName: 'Jonne Granqvist',
+              canonicalName: 'Riley Example',
               type: 'person',
               factCount: 2,
             },
@@ -760,7 +760,7 @@ describe('ObjectDetailClient', () => {
             {
               suggestionId: 'suggestion-1',
               itemId: 'approval-item-1',
-              title: 'Merge DFK Finland Oy into DFK',
+              title: 'Merge NVP Example Ltd into NVP',
               operation: 'merge',
               targetKind: 'object_merge',
               createdAt: new Date('2026-06-16T10:00:00.000Z'),
@@ -777,9 +777,9 @@ describe('ObjectDetailClient', () => {
           links: [
             {
               id: 'link-1',
-              canonicalName: 'example.com/dfk',
-              canonicalUrl: 'https://example.com/dfk',
-              displayUrl: 'example.com/dfk',
+              canonicalName: 'example.com/nvp',
+              canonicalUrl: 'https://example.com/nvp',
+              displayUrl: 'example.com/nvp',
               domain: 'example.com',
               provider: null,
               updatedAt: new Date('2026-06-16T11:00:00.000Z'),
@@ -801,21 +801,21 @@ describe('ObjectDetailClient', () => {
       members: [{ id: 'user-mika', label: 'Mika Product' }],
     });
 
-    expect(html).toContain('Send message to DFK with proposed meeting times');
-    expect(html).toContain('Meeting with DFK Finland Oy');
-    expect(html).toContain('Jonne from DFK discussed the pilot scope.');
+    expect(html).toContain('Send message to NVP with proposed meeting times');
+    expect(html).toContain('Meeting with NVP Example Ltd');
+    expect(html).toContain('Riley from NVP discussed the pilot scope.');
     expect(html).toContain('Possible discussion · matching wording · 1:05');
     expect(html).not.toContain('Timeline moments');
-    expect(html).toContain('Jonne Granqvist');
+    expect(html).toContain('Riley Example');
     expect(html).toContain('Pilot pipeline');
     expect(html).toContain('Open 1 · Done 1');
     expect(html).toContain('Recent history');
     expect(html).toContain('Mika Product');
     expect(html).toContain('Add a task');
-    expect(html).not.toContain('Merge DFK Finland Oy into DFK');
+    expect(html).not.toContain('Merge NVP Example Ltd into NVP');
     expect(html).not.toContain('/app/approvals');
-    expect(html).toContain('Send pilot times to DFK');
-    expect(html).toContain('example.com/dfk');
+    expect(html).toContain('Send pilot times to NVP');
+    expect(html).toContain('example.com/nvp');
     expect(html).toContain('pilot-photo.png');
     expect(html).toContain('AgACAgQ…wADPAQ.jpg');
     expect(html).toContain(
@@ -872,7 +872,7 @@ describe('ObjectDetailClient', () => {
   });
 
   it('shows connected open tasks once on the object detail page', () => {
-    const taskTitle = 'Send message to DFK with proposed meeting times';
+    const taskTitle = 'Send message to NVP with proposed meeting times';
     const html = renderObjectDetail({
       detail: {
         ...detail,
@@ -980,7 +980,7 @@ describe('ObjectDetailClient', () => {
         summary: {
           status: 'ready',
           summary: {
-            overview: 'DFK has a confirmed June 30 pilot discussion.',
+            overview: 'NVP has a confirmed June 30 pilot discussion.',
             overviewSourceRefs: [{ kind: 'fact', id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }],
             currentState: [
               {
@@ -995,7 +995,7 @@ describe('ObjectDetailClient', () => {
             openQuestions: [],
             conflicts: [],
           },
-          plainText: 'DFK has a confirmed June 30 pilot discussion.',
+          plainText: 'NVP has a confirmed June 30 pilot discussion.',
           sourceRefs: [{ kind: 'fact', id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }],
           sourceCounts: {
             fields: 2,
@@ -1019,7 +1019,7 @@ describe('ObjectDetailClient', () => {
     });
 
     expect(html.indexOf('Summary')).toBeLessThan(html.indexOf('Evidence'));
-    expect(html).toContain('DFK has a confirmed June 30 pilot discussion.');
+    expect(html).toContain('NVP has a confirmed June 30 pilot discussion.');
     expect(html).toContain('Timing');
     expect(html.match(/aria-label="Citation 1"/g)?.length).toBe(2);
     expect(html).toContain('aria-label="Citation 2"');

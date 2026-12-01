@@ -468,15 +468,15 @@ describe('processExtractJobForTests', () => {
     const rawEventId = '34343434-3434-4434-8434-343434343434';
     await seedEvent(db, {
       id: rawEventId,
-      text: 'The AuditAI team has a meeting scheduled for Monday.',
+      text: 'The CedarAI team has a meeting scheduled for Monday.',
     });
     const testIO = io({
       chatStructured: modelWithFacts([
         {
-          text: 'The AuditAI team has a meeting scheduled for Monday.',
+          text: 'The CedarAI team has a meeting scheduled for Monday.',
           confidence: 0.7,
           entities: [
-            { name: 'AuditAI', type: 'project', role: 'subject' },
+            { name: 'CedarAI', type: 'project', role: 'subject' },
             { name: 'Monday meeting', type: 'topic', role: 'topic' },
           ],
         },
@@ -488,14 +488,14 @@ describe('processExtractJobForTests', () => {
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const factRows = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
-    expect(factRows[0]?.statement).toBe('The AuditAI team has a meeting scheduled for Monday.');
+    expect(factRows[0]?.statement).toBe('The CedarAI team has a meeting scheduled for Monday.');
   });
 
   it('carries a retried legacy extraction through embed jobs into Qdrant upserts', async () => {
     const rawEventId = '35353535-3535-4535-8535-353535353535';
     await seedEvent(db, {
       id: rawEventId,
-      text: 'The AuditAI team has a meeting scheduled for Monday.',
+      text: 'The CedarAI team has a meeting scheduled for Monday.',
     });
     const embedJobs: { rawEventId: string; teamId: string; factId?: string }[] = [];
     const enqueueEmbedJob = vi.fn((job: queue.EmbedJobData): Promise<void> => {
@@ -510,10 +510,10 @@ describe('processExtractJobForTests', () => {
     const testIO = io({
       chatStructured: modelWithFacts([
         {
-          text: 'The AuditAI team has a meeting scheduled for Monday.',
+          text: 'The CedarAI team has a meeting scheduled for Monday.',
           confidence: 0.7,
           entities: [
-            { name: 'AuditAI', type: 'project', role: 'subject' },
+            { name: 'CedarAI', type: 'project', role: 'subject' },
             { name: 'Monday meeting', type: 'topic', role: 'topic' },
           ],
         },
@@ -718,7 +718,7 @@ describe('processExtractJobForTests', () => {
     await seedEvent(db, {
       id: rawEventId,
       source: 'integration',
-      text: 'GitHub PR timborovkov/audit-ai#88 — Fix command palette Engagements route 404',
+      text: 'GitHub PR example-org/cedar-ai#88 — Fix broken link to the sample catalog',
       metadata: {
         provider: 'github',
         integration_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
@@ -811,7 +811,7 @@ describe('processExtractJobForTests', () => {
     await seedEvent(db, {
       id: rawEventId,
       source: 'integration',
-      text: 'GitHub PR timborovkov/audit-ai#91 updated',
+      text: 'GitHub PR example-org/cedar-ai#91 updated',
       metadata: {
         provider: 'github',
         integration_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',

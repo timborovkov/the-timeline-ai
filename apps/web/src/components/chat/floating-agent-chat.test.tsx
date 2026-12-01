@@ -76,7 +76,7 @@ const { FloatingAgentChat } = await import('./floating-agent-chat.js');
 function renderChat() {
   return render(
     <ChatViewProvider>
-      <FloatingAgentChat teamId="team-1" teamName="AuditAI" />
+      <FloatingAgentChat teamId="team-1" teamName="CedarAI" />
     </ChatViewProvider>,
   );
 }
@@ -215,7 +215,7 @@ describe('FloatingAgentChat', () => {
 
     const { rerender } = render(
       <ChatViewProvider>
-        <FloatingAgentChat teamId="team-1" teamName="AuditAI" />
+        <FloatingAgentChat teamId="team-1" teamName="CedarAI" />
       </ChatViewProvider>,
     );
     await user.click(screen.getByRole('button', { name: /Open floating agent chat/ }));
@@ -226,7 +226,7 @@ describe('FloatingAgentChat', () => {
     fakes.loadChatSessionAction.mockClear();
     rerender(
       <ChatViewProvider>
-        <FloatingAgentChat teamId="team-2" teamName="AuditAI" />
+        <FloatingAgentChat teamId="team-2" teamName="CedarAI" />
       </ChatViewProvider>,
     );
     await user.click(screen.getByRole('button', { name: /Open floating agent chat/ }));
@@ -266,7 +266,7 @@ describe('FloatingAgentChat', () => {
     fakes.searchParams.mockReturnValue(new URLSearchParams());
     rerender(
       <ChatViewProvider>
-        <FloatingAgentChat teamId="team-1" teamName="AuditAI" />
+        <FloatingAgentChat teamId="team-1" teamName="CedarAI" />
       </ChatViewProvider>,
     );
 
@@ -288,7 +288,7 @@ describe('FloatingAgentChat', () => {
     fakes.searchParams.mockReturnValue(new URLSearchParams());
     rerender(
       <ChatViewProvider>
-        <FloatingAgentChat teamId="team-1" teamName="AuditAI" />
+        <FloatingAgentChat teamId="team-1" teamName="CedarAI" />
       </ChatViewProvider>,
     );
     expect(screen.queryByRole('button', { name: /Open floating agent chat/ })).toBeNull();
@@ -296,7 +296,7 @@ describe('FloatingAgentChat', () => {
     fakes.pathname.mockReturnValue('/app/connections');
     rerender(
       <ChatViewProvider>
-        <FloatingAgentChat teamId="team-1" teamName="AuditAI" />
+        <FloatingAgentChat teamId="team-1" teamName="CedarAI" />
       </ChatViewProvider>,
     );
     await user.click(screen.getByRole('button', { name: /Open floating agent chat/ }));
@@ -328,7 +328,7 @@ describe('FloatingAgentChat', () => {
     fakes.pathname.mockReturnValue('/app/chat');
     rerender(
       <ChatViewProvider>
-        <FloatingAgentChat teamId="team-1" teamName="AuditAI" />
+        <FloatingAgentChat teamId="team-1" teamName="CedarAI" />
       </ChatViewProvider>,
     );
     expect(screen.queryByRole('button', { name: /Open floating agent chat/ })).toBeNull();

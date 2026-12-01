@@ -847,9 +847,9 @@ describe('TaskBoard', () => {
           whyThisExists: [
             {
               id: 'origin-1',
-              title: 'Fix M-14 effectOnTotalAssets sign',
+              title: 'Fix sample counter direction',
               reason:
-                'Cursor Bugbot flagged a Medium-severity defect: M-14’s effectOnTotalAssets is +2_100 but should be -2_100.',
+                'A reviewer flagged a counter error: the sample counter increases when a row is removed.',
               operation: 'create',
               targetKind: 'task',
               createdAt: new Date('2026-08-10T10:00:00.000Z'),
@@ -874,7 +874,7 @@ describe('TaskBoard', () => {
       />,
     );
 
-    expect(screen.getByText(/Cursor Bugbot flagged a Medium-severity defect/)).toBeTruthy();
+    expect(screen.getByText(/A reviewer flagged a counter error/)).toBeTruthy();
     expect(screen.getByText('Related context')).toBeTruthy();
     expect(screen.getByRole('link', { name: /example.com\/pilot/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Pilot brief.pdf' })).toBeTruthy();

@@ -219,7 +219,7 @@ describe('pruneDocumentExtractSnapshots', () => {
       { name: `${DOCUMENT_EXTRACT_SNAPSHOT_PREFIX}-dddddddddddd`, createdAt: '2026-08-01' },
       { name: `${DOCUMENT_EXTRACT_SNAPSHOT_PREFIX}-eeeeeeeeeeee`, createdAt: '2026-07-31' },
       { name: DOCUMENT_EXTRACT_SNAPSHOT_PREFIX, createdAt: '2026-07-30' },
-      { name: 'auditai-sandbox-v4', createdAt: '2026-07-29' },
+      { name: 'cedarai-sandbox-v4', createdAt: '2026-07-29' },
     ];
     const deleteFn = vi.fn();
     const listSandboxes = vi.fn().mockImplementation(async function* (query: {

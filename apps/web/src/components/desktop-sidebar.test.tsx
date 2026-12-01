@@ -70,8 +70,8 @@ const { SIDEBAR_PREFERENCE_BOOTSTRAP, persistSidebarExpanded, sidebarExpandedFro
 describe('DesktopSidebar', () => {
   const active: TeamMembership = {
     teamId: 'team-1',
-    teamName: 'AuditAI',
-    teamSlug: 'auditai',
+    teamName: 'CedarAI',
+    teamSlug: 'cedarai',
     role: 'owner',
   };
 

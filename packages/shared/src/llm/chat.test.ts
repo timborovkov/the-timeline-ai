@@ -214,7 +214,7 @@ describe('chatStructured', () => {
       {
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
-        prompt: 'Extract facts from: The AuditAI team has a meeting scheduled for Monday.',
+        prompt: 'Extract facts from: The CedarAI team has a meeting scheduled for Monday.',
         instructions: EXTRACTION_SYSTEM_PROMPT,
       },
       {
@@ -222,10 +222,10 @@ describe('chatStructured', () => {
           JSON.stringify({
             facts: [
               {
-                text: 'The AuditAI team has a meeting scheduled for Monday.',
+                text: 'The CedarAI team has a meeting scheduled for Monday.',
                 confidence: 0.7,
                 entities: [
-                  { name: 'AuditAI', type: 'project', role: 'subject' },
+                  { name: 'CedarAI', type: 'project', role: 'subject' },
                   { name: 'Monday meeting', type: 'topic', role: 'topic' },
                 ],
               },
@@ -236,10 +236,10 @@ describe('chatStructured', () => {
     );
 
     expect(result.object.facts[0]).toEqual({
-      statement: 'The AuditAI team has a meeting scheduled for Monday.',
+      statement: 'The CedarAI team has a meeting scheduled for Monday.',
       confidence: 0.7,
       mentions: [
-        { name: 'AuditAI', type: 'project', role: 'subject' },
+        { name: 'CedarAI', type: 'project', role: 'subject' },
         { name: 'Monday meeting', type: 'topic', role: 'topic' },
       ],
     });
@@ -372,7 +372,7 @@ describe('chatStructured', () => {
                   content: JSON.stringify({
                     facts: [
                       {
-                        statement: 'Cameron Vale shared a Google Drive folder for AuditAI.',
+                        statement: 'Cameron Vale shared a Google Drive folder for CedarAI.',
                         confidence: 1,
                         mentions: [
                           {
@@ -400,7 +400,7 @@ describe('chatStructured', () => {
       {
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
-        prompt: 'Extract facts from: Cameron Vale shared a Google Drive folder for AuditAI.',
+        prompt: 'Extract facts from: Cameron Vale shared a Google Drive folder for CedarAI.',
         instructions: EXTRACTION_SYSTEM_PROMPT,
       },
       { fetch: fetchStub },
@@ -408,7 +408,7 @@ describe('chatStructured', () => {
 
     expect(result.model).toBe(TIMELINE_MODELS.extraction.id);
     expect(result.object.facts[0]).toMatchObject({
-      statement: 'Cameron Vale shared a Google Drive folder for AuditAI.',
+      statement: 'Cameron Vale shared a Google Drive folder for CedarAI.',
       mentions: [{ name: 'Cameron Vale', type: 'person', role: 'subject' }],
     });
     expect(requests).toHaveLength(1);

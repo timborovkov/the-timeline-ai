@@ -42,12 +42,12 @@ function makeScope() {
         dueAt: null,
         summary: {
           summary: {
-            overview: 'Otto is part of the AuditAI pilot plan.',
+            overview: 'Otto is part of the CedarAI pilot plan.',
             overviewSourceRefs: [{ kind: 'timeline_event', id: EVENT_ID }],
             currentState: [
               {
                 label: 'Pilot',
-                text: 'Otto is connected to AuditAI pilot planning.',
+                text: 'Otto is connected to CedarAI pilot planning.',
                 sourceRefs: [
                   { kind: 'timeline_event', id: EVENT_ID },
                   { kind: 'field', id: 'status' },
@@ -89,7 +89,7 @@ function makeScope() {
         facts: [
           {
             id: 'fact-1',
-            statement: 'Otto is connected to AuditAI pilot planning.',
+            statement: 'Otto is connected to CedarAI pilot planning.',
             confidence: 0.9,
             rawEventId: EVENT_ID,
           },
@@ -112,7 +112,7 @@ function makeScope() {
             displayName: 'Casey',
             handle: 'U-MIKU',
             externalId: 'U-MIKU',
-            provider: 'auditai',
+            provider: 'cedarai',
           },
           resolvedSenderObject: {
             id: '12121212-1212-4121-8121-121212121212',
@@ -334,11 +334,11 @@ describe('retrieveWorkspaceContext', () => {
       citation: `[ent:${OBJECT_ID}]`,
       name: 'Otto Silventola',
       summary: {
-        overview: 'Otto is part of the AuditAI pilot plan.',
+        overview: 'Otto is part of the CedarAI pilot plan.',
         current_state: [
           {
             label: 'Pilot',
-            text: 'Otto is connected to AuditAI pilot planning.',
+            text: 'Otto is connected to CedarAI pilot planning.',
             citations: [`[ev:${EVENT_ID}]`],
           },
         ],
@@ -408,7 +408,7 @@ describe('retrieveWorkspaceContext', () => {
         'cluster-support': {
           id: 'cluster-support',
           artifactType: 'project',
-          canonicalName: 'AuditAI pilot',
+          canonicalName: 'CedarAI pilot',
           status: 'active',
           relatedEvidence: [
             {

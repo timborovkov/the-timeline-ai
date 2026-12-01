@@ -114,8 +114,8 @@ Shared variables for `web` and `worker` (not the credential-thin `document-extra
     SENTRY_TRACES_SAMPLE_RATE=0
     SENTRY_PROFILES_SAMPLE_RATE=0
     SENTRY_AUTH_TOKEN=<sentry source map upload token>
-    SENTRY_ORG=irmin-dw
-    SENTRY_PROJECT=the-timeline-ai
+    SENTRY_ORG=<sentry organization slug>
+    SENTRY_PROJECT=<sentry project slug>
     SENTRY_RELEASE=<deployed git sha, optional>
     GOOGLE_CLIENT_ID=<google oauth client id; shared by sign-in and Drive>
     GOOGLE_CLIENT_SECRET=<google oauth client secret>

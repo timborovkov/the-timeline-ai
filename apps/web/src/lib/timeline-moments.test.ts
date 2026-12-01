@@ -344,14 +344,14 @@ describe('timeline moment grouping', () => {
           id: 'workflow-1',
           source: 'integration',
           occurredAt: '2026-05-28T10:01:00.000Z',
-          contentText: 'GitHub workflow "CI" #1601 on timborovkov/audit-ai success',
+          contentText: 'GitHub workflow "CI" #1601 on example-org/cedar-ai success',
           sourceMetadata: {
             provider: 'github',
             event_type: 'workflow_run.success',
-            external_object_id: 'timborovkov/audit-ai#workflow_run:1601',
+            external_object_id: 'example-org/cedar-ai#workflow_run:1601',
             github: {
               type: 'workflow_run',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               head_branch: 'main',
             },
           },
@@ -360,14 +360,14 @@ describe('timeline moment grouping', () => {
           id: 'workflow-2',
           source: 'integration',
           occurredAt: '2026-05-28T10:12:00.000Z',
-          contentText: 'GitHub workflow "CI" #1602 on timborovkov/audit-ai success',
+          contentText: 'GitHub workflow "CI" #1602 on example-org/cedar-ai success',
           sourceMetadata: {
             provider: 'github',
             event_type: 'workflow_run.success',
-            external_object_id: 'timborovkov/audit-ai#workflow_run:1602',
+            external_object_id: 'example-org/cedar-ai#workflow_run:1602',
             github: {
               type: 'workflow_run',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               head_branch: 'main',
             },
           },
@@ -379,7 +379,7 @@ describe('timeline moment grouping', () => {
 
     expect(moments).toHaveLength(2);
     expect(moments[0]?.kind).toBe('ci_deploy');
-    expect(moments[0]?.title).toBe('CI passed on timborovkov/audit-ai · main');
+    expect(moments[0]?.title).toBe('CI passed on example-org/cedar-ai · main');
     expect(moments[0]?.subtitle).toBe('GitHub · workflow run success · 1 event');
     expect(moments[0]?.grouping.strategy).toBe('provider_workflow_run');
   });
@@ -394,7 +394,7 @@ describe('timeline moment grouping', () => {
             'Attached image AgACAgQAAyEFAATcv6dYAAIBuWo4jeyMZiYwKT1k92NCNuPTCoTcAALpDWsbBCfJUUAcqaMvf4JYAQADAgADdwADPAQ.jpg',
           sourceMetadata: {
             tg_chat_id: 'chat-1',
-            tg_chat_title: 'AuditAI',
+            tg_chat_title: 'CedarAI',
             tg_sender_name: 'Otto',
           },
         }),
@@ -534,7 +534,7 @@ describe('timeline moment grouping', () => {
           occurredAt: '2026-05-28T10:01:00.000Z',
           sourceMetadata: {
             tg_chat_id: 'chat-1',
-            tg_chat_title: 'AuditAI',
+            tg_chat_title: 'CedarAI',
             tg_sender_name: 'Otto Silventola',
           },
           contentText: 'Here is the screenshot',
@@ -560,7 +560,7 @@ describe('timeline moment grouping', () => {
     expect(moments).toHaveLength(1);
     expect(moments[0]?.sourceLabel).toBe('Telegram');
     expect(moments[0]?.actorLabel).toBe('Otto Silventola');
-    expect(moments[0]?.contextLabel).toBe('AuditAI');
+    expect(moments[0]?.contextLabel).toBe('CedarAI');
     expect(moments[0]?.rawEvents.map((event) => event.id).sort()).toEqual([
       'doc-child',
       'tg-parent',
@@ -615,7 +615,7 @@ describe('timeline moment grouping', () => {
           sourceMetadata: {
             tg_sender_name: 'Otto Silventola',
             tg_username: 'otto',
-            tg_chat_title: 'AuditAI',
+            tg_chat_title: 'CedarAI',
           },
         }),
       ],
@@ -624,7 +624,7 @@ describe('timeline moment grouping', () => {
     );
 
     expect(moments[0]?.actorLabel).toBe('Otto Silventola');
-    expect(moments[0]?.contextLabel).toBe('AuditAI');
+    expect(moments[0]?.contextLabel).toBe('CedarAI');
   });
 
   it('uses the best Telegram sender label for bundled moments', () => {
@@ -636,7 +636,7 @@ describe('timeline moment grouping', () => {
           occurredAt: '2026-05-28T10:03:00.000Z',
           sourceMetadata: {
             tg_chat_id: 'chat-1',
-            tg_chat_title: 'AuditAI',
+            tg_chat_title: 'CedarAI',
             tg_user_id: 7503673734,
           },
           contentText: 'Ok',
@@ -647,7 +647,7 @@ describe('timeline moment grouping', () => {
           occurredAt: '2026-05-28T10:01:00.000Z',
           sourceMetadata: {
             tg_chat_id: 'chat-1',
-            tg_chat_title: 'AuditAI',
+            tg_chat_title: 'CedarAI',
             tg_user_id: 7503673734,
             tg_username: '@ottosilventola',
           },
@@ -671,7 +671,7 @@ describe('timeline moment grouping', () => {
           occurredAt: '2026-05-28T10:03:00.000Z',
           sourceMetadata: {
             tg_chat_id: 'chat-1',
-            tg_chat_title: 'AuditAI',
+            tg_chat_title: 'CedarAI',
             tg_user_id: 7503673734,
           },
           contentText: 'Ok',
@@ -682,7 +682,7 @@ describe('timeline moment grouping', () => {
           occurredAt: '2026-05-28T10:01:00.000Z',
           sourceMetadata: {
             tg_chat_id: 'chat-1',
-            tg_chat_title: 'AuditAI',
+            tg_chat_title: 'CedarAI',
             tg_user_id: 12345,
             tg_username: 'cameronvale',
           },
@@ -706,7 +706,7 @@ describe('timeline moment grouping', () => {
           occurredAt: '2026-05-28T10:03:00.000Z',
           sourceMetadata: {
             tg_chat_id: 'chat-1',
-            tg_chat_title: 'AuditAI',
+            tg_chat_title: 'CedarAI',
             tg_user_id: 7503673734,
             tg_sender_name: 'Telegram sender',
           },
@@ -718,7 +718,7 @@ describe('timeline moment grouping', () => {
           occurredAt: '2026-05-28T10:01:00.000Z',
           sourceMetadata: {
             tg_chat_id: 'chat-1',
-            tg_chat_title: 'AuditAI',
+            tg_chat_title: 'CedarAI',
             tg_user_id: 7503673734,
             tg_username: 'ottosilventola',
           },

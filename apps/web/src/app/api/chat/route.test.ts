@@ -941,7 +941,7 @@ describe('POST /api/chat', () => {
     const memoryMessage = {
       id: 'm-memory',
       role: 'user',
-      parts: [{ type: 'text', text: 'Remember that AuditAL is an alias for AuditAI' }],
+      parts: [{ type: 'text', text: 'Remember that CedarAL is an alias for CedarAI' }],
     };
     fakes.fakeSafeValidateUIMessages.mockResolvedValue({
       success: true,

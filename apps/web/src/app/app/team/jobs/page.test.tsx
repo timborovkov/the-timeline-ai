@@ -78,7 +78,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fakes.auth.mockResolvedValue({ user: { id: 'user-1' } });
   fakes.resolveActiveTeam.mockResolvedValue({
-    active: { teamId: 'team-1', teamName: 'AuditAI' },
+    active: { teamId: 'team-1', teamName: 'CedarAI' },
   });
   fakes.requireMembership.mockResolvedValue('admin');
   fakes.getRecoverableJobQueue.mockResolvedValue({

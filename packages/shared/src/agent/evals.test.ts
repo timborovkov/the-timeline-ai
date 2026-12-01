@@ -85,8 +85,8 @@ async function seed(pg: PGlite): Promise<void> {
       ('${PRIVATE_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'web', 'Owner private Acme compensation detail.', '2026-06-01T10:00:00Z', 'private', NULL, '{}'::jsonb),
       ('${SPECIFIC_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'slack', 'Member-only Acme escalation.', '2026-06-01T11:00:00Z', 'specific_users', ARRAY['${MEMBER}'::uuid], '{}'::jsonb),
       ('${OTHER_TEAM_EVENT}', '${TEAM_B}', '${OTHER_USER}', '${OTHER_USER}', 'web', 'Other-team Acme secret.', '2026-06-01T12:00:00Z', 'team', NULL, '{}'::jsonb),
-      ('${CI_EVENT_A}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow "CI" #1603 on timborovkov/audit-ai success', '2026-06-27T18:32:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb),
-      ('${CI_EVENT_B}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow "CI" #1602 on timborovkov/audit-ai success', '2026-06-27T18:08:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb),
+      ('${CI_EVENT_A}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow "CI" #1603 on example-org/cedar-ai success', '2026-06-27T18:32:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb),
+      ('${CI_EVENT_B}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow "CI" #1602 on example-org/cedar-ai success', '2026-06-27T18:08:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb),
       ('${MONDAY_ITEM_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'Monday item updated on Ext-Faba: Checkout redesign\nStatus: Working on it\nOwner: Fabian', '2026-07-12T12:00:00Z', 'team', NULL, '{"provider":"monday","event_type":"item.updated","monday_board_id":"board-faba","monday_board_name":"Ext-Faba","monday_item_board_id":"board-faba","monday_item_id":"item-faba-1","monday_record_kind":"item"}'::jsonb),
       ('${MONDAY_SUBITEM_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'Monday subitem updated on Ext-Faba: Verify checkout analytics\nParent: Checkout redesign\nStatus: Open', '2026-07-12T12:05:00Z', 'team', NULL, '{"provider":"monday","event_type":"subitem.updated","monday_board_id":"board-faba","monday_board_name":"Ext-Faba","monday_item_board_id":"subitems-board-faba","monday_item_id":"subitem-faba-1","monday_parent_item_id":"item-faba-1","monday_record_kind":"subitem"}'::jsonb),
       ('${MONDAY_HELPER_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'Monday item updated on Subitems of Ext-Faba: Legacy closed item\nStatus: Done', '2022-07-12T12:05:00Z', 'team', NULL, '{"provider":"monday","event_type":"item.updated","monday_board_id":"subitems-board-faba","monday_board_name":"Subitems of Ext-Faba","monday_item_board_id":"subitems-board-faba","monday_item_id":"legacy-subitem","monday_record_kind":"item"}'::jsonb),
@@ -289,7 +289,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_timeline_moments',
-      { query: 'CI audit-ai', source: 'integration' },
+      { query: 'CI cedar-ai', source: 'integration' },
       [
         hit(CI_EVENT_A, 0.95, {
           source: 'integration',
@@ -305,10 +305,10 @@ describe('agent tool evals', () => {
     expect(evalRun.trace).toEqual([
       expect.objectContaining({
         tool: 'search_timeline_moments',
-        input: { query: 'CI audit-ai', source: 'integration' },
+        input: { query: 'CI cedar-ai', source: 'integration' },
       }),
     ]);
-    expect(evalRun.answer).toContain('CI passed on timborovkov/audit-ai');
+    expect(evalRun.answer).toContain('CI passed on example-org/cedar-ai');
     expect(evalRun.output).toMatchObject({ count: 2 });
     expect(evalRun.answer).toContain('(1 events)');
     expect(evalRun.answer).toContain(`[event:${CI_EVENT_A}]`);
@@ -323,7 +323,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_integration_events',
-      { query: 'CI audit-ai', provider: 'github', limit: 5 },
+      { query: 'CI cedar-ai', provider: 'github', limit: 5 },
       [
         hit(CI_EVENT_A, 0.95, {
           source: 'integration',
@@ -339,7 +339,7 @@ describe('agent tool evals', () => {
     expect(evalRun.trace).toEqual([
       expect.objectContaining({
         tool: 'search_integration_events',
-        input: { query: 'CI audit-ai', provider: 'github', limit: 5 },
+        input: { query: 'CI cedar-ai', provider: 'github', limit: 5 },
       }),
     ]);
     const output = evalRun.output as {
@@ -592,7 +592,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_integration_events',
-      { query: 'CI audit-ai', provider: 'github', limit: 1 },
+      { query: 'CI cedar-ai', provider: 'github', limit: 1 },
       [hit(CI_EVENT_A, 0.95, { source: 'integration' })],
       (options) => {
         searchedEventIds = options.eventIds;

@@ -46,8 +46,4 @@ This is the prioritised index of unresolved outcomes. Detailed acceptance criter
 | C8 | Duplicate canonical names within a user-authored object type are needed. | Revisit the partial uniqueness constraint with migration-safe semantics; the current index and UI disambiguation remain intentional. |
 | C9 | Extend board imports after live provider acceptance. | Evaluate monday.com items using an explicit status-column mapping where needed. Attio is the next CRM candidate. See [integration surfaces](docs/integration-surfaces.md#give-a-native-source-a-board-workflow). |
 
-## Product validation
-
-Prepare the first customer offer and recruit a direct pilot, starting with the customer-facing cofounder hypothesis in the [product brief](docs/product-brief.md#who-it-serves). Learn from one piece of ongoing work and a real question. Set formal targets after pilot learning.
-
 Recurring backups, rotation, capacity review and isolation checks are procedures in [operations](docs/operations.md), not permanently unchecked roadmap entries.

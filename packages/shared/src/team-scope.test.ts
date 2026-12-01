@@ -314,7 +314,7 @@ describe('withTeam namespaced port', () => {
     const scope = withTeam(db as never, TEAM_A, USER_A);
     const parent = await scope.timeline.createEmailEvent({
       authorUserId: USER_A,
-      messageId: 'FRWP191MB3001FC5DB2A53F79176AA7D4981C2@FRWP191MB3001.EURP191.PROD.OUTLOOK.COM',
+      messageId: 'fixture-parent-001@mail.example.invalid',
       contentText: 'parent email',
       occurredAt: new Date('2026-06-11T00:30:00Z'),
       sourceMetadata: {},
@@ -323,8 +323,8 @@ describe('withTeam namespaced port', () => {
     const child = await scope.timeline.createEmailEvent({
       authorUserId: USER_A,
       messageId: 'child-message@example.com',
-      inReplyTo: 'FRWP191MB3001FC5DB2A53F79176AA7D4981C2@FRWP191MB3001.EURP191.PROD.OUTLOOK.COM',
-      references: ['FRWP191MB3001FC5DB2A53F79176AA7D4981C2@FRWP191MB3001.EURP191.PROD.OUTLOOK.COM'],
+      inReplyTo: 'fixture-parent-001@mail.example.invalid',
+      references: ['fixture-parent-001@mail.example.invalid'],
       contentText: 'reply email',
       occurredAt: new Date('2026-06-11T00:32:00Z'),
       sourceMetadata: {},
@@ -337,7 +337,7 @@ describe('withTeam namespaced port', () => {
       .where(eq(rawEvents.id, child?.id ?? ''));
     expect(row?.sourceMetadata).toMatchObject({
       thread_root_id: parent?.id,
-      in_reply_to: 'FRWP191MB3001FC5DB2A53F79176AA7D4981C2@FRWP191MB3001.EURP191.PROD.OUTLOOK.COM',
+      in_reply_to: 'fixture-parent-001@mail.example.invalid',
     });
   });
 

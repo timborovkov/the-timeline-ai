@@ -157,7 +157,7 @@ client-side feature-flag analytics are prohibited. If a public pageview is
 needed, it must be an explicit allowlisted event emitted only after consent with
 an allowlisted route group rather than the raw URL.
 
-The founder-approved Web analytics exception emits a manual `$pageview` alongside
+The Web analytics exception emits a manual `$pageview` alongside
 `public_page_viewed` after consent. Its purpose is visitors, pageviews, referring
 sites, and popular-page reporting; the runtime owner is public analytics. The
 exact additional properties are `$current_url` (HTTP(S) origin plus a reviewed

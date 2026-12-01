@@ -1209,7 +1209,7 @@ describe('processSuggestionJobForTests', () => {
       teamId: TEAM_ID,
       connectedByUserId: OWNER_ID,
       provider: 'github',
-      displayName: 'GitHub — timborovkov',
+      displayName: 'GitHub — example-user',
       externalAccountId: '42',
       visibilityDefault: 'team',
     });
@@ -1218,7 +1218,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         type: 'task',
-        canonicalName: 'Fix command palette Engagements route 404 in audit-ai PR #88',
+        canonicalName: 'Fix broken link to the sample catalog in cedar-ai PR #88',
         status: 'todo',
       })
       .returning();
@@ -1226,15 +1226,15 @@ describe('processSuggestionJobForTests', () => {
     await seedRawEvent(db as never, {
       id: rawEventId,
       source: 'integration',
-      text: 'GitHub PR timborovkov/audit-ai#88 — Fix command palette Engagements route 404',
+      text: 'GitHub PR example-org/cedar-ai#88 — Fix broken link to the sample catalog',
       sourceMetadata: {
         provider: 'github',
         event_type: 'pr.merged',
-        external_object_id: 'timborovkov/audit-ai#88',
-        actor: { externalId: 'timborovkov', name: 'timborovkov' },
+        external_object_id: 'example-org/cedar-ai#88',
+        actor: { externalId: 'example-user', name: 'example-user' },
         github: {
           type: 'pull_request',
-          repo: 'timborovkov/audit-ai',
+          repo: 'example-org/cedar-ai',
           number: 88,
           merged_at: '2026-06-02T09:00:00Z',
         },
@@ -1265,14 +1265,14 @@ describe('processSuggestionJobForTests', () => {
       teamId: TEAM_ID,
       connectedByUserId: OWNER_ID,
       provider: 'github',
-      displayName: 'GitHub — timborovkov',
+      displayName: 'GitHub — example-user',
       externalAccountId: '43',
       visibilityDefault: 'team',
     });
     await db.insert(entities).values({
       teamId: TEAM_ID,
       type: 'task',
-      canonicalName: 'Fix command palette Engagements route 404 in audit-ai PR #88',
+      canonicalName: 'Fix broken link to the sample catalog in cedar-ai PR #88',
       status: 'todo',
     });
     await seedRawEvent(db as never, {
@@ -1282,11 +1282,11 @@ describe('processSuggestionJobForTests', () => {
       sourceMetadata: {
         provider: 'github',
         event_type: 'issue_comment.created',
-        external_object_id: 'timborovkov/audit-ai#88:comment:99',
-        actor: { externalId: 'timborovkov', name: 'timborovkov' },
+        external_object_id: 'example-org/cedar-ai#88:comment:99',
+        actor: { externalId: 'example-user', name: 'example-user' },
         github: {
           type: 'issue_comment',
-          repo: 'timborovkov/audit-ai',
+          repo: 'example-org/cedar-ai',
           parent: { type: 'pull_request', number: 88 },
         },
       },
@@ -1364,7 +1364,7 @@ describe('processSuggestionJobForTests', () => {
       teamId: TEAM_ID,
       connectedByUserId: OWNER_ID,
       provider: 'github',
-      displayName: 'GitHub — timborovkov',
+      displayName: 'GitHub — example-user',
       externalAccountId: '44',
       visibilityDefault: 'team',
     });
@@ -1373,7 +1373,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         type: 'task',
-        canonicalName: 'Fix command palette Engagements route 404 in audit-ai PR #88',
+        canonicalName: 'Fix broken link to the sample catalog in cedar-ai PR #88',
         status: 'todo',
       })
       .returning();
@@ -1381,15 +1381,15 @@ describe('processSuggestionJobForTests', () => {
     await seedRawEvent(db as never, {
       id: '99999999-4444-4444-8444-444444444452',
       source: 'integration',
-      text: 'GitHub PR timborovkov/audit-ai#88 — Fix command palette Engagements route 404',
+      text: 'GitHub PR example-org/cedar-ai#88 — Fix broken link to the sample catalog',
       sourceMetadata: {
         provider: 'github',
         event_type: 'pr.merged',
-        external_object_id: 'timborovkov/audit-ai#88',
-        actor: { externalId: 'timborovkov', name: 'timborovkov' },
+        external_object_id: 'example-org/cedar-ai#88',
+        actor: { externalId: 'example-user', name: 'example-user' },
         github: {
           type: 'pull_request',
-          repo: 'timborovkov/audit-ai',
+          repo: 'example-org/cedar-ai',
           number: 88,
           merged_at: '2026-06-02T09:00:00Z',
         },
@@ -1403,7 +1403,7 @@ describe('processSuggestionJobForTests', () => {
         scope: 'github_task_proposal',
         teamId: TEAM_ID,
         integrationId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-        externalObjectId: 'timborovkov/audit-ai#88',
+        externalObjectId: 'example-org/cedar-ai#88',
       },
       { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
     );
@@ -1420,7 +1420,7 @@ describe('processSuggestionJobForTests', () => {
   });
 
   it('applies current Monday mapped completion and keeps later human corrections', async () => {
-    const externalObjectId = '1771812728';
+    const externalObjectId = '9000000202';
     const [integration] = await db
       .insert(integrations)
       .values({
@@ -1465,11 +1465,11 @@ describe('processSuggestionJobForTests', () => {
           external_object_id: externalObjectId,
           object_map: {
             type: 'task',
-            canonicalName: 'Monday record 1771812728: Login QA',
+            canonicalName: 'Monday record 9000000202: Login QA',
             displayTitle: 'Login QA',
             externalId: externalObjectId,
             status,
-            aliases: [externalObjectId, 'monday:1771812728'],
+            aliases: [externalObjectId, 'monday:9000000202'],
           },
         },
       });
@@ -1563,7 +1563,7 @@ describe('processSuggestionJobForTests', () => {
           scope: 'github_task_proposal',
           teamId: TEAM_ID,
           integrationId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-          externalObjectId: 'timborovkov/audit-ai#88',
+          externalObjectId: 'example-org/cedar-ai#88',
         },
         {
           getEnv: env,
@@ -2322,8 +2322,8 @@ describe('processSuggestionJobForTests', () => {
     await db.insert(teamBillingAccounts).values({ teamId: TEAM_ID, securityState: 'suspended' });
     for (const teamId of [TEAM_ID, OTHER_TEAM_ID]) {
       await db.insert(entities).values([
-        { teamId, type: 'company', canonicalName: 'AuditAI' },
-        { teamId, type: 'vendor', canonicalName: 'Audit AI' },
+        { teamId, type: 'company', canonicalName: 'CedarAI' },
+        { teamId, type: 'vendor', canonicalName: 'Cedar AI' },
       ]);
     }
     await processSuggestionJobForTests(
@@ -2389,12 +2389,12 @@ describe('processSuggestionJobForTests', () => {
       {
         teamId: TEAM_ID,
         type: 'company',
-        canonicalName: 'AuditAI',
+        canonicalName: 'CedarAI',
       },
       {
         teamId: TEAM_ID,
         type: 'vendor',
-        canonicalName: 'Audit AI',
+        canonicalName: 'Cedar AI',
       },
       {
         teamId: TEAM_ID,
@@ -2584,8 +2584,8 @@ describe('processSuggestionJobForTests', () => {
     const [shortName, fullName, bareShort, bareFull, privateShort, privateFull] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' },
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK Finland Oy' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP Example Ltd' },
         { teamId: TEAM_ID, type: 'company', canonicalName: 'ABC' },
         { teamId: TEAM_ID, type: 'company', canonicalName: 'ABC Services Oy' },
         { teamId: TEAM_ID, type: 'company', canonicalName: 'XYZ' },
@@ -2602,7 +2602,7 @@ describe('processSuggestionJobForTests', () => {
           teamId: TEAM_ID,
           authorUserId: OWNER_ID,
           source: 'web',
-          contentText: 'DFK and DFK Finland Oy are both involved in the pilot.',
+          contentText: 'NVP and NVP Example Ltd are both involved in the pilot.',
           occurredAt: REFERENCE_DATE,
           visibility: 'team',
         },
@@ -2623,7 +2623,7 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           rawEventId: raw.id,
-          statement: 'DFK and DFK Finland Oy are both involved in the pilot.',
+          statement: 'NVP and NVP Example Ltd are both involved in the pilot.',
           confidence: 0.9,
           modelVersion: 'test',
         },
@@ -2676,10 +2676,10 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           type: 'company',
-          canonicalName: 'DFK Industries',
-          aliases: ['DFK'],
+          canonicalName: 'NVP Industries',
+          aliases: ['NVP'],
         },
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK Finland Oy', aliases: ['DFK'] },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP Example Ltd', aliases: ['NVP'] },
       ])
       .returning({ id: entities.id });
     if (!aliasedShort || !fullName) throw new Error('expected company fixtures');
@@ -2689,7 +2689,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'web',
-        contentText: 'DFK and DFK Finland Oy are both involved in the pilot.',
+        contentText: 'NVP and NVP Example Ltd are both involved in the pilot.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
       })
@@ -2700,7 +2700,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'DFK and DFK Finland Oy are both involved in the pilot.',
+        statement: 'NVP and NVP Example Ltd are both involved in the pilot.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -2719,7 +2719,7 @@ describe('processSuggestionJobForTests', () => {
     const reviewRelationship = vi.fn().mockResolvedValue({
       model: MODEL_ID,
       object: {
-        supported: [{ index: 0, quote: 'DFK and DFK Finland Oy are both involved in the pilot.' }],
+        supported: [{ index: 0, quote: 'NVP and NVP Example Ltd are both involved in the pilot.' }],
       },
     });
     await processSuggestionJobForTests(
@@ -2755,8 +2755,8 @@ describe('processSuggestionJobForTests', () => {
     const [shortName, fullName] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' },
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK Finland Oy', aliases: ['DFK'] },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP Example Ltd', aliases: ['NVP'] },
         { teamId: TEAM_ID, type: 'company', canonicalName: 'KPMG' },
         { teamId: TEAM_ID, type: 'vendor', canonicalName: 'K P M G' },
       ])
@@ -2768,7 +2768,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'web',
-        contentText: 'DFK and DFK Finland Oy are both involved in the pilot.',
+        contentText: 'NVP and NVP Example Ltd are both involved in the pilot.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
       })
@@ -2779,7 +2779,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'DFK and DFK Finland Oy are both involved in the pilot.',
+        statement: 'NVP and NVP Example Ltd are both involved in the pilot.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -2824,12 +2824,12 @@ describe('processSuggestionJobForTests', () => {
     const [shortName, fullName] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK', updatedAt: REFERENCE_DATE },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP', updatedAt: REFERENCE_DATE },
         {
           teamId: TEAM_ID,
           type: 'company',
-          canonicalName: 'DFK Finland Oy',
-          aliases: ['DFK'],
+          canonicalName: 'NVP Example Ltd',
+          aliases: ['NVP'],
           updatedAt: oldDate,
         },
       ])
@@ -2849,7 +2849,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'web',
-        contentText: 'DFK and DFK Finland Oy are both involved in the pilot.',
+        contentText: 'NVP and NVP Example Ltd are both involved in the pilot.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
       })
@@ -2860,7 +2860,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'DFK and DFK Finland Oy are both involved in the pilot.',
+        statement: 'NVP and NVP Example Ltd are both involved in the pilot.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -2898,7 +2898,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         type: 'company',
-        canonicalName: 'Archived DFK',
+        canonicalName: 'Archived NVP',
         archivedAt: REFERENCE_DATE,
       })
       .returning({ id: entities.id });
@@ -2925,12 +2925,12 @@ describe('processSuggestionJobForTests', () => {
     const [company, person] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' },
-        { teamId: TEAM_ID, type: 'person', canonicalName: 'Jonne Granqvist', aliases: ['Jonne'] },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' },
+        { teamId: TEAM_ID, type: 'person', canonicalName: 'Riley Example', aliases: ['Riley'] },
       ])
       .returning({ id: entities.id });
     if (!company || !person) throw new Error('expected object fixtures');
-    const quote = 'Newer note: Jonne from DFK owns the pilot follow-up.';
+    const quote = 'Newer note: Riley from NVP owns the pilot follow-up.';
     const olderRawId = '00000000-0000-4000-8000-000000000010';
     const newerRawId = '00000000-0000-4000-8000-000000000020';
     const deletedRawId = '00000000-0000-4000-8000-000000000030';
@@ -2942,7 +2942,7 @@ describe('processSuggestionJobForTests', () => {
           teamId: TEAM_ID,
           authorUserId: OWNER_ID,
           source: 'web',
-          contentText: 'Older note: Jonne from DFK discussed the pilot scope.',
+          contentText: 'Older note: Riley from NVP discussed the pilot scope.',
           occurredAt: REFERENCE_DATE,
           visibility: 'team',
         },
@@ -2952,11 +2952,11 @@ describe('processSuggestionJobForTests', () => {
           authorUserId: OWNER_ID,
           source: 'integration',
           contentText:
-            'Jonne checked the notes. ' +
+            'Riley checked the notes. ' +
             'Filed. '.repeat(1100) +
             quote +
             ' Archived.'.repeat(900) +
-            ' Jonne signed off.',
+            ' Riley signed off.',
           occurredAt: new Date('2026-06-18T10:00:00.000Z'),
           visibility: 'team',
         },
@@ -2965,7 +2965,7 @@ describe('processSuggestionJobForTests', () => {
           teamId: TEAM_ID,
           authorUserId: OWNER_ID,
           source: 'web',
-          contentText: 'Deleted note: Jonne from DFK owns the newest pilot follow-up.',
+          contentText: 'Deleted note: Riley from NVP owns the newest pilot follow-up.',
           occurredAt: new Date('2026-06-19T10:00:00.000Z'),
           visibility: 'team',
           sourceMetadata: { deleted: true },
@@ -2979,7 +2979,7 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           rawEventId: olderRaw.id,
-          statement: 'Older fact: Jonne from DFK discussed the pilot scope.',
+          statement: 'Older fact: Riley from NVP discussed the pilot scope.',
           confidence: 0.9,
           modelVersion: 'test',
           extractedAt: new Date('2026-06-17T10:00:00.000Z'),
@@ -2987,7 +2987,7 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           rawEventId: newerRaw.id,
-          statement: 'Jonne is responsible for a DFK pilot.',
+          statement: 'Riley is responsible for a NVP pilot.',
           confidence: 0.9,
           modelVersion: 'test',
           extractedAt: new Date('2026-06-18T10:00:00.000Z'),
@@ -2995,7 +2995,7 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           rawEventId: deletedRaw.id,
-          statement: 'Deleted fact: Jonne from DFK owns the newest pilot follow-up.',
+          statement: 'Deleted fact: Riley from NVP owns the newest pilot follow-up.',
           confidence: 0.9,
           modelVersion: 'test',
           extractedAt: new Date('2026-06-19T10:00:00.000Z'),
@@ -3042,7 +3042,7 @@ describe('processSuggestionJobForTests', () => {
     let bundles = await scope.suggestions.listPendingSuggestions();
     expect(bundles).toHaveLength(1);
     expect(bundles[0]).toMatchObject({
-      title: 'Relate DFK and Jonne Granqvist',
+      title: 'Relate NVP and Riley Example',
       evidence: [
         expect.objectContaining({
           rawEventId: newerRaw.id,
@@ -3397,7 +3397,7 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = crypto.randomUUID();
     const quote = 'We launched the Cedar rollout project for 青空物流.';
     const text =
-      'The folder contains Outreach Tracker, Builders Outreach List and Sapphire.xlsx. Casey Lane leads delivery. Please check the totals. ' +
+      'The folder contains Workshop Tracker, Sample Workshop List and Samples.xlsx. Casey Lane leads delivery. Please check the totals. ' +
       quote;
     await seedRawEvent(db as never, {
       id: rawEventId,
@@ -3407,9 +3407,9 @@ describe('processSuggestionJobForTests', () => {
     });
     const items = [
       ['company', '青空物流'],
-      ['project', 'Outreach Tracker'],
+      ['project', 'Workshop Tracker'],
       ['project', 'Cedar rollout'],
-      ['person', 'Builders Outreach List'],
+      ['person', 'Sample Workshop List'],
       ['person', 'Casey Lane'],
     ].map(([type, name]) => ({
       operation: 'create',
@@ -3418,8 +3418,8 @@ describe('processSuggestionJobForTests', () => {
       proposedPayload: {
         type,
         canonicalName: name,
-        aliases: name === 'Builders Outreach List' ? ['Casey Lane'] : undefined,
-        localRef: name === 'Outreach Tracker' ? 'tracker' : undefined,
+        aliases: name === 'Sample Workshop List' ? ['Casey Lane'] : undefined,
+        localRef: name === 'Workshop Tracker' ? 'tracker' : undefined,
       },
     }));
     const chat = vi
@@ -3459,7 +3459,7 @@ describe('processSuggestionJobForTests', () => {
         model: MODEL_ID,
         object: {
           supported: [
-            { index: 0, quote: 'Outreach Tracker is a project.' },
+            { index: 0, quote: 'Workshop Tracker is a project.' },
             { index: 1, quote },
             { index: 2, quote: 'Casey Lane leads delivery.' },
             { index: 3, quote: 'Casey Lane leads delivery.' },
@@ -3493,8 +3493,8 @@ describe('processSuggestionJobForTests', () => {
     const [company, person] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' },
-        { teamId: TEAM_ID, type: 'person', canonicalName: 'Jonne Granqvist' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' },
+        { teamId: TEAM_ID, type: 'person', canonicalName: 'Riley Example' },
       ])
       .returning({ id: entities.id });
     if (!company || !person) throw new Error('expected object fixtures');
@@ -3504,7 +3504,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'web',
-        contentText: 'Jonne and DFK were both mentioned in the notes.',
+        contentText: 'Riley and NVP were both mentioned in the notes.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
       })
@@ -3515,7 +3515,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'Jonne and DFK were both mentioned in the notes.',
+        statement: 'Riley and NVP were both mentioned in the notes.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -3544,7 +3544,7 @@ describe('processSuggestionJobForTests', () => {
   it('does not queue memory repair proposals from deleted raw-event facts', async () => {
     const [company] = await db
       .insert(entities)
-      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' })
+      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' })
       .returning({ id: entities.id });
     if (!company) throw new Error('expected company fixture');
     const [raw] = await db
@@ -3553,7 +3553,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'web',
-        contentText: 'Jonne Granqvist from DFK discussed the pilot scope.',
+        contentText: 'Riley Example from NVP discussed the pilot scope.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
         sourceMetadata: { deleted: true },
@@ -3565,7 +3565,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'Jonne Granqvist from DFK discussed the pilot scope.',
+        statement: 'Riley Example from NVP discussed the pilot scope.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -3599,11 +3599,11 @@ describe('processSuggestionJobForTests', () => {
     const [company, task] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK Finland Oy' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP Example Ltd' },
         {
           teamId: TEAM_ID,
           type: 'task',
-          canonicalName: 'Follow up on DFK Finland Oy pilot proposal',
+          canonicalName: 'Follow up on NVP Example Ltd pilot proposal',
           status: 'todo',
         },
       ])
@@ -3615,7 +3615,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'system',
-        contentText: 'Created task: Follow up on DFK Finland Oy pilot proposal',
+        contentText: 'Created task: Follow up on NVP Example Ltd pilot proposal',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
         sourceMetadata: {
@@ -3634,7 +3634,7 @@ describe('processSuggestionJobForTests', () => {
         model: MODEL_ID,
         object: {
           supported: [
-            { index: 0, quote: 'Created task: Follow up on DFK Finland Oy pilot proposal' },
+            { index: 0, quote: 'Created task: Follow up on NVP Example Ltd pilot proposal' },
           ],
         },
       }),
@@ -3656,7 +3656,7 @@ describe('processSuggestionJobForTests', () => {
     const bundle = bundles[0];
     if (!bundle) throw new Error('expected connected-work bundle');
     expect(bundle).toMatchObject({
-      title: 'Relate DFK Finland Oy and Follow up on DFK Finland Oy pilot proposal',
+      title: 'Relate NVP Example Ltd and Follow up on NVP Example Ltd pilot proposal',
       reason: 'The source connects these two records.',
       evidence: [expect.objectContaining({ rawEventId: raw.id })],
     });
@@ -3705,17 +3705,17 @@ describe('processSuggestionJobForTests', () => {
     const [company, doneTask, cancelledFollowUp] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK Finland Oy' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP Example Ltd' },
         {
           teamId: TEAM_ID,
           type: 'task',
-          canonicalName: 'Send pilot times to DFK Finland Oy',
+          canonicalName: 'Send pilot times to NVP Example Ltd',
           status: 'done',
         },
         {
           teamId: TEAM_ID,
           type: 'follow_up',
-          canonicalName: 'Follow up with DFK Finland Oy after cancellation',
+          canonicalName: 'Follow up with NVP Example Ltd after cancellation',
           status: 'cancelled',
         },
       ])
@@ -3726,7 +3726,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'system',
-        contentText: 'Created task: Send pilot times to DFK Finland Oy',
+        contentText: 'Created task: Send pilot times to NVP Example Ltd',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
         sourceMetadata: {
@@ -3739,7 +3739,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'system',
-        contentText: 'Created follow-up: Follow up with DFK Finland Oy after cancellation',
+        contentText: 'Created follow-up: Follow up with NVP Example Ltd after cancellation',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
         sourceMetadata: {
@@ -3768,12 +3768,12 @@ describe('processSuggestionJobForTests', () => {
   it('queues missing person-object relationship repair as one approval bundle without reoffering rejected edges', async () => {
     const [company] = await db
       .insert(entities)
-      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' })
+      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' })
       .returning({ id: entities.id });
     if (!company) throw new Error('expected company fixture');
-    const quote = 'Jonne Granqvist from DFK discussed the pilot scope.';
+    const quote = 'Riley Example from NVP discussed the pilot scope.';
     const statement =
-      'The DIY Builders Outreach List and Outreach Tracker are files shared with DFK.';
+      'The DIY Sample Workshop List and Workshop Tracker are files shared with NVP.';
     const [raw] = await db
       .insert(rawEvents)
       .values({
@@ -3781,13 +3781,13 @@ describe('processSuggestionJobForTests', () => {
         authorUserId: OWNER_ID,
         source: 'integration',
         contentText:
-          'DFK administrative notes. ' +
+          'NVP administrative notes. ' +
           'Filed. '.repeat(1000) +
           statement +
           ' ' +
           quote +
           ' Filed.'.repeat(1000) +
-          ' DFK.',
+          ' NVP.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
       })
@@ -3814,9 +3814,9 @@ describe('processSuggestionJobForTests', () => {
       model: MODEL_ID,
       object: {
         people: [
-          { name: 'Jonne Granqvist', rawEventId: raw.id, quote },
-          { name: 'Outreach Tracker', rawEventId: raw.id, quote: 'Outreach Tracker works at DFK.' },
-          { name: 'Builders Outreach List', rawEventId: raw.id, quote: 'Builders Outreach List' },
+          { name: 'Riley Example', rawEventId: raw.id, quote },
+          { name: 'Workshop Tracker', rawEventId: raw.id, quote: 'Workshop Tracker works at NVP.' },
+          { name: 'Sample Workshop List', rawEventId: raw.id, quote: 'Sample Workshop List' },
         ],
       },
     });
@@ -3840,7 +3840,7 @@ describe('processSuggestionJobForTests', () => {
     let bundles = await scope.suggestions.listPendingSuggestions();
     expect(bundles).toHaveLength(1);
     expect(bundles[0]).toMatchObject({
-      title: 'Remember Jonne Granqvist and DFK',
+      title: 'Remember Riley Example and NVP',
       evidence: [expect.objectContaining({ rawEventId: raw.id, quote })],
     });
     const personItem = bundles[0]?.items.find((item) => item.targetKind === 'object');
@@ -3849,17 +3849,17 @@ describe('processSuggestionJobForTests', () => {
     );
     expect(personItem).toMatchObject({
       operation: 'create',
-      title: 'Jonne Granqvist',
+      title: 'Riley Example',
       proposedPayload: {
         type: 'person',
-        canonicalName: 'Jonne Granqvist',
-        localRef: 'jonne-granqvist',
+        canonicalName: 'Riley Example',
+        localRef: 'riley-example',
       },
     });
     expect(relationshipItem).toMatchObject({
       operation: 'create',
       proposedPayload: {
-        fromRef: 'jonne-granqvist',
+        fromRef: 'riley-example',
         toEntityId: company.id,
         kind: 'related',
       },
@@ -3885,7 +3885,7 @@ describe('processSuggestionJobForTests', () => {
     expect(bundles).toHaveLength(1);
     expect(bundles[0]?.items.find((item) => item.targetKind === 'object')).toMatchObject({
       targetKind: 'object',
-      title: 'Jonne Granqvist',
+      title: 'Riley Example',
     });
     const relationshipItems = await db
       .select({ status: agentSuggestionItems.status })
@@ -3897,10 +3897,10 @@ describe('processSuggestionJobForTests', () => {
   it('does not propose people or relationships for file titles and bare first names', async () => {
     const [company] = await db
       .insert(entities)
-      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' })
+      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' })
       .returning({ id: entities.id });
     if (!company) throw new Error('expected company fixture');
-    const statement = 'Jonne shared the DIY Builders Outreach List and Outreach Tracker with DFK.';
+    const statement = 'Riley shared the DIY Sample Workshop List and Workshop Tracker with NVP.';
     const [raw] = await db
       .insert(rawEvents)
       .values({
@@ -3944,7 +3944,7 @@ describe('processSuggestionJobForTests', () => {
       object: {
         people: [
           {
-            name: 'Jonne',
+            name: 'Riley',
             rawEventId: raw.id,
             quote: statement,
           },
@@ -4055,31 +4055,31 @@ describe('processSuggestionJobForTests', () => {
       {
         teamId: TEAM_ID,
         type: 'incident',
-        canonicalName: 'AUDIT-AI-C: Error: Failed query',
-        aliases: ['AUDIT-AI-C'],
+        canonicalName: 'CEDAR-AI-C: Error: Failed query',
+        aliases: ['CEDAR-AI-C'],
         metadata: {
           integration_provider: 'sentry',
           integration_external_id: 'issue-c',
           display_title: 'Error: Failed query',
-          sentry_org_slug: 'auditai',
+          sentry_org_slug: 'cedarai',
           sentry_project_slug: 'api',
           sentry_issue_id: 'issue-c',
-          sentry_short_id: 'AUDIT-AI-C',
+          sentry_short_id: 'CEDAR-AI-C',
         },
       },
       {
         teamId: TEAM_ID,
         type: 'incident',
-        canonicalName: 'AUDIT-AI-B: Error: Failed query update',
-        aliases: ['AUDIT-AI-B'],
+        canonicalName: 'CEDAR-AI-B: Error: Failed query update',
+        aliases: ['CEDAR-AI-B'],
         metadata: {
           integration_provider: 'sentry',
           integration_external_id: 'issue-b',
           display_title: 'Error: Failed query update',
-          sentry_org_slug: 'auditai',
+          sentry_org_slug: 'cedarai',
           sentry_project_slug: 'api',
           sentry_issue_id: 'issue-b',
-          sentry_short_id: 'AUDIT-AI-B',
+          sentry_short_id: 'CEDAR-AI-B',
         },
       },
     ]);
@@ -4101,31 +4101,31 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           type: 'incident',
-          canonicalName: 'AUDIT-AI-C: Error: Failed query',
-          aliases: ['AUDIT-AI-C'],
+          canonicalName: 'CEDAR-AI-C: Error: Failed query',
+          aliases: ['CEDAR-AI-C'],
           metadata: {
             integration_provider: 'sentry',
             integration_external_id: 'issue-c',
             display_title: 'Error: Failed query',
-            sentry_org_slug: 'auditai',
+            sentry_org_slug: 'cedarai',
             sentry_project_slug: 'api',
             sentry_issue_id: 'issue-c',
-            sentry_short_id: 'AUDIT-AI-C',
+            sentry_short_id: 'CEDAR-AI-C',
           },
         },
         {
           teamId: TEAM_ID,
           type: 'incident',
-          canonicalName: 'AUDIT-AI-B: Error: Failed query',
-          aliases: ['AUDIT-AI-B'],
+          canonicalName: 'CEDAR-AI-B: Error: Failed query',
+          aliases: ['CEDAR-AI-B'],
           metadata: {
             integration_provider: 'sentry',
             integration_external_id: 'issue-b',
             display_title: 'Error: Failed query',
-            sentry_org_slug: 'auditai',
+            sentry_org_slug: 'cedarai',
             sentry_project_slug: 'api',
             sentry_issue_id: 'issue-b',
-            sentry_short_id: 'AUDIT-AI-B',
+            sentry_short_id: 'CEDAR-AI-B',
           },
         },
       ])
@@ -4157,7 +4157,7 @@ describe('processSuggestionJobForTests', () => {
       new Set([inserted[0]?.id, inserted[1]?.id]),
     );
     expect(new Set([payload.fromDisplayName, payload.toDisplayName])).toEqual(
-      new Set(['AUDIT-AI-C: Error: Failed query', 'AUDIT-AI-B: Error: Failed query']),
+      new Set(['CEDAR-AI-C: Error: Failed query', 'CEDAR-AI-B: Error: Failed query']),
     );
   });
 
@@ -4168,11 +4168,11 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           type: 'other',
-          canonicalName: 'Monday item 100: Renew AuditAI contract',
+          canonicalName: 'Monday item 100: Renew CedarAI contract',
           metadata: {
             integration_provider: 'monday',
             integration_external_id: '100',
-            display_title: 'Renew AuditAI contract',
+            display_title: 'Renew CedarAI contract',
             monday_board_id: 'board-1',
             monday_board_name: 'Sales',
           },
@@ -4180,11 +4180,11 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           type: 'other',
-          canonicalName: 'Monday item 200: Renew AuditAI contract',
+          canonicalName: 'Monday item 200: Renew CedarAI contract',
           metadata: {
             integration_provider: 'monday',
             integration_external_id: '200',
-            display_title: 'Renew AuditAI contract',
+            display_title: 'Renew CedarAI contract',
             monday_board_id: 'board-1',
             monday_board_name: 'Sales',
           },
@@ -4293,10 +4293,10 @@ describe('processSuggestionJobForTests', () => {
       {
         teamId: TEAM_ID,
         type: 'task',
-        canonicalName: 'GitHub issue auditai/app#12: Fix checkout failure',
+        canonicalName: 'GitHub issue cedarai/app#12: Fix checkout failure',
         metadata: {
           integration_provider: 'github',
-          integration_external_id: 'auditai/app#issue:12',
+          integration_external_id: 'cedarai/app#issue:12',
           display_title: 'Fix checkout failure',
         },
       },

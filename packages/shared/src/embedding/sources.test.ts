@@ -642,7 +642,7 @@ describe('embedding source plans', () => {
       id: objectId,
       teamId: TEAM_ID,
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       status: 'open',
     });
     await db.insert(objectSummaries).values({
@@ -650,13 +650,13 @@ describe('embedding source plans', () => {
       entityId: objectId,
       status: 'stale',
       summary: {
-        overview: 'DFK has a confirmed June 30 pilot discussion.',
+        overview: 'NVP has a confirmed June 30 pilot discussion.',
         overviewSourceRefs: [{ kind: 'field', id: 'status' }],
         currentState: [],
         openQuestions: [],
         conflicts: [],
       },
-      plainText: 'DFK has a confirmed June 30 pilot discussion.',
+      plainText: 'NVP has a confirmed June 30 pilot discussion.',
       sourceRefs: [{ kind: 'field', id: 'status' }],
       sourceCounts: {
         fields: 1,
@@ -678,7 +678,7 @@ describe('embedding source plans', () => {
       'object',
     );
 
-    expect(plan?.text).toContain('summary=DFK has a confirmed June 30 pilot discussion.');
+    expect(plan?.text).toContain('summary=NVP has a confirmed June 30 pilot discussion.');
   });
 
   it('caps long metadata snippets at the requested maximum length', () => {

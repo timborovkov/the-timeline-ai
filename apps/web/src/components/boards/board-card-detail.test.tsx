@@ -262,7 +262,7 @@ function connectedWork(): objects.ObjectDetail['connectedWork'] {
     documents: [
       {
         id: 'document-1',
-        name: 'DFK pilot deck.pdf',
+        name: 'NVP pilot deck.pdf',
         fileKind: 'document',
         updatedAt: new Date('2026-06-16T10:00:00.000Z'),
       },
@@ -270,9 +270,9 @@ function connectedWork(): objects.ObjectDetail['connectedWork'] {
     links: [
       {
         id: 'link-1',
-        canonicalName: 'example.com/dfk',
-        canonicalUrl: 'https://example.com/dfk',
-        displayUrl: 'example.com/dfk',
+        canonicalName: 'example.com/nvp',
+        canonicalUrl: 'https://example.com/nvp',
+        displayUrl: 'example.com/nvp',
         domain: 'example.com',
         provider: null,
         updatedAt: new Date('2026-06-16T10:00:00.000Z'),
@@ -444,8 +444,8 @@ describe('BoardCardDetail', () => {
     );
 
     expect(screen.getByText('Related context')).toBeTruthy();
-    expect(screen.getByRole('link', { name: /example.com\/dfk/ })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'DFK pilot deck.pdf' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /example.com\/nvp/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'NVP pilot deck.pdf' })).toBeTruthy();
     expect(screen.getByRole('link', { name: /whiteboard.png/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Discussed pilot materials/ })).toBeTruthy();
   });

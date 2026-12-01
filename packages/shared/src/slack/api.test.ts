@@ -139,14 +139,14 @@ describe('SlackApi message posting', () => {
 
     await new SlackApi('xoxb-test').postMessage({
       channel: 'C123',
-      text: 'Meeting with **DFK:n** [ev:123]',
+      text: 'Meeting with **NVP:n** [ev:123]',
     });
 
     expect(fetchMock).toHaveBeenCalledOnce();
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(init.body).toBeInstanceOf(URLSearchParams);
     const body = init.body as URLSearchParams;
-    expect(body.get('text')).toBe('Meeting with **DFK:n** [ev:123]');
+    expect(body.get('text')).toBe('Meeting with **NVP:n** [ev:123]');
     expect(body.get('mrkdwn')).toBe('false');
   });
 
@@ -157,7 +157,7 @@ describe('SlackApi message posting', () => {
     await new SlackApi('xoxb-test').postMessage({
       channel: 'C123',
       response_url: 'https://hooks.slack.test/response',
-      text: 'Meeting with **DFK:n** [ev:123]',
+      text: 'Meeting with **NVP:n** [ev:123]',
     });
 
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -165,7 +165,7 @@ describe('SlackApi message posting', () => {
     expect(typeof init.body).toBe('string');
     const body = typeof init.body === 'string' ? init.body : '';
     expect(JSON.parse(body)).toMatchObject({
-      text: 'Meeting with **DFK:n** [ev:123]',
+      text: 'Meeting with **NVP:n** [ev:123]',
       mrkdwn: false,
       response_type: 'ephemeral',
     });

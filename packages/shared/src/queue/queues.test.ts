@@ -1009,7 +1009,7 @@ describe('queue wrappers', () => {
       scope: 'github_task_proposal' as const,
       teamId: '22222222-2222-4222-8222-222222222222',
       integrationId: '33333333-3333-4333-8333-333333333333',
-      externalObjectId: 'timborovkov/audit-ai#88',
+      externalObjectId: 'example-org/cedar-ai#88',
     };
     const first = await queues.enqueueSuggestionJob(data, { delayMs: 8_000 });
     const duplicate = await queues.enqueueSuggestionJob(data, { delayMs: 8_000 });
@@ -1018,7 +1018,7 @@ describe('queue wrappers', () => {
       opts: {
         delay: 8_000,
         jobId:
-          'github-task-proposal|22222222-2222-4222-8222-222222222222|timborovkov%2Faudit-ai%2388',
+          'github-task-proposal|22222222-2222-4222-8222-222222222222|example-org%2Fcedar-ai%2388',
       },
     });
     expect(first).toMatchObject({ enqueued: true });

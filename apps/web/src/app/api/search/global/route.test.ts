@@ -661,7 +661,7 @@ describe('POST /api/search/global', () => {
     fakes.fakeListReadyObjectSummaries.mockResolvedValue([
       {
         entityId: 'object-1',
-        plainText: 'DFK has a confirmed pilot discussion on June 30.',
+        plainText: 'NVP has a confirmed pilot discussion on June 30.',
         generatedAt: new Date('2026-06-15T00:00:00.000Z'),
       },
     ]);
@@ -676,7 +676,7 @@ describe('POST /api/search/global', () => {
     expect(fakes.fakeListReadyObjectSummaries).toHaveBeenCalledWith(['object-1']);
     const result = data.results.find((item) => item.kind === 'object');
     expect(result?.title).toBe('Otto Silventola');
-    expect(result?.snippet).toBe('DFK has a confirmed pilot discussion on June 30.');
+    expect(result?.snippet).toBe('NVP has a confirmed pilot discussion on June 30.');
     expect(result?.metadata?.summary).toBe(true);
   });
 
@@ -686,7 +686,7 @@ describe('POST /api/search/global', () => {
       {
         id: 'object-summary-only',
         type: 'company',
-        canonicalName: 'DFK',
+        canonicalName: 'NVP',
         status: 'open',
         stage: null,
         priority: null,
@@ -729,7 +729,7 @@ describe('POST /api/search/global', () => {
       limit: 300,
     });
     const result = data.results.find((item) => item.kind === 'object');
-    expect(result?.title).toBe('DFK');
+    expect(result?.title).toBe('NVP');
     expect(result?.snippet).toBe('The pilot discussion is confirmed for June 30.');
     expect(result?.metadata?.summary).toBe(true);
   });
@@ -740,7 +740,7 @@ describe('POST /api/search/global', () => {
       {
         id: 'object-summary-short',
         type: 'company',
-        canonicalName: 'DFK',
+        canonicalName: 'NVP',
         status: 'open',
         stage: null,
         priority: null,
@@ -781,7 +781,7 @@ describe('POST /api/search/global', () => {
       limit: 300,
     });
     const result = data.results.find((item) => item.kind === 'object');
-    expect(result?.title).toBe('DFK');
+    expect(result?.title).toBe('NVP');
     expect(result?.metadata?.summary).toBe(true);
   });
 

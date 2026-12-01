@@ -233,7 +233,7 @@ describe('ToolStep', () => {
                 senderName: 'Casey',
                 senderHandle: '@cameron',
                 senderTimelineName: 'Cameron Vale',
-                conversationName: 'AuditAI founders',
+                conversationName: 'CedarAI founders',
               },
             ],
             items: [
@@ -251,7 +251,7 @@ describe('ToolStep', () => {
     );
 
     expect(
-      screen.getByText('Cameron Vale (Casey, @cameron) in AuditAI founders on Telegram'),
+      screen.getByText('Cameron Vale (Casey, @cameron) in CedarAI founders on Telegram'),
     ).toBeTruthy();
     expect(screen.getByText('Pending')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Change Taylor to register with PRH' }));
@@ -341,7 +341,7 @@ describe('ToolStep', () => {
         state: 'approval-requested',
         input: {
           type: 'project',
-          canonicalName: 'AuditAI pilot',
+          canonicalName: 'CedarAI pilot',
           status: 'open',
           stage: 'planning',
           priority: 2,
@@ -357,7 +357,7 @@ describe('ToolStep', () => {
     expect(html).toContain('Type');
     expect(html).toContain('project');
     expect(html).toContain('Name');
-    expect(html).toContain('AuditAI pilot');
+    expect(html).toContain('CedarAI pilot');
     expect(html).toContain('Aliases');
     expect(html).toContain('Pilot');
   });

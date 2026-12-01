@@ -1863,7 +1863,7 @@ describe('handleUpdate telegram edit visibility', () => {
   it('stores Telegram sender display names as source truth metadata', async () => {
     await pg.exec(`
       INSERT INTO telegram_chat_bindings (tg_chat_id, team_id, bound_by_user_id, title)
-      VALUES (-200, '${TEAM_ID}', '${USER_A}', 'AuditAI');
+      VALUES (-200, '${TEAM_ID}', '${USER_A}', 'CedarAI');
     `);
 
     await handleUpdate(
@@ -1873,7 +1873,7 @@ describe('handleUpdate telegram edit visibility', () => {
         message: {
           message_id: 25,
           date: 1700000004,
-          chat: { id: -200, type: 'supergroup', title: 'AuditAI' },
+          chat: { id: -200, type: 'supergroup', title: 'CedarAI' },
           from: {
             id: 7503673734,
             first_name: 'Otto',
@@ -1893,7 +1893,7 @@ describe('handleUpdate telegram edit visibility', () => {
     expect(rows.rows[0]?.metadata).toMatchObject({
       tg_sender_name: 'Otto Silventola',
       tg_username: 'otto',
-      tg_chat_title: 'AuditAI',
+      tg_chat_title: 'CedarAI',
       source_unverified: true,
     });
   });
@@ -1902,7 +1902,7 @@ describe('handleUpdate telegram edit visibility', () => {
     const messages: string[] = [];
     await pg.exec(`
       INSERT INTO telegram_chat_bindings (tg_chat_id, team_id, bound_by_user_id, title)
-      VALUES (-201, '${TEAM_ID}', '${USER_A}', 'AuditAI');
+      VALUES (-201, '${TEAM_ID}', '${USER_A}', 'CedarAI');
     `);
 
     await handleUpdate(
@@ -1912,14 +1912,14 @@ describe('handleUpdate telegram edit visibility', () => {
         message: {
           message_id: 26,
           date: 1700000005,
-          chat: { id: -201, type: 'supergroup', title: 'AuditAI' },
+          chat: { id: -201, type: 'supergroup', title: 'CedarAI' },
           from: {
             id: 7503673734,
             first_name: 'Otto',
             last_name: 'Silventola',
             username: 'otto',
           },
-          text: '/ask when did DFK get back to us?',
+          text: '/ask when did NVP get back to us?',
         },
       },
     );
@@ -1935,7 +1935,7 @@ describe('handleUpdate telegram edit visibility', () => {
         trustedTeamActor: true,
         toolMode: 'proposal_only',
         proposalOrigin: { surface: 'telegram', actorKind: 'team_agent' },
-        question: 'when did DFK get back to us?',
+        question: 'when did NVP get back to us?',
       }),
       expect.anything(),
     );

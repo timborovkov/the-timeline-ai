@@ -510,11 +510,11 @@ maybeDescribe('live messy proposal-engine eval', () => {
         provider: 'monday',
         signal_class: 'finding',
         event_type: 'update.created',
-        monday_item_id: '1771812728',
+        monday_item_id: '9000000202',
         monday_board_name: 'Faba-ext',
         object_map: {
           type: 'other',
-          canonicalName: 'Monday update 1771812728',
+          canonicalName: 'Monday update 9000000202',
           externalId: 'update-9',
         },
       },

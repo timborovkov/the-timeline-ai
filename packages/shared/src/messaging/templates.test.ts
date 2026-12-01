@@ -79,7 +79,7 @@ describe('messaging templates', () => {
       to: 'taylor@example.test',
       digestUrl: 'https://timeline.test/app',
       payload: {
-        teamName: 'AuditAI',
+        teamName: 'CedarAI',
         userName: 'Taylor',
         timezone: 'Europe/Helsinki',
         windowStart: '2026-06-13T08:00:00.000Z',
@@ -171,8 +171,8 @@ describe('messaging templates', () => {
       },
     });
 
-    expect(message.subject).toBe('Daily digest for AuditAI');
-    expect(message.textBody).toMatch(/^Daily digest for AuditAI\nJun 14, 2026/);
+    expect(message.subject).toBe('Daily digest for CedarAI');
+    expect(message.textBody).toMatch(/^Daily digest for CedarAI\nJun 14, 2026/);
     expect(message.textBody).toContain('Covering');
     expect(message.textBody.indexOf('Open on the dashboard:')).toBeLessThan(
       message.textBody.indexOf('Covering'),
@@ -257,7 +257,7 @@ describe('messaging templates', () => {
       to: 'taylor@example.test',
       digestUrl: 'https://timeline.test/app',
       payload: {
-        teamName: 'AuditAI',
+        teamName: 'CedarAI',
         userName: 'Taylor',
         timezone: 'Europe/Helsinki',
         windowStart: '2026-06-13T08:00:00.000Z',

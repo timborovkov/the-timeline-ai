@@ -9,7 +9,7 @@ Timeline separates personless surface-request totals, consented public-browser a
 ## 1. Project and environment
 
 1.  Create or select a PostHog Cloud EU project.
-2.  Prefer the free plan for launch. If the founder keeps pay-as-you-go to retain platform features, document the decision, monitor the free allowance, and set an approved hard billing limit before production traffic can create overage charges.
+2.  Check the plan allowance and configure an appropriate billing limit before enabling production traffic.
 3.  Disable IP/geolocation enrichment, person profiles, autocapture, automatic page views, session replay, heatmaps, surveys, error tracking, and unreviewed feature flags.
 4.  Use the shortest practical event retention. Verify the configured retention against the 90-day product target and resolve any mismatch before enabling production analytics.
 
