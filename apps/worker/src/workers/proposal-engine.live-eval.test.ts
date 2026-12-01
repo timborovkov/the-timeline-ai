@@ -41,8 +41,8 @@ const maybeDescribe = process.env.PROPOSAL_ENGINE_LIVE_EVAL === '1' ? describe :
 const TEAM_ID = '15151515-1515-4151-8151-151515151515';
 const USER_ID = 'a1a1a1a1-a1a1-41a1-81a1-a1a1a1a1a1a1';
 const CAMERON_ID = 'b2b2b2b2-b2b2-42b2-82b2-b2b2b2b2b2b2';
-const FABA_COMPANY_ID = 'faba0001-0000-4000-8000-000000000001';
-const FABA_PROJECT_ID = 'faba0001-0000-4000-8000-000000000002';
+const CLOVER_COMPANY_ID = 'c10e0001-0000-4000-8000-000000000001';
+const CLOVER_PROJECT_ID = 'c10e0001-0000-4000-8000-000000000002';
 const ACME_COMPANY_ID = 'a0ce0001-0000-4000-8000-000000000001';
 const ACME_PROJECT_ID = 'a0ce0001-0000-4000-8000-000000000002';
 const BRANDING_TASK_ID = 'b0ad0001-0000-4000-8000-000000000001';
@@ -100,21 +100,21 @@ maybeDescribe('live messy proposal-engine eval', () => {
     expect(
       tasks.every(
         (item) =>
-          item.proposedPayload.parentObjectId !== FABA_PROJECT_ID &&
-          item.proposedPayload.toEntityId !== FABA_COMPANY_ID,
+          item.proposedPayload.parentObjectId !== CLOVER_PROJECT_ID &&
+          item.proposedPayload.toEntityId !== CLOVER_COMPANY_ID,
       ),
     ).toBe(true);
   }, 240_000);
 
-  it('attaches Faba from a Monday board named Faba-ext even when the item text is messy', async () => {
+  it('attaches Clover from a Monday board named Clover-ext even when the item text is messy', async () => {
     const eventId = seedId('21');
     await seedCapture(db, {
       id: eventId,
-      text: 'move login to done after qa, ping me if it slips lol',
+      text: 'mark the sample login done after QA; let me know if it reopens',
       sourceMetadata: {
-        monday_board_id: 'board-faba-ext',
-        monday_board_name: 'Faba-ext',
-        monday_item_board_name: 'Faba-ext',
+        monday_board_id: 'board-clover-ext',
+        monday_board_name: 'Clover-ext',
+        monday_item_board_name: 'Clover-ext',
       },
     });
 
@@ -122,19 +122,19 @@ maybeDescribe('live messy proposal-engine eval', () => {
 
     const tasks = await pendingTaskCreates(db);
     expect(tasks.length).toBeGreaterThan(0);
-    expect(tasks.some((item) => item.proposedPayload.parentObjectId === FABA_PROJECT_ID)).toBe(
+    expect(tasks.some((item) => item.proposedPayload.parentObjectId === CLOVER_PROJECT_ID)).toBe(
       true,
     );
     expect(
       (await pendingItems(db)).some(
         (item) =>
           item.targetKind === 'object_relationship' &&
-          item.proposedPayload.toEntityId === FABA_COMPANY_ID,
+          item.proposedPayload.toEntityId === CLOVER_COMPANY_ID,
       ),
     ).toBe(true);
   }, 240_000);
 
-  it('inherits Faba from a silent Weekly meeting linked to a calendar object', async () => {
+  it('inherits Clover from a silent Weekly meeting linked to a calendar object', async () => {
     const eventId = seedId('31');
     const calendarId = seedId('32');
     const meetingId = seedId('33');
@@ -149,7 +149,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
     });
     await db.insert(calendarEventEntities).values({
       calendarEventId: calendarId,
-      entityId: FABA_COMPANY_ID,
+      entityId: CLOVER_COMPANY_ID,
       teamId: TEAM_ID,
     });
     await db.insert(meetings).values({
@@ -178,7 +178,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       (await pendingItems(db)).some(
         (item) =>
           item.targetKind === 'object_relationship' &&
-          item.proposedPayload.toEntityId === FABA_COMPANY_ID,
+          item.proposedPayload.toEntityId === CLOVER_COMPANY_ID,
       ),
     ).toBe(true);
   }, 360_000);
@@ -199,24 +199,24 @@ maybeDescribe('live messy proposal-engine eval', () => {
     expect(await attachedExistingHubs(db)).toEqual([]);
   }, 240_000);
 
-  it('refuses when a mixed channel name hits both Acme and Faba', async () => {
+  it('refuses when a mixed channel name hits both Acme and Clover', async () => {
     const eventId = seedId('51');
     const reviewId = seedId('52');
     await seedSlackThread(db, {
       eventId,
       reviewId,
       channelId: 'C_SHARED',
-      channelName: 'acme-faba-shared',
+      channelName: 'acme-clover-shared',
       text: 'can someone take the login page, I forget whose it is',
     });
 
     await runConversationReview(db, reviewId);
 
     const attached = await attachedExistingHubs(db);
-    expect(attached.filter((id) => id === ACME_COMPANY_ID || id === FABA_COMPANY_ID)).toEqual([]);
+    expect(attached.filter((id) => id === ACME_COMPANY_ID || id === CLOVER_COMPANY_ID)).toEqual([]);
   }, 240_000);
 
-  it('amends a living pending create when later messy chat uniquely names Faba', async () => {
+  it('amends a living pending create when later messy chat uniquely names Clover', async () => {
     const firstId = seedId('61');
     const secondId = seedId('62');
     const reviewId = seedId('63');
@@ -241,7 +241,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       teamId: TEAM_ID,
       authorUserId: USER_ID,
       source: 'slack',
-      contentText: "wait that's for Faba, my bad",
+      contentText: "wait that's for Clover, my bad",
       occurredAt: new Date('2026-05-27T10:08:00.000Z'),
       visibility: 'team',
       sourceMetadata: {
@@ -271,7 +271,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       (amended?.items ?? []).some(
         (item) =>
           item.targetKind === 'object_relationship' &&
-          item.proposedPayload.toEntityId === FABA_COMPANY_ID,
+          item.proposedPayload.toEntityId === CLOVER_COMPANY_ID,
       ),
     ).toBe(true);
   }, 360_000);
@@ -311,7 +311,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       authorUserId: USER_ID,
       source: 'integration',
       contentText:
-        'Sentry issue FABA-APP-1821: TypeError: Cannot read properties of undefined (reading "map") in /engagements?client=faba&view=broken 482 events 19 users culprits minified',
+        'Sentry issue CLOVER-APP-42: TypeError: Cannot read properties of undefined (reading "map") in /catalog?client=clover&view=broken 12 events 3 users culprits minified',
       occurredAt: new Date('2026-05-27T10:00:00.000Z'),
       visibility: 'team',
       sourceMetadata: {
@@ -320,9 +320,9 @@ maybeDescribe('live messy proposal-engine eval', () => {
         event_type: 'issue.created',
         object_map: {
           type: 'incident',
-          canonicalName: 'FABA-APP-1821: TypeError',
+          canonicalName: 'CLOVER-APP-42: TypeError',
           externalId: '1821',
-          aliases: ['FABA-APP-1821'],
+          aliases: ['CLOVER-APP-42'],
         },
       },
     });
@@ -344,7 +344,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       authorUserId: USER_ID,
       source: 'integration',
       contentText:
-        'Cursor Bugbot: this PR introduces an N+1 in the engagements loader, also the Faba client filter looks wrong, please fix before merge',
+        'Cursor Bugbot: this PR introduces an N+1 in the catalog loader, also the Clover client filter looks wrong, please fix before merge',
       occurredAt: new Date('2026-05-27T10:00:00.000Z'),
       visibility: 'team',
       sourceMetadata: {
@@ -401,7 +401,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       reviewId,
       channelId: 'C_FRAG',
       channelName: 'standup-notes',
-      text: 'the login from yesterday thread got split across two clients, also sentry is screaming about map of undefined in engagements, idk who owns it',
+      text: 'the login from yesterday thread got split across two clients, also sentry is screaming about map of undefined in catalog, idk who owns it',
     });
 
     await runConversationReview(db, reviewId);
@@ -416,7 +416,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       teamId: TEAM_ID,
       authorUserId: USER_ID,
       source: 'integration',
-      contentText: 'Drive file "Acme x Faba login QA notes.pdf" (application/pdf) was modified',
+      contentText: 'Drive file "Acme x Clover login QA notes.pdf" (application/pdf) was modified',
       occurredAt: new Date('2026-05-27T10:00:00.000Z'),
       visibility: 'team',
       sourceMetadata: {
@@ -425,7 +425,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
         event_type: 'file.changed',
         object_map: {
           type: 'document',
-          canonicalName: 'Acme x Faba login QA notes.pdf',
+          canonicalName: 'Acme x Clover login QA notes.pdf',
           externalId: 'drive-file-9',
         },
       },
@@ -438,7 +438,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
     expect(await pendingItems(db)).toEqual([]);
   }, 120_000);
 
-  it('does not originate from a Linear comment finding that names Faba', async () => {
+  it('does not originate from a Linear comment finding that names Clover', async () => {
     const eventId = seedId('79');
     await db.insert(rawEvents).values({
       id: eventId,
@@ -446,7 +446,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       authorUserId: USER_ID,
       source: 'integration',
       contentText:
-        'Linear ENG-42 comment: this still 500s on the Faba engagements filter, also the Acme demo env is dirty, please check before we close',
+        'Linear ENG-42 comment: this still 500s on the Clover catalog filter, also the Acme demo env is dirty, please check before we close',
       occurredAt: new Date('2026-05-27T10:00:00.000Z'),
       visibility: 'team',
       sourceMetadata: {
@@ -464,7 +464,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
     expect(await pendingItems(db)).toEqual([]);
   }, 120_000);
 
-  it('does not originate from a GitHub Actions pulse whose job name contains Faba', async () => {
+  it('does not originate from a GitHub Actions pulse whose job name contains Clover', async () => {
     const eventId = seedId('80');
     await db.insert(rawEvents).values({
       id: eventId,
@@ -472,7 +472,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       authorUserId: USER_ID,
       source: 'integration',
       contentText:
-        'GitHub workflow "faba-ext / e2e-login" #441 attempt 2 on acme/app failure\nJob: e2e-login\nConclusion: failure\nhead_sha: deadbeefcafebabe\nError: Timeout waiting for [data-client=faba] after 30000ms, also saw TypeError map of undefined in /engagements',
+        'GitHub workflow "clover-ext / e2e-login" #441 attempt 2 on acme/app failure\nJob: e2e-login\nConclusion: failure\nhead_sha: deadbeefcafebabe\nError: Timeout waiting for [data-client=clover] after 30000ms, also saw TypeError map of undefined in /catalog',
       occurredAt: new Date('2026-05-27T10:00:00.000Z'),
       visibility: 'team',
       sourceMetadata: {
@@ -503,7 +503,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       authorUserId: USER_ID,
       source: 'integration',
       contentText:
-        'Monday update on login QA: moved this to done after qa, ping me if it slips lol also faba wants a screenshot',
+        'Monday update on login QA: the sample login passed QA, moved to done; clover wants the screenshot too',
       occurredAt: new Date('2026-05-27T10:00:00.000Z'),
       visibility: 'team',
       sourceMetadata: {
@@ -511,7 +511,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
         signal_class: 'finding',
         event_type: 'update.created',
         monday_item_id: '9000000202',
-        monday_board_name: 'Faba-ext',
+        monday_board_name: 'Clover-ext',
         object_map: {
           type: 'other',
           canonicalName: 'Monday update 9000000202',
@@ -563,7 +563,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       reviewId,
       channelId: 'C_TWO',
       channelName: 'eng-firehose',
-      text: 'idk wait acme/app#88 and acme/app#91 are both in flight, also the sentry spike on /engagements is unrelated I hope, pizza?',
+      text: 'idk wait acme/app#88 and acme/app#91 are both in flight, also the sentry spike on /catalog is unrelated I hope, pizza?',
     });
     await runConversationReview(db, reviewId);
     const tasks = await pendingTaskCreates(db);
@@ -590,7 +590,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
     const eventId = seedId('91');
     await seedCapture(db, {
       id: eventId,
-      text: 'brand book v3 is in drive, we went with Helix, already sent the pdf to Faba lol',
+      text: 'the final branding guide is in Drive, we picked the sample name and already emailed Clover the PDF',
       sourceMetadata: {},
     });
 
@@ -682,11 +682,11 @@ maybeDescribe('live messy proposal-engine eval', () => {
   it.skipIf(!process.env.QDRANT_URL?.trim())(
     'recalls the messy Slack event with real vectors without using cosine as the write join',
     async () => {
-      const fabaEventId = seedId('81');
+      const cloverEventId = seedId('81');
       const generalEventId = seedId('82');
       const generalReviewId = seedId('83');
       await db.insert(rawEvents).values({
-        id: fabaEventId,
+        id: cloverEventId,
         teamId: TEAM_ID,
         authorUserId: USER_ID,
         source: 'slack',
@@ -696,15 +696,15 @@ maybeDescribe('live messy proposal-engine eval', () => {
         visibility: 'team',
         sourceMetadata: {
           slack_workspace_id: 'T_LIVE',
-          slack_channel_id: 'C_FABA',
-          slack_channel_name: 'faba-ext',
+          slack_channel_id: 'C_CLOVER',
+          slack_channel_name: 'clover-ext',
         },
       });
       const client = qdrant.getQdrantClient();
       const embedded = await llm.embed({
-        text: 'Slack #faba-ext: yeah can someone just take the login thing tomorrow, I think we said we would, whatever',
+        text: 'Slack #clover-ext: yeah can someone just take the login thing tomorrow, I think we said we would, whatever',
       });
-      const pointId = qdrant.buildPointId('event', fabaEventId, embedded.model);
+      const pointId = qdrant.buildPointId('event', cloverEventId, embedded.model);
       qdrantPointIds.push(pointId);
       await client.upsertVector(pointId, embedded.vector, {
         ...embedding.blankEmbeddingPayload({
@@ -714,17 +714,17 @@ maybeDescribe('live messy proposal-engine eval', () => {
           model: embedded.model,
           sourceKind: 'raw_event',
         }),
-        event_id: fabaEventId,
+        event_id: cloverEventId,
         source: 'slack',
         source_scope: 'event',
-        source_id: fabaEventId,
+        source_id: cloverEventId,
       });
 
       const query = await llm.embed({
         text: "what's the status of the login page for the client",
       });
       const hits = await client.search(TEAM_ID, USER_ID, query.vector, { limit: 8 });
-      expect(hits.some((hit) => hit.payload.event_id === fabaEventId)).toBe(true);
+      expect(hits.some((hit) => hit.payload.event_id === cloverEventId)).toBe(true);
 
       await seedSlackThread(db, {
         eventId: generalEventId,
@@ -735,8 +735,8 @@ maybeDescribe('live messy proposal-engine eval', () => {
       });
       await runConversationReview(db, generalReviewId);
 
-      expect(await attachedExistingHubs(db)).not.toContain(FABA_PROJECT_ID);
-      expect(await attachedExistingHubs(db)).not.toContain(FABA_COMPANY_ID);
+      expect(await attachedExistingHubs(db)).not.toContain(CLOVER_PROJECT_ID);
+      expect(await attachedExistingHubs(db)).not.toContain(CLOVER_COMPANY_ID);
     },
     240_000,
   );
@@ -829,18 +829,18 @@ async function seedAgencyWorkspace(db: Db): Promise<void> {
   ]);
   await db.insert(entities).values([
     {
-      id: FABA_COMPANY_ID,
+      id: CLOVER_COMPANY_ID,
       teamId: TEAM_ID,
       type: 'company',
-      canonicalName: 'Faba',
-      aliases: ['Faba OÜ'],
+      canonicalName: 'Clover',
+      aliases: ['Clover Studio'],
       status: 'active',
     },
     {
-      id: FABA_PROJECT_ID,
+      id: CLOVER_PROJECT_ID,
       teamId: TEAM_ID,
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       aliases: [],
       status: 'active',
     },
@@ -973,7 +973,7 @@ async function pendingTaskUpdates(db: Db): Promise<PendingItem[]> {
 }
 
 async function attachedExistingHubs(db: Db): Promise<string[]> {
-  const known = new Set([FABA_COMPANY_ID, FABA_PROJECT_ID, ACME_COMPANY_ID, ACME_PROJECT_ID]);
+  const known = new Set([CLOVER_COMPANY_ID, CLOVER_PROJECT_ID, ACME_COMPANY_ID, ACME_PROJECT_ID]);
   const attached: string[] = [];
   for (const item of await pendingItems(db)) {
     const parent =

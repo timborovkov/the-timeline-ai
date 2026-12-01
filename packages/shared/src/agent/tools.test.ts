@@ -808,7 +808,7 @@ describe('buildAgentTools — team isolation', () => {
     const scope = makeFakeScope();
     scope.objects.getObject.mockResolvedValue({
       id: OBJECT_ID,
-      canonicalName: 'Otto Silventola',
+      canonicalName: 'Remy Sampleton',
       status: 'active',
       stage: null,
       priority: null,
@@ -819,7 +819,7 @@ describe('buildAgentTools — team isolation', () => {
     scope.objects.updateObject.mockResolvedValue({
       object: {
         id: OBJECT_ID,
-        canonicalName: 'Otto Silventola',
+        canonicalName: 'Remy Sampleton',
         status: 'done',
         stage: null,
         priority: null,
@@ -868,7 +868,7 @@ describe('buildAgentTools — team isolation', () => {
     const scope = makeFakeScope();
     scope.objects.getObject.mockResolvedValue({
       id: OBJECT_ID,
-      canonicalName: 'Otto Silventola',
+      canonicalName: 'Remy Sampleton',
       status: 'blocked',
       stage: null,
       priority: null,
@@ -977,21 +977,21 @@ describe('buildAgentTools — team isolation', () => {
         {
           id: OBJECT_ID,
           type: 'person',
-          canonicalName: 'Otto Silventola',
+          canonicalName: 'Remy Sampleton',
           status: 'active',
           stage: null,
-          aliases: ['Otto'],
+          aliases: ['Remy'],
         },
         {
           id: otherId,
           type: 'person',
-          canonicalName: 'Otto S.',
+          canonicalName: 'Remy S.',
           status: 'active',
           stage: null,
           aliases: [],
         },
       ],
-      aliasesToAdd: ['Otto S.'],
+      aliasesToAdd: ['Remy S.'],
       counts: { facts: 2, notes: 1, relationships: 0, openTasks: 0 },
       countsBySurvivorId: {},
       factSamplesByObjectId: {},
@@ -999,8 +999,8 @@ describe('buildAgentTools — team isolation', () => {
     scope.objects.mergeObjects.mockResolvedValue({
       survivor: {
         id: OBJECT_ID,
-        canonicalName: 'Otto Silventola',
-        aliases: ['Otto', 'Otto S.'],
+        canonicalName: 'Remy Sampleton',
+        aliases: ['Remy', 'Remy S.'],
       },
       mergedIds: [otherId],
     });
@@ -1017,7 +1017,7 @@ describe('buildAgentTools — team isolation', () => {
       {
         objectIds: [OBJECT_ID, otherId],
         survivorId: OBJECT_ID,
-        reason: 'User confirmed Otto S. is a duplicate.',
+        reason: 'User confirmed Remy S. is a duplicate.',
       },
       {},
     );
@@ -1056,7 +1056,7 @@ describe('buildAgentTools — team isolation', () => {
         {
           id: OBJECT_ID,
           type: 'person',
-          canonicalName: 'Otto Silventola',
+          canonicalName: 'Remy Sampleton',
           status: 'active',
           stage: null,
           aliases: [],
@@ -1064,7 +1064,7 @@ describe('buildAgentTools — team isolation', () => {
         {
           id: resolvedId,
           type: 'person',
-          canonicalName: 'Otto Resolved',
+          canonicalName: 'Remy Resolved',
           status: 'active',
           stage: null,
           aliases: [],
@@ -1498,7 +1498,7 @@ describe('buildAgentTools — team isolation', () => {
       {
         id: OBJECT_ID,
         type: 'task',
-        canonicalName: 'Otto Silventola',
+        canonicalName: 'Remy Sampleton',
         status: 'active',
         stage: null,
         priority: null,
@@ -1512,7 +1512,7 @@ describe('buildAgentTools — team isolation', () => {
         taskCategoryUpdatedAt: new Date('2026-06-14T08:00:00.000Z'),
         agentSuggested: false,
         archivedAt: null,
-        aliases: ['Otto'],
+        aliases: ['Remy'],
         metadata: {},
         updatedAt: new Date('2026-06-14T09:00:00.000Z'),
         createdAt: new Date('2026-06-01T09:00:00.000Z'),
@@ -1522,7 +1522,7 @@ describe('buildAgentTools — team isolation', () => {
       {
         taskId: OBJECT_ID,
         projectId: BOARD_ID,
-        projectName: 'Faba redesign',
+        projectName: 'Clover redesign',
         archivedAt: new Date('2026-06-13T09:00:00.000Z'),
       },
     ]);
@@ -1532,10 +1532,10 @@ describe('buildAgentTools — team isolation', () => {
       opts: unknown,
     ) => Promise<unknown>;
 
-    const result = await exec({ query: 'otto', type: 'task', archived: false }, {});
+    const result = await exec({ query: 'remy', type: 'task', archived: false }, {});
 
     expect(scope.objects.searchObjects).toHaveBeenCalledWith(
-      expect.objectContaining({ query: 'otto', type: 'task', archived: false, limit: 20 }),
+      expect.objectContaining({ query: 'remy', type: 'task', archived: false, limit: 20 }),
     );
     expect(result).toMatchObject({
       count: 1,
@@ -1544,14 +1544,14 @@ describe('buildAgentTools — team isolation', () => {
         expect.objectContaining({
           id: OBJECT_ID,
           citation: `[task:${OBJECT_ID}]`,
-          name: 'Otto Silventola',
+          name: 'Remy Sampleton',
           task_category: 'sales',
           task_category_mode: 'manual',
           task_category_status: 'ready',
           archived: false,
           primary_project: {
             id: BOARD_ID,
-            name: 'Faba redesign',
+            name: 'Clover redesign',
             archived: true,
           },
         }),
@@ -2005,8 +2005,8 @@ describe('buildAgentTools — team isolation', () => {
         sourceMetadata: {
           tg_chat_id: 'chat-a',
           tg_chat_title: 'CedarAI',
-          tg_sender_name: 'Otto',
-          tg_username: 'otto',
+          tg_sender_name: 'Remy',
+          tg_username: 'remy',
         },
       },
       {
@@ -2036,14 +2036,14 @@ describe('buildAgentTools — team isolation', () => {
           {
             sender: {
               source: 'telegram',
-              displayName: 'Otto',
-              handle: '@otto',
+              displayName: 'Remy',
+              handle: '@remy',
               externalId: null,
               provider: 'telegram',
             },
             resolvedSenderObject: {
               id: '00000000-0000-4000-8000-0000000000aa',
-              canonicalName: 'Otto',
+              canonicalName: 'Remy',
               aliases: [],
               linkedUserId: null,
             },
@@ -2884,13 +2884,13 @@ describe('buildAgentTools — team isolation', () => {
 
     await exec(
       {
-        title: 'Remember Faba work',
+        title: 'Remember Clover work',
         items: [
           {
             kind: 'create_object',
             type: 'task',
             canonicalName: 'Prepare homepage wireframes',
-            createProjectName: 'Faba website redesign',
+            createProjectName: 'Clover website redesign',
           },
         ],
       },
@@ -2901,15 +2901,15 @@ describe('buildAgentTools — team isolation', () => {
       items: { proposedPayload: Record<string, unknown> }[];
     };
     expect(input.items[0]?.proposedPayload).toMatchObject({
-      createProjectName: 'Faba website redesign',
-      projectName: 'Faba website redesign',
+      createProjectName: 'Clover website redesign',
+      projectName: 'Clover website redesign',
       taskCategory: 'design',
       taskCategoryMode: 'automatic',
     });
     expect(classifyTaskCategories).toHaveBeenCalledTimes(1);
     expect(classifyTaskCategories.mock.calls[0]?.[0]?.[0]?.key).toBe('0');
     expect(classifyTaskCategories.mock.calls[0]?.[0]?.[0]?.packet.primaryProjectName).toBe(
-      'Faba website redesign',
+      'Clover website redesign',
     );
   });
 
@@ -2972,7 +2972,7 @@ describe('buildAgentTools — team isolation', () => {
     scope.objects.getObject.mockResolvedValue({
       id: projectId,
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       archivedAt: null,
     });
     scope.suggestions.createOrMergeSuggestionBundle.mockResolvedValue({ id: 'suggestion-1' });
@@ -2993,14 +2993,14 @@ describe('buildAgentTools — team isolation', () => {
     };
     expect(suggestionInput.items[0]?.proposedPayload).toMatchObject({
       parentObjectId: projectId,
-      projectName: 'Faba website redesign',
+      projectName: 'Clover website redesign',
       taskCategory: 'design',
     });
 
     scope.objects.getObject.mockResolvedValue({
       id: projectId,
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       archivedAt: null,
     });
     await expect(
@@ -3026,7 +3026,7 @@ describe('buildAgentTools — team isolation', () => {
     await exec(
       {
         title: 'Prepare homepage wireframes',
-        createProjectName: 'Faba website redesign',
+        createProjectName: 'Clover website redesign',
       },
       {},
     );
@@ -3035,13 +3035,13 @@ describe('buildAgentTools — team isolation', () => {
       items: { proposedPayload: Record<string, unknown> }[];
     };
     expect(suggestionInput.items[0]?.proposedPayload).toMatchObject({
-      createProjectName: 'Faba website redesign',
-      projectName: 'Faba website redesign',
+      createProjectName: 'Clover website redesign',
+      projectName: 'Clover website redesign',
       taskCategory: 'design',
       taskCategoryMode: 'automatic',
     });
     expect(classifyTaskCategory).toHaveBeenCalledWith(
-      expect.objectContaining({ primaryProjectName: 'Faba website redesign' }),
+      expect.objectContaining({ primaryProjectName: 'Clover website redesign' }),
     );
   });
 
@@ -3049,7 +3049,7 @@ describe('buildAgentTools — team isolation', () => {
     const scope = makeFakeScope();
     const projectId = '44444444-4444-4444-8444-444444444444';
     scope.objects.findActiveProjectsByNameOrAlias.mockResolvedValue([
-      { id: projectId, canonicalName: 'Faba website redesign' },
+      { id: projectId, canonicalName: 'Clover website redesign' },
     ]);
     scope.suggestions.createOrMergeSuggestionBundle.mockResolvedValue({ id: 'suggestion-1' });
     const tools = buildAgentTools(scope as unknown as TeamScope, {
@@ -3065,7 +3065,7 @@ describe('buildAgentTools — team isolation', () => {
     await exec(
       {
         title: 'Prepare homepage wireframes',
-        createProjectName: 'Faba redesign',
+        createProjectName: 'Clover redesign',
       },
       {},
     );
@@ -3073,10 +3073,10 @@ describe('buildAgentTools — team isolation', () => {
     const suggestionInput = scope.suggestions.createOrMergeSuggestionBundle.mock.calls[0]?.[0] as {
       items: { proposedPayload: Record<string, unknown> }[];
     };
-    expect(scope.objects.findActiveProjectsByNameOrAlias).toHaveBeenCalledWith('Faba redesign');
+    expect(scope.objects.findActiveProjectsByNameOrAlias).toHaveBeenCalledWith('Clover redesign');
     expect(suggestionInput.items[0]?.proposedPayload).toMatchObject({
       parentObjectId: projectId,
-      projectName: 'Faba website redesign',
+      projectName: 'Clover website redesign',
       taskCategory: 'design',
     });
     expect(suggestionInput.items[0]?.proposedPayload).not.toHaveProperty('createProjectName');

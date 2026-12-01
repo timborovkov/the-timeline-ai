@@ -387,7 +387,7 @@ describe('GitHub task proposal matching', () => {
       externalObjectId: '9000000202',
       eventType: 'item.updated',
       occurredAt: new Date('2026-06-01T12:00:00Z'),
-      contentText: 'Monday item updated on Faba-ext: login QA',
+      contentText: 'Monday item updated on Clover-ext: login QA',
       objectMap: {
         type: 'task',
         canonicalName: 'Monday record 9000000202: login QA',
@@ -422,13 +422,13 @@ describe('GitHub task proposal matching', () => {
         externalObjectId: '1',
         eventType: 'issue.created',
         occurredAt: new Date('2026-06-01T12:00:00Z'),
-        contentText: 'Sentry issue FABA-APP-1: TypeError',
+        contentText: 'Sentry issue CLOVER-APP-1: TypeError',
         objectMap: {
           type: 'incident',
-          canonicalName: 'FABA-APP-1: TypeError',
+          canonicalName: 'CLOVER-APP-1: TypeError',
           externalId: '1',
           status: 'open',
-          aliases: ['FABA-APP-1'],
+          aliases: ['CLOVER-APP-1'],
         },
       }),
     ).toBeNull();

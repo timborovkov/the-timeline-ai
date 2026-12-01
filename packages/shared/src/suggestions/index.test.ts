@@ -6803,11 +6803,11 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const packet = buildTaskCategoryPacket({
       title: 'Prepare homepage wireframes',
-      primaryProjectName: 'Faba website redesign',
+      primaryProjectName: 'Clover website redesign',
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create Faba design task',
+      title: 'Create Clover design task',
       dedupeKey: 'create-task-project-category',
       items: [
         {
@@ -6817,8 +6817,8 @@ describe('suggestion scope', () => {
           dedupeKey: 'create-task-project-category:item',
           proposedPayload: {
             canonicalName: 'Prepare homepage wireframes',
-            createProjectName: 'Faba website redesign',
-            projectName: 'Faba website redesign',
+            createProjectName: 'Clover website redesign',
+            projectName: 'Clover website redesign',
             taskCategory: 'design',
             taskCategoryConfidence: 0.97,
             taskCategoryModel: 'test-category-model',
@@ -6840,7 +6840,7 @@ describe('suggestion scope', () => {
     expect(queueFakes.enqueueTaskCategoryJob).not.toHaveBeenCalled();
 
     const rows = await db.select().from(entities).where(eq(entities.teamId, TEAM_ID));
-    const project = rows.find((row) => row.canonicalName === 'Faba website redesign');
+    const project = rows.find((row) => row.canonicalName === 'Clover website redesign');
     const task = rows.find((row) => row.canonicalName === 'Prepare homepage wireframes');
     expect(project).toMatchObject({ type: 'project', status: 'planning' });
     expect(task).toMatchObject({
@@ -6863,24 +6863,24 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const project = await scope.objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
-      aliases: ['Faba'],
+      canonicalName: 'Clover website redesign',
+      aliases: ['Clover'],
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create Faba alias task',
+      title: 'Create Clover alias task',
       dedupeKey: 'create-task-project-alias-reuse',
       items: [
         {
           operation: 'create',
           targetKind: 'task',
-          title: 'Prepare Faba launch page',
+          title: 'Prepare Clover launch page',
           dedupeKey: 'create-task-project-alias-reuse:item',
           proposedPayload: {
-            canonicalName: 'Prepare Faba launch page',
-            createProjectName: 'Faba',
-            projectName: 'Faba',
+            canonicalName: 'Prepare Clover launch page',
+            createProjectName: 'Clover',
+            projectName: 'Clover',
           },
         },
       ],
@@ -6895,36 +6895,36 @@ describe('suggestion scope', () => {
     const [task] = await db
       .select({ id: entities.id })
       .from(entities)
-      .where(eq(entities.canonicalName, 'Prepare Faba launch page'));
+      .where(eq(entities.canonicalName, 'Prepare Clover launch page'));
     await expect(scope.objects.listPrimaryProjectsForTasks([task?.id ?? ''])).resolves.toEqual([
-      expect.objectContaining({ projectId: project.id, projectName: 'Faba website redesign' }),
+      expect.objectContaining({ projectId: project.id, projectName: 'Clover website redesign' }),
     ]);
   });
 
   it('rejects a proposed project name that matches multiple project aliases', async () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
-    for (const canonicalName of ['Faba website redesign', 'Faba mobile redesign']) {
+    for (const canonicalName of ['Clover website redesign', 'Clover mobile redesign']) {
       await scope.objects.createObject({
         type: 'project',
         canonicalName,
-        aliases: ['Faba'],
+        aliases: ['Clover'],
         actor: { kind: 'user', userId: USER_ID },
       });
     }
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create ambiguous Faba task',
+      title: 'Create ambiguous Clover task',
       dedupeKey: 'create-task-project-alias-ambiguous',
       items: [
         {
           operation: 'create',
           targetKind: 'task',
-          title: 'Prepare ambiguous Faba page',
+          title: 'Prepare ambiguous Clover page',
           dedupeKey: 'create-task-project-alias-ambiguous:item',
           proposedPayload: {
-            canonicalName: 'Prepare ambiguous Faba page',
-            createProjectName: 'Faba',
-            projectName: 'Faba',
+            canonicalName: 'Prepare ambiguous Clover page',
+            createProjectName: 'Clover',
+            projectName: 'Clover',
           },
         },
       ],
@@ -6934,7 +6934,7 @@ describe('suggestion scope', () => {
       'Proposed project name is ambiguous',
     );
     await expect(
-      scope.objects.listObjects({ type: 'task', query: 'Prepare ambiguous Faba page' }),
+      scope.objects.listObjects({ type: 'task', query: 'Prepare ambiguous Clover page' }),
     ).resolves.toHaveLength(0);
   });
 
@@ -7878,7 +7878,7 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const client = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
@@ -7889,10 +7889,10 @@ describe('suggestion scope', () => {
         {
           operation: 'create',
           targetKind: 'task',
-          title: 'Send Faba proposal',
+          title: 'Send Clover proposal',
           dedupeKey: 'legacy-related-task:item',
           proposedPayload: {
-            canonicalName: 'Send Faba proposal',
+            canonicalName: 'Send Clover proposal',
             parentObjectId: client.id,
           },
         },
@@ -7905,7 +7905,7 @@ describe('suggestion scope', () => {
     const [task] = await db
       .select({ id: entities.id })
       .from(entities)
-      .where(eq(entities.canonicalName, 'Send Faba proposal'));
+      .where(eq(entities.canonicalName, 'Send Clover proposal'));
     await expect(
       db
         .select()
@@ -8360,13 +8360,13 @@ describe('suggestion scope', () => {
       }
       return {
         object: {
-          title: 'Assign Framer website edits to Otto',
-          description: 'Otto owns the Certor Framer work.',
+          title: 'Assign Framer website edits to Remy',
+          description: 'Remy owns the Certor Framer work.',
           proposedPayload: {
             canonicalName: 'Learn to use Framer to edit Certor website',
             assigneeUserId: REVIEWER_ID,
           },
-          explanation: 'Assigned the task to Otto as requested.',
+          explanation: 'Assigned the task to Remy as requested.',
         },
         model: 'test-timestamp-only-proposal-revision',
       };
@@ -8395,10 +8395,10 @@ describe('suggestion scope', () => {
     await expect(
       scope.suggestions.reviseSuggestionItem({
         itemId,
-        feedback: 'Assign this to Otto',
+        feedback: 'Assign this to Remy',
       }),
     ).resolves.toMatchObject({
-      title: 'Assign Framer website edits to Otto',
+      title: 'Assign Framer website edits to Remy',
       proposedPayload: {
         canonicalName: 'Learn to use Framer to edit Certor website',
         assigneeUserId: REVIEWER_ID,
@@ -8571,7 +8571,7 @@ describe('suggestion scope', () => {
     const reviewerScope = withTeam(db as never, TEAM_ID, REVIEWER_ID);
     const project = await ownerScope.objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await ownerScope.suggestions.createOrMergeSuggestionBundle({
@@ -8611,7 +8611,7 @@ describe('suggestion scope', () => {
       taskCategory: 'design',
       taskCategoryMode: 'manual',
       parentObjectId: project.id,
-      projectName: 'Faba website redesign',
+      projectName: 'Clover website redesign',
     });
   });
 
@@ -8717,7 +8717,7 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const project = await scope.objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
@@ -8759,7 +8759,7 @@ describe('suggestion scope', () => {
       taskCategory: 'legal_compliance',
       taskCategoryMode: 'manual',
       parentObjectId: project.id,
-      projectName: 'Faba website redesign',
+      projectName: 'Clover website redesign',
     });
     expect(revised?.payload).not.toHaveProperty('taskCategoryInputHash');
 

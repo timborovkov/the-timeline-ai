@@ -680,7 +680,7 @@ describe('fallbackBundles', () => {
 
   it('mints a login task from messy event-local phrasing', () => {
     const [bundle] = fallbackBundles({
-      text: 'move login to done after qa, ping me if it slips lol',
+      text: 'mark the sample login done after QA; let me know if it reopens',
       timezone: 'UTC',
       occurredAt: REFERENCE_DATE,
       authorUserId: OWNER_ID,
@@ -1360,7 +1360,9 @@ describe('processSuggestionJobForTests', () => {
   });
 
   it('runs coalesced GitHub task proposal jobs without calling the LLM', async () => {
+    const integrationId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
     await db.insert(integrations).values({
+      id: integrationId,
       teamId: TEAM_ID,
       connectedByUserId: OWNER_ID,
       provider: 'github',
@@ -1384,6 +1386,7 @@ describe('processSuggestionJobForTests', () => {
       text: 'GitHub PR example-org/cedar-ai#88 — Fix broken link to the sample catalog',
       sourceMetadata: {
         provider: 'github',
+        integration_id: integrationId,
         event_type: 'pr.merged',
         external_object_id: 'example-org/cedar-ai#88',
         actor: { externalId: 'example-user', name: 'example-user' },
@@ -1402,7 +1405,7 @@ describe('processSuggestionJobForTests', () => {
       {
         scope: 'github_task_proposal',
         teamId: TEAM_ID,
-        integrationId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        integrationId,
         externalObjectId: 'example-org/cedar-ai#88',
       },
       { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
@@ -2448,7 +2451,7 @@ describe('processSuggestionJobForTests', () => {
       teamId: TEAM_ID,
       authorUserId: OWNER_ID,
       source: 'web',
-      contentText: 'Otto asked if the various financial data sets could be combined.',
+      contentText: 'Remy asked if the various financial data sets could be combined.',
       occurredAt: REFERENCE_DATE,
       visibility: 'team',
       sourceMetadata: {},
@@ -2458,7 +2461,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: '55555555-1111-4111-8111-111111111111',
-        statement: 'Otto asked if the various financial data sets could be combined.',
+        statement: 'Remy asked if the various financial data sets could be combined.',
         confidence: 0.9,
         modelVersion: 'test-extract@old',
       })
@@ -3397,7 +3400,7 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = crypto.randomUUID();
     const quote = 'We launched the Cedar rollout project for 青空物流.';
     const text =
-      'The folder contains Workshop Tracker, Sample Workshop List and Samples.xlsx. Casey Lane leads delivery. Please check the totals. ' +
+      'The folder contains Workshop Tracker, Sample Workshop List and Quartz.xlsx. Casey Lane leads delivery. Please check the totals. ' +
       quote;
     await seedRawEvent(db as never, {
       id: rawEventId,
@@ -3440,8 +3443,8 @@ describe('processSuggestionJobForTests', () => {
                   title: 'Check the totals',
                   proposedPayload: {
                     canonicalName: 'Check the totals',
-                    createProjectName: 'Sapphire',
-                    projectName: 'Sapphire',
+                    createProjectName: 'Quartz',
+                    projectName: 'Quartz',
                   },
                 },
                 {
@@ -4541,7 +4544,7 @@ describe('processSuggestionJobForTests', () => {
     ]);
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'brand book v3 is in drive, we went with Helix, already sent the pdf to Faba lol',
+      text: 'the final branding guide is in Drive, we picked the sample name and already emailed Clover the PDF',
       sourceMetadata: {
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
@@ -7074,12 +7077,12 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = '6c723bec-696a-5c49-8c2d-e01f1dc8cef4';
     const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'For the Faba website redesign, prepare the homepage wireframes.',
+      text: 'For the Clover website redesign, prepare the homepage wireframes.',
       sourceMetadata: {
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
@@ -7090,7 +7093,7 @@ describe('processSuggestionJobForTests', () => {
       object: {
         bundles: [
           {
-            title: 'Prepare Faba wireframes',
+            title: 'Prepare Clover wireframes',
             confidence: 'high',
             items: [
               {
@@ -7127,7 +7130,7 @@ describe('processSuggestionJobForTests', () => {
     ).suggestions.listPendingSuggestions();
     expect(bundle?.items[0]?.proposedPayload).toMatchObject({
       parentObjectId: project.id,
-      projectName: 'Faba website redesign',
+      projectName: 'Clover website redesign',
       taskCategory: 'design',
       taskCategoryConfidence: 0.96,
       taskCategoryModel: 'task-category-model',
@@ -7141,11 +7144,11 @@ describe('processSuggestionJobForTests', () => {
     expect(classifyTaskCategory).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Prepare homepage wireframes',
-        primaryProjectName: 'Faba website redesign',
+        primaryProjectName: 'Clover website redesign',
       }),
     );
     const extractionCall = chat.mock.calls[0]?.[0] as unknown as { prompt: string } | undefined;
-    expect(extractionCall?.prompt).toContain(`${project.id}: project "Faba website redesign"`);
+    expect(extractionCall?.prompt).toContain(`${project.id}: project "Clover website redesign"`);
 
     await withTeam(db as never, TEAM_ID, OWNER_ID).suggestions.acceptSuggestionItem(
       bundle?.items[0]?.id ?? '',
@@ -7170,12 +7173,12 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = 'b27dfffc-1318-5316-bb1b-5c07e464becc';
     const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'For the Faba website redesign, prepare the mobile wireframes.',
+      text: 'For the Clover website redesign, prepare the mobile wireframes.',
       sourceMetadata: {
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
@@ -7186,7 +7189,7 @@ describe('processSuggestionJobForTests', () => {
       object: {
         bundles: [
           {
-            title: 'Prepare Faba mobile wireframes',
+            title: 'Prepare Clover mobile wireframes',
             confidence: 'high',
             items: [
               {
@@ -7226,7 +7229,7 @@ describe('processSuggestionJobForTests', () => {
       proposedPayload: {
         type: 'task',
         parentObjectId: project.id,
-        projectName: 'Faba website redesign',
+        projectName: 'Clover website redesign',
         taskCategory: 'design',
         taskCategoryMode: 'automatic',
       },
@@ -7234,21 +7237,21 @@ describe('processSuggestionJobForTests', () => {
     expect(classifyTaskCategory).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Prepare mobile wireframes',
-        primaryProjectName: 'Faba website redesign',
+        primaryProjectName: 'Clover website redesign',
       }),
     );
   });
 
-  it('attaches a Faba meeting task to the existing company and project even when they are not in the recency dump', async () => {
+  it('attaches a Clover meeting task to the existing company and project even when they are not in the recency dump', async () => {
     const rawEventId = '255e893e-f38b-59ec-afd7-d571d1dc2623';
     const company = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     for (let index = 0; index < 40; index += 1) {
@@ -7263,7 +7266,7 @@ describe('processSuggestionJobForTests', () => {
       source: 'web',
       text: 'We should prepare the login page.',
       sourceMetadata: {
-        meeting_title: 'Faba weekly',
+        meeting_title: 'Clover weekly',
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
       },
@@ -7305,8 +7308,8 @@ describe('processSuggestionJobForTests', () => {
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt;
     expect(prompt).toContain('# Mentioned workspace hubs');
-    expect(prompt).toContain(`${company.id}: company "Faba"`);
-    expect(prompt).toContain(`${project.id}: project "Faba website redesign"`);
+    expect(prompt).toContain(`${company.id}: company "Clover"`);
+    expect(prompt).toContain(`${project.id}: project "Clover website redesign"`);
     const [bundle] = await withTeam(
       db as never,
       TEAM_ID,
@@ -7318,7 +7321,7 @@ describe('processSuggestionJobForTests', () => {
           targetKind: 'task',
           proposedPayload: expect.objectContaining({
             parentObjectId: project.id,
-            projectName: 'Faba website redesign',
+            projectName: 'Clover website redesign',
           }) as unknown,
         }),
         expect.objectContaining({
@@ -7458,25 +7461,25 @@ describe('processSuggestionJobForTests', () => {
     },
   );
 
-  it('attaches a Faba Monday-board task from the board container name', async () => {
+  it('attaches a Clover Monday-board task from the board container name', async () => {
     const rawEventId = '6697e915-42a5-5981-bbff-0a43d69b61bc';
     const company = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'move login to done after QA, ping me if it slips',
+      text: 'mark the sample login done after QA and tell me if it reopens',
       sourceMetadata: {
-        monday_board_id: 'board-faba-ext',
-        monday_board_name: 'Faba-ext',
-        monday_item_board_name: 'Faba-ext',
+        monday_board_id: 'board-clover-ext',
+        monday_board_name: 'Clover-ext',
+        monday_item_board_name: 'Clover-ext',
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
       },
@@ -7527,7 +7530,7 @@ describe('processSuggestionJobForTests', () => {
           targetKind: 'task',
           proposedPayload: expect.objectContaining({
             parentObjectId: project.id,
-            projectName: 'Faba website redesign',
+            projectName: 'Clover website redesign',
           }) as unknown,
         }),
         expect.objectContaining({
@@ -7560,21 +7563,21 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = 'e1b232fb-a6a7-5394-80b6-f0cbb49b4b44';
     const company = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'move login to done after QA, ping me if it slips',
+      text: 'mark the sample login done after QA and tell me if it reopens',
       sourceMetadata: {
-        monday_board_id: 'board-faba-ext',
-        monday_board_name: 'Faba-ext',
-        monday_item_board_name: 'Faba-ext',
+        monday_board_id: 'board-clover-ext',
+        monday_board_name: 'Clover-ext',
+        monday_item_board_name: 'Clover-ext',
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
       },
@@ -7598,7 +7601,7 @@ describe('processSuggestionJobForTests', () => {
           title: 'Prepare the login page',
           proposedPayload: expect.objectContaining({
             parentObjectId: project.id,
-            projectName: 'Faba website redesign',
+            projectName: 'Clover website redesign',
           }) as unknown,
         }),
         expect.objectContaining({
@@ -7726,21 +7729,21 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = '8e56f7e8-d7e7-57ec-b97b-cbc641c06ca4';
     const company = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'move login to done after QA, ping me if it slips',
+      text: 'mark the sample login done after QA and tell me if it reopens',
       sourceMetadata: {
-        monday_board_id: 'board-faba-ext',
-        monday_board_name: 'Faba-ext',
-        monday_item_board_name: 'Faba-ext',
+        monday_board_id: 'board-clover-ext',
+        monday_board_name: 'Clover-ext',
+        monday_item_board_name: 'Clover-ext',
       },
     });
     const chat = vi.fn().mockRejectedValue(
@@ -7789,7 +7792,7 @@ describe('processSuggestionJobForTests', () => {
     });
     await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedRawEvent(db as never, {
@@ -7852,7 +7855,7 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = '1fcf1418-0564-5e51-8b1c-0c4845dba52d';
     await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
@@ -7862,7 +7865,7 @@ describe('processSuggestionJobForTests', () => {
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'After the Faba call, also ping Acme about the login page.',
+      text: 'After the Clover call, also ping Acme about the login page.',
       sourceMetadata: {
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
@@ -7919,13 +7922,13 @@ describe('processSuggestionJobForTests', () => {
     const reviewId = '95ea85c7-9442-5a48-b789-faf3c671cfc5';
     const company = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedTelegramConversationReview(db as never, {
       rawEventId: firstEventId,
       reviewId,
-      chatId: 'faba-amend',
+      chatId: 'clover-amend',
       text: 'We should prepare the login page.',
       occurredAt: new Date('2026-05-27T10:00:00.000Z'),
     });
@@ -7972,9 +7975,9 @@ describe('processSuggestionJobForTests', () => {
     await seedRawEvent(db as never, {
       id: secondEventId,
       source: 'telegram',
-      text: "That's for Faba.",
+      text: "That's for Clover.",
       occurredAt: new Date('2026-05-27T10:05:00.000Z'),
-      sourceMetadata: { tg_chat_id: 'faba-amend', tg_message_id: '2' },
+      sourceMetadata: { tg_chat_id: 'clover-amend', tg_message_id: '2' },
     });
     await db
       .update(conversationReviews)
@@ -8555,7 +8558,7 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = '28417ae7-12ef-5d2b-9eb8-26718ffef302';
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'Otto shared a link to an X post by asaadmahmood5.',
+      text: 'Remy shared a link to an X post by asaadmahmood5.',
       sourceMetadata: {
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
@@ -8567,10 +8570,10 @@ describe('processSuggestionJobForTests', () => {
         bundles: [
           {
             title: 'Track X',
-            summary: 'Otto shared an X link.',
+            summary: 'Remy shared an X link.',
             reason: 'The source mentions X.',
             confidence: 'medium',
-            quote: 'Otto shared a link to an X post by asaadmahmood5.',
+            quote: 'Remy shared a link to an X post by asaadmahmood5.',
             items: [
               {
                 operation: 'create',
@@ -8603,7 +8606,7 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = '30f7ed02-07b1-58ba-905a-8463c5d36777';
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'Otto shared a link to an X post by asaadmahmood5.',
+      text: 'Remy shared a link to an X post by asaadmahmood5.',
       sourceMetadata: {
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
@@ -8615,10 +8618,10 @@ describe('processSuggestionJobForTests', () => {
         bundles: [
           {
             title: 'Track X',
-            summary: 'Otto shared an X link.',
+            summary: 'Remy shared an X link.',
             reason: 'The source mentions X.',
             confidence: 'medium',
-            quote: 'Otto shared a link to an X post by asaadmahmood5.',
+            quote: 'Remy shared a link to an X post by asaadmahmood5.',
             items: [
               {
                 operation: 'create',

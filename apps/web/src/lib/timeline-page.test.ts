@@ -350,7 +350,7 @@ describe('collectTimelinePage', () => {
                 }),
                 event('message-other-bucket', '2026-06-27T18:30:00.000Z', {
                   source: 'telegram',
-                  sourceMetadata: { tg_chat_id: 'chat-a', tg_sender_name: 'Otto' },
+                  sourceMetadata: { tg_chat_id: 'chat-a', tg_sender_name: 'Remy' },
                 }),
               ]
             : [],

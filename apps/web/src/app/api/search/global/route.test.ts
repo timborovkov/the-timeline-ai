@@ -213,7 +213,7 @@ beforeEach(() => {
     {
       id: 'object-1',
       type: 'person',
-      canonicalName: 'Otto Silventola',
+      canonicalName: 'Remy Sampleton',
       status: 'open',
       stage: null,
       priority: null,
@@ -227,7 +227,7 @@ beforeEach(() => {
       taskCategoryStatus: null,
       taskCategoryUpdatedAt: null,
       archivedAt: null,
-      aliases: ['Otto'],
+      aliases: ['Remy'],
       metadata: {},
       updatedAt: new Date('2026-06-10T00:00:00.000Z'),
       createdAt: new Date('2026-06-01T00:00:00.000Z'),
@@ -369,13 +369,13 @@ describe('POST /api/search/global', () => {
     fakes.fakeSearchDocumentNames.mockResolvedValue([
       {
         documentId: 'document-1',
-        name: 'Otto’s handoff',
+        name: 'Remy’s handoff',
         filename: 'handoff.pdf',
         createdAt: new Date('2026-06-12T00:00:00Z'),
         version: 2,
       },
     ]);
-    const response = await POST(request({ query: 'Otto', mode: 'full', source: 'email' }));
+    const response = await POST(request({ query: 'Remy', mode: 'full', source: 'email' }));
     const data = (await response.json()) as GlobalSearchResponse;
 
     expect(response.status).toBe(200);
@@ -386,7 +386,7 @@ describe('POST /api/search/global', () => {
       }),
     );
     expect(data.results).toContainEqual(
-      expect.objectContaining({ kind: 'object', title: 'Otto Silventola' }),
+      expect.objectContaining({ kind: 'object', title: 'Remy Sampleton' }),
     );
     expect(data.coverage).toMatchObject({
       timeline_event: 'keyword',
@@ -394,7 +394,7 @@ describe('POST /api/search/global', () => {
       object: 'searched',
     });
     expect(fakes.fakeListEvents).toHaveBeenCalledWith(
-      expect.objectContaining({ keyword: 'Otto', source: 'email' }),
+      expect.objectContaining({ keyword: 'Remy', source: 'email' }),
     );
     expect(fakes.fakeSearchEvents).not.toHaveBeenCalled();
     expect(fakes.fakeSearchDocumentChunksPage).not.toHaveBeenCalled();
@@ -509,11 +509,11 @@ describe('POST /api/search/global', () => {
   });
 
   it('uses scoped lexical object search instead of a recent object window', async () => {
-    const response = await POST(request({ query: 'Otto', mode: 'full' }));
+    const response = await POST(request({ query: 'Remy', mode: 'full' }));
 
     expect(response.status).toBe(200);
     expect(fakes.fakeSearchObjects).toHaveBeenCalledWith({
-      query: 'Otto',
+      query: 'Remy',
       archived: false,
       limit: 300,
     });
@@ -675,7 +675,7 @@ describe('POST /api/search/global', () => {
     expect(response.status).toBe(200);
     expect(fakes.fakeListReadyObjectSummaries).toHaveBeenCalledWith(['object-1']);
     const result = data.results.find((item) => item.kind === 'object');
-    expect(result?.title).toBe('Otto Silventola');
+    expect(result?.title).toBe('Remy Sampleton');
     expect(result?.snippet).toBe('NVP has a confirmed pilot discussion on June 30.');
     expect(result?.metadata?.summary).toBe(true);
   });
@@ -911,15 +911,15 @@ describe('POST /api/search/global', () => {
       {
         noteId: 'note-1',
         objectId: 'object-1',
-        objectName: 'Otto Silventola',
+        objectName: 'Remy Sampleton',
         objectType: 'person',
-        body: 'Otto mentioned the GitHub integration migration.',
+        body: 'Remy mentioned the GitHub integration migration.',
         score: 0.95,
         updatedAt: '2026-06-12T00:00:00.000Z',
       },
     ]);
 
-    const response = await POST(request({ query: 'Otto GitHub', mode: 'full' }));
+    const response = await POST(request({ query: 'Remy GitHub', mode: 'full' }));
     const data = (await response.json()) as {
       ok: true;
       results: { kind: string; title: string; score: number; scoreParts: { semantic?: number } }[];
@@ -927,7 +927,7 @@ describe('POST /api/search/global', () => {
 
     expect(response.status).toBe(200);
     const object = data.results.find(
-      (item) => item.kind === 'object' && item.title === 'Otto Silventola',
+      (item) => item.kind === 'object' && item.title === 'Remy Sampleton',
     );
     expect(object?.scoreParts.semantic).toBe(0.95);
     expect(object?.score).toBeGreaterThan(1);

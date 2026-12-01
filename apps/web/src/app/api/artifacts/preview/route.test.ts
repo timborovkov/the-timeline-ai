@@ -109,7 +109,7 @@ function object(overrides: Record<string, unknown> = {}) {
   return {
     id: IDS.object,
     type: 'person',
-    canonicalName: 'Otto Silventola',
+    canonicalName: 'Remy Sampleton',
     status: 'active',
     stage: null,
     priority: null,
@@ -123,7 +123,7 @@ function object(overrides: Record<string, unknown> = {}) {
     taskCategoryStatus: null,
     taskCategoryUpdatedAt: null,
     archivedAt: null,
-    aliases: ['Otto'],
+    aliases: ['Remy'],
     metadata: {},
     updatedAt: new Date('2026-06-14T10:00:00.000Z'),
     createdAt: new Date('2026-06-14T09:00:00.000Z'),
@@ -151,7 +151,7 @@ beforeEach(() => {
     {
       id: IDS.event,
       source: 'telegram',
-      contentText: 'Otto mentioned the pilot.',
+      contentText: 'Remy mentioned the pilot.',
       contentAudioUrl: 'team/event.mp3',
       occurredAt: new Date('2026-06-14T12:00:00.000Z'),
       visibility: 'team',
@@ -189,7 +189,7 @@ beforeEach(() => {
   fakes.getObject.mockResolvedValue(object());
   fakes.getObjectNotePreview.mockResolvedValue({
     id: IDS.note,
-    body: 'Otto owns the pilot follow-up.',
+    body: 'Remy owns the pilot follow-up.',
     authorUserId: IDS.user,
     createdAt: new Date('2026-06-14T12:00:00.000Z'),
     updatedAt: new Date('2026-06-14T12:30:00.000Z'),
@@ -244,7 +244,7 @@ beforeEach(() => {
     pinned: false,
     isShared: true,
     lanes: [{ id: IDS.lane, name: 'Doing', kind: 'active' }],
-    items: [{ object: object({ type: 'task', canonicalName: 'Call Otto' }) }],
+    items: [{ object: object({ type: 'task', canonicalName: 'Call Remy' }) }],
   });
   fakes.getBoardItem.mockResolvedValue({
     id: IDS.boardItem,
@@ -318,8 +318,8 @@ describe('POST /api/artifacts/preview', () => {
   it('hydrates every supported preview shape', async () => {
     const cases = [
       [{ kind: 'timeline_event', id: IDS.event }, 'Telegram from Cameron (Casey, @casey)'],
-      [{ kind: 'object', id: IDS.object }, 'Otto Silventola'],
-      [{ kind: 'object_note', id: IDS.note }, 'Note on Otto Silventola'],
+      [{ kind: 'object', id: IDS.object }, 'Remy Sampleton'],
+      [{ kind: 'object_note', id: IDS.note }, 'Note on Remy Sampleton'],
       [
         {
           kind: 'document_chunk',
@@ -367,7 +367,7 @@ describe('POST /api/artifacts/preview', () => {
     expect(body).toContain('"sourceKey":"telegram"');
     expect(body).toContain('"logoSrc":"/connectors/telegram.svg"');
     expect(body).toContain('"author":"Cameron (Casey, @casey)"');
-    expect(body).toContain('"quote":"Otto mentioned the pilot."');
+    expect(body).toContain('"quote":"Remy mentioned the pilot."');
   });
 
   it('labels GitHub integration citations with the provider mark and repo', async () => {
@@ -560,7 +560,7 @@ describe('POST /api/artifacts/preview', () => {
               note: 'Status moved to active.',
               changedAt: new Date('2026-06-14T10:00:00.000Z'),
             },
-            objectName: 'Otto Silventola',
+            objectName: 'Remy Sampleton',
             objectType: 'person',
           },
         ]),

@@ -508,7 +508,7 @@ describe('ObjectDetailClient', () => {
         detail: { ...detail, archivedAt: new Date('2026-07-15T10:00:00.000Z') },
         userId: 'user-1',
         suggestions: [],
-        projects: [{ id: 'project-1', label: 'Faba website redesign' }],
+        projects: [{ id: 'project-1', label: 'Clover website redesign' }],
       }),
     );
 
@@ -769,7 +769,7 @@ describe('ObjectDetailClient', () => {
           documents: [
             {
               id: 'document-1',
-              name: 'AgACAgQAAyEFAATcv6dYAAIBuWo4jeyMZiYwKT1k92NCNuPTCoTcAALpDWsbBCfJUUAcqaMvf4JYAQADAgADdwADPAQ.jpg',
+              name: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000001.jpg',
               fileKind: 'document',
               updatedAt: new Date('2026-06-16T11:00:00.000Z'),
             },
@@ -817,9 +817,9 @@ describe('ObjectDetailClient', () => {
     expect(html).toContain('Send pilot times to NVP');
     expect(html).toContain('example.com/nvp');
     expect(html).toContain('pilot-photo.png');
-    expect(html).toContain('AgACAgQ…wADPAQ.jpg');
+    expect(html).toContain('AgACAgQ…000001.jpg');
     expect(html).toContain(
-      'title="AgACAgQAAyEFAATcv6dYAAIBuWo4jeyMZiYwKT1k92NCNuPTCoTcAALpDWsbBCfJUUAcqaMvf4JYAQADAgADdwADPAQ.jpg"',
+      'title="AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000001.jpg"',
     );
     expect(html).toContain('/app/calendar?event=calendar-1&amp;date=2026-06-17&amp;view=day');
   });
@@ -1822,7 +1822,7 @@ describe('ObjectDetailClient', () => {
               direction: 'out',
               kind: 'child',
               otherId: 'project-1',
-              otherName: 'Faba website redesign',
+              otherName: 'Clover website redesign',
               otherType: 'project',
             },
           ],
@@ -1832,13 +1832,13 @@ describe('ObjectDetailClient', () => {
         primaryProject: {
           taskId: detail.id,
           projectId: 'project-1',
-          projectName: 'Faba website redesign',
+          projectName: 'Clover website redesign',
           archivedAt: null,
         },
       }),
     );
 
-    expect(screen.getAllByText('Faba website redesign').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Clover website redesign').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Unlink' })).toBeNull();
   });
 

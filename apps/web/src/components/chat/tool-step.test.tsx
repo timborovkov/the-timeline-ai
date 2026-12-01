@@ -305,12 +305,12 @@ describe('ToolStep', () => {
         },
         output: {
           ok: true,
-          message: 'Updated Otto Silventola: status changed from active to done.',
+          message: 'Updated Remy Sampleton: status changed from active to done.',
         },
       }),
     );
 
-    expect(html).toContain('Updated Otto Silventola: status changed from active to done.');
+    expect(html).toContain('Updated Remy Sampleton: status changed from active to done.');
   });
 
   it('shows calendar tool server messages when output is available', () => {

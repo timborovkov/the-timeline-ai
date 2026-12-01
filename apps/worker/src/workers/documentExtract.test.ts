@@ -768,7 +768,7 @@ describe('processDocumentExtractJob — content-type routing', () => {
       },
     });
     const { documentId, versionId } = await createFinalisedCapturedFile(h.pg, {
-      name: 'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.pdf',
+      name: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.pdf',
       contentType: 'application/pdf',
     });
     await processDocumentExtractJob(
@@ -913,7 +913,7 @@ describe('processDocumentExtractJob — content-type routing', () => {
       },
     });
     const { documentId, versionId } = await createFinalisedCapturedFile(h.pg, {
-      name: 'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.pdf',
+      name: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.pdf',
       contentType: 'application/pdf',
     });
     await processDocumentExtractJob(
@@ -1070,7 +1070,7 @@ describe('processDocumentExtractJob — content-type routing', () => {
       model: 'openai/gpt-4o-mini',
     });
     const { documentId, versionId } = await createFinalisedCapturedFile(h.pg, {
-      name: 'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.jpg',
+      name: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg',
       contentType: 'image/jpeg',
     });
 

@@ -1202,7 +1202,7 @@ describe('ApprovalsClient', () => {
             id: 'bundle-edit',
             source: 'background',
             status: 'pending',
-            title: 'Prepare Faba wireframes',
+            title: 'Prepare Clover wireframes',
             summary: null,
             reason: null,
             confidence: 'high',
@@ -1228,8 +1228,8 @@ describe('ApprovalsClient', () => {
                   canonicalName: 'Prepare homepage wireframes',
                   taskCategory: 'design',
                   taskCategoryMode: 'automatic',
-                  projectName: 'Faba website redesign',
-                  createProjectName: 'Faba website redesign',
+                  projectName: 'Clover website redesign',
+                  createProjectName: 'Clover website redesign',
                 },
                 failureReason: null,
               },
@@ -1239,7 +1239,7 @@ describe('ApprovalsClient', () => {
       }),
     );
 
-    expect(screen.getByText('Faba website redesign')).toBeTruthy();
+    expect(screen.getByText('Clover website redesign')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Preview Prepare homepage wireframes' }));
     expect(await screen.findByText(/Proposed record/)).toBeTruthy();
     expect(
@@ -1258,7 +1258,7 @@ describe('ApprovalsClient', () => {
             id: 'bundle-category-disabled',
             source: 'background',
             status: 'pending',
-            title: 'Prepare Faba wireframes',
+            title: 'Prepare Clover wireframes',
             summary: null,
             reason: null,
             confidence: 'high',
@@ -1277,7 +1277,7 @@ describe('ApprovalsClient', () => {
                   canonicalName: 'Prepare homepage wireframes',
                   taskCategory: 'design',
                   taskCategoryMode: 'automatic',
-                  projectName: 'Faba website redesign',
+                  projectName: 'Clover website redesign',
                 },
                 failureReason: null,
               },
@@ -1287,7 +1287,7 @@ describe('ApprovalsClient', () => {
       }),
     );
 
-    expect(html).toContain('Faba website redesign');
+    expect(html).toContain('Clover website redesign');
     expect(html).not.toContain('Edit proposal');
     expect(html).not.toContain('Category for Prepare homepage wireframes');
   });

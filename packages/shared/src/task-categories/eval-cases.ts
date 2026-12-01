@@ -59,7 +59,7 @@ const clearCases: Record<TaskCategory, string[]> = {
     'Draft conference press release',
   ],
   customer_success: [
-    'Onboard Faba administrators',
+    'Onboard Clover administrators',
     'Resolve customer login issue',
     'Prepare quarterly business review',
     'Follow up on adoption risk',
@@ -155,12 +155,12 @@ const boundaryCases: Omit<TaskCategoryEvalCase, 'id'>[] = [
   },
   {
     expected: 'sales',
-    title: 'Follow up with Faba about signing the proposal',
+    title: 'Follow up with Clover about signing the proposal',
     tags: ['sales-cs'],
   },
   {
     expected: 'customer_success',
-    title: 'Follow up with Faba about low adoption',
+    title: 'Follow up with Clover about low adoption',
     tags: ['sales-cs'],
   },
   {
@@ -222,7 +222,7 @@ const boundaryCases: Omit<TaskCategoryEvalCase, 'id'>[] = [
   },
   {
     expected: 'customer_success',
-    title: 'Incorporar a los administradores de Faba',
+    title: 'Incorporar a los administradores de Clover',
     tags: ['multilingual'],
   },
   {
@@ -252,7 +252,7 @@ const boundaryCases: Omit<TaskCategoryEvalCase, 'id'>[] = [
   {
     expected: 'design',
     title: 'Prepare first draft',
-    primaryProjectName: 'Faba website redesign',
+    primaryProjectName: 'Clover website redesign',
     description: 'Homepage wireframe deliverable.',
     tags: ['project-context'],
   },
@@ -266,7 +266,7 @@ const boundaryCases: Omit<TaskCategoryEvalCase, 'id'>[] = [
   {
     expected: 'legal_compliance',
     title: 'Review customer contract',
-    primaryProjectName: 'Faba website redesign',
+    primaryProjectName: 'Clover website redesign',
     tags: ['project-does-not-override'],
   },
   {

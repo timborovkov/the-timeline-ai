@@ -312,7 +312,7 @@ describe('suggestion item actions', () => {
     await expect(
       reviseSuggestionItemAction({
         itemId: ITEM_ID,
-        feedback: 'Assign this to Otto',
+        feedback: 'Assign this to Remy',
       }),
     ).resolves.toEqual({
       error: 'Proposal changed while it was being revised. Try again.',
@@ -325,14 +325,14 @@ describe('suggestion item actions', () => {
       reviseTaskSuggestionItemAction({
         itemId: ITEM_ID,
         category: 'design',
-        project: { kind: 'create', projectName: 'Faba website redesign' },
+        project: { kind: 'create', projectName: 'Clover website redesign' },
       }),
     ).resolves.toEqual({ ok: true });
 
     expect(fakes.fakeSuggestions.reviseTaskSuggestionItem).toHaveBeenCalledWith({
       itemId: ITEM_ID,
       category: 'design',
-      project: { kind: 'create', projectName: 'Faba website redesign' },
+      project: { kind: 'create', projectName: 'Clover website redesign' },
     });
     expect(fakes.trackProductEventBestEffort).toHaveBeenCalledWith(
       ANALYTICS_ACTOR,

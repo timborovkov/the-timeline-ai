@@ -404,7 +404,7 @@ describe('tgUpdateSchema', () => {
           message_id: 12,
           date: 1700000300,
           chat: { id: -123456, type: 'group', title: 'Sales' },
-          migrate_to_chat_id: -1004317012921,
+          migrate_to_chat_id: -1009000000012,
         },
       }).success,
     ).toBe(true);
@@ -414,7 +414,7 @@ describe('tgUpdateSchema', () => {
         message: {
           message_id: 13,
           date: 1700000301,
-          chat: { id: -1004317012921, type: 'supergroup', title: 'Sales' },
+          chat: { id: -1009000000012, type: 'supergroup', title: 'Sales' },
           migrate_from_chat_id: -123456,
         },
       }).success,
@@ -1875,10 +1875,10 @@ describe('handleUpdate telegram edit visibility', () => {
           date: 1700000004,
           chat: { id: -200, type: 'supergroup', title: 'CedarAI' },
           from: {
-            id: 7503673734,
-            first_name: 'Otto',
-            last_name: 'Silventola',
-            username: 'otto',
+            id: 9000000011,
+            first_name: 'Remy',
+            last_name: 'Sampleton',
+            username: 'remy',
           },
           text: 'group sender metadata',
         },
@@ -1891,8 +1891,8 @@ describe('handleUpdate telegram edit visibility', () => {
        WHERE content_text = 'group sender metadata'`,
     );
     expect(rows.rows[0]?.metadata).toMatchObject({
-      tg_sender_name: 'Otto Silventola',
-      tg_username: 'otto',
+      tg_sender_name: 'Remy Sampleton',
+      tg_username: 'remy',
       tg_chat_title: 'CedarAI',
       source_unverified: true,
     });
@@ -1914,10 +1914,10 @@ describe('handleUpdate telegram edit visibility', () => {
           date: 1700000005,
           chat: { id: -201, type: 'supergroup', title: 'CedarAI' },
           from: {
-            id: 7503673734,
-            first_name: 'Otto',
-            last_name: 'Silventola',
-            username: 'otto',
+            id: 9000000011,
+            first_name: 'Remy',
+            last_name: 'Sampleton',
+            username: 'remy',
           },
           text: '/ask when did NVP get back to us?',
         },
@@ -2062,19 +2062,19 @@ describe('handleUpdate telegram edit visibility', () => {
           message_id: 50,
           date: 1700000000,
           chat: { id: -123456, type: 'group', title: 'Sales' },
-          migrate_to_chat_id: -1004317012921,
+          migrate_to_chat_id: -1009000000012,
         },
       },
     );
 
     expect(
       await pg.query<{ tg_chat_id: string }>('SELECT tg_chat_id::text FROM telegram_chat_bindings'),
-    ).toMatchObject({ rows: [{ tg_chat_id: '-1004317012921' }] });
+    ).toMatchObject({ rows: [{ tg_chat_id: '-1009000000012' }] });
     expect(
       await pg.query<{ target_id: string }>(
         `SELECT target_id FROM team_digest_destinations WHERE kind = 'telegram_chat'`,
       ),
-    ).toMatchObject({ rows: [{ target_id: '-1004317012921' }] });
+    ).toMatchObject({ rows: [{ target_id: '-1009000000012' }] });
     expect(await activeTelegramRows(pg)).toHaveLength(0);
 
     await handleUpdate(
@@ -2084,7 +2084,7 @@ describe('handleUpdate telegram edit visibility', () => {
         message: {
           message_id: 51,
           date: 1700000001,
-          chat: { id: -1004317012921, type: 'supergroup', title: 'Sales' },
+          chat: { id: -1009000000012, type: 'supergroup', title: 'Sales' },
           from: { id: TG_USER_ID, username: 'alice' },
           text: 'hello after upgrade',
         },
@@ -2107,7 +2107,7 @@ describe('handleUpdate telegram edit visibility', () => {
         message: {
           message_id: 52,
           date: 1700000000,
-          chat: { id: -1004317012921, type: 'supergroup', title: 'Sales' },
+          chat: { id: -1009000000012, type: 'supergroup', title: 'Sales' },
           migrate_from_chat_id: -123456,
         },
       },
@@ -2115,7 +2115,7 @@ describe('handleUpdate telegram edit visibility', () => {
 
     expect(
       await pg.query<{ tg_chat_id: string }>('SELECT tg_chat_id::text FROM telegram_chat_bindings'),
-    ).toMatchObject({ rows: [{ tg_chat_id: '-1004317012921' }] });
+    ).toMatchObject({ rows: [{ tg_chat_id: '-1009000000012' }] });
     expect(await activeTelegramRows(pg)).toHaveLength(0);
   });
 });

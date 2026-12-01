@@ -60,16 +60,16 @@ describe('useProjectSearch', () => {
 
     fireEvent.change(screen.getByLabelText('Project query'), { target: { value: 'Fa' } });
     await act(() => vi.advanceTimersByTimeAsync(250));
-    fireEvent.change(screen.getByLabelText('Project query'), { target: { value: 'Faba' } });
+    fireEvent.change(screen.getByLabelText('Project query'), { target: { value: 'Clover' } });
     await act(() => vi.advanceTimersByTimeAsync(250));
 
     await act(async () => {
       second.resolve({
-        results: [{ id: 'project-new', type: 'project', canonicalName: 'Faba redesign' }],
+        results: [{ id: 'project-new', type: 'project', canonicalName: 'Clover redesign' }],
       });
       await second.promise;
     });
-    expect(screen.getByText('Faba redesign')).toBeTruthy();
+    expect(screen.getByText('Clover redesign')).toBeTruthy();
 
     await act(async () => {
       first.resolve({
@@ -79,7 +79,7 @@ describe('useProjectSearch', () => {
     });
     expect(screen.queryByText('Old result')).toBeNull();
     expect(fakes.searchObjectsAction).toHaveBeenNthCalledWith(2, {
-      query: 'Faba',
+      query: 'Clover',
       type: 'project',
     });
   });

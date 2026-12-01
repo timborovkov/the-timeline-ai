@@ -2165,7 +2165,7 @@ describe('handleMcpRequest', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const project = await scope.objects.createObject({
       type: 'project',
-      canonicalName: 'Faba redesign',
+      canonicalName: 'Clover redesign',
       actor: { kind: 'user', userId: USER_ID },
     });
     const task = await scope.objects.createObject({
@@ -2200,7 +2200,7 @@ describe('handleMcpRequest', () => {
           archived: false,
           primary_project: {
             id: project.id,
-            name: 'Faba redesign',
+            name: 'Clover redesign',
             archived: true,
           },
         }),

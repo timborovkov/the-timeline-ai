@@ -337,7 +337,7 @@ describe('processExtractJobForTests', () => {
     const rawEventId = '33333333-3333-4333-8333-333333333336';
     await seedEvent(db, {
       id: rawEventId,
-      text: 'Otto asked if the various financial data sets could be combined.',
+      text: 'Remy asked if the various financial data sets could be combined.',
     });
     await db.insert(entities).values([
       { teamId: TEAM_ID, type: 'topic', canonicalName: 'financial data' },
@@ -348,7 +348,7 @@ describe('processExtractJobForTests', () => {
     const testIO = io({
       chatStructured: modelWithFacts([
         {
-          statement: 'Otto asked if the various financial data sets could be combined.',
+          statement: 'Remy asked if the various financial data sets could be combined.',
           confidence: 0.9,
           mentions: [{ name: 'financial data', type: 'topic', role: 'topic' }],
         },
@@ -436,15 +436,15 @@ describe('processExtractJobForTests', () => {
     const rawEventId = '33333333-3333-4333-8333-333333333335';
     await seedEvent(db, {
       id: rawEventId,
-      text: 'Otto shared a link to an X post by asaadmahmood5.',
+      text: 'Remy shared a link to an X post by asaadmahmood5.',
     });
     const testIO = io({
       chatStructured: modelWithFacts([
         {
-          statement: 'Otto shared a link to an X post by asaadmahmood5.',
+          statement: 'Remy shared a link to an X post by asaadmahmood5.',
           confidence: 1,
           mentions: [
-            { name: 'Otto', type: 'person', role: 'subject' },
+            { name: 'Remy', type: 'person', role: 'subject' },
             { name: 'X', type: 'company', role: 'object', aliases: ['Twitter'] },
             { name: 'asaadmahmood5', type: 'person', role: 'object' },
           ],
