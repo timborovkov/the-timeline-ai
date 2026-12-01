@@ -289,6 +289,9 @@ function useStickTranscriptToBottom(
   }, [messages, scrollRef, status]);
 }
 
+const chatFooterActionClassName =
+  'inline-flex min-h-6 items-center rounded-sm text-xs text-fg-muted underline-offset-4 hover:underline focus-visible:underline disabled:opacity-50';
+
 function ChatSessionControls({
   sessionId,
   messages,
@@ -323,12 +326,6 @@ function ChatSessionControls({
         retrying={history.retrying}
         onRetry={history.retrySave}
       />
-      <ChatHandoffControl
-        sessionId={sessionId}
-        pinned={pinned}
-        streaming={isStreaming}
-        messages={messages}
-      />
       <div className="flex shrink-0 flex-col gap-1">
         <ChatComposer
           input={input}
@@ -337,13 +334,16 @@ function ChatSessionControls({
           onSubmit={onSubmit}
         />
         {sessionId && !isStreaming && messages.length > 0 && (
-          <Link
-            href={`/app/diagnostics?session=${encodeURIComponent(sessionId)}`}
-            prefetch={false}
-            className="inline-flex min-h-6 items-center self-end rounded-sm text-xs text-fg-muted underline-offset-4 hover:underline focus-visible:underline"
-          >
-            Report an issue
-          </Link>
+          <div className="flex items-center justify-end gap-3">
+            <ChatHandoffControl sessionId={sessionId} pinned={pinned} messages={messages} />
+            <Link
+              href={`/app/diagnostics?session=${encodeURIComponent(sessionId)}`}
+              prefetch={false}
+              className={chatFooterActionClassName}
+            >
+              Report an issue
+            </Link>
+          </div>
         )}
       </div>
     </>
@@ -353,15 +353,13 @@ function ChatSessionControls({
 function ChatHandoffControl({
   sessionId,
   pinned,
-  streaming,
   messages,
 }: {
-  sessionId: string | null;
+  sessionId: string;
   pinned: boolean;
-  streaming: boolean;
   messages: UIMessage[];
 }) {
-  if (!sessionId || !pinned || streaming) return null;
+  if (!pinned) return null;
   const message = messages.find(
     (item) =>
       item.role === 'assistant' &&
@@ -374,29 +372,32 @@ function SaveHandoffButton({ sessionId, messageId }: { sessionId: string; messag
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   return (
-    <Button
-      className="self-start"
+    <button
+      className={chatFooterActionClassName}
       type="button"
-      size="sm"
-      variant="outline"
       disabled={saving}
       title="Save a snapshot for teammates who can read the project and its sources"
-      onClick={() => {
+      onClick={async () => {
         setSaving(true);
-        void notifyAction({
-          id: `handoff:${messageId}`,
-          loading: 'Saving handoff…',
-          success: 'Handoff saved',
-          error: 'Couldn’t save handoff',
-          run: () => saveProjectHandoff(sessionId, messageId),
-        }).then((result) => {
-          setSaving(false);
+        const id = `handoff:${messageId}`;
+        try {
+          const result = await notifyAction({
+            id,
+            loading: 'Saving handoff…',
+            success: 'Handoff saved',
+            error: 'Couldn’t save handoff',
+            run: () => saveProjectHandoff(sessionId, messageId),
+          });
           if ('id' in result && result.id) router.push(`/app/handoffs/${result.id}`);
-        });
+        } catch {
+          notifyError(id, 'Couldn’t complete handoff');
+        } finally {
+          setSaving(false);
+        }
       }}
     >
       Save handoff
-    </Button>
+    </button>
   );
 }
 

@@ -214,7 +214,7 @@ sits beside the heading as truncated muted text. The mobile session summary
 uses that same resolved title, including deep-linked chats outside the recent
 list. Session counts do not appear in the header.
 
-The desktop transcript scrolls up to the Ask header rule. A quiet Report an issue link sits below the composer for a completed conversation.
+The desktop transcript scrolls up to the Ask header rule. Report an issue sits below the composer for a completed conversation. When available, Save handoff shares that right-aligned row and muted text style.
 
 The full Ask composer grows with the draft to a viewport-aware limit, then
 scrolls internally. Enter sends, Shift+Enter adds a line break, and
