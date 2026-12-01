@@ -119,8 +119,8 @@ Home flags source attention or an AI budget hold when it affects the brief.
 Update stories use one short headline and optional context with links to
 supporting timeline moments. Tasks, calendar events and saved views link to
 their records. Empty sections are omitted. Email uses grouped rows and chat
-uses short linked lists when members choose to include content. The workspace
-default and previous configured schedules send an authenticated archive link.
+uses short linked lists by default for preset schedules. Members and workspace admins can choose
+to send only an authenticated archive link. Previously saved delivery preferences are preserved.
 Delivery requires verified email or a connected chat enabled in the workspace.
 The brief and personal deliveries require current visibility for supporting evidence. A quiet personal update is skipped when none of its
 selected sections has content.

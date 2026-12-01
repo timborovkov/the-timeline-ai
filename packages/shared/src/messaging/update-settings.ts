@@ -72,7 +72,7 @@ export const DEFAULT_UPDATE_SETTINGS: UpdateSettings = {
   time: '12:00',
   channel: 'workspace',
   detail: 'brief',
-  includeContent: false,
+  includeContent: true,
   lookbackDays: 1,
   upcomingDays: 7,
   sections: ['activity', 'due', 'savedViews'],

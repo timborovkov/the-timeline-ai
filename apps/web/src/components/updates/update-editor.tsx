@@ -82,29 +82,23 @@ export function UpdateEditor({
               ))}
             </NativeSelect>
           </label>
-          {workspace ? (
-            <p className="text-xs text-fg-muted sm:col-span-2">
-              Members receive a link to read the update in Timeline.
-            </p>
-          ) : (
-            <label className="flex items-start gap-2 text-sm text-fg sm:col-span-2">
-              <input
-                name="includeContent"
-                type="checkbox"
-                className={box}
-                checked={draft.includeContent}
-                onChange={(event) => {
-                  change('includeContent', event.currentTarget.checked);
-                }}
-              />
-              <span>
-                Include content in the message
-                <span className="block text-xs text-fg-muted">
-                  Turn this off to receive only a link to the update.
-                </span>
+          <label className="flex items-start gap-2 text-sm text-fg sm:col-span-2">
+            <input
+              name="includeContent"
+              type="checkbox"
+              className={box}
+              checked={draft.includeContent}
+              onChange={(event) => {
+                change('includeContent', event.currentTarget.checked);
+              }}
+            />
+            <span>
+              Include content in the message
+              <span className="block text-xs text-fg-muted">
+                Turn this off to receive only a link to the update.
               </span>
-            </label>
-          )}
+            </span>
+          </label>
           {!workspace &&
             !personalDestinations.some(
               (kind) =>
