@@ -60,7 +60,6 @@ function inheritedDefault(identity: {
   const settings = parseSettings(identity.workspaceSettings) ?? legacyDefault(identity.legacyHour);
   return {
     ...settings,
-    includeContent: false,
     enabled: settings.enabled && identity.legacyEnabled !== false,
   };
 }
@@ -183,9 +182,7 @@ export function createUpdateScope({
     },
     async save(key: string, input: UpdateSettings, forWorkspace = false) {
       await ensureMember(forWorkspace ? 'admin' : undefined);
-      const settings = updateSettingsSchema.parse(
-        forWorkspace ? { ...input, includeContent: false } : input,
-      );
+      const settings = updateSettingsSchema.parse(input);
       validateScheduleKey(key);
       if (forWorkspace && key !== DEFAULT_UPDATE_KEY)
         throw new Error('Choose the workspace default');
