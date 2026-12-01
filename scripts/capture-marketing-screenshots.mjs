@@ -11,7 +11,7 @@
  * artifact stems (sign-in, onboarding, settings, billing, …) are captured
  * unless CAPTURE_INVENTORY_ONLY=1.
  */
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, renameSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -681,11 +681,30 @@ async function gotoWithRetry(page, path) {
   throw lastError;
 }
 
+function darkLuminanceOk(pngPath) {
+  const luminance = meanLuminance(pngPath);
+  if (luminance != null && luminance > DARK_LUMINANCE_CEILING) return { ok: false, luminance };
+  return { ok: true, luminance };
+}
+
 async function captureShot(page, shot, theme) {
   const dest = join(OUT_DIR, `${shot.stem}-${theme}.png`);
   if (SKIP_EXISTING && existsSync(dest)) {
-    console.log(`skip existing ${shot.stem}-${theme}.png`);
-    return;
+    if (theme === 'dark') {
+      const existing = darkLuminanceOk(dest);
+      if (!existing.ok) {
+        unlinkSync(dest);
+        console.warn(
+          `re-capture ${shot.stem}-dark.png: existing mean luminance ${existing.luminance.toFixed(1)} exceeds ${DARK_LUMINANCE_CEILING}`,
+        );
+      } else {
+        console.log(`skip existing ${shot.stem}-${theme}.png`);
+        return;
+      }
+    } else {
+      console.log(`skip existing ${shot.stem}-${theme}.png`);
+      return;
+    }
   }
   await gotoWithRetry(page, shot.path);
   await page.waitForLoadState('networkidle').catch(() => {});
@@ -709,24 +728,31 @@ async function captureShot(page, shot, theme) {
     throw new Error(`${shot.stem}: expected light html, got ${htmlClass}`);
   }
   mkdirSync(dirname(dest), { recursive: true });
-  await page.screenshot({
-    path: dest,
-    fullPage: false,
-    animations: 'disabled',
-    type: 'png',
-  });
-  if (theme === 'dark') {
-    const luminance = meanLuminance(dest);
-    if (luminance != null && luminance > DARK_LUMINANCE_CEILING) {
-      throw new Error(
-        `${shot.stem}-dark mean luminance ${luminance.toFixed(1)} exceeds ${DARK_LUMINANCE_CEILING}`,
+  const tmp = `${dest}.tmp.png`;
+  try {
+    await page.screenshot({
+      path: tmp,
+      fullPage: false,
+      animations: 'disabled',
+      type: 'png',
+    });
+    if (theme === 'dark') {
+      const checked = darkLuminanceOk(tmp);
+      if (!checked.ok) {
+        throw new Error(
+          `${shot.stem}-dark mean luminance ${checked.luminance.toFixed(1)} exceeds ${DARK_LUMINANCE_CEILING}`,
+        );
+      }
+      console.log(
+        `captured ${shot.stem}-${theme}.png html=${htmlClass} luminance=${checked.luminance ?? 'n/a'}`,
       );
+    } else {
+      console.log(`captured ${shot.stem}-${theme}.png html=${htmlClass}`);
     }
-    console.log(
-      `captured ${shot.stem}-${theme}.png html=${htmlClass} luminance=${luminance ?? 'n/a'}`,
-    );
-  } else {
-    console.log(`captured ${shot.stem}-${theme}.png html=${htmlClass}`);
+    renameSync(tmp, dest);
+  } catch (error) {
+    if (existsSync(tmp)) unlinkSync(tmp);
+    throw error;
   }
 }
 
@@ -815,7 +841,8 @@ async function main() {
   for (const stem of INVENTORY_UNTHMED_MOBILE) {
     const dark = join(OUT_DIR, `${stem}-dark.png`);
     const unthemed = join(OUT_DIR, `${stem}.png`);
-    if (existsSync(dark)) copyFileSync(dark, unthemed);
+    if (!existsSync(dark) || !darkLuminanceOk(dark).ok) continue;
+    copyFileSync(dark, unthemed);
   }
   console.log('done', OUT_DIR);
 }

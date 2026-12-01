@@ -16,7 +16,8 @@ the web app, then run `bun run capture:marketing-screenshots`.
 Optional `CAPTURE_STEMS=11-timeline,55-sources-mobile` limits the run to named
 stems. `CAPTURE_INVENTORY_ONLY=1` skips extra artifact stems (sign-in, onboarding,
 settings, billing, collection indexes) that are not committed here.
-`CAPTURE_SKIP_EXISTING=1` resumes a partial run. Desktop shots
+`CAPTURE_SKIP_EXISTING=1` resumes a partial run and rechecks dark
+files against the luminance ceiling before skipping them. Desktop shots
 are 1440×900 at device scale 2 (2880×1800 PNG); mobile shots are 390×844 at device
 scale 2 (780×1688 PNG). Both themes are captured in one run. Product-tour phone
 slots currently use `53-timeline-mobile`, `54-ask-recap-mobile`,
