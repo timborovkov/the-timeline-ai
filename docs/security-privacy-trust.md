@@ -9,8 +9,6 @@
 | Version | 2026-11-28 |
 | Last evidence review | 2026-08-27 |
 | Next scheduled review | **TBD: no later than 2026-11-27** |
-| Evidence memo | [Provider privacy and data-handling research](evidence/provider-privacy-research.md) |
-| Legal research | [GDPR, cookies, and consent audit](evidence/gdpr-cookie-consent-audit-2026-08-21.md) |
 | Google OAuth readiness | [Drive and sign-in scopes, callbacks, APIs](./research/google-oauth-readiness.md) |
 | Analytics interface | [Privacy and analytics implementation interface](./privacy-analytics-interface.md) |
 | Public derivatives | Trust page, Privacy Policy, Cookies and similar technologies notice, Terms of Use, help, guides, sales and security answers |

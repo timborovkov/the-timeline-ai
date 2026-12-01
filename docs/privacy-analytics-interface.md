@@ -5,7 +5,6 @@
 | Status | Required contract; current source implementation present, production/provider evidence pending |
 | Applies to | Public Timeline routes, authenticated product routes, web/server/worker analytics, consent UX, PostHog, personless surface streams, and Sentry boundaries |
 | Normative parent | [Security, privacy, and trust operating standard](./security-privacy-trust.md) |
-| Legal research | [GDPR, cookies, and consent audit](evidence/gdpr-cookie-consent-audit-2026-08-21.md) |
 | Runtime owner | Shared analytics helpers and web route/consent adapters |
 | Privacy owner | **TBD: product privacy** |
 
