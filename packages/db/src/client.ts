@@ -1,7 +1,10 @@
 import postgres, { type Options, type PostgresType, type Sql } from 'postgres';
 
 export type PgClient = Sql;
-export type PgClientOptions = Options<Record<string, PostgresType>>;
+export type PgClientOptions = Options<Record<string, PostgresType>> & {
+  // postgres.js v4 still honors JS parameter inference; some type installs omit it.
+  infer?: boolean;
+};
 
 const silenceNotices = (): void => undefined;
 

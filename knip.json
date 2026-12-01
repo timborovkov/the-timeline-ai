@@ -17,7 +17,8 @@
         "src/**/*.test.{ts,tsx}"
       ],
       "project": ["src/**/*.{ts,tsx,css}"],
-      "ignore": ["src/components/ui/**"]
+      "ignore": ["src/components/ui/**"],
+      "ignoreDependencies": ["@sentry/bun"]
     },
     "apps/worker": {
       "entry": [
@@ -26,9 +27,7 @@
         "src/scripts/*.ts",
         "src/workers/*.test.ts",
         "src/document-ingestion/*.test.ts",
-        "src/**/*.test.{ts,tsx}",
-        "src/index.ts",
-        "src/extract-main.ts"
+        "src/**/*.test.{ts,tsx}"
       ],
       "project": ["scripts/*.{mjs,ts}", "src/**/*.ts"]
     },
