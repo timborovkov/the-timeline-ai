@@ -583,7 +583,7 @@ describe('ChatPane', () => {
                 '',
                 '| # | Action | Owner | When |',
                 '|---|--------|-------|------|',
-                `| 1 | **Register domains** [ev:${eventId}] | Otto | ASAP |`,
+                `| 1 | **Register domains** [ev:${eventId}] | Remy | ASAP |`,
               ].join('\n'),
             },
           ],
@@ -626,7 +626,7 @@ describe('ChatPane', () => {
           parts: [
             {
               type: 'text',
-              text: ['Action | Owner', '--- | ---', 'Register domains | Otto'].join('\n'),
+              text: ['Action | Owner', '--- | ---', 'Register domains | Remy'].join('\n'),
             },
           ],
         },

@@ -72,11 +72,7 @@ Docker app-profile builds pass the same four source-map variables as build args.
 
 ## 4. Production alerting checklist
 
-Production configuration verified on 2026-10-24: web, main worker, and the dedicated document-extract orchestrator report to `irmin-dw / the-timeline-ai` with `SENTRY_ENVIRONMENT=production` and a `0.1` traces sample rate. Browser reporting is configured on web. The extractor receives only its allowed runtime Sentry settings, including the DSN; do not copy the main worker's full variable set or its source-map upload token into the credential-thin service. All three deployments reached `SUCCESS` after configuration.
-
-The existing project alert emails suggested assignees, falling back to recently active members, when an issue becomes high priority. The [production uptime monitor](https://irmin-dw.sentry.io/monitors/2511365/) checks `https://thetimeline.cc/api/health` every minute with a five-second timeout. Three consecutive failures open an issue; one successful check resolves it. The health endpoint verifies Postgres connectivity. Its dedicated [availability alert](https://irmin-dw.sentry.io/monitors/alerts/1413143/) uses the same recipient policy for new, resolved, escalated, and regressed issues, with a 30-minute action throttle.
-
-A synthetic informational message sent through the Node SDK with Railway's production configuration was confirmed in Sentry on 2026-10-24 with the `component=monitoring_smoke` tag. This verifies the SDK destination and ingestion; it does not simulate a production failure or prove email delivery. Web and worker still use the Node/Next Sentry SDKs, which default to Bun's Node compatibility version (`v26.3.0` on Bun 1.4). Server `beforeSend` stamps `contexts.runtime` to `bun` and the pinned Bun version so production issues show the Bun runtime after the Railway Bun start commands are live.
+Use synthetic events to verify ingestion and test alert delivery separately. Configure an uptime monitor against the deployment’s `/api/health` endpoint, which checks PostgreSQL connectivity. Give the extractor only its allowlisted runtime settings and keep the source-map upload token in the build environment.
 
 - Set `SENTRY_DSN` on web, main worker, and document-extract services, and `NEXT_PUBLIC_SENTRY_DSN` on the web service for browser errors.
 - Set `SENTRY_ENVIRONMENT` to the deployment label you want alerts grouped by, such as `production`.
@@ -87,7 +83,7 @@ A synthetic informational message sent through the Node SDK with Railway's produ
 
 ### Railway request tracing
 
-Railway tracing and automatic instrumentation are enabled for the production web and main worker services. The [Railway Traces view](https://railway.com/project/6a13f01d-6931-4fda-8790-b11d3192d5d8/traces?environmentId=351ba0c4-e8f5-41d7-b66d-0912d393c1e6) complements Sentry. Verification covered the public health request from edge to web to Postgres, and main-worker PostgreSQL, Redis, and HTTP client spans. Automatic instrumentation does not provide complete BullMQ job spans or trace propagation through every background operation. The extractor uses Sentry for failures; Railway tracing remains disabled there because its strict environment allowlist does not permit the injected OpenTelemetry exporter variables. Do not bypass that allowlist to enable tracing.
+When Railway tracing is enabled, use the project’s Traces view to inspect web requests and worker database, Redis, and HTTP client spans. Automatic instrumentation has limited coverage of BullMQ jobs and background trace propagation. The extractor environment allowlist excludes the injected OpenTelemetry exporter variables. Use Sentry for extractor failures.
 
 <span id="native-source"></span>
 

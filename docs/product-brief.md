@@ -6,7 +6,7 @@ Timeline turns selected work evidence into cited answers and approval-backed rec
 
 Teams of people and AI agents whose work spans conversations and tools. A project, customer, task or decision gives people a useful place to inspect the history.
 
-The first outreach hypothesis is the customer-facing cofounder whose partner leads engineering. Before a customer conversation they need to find what changed in delivery and what still needs following up. A product lead with the same responsibility is a secondary hypothesis. These are starting points for direct pilots. The product serves teams across roles and workflows.
+For example, a team member preparing for a customer call can see what changed in delivery and which items still need follow-up.
 
 ## Product contract
 
@@ -23,7 +23,7 @@ Current feature behavior belongs in the [domain contracts](README.md); open outc
 
 ## Success criteria
 
-Start pilot learning with real questions about ongoing work. Observe where a team gets useful cited context, which sources it can connect, and what still requires searching or asking a colleague. Define formal measures after pilot learning. The roadmap owns recruitment and open work.
+A team can answer a question about ongoing work, inspect the cited sources, and identify which parts still need follow-up.
 
 ## Constraints
 

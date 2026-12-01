@@ -1609,7 +1609,7 @@ describe('board scope', () => {
     const secondEvent = await scope.timeline.createEvent({
       authorUserId: USER_OWNER,
       source: 'telegram',
-      contentText: 'Add DFK to the pilot pipeline.',
+      contentText: 'Add NVP to the pilot pipeline.',
       visibility: 'team',
     });
     const board = await scope.boards.createBoard({
@@ -1628,7 +1628,7 @@ describe('board scope', () => {
       dedupeKey: 'board-history-ambiguous-evidence',
       evidence: [
         { rawEventId: firstEvent.id, quote: 'Add Revigo' },
-        { rawEventId: secondEvent.id, quote: 'Add DFK' },
+        { rawEventId: secondEvent.id, quote: 'Add NVP' },
       ],
       items: [
         {
@@ -1669,8 +1669,8 @@ describe('board scope', () => {
         expect.objectContaining({
           rawEventId: secondEvent.id,
           source: 'telegram',
-          quote: 'Add DFK',
-          contentText: 'Add DFK to the pilot pipeline.',
+          quote: 'Add NVP',
+          contentText: 'Add NVP to the pilot pipeline.',
         }),
       ]),
     );
@@ -1689,7 +1689,7 @@ describe('board scope', () => {
     const hiddenEvent = await member.timeline.createEvent({
       authorUserId: USER_MEMBER,
       source: 'telegram',
-      contentText: 'Add DFK to the pilot pipeline.',
+      contentText: 'Add NVP to the pilot pipeline.',
       visibility: 'private',
     });
     const board = await member.boards.createBoard({
@@ -1708,7 +1708,7 @@ describe('board scope', () => {
       dedupeKey: 'board-history-visibility-skew-evidence',
       evidence: [
         { rawEventId: visibleEvent.id, quote: 'Add Revigo' },
-        { rawEventId: hiddenEvent.id, quote: 'Add DFK' },
+        { rawEventId: hiddenEvent.id, quote: 'Add NVP' },
       ],
       items: [
         {

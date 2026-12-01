@@ -1091,7 +1091,7 @@ test.describe
   let sql: ReturnType<typeof getDbClient>;
 
   const stamp = Date.now();
-  const projectName = `Faba website redesign ${stamp}`;
+  const projectName = `Clover website redesign ${stamp}`;
   const taskName = `Prepare homepage wireframes ${stamp}`;
   let projectId: string | null = null;
   let taskId: string | null = null;

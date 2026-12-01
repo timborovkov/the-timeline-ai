@@ -72,7 +72,7 @@ function renderList(
   return render(
     <WorkspaceTimezoneProvider timezone="UTC">
       <JobRecoveryList
-        teamName="AuditAI"
+        teamName="CedarAI"
         items={items}
         olderCount={props.olderCount ?? 0}
         defaultFilter={props.defaultFilter}

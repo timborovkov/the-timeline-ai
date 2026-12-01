@@ -158,7 +158,7 @@ describe('listRelatedCuratedDocumentChunks', () => {
 describe('namesMentionedInText', () => {
   it('keeps only names that appear as whole tokens', () => {
     expect(
-      namesMentionedInText('Follow the Acme Labs MSA payment terms', ['Acme Labs', 'DFK', 'API']),
+      namesMentionedInText('Follow the Acme Labs MSA payment terms', ['Acme Labs', 'NVP', 'API']),
     ).toEqual(['Acme Labs']);
   });
 });

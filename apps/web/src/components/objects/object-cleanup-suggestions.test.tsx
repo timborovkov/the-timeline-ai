@@ -171,7 +171,7 @@ describe('ObjectCleanupSuggestions', () => {
               [survivorId]: [
                 {
                   id: 'fact-a',
-                  statement: 'Trade register extract belongs to AuditAI.',
+                  statement: 'Trade register extract belongs to CedarAI.',
                   confidence: 0.9,
                   rawEventId: 'event-a',
                   extractedAt: new Date('2026-06-01T10:00:00.000Z'),

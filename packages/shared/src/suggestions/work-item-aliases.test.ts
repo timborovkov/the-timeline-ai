@@ -28,9 +28,9 @@ describe('uniqueWorkItemAliasesFromText', () => {
   it('stamps a unique Monday item id from a pulse URL', () => {
     expect(
       uniqueWorkItemAliasesFromText(
-        'board https://acme.monday.com/boards/1/pulses/1771812728 looks done',
+        'board https://acme.monday.com/boards/1/pulses/9000000202 looks done',
       ),
-    ).toEqual([{ alias: '1771812728', kind: 'monday' }]);
+    ).toEqual([{ alias: '9000000202', kind: 'monday' }]);
   });
 
   it('refuses a GitHub id mixed with a Linear key', () => {

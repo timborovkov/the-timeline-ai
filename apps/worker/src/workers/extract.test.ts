@@ -337,7 +337,7 @@ describe('processExtractJobForTests', () => {
     const rawEventId = '33333333-3333-4333-8333-333333333336';
     await seedEvent(db, {
       id: rawEventId,
-      text: 'Otto asked if the various financial data sets could be combined.',
+      text: 'Remy asked if the various financial data sets could be combined.',
     });
     await db.insert(entities).values([
       { teamId: TEAM_ID, type: 'topic', canonicalName: 'financial data' },
@@ -348,7 +348,7 @@ describe('processExtractJobForTests', () => {
     const testIO = io({
       chatStructured: modelWithFacts([
         {
-          statement: 'Otto asked if the various financial data sets could be combined.',
+          statement: 'Remy asked if the various financial data sets could be combined.',
           confidence: 0.9,
           mentions: [{ name: 'financial data', type: 'topic', role: 'topic' }],
         },
@@ -436,15 +436,15 @@ describe('processExtractJobForTests', () => {
     const rawEventId = '33333333-3333-4333-8333-333333333335';
     await seedEvent(db, {
       id: rawEventId,
-      text: 'Otto shared a link to an X post by asaadmahmood5.',
+      text: 'Remy shared a link to an X post by asaadmahmood5.',
     });
     const testIO = io({
       chatStructured: modelWithFacts([
         {
-          statement: 'Otto shared a link to an X post by asaadmahmood5.',
+          statement: 'Remy shared a link to an X post by asaadmahmood5.',
           confidence: 1,
           mentions: [
-            { name: 'Otto', type: 'person', role: 'subject' },
+            { name: 'Remy', type: 'person', role: 'subject' },
             { name: 'X', type: 'company', role: 'object', aliases: ['Twitter'] },
             { name: 'asaadmahmood5', type: 'person', role: 'object' },
           ],
@@ -468,15 +468,15 @@ describe('processExtractJobForTests', () => {
     const rawEventId = '34343434-3434-4434-8434-343434343434';
     await seedEvent(db, {
       id: rawEventId,
-      text: 'The AuditAI team has a meeting scheduled for Monday.',
+      text: 'The CedarAI team has a meeting scheduled for Monday.',
     });
     const testIO = io({
       chatStructured: modelWithFacts([
         {
-          text: 'The AuditAI team has a meeting scheduled for Monday.',
+          text: 'The CedarAI team has a meeting scheduled for Monday.',
           confidence: 0.7,
           entities: [
-            { name: 'AuditAI', type: 'project', role: 'subject' },
+            { name: 'CedarAI', type: 'project', role: 'subject' },
             { name: 'Monday meeting', type: 'topic', role: 'topic' },
           ],
         },
@@ -488,14 +488,14 @@ describe('processExtractJobForTests', () => {
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const factRows = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
-    expect(factRows[0]?.statement).toBe('The AuditAI team has a meeting scheduled for Monday.');
+    expect(factRows[0]?.statement).toBe('The CedarAI team has a meeting scheduled for Monday.');
   });
 
   it('carries a retried legacy extraction through embed jobs into Qdrant upserts', async () => {
     const rawEventId = '35353535-3535-4535-8535-353535353535';
     await seedEvent(db, {
       id: rawEventId,
-      text: 'The AuditAI team has a meeting scheduled for Monday.',
+      text: 'The CedarAI team has a meeting scheduled for Monday.',
     });
     const embedJobs: { rawEventId: string; teamId: string; factId?: string }[] = [];
     const enqueueEmbedJob = vi.fn((job: queue.EmbedJobData): Promise<void> => {
@@ -510,10 +510,10 @@ describe('processExtractJobForTests', () => {
     const testIO = io({
       chatStructured: modelWithFacts([
         {
-          text: 'The AuditAI team has a meeting scheduled for Monday.',
+          text: 'The CedarAI team has a meeting scheduled for Monday.',
           confidence: 0.7,
           entities: [
-            { name: 'AuditAI', type: 'project', role: 'subject' },
+            { name: 'CedarAI', type: 'project', role: 'subject' },
             { name: 'Monday meeting', type: 'topic', role: 'topic' },
           ],
         },
@@ -718,7 +718,7 @@ describe('processExtractJobForTests', () => {
     await seedEvent(db, {
       id: rawEventId,
       source: 'integration',
-      text: 'GitHub PR timborovkov/audit-ai#88 — Fix command palette Engagements route 404',
+      text: 'GitHub PR example-org/cedar-ai#88 — Fix broken link to the sample catalog',
       metadata: {
         provider: 'github',
         integration_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
@@ -811,7 +811,7 @@ describe('processExtractJobForTests', () => {
     await seedEvent(db, {
       id: rawEventId,
       source: 'integration',
-      text: 'GitHub PR timborovkov/audit-ai#91 updated',
+      text: 'GitHub PR example-org/cedar-ai#91 updated',
       metadata: {
         provider: 'github',
         integration_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',

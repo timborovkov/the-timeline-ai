@@ -603,19 +603,19 @@ describe('TaskBoard', () => {
         {
           taskId: 'task-1',
           projectId: 'project-1',
-          projectName: 'Faba redesign',
+          projectName: 'Clover redesign',
           archivedAt: null,
         },
       ],
     });
     renderBoard('task-1');
-    await screen.findAllByText(/Faba redesign/);
+    await screen.findAllByText(/Clover redesign/);
 
     await chooseTaskProject('No project');
 
     await waitFor(() => {
       expect(fakes.setTaskProjectAction).toHaveBeenCalledWith({ id: 'task-1', projectId: null });
-      expect(screen.queryByText('Faba redesign')).toBeNull();
+      expect(screen.queryByText('Clover redesign')).toBeNull();
     });
   });
 
@@ -636,7 +636,7 @@ describe('TaskBoard', () => {
         {...renderProps}
         projects={[
           { id: 'project-old', label: 'Old project' },
-          { id: 'project-new', label: 'Faba redesign' },
+          { id: 'project-new', label: 'Clover redesign' },
         ]}
         primaryProjects={[
           {
@@ -649,7 +649,7 @@ describe('TaskBoard', () => {
       />,
     );
 
-    await chooseTaskProject('Faba redesign');
+    await chooseTaskProject('Clover redesign');
     await waitFor(() => {
       expect(fakes.refresh).toHaveBeenCalled();
     });
@@ -659,13 +659,13 @@ describe('TaskBoard', () => {
         {...renderProps}
         projects={[
           { id: 'project-old', label: 'Old project' },
-          { id: 'project-new', label: 'Faba website redesign' },
+          { id: 'project-new', label: 'Clover website redesign' },
         ]}
         primaryProjects={[
           {
             taskId: 'task-1',
             projectId: 'project-new',
-            projectName: 'Faba website redesign',
+            projectName: 'Clover website redesign',
             archivedAt: null,
           },
         ]}
@@ -673,8 +673,8 @@ describe('TaskBoard', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getAllByText('Faba website redesign').length).toBeGreaterThan(0);
-      expect(screen.queryByText('Faba redesign')).toBeNull();
+      expect(screen.getAllByText('Clover website redesign').length).toBeGreaterThan(0);
+      expect(screen.queryByText('Clover redesign')).toBeNull();
     });
   });
 
@@ -725,7 +725,7 @@ describe('TaskBoard', () => {
         {
           id: 'project-remote',
           type: 'project',
-          canonicalName: 'Faba website redesign',
+          canonicalName: 'Clover website redesign',
         },
       ],
     });
@@ -738,8 +738,8 @@ describe('TaskBoard', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(projectSearch);
     });
-    await userEvent.type(projectSearch, 'Faba');
-    await screen.findByRole('button', { name: 'Faba website redesign' }, { timeout: 1_000 });
+    await userEvent.type(projectSearch, 'Clover');
+    await screen.findByRole('button', { name: 'Clover website redesign' }, { timeout: 1_000 });
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
 
     await waitFor(() => {
@@ -847,9 +847,9 @@ describe('TaskBoard', () => {
           whyThisExists: [
             {
               id: 'origin-1',
-              title: 'Fix M-14 effectOnTotalAssets sign',
+              title: 'Fix sample counter direction',
               reason:
-                'Cursor Bugbot flagged a Medium-severity defect: M-14’s effectOnTotalAssets is +2_100 but should be -2_100.',
+                'A reviewer flagged a counter error: the sample counter increases when a row is removed.',
               operation: 'create',
               targetKind: 'task',
               createdAt: new Date('2026-08-10T10:00:00.000Z'),
@@ -874,7 +874,7 @@ describe('TaskBoard', () => {
       />,
     );
 
-    expect(screen.getByText(/Cursor Bugbot flagged a Medium-severity defect/)).toBeTruthy();
+    expect(screen.getByText(/A reviewer flagged a counter error/)).toBeTruthy();
     expect(screen.getByText('Related context')).toBeTruthy();
     expect(screen.getByRole('link', { name: /example.com\/pilot/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Pilot brief.pdf' })).toBeTruthy();

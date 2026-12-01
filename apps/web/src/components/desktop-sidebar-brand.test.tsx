@@ -28,8 +28,8 @@ const { TooltipProvider } = await import('./ui/tooltip.js');
 
 const active = {
   teamId: 'team-1',
-  teamName: 'AuditAI',
-  teamSlug: 'auditai',
+  teamName: 'CedarAI',
+  teamSlug: 'cedarai',
   role: 'admin' as const,
 };
 

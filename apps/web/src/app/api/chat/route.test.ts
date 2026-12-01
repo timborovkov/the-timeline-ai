@@ -941,7 +941,7 @@ describe('POST /api/chat', () => {
     const memoryMessage = {
       id: 'm-memory',
       role: 'user',
-      parts: [{ type: 'text', text: 'Remember that AuditAL is an alias for AuditAI' }],
+      parts: [{ type: 'text', text: 'Remember that CedarAL is an alias for CedarAI' }],
     };
     fakes.fakeSafeValidateUIMessages.mockResolvedValue({
       success: true,
@@ -980,7 +980,7 @@ describe('POST /api/chat', () => {
     const correctionMessage = {
       id: 'm-correction',
       role: 'user',
-      parts: [{ type: 'text', text: "It's not Otto who is in Italy, it's Casey." }],
+      parts: [{ type: 'text', text: "It's not Remy who is in Italy, it's Casey." }],
     };
     fakes.fakeSafeValidateUIMessages.mockResolvedValue({
       success: true,

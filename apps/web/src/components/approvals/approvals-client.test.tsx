@@ -1059,7 +1059,7 @@ describe('ApprovalsClient', () => {
             id: 'bundle-1',
             source: 'background',
             status: 'pending',
-            title: 'Remember Jonne Granqvist and DFK',
+            title: 'Remember Riley Example and NVP',
             summary: 'This person appears connected to the object in source-backed evidence.',
             reason: 'An extracted fact connects this person to the object.',
             confidence: 'medium',
@@ -1067,7 +1067,7 @@ describe('ApprovalsClient', () => {
             evidence: [
               {
                 rawEventId: EVENT_ID,
-                quote: 'Jonne Granqvist from DFK discussed the pilot scope.',
+                quote: 'Riley Example from NVP discussed the pilot scope.',
                 occurredAt: '2026-06-01T10:00:00.000Z',
                 source: 'web',
               },
@@ -1079,12 +1079,12 @@ describe('ApprovalsClient', () => {
                 operation: 'create',
                 targetKind: 'object',
                 targetId: null,
-                title: 'Jonne Granqvist',
+                title: 'Riley Example',
                 description: 'An extracted fact connects this person to the object.',
                 proposedPayload: {
                   type: 'person',
-                  canonicalName: 'Jonne Granqvist',
-                  localRef: 'jonne-granqvist',
+                  canonicalName: 'Riley Example',
+                  localRef: 'riley-example',
                 },
                 failureReason: null,
               },
@@ -1094,13 +1094,13 @@ describe('ApprovalsClient', () => {
                 operation: 'create',
                 targetKind: 'object_relationship',
                 targetId: null,
-                title: 'Relate Jonne Granqvist and DFK',
+                title: 'Relate Riley Example and NVP',
                 description: 'An extracted fact connects this person to the object.',
                 proposedPayload: {
-                  fromRef: 'jonne-granqvist',
+                  fromRef: 'riley-example',
                   toEntityId: '44444444-4444-4444-8444-444444444444',
-                  fromName: 'Jonne Granqvist',
-                  toName: 'DFK',
+                  fromName: 'Riley Example',
+                  toName: 'NVP',
                   kind: 'related',
                 },
                 failureReason: null,
@@ -1112,11 +1112,11 @@ describe('ApprovalsClient', () => {
     );
 
     expect(html).toContain('create person');
-    expect(html).toContain('<span>Jonne Granqvist</span>');
-    expect(html).toContain('<span>DFK</span>');
+    expect(html).toContain('<span>Riley Example</span>');
+    expect(html).toContain('<span>NVP</span>');
     expect(html).toContain('related');
     expect(html).toContain('Requires the referenced record in this group.');
-    expect(html).toContain('Jonne Granqvist from DFK discussed the pilot scope.');
+    expect(html).toContain('Riley Example from NVP discussed the pilot scope.');
   });
 
   it('opens evidence references with the full timeline event id', async () => {
@@ -1202,7 +1202,7 @@ describe('ApprovalsClient', () => {
             id: 'bundle-edit',
             source: 'background',
             status: 'pending',
-            title: 'Prepare Faba wireframes',
+            title: 'Prepare Clover wireframes',
             summary: null,
             reason: null,
             confidence: 'high',
@@ -1228,8 +1228,8 @@ describe('ApprovalsClient', () => {
                   canonicalName: 'Prepare homepage wireframes',
                   taskCategory: 'design',
                   taskCategoryMode: 'automatic',
-                  projectName: 'Faba website redesign',
-                  createProjectName: 'Faba website redesign',
+                  projectName: 'Clover website redesign',
+                  createProjectName: 'Clover website redesign',
                 },
                 failureReason: null,
               },
@@ -1239,7 +1239,7 @@ describe('ApprovalsClient', () => {
       }),
     );
 
-    expect(screen.getByText('Faba website redesign')).toBeTruthy();
+    expect(screen.getByText('Clover website redesign')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Preview Prepare homepage wireframes' }));
     expect(await screen.findByText(/Proposed record/)).toBeTruthy();
     expect(
@@ -1258,7 +1258,7 @@ describe('ApprovalsClient', () => {
             id: 'bundle-category-disabled',
             source: 'background',
             status: 'pending',
-            title: 'Prepare Faba wireframes',
+            title: 'Prepare Clover wireframes',
             summary: null,
             reason: null,
             confidence: 'high',
@@ -1277,7 +1277,7 @@ describe('ApprovalsClient', () => {
                   canonicalName: 'Prepare homepage wireframes',
                   taskCategory: 'design',
                   taskCategoryMode: 'automatic',
-                  projectName: 'Faba website redesign',
+                  projectName: 'Clover website redesign',
                 },
                 failureReason: null,
               },
@@ -1287,7 +1287,7 @@ describe('ApprovalsClient', () => {
       }),
     );
 
-    expect(html).toContain('Faba website redesign');
+    expect(html).toContain('Clover website redesign');
     expect(html).not.toContain('Edit proposal');
     expect(html).not.toContain('Category for Prepare homepage wireframes');
   });

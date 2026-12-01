@@ -12,7 +12,7 @@ import {
 
 const SENDING_TEAM_ID = '11111111-1111-4111-8111-111111111111';
 const OLD_CHAT_ID = -123456;
-const NEW_CHAT_ID = -1004317012921;
+const NEW_CHAT_ID = -1009000000012;
 const DIGEST_WINDOW_END = '2026-06-14T12:00:00.000Z';
 const OLD_DIGEST_KEY = digestDestinationDedupeKey({
   scope: 'workspace',
@@ -33,7 +33,7 @@ function upgradedGroupResponse(): Response {
       ok: false,
       error_code: 400,
       description: 'Bad Request: group chat was upgraded to a supergroup chat',
-      parameters: { migrate_to_chat_id: -1004317012921 },
+      parameters: { migrate_to_chat_id: -1009000000012 },
     }),
     { status: 400 },
   );
@@ -184,15 +184,15 @@ describe('HttpTelegramApi file downloads', () => {
     await api.sendMessage(input);
 
     expect(persist).toHaveBeenCalledTimes(1);
-    expect(persist).toHaveBeenCalledWith(-123456, -1004317012921);
-    expect(input.chat_id).toBe(-1004317012921);
+    expect(persist).toHaveBeenCalledWith(-123456, -1009000000012);
+    expect(input.chat_id).toBe(-1009000000012);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch).toHaveBeenNthCalledWith(
       2,
       'https://api.telegram.org/bottoken/sendMessage',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ chat_id: -1004317012921, text: 'hello' }),
+        body: JSON.stringify({ chat_id: -1009000000012, text: 'hello' }),
       }),
     );
   });
@@ -231,7 +231,7 @@ describe('HttpTelegramApi file downloads', () => {
     expect((error as Error).message).toContain('Telegram sendMessage failed: 400');
     expect((error as Error).message).not.toContain('cross-team chat migration conflict');
     expect(persist).toHaveBeenCalledTimes(1);
-    expect(persist).toHaveBeenCalledWith(-123456, -1004317012921);
+    expect(persist).toHaveBeenCalledWith(-123456, -1009000000012);
     expect(input.chat_id).toBe(-123456);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -252,7 +252,7 @@ describe('HttpTelegramApi file downloads', () => {
     expect((error as Error).message).toContain('Telegram sendMessage failed: 400');
     expect((error as Error).message).toContain('cross-team chat migration conflict; skipped retry');
     expect(persist).toHaveBeenCalledTimes(1);
-    expect(persist).toHaveBeenCalledWith(-123456, -1004317012921);
+    expect(persist).toHaveBeenCalledWith(-123456, -1009000000012);
     expect(input.chat_id).toBe(-123456);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -284,7 +284,7 @@ describe('HttpTelegramApi file downloads', () => {
     expect((error as Error).message).toContain('Telegram sendMessage failed: 400');
     expect((error as Error).message).toContain('cross-team chat migration conflict; skipped retry');
     expect(persist).toHaveBeenCalledTimes(1);
-    expect(persist).toHaveBeenCalledWith(-123456, -1004317012921);
+    expect(persist).toHaveBeenCalledWith(-123456, -1009000000012);
     expect(input.chat_id).toBe(-123456);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -318,8 +318,8 @@ describe('HttpTelegramApi file downloads', () => {
     await withChatDeliveryPrincipal({ teamId: SENDING_TEAM_ID }, () => api.sendMessage(input));
 
     expect(persist).toHaveBeenCalledTimes(1);
-    expect(persist).toHaveBeenCalledWith(-123456, -1004317012921);
-    expect(input.chat_id).toBe(-1004317012921);
+    expect(persist).toHaveBeenCalledWith(-123456, -1009000000012);
+    expect(input.chat_id).toBe(-1009000000012);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 

@@ -14,8 +14,8 @@ function fact(statement: string): ExtractedFact {
 
 describe('isNoisyExtractedFact', () => {
   it('drops message transmission mechanics', () => {
-    expect(isNoisyExtractedFact(fact('Otto shared a link to an X post.'))).toBe(true);
-    expect(isNoisyExtractedFact(fact('Otto shared a link to an X post by @sam_5.'))).toBe(true);
+    expect(isNoisyExtractedFact(fact('Remy shared a link to an X post.'))).toBe(true);
+    expect(isNoisyExtractedFact(fact('Remy shared a link to an X post by @sam_5.'))).toBe(true);
     expect(isNoisyExtractedFact(fact('Mia forwarded the screenshot in Telegram.'))).toBe(true);
     expect(isNoisyExtractedFact(fact('Taylor reacted to the LinkedIn post.'))).toBe(true);
   });
@@ -34,7 +34,7 @@ describe('isNoisyExtractedFact', () => {
     expect(
       isNoisyExtractedFact(fact('The team mentioned GitHub as the preferred issue tracker.')),
     ).toBe(false);
-    expect(isNoisyExtractedFact(fact('AuditAI liked Excel for the first import workflow.'))).toBe(
+    expect(isNoisyExtractedFact(fact('CedarAI liked Excel for the first import workflow.'))).toBe(
       false,
     );
     expect(
@@ -79,7 +79,7 @@ describe('isLowSignalEntityMention', () => {
       false,
     );
     expect(
-      isLowSignalEntityMention({ name: 'Q3 roadmap for AuditAI', type: 'topic', role: 'topic' }),
+      isLowSignalEntityMention({ name: 'Q3 roadmap for CedarAI', type: 'topic', role: 'topic' }),
     ).toBe(false);
     expect(isLowSignalEntityMention({ name: 'SaaS licensing', type: 'topic', role: 'topic' })).toBe(
       false,
@@ -104,7 +104,7 @@ describe('isLowSignalEntityMention', () => {
       isLowSignalEntityMention({ name: 'financial data', type: 'project', role: 'topic' }),
     ).toBe(false);
     expect(isLowSignalObjectName({ name: '青空物流', type: 'company' })).toBe(false);
-    expect(isLowSignalObjectName({ name: 'AuditAI', type: 'company' })).toBe(false);
+    expect(isLowSignalObjectName({ name: 'CedarAI', type: 'company' })).toBe(false);
     expect(isLowSignalObjectName({ name: 'KPMG', type: 'company' })).toBe(false);
     expect(isLowSignalObjectName({ name: 'financial data', type: 'project' })).toBe(false);
   });

@@ -14,8 +14,8 @@ Ask retrieval already recalls companies, projects, and tasks with embeddings.
 Proposal writes were still attaching client/project hubs from a recency dump of
 workspace objects, or leaving tasks bare when the model did not emit
 `parentObjectId`. That fails multi-client teams: a Slack channel named
-`acme-project-development`, a Monday board named `Faba-ext`, or a meeting titled
-"Faba weekly" is enough for a human to know the account, but the write path did
+`acme-project-development`, a Monday board named `Clover-ext`, or a meeting titled
+"Clover weekly" is enough for a human to know the account, but the write path did
 not treat those container labels as qualify evidence.
 
 ADR 0004 already forbids semantic similarity as the join for conversational
@@ -33,7 +33,7 @@ not prove a write.
 
 Qualify evidence is the event text plus cheap envelope labels:
 
-- canonical name, alias, or a distinctive token (`Faba` in `Faba website
+- canonical name, alias, or a distinctive token (`Clover` in `Clover website
   redesign`);
 - meeting / email titles (`meeting_title`, `title`, `subject`);
 - **container labels**: Slack channel name, Telegram chat title, Monday board /
@@ -41,7 +41,7 @@ Qualify evidence is the event text plus cheap envelope labels:
 
 Generic tokens (`general`, `development`, `project`, `website`, `meeting`,
 `weekly`, `board`) never unique-match. Two hits of the same hub type refuse
-rather than guess. A mixed channel such as `acme-faba-shared` that names two
+rather than guess. A mixed channel such as `acme-clover-shared` that names two
 companies attaches neither company.
 
 Edges after a unique qualify:
@@ -67,7 +67,7 @@ behavior updates that file in the same change as the code.
 
 - Slack `#acme-project-development` uniquely qualifies the Acme project even
   when Acme is missing from the 40 most recently updated objects.
-- Monday board `Faba-ext` uniquely qualifies Faba even when the item text never
+- Monday board `Clover-ext` uniquely qualifies Clover even when the item text never
   repeats the client name.
 - `#general`, `#dev`, and boards named "Customer Projects" do not unique-match
   a hub whose only distinctive tokens are generic.

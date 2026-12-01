@@ -32,8 +32,8 @@ const { MobileNav } = await import('./mobile-nav.js');
 
 const active = {
   teamId: 'team-1',
-  teamName: 'AuditAI',
-  teamSlug: 'auditai',
+  teamName: 'CedarAI',
+  teamSlug: 'cedarai',
   role: 'admin' as const,
 };
 

@@ -3097,21 +3097,21 @@ describe('writeIntegrationEvents visibility', () => {
         {
           dedupKey: 'github:workflow_run:3201:in_progress',
           provider: 'github',
-          externalObjectId: 'timborovkov/audit-ai#workflow_run:3201',
+          externalObjectId: 'example-org/cedar-ai#workflow_run:3201',
           eventType: 'workflow_run.in_progress',
           occurredAt: new Date('2026-06-17T09:00:00Z'),
-          contentText: 'GitHub workflow "CI" #2162 on timborovkov/audit-ai in_progress',
+          contentText: 'GitHub workflow "CI" #2162 on example-org/cedar-ai in_progress',
           extra: {
             github: {
               type: 'workflow_run',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               head_branch: 'main',
             },
           },
           objectMap: {
             type: 'other',
-            canonicalName: 'timborovkov/audit-ai#workflow_run:3201',
-            externalId: 'timborovkov/audit-ai#workflow_run:3201',
+            canonicalName: 'example-org/cedar-ai#workflow_run:3201',
+            externalId: 'example-org/cedar-ai#workflow_run:3201',
             status: 'in_progress',
           },
         },

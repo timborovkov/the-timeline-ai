@@ -61,7 +61,7 @@ export default async function JobsUiPreviewPage(props: {
     return (
       <main className="min-h-dvh bg-bg px-4 py-8 md:px-8">
         <div className="mx-auto w-full max-w-6xl">
-          <JobsForbiddenView teamName="AuditAI" />
+          <JobsForbiddenView teamName="CedarAI" />
         </div>
       </main>
     );
@@ -96,7 +96,7 @@ export default async function JobsUiPreviewPage(props: {
       <JobsPreviewShell olderCount={queue.olderCount}>
         <main className="min-h-dvh bg-bg px-4 py-8 md:px-8">
           <div className="mx-auto w-full max-w-6xl">
-            <JobsPageView teamName="AuditAI" items={queue.items} olderCount={queue.olderCount} />
+            <JobsPageView teamName="CedarAI" items={queue.items} olderCount={queue.olderCount} />
           </div>
         </main>
       </JobsPreviewShell>

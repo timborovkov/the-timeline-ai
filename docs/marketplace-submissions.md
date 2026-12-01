@@ -45,8 +45,6 @@ submissions, and do not store their provider tokens in the
 Recheck these sources immediately before each submission. Portal fields and
 review requirements may change independently of this repository.
 
-
-
 ## Shared production information
 
 | Field | Submission value |
@@ -98,7 +96,6 @@ Nothing is submitted to OpenAI or Anthropic, and no public connector is saved,
 until this release is deployed and every check below passes. The hard discovery
 signal is `GET https://thetimeline.cc/.well-known/oauth-authorization-server`
 returning HTTP 200 with PKCE `S256` and scopes `read`, `capture`, plus `agent:ask`.
-Historical failures are recorded in [dated verification evidence](evidence/marketplace-verification-2026.md); check the endpoint afresh.
 
 1. Deploy matching web/worker revisions and verify the migration ledger, including MCP OAuth tables. Follow the current migration runner rather than applying a historic migration tag out of order.
 2. Confirm the following public endpoints return the new production behavior:
@@ -131,10 +128,6 @@ Historical failures are recorded in [dated verification evidence](evidence/marke
 Do not scan, attest, or submit a provider draft against the legacy production
 MCP descriptor.
 
-
-
-
-
 ## Generic MCP clients
 
 A directory listing is not required to use Timeline over MCP. Any MCP host that
@@ -151,13 +144,9 @@ Leave client ID and client secret empty unless the host cannot do DCR or CIMD.
 Static `tla_` bearer keys remain a manual/developer path; do not put them in
 plugin manifests or shared configuration.
 
-This generic path is still blocked on the production gate above. Until
+Check the production gate above before connecting a host. Until
 `/.well-known/oauth-authorization-server` returns 200 on `thetimeline.cc`,
 hosts cannot complete OAuth against production.
-
-
-
-
 
 ## OpenAI universal Plugins Directory
 
@@ -190,11 +179,7 @@ rm -f /tmp/timeline-skill.zip
 unzip -l /tmp/timeline-skill.zip
 ```
 
-The inspected 2026-08-27 operator bundle was
-`/tmp/timeline-skill-submission.zip`, SHA-256
-`5be6d72fb92186757df435ab60675e88e04934fe2a3cf9ee8c2f0c9a9d31085e`.
-It contained only `timeline/SKILL.md` and `timeline/agents/openai.yaml` plus
-their directory entries. Rebuild and re-hash it if either source file changes.
+Verify that the bundle contains only the intended skill files and their directory entries. Record the hash of the exact bundle submitted.
 
 If the portal presents a domain-verification challenge, set its exact token as
 `OPENAI_APPS_CHALLENGE_TOKEN` on the production web service, verify that
@@ -277,16 +262,12 @@ Put its credentials only in the OpenAI reviewer-credentials field.
      authority. Eligible source-backed changes can still apply through the
      workspace’s separate authorized automation policy.
 
-
-
 ## Anthropic plugin directory
 
 The repository marketplace is `.claude-plugin/marketplace.json`; the plugin is
 `plugins/timeline/.claude-plugin/plugin.json`. Submit the GitHub repository
 through `https://claude.ai/settings/plugins/submit` for the reviewed third-party
-marketplace. On 2026-08-27, the signed-in Claude Free account was routed to an
-organization submission page that requires Claude Team or Enterprise. Do not
-record a submission until an eligible organization account returns a receipt.
+marketplace. Use an eligible organization account and retain the submission receipt privately.
 
 Submission copy:
 
@@ -305,8 +286,6 @@ The final repository commit must be reachable from the public GitHub repository
 before submitting. Re-run both strict Claude validators against that commit and
 confirm a clean isolated marketplace install.
 
-
-
 ## Claude remote connector verification
 
 This is separate from submitting the Claude Code plugin. Claude connects to a
@@ -314,8 +293,7 @@ remote MCP server from Anthropic's cloud, so a locally reachable or branch-only
 server is insufficient.
 
 For a personal account, open **Customize → Connectors**, choose **+ → Add custom
-connector**, and enter `https://thetimeline.cc/api/mcp/server`. This form was
-directly observed on the submitting Claude Free account on 2026-08-27. For Team
+connector**, and enter `https://thetimeline.cc/api/mcp/server`. For Team
 or Enterprise, an Owner or Primary Owner first adds **Custom → Web** under
 **Organization settings → Connectors**; members then connect it individually.
 
@@ -326,18 +304,18 @@ them for the account being tested.
 
 Verification matrix:
 
-| Check | Expected result | Evidence |
-| --- | --- | --- |
-| Add remote URL | Claude accepts the public Streamable HTTP endpoint | Pending |
-| OAuth discovery | Claude opens Timeline sign-in and consent | Pending |
-| Client identity | Consent shows the expected Claude client and callback | Pending |
-| Team selection | Reviewer chooses exactly one active team | Pending |
-| Default scope | `read` is shown; `capture` is a default-on checkbox; unchecking it issues a read-only grant | Pending |
-| Tool discovery | Claude lists Timeline read tools with accurate annotations | Pending |
-| Read call | A cited Northstar query succeeds | Pending |
-| Scope upgrade | Owner/admin can separately approve `agent:ask` | Pending |
-| Revocation | Disconnecting or revoking blocks the next call | Pending |
-| Membership invalidation | Removing the member blocks existing access | Pending |
+| Check | Expected result |
+| --- | --- |
+| Add remote URL | Claude accepts the public Streamable HTTP endpoint |
+| OAuth discovery | Claude opens Timeline sign-in and consent |
+| Client identity | Consent shows the expected Claude client and callback |
+| Team selection | Reviewer chooses exactly one active team |
+| Default scope | `read` is shown; `capture` is a default-on checkbox; unchecking it issues a read-only grant |
+| Tool discovery | Claude lists Timeline read tools with accurate annotations |
+| Read call | A cited Northstar query succeeds |
+| Scope upgrade | Owner/admin can separately approve `agent:ask` |
+| Revocation | Disconnecting or revoking blocks the next call |
+| Membership invalidation | Removing the member blocks existing access |
 
 Record screenshots or provider receipts in the protected release workspace, not
 in the public repository when they include account names, credentials, team
@@ -364,4 +342,4 @@ rule; they remain separate future work.
 
 ## Recording release status
 
-Record revision, environment, date and the observed result for each gate in the release PR or a dated evidence record: deployed implementation; real-host smoke; submitted draft; review decision; visible publication. Do not infer later states from earlier ones. Historical observations are [here](evidence/marketplace-verification-2026.md); current portal/deployment state must be checked before acting. No current submission or approval status is asserted by this guide.
+Check each release gate independently: deployed implementation, real-host smoke test, submitted draft, review decision, and visible publication. Record the revision, environment, date and observed result. Keep operator account details and portal evidence in private release records.

@@ -143,11 +143,11 @@ describe('timeline event class', () => {
   });
 
   it('treats provider sync keys as machine identity and keeps human work-record labels', () => {
-    expect(isMachineIdentityLabel('timborovkov/audit-ai#workflow_run:32010065994')).toBe(true);
-    expect(isMachineIdentityLabel('32010065994')).toBe(true);
+    expect(isMachineIdentityLabel('example-org/cedar-ai#workflow_run:90000000001')).toBe(true);
+    expect(isMachineIdentityLabel('90000000001')).toBe(true);
     expect(isMachineIdentityLabel('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee')).toBe(true);
     expect(isMachineIdentityLabel('PR #88')).toBe(false);
-    expect(isMachineIdentityLabel('timborovkov/audit-ai#292')).toBe(false);
+    expect(isMachineIdentityLabel('example-org/cedar-ai#292')).toBe(false);
     expect(isMachineIdentityLabel('LOGIN-500 on checkout')).toBe(false);
   });
 });

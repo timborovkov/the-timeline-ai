@@ -75,10 +75,10 @@ describe('formatBotPlainTextAnswer', () => {
   it('removes chat citations and Markdown emphasis for bot delivery', () => {
     expect(
       formatBotPlainTextAnswer(
-        `Telegram-keskustelun perusteella ensi maanantaina on palaveri **DFK:n** kanssa - klo 10 Bulevardilla [ev:${EVENT_ID}] [ent:${ENTITY_ID}].`,
+        `Telegram-keskustelun perusteella ensi maanantaina on palaveri **NVP:n** kanssa - klo 10 Bulevardilla [ev:${EVENT_ID}] [ent:${ENTITY_ID}].`,
       ),
     ).toBe(
-      'Telegram-keskustelun perusteella ensi maanantaina on palaveri DFK:n kanssa - klo 10 Bulevardilla.',
+      'Telegram-keskustelun perusteella ensi maanantaina on palaveri NVP:n kanssa - klo 10 Bulevardilla.',
     );
   });
 
@@ -743,14 +743,14 @@ describe('askAgent', () => {
       },
       {
         model: makeAskAgentTextModel(
-          `You have a meeting with **DFK:n** at 10 on Monday [ev:${EVENT_ID}].`,
+          `You have a meeting with **NVP:n** at 10 on Monday [ev:${EVENT_ID}].`,
         ),
       },
     );
 
     expect(result).toMatchObject({
       ok: true,
-      answer: 'You have a meeting with DFK:n at 10 on Monday.',
+      answer: 'You have a meeting with NVP:n at 10 on Monday.',
       truncated: false,
     });
   });
@@ -760,7 +760,7 @@ describe('askAgent', () => {
       `## Next week`,
       `- Daily calls run at 08:00 [cal:abcd1234].`,
       `- Certor should choose its landing-page priority [ev:${EVENT_ID}].`,
-      `- AuditAI should follow up on GitHub #348 and Linear ENG-42 [task:deadbeef].`,
+      `- CedarAI should follow up on GitHub #348 and Linear ENG-42 [task:deadbeef].`,
     ].join('\n');
 
     const external = await askAgent(
@@ -790,7 +790,7 @@ describe('askAgent', () => {
         'Next week',
         '- Daily calls run at 08:00.',
         '- Certor should choose its landing-page priority.',
-        '- AuditAI should follow up on GitHub #348 and Linear ENG-42.',
+        '- CedarAI should follow up on GitHub #348 and Linear ENG-42.',
       ].join('\n'),
     });
     expect(web).toMatchObject({ ok: true, answer: detailedAnswer, truncated: false });

@@ -269,7 +269,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fakes.auth.mockResolvedValue({ user: { id: USER_ID } });
   fakes.resolveActiveTeam.mockResolvedValue({
-    active: { teamId: TEAM_ID, teamName: 'AuditAI' },
+    active: { teamId: TEAM_ID, teamName: 'CedarAI' },
   });
   fakes.getApprovalItemCounts.mockResolvedValue({ failed: 0, pending: 0 });
   fakes.countObjects.mockResolvedValue(0);

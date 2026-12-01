@@ -55,14 +55,14 @@ describe('global search ranking', () => {
 
   it('lets exact object names outrank semantic chatter', () => {
     const objectParts = scoreLexical({
-      query: 'Otto Silventola',
-      title: 'Otto Silventola',
+      query: 'Remy Sampleton',
+      title: 'Remy Sampleton',
       fields: ['person'],
     });
     const object = finalizeGlobalSearchResult({
       id: 'object',
       kind: 'object',
-      title: 'Otto Silventola',
+      title: 'Remy Sampleton',
       snippet: 'Person',
       href: '/app/objects/object',
       scoreParts: objectParts,
@@ -70,7 +70,7 @@ describe('global search ranking', () => {
     const timeline = result({
       id: 'timeline',
       kind: 'timeline_event',
-      title: 'Discussed Otto',
+      title: 'Discussed Remy',
       semantic: 0.78,
     });
 

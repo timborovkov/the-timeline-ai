@@ -173,8 +173,8 @@ beforeEach(() => {
   fakes.resolveActiveTeam.mockResolvedValue({
     active: {
       teamId: 'team-1',
-      teamName: 'AuditAI',
-      teamSlug: 'audit-ai',
+      teamName: 'CedarAI',
+      teamSlug: 'cedar-ai',
       role: 'owner',
     },
     memberships: [],

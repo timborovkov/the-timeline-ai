@@ -85,11 +85,11 @@ async function seed(pg: PGlite): Promise<void> {
       ('${PRIVATE_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'web', 'Owner private Acme compensation detail.', '2026-06-01T10:00:00Z', 'private', NULL, '{}'::jsonb),
       ('${SPECIFIC_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'slack', 'Member-only Acme escalation.', '2026-06-01T11:00:00Z', 'specific_users', ARRAY['${MEMBER}'::uuid], '{}'::jsonb),
       ('${OTHER_TEAM_EVENT}', '${TEAM_B}', '${OTHER_USER}', '${OTHER_USER}', 'web', 'Other-team Acme secret.', '2026-06-01T12:00:00Z', 'team', NULL, '{}'::jsonb),
-      ('${CI_EVENT_A}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow "CI" #1603 on timborovkov/audit-ai success', '2026-06-27T18:32:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb),
-      ('${CI_EVENT_B}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow "CI" #1602 on timborovkov/audit-ai success', '2026-06-27T18:08:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb),
-      ('${MONDAY_ITEM_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'Monday item updated on Ext-Faba: Checkout redesign\nStatus: Working on it\nOwner: Fabian', '2026-07-12T12:00:00Z', 'team', NULL, '{"provider":"monday","event_type":"item.updated","monday_board_id":"board-faba","monday_board_name":"Ext-Faba","monday_item_board_id":"board-faba","monday_item_id":"item-faba-1","monday_record_kind":"item"}'::jsonb),
-      ('${MONDAY_SUBITEM_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'Monday subitem updated on Ext-Faba: Verify checkout analytics\nParent: Checkout redesign\nStatus: Open', '2026-07-12T12:05:00Z', 'team', NULL, '{"provider":"monday","event_type":"subitem.updated","monday_board_id":"board-faba","monday_board_name":"Ext-Faba","monday_item_board_id":"subitems-board-faba","monday_item_id":"subitem-faba-1","monday_parent_item_id":"item-faba-1","monday_record_kind":"subitem"}'::jsonb),
-      ('${MONDAY_HELPER_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'Monday item updated on Subitems of Ext-Faba: Legacy closed item\nStatus: Done', '2022-07-12T12:05:00Z', 'team', NULL, '{"provider":"monday","event_type":"item.updated","monday_board_id":"subitems-board-faba","monday_board_name":"Subitems of Ext-Faba","monday_item_board_id":"subitems-board-faba","monday_item_id":"legacy-subitem","monday_record_kind":"item"}'::jsonb),
+      ('${CI_EVENT_A}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow "CI" #1603 on example-org/cedar-ai success', '2026-06-27T18:32:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb),
+      ('${CI_EVENT_B}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'GitHub workflow "CI" #1602 on example-org/cedar-ai success', '2026-06-27T18:08:00Z', 'team', NULL, '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb),
+      ('${MONDAY_ITEM_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'Monday item updated on Ext-Clover: Checkout redesign\nStatus: Working on it\nOwner: Avery', '2026-07-12T12:00:00Z', 'team', NULL, '{"provider":"monday","event_type":"item.updated","monday_board_id":"board-clover","monday_board_name":"Ext-Clover","monday_item_board_id":"board-clover","monday_item_id":"item-clover-1","monday_record_kind":"item"}'::jsonb),
+      ('${MONDAY_SUBITEM_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'Monday subitem updated on Ext-Clover: Verify checkout analytics\nParent: Checkout redesign\nStatus: Open', '2026-07-12T12:05:00Z', 'team', NULL, '{"provider":"monday","event_type":"subitem.updated","monday_board_id":"board-clover","monday_board_name":"Ext-Clover","monday_item_board_id":"subitems-board-clover","monday_item_id":"subitem-clover-1","monday_parent_item_id":"item-clover-1","monday_record_kind":"subitem"}'::jsonb),
+      ('${MONDAY_HELPER_EVENT}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'integration', 'Monday item updated on Subitems of Ext-Clover: Legacy closed item\nStatus: Done', '2022-07-12T12:05:00Z', 'team', NULL, '{"provider":"monday","event_type":"item.updated","monday_board_id":"subitems-board-clover","monday_board_name":"Subitems of Ext-Clover","monday_item_board_id":"subitems-board-clover","monday_item_id":"legacy-subitem","monday_record_kind":"item"}'::jsonb),
       ('${MEETING_EVENT_ID}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'meeting', 'Acme renewal meeting transcript fallback summary.', '2026-06-02T14:00:00Z', 'team', NULL, '{"meeting_id":"${MEETING_ID}"}'::jsonb);
 
     INSERT INTO integrations
@@ -100,7 +100,7 @@ async function seed(pg: PGlite): Promise<void> {
     INSERT INTO integration_selections
       (integration_id, selection_kind, external_id, external_label)
     VALUES
-      ('${MONDAY_INTEGRATION}', 'monday.board', 'board-faba', 'Ext-Faba');
+      ('${MONDAY_INTEGRATION}', 'monday.board', 'board-clover', 'Ext-Clover');
 
     INSERT INTO facts (id, team_id, raw_event_id, statement, confidence, model_version)
     VALUES ('${FACT_ID}', '${TEAM_A}', '${TEAM_EVENT}', 'Acme renewal needs pricing by Friday.', 0.96, 'eval-model');
@@ -289,7 +289,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_timeline_moments',
-      { query: 'CI audit-ai', source: 'integration' },
+      { query: 'CI cedar-ai', source: 'integration' },
       [
         hit(CI_EVENT_A, 0.95, {
           source: 'integration',
@@ -305,10 +305,10 @@ describe('agent tool evals', () => {
     expect(evalRun.trace).toEqual([
       expect.objectContaining({
         tool: 'search_timeline_moments',
-        input: { query: 'CI audit-ai', source: 'integration' },
+        input: { query: 'CI cedar-ai', source: 'integration' },
       }),
     ]);
-    expect(evalRun.answer).toContain('CI passed on timborovkov/audit-ai');
+    expect(evalRun.answer).toContain('CI passed on example-org/cedar-ai');
     expect(evalRun.output).toMatchObject({ count: 2 });
     expect(evalRun.answer).toContain('(1 events)');
     expect(evalRun.answer).toContain(`[event:${CI_EVENT_A}]`);
@@ -323,7 +323,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_integration_events',
-      { query: 'CI audit-ai', provider: 'github', limit: 5 },
+      { query: 'CI cedar-ai', provider: 'github', limit: 5 },
       [
         hit(CI_EVENT_A, 0.95, {
           source: 'integration',
@@ -339,7 +339,7 @@ describe('agent tool evals', () => {
     expect(evalRun.trace).toEqual([
       expect.objectContaining({
         tool: 'search_integration_events',
-        input: { query: 'CI audit-ai', provider: 'github', limit: 5 },
+        input: { query: 'CI cedar-ai', provider: 'github', limit: 5 },
       }),
     ]);
     const output = evalRun.output as {
@@ -380,7 +380,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_integration_events',
-      { query: 'open Ext-Faba board items including subitems', provider: 'monday', limit: 10 },
+      { query: 'open Ext-Clover board items including subitems', provider: 'monday', limit: 10 },
       [
         hit(MONDAY_ITEM_EVENT, 0.98, {
           source: 'integration',
@@ -411,7 +411,7 @@ describe('agent tool evals', () => {
     expect(evalRun.answer).toContain('Parent: Checkout redesign');
     expect(evalRun.answer).toContain(`[event:${MONDAY_ITEM_EVENT}]`);
     expect(evalRun.answer).toContain(`[event:${MONDAY_SUBITEM_EVENT}]`);
-    expect(evalRun.answer).not.toContain('Subitems of Ext-Faba');
+    expect(evalRun.answer).not.toContain('Subitems of Ext-Clover');
   });
 
   it('finds selected monday items when a stale helper-board hit ranks first', async () => {
@@ -422,7 +422,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_integration_events',
-      { query: 'Ext-Faba checkout', provider: 'monday', limit: 1 },
+      { query: 'Ext-Clover checkout', provider: 'monday', limit: 1 },
       [
         hit(MONDAY_HELPER_EVENT, 0.99, {
           source: 'integration',
@@ -449,7 +449,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_integration_events',
-      { query: 'Ext-Faba checkout', limit: 10 },
+      { query: 'Ext-Clover checkout', limit: 10 },
       [
         hit(MONDAY_HELPER_EVENT, 0.99, { source: 'integration' }),
         hit(MONDAY_ITEM_EVENT, 0.98, { source: 'integration' }),
@@ -472,7 +472,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_integration_events',
-      { query: 'Ext-Faba checkout', provider: 'monday', limit: 1 },
+      { query: 'Ext-Clover checkout', provider: 'monday', limit: 1 },
       [...staleHits, hit(MONDAY_ITEM_EVENT, 0.79, { source: 'integration' })],
     );
 
@@ -494,7 +494,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_integration_events',
-      { query: 'Acme Ext-Faba checkout', provider: 'monday', limit: 1 },
+      { query: 'Acme Ext-Clover checkout', provider: 'monday', limit: 1 },
       [...staleHits, hit(MONDAY_ITEM_EVENT, 0.79, { source: 'integration' })],
       undefined,
       () => {
@@ -517,7 +517,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_integration_events',
-      { query: 'Ext-Faba checkout', provider: 'monday', limit: 1 },
+      { query: 'Ext-Clover checkout', provider: 'monday', limit: 1 },
       [...staleHits, hit(MONDAY_ITEM_EVENT, 0.79, { source: 'integration' })],
       (options) => {
         qdrantSearches += 1;
@@ -549,7 +549,7 @@ describe('agent tool evals', () => {
         'Older selected Monday item ' || series::text,
         '2025-01-01T00:00:00Z'::timestamptz + series * interval '1 second',
         'team',
-        '{"provider":"monday","monday_board_id":"board-faba"}'::jsonb
+        '{"provider":"monday","monday_board_id":"board-clover"}'::jsonb
       FROM generate_series(1, 2001) AS series;
     `);
     let qdrantSearches = 0;
@@ -558,7 +558,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_integration_events',
-      { query: 'Ext-Faba checkout', provider: 'monday', limit: 1 },
+      { query: 'Ext-Clover checkout', provider: 'monday', limit: 1 },
       [hit(MONDAY_ITEM_EVENT, 0.99, { source: 'integration' })],
       () => {
         qdrantSearches += 1;
@@ -592,7 +592,7 @@ describe('agent tool evals', () => {
       db,
       OWNER,
       'search_integration_events',
-      { query: 'CI audit-ai', provider: 'github', limit: 1 },
+      { query: 'CI cedar-ai', provider: 'github', limit: 1 },
       [hit(CI_EVENT_A, 0.95, { source: 'integration' })],
       (options) => {
         searchedEventIds = options.eventIds;

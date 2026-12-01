@@ -93,7 +93,7 @@ describe('framedHtmlDocument', () => {
 
 describe('source original filename redaction', () => {
   it('truncates generated attachment names in leftover JSON', () => {
-    const filename = 'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.jpg';
+    const filename = 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg';
     const original = sourceOriginalFromEvent({
       source: 'slack',
       contentText: '',
@@ -105,7 +105,7 @@ describe('source original filename redaction', () => {
     });
 
     expect(JSON.stringify(original.json)).not.toContain(filename);
-    expect(JSON.stringify(original.json)).toContain('AgACAgQ…msbjOI.jpg');
+    expect(JSON.stringify(original.json)).toContain('AgACAgQ…000002.jpg');
   });
 });
 

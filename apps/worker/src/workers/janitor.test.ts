@@ -463,7 +463,7 @@ describe('processJanitorTick — task category sweep', () => {
   it('re-enqueues only the stale task when it belongs to a project', async () => {
     const [project] = await db
       .insert(entities)
-      .values({ teamId: TEAM_ID, type: 'project', canonicalName: 'Faba redesign' })
+      .values({ teamId: TEAM_ID, type: 'project', canonicalName: 'Clover redesign' })
       .returning({ id: entities.id });
     const [task] = await db
       .insert(entities)

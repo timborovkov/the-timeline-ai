@@ -109,7 +109,7 @@ maybeDescribe('live suggestion worker evals', () => {
 
   it('uses source roles for webhook person and project drafts', async () => {
     const text =
-      'Drive refresh: Builders Outreach List.xlsx, Outreach Tracker.xlsx, and Sapphire.xlsx. Casey Lane is leading the new Juniper rollout project. Our delivery team started the rollout yesterday.';
+      'Drive refresh: Sample Workshop List.xlsx, Workshop Tracker.xlsx, and Quartz.xlsx. Casey Lane is leading the new Juniper rollout project. Our delivery team started the rollout yesterday.';
     await db
       .update(rawEvents)
       .set({
@@ -122,9 +122,9 @@ maybeDescribe('live suggestion worker evals', () => {
       })
       .where(eq(rawEvents.id, RAW_EVENT_ID));
     const items = [
-      ['person', 'Builders Outreach List'],
-      ['project', 'Outreach Tracker'],
-      ['project', 'Sapphire'],
+      ['person', 'Sample Workshop List'],
+      ['project', 'Workshop Tracker'],
+      ['project', 'Quartz'],
       ['person', 'Casey Lane'],
       ['project', 'Juniper rollout'],
     ].map(([type, name]) => ({
@@ -213,7 +213,7 @@ maybeDescribe('live suggestion worker evals', () => {
 
   it('identifies the named contact among Drive file titles during object repair', async () => {
     const text =
-      'Acme uses the DIY Builders Outreach List and Outreach Tracker for its launch. Casey Lane is the launch coordinator for Acme.';
+      'Acme uses the DIY Sample Workshop List and Workshop Tracker for its launch. Casey Lane is the launch coordinator for Acme.';
     await db
       .update(rawEvents)
       .set({ source: 'integration', contentText: text })

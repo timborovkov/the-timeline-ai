@@ -403,7 +403,7 @@ describe('DocumentDrive', () => {
       documents: [
         {
           id: 'doc-generated',
-          name: 'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.jpg',
+          name: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg',
           metadata: { suggested_title: 'Whiteboard planning photo' },
           fileKind: 'document',
           visibility: 'team',
@@ -429,7 +429,7 @@ describe('DocumentDrive', () => {
           description: 'A photo of a whiteboard with planning notes.',
           presentation: {
             displayTitle: 'Whiteboard planning photo',
-            storedName: 'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.jpg',
+            storedName: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg',
             suggestedTitle: 'Whiteboard planning photo',
             isGeneratedName: true,
             fallbackTitle: 'Image attachment',
