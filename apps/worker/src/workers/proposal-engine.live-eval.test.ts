@@ -110,7 +110,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
     const eventId = seedId('21');
     await seedCapture(db, {
       id: eventId,
-      text: 'mark the sample login done after QA; let me know if it reopens',
+      text: 'please move the login page to done when QA finishes, tell me if it reopens',
       sourceMetadata: {
         monday_board_id: 'board-clover-ext',
         monday_board_name: 'Clover-ext',

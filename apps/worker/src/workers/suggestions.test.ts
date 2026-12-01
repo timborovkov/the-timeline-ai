@@ -680,7 +680,7 @@ describe('fallbackBundles', () => {
 
   it('mints a login task from messy event-local phrasing', () => {
     const [bundle] = fallbackBundles({
-      text: 'mark the sample login done after QA; let me know if it reopens',
+      text: 'please move the login page to done when QA finishes, tell me if it reopens',
       timezone: 'UTC',
       occurredAt: REFERENCE_DATE,
       authorUserId: OWNER_ID,
@@ -7475,7 +7475,7 @@ describe('processSuggestionJobForTests', () => {
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'mark the sample login done after QA and tell me if it reopens',
+      text: 'please move the login page to done when QA finishes and tell me if it reopens',
       sourceMetadata: {
         monday_board_id: 'board-clover-ext',
         monday_board_name: 'Clover-ext',
@@ -7573,7 +7573,7 @@ describe('processSuggestionJobForTests', () => {
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'mark the sample login done after QA and tell me if it reopens',
+      text: 'please move the login page to done when QA finishes and tell me if it reopens',
       sourceMetadata: {
         monday_board_id: 'board-clover-ext',
         monday_board_name: 'Clover-ext',
@@ -7739,7 +7739,7 @@ describe('processSuggestionJobForTests', () => {
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'mark the sample login done after QA and tell me if it reopens',
+      text: 'please move the login page to done when QA finishes and tell me if it reopens',
       sourceMetadata: {
         monday_board_id: 'board-clover-ext',
         monday_board_name: 'Clover-ext',
