@@ -779,7 +779,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.17",
-    "@types/node": "^24.19.2",
+    "@types/node": "^25.9.12",
     "@typescript/native": "npm:typescript@7.0.2",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "@timeline/test-support": "workspace:*",
