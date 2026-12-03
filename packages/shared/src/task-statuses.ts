@@ -7,6 +7,8 @@ export const TASK_STATUS_COLUMNS = [
   'cancelled',
 ] as const;
 
+export const TASK_OPEN_STATUSES_EXCLUDED = ['done', 'cancelled', 'canceled', 'shipped'] as const;
+
 const TASK_STATUS_DISPLAY_ALIASES = {
   backlog: ['backlog', 'suggested', 'proposed'],
   open: ['open', 'todo'],

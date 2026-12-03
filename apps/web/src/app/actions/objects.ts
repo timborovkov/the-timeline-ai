@@ -13,7 +13,7 @@ import { resolveScope, uuidSchema } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
 import { db } from '@/lib/db';
 import type { ObjectActionState } from '@/lib/object-action-result';
-import { loadObjectRowsPage } from '@/lib/object-page';
+import { loadObjectRowsPage, objectIndexFilterFromWorkFilters } from '@/lib/object-page';
 import { publicActionError } from '@/lib/public-error';
 import { refreshMutation } from '@/lib/refresh-mutation';
 import { runSentryServerAction } from '@/lib/sentry-action';
@@ -281,12 +281,9 @@ export async function loadObjectRowsAction(input: unknown): Promise<{
     const parsedFilters = parseWorkFilters(parsed.data.filters ?? {}, {
       taskCategoriesEnabled: getEnv().TASK_CATEGORY_UI_ENABLED,
     });
-    const contextualTaskFilter = Boolean(parsedFilters.category || parsedFilters.project);
-    const filters = {
-      ...objectListFilterFromWorkFilters(parsedFilters, { timezone: settings.defaultTimezone }),
-      ...(contextualTaskFilter && !parsedFilters.type ? { type: 'task' as const } : {}),
-      archived: false,
-    } satisfies objects.ObjectListFilter;
+    const filters = objectIndexFilterFromWorkFilters(parsedFilters, {
+      timezone: settings.defaultTimezone,
+    });
     const page = await loadObjectRowsPage(r.scope.objects, parsed.data.cursor ?? null, filters);
     const pinState = await r.scope.pins.isPinnedMany(
       page.rows.map((row) => ({ kind: 'object' as const, key: row.id })),

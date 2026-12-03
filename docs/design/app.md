@@ -268,7 +268,11 @@ The shared app fallback announces workspace loading. Route-specific skeletons,
 including Documents, announce their own destinations.
 Collection pages load as flat rows, not boxed card grids. Objects New object and
 Boards Create board use the same compact toolbar/header action as Add item, not a
-filled primary chip. Kanban cards stay compact: a wrapping title plus one
+filled primary chip. Tasks and Objects preload up to 1,000 matching rows and
+fetch smaller batches as users scroll. Active records precede closed history,
+with most recently updated records first within each set. The Objects directory
+groups active and closed records by type and shows all active groups first.
+Kanban cards stay compact: a wrapping title plus one
 metadata row, with no redundant type label. Curated boards use the same
 full-bleed work canvas in kanban and grouped list — no boxed inner
 container around the collection. Board kanban cards stay compact: a wrapping
