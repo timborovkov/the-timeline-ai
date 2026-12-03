@@ -396,30 +396,35 @@ describe('TasksPage', () => {
     );
   });
 
-  it('fetches one bounded task batch and exposes a cursor for older tasks', async () => {
-    const firstPage = Array.from({ length: 81 }, (_, index) =>
+  it('preloads 1,000 tasks and exposes a cursor for the rest', async () => {
+    const firstPage = Array.from({ length: 1_001 }, (_, index) =>
       taskRow({ id: `task-${index}`, canonicalName: `Task ${index}`, status: 'done' }),
     );
     fakes.listObjects.mockResolvedValue(firstPage);
     fakes.countObjects.mockImplementation((filter: Record<string, unknown>) =>
-      filter.statusNot ? 490 : 501,
+      filter.statusNotCaseInsensitive ? 490 : 1_201,
     );
 
     const html = renderToStaticMarkup(await TasksPage(pageProps()));
 
-    expect(html).toContain('Task 79');
-    expect(html).not.toContain('Task 80');
+    expect(html).toContain('Task 999');
+    expect(html).not.toContain('Task 1000');
     expect(html).toContain('data-app-layout="full-bleed"');
     expect(html).toContain('flex min-h-0 min-w-0 flex-1 flex-col');
-    expect(html).toContain('total 501');
+    expect(html).toContain('total 1201');
     expect(html).not.toContain('cursor none');
     expect(fakes.listObjects).toHaveBeenCalledWith({
       type: 'task',
       archived: false,
-      limit: 81,
+      order: 'active',
+      limit: 1_001,
       cursor: null,
     });
     expect(fakes.listObjects).toHaveBeenCalledTimes(2);
+    expect(fakes.listPrimaryProjectsForTasks.mock.calls).toEqual([
+      [firstPage.slice(0, 500).map((row) => row.id)],
+      [firstPage.slice(500, 1_000).map((row) => row.id)],
+    ]);
     expect(fakes.countObjects).toHaveBeenCalledWith({
       type: 'task',
       archived: false,

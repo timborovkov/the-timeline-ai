@@ -8,12 +8,12 @@ import {
   type TaskCategory,
   type TaskCategoryFilterKey,
 } from '#src/task-categories/types.js';
-import { taskStatusFilterValues } from '#src/task-statuses.js';
+import { TASK_OPEN_STATUSES_EXCLUDED, taskStatusFilterValues } from '#src/task-statuses.js';
 import { workspaceDueDateBoundaries } from '#src/time/index.js';
 
 export { WORK_FILTER_PARAM_KEYS } from '#src/work-filter-params.js';
 
-export const TASK_OPEN_STATUSES_EXCLUDED = ['done', 'cancelled', 'canceled', 'shipped'] as const;
+export { TASK_OPEN_STATUSES_EXCLUDED } from '#src/task-statuses.js';
 
 export const UNASSIGNED_FILTER_VALUE = 'unassigned';
 export const NONE_FILTER_VALUE = 'none';

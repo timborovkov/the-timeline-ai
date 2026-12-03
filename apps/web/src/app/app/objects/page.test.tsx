@@ -1,3 +1,5 @@
+import { OBJECT_TYPES } from '@timeline/shared/objects/types';
+import { decodeCursor } from '@timeline/shared/pagination';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
@@ -89,23 +91,16 @@ await vi.mock(
   import.meta.resolve('@/components/objects/object-cleanup-list'),
   () => ({
     ObjectCleanupList: ({
-      pageInfo,
+      rows,
       nextCursor,
-      sectionMoreHrefs,
+      filterParams,
     }: {
-      pageInfo?: {
-        shownCount: number;
-        nextHref: string | null;
-      };
+      rows: { id: string }[];
       nextCursor?: string | null;
-      sectionMoreHrefs?: Record<string, string>;
+      filterParams: Record<string, string>;
     }) => (
       <div data-testid="object-cleanup-list">
-        {pageInfo
-          ? `${pageInfo.shownCount}|${pageInfo.nextHref ?? 'none'}`
-          : nextCursor
-            ? `cursor:${nextCursor}`
-            : `sections:${JSON.stringify(sectionMoreHrefs ?? {})}`}
+        {`rows:${rows.length} cursor:${decodeCursor(nextCursor)?.id ?? 'none'} filters:${JSON.stringify(filterParams)}`}
       </div>
     ),
   }),
@@ -300,8 +295,12 @@ describe('ObjectsIndexPage', () => {
   it('fetches one object window and hydrates later pages from the cursor', async () => {
     fakes.listMembers.mockResolvedValue([{ userId: 'user-1' }]);
     fakes.userRows = [{ id: 'user-1', name: 'Ada Lovelace', email: 'ada@example.test' }];
-    fakes.listObjects.mockResolvedValue(Array.from({ length: 49 }, (_, index) => objectRow(index)));
-    fakes.countObjects.mockImplementation((filter: { type?: string }) => (filter.type ? 24 : 847));
+    fakes.listObjects.mockResolvedValue(
+      Array.from({ length: 1_001 }, (_, index) => objectRow(index)),
+    );
+    fakes.countObjects.mockImplementation((filter: { type?: string }) =>
+      filter.type === 'task' ? 1_024 : 1_847,
+    );
 
     const html = renderToStaticMarkup(
       await ObjectsIndexPage({
@@ -313,26 +312,21 @@ describe('ObjectsIndexPage', () => {
       archived: false,
       type: 'task',
       status: ['open'],
-      limit: 49,
+      order: 'active',
+      limit: 1_001,
       cursor: null,
     });
     expect(html).toContain('hidden:{&quot;type&quot;:&quot;task&quot;}');
     expect(html).toContain('members:Ada Lovelace');
-    expect(html).toContain('24/847');
-    expect(html).toContain('cursor:');
+    expect(html).toContain('1024/1847');
+    expect(html).toContain(`rows:1000 cursor:${objectRow(999).id}`);
     expect(html).not.toContain('&amp;cursor=');
   });
 
-  it('shows section previews on the unfiltered index and links large sections to typed pagination', async () => {
-    fakes.listObjects.mockImplementation(({ type }: { type?: string }) => {
-      if (type === 'task') {
-        return Promise.resolve(Array.from({ length: 9 }, (_, index) => objectRow(index, type)));
-      }
-      if (type === 'person') {
-        return Promise.resolve(Array.from({ length: 2 }, (_, index) => objectRow(index, type)));
-      }
-      return Promise.resolve([]);
-    });
+  it('preloads a shared object window across types and preserves filters for pagination', async () => {
+    fakes.listObjects.mockResolvedValue(
+      Array.from({ length: 1_001 }, (_, index) => objectRow(index, index % 2 ? 'task' : 'person')),
+    );
 
     const html = renderToStaticMarkup(
       await ObjectsIndexPage({ searchParams: Promise.resolve({ status: 'open' }) }),
@@ -340,20 +334,14 @@ describe('ObjectsIndexPage', () => {
 
     expect(fakes.listObjects).toHaveBeenCalledWith({
       archived: false,
-      type: 'task',
+      type: [...OBJECT_TYPES],
       status: ['open'],
-      limit: 9,
+      order: 'active',
+      limit: 1_001,
+      cursor: null,
     });
-    expect(fakes.listObjects).toHaveBeenCalledWith({
-      archived: false,
-      type: 'person',
-      status: ['open'],
-      limit: 9,
-    });
-    expect(html).toContain(
-      'sections:{&quot;task&quot;:&quot;/app/objects?status=open&amp;type=task&quot;}',
-    );
-    expect(html).not.toContain('page=2');
+    expect(html).toContain(`rows:1000 cursor:${objectRow(999).id}`);
+    expect(html).toContain('filters:{&quot;status&quot;:&quot;open&quot;}');
   });
 
   it('loads the first object page even when a stale cursor query is present', async () => {
@@ -371,7 +359,8 @@ describe('ObjectsIndexPage', () => {
       archived: false,
       type: 'task',
       status: ['open'],
-      limit: 49,
+      order: 'active',
+      limit: 1_001,
       cursor: null,
     });
     expect(html).toContain('No objects match this filter');

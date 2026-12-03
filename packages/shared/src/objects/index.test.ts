@@ -3983,6 +3983,36 @@ describe('object scope — archive visibility', () => {
     expect(rowIds).not.toContain(newestId);
     expect(rowIds).not.toContain(middleId);
   });
+
+  it('pages active objects before newer closed work, with no gaps between groups', async () => {
+    await pg.query(
+      `INSERT INTO entities (id, team_id, type, canonical_name, status, updated_at)
+       VALUES
+         ('00000000-0000-4000-8000-000000000101', $1, 'task', 'Active task', 'doing', '2026-06-01T10:00:01.123456Z'),
+         ('00000000-0000-4000-8000-000000000102', $1, 'project', 'Active project', 'active', '2026-06-01T10:00:01.123456Z'),
+         ('00000000-0000-4000-8000-000000000103', $1, 'task', 'Finished task', 'DONE', '2026-06-01T10:00:03Z'),
+         ('00000000-0000-4000-8000-000000000104', $1, 'incident', 'Resolved incident', 'resolved', '2026-06-01T10:00:02Z')`,
+      [TEAM_A],
+    );
+    const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
+    const filter = { archived: false, order: 'active' as const, limit: 1 };
+    let cursor: string | null = null;
+    for (const [name, rank] of [
+      ['Active project', 1],
+      ['Active task', 1],
+      ['Finished task', 0],
+      ['Resolved incident', 0],
+    ] as const) {
+      const [item] = await scope.listObjects({ ...filter, cursor });
+      if (!item) throw new Error(`Expected a row for ${name}`);
+      expect(item.canonicalName).toBe(name);
+      cursor = encodeCursor({ at: item.updatedAt.toISOString(), id: item.id, rank });
+    }
+    await expect(scope.listObjects({ ...filter, cursor })).resolves.toEqual([]);
+    await expect(scope.listObjects({ ...filter, type: 'task', status: 'DONE' })).resolves.toEqual([
+      expect.objectContaining({ canonicalName: 'Finished task' }),
+    ]);
+  });
 });
 
 describe('object scope — relationships', () => {
