@@ -110,11 +110,11 @@ describe('PostHog Node analytics helper', () => {
       distinctId: userKey,
       event: 'capture_created',
       disableGeoip: true,
+      options: { process_person_profile: false },
       properties: {
         captureType: 'text',
         visibility: 'team',
         team_key: teamKey,
-        $process_person_profile: false,
       },
     });
     expect(captureImmediate.mock.calls[0]?.[0]).not.toHaveProperty('sendFeatureFlags');
@@ -171,13 +171,15 @@ describe('PostHog Node analytics helper', () => {
       distinctId: '__timeline_personless__:public:v1',
       event: 'public_surface_requested',
       disableGeoip: true,
-      properties: { surface: 'help_capture', $process_person_profile: false },
+      options: { process_person_profile: false },
+      properties: { surface: 'help_capture' },
     });
     expect(captureImmediate).toHaveBeenNthCalledWith(2, {
       distinctId: '__timeline_personless__:app:v1',
       event: 'app_surface_requested',
       disableGeoip: true,
-      properties: { surface: 'board_detail', $process_person_profile: false },
+      options: { process_person_profile: false },
+      properties: { surface: 'board_detail' },
     });
     expect(captureImmediate.mock.calls[0]?.[0]).not.toHaveProperty('sendFeatureFlags');
     expect(captureImmediate.mock.calls[0]?.[0]).not.toHaveProperty('flags');

@@ -73,20 +73,20 @@ stream IDs so neither stream can be mistaken for a real person.
 
 The two exact events are `public_surface_requested` and
 `app_surface_requested`. Their only variable property is a source-controlled
-`surface` enum. Each capture must set `$process_person_profile: false` and
+`surface` enum. Each capture must set the `process_person_profile: false` option and
 disable GeoIP enrichment. Capture omits both `flags` and the deprecated
 `sendFeatureFlags` option so posthog-node does not request `/flags` or attach
 flag properties. The shared product-event helper must not be reused
 because personless events may not receive groups, feature flags, actor IDs, or
 arbitrary properties.
 
-At the provider wire boundary, PostHog's Node SDK also supplies reviewed,
-non-request metadata required to transport an event: the project key, reserved
-stream `distinct_id`, event name, server marker, SDK name/version, event UUID/timestamp,
-batch `sent_at`, and `$geoip_disable`. These fixed or SDK-generated fields are
-not product dimensions and may not be populated from the incoming request.
-Transport-level tests pin this complete schema so an SDK change fails review
-instead of silently expanding it.
+The Node SDK sends Capture V1 batches to `/i/v1/analytics/events` on the
+approved EU origin. The project key goes in the bearer authorization header.
+The body contains the batch `created_at`, the reserved stream `distinct_id`,
+event name, event UUID and timestamp, the profile opt-out option, and the
+allowlisted properties. The SDK supplies the server marker, SDK name and
+version, and `$geoip_disable`. Only the allowlisted `surface` property varies
+with the request. The transport test pins the complete wire schema.
 
 Allowed route inputs are intentionally narrow:
 

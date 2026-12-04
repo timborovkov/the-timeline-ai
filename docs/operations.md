@@ -13,7 +13,7 @@ Use the specific runbook before changing infrastructure or retained data. Produc
 | Member billing conversion, webhook delays, reconciliation | [Polar](setup/polar.md) |
 | Privileged support access | [Platform administration](platform-admin.md) |
 | Erasure request | [Manual support deletion](setup/manual-support-deletion.md) |
-| PostgreSQL major-version upgrade | [Local upgrade](setup/postgres18.md); production requires its own rehearsed plan |
+| PostgreSQL major-version upgrade | [Compose upgrade](setup/postgres-upgrade.md); production requires its own rehearsed plan |
 | Exceptional Drive/coworker migration lineage | [Migration ordering](migrations/coworker-drive-order.md) |
 
 ## Health
