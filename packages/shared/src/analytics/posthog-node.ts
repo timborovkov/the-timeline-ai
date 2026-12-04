@@ -132,10 +132,10 @@ export async function capturePostHogProductEvent<Name extends ProductEventName>(
     distinctId: pseudonymous.distinctId,
     event,
     disableGeoip: true,
+    options: { process_person_profile: false },
     properties: {
       ...validatedProperties,
       ...(pseudonymous.teamKey ? { team_key: pseudonymous.teamKey } : {}),
-      $process_person_profile: false,
     },
   });
 }
@@ -166,10 +166,8 @@ export async function capturePostHogPersonlessSurfaceRequest(
     distinctId: PERSONLESS_STREAM_IDS[stream],
     event: stream === 'public' ? 'public_surface_requested' : 'app_surface_requested',
     disableGeoip: true,
-    properties: {
-      surface: validatedSurface,
-      $process_person_profile: false,
-    },
+    options: { process_person_profile: false },
+    properties: { surface: validatedSurface },
   });
 }
 

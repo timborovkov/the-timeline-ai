@@ -3528,9 +3528,7 @@ describe('githubProvider.incrementalSync', () => {
   it('opens installation for the configured app and rejects invalid app slugs', async () => {
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     process.env.GITHUB_APP_ID = '999';
-    process.env.GITHUB_APP_PRIVATE_KEY = privateKey
-      .export({ format: 'pem', type: 'pkcs1' })
-      .toString();
+    process.env.GITHUB_APP_PRIVATE_KEY = privateKey.export({ format: 'pem', type: 'pkcs1' });
     resetEnvForTests();
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -3546,9 +3544,7 @@ describe('githubProvider.incrementalSync', () => {
   it('preserves quota pauses while refreshing installation tokens', async () => {
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     process.env.GITHUB_APP_ID = '999';
-    process.env.GITHUB_APP_PRIVATE_KEY = privateKey
-      .export({ format: 'pem', type: 'pkcs1' })
-      .toString();
+    process.env.GITHUB_APP_PRIVATE_KEY = privateKey.export({ format: 'pem', type: 'pkcs1' });
     resetEnvForTests();
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -3587,7 +3583,6 @@ describe('githubProvider.incrementalSync', () => {
       process.env.GITHUB_APP_ID = '999';
       process.env.GITHUB_APP_PRIVATE_KEY = privateKey
         .export({ format: 'pem', type: 'pkcs1' })
-        .toString()
         .replaceAll('\n', '\\n');
       resetEnvForTests();
       const fetchMock = vi.fn<

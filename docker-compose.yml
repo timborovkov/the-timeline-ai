@@ -11,7 +11,7 @@ name: timeline
 services:
   # ---- Postgres ----
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: timeline
@@ -20,8 +20,8 @@ services:
     ports:
       - '5432:5432'
     volumes:
-      # Keep the old logical volume by default: PG18 refuses PG16 data rather
-      # than silently starting an empty database. See docs/setup/postgres18.md.
+      # Keep the default volume so PostgreSQL detects an old cluster at startup.
+      # To upgrade it, follow docs/setup/postgres-upgrade.md.
       - ${POSTGRES_DATA_VOLUME:-postgres_data}:/var/lib/postgresql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U timeline -d timeline']
@@ -72,7 +72,7 @@ services:
   # ---- RustFS (S3-compatible object storage) ----
   # S3 API on 9000, console on 9001. Bucket creation handled by `rustfs-init`.
   rustfs:
-    image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     restart: unless-stopped
     ports:
       - '9000:9000'
@@ -240,6 +240,7 @@ services:
 volumes:
   postgres_data:
   postgres18_data:
+  postgres19_data:
   redis_data:
   qdrant_data:
   rustfs_data:

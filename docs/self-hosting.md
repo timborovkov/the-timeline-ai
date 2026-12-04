@@ -21,7 +21,7 @@ instead of this guide.
 
 | Component | Role | Local Compose service |
 | --- | --- | --- |
-| PostgreSQL 18 | Primary application database | `postgres` |
+| PostgreSQL 19 | Primary application database | `postgres` |
 | Redis | BullMQ job queues | `redis` |
 | Qdrant | Vector search | `qdrant` |
 | RustFS (S3-compatible) | Object storage for files and audio | `rustfs` (+ `rustfs-init`) |
@@ -75,6 +75,9 @@ in [railway.md](railway.md) and [setup/openrouter.md](setup/openrouter.md).
 
 These are the verified local commands. Adapt hosts, secrets, and persistence for
 your environment; this is not a turnkey production runbook.
+
+For an existing PostgreSQL 16 or 18 volume, follow the
+[Compose PostgreSQL upgrade](setup/postgres-upgrade.md) before startup.
 
 1. Start infrastructure: `docker compose up -d` and wait until services are healthy
    (`docker compose ps`).
