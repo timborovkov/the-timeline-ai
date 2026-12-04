@@ -101,7 +101,7 @@
       "fast-copy": "4.1.0"
     },
     "postcss": {
-      "source-map-js": "1.2.2"
+      "source-map-js": "1.2.4"
     },
     "posthog-js": {
       "fflate": "0.4.9"
