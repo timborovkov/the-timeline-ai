@@ -2,7 +2,7 @@
 export const PRODUCT_POSITIONING = {
   promise:
     'Know what changed, what was agreed, and what still needs doing—without reading every conversation.',
-  hero: 'The Timeline connects activity and conversations into a shared work record with sources attached. People and AI agents can ask about it, read updates, and explore related work.',
+  hero: 'The Timeline turns selected conversations, repos, tickets, and calls into shared work memory with sources attached. Remote teammates and their AI agents can pick up the same context, ask what changed, and leave attributed handoff notes.',
   title: 'A shared work record for teams and their AI agents',
   description:
     'Know what changed, what was agreed, and what still needs doing with a source-linked work record shared by people and AI agents.',

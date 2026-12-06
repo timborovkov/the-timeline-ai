@@ -421,8 +421,8 @@ function AgentScene() {
         <div className={styles.agentIntro}>
           <h2 id="agent-title">Your agents work from the same record.</h2>
           <p>
-            An agent can read the decisions behind a task and leave a progress note for whoever
-            picks up the work next.
+            Across time zones and sessions, coding and team agents read the decisions behind a task
+            first, then leave an attributed handoff note for whoever picks up the work next.
           </p>
         </div>
         <figure className={styles.agentHandoff}>

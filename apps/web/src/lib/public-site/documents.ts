@@ -81,7 +81,7 @@ const LANDING_SECTIONS = [
   },
   {
     title: 'Who uses the work record',
-    body: 'Teams whose work spans conversations, tools and AI agents. Before a customer call, a founder or product lead can check what engineering merged, what changed and what still needs verification.',
+    body: 'Context-heavy small remote teams whose work spans conversations, code, tickets, and AI agents. Before a customer call or a new agent session, teammates and connected agents can check what engineering merged, what changed, and what still needs verification.',
   },
   {
     title: 'Core differentiator',

@@ -3,12 +3,12 @@ export const AGENTS_HUB = {
   kicker: 'Agents',
   title: 'Give agents the context to continue the work.',
   summary:
-    'Agents can recover why a decision was made, do their part, and leave an attributed progress note for the next person or agent.',
+    'Connected agents carry context across sessions—recovering why a decision was made across your tools, doing their part, and leaving an attributed handoff note for the next teammate or agent.',
   seoTitle: 'AI agents and the shared work record',
   seoDescription:
-    'Agents read cited team context and add attributed updates to The Timeline. They recover decisions, owners and history, then leave progress for the next person or agent.',
+    'Shared work memory for remote teams and their AI agents. Connected agents recover cited decisions, owners, and history, then leave attributed handoff notes for the next teammate or agent.',
   llmsSummary:
-    'External agents recover permitted team context, do their work and contribute attributed progress notes. Connect through the shared setup command; exact permissions and configuration are in Help & setup.',
+    'External agents recover permitted team context across sessions, do their work, and contribute attributed handoff notes. Connect through the shared setup command; exact permissions and configuration are in Help & setup.',
   reportIn: {
     index: '01',
     label: 'Read and write',
