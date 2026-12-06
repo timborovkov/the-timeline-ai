@@ -10,6 +10,7 @@ const fakes = vi.hoisted(() => ({
   push: vi.fn(),
   confirm: vi.fn(),
   bulkArchiveObjectsAction: vi.fn(),
+  loadObjectRowsAction: vi.fn(),
   updateObjectAction: vi.fn(),
   notifyAction: vi.fn(),
   notifyError: vi.fn(),
@@ -138,7 +139,7 @@ await vi.mock(
     }),
     bulkArchiveObjectsAction: fakes.bulkArchiveObjectsAction,
     updateObjectAction: fakes.updateObjectAction,
-    loadObjectRowsAction: vi.fn(),
+    loadObjectRowsAction: fakes.loadObjectRowsAction,
   }),
   () => import('@/app/actions/objects'),
 );
@@ -219,6 +220,45 @@ describe('ObjectCleanupList', () => {
     fakes.confirm.mockResolvedValue(false);
     fakes.bulkArchiveObjectsAction.mockResolvedValue({ ok: true });
     fakes.updateObjectAction.mockResolvedValue({ ok: true });
+  });
+
+  it('retries the same cursor after the first continuation fails', async () => {
+    fakes.loadObjectRowsAction
+      .mockResolvedValueOnce({ error: 'Try loading again', rows: [], nextCursor: null })
+      .mockResolvedValueOnce({
+        rows: [object({ id: 'object-2', canonicalName: 'Next object' })],
+        nextCursor: null,
+      });
+    const user = userEvent.setup();
+    render(<ObjectCleanupList rows={[object()]} typeLabels={{ task: 'Task' }} nextCursor="next" />);
+
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('Next object')).toBeTruthy();
+    expect(fakes.loadObjectRowsAction.mock.calls).toEqual([
+      [{ cursor: 'next' }],
+      [{ cursor: 'next' }],
+    ]);
+  });
+
+  it('renders active groups of every type before closed history', () => {
+    render(
+      <ObjectCleanupList
+        rows={[
+          object({ id: 'task-active', status: 'open' }),
+          object({ id: 'project-active', type: 'project', status: 'active' }),
+          object({ id: 'task-closed', status: 'done' }),
+        ]}
+        typeLabels={{ task: 'Task', project: 'Project' }}
+      />,
+    );
+
+    expect(screen.getAllByRole('button', { name: /^(Task|Project)( · Closed)? 1$/ })).toEqual([
+      screen.getByRole('button', { name: 'Task 1' }),
+      screen.getByRole('button', { name: 'Project 1' }),
+      screen.getByRole('button', { name: 'Task · Closed 1' }),
+    ]);
   });
 
   it('does not render legacy agentSuggested badges on object rows', () => {

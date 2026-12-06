@@ -60,7 +60,7 @@ Leave the key empty or set a dummy, and leave `FIRECRAWL_WEBHOOK_SECRET` unset. 
 
 For the opt-in live scan with Firecrawl Local, export the origin (and `OPENROUTER_API_KEY`), start local RustFS, then run `bun run test:website-scan:live`.
 
-Local Compose uses PostgreSQL 18. For an existing PostgreSQL 16 volume, follow the [data-preserving PostgreSQL upgrade procedure](postgres18.md) before startup. Keep `POSTGRES_DATA_VOLUME=postgres_data` until the documented migration; the image refuses old data rather than silently replacing it. Never use a volume reset to resolve this upgrade error.
+Local Compose uses PostgreSQL 19. For an existing PostgreSQL 16 or 18 volume, follow the [data-preserving PostgreSQL upgrade procedure](postgres-upgrade.md) before startup.
 
 When upgrading an existing Qdrant container, check its running image with `docker compose ps qdrant` before starting the updated Compose stack. Back up the stopped container's `/qdrant/storage` directory and upgrade through the latest patch of each intermediate minor version; a persisted 1.12 collection must not jump directly to 1.20.2. See the [Qdrant upgrade guide](https://qdrant.tech/documentation/operations/upgrades/). Recreating the container keeps its data volume and existing collection layout. After the server upgrade, use the collection-copy command below to adopt on-disk vectors without re-embedding; keep the source collection until the copy and demo verification pass.
 
@@ -201,7 +201,7 @@ CI Static checks run the same tools in parallel jobs. Package builds that emit `
 
 ## Resetting local data
 
-Use `bun run demo:reset` only for the disposable demo database configured by the local setup. It resets fixtures; it is not a PostgreSQL upgrade or production repair. For old database volumes, follow [PostgreSQL migration](postgres18.md). Never delete volumes to fix a major-version startup error.
+Use `bun run demo:reset` only for the disposable demo database configured by the local setup. It resets fixtures. For old database volumes, follow [PostgreSQL migration](postgres-upgrade.md).
 
 
 ## Troubleshooting

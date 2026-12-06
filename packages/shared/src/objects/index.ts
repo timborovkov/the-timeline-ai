@@ -139,7 +139,9 @@ import {
   type TaskPrimaryProjectRow,
 } from '#src/objects/types.js';
 import {
+  CLOSED_OBJECT_STATUSES,
   MAINTAINED_TASK_FIELDS,
+  TASK_PRIMARY_PROJECT_LOOKUP_LIMIT,
   maintainedRecordFields,
   type MaintainedRecordField,
   type MaintainedTaskField,
@@ -1350,7 +1352,17 @@ function objectSearchCondition(query: string, tokens: string[]): SQL {
   )`;
 }
 
+const objectActivityRankSql = sql`case when lower(${entities.status}) in (${sql.join(
+  CLOSED_OBJECT_STATUSES.map((status) => sql`${status}`),
+  sql`, `,
+)}) then 0 else 1 end`;
+// Date cursors carry milliseconds. Use the same precision for ordering and seek comparisons.
+const objectActivityUpdatedAt = sql`date_trunc('milliseconds', ${entities.updatedAt})`;
+
 function objectListOrder(filter: Pick<ObjectListFilter, 'order'>): SQL[] {
+  if (filter.order === 'active') {
+    return [desc(objectActivityRankSql), desc(objectActivityUpdatedAt), desc(entities.id)];
+  }
   if (filter.order === 'due') {
     return [
       sql`(${entities.dueAt} IS NULL) ASC`,
@@ -1503,7 +1515,11 @@ export async function listObjects(
   const role = await scope.requireMembership();
   const conds = objectListConditions(scope, filter);
 
-  const cursorSql = cursorCondition(filter.cursor, entities.updatedAt, entities.id);
+  const activeCursor = filter.order === 'active' ? decodeCursor(filter.cursor) : null;
+  const cursorSql =
+    activeCursor?.rank !== undefined
+      ? sql`(${objectActivityRankSql}, ${objectActivityUpdatedAt}, ${entities.id}) < (${activeCursor.rank}, ${activeCursor.at}::timestamptz, ${activeCursor.id}::uuid)`
+      : cursorCondition(filter.cursor, entities.updatedAt, entities.id);
   if (cursorSql) conds.push(cursorSql);
 
   const limit = Math.min(Math.max(filter.limit ?? 100, 1), OBJECT_QUERY_LIMIT_MAX);
@@ -6383,7 +6399,10 @@ export async function listPrimaryProjectsForTasks(
   taskIds: string[],
 ): Promise<TaskPrimaryProjectRow[]> {
   await scope.requireMembership();
-  const ids = Array.from(new Set(taskIds.filter((id) => UUID_RE.test(id)))).slice(0, 500);
+  const ids = Array.from(new Set(taskIds.filter((id) => UUID_RE.test(id)))).slice(
+    0,
+    TASK_PRIMARY_PROJECT_LOOKUP_LIMIT,
+  );
   if (ids.length === 0) return [];
   const tasks = alias(entities, 'primary_project_tasks');
   return db

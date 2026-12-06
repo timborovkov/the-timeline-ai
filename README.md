@@ -47,8 +47,8 @@ database migrations and starting the app at `http://localhost:3000`.
 
 For a populated workspace, see the [demo guide](docs/demo-corpus.md), including
 seed/reset commands and test logins. The verified demo requires a development
-OpenRouter API key for indexing. Existing PostgreSQL 16 installations must follow
-the [PostgreSQL 18 upgrade guide](docs/setup/postgres18.md) before updating.
+OpenRouter API key for indexing. For an existing PostgreSQL 16 or 18 Compose
+volume, follow the [PostgreSQL upgrade guide](docs/setup/postgres-upgrade.md).
 
 ## Repository layout
 

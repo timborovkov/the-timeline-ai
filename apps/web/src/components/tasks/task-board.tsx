@@ -15,6 +15,7 @@ import {
 import { useQueries } from '@tanstack/react-query';
 import { nativeProviderLabel } from '@timeline/shared/integrations/provider-labels';
 import type * as objects from '@timeline/shared/objects/types';
+import { objectActivityRank } from '@timeline/shared/objects/types';
 import { TASK_CATEGORY_OPTIONS, type TaskCategory } from '@timeline/shared/task-categories/types';
 import { GripVertical, ListTodo } from 'lucide-react';
 import Link from 'next/link';
@@ -888,7 +889,7 @@ function useTaskBoardController({
           ...(Object.keys(filterParams).length > 0 ? { filters: filterParams } : {}),
         });
         if (page.error) {
-          notifyError('tasks:load-more', 'Couldn’t load older tasks');
+          notifyError('tasks:load-more', 'Couldn’t load more tasks');
           return;
         }
         dispatchBoard({
@@ -899,7 +900,7 @@ function useTaskBoardController({
         });
       } catch (error) {
         if (recoverFromStaleServerAction(error)) return;
-        notifyError('tasks:load-more', 'Couldn’t load older tasks');
+        notifyError('tasks:load-more', 'Couldn’t load more tasks');
       } finally {
         loadMoreLockRef.current = false;
       }
@@ -1377,7 +1378,7 @@ function TaskListView({
 
   const orderedStatuses = Array.from(
     new Set([...columns, ...rows.map((row) => taskDisplayStatus(row.status))]),
-  );
+  ).sort((a, b) => objectActivityRank(b) - objectActivityRank(a));
   const groupedRows = orderedStatuses.flatMap((status) => {
     const groupRows = rows.filter((row) => taskDisplayStatus(row.status) === status);
     return groupRows.length > 0 ? [{ status, rows: groupRows }] : [];

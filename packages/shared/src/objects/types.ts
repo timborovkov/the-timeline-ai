@@ -7,6 +7,7 @@ import type {
   TaskCategorySource,
   TaskCategoryStatus,
 } from '#src/task-categories/types.js';
+import { TASK_OPEN_STATUSES_EXCLUDED } from '#src/task-statuses.js';
 import type { DueDateRangeFilter } from '#src/time/index.js';
 
 export const OBJECT_TYPES = [
@@ -27,6 +28,24 @@ export const OBJECT_TYPES = [
 
 export type ObjectType = (typeof OBJECT_TYPES)[number] | 'link';
 export type ActorKind = 'user' | 'agent' | 'system';
+
+export const CLOSED_OBJECT_STATUSES: readonly string[] = [
+  ...TASK_OPEN_STATUSES_EXCLUDED,
+  'archived',
+  'closed',
+  'complete',
+  'completed',
+  'hired',
+  'lost',
+  'resolved',
+  'won',
+];
+
+export const TASK_PRIMARY_PROJECT_LOOKUP_LIMIT = 500;
+
+export function objectActivityRank(status: string): 0 | 1 {
+  return CLOSED_OBJECT_STATUSES.includes(status.toLowerCase()) ? 0 : 1;
+}
 
 export interface ObjectListFilter {
   id?: string | string[];
@@ -55,7 +74,7 @@ export interface ObjectListFilter {
   updatedBefore?: Date;
   updatedAfter?: Date;
   archived?: boolean;
-  order?: 'updated' | 'due';
+  order?: 'updated' | 'due' | 'active';
   limit?: number;
   offset?: number;
   cursor?: string | null;

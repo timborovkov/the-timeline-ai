@@ -1,3 +1,4 @@
+import { OBJECT_TYPES } from '@timeline/shared/objects/types';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
@@ -459,6 +460,7 @@ describe('loadTaskRowsAction', () => {
     expect(fakes.fakeObjects.listObjects).toHaveBeenCalledWith({
       type: 'task',
       archived: false,
+      order: 'active',
       limit: 81,
       cursor: 'older',
     });
@@ -488,6 +490,7 @@ describe('loadTaskRowsAction', () => {
       type: 'task',
       status: ['todo'],
       archived: false,
+      order: 'active',
       limit: 81,
       cursor: 'older',
     });
@@ -508,6 +511,20 @@ describe('loadObjectRowsAction', () => {
     expect(fakes.fakeObjects.listObjects).toHaveBeenCalledWith({
       type: 'task',
       archived: false,
+      order: 'active',
+      limit: 49,
+      cursor: 'older',
+    });
+  });
+
+  it('continues across object types with the same filters as the landing page', async () => {
+    await loadObjectRowsAction({ cursor: 'older', filters: { status: 'open' } });
+
+    expect(fakes.fakeObjects.listObjects).toHaveBeenCalledWith({
+      type: [...OBJECT_TYPES],
+      status: ['open'],
+      archived: false,
+      order: 'active',
       limit: 49,
       cursor: 'older',
     });
