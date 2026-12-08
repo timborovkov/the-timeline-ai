@@ -28,6 +28,7 @@ const fakes = vi.hoisted(() => {
   return {
     reserved,
     getDbClient: vi.fn(),
+    assertActivePrincipal: vi.fn(() => Promise.resolve()),
     adminLoadIntegration: vi.fn(),
     adminListEnabledIntegrations: vi.fn(),
     adminVerifyTeamMember: vi.fn(),
@@ -83,7 +84,7 @@ await vi.mock(
   import.meta.resolve('@timeline/shared/platform-admin/runtime'),
   async (importOriginal) => ({
     ...(await importOriginal<typeof PlatformAdminRuntime>()),
-    assertActivePrincipal: () => Promise.resolve(),
+    assertActivePrincipal: fakes.assertActivePrincipal,
   }),
   () => import('@timeline/shared/platform-admin/runtime'),
 );
@@ -208,7 +209,11 @@ beforeEach(() => {
   fakes.adminRecordAudit.mockResolvedValue(undefined);
   fakes.adminLoadCursor.mockImplementation((_db, _id, resource) =>
     Promise.resolve(
-      resource === 'slack.webhook' ? { verified_at: '2026-06-28T00:00:00.000Z', app_id: 'A1' } : {},
+      typeof resource === 'string' && resource.endsWith('.history')
+        ? { days: 30, since: '2026-06-01T00:00:00.000Z' }
+        : resource === 'slack.webhook'
+          ? { verified_at: '2026-06-28T00:00:00.000Z', app_id: 'A1' }
+          : {},
     ),
   );
   fakes.adminSaveCursor.mockResolvedValue(undefined);
@@ -343,7 +348,10 @@ beforeEach(() => {
   fakes.incrementalSync.mockResolvedValue(undefined);
   fakes.getProvider.mockImplementation((id: TimelineShared.integrations.NativeProviderId) => ({
     syncSelectionPolicy: {
+      granola: integrations.granolaProvider,
       github: integrations.githubProvider,
+      hubspot: integrations.hubspotProvider,
+      notion: integrations.notionProvider,
       google_drive: integrations.googleDriveProvider,
       linear: integrations.linearProvider,
       monday: integrations.mondayProvider,
@@ -560,6 +568,28 @@ describe('runOneIntegration attention classification', () => {
     );
   });
 
+  it('anchors new-only history to each selected source without advancing the earlier grant', async () => {
+    const january = '2026-01-01T00:00:00.000Z',
+      february = '2026-02-01T00:00:00.000Z';
+    fakes.adminLoadIntegration.mockResolvedValueOnce({ ...integration, provider: 'monday' });
+    fakes.adminLoadCursor.mockImplementation((_db, _id, key) =>
+      Promise.resolve(key === 'monday.history' ? { days: 0, since: january } : {}),
+    );
+    fakes.adminListSelections.mockResolvedValueOnce([
+      { kind: 'monday.board', externalId: 'first', selectedAt: new Date(january) },
+      { kind: 'monday.board', externalId: 'second', selectedAt: new Date(february) },
+    ]);
+    fakes.incrementalSync.mockImplementationOnce(
+      ({ ctx }: { ctx: TimelineShared.integrations.SyncContext }) => {
+        expect(ctx.forSource?.('monday.board', 'first').historySince).toBe(january);
+        expect(ctx.forSource?.('monday.board', 'second').historySince).toBe(february);
+        return Promise.resolve();
+      },
+    );
+    await runOneIntegration({} as never, INTEGRATION_ID, 'incremental');
+    expect(fakes.incrementalSync).toHaveBeenCalled();
+  });
+
   it('passes targeted Monday item jobs through the selected parent board', async () => {
     fakes.adminLoadIntegration.mockResolvedValueOnce({ ...integration, provider: 'monday' });
     fakes.adminListSelections.mockResolvedValueOnce([
@@ -768,6 +798,29 @@ describe('runOneIntegration attention classification', () => {
         continuationHandoffId: continuationHandoffId(2),
       },
       { delayMs: 180_000 },
+    );
+  });
+
+  it('reconciles HubSpot pipelines after six hours while recently completed pipelines stay idle', async () => {
+    fakes.adminLoadIntegration.mockResolvedValue({ ...integration, provider: 'hubspot' });
+    const due = { kind: 'hubspot.pipeline', externalId: 'sales', label: 'Sales' };
+    const recent = { kind: 'hubspot.pipeline', externalId: 'partners', label: 'Partners' };
+    fakes.adminListSelections.mockResolvedValue([due, recent]);
+    fakes.adminLoadCursor.mockImplementation((_db, _id, resource) =>
+      Promise.resolve(
+        resource === 'sync.recovery'
+          ? {
+              completed: {
+                'hubspot.pipeline:sales': new Date(Date.now() - 6 * 3600_000).toISOString(),
+                'hubspot.pipeline:partners': new Date(Date.now() - 5 * 3600_000).toISOString(),
+              },
+            }
+          : {},
+      ),
+    );
+    await runOneIntegration({} as never, INTEGRATION_ID, 'incremental');
+    expect(fakes.incrementalSync).toHaveBeenCalledWith(
+      expect.objectContaining({ selections: [due] }),
     );
   });
 
@@ -1319,7 +1372,10 @@ describe('runOneIntegration attention classification', () => {
     expect(fakes.reserved.release).toHaveBeenCalledOnce();
   });
 
-  it('requeues a blocked Drive changes watch after a short bounded delay', async () => {
+  it.each([
+    { resourceType: 'drive.changes', reason: 'drive_watch' },
+    { resourceType: 'notion.changed_page', surface: 'notion.webhook/workspace/delivery/' },
+  ])('retains a blocked $resourceType webhook until the lock clears', async (intent) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-25T03:00:00.000Z'));
     fakes.reserved.mockImplementation((strings: TemplateStringsArray) => {
@@ -1332,9 +1388,8 @@ describe('runOneIntegration attention classification', () => {
       integrationId: INTEGRATION_ID,
       teamId: TEAM_ID,
       triggeredBy: 'webhook' as const,
-      resourceType: 'drive.changes',
+      ...intent,
       externalId: INTEGRATION_ID,
-      reason: 'drive_watch',
     };
 
     try {
@@ -1349,7 +1404,7 @@ describe('runOneIntegration attention classification', () => {
         integrationId: INTEGRATION_ID,
         teamId: TEAM_ID,
         triggeredBy: 'webhook',
-        resourceType: 'drive.changes',
+        ...intent,
         externalId: INTEGRATION_ID,
         reason: 'provider_pagination_continuation',
         continuationAttempt: 1,
@@ -1639,6 +1694,20 @@ describe('runOneIntegration attention classification', () => {
         summary: "Unauthorized to load field 'Query.account', Reason: missing required scopes.",
       }),
     );
+  });
+
+  it('acknowledges a queued sync for a retired MCP integration without processing it', async () => {
+    fakes.adminLoadIntegration.mockResolvedValueOnce({
+      ...integration,
+      provider: 'mcp',
+      healthPausedAt: new Date('2026-06-28T12:00:00.000Z'),
+    });
+
+    await runOneIntegration({} as never, INTEGRATION_ID, 'incremental');
+
+    expect(fakes.assertActivePrincipal).not.toHaveBeenCalled();
+    expect(fakes.adminDecryptIntegrationTokens).not.toHaveBeenCalled();
+    expect(fakes.enqueueIntegrationSyncJob).not.toHaveBeenCalled();
   });
 
   it('skips sync for health-paused integrations', async () => {
@@ -2125,9 +2194,11 @@ describe('runOneIntegration attention classification', () => {
     ]);
     fakes.adminLoadCursor.mockImplementation((_db, _id, resource) =>
       Promise.resolve(
-        resource === 'slack.webhook'
-          ? { verified_at: '2026-06-28T00:00:00Z', app_id: 'A1' }
-          : { latest_ts: '1781999999.000000' },
+        resource === 'slack.history'
+          ? { days: 30, since: '2026-06-01T00:00:00.000Z' }
+          : resource === 'slack.webhook'
+            ? { verified_at: '2026-06-28T00:00:00Z', app_id: 'A1' }
+            : { latest_ts: '1781999999.000000', history_since: '2026-06-01T00:00:00.000Z' },
       ),
     );
     fakes.getProvider.mockReturnValueOnce(integrations.slackProvider);
@@ -2199,6 +2270,7 @@ describe('runOneIntegration attention classification', () => {
       INTEGRATION_ID,
       'slack.channel:C123',
       {
+        history_since: '2026-06-01T00:00:00.000Z',
         latest_ts: '1782000000.000100',
         initialized: true,
         history_page: undefined,
@@ -2213,6 +2285,7 @@ describe('runOneIntegration attention classification', () => {
         {
           resourceType: 'slack.channel:C123',
           cursor: {
+            history_since: '2026-06-01T00:00:00.000Z',
             latest_ts: '1782000000.000100',
             initialized: true,
             history_page: undefined,

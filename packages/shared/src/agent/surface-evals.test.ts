@@ -47,13 +47,12 @@ const RAW_EVENT_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const WORKSPACE_ID = '33333333-3333-4333-8333-333333333333';
 const SLACK_USER_ROW_ID = '44444444-4444-4444-8444-444444444444';
 const TG_CHAT_ID = -201;
-const TG_USER_ID = 7503673734;
+const TG_USER_ID = 9000000011;
 
 type Db = ReturnType<typeof drizzle>;
 
 function makeAgentDeps(observability: AgentTurnObservability[]) {
   return {
-    includeMcpTools: false,
     model: makeAskAgentToolRoundModel({
       toolName: 'search_timeline',
       toolInput: { query: 'Acme renewal' },

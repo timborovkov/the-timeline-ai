@@ -10,6 +10,13 @@ import {
   queue,
   withTeam,
 } from '@timeline/shared';
+import { NIL_UUID } from '@timeline/shared/identifiers';
+import {
+  DEFAULT_GITHUB_HISTORY_DAYS,
+  githubHistoryCursorSchema,
+  historyResource,
+  supportsTeamHistory,
+} from '@timeline/shared/integrations/github-history';
 import {
   driveSyncIntentKind,
   driveTargetCompletesFeedRecovery,
@@ -42,7 +49,6 @@ const HARVESTED_DOCUMENT_SOURCE_SNAPSHOT_VERSION = 'integration-document-source-
 const PAGINATION_LOCK_RETRY_DELAY_MS = 5_000;
 const MAX_PAGINATION_LOCK_RETRY_ATTEMPTS = 3;
 const PAGINATION_LOCK_DURABLE_RETRY_DELAY_MS = 60_000;
-const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
 
 type TargetedIntegrationSyncJob = Extract<queue.IntegrationSyncJobData, { kind: 'targeted' }>;
 interface ContinuationJob {
@@ -66,10 +72,18 @@ function isProviderPaginationContinuation(
   return target?.reason === 'provider_pagination_continuation';
 }
 
-function isRetainedDriveTarget(
+function isNotionWebhookTarget(target: { resourceType: string; surface?: string } | undefined) {
+  return (
+    (target?.resourceType === 'notion.changed_page' ||
+      target?.resourceType === 'notion.data_source') &&
+    target.surface?.startsWith('notion.webhook/') === true
+  );
+}
+
+function isRetainedWebhookTarget(
   target: TargetedIntegrationSyncJob | undefined,
 ): target is TargetedIntegrationSyncJob {
-  return driveSyncIntentKind(target) !== null;
+  return driveSyncIntentKind(target) !== null || isNotionWebhookTarget(target);
 }
 
 async function rescheduleLockBlockedTarget(
@@ -77,7 +91,7 @@ async function rescheduleLockBlockedTarget(
   integrationId: string,
   target: TargetedIntegrationSyncJob | undefined,
 ): Promise<void> {
-  if (!isProviderPaginationContinuation(target) && !isRetainedDriveTarget(target)) return;
+  if (!isProviderPaginationContinuation(target) && !isRetainedWebhookTarget(target)) return;
   const attempt = target.continuationAttempt ?? 0;
   const continuationAttempt = attempt < MAX_PAGINATION_LOCK_RETRY_ATTEMPTS ? attempt + 1 : attempt;
   const retryDelayMs =
@@ -110,7 +124,7 @@ async function rescheduleLockBlockedTarget(
         claim.continuation.retryAt,
         claim,
       );
-      if (isRetainedDriveTarget(target) && isMatchingContinuation(target, claim.continuation)) {
+      if (isRetainedWebhookTarget(target) && isMatchingContinuation(target, claim.continuation)) {
         return {
           ...job,
           data: {
@@ -140,7 +154,7 @@ function includeCurrentContinuationWhenMissing(
   target: TargetedIntegrationSyncJob | undefined,
 ): void {
   if (
-    (isProviderPaginationContinuation(target) || isRetainedDriveTarget(target)) &&
+    (isProviderPaginationContinuation(target) || isRetainedWebhookTarget(target)) &&
     !continuations.some((continuation) => isMatchingContinuation(target, continuation))
   ) {
     continuations.push({
@@ -162,7 +176,7 @@ function continuationJob(
       kind: 'targeted',
       integrationId: integration.id,
       teamId: integration.teamId,
-      triggeredBy: 'reconcile',
+      triggeredBy: isNotionWebhookTarget(continuation) ? 'webhook' : 'reconcile',
       resourceType: continuation.resourceType,
       externalId: continuation.externalId,
       ...(continuation.surface ? { surface: continuation.surface } : {}),
@@ -197,18 +211,26 @@ function retainPausedMondayTarget(
   );
 }
 
-function retainPausedDriveTarget(
+function retainPausedWebhookTarget(
   integration: Pick<integrationsLib.IntegrationRow, 'id' | 'teamId' | 'provider'>,
   target: TargetedIntegrationSyncJob | undefined,
   continuationJobs: ContinuationJob[],
   retryAt?: Date,
 ): void {
-  if (integration.provider !== 'google_drive' || !target) return;
-  if (driveSyncIntentKind(target) === null) return;
+  if (
+    !target ||
+    !(
+      (integration.provider === 'google_drive' && driveSyncIntentKind(target) !== null) ||
+      (integration.provider === 'notion' && isNotionWebhookTarget(target))
+    )
+  )
+    return;
   if (
     continuationJobs.some(
       (job) =>
-        job.data.resourceType === target.resourceType && job.data.externalId === target.externalId,
+        job.data.resourceType === target.resourceType &&
+        job.data.externalId === target.externalId &&
+        (integration.provider !== 'notion' || job.data.surface === target.surface),
     )
   ) {
     return;
@@ -477,12 +499,6 @@ function withoutReplayMetadataAliases(metadata: Record<string, unknown>): Record
   return result;
 }
 
-function isNativeSyncProvider(
-  provider: integrationsLib.IntegrationProviderName,
-): provider is NativeSyncProvider {
-  return integrationsLib.isNativeProviderId(provider);
-}
-
 function countedHealthKind(message: string): integrationsLib.IntegrationHealthPauseKind | null {
   const classified = integrationsLib.classifyIntegrationHealthFailure(message);
   return classified.counted ? classified.kind : null;
@@ -609,8 +625,8 @@ function providerRateLimitPause(err: unknown): {
         ? record.code
         : 'provider_rate_limited';
   const provider =
-    typeof record.provider === 'string' && record.provider !== 'mcp'
-      ? (record.provider as NativeSyncProvider)
+    typeof record.provider === 'string' && integrationsLib.isNativeProviderId(record.provider)
+      ? record.provider
       : typeof record.code === 'string' && record.code === 'github_rate_limited'
         ? 'github'
         : undefined;
@@ -654,7 +670,7 @@ async function loadFirstProviderBudgetPause(
   integration: integrationsLib.IntegrationRow,
   tokens: Record<string, unknown> | null,
 ): Promise<{ retryAt: Date; reason: string; scope: string } | null> {
-  if (!isNativeSyncProvider(integration.provider)) return null;
+  if (!integrationsLib.isNativeProviderId(integration.provider)) return null;
   for (const scope of integrationsLib.providerSyncPolicy(integration.provider).budgetScopes) {
     const budgetKeys = integrationsLib.providerBudgetKeysForIntegration(integration, scope, tokens);
     for (const budgetKey of budgetKeys) {
@@ -708,6 +724,8 @@ export async function runOneIntegration(
       log.warn({ integrationId }, 'integration not found');
       return;
     }
+    // Older deployments may already have queued a sync for a retired integration.
+    if (integration.provider === 'mcp') return;
     await assertActivePrincipal(db, integration.teamId, integration.connectedByUserId ?? undefined);
     if (!integration.enabled) {
       log.debug({ integrationId }, 'integration disabled — skipping');
@@ -728,18 +746,12 @@ export async function runOneIntegration(
       // here loses the capture until the next change. Retain the same way
       // those pause paths do, with a short retry so resume/retry can pick up.
       integrationForHandoff = integration;
-      retainPausedDriveTarget(
+      retainPausedWebhookTarget(
         integration,
         target,
         continuationJobs,
         new Date(Date.now() + PAGINATION_LOCK_DURABLE_RETRY_DELAY_MS),
       );
-      return;
-    }
-    if (integration.provider === 'mcp') {
-      // MCP servers are queried on-demand by the agent — no scheduled
-      // sync. We skip cleanly so a future "MCP poll" extension is
-      // additive.
       return;
     }
     integrationForHandoff = integration;
@@ -831,7 +843,7 @@ export async function runOneIntegration(
           continuationJobs,
           latestRetryAt(pause?.retryAt, providerBudgetPause?.retryAt),
         );
-        retainPausedDriveTarget(
+        retainPausedWebhookTarget(
           integration,
           target,
           continuationJobs,
@@ -858,7 +870,7 @@ export async function runOneIntegration(
         continuationJobs,
         latestRetryAt(pause?.retryAt, providerBudgetPause?.retryAt),
       );
-      retainPausedDriveTarget(
+      retainPausedWebhookTarget(
         integration,
         target,
         continuationJobs,
@@ -897,7 +909,7 @@ export async function runOneIntegration(
           retryAt: pause.retryAt,
         });
       }
-      retainPausedDriveTarget(integration, target, continuationJobs, pause.retryAt);
+      retainPausedWebhookTarget(integration, target, continuationJobs, pause.retryAt);
       return;
     }
     if (providerBudgetPause) {
@@ -945,7 +957,7 @@ export async function runOneIntegration(
           retryAt: providerBudgetPause.retryAt,
         });
       }
-      retainPausedDriveTarget(integration, target, continuationJobs, providerBudgetPause.retryAt);
+      retainPausedWebhookTarget(integration, target, continuationJobs, providerBudgetPause.retryAt);
       return;
     }
     if (integration.provider === 'slack') {
@@ -1014,7 +1026,7 @@ export async function runOneIntegration(
     }
     const harvestEnabled =
       providerSupportsDocumentHarvest && harvestableUserId !== null && harvestUserStillMember;
-    const teamScope = withTeam(db, integration.teamId, ZERO_UUID, { skipMembershipCheck: true });
+    const teamScope = withTeam(db, integration.teamId, NIL_UUID, { skipMembershipCheck: true });
 
     const scheduleTargetedSync: NonNullable<
       integrationsLib.SyncContext['scheduleTargetedSync']
@@ -1034,9 +1046,63 @@ export async function runOneIntegration(
       );
     };
 
+    const boundedHistory =
+      integration.provider !== 'github' && supportsTeamHistory(integration.provider);
+    const history = boundedHistory
+      ? githubHistoryCursorSchema.safeParse(
+          await integrationsLib.adminLoadCursor(
+            db,
+            integrationId,
+            historyResource(integration.provider),
+          ),
+        ).data
+      : undefined;
+    const legacyHistory =
+      boundedHistory && !history
+        ? githubHistoryCursorSchema.safeParse(
+            await integrationsLib.adminLoadCursor(db, integrationId, 'sync.initial_history'),
+          ).data
+        : undefined;
+    const historySince = boundedHistory
+      ? (history?.since ??
+        legacyHistory?.since ??
+        new Date(Date.now() - DEFAULT_GITHUB_HISTORY_DAYS * 86_400_000).toISOString())
+      : undefined;
+    const selectionBounds = new Map<string, string>();
+    const days = history?.days ?? legacyHistory?.days ?? DEFAULT_GITHUB_HISTORY_DAYS;
+    for (const selection of allSelections) {
+      if (!selection.selectedAt || !historySince) continue;
+      const floor = new Date(selection.selectedAt.getTime() - days * 86_400_000).toISOString();
+      selectionBounds.set(
+        selection.kind + ':' + selection.externalId,
+        floor > historySince ? floor : historySince,
+      );
+    }
     const ctx: integrationsLib.SyncContext = {
+      forSource(kind, externalId) {
+        let floor = selectionBounds.get(kind + ':' + externalId);
+        if (kind === 'sentry.project') {
+          const org = selectionBounds.get('sentry.org:' + (externalId.split('/')[0] ?? ''));
+          if (org && (!floor || org < floor)) floor = org;
+        }
+        if (!floor || floor === historySince) return ctx;
+        const since = Date.parse(floor);
+        return {
+          ...ctx,
+          historySince: floor,
+          writeEvents: (events) =>
+            ctx.writeEvents(events.filter((event) => event.occurredAt.getTime() >= since)),
+        };
+      },
+      ...(historySince && { historySince }),
       async writeEvents(events) {
-        return integrationsLib.writeIntegrationEvents({ db, integration, events });
+        return integrationsLib.writeIntegrationEvents({
+          db,
+          integration,
+          events: historySince
+            ? events.filter((event) => event.occurredAt.getTime() >= Date.parse(historySince))
+            : events,
+        });
       },
       async recordAudit(auditKind, payload) {
         await integrationsLib.adminRecordAudit(db, integration.teamId, auditKind, payload, {
@@ -1069,6 +1135,8 @@ export async function runOneIntegration(
         }
         return integrationsLib.adminLoadCursor(db, integrationId, resourceType);
       },
+      refreshTokens: (refresh) =>
+        integrationsLib.adminRefreshIntegrationTokens(db, integrationId, refresh),
       async persistTokens(tokens) {
         // Provider refreshed an access token in-memory (Drive
         // `ensureAccessToken`, Linear refresh path). Write the new
@@ -1090,6 +1158,12 @@ export async function runOneIntegration(
           }
         : {}),
     };
+    if (boundedHistory && !history && !legacyHistory && historySince) {
+      await ctx.saveCursor('sync.initial_history', {
+        days: DEFAULT_GITHUB_HISTORY_DAYS,
+        since: historySince,
+      });
+    }
     if (integration.provider === 'google_drive') {
       ctx.drive = createDriveCaptureServices({
         integrations: teamScope.integrations,
@@ -1111,10 +1185,13 @@ export async function runOneIntegration(
       triggeredBy === 'reconcile' &&
       provider.syncSelectionPolicy.recovery !== 'all'
     ) {
+      const { reconciliationIntervalMs } = integrationsLib.providerSyncPolicy(integration.provider);
       const dueSelections = selections.filter((selection) => {
         const at = completed[resourceKey(selection)];
         return (
-          !at || !Number.isFinite(Date.parse(at)) || Date.now() - Date.parse(at) >= 24 * 3600_000
+          !at ||
+          !Number.isFinite(Date.parse(at)) ||
+          Date.now() - Date.parse(at) >= reconciliationIntervalMs
         );
       });
       // These providers advance a shared feed/collection cursor. Filtering only
@@ -1226,6 +1303,9 @@ export async function runOneIntegration(
         kind !== 'targeted' && partialFailures.length === 0 && continuations.length === 0;
       await integrationsLib.adminCommitIntegrationSyncCheckpoint(db, {
         integrationId,
+        ...(integration.provider === 'granola'
+          ? { expectedCaptureGeneration: integration.captureGeneration }
+          : {}),
         cursors: [...cursorCheckpoints.values()],
         continuations,
         ...(clearsIntegrationHealth ? { markSynced: {} } : {}),
@@ -1403,6 +1483,9 @@ export async function runOneIntegration(
         });
         await integrationsLib.adminCommitIntegrationSyncCheckpoint(db, {
           integrationId,
+          ...(integration.provider === 'granola'
+            ? { expectedCaptureGeneration: integration.captureGeneration }
+            : {}),
           cursors: [...cursorCheckpoints.values()],
           continuations: rateLimitedContinuations,
         });
@@ -1428,6 +1511,9 @@ export async function runOneIntegration(
       includeCurrentContinuationWhenMissing(errorContinuations, target);
       await integrationsLib.adminCommitIntegrationSyncCheckpoint(db, {
         integrationId,
+        ...(integration.provider === 'granola'
+          ? { expectedCaptureGeneration: integration.captureGeneration }
+          : {}),
         cursors: [...cursorCheckpoints.values()],
         continuations: errorContinuations,
       });
@@ -1603,7 +1689,7 @@ export async function handleTick(db: Db): Promise<void> {
 
   const all = await integrationsLib.adminListEnabledIntegrations(db);
   for (const i of all) {
-    if (!isNativeSyncProvider(i.provider)) continue;
+    if (!integrationsLib.isNativeProviderId(i.provider)) continue;
     const provider = i.provider;
     if (!integrationsLib.providerRecoveryEnabled(provider)) continue;
     if (i.healthPausedAt) {

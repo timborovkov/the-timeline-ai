@@ -1,6 +1,7 @@
 'use client';
 
 import type * as objects from '@timeline/shared/objects/types';
+import { objectActivityRank } from '@timeline/shared/objects/types';
 import { Archive, GitMerge, Shapes, SquareCheckBig } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -17,6 +18,7 @@ import { CollectionStatus } from '@/components/collections/collection-status';
 import { priorityTone, statusTone } from '@/components/collections/collection-status-tone';
 import { EditableMetadata } from '@/components/collections/editable-metadata';
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
+import { MetadataDueDateEditor } from '@/components/collections/metadata-date-editor';
 import { SelectionBar } from '@/components/collections/selection-bar';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
@@ -34,10 +36,11 @@ import { ItemActionGroup } from '@/components/ui/item-actions';
 import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
 import { displayText } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
-import { dateInputValue, toDateOrNull } from '@/lib/iso-timestamp';
+import { toDateOrNull } from '@/lib/iso-timestamp';
 import { notifyAction } from '@/lib/notify';
 import { MAX_OBJECT_MERGE_SELECTION, objectMergeHref } from '@/lib/object-merge';
 import { statusOptionsForType } from '@/lib/object-status-options';
+import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
 
 type PinnableObjectRow = objects.ObjectRow & { pinned?: boolean };
@@ -55,7 +58,6 @@ interface Props {
   typeLabels: Record<string, string>;
   nextCursor?: string | null;
   filterParams?: Record<string, string>;
-  sectionMoreHrefs?: Record<string, string>;
   returnTo?: string;
   selectedObjectId?: string;
 }
@@ -67,7 +69,7 @@ interface CleanupListState {
   appendedRows: PinnableObjectRow[];
   cursor: string | null;
   paginationKey: string | null;
-  loadError: string | null;
+  loadError: { paginationKey: string; message: string } | null;
 }
 
 type CleanupListAction =
@@ -120,7 +122,12 @@ function cleanupListReducer(state: CleanupListState, action: CleanupListAction):
       };
     }
     case 'load-error':
-      return { ...state, paginationKey: action.paginationKey, loadError: action.message };
+      return {
+        ...state,
+        loadError: action.message
+          ? { paginationKey: action.paginationKey, message: action.message }
+          : null,
+      };
   }
 }
 
@@ -129,7 +136,6 @@ export function ObjectCleanupList({
   typeLabels,
   nextCursor = null,
   filterParams = EMPTY_FILTER_PARAMS,
-  sectionMoreHrefs,
   returnTo = '/app/objects',
   selectedObjectId,
 }: Props) {
@@ -157,7 +163,7 @@ export function ObjectCleanupList({
     [appendedRows, loadedKey, paginationKey],
   );
   const pageCursor = loadedKey === paginationKey ? cursor : nextCursor;
-  const pageLoadError = loadedKey === paginationKey ? loadError : null;
+  const pageLoadError = loadError?.paginationKey === paginationKey ? loadError.message : null;
   const [isPending, startTransition] = useTransition();
   const activeRows = useMemo(() => {
     const firstPageIds = new Set(rows.map((row) => row.id));
@@ -175,22 +181,20 @@ export function ObjectCleanupList({
   const selectedCount = selectedIds.length;
   const canMergeSelected =
     selectedCount >= 2 && selectedCount <= MAX_OBJECT_MERGE_SELECTION && !isPending;
-  const grouped = useMemo(() => {
-    const map = new Map<string, PinnableObjectRow[]>();
+  const groups = useMemo(() => {
+    const map = new Map<
+      string,
+      { key: string; type: objects.ObjectType; rank: number; rows: PinnableObjectRow[] }
+    >();
     for (const row of visibleRows) {
-      const list = map.get(row.type) ?? [];
-      list.push(row);
-      map.set(row.type, list);
+      const rank = objectActivityRank(row.status);
+      const key = `${row.type}:${rank}`;
+      const group = map.get(key) ?? { key, type: row.type, rank, rows: [] };
+      group.rows.push(row);
+      map.set(key, group);
     }
-    return map;
+    return Array.from(map.values()).sort((a, b) => b.rank - a.rank);
   }, [visibleRows]);
-  const typeKeys = useMemo(
-    () =>
-      Array.from(grouped.keys()).sort((a, b) =>
-        (typeLabels[a] ?? a).localeCompare(typeLabels[b] ?? b),
-      ),
-    [grouped, typeLabels],
-  );
   const categoryPollingTasks = useMemo(
     () =>
       visibleRows.flatMap((row) =>
@@ -208,20 +212,29 @@ export function ObjectCleanupList({
     if (!pageCursor || loadingMore) return;
     dispatchCleanupList({ type: 'load-error', message: null, paginationKey });
     startLoadMore(async () => {
-      const page = await loadObjectRowsAction({
-        cursor: pageCursor,
-        ...(Object.keys(filterParams).length > 0 ? { filters: filterParams } : {}),
-      });
-      if (page.error) {
-        dispatchCleanupList({ type: 'load-error', message: page.error, paginationKey });
-        return;
+      try {
+        const page = await loadObjectRowsAction({
+          cursor: pageCursor,
+          ...(Object.keys(filterParams).length > 0 ? { filters: filterParams } : {}),
+        });
+        if (page.error) {
+          dispatchCleanupList({ type: 'load-error', message: page.error, paginationKey });
+          return;
+        }
+        dispatchCleanupList({
+          type: 'append-page',
+          rows: page.rows,
+          nextCursor: page.nextCursor,
+          paginationKey,
+        });
+      } catch (error) {
+        if (recoverFromStaleServerAction(error)) return;
+        dispatchCleanupList({
+          type: 'load-error',
+          message: 'Couldn’t load more objects',
+          paginationKey,
+        });
       }
-      dispatchCleanupList({
-        type: 'append-page',
-        rows: page.rows,
-        nextCursor: page.nextCursor,
-        paginationKey,
-      });
     });
   }
 
@@ -301,7 +314,7 @@ export function ObjectCleanupList({
         />
         {dialog.node}
         {selecting && selectedCount > MAX_OBJECT_MERGE_SELECTION ? (
-          <p className="border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
+          <p role="status" className="notice-badge">
             Select {MAX_OBJECT_MERGE_SELECTION} or fewer objects to merge.
           </p>
         ) : null}
@@ -314,45 +327,32 @@ export function ObjectCleanupList({
           />
         ) : (
           <div>
-            {typeKeys.map((typeKey) => {
-              const list = grouped.get(typeKey) ?? [];
+            {groups.map((group) => {
+              const typeLabel = typeLabels[group.type] ?? group.type;
+              const title = group.rank === 0 ? `${typeLabel} · Closed` : typeLabel;
               return (
                 <CollectionGroup
-                  key={typeKey}
-                  title={typeLabels[typeKey] ?? typeKey}
-                  count={list.length}
+                  key={group.key}
+                  title={title}
+                  count={group.rows.length}
                   actions={
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          dispatchCleanupList(
-                            selecting ? { type: 'clear-selection' } : { type: 'begin-selecting' },
-                          );
-                        }}
-                        className="inline-flex size-8 items-center justify-center rounded-sm text-fg-muted hover:bg-surface-2"
-                        aria-label={
-                          selecting
-                            ? 'Cancel selection'
-                            : `Select ${typeLabels[typeKey] ?? typeKey}`
-                        }
-                        title={selecting ? 'Cancel selection' : 'Select objects'}
-                      >
-                        <SquareCheckBig className="size-4" aria-hidden="true" />
-                      </button>
-                      {sectionMoreHrefs?.[typeKey] ? (
-                        <Link
-                          href={sectionMoreHrefs[typeKey]}
-                          className="min-h-10 px-2 py-3 text-xs text-signal hover:underline"
-                        >
-                          View all
-                        </Link>
-                      ) : null}
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dispatchCleanupList(
+                          selecting ? { type: 'clear-selection' } : { type: 'begin-selecting' },
+                        );
+                      }}
+                      className="inline-flex size-8 items-center justify-center rounded-sm text-fg-muted hover:bg-surface-2"
+                      aria-label={selecting ? 'Cancel selection' : `Select ${title}`}
+                      title={selecting ? 'Cancel selection' : 'Select objects'}
+                    >
+                      <SquareCheckBig className="size-4" aria-hidden="true" />
+                    </button>
                   }
                 >
                   <VirtualList
-                    items={list}
+                    items={group.rows}
                     getItemKey={(object) => object.id}
                     estimateSize={48}
                     getScrollElement={getScrollElement}
@@ -386,7 +386,6 @@ export function ObjectCleanupList({
           error={pageLoadError}
           onLoadMore={loadMoreObjects}
           boundLabel="No more matching objects"
-          hideBound={!pageCursor && Boolean(sectionMoreHrefs)}
         />
       </div>
     </TaskCategoryPollingProvider>
@@ -644,9 +643,10 @@ function ObjectCollectionItem({
                   />
                 </EditableMetadata.Value>
                 <EditableMetadata.Editor>
-                  <ObjectDueDateEditor
+                  <MetadataDueDateEditor
                     value={dueAt}
-                    onSave={(value) => {
+                    timezone={timezone}
+                    onApply={(value) => {
                       save('dueAt', value);
                     }}
                   />
@@ -666,39 +666,5 @@ function ObjectCollectionItem({
         </CollectionRow.Actions>
       </CollectionRow>
     </div>
-  );
-}
-
-function ObjectDueDateEditor({
-  value,
-  onSave,
-}: {
-  value: Date | string | null;
-  onSave: (value: Date | null) => void;
-}) {
-  const [draft, setDraft] = useState(() => dateInputValue(value));
-  return (
-    <form
-      className="flex items-center gap-2"
-      action={() => {
-        onSave(draft ? new Date(`${draft}T00:00:00.000Z`) : null);
-      }}
-    >
-      <input
-        aria-label="Due date"
-        type="date"
-        value={draft}
-        onChange={(event) => {
-          setDraft(event.currentTarget.value);
-        }}
-        className="h-10 rounded-sm border border-border bg-bg px-2 text-xs"
-      />
-      <button
-        type="submit"
-        className="min-h-10 rounded-sm bg-signal px-3 text-xs font-medium text-signal-fg"
-      >
-        Apply
-      </button>
-    </form>
   );
 }

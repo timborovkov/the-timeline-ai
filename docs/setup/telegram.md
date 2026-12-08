@@ -109,7 +109,7 @@ Then in the app:
 9.  Shared URLs in captured text are normalized into non-authoritative artifact evidence. The canonical URL groups timeline context for the same link, while display-only URL text does not merge separate resources that differ by meaningful query parameters.
 10. Emails, phone numbers, and conservative labeled addresses in captured text are stored on `source_metadata.contacts`. Accepted email/phone memory becomes person identity facets rather than link-like artifact rows.
 
-For groups: have a team admin generate a **group** token, add the bot to a Telegram group, then have a group admin run `/link <token>` inside the group. Every subsequent text message in that group flows to the team timeline, and any Telegram sender in the bound group can use `/ask` against team-visible history even before linking a personal Timeline identity. An unlinked sender runs as the synthetic team agent: it may use enabled team-shared custom MCP tools and create new team-visible approval proposals, but cannot revise/approve proposals, use personal tools, or mutate canonical Timeline state. Enabled team-shared custom MCP tools can still cause external side effects. Linked members keep their normal member-level agent behavior. Unlinked direct messages remain blocked.
+For groups: have a team admin generate a **group** token, add the bot to a Telegram group, then have a group admin run `/link <token>` inside the group. Every subsequent text message in that group flows to the team timeline, and any Telegram sender in the bound group can use `/ask` against team-visible history even before linking a personal Timeline identity. An unlinked sender runs as the synthetic team agent: it may create new team-visible approval proposals, but cannot revise/approve proposals, or mutate canonical Timeline state. Linked members keep their normal member-level agent behavior. Unlinked direct messages remain blocked.
 
 Messages from Telegram users who have not linked yet are recorded with `source_metadata.source_unverified = true` and a null `author_user_id`. Sender and chat context are still recorded in metadata and rendered into extraction/embedding text.
 
@@ -132,6 +132,6 @@ When Telegram upgrades a group to a supergroup, migration messages or outbound e
 
 Private agent state is provider-neutral: `chat_sessions.surface='telegram'`, `chat_surface_session_links` maps the opaque Telegram DM key to the active session, and `chat_surface_turns` is the durable idempotency, model, and delivery ledger consumed by the `conversation-agent` worker queue.
 
-Daily digest delivery uses the same bot: a workspace can post the team-visible digest to a bound group, or DM every linked member. Configure destinations in Team settings → Preferences. The bot can only DM people who have already started a conversation with it.
+Updates use the same bot. In Team settings → General → Digest destinations, enable delivery to a bound group or personal DMs. The bot can DM people who have already started a conversation with it. See [Updates delivery and archive](../design/app.md#home).
 
 Website capture: `/crawl <url>` shows the cost and permission statement; `/crawl <url> confirm` starts it for the linked team. See [website sources](../websites.md).

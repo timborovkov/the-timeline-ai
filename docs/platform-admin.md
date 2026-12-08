@@ -99,7 +99,7 @@ time comparison even if no later request arrives.
 
 ## Implementation and rollout
 
-Current Terms/Privacy versions and renewed-acceptance requirements are owned by `packages/shared/src/legal-versions.ts`. Historical retention approval is recorded in [the dated decision](evidence/platform-retention-decision-2026-11-03.md); it does not override later publication changes.
+Current Terms/Privacy versions and renewed-acceptance requirements are owned by `packages/shared/src/legal-versions.ts`.
 
 ## Record retention and legal holds
 
@@ -151,12 +151,7 @@ controlled. Restore procedures must reapply current holds and rerun retention
 before restored records are made available for normal use.
 
 Apply `0094_platform_admin_retention` after `0093_platform_admin` and before
-starting the updated web and worker processes. This PR does not run production
-cleanup or apply production migrations.
-
-## Retention authority
-
-[The dated retention decision](evidence/platform-retention-decision-2026-11-03.md) records approval. Current legal versions are source-owned; do not reuse its historical publication instructions.
+starting the updated web and worker processes. Schedule the production migration and cleanup separately.
 
 ## Team deletion lifecycle
 

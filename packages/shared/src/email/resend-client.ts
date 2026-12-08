@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { inboundEmailSchema, type InboundEmail } from '#src/email/inbound-schema.js';
 import { getEnv } from '#src/env.js';
 import { externalFetch, ExternalHttpError } from '#src/http/external-fetch.js';
-import { validateMcpUrl } from '#src/mcp/auth.js';
+import { validatePublicUrl } from '#src/http/public-url.js';
 
 export type EmailFetch = (
   ...args: Parameters<typeof globalThis.fetch>
@@ -115,7 +115,7 @@ async function downloadAttachment(
   remaining: number,
   fetchImpl: EmailFetch,
 ): Promise<Buffer | null> {
-  const invalid = validateMcpUrl(url);
+  const invalid = validatePublicUrl(url);
   if (invalid || new URL(url).protocol !== 'https:')
     throw new ResendError('unsafe_attachment_url', false);
   let response: Response;

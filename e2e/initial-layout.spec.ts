@@ -105,7 +105,7 @@ for (const path of ['/', '/pricing', '/app', '/app/timeline']) {
     await page.waitForFunction(
       () => performance.getEntriesByName('first-contentful-paint').length > 0,
     );
-    // Let font-display's short block period expire after the first paint.
+    // Let font-display: swap paint the metric-adjusted fallback after first paint.
     await page.waitForTimeout(300);
     const selector =
       'h1, [data-public-header], main figure, aside[aria-label="Application sidebar"], main';
@@ -138,10 +138,9 @@ test('hero stays complete when hydration enables motion', async ({ page }) => {
     requestAnimationFrame(sample);
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() =>
-    document
-      .querySelector<HTMLElement>('[data-home-root]')
-      ?.style.getPropertyValue('--home-progress'),
+  await expect(page.locator('[data-scene="01-claim"] [data-home-diagram]')).toHaveAttribute(
+    'data-home-entered',
+    '',
   );
   await page.waitForTimeout(1800);
   const samples = await page.evaluate(

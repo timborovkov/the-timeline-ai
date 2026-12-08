@@ -53,7 +53,7 @@ beforeEach(async () => {
   await applyDbMigrations(pg);
   db = drizzle(pg) as unknown as Db;
   await pg.exec(
-    `INSERT INTO teams(id,slug,name) VALUES ('${TEAM}','one','One'),('${OTHER}','two','Two'); INSERT INTO users(id,email) VALUES ('${USER}','owner@example.test'); INSERT INTO team_members(team_id,user_id,role) VALUES ('${TEAM}','${USER}','owner'),('${OTHER}','${USER}','owner'); INSERT INTO team_billing_accounts(team_id,plan_id,billing_state,shadow_billing) VALUES ('${TEAM}','payg','payg_active',true); INSERT INTO raw_events(id,team_id,author_user_id,source,content_text,source_metadata) VALUES ('${EVENT}','${TEAM}','${USER}','web','Page','{"websiteScanId":"${SCAN}"}');`,
+    `INSERT INTO teams(id,slug,name) VALUES ('${TEAM}','one','One'),('${OTHER}','two','Two'); INSERT INTO users(id,email) VALUES ('${USER}','owner@example.test'); INSERT INTO team_members(team_id,user_id,role) VALUES ('${TEAM}','${USER}','owner'),('${OTHER}','${USER}','owner'); INSERT INTO team_billing_accounts(team_id,plan_id,billing_state,shadow_billing) VALUES ('${TEAM}','team','team_active',true); INSERT INTO raw_events(id,team_id,author_user_id,source,content_text,source_metadata) VALUES ('${EVENT}','${TEAM}','${USER}','web','Page','{"websiteScanId":"${SCAN}"}');`,
   );
 }, 60_000);
 afterEach(async () => {

@@ -16,7 +16,7 @@ await vi.mock(
         constructor(key: string, options: ConstructorParameters<typeof actual.PostHog>[1]) {
           super(key, {
             ...options,
-            disableCompression: true,
+            captureCompression: 'none',
             fetch: transport.fetch,
           });
         }
@@ -37,12 +37,7 @@ afterEach(async () => {
 
 describe('PostHog Node fixed-stream transport', () => {
   it('sends only approved application data plus mandatory SDK transport metadata', async () => {
-    transport.fetch.mockResolvedValue({
-      status: 200,
-      text: () => Promise.resolve(''),
-      json: () => Promise.resolve({}),
-      headers: { get: () => null },
-    });
+    transport.fetch.mockResolvedValue(Response.json({ results: {} }));
     const analytics = await (import(
       freshModuleUrl(import.meta.resolve('#src/analytics/posthog-node.js'))
     ) as Promise<typeof TestModule1>);
@@ -54,30 +49,30 @@ describe('PostHog Node fixed-stream transport', () => {
     );
 
     expect(transport.fetch).toHaveBeenCalledOnce();
-    const [url, options] = transport.fetch.mock.calls[0] as [
+    const [url, request] = transport.fetch.mock.calls[0] as [
       string,
-      { body: string; method: string },
+      RequestInit & { body: string },
     ];
-    expect(url).toBe('https://eu.i.posthog.com/batch/');
+    expect(url).toBe('https://eu.i.posthog.com/i/v1/analytics/events');
     expect(transport.fetch.mock.calls.map(([requestUrl]) => String(requestUrl))).not.toEqual(
       expect.arrayContaining([expect.stringContaining('/flags')]),
     );
-    expect(options.method).toBe('POST');
+    expect(request.method).toBe('POST');
+    expect(new Headers(request.headers).get('authorization')).toBe('Bearer ph-test');
 
-    const payload = JSON.parse(options.body) as {
-      api_key: string;
+    const payload = JSON.parse(request.body) as {
       batch: Record<string, unknown>[];
-      sent_at: string;
+      created_at: string;
     };
-    expect(Object.keys(payload).sort()).toEqual(['api_key', 'batch', 'sent_at']);
-    expect(payload.api_key).toBe('ph-test');
-    expect(typeof payload.sent_at).toBe('string');
+    expect(Object.keys(payload).sort()).toEqual(['batch', 'created_at']);
+    expect(typeof payload.created_at).toBe('string');
     expect(payload.batch).toHaveLength(1);
 
     const event = payload.batch[0];
     expect(Object.keys(event ?? {}).sort()).toEqual([
       'distinct_id',
       'event',
+      'options',
       'properties',
       'timestamp',
       'uuid',
@@ -88,18 +83,17 @@ describe('PostHog Node fixed-stream transport', () => {
     });
     expect(typeof event?.timestamp).toBe('string');
     expect(typeof event?.uuid).toBe('string');
+    expect(event?.options).toEqual({ process_person_profile: false });
     const properties = event?.properties as Record<string, unknown>;
     expect(Object.keys(properties).sort()).toEqual([
       '$geoip_disable',
       '$is_server',
       '$lib',
       '$lib_version',
-      '$process_person_profile',
       'surface',
     ]);
     expect(properties).toMatchObject({
       surface: 'solution_client_project_handoffs',
-      $process_person_profile: false,
       $geoip_disable: true,
       $is_server: true,
       $lib: 'posthog-node',

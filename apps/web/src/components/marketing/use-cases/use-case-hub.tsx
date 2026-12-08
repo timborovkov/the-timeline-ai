@@ -8,6 +8,8 @@ import {
   findUseCase,
   findUseCaseByRoute,
   USE_CASE_HUB,
+  USE_CASE_JOB_GROUPS,
+  USE_CASE_ROUTES,
 } from '@/components/marketing/use-cases/content';
 import { USE_CASE_PUBLIC_DOCUMENTS } from '@/components/marketing/use-cases/public-documents';
 import styles from '@/components/marketing/use-cases/use-case-hub.module.css';
@@ -24,20 +26,7 @@ function getHubDocument() {
 }
 
 const hubDocument = getHubDocument();
-const record = findUseCaseByRoute('/use-cases/work-record');
-const JOB_OUTCOMES: Record<string, string> = {
-  'work-record': 'Catch up without retracing every source.',
-  'communication-trail': 'Recover the decision and its reason.',
-  crm: 'Keep the customer context together.',
-  'task-board': 'Turn a commitment into a proposed task.',
-  'team-daily-log': 'See what moved, and what needs attention.',
-  'onboarding-and-repeat-questions': 'Continue across teammates and agent sessions.',
-};
-const JOB_GROUPS = [
-  { title: 'Understand what happened', slugs: ['work-record', 'communication-trail'] },
-  { title: 'Keep work moving', slugs: ['crm', 'task-board'] },
-  { title: 'Share the context', slugs: ['team-daily-log', 'onboarding-and-repeat-questions'] },
-] as const;
+const record = findUseCaseByRoute(USE_CASE_ROUTES.communicationTrail);
 
 export function UseCaseHubPage() {
   return (
@@ -61,10 +50,10 @@ export function UseCaseHubPage() {
 
       <MarketingContainer className={styles.directory}>
         <div id="choose-your-job" className={styles.directoryHeading}>
-          <h2>What do you need to move forward?</h2>
-          <p>Start with the job. Each view keeps the evidence connected.</p>
+          <h2>{USE_CASE_HUB.directoryHeading}</h2>
+          <p>{USE_CASE_HUB.directoryBody}</p>
         </div>
-        {JOB_GROUPS.map((group) => (
+        {USE_CASE_JOB_GROUPS.map((group) => (
           <section key={group.title} className={styles.group} aria-label={group.title}>
             <h3>{group.title}</h3>
             <div className={styles.jobs}>
@@ -73,8 +62,7 @@ export function UseCaseHubPage() {
                 if (!useCase) throw new Error(`Missing use case: ${slug}`);
                 return (
                   <Link key={useCase.route} href={useCase.route} className={styles.job}>
-                    <span className={styles.jobName}>{useCase.cardTitle}</span>
-                    <h4>{JOB_OUTCOMES[slug]}</h4>
+                    <h4>{useCase.cardTitle}</h4>
                     <p>{useCase.cardBody}</p>
                     <ArrowRight aria-hidden="true" className="size-5" />
                   </Link>
@@ -84,14 +72,13 @@ export function UseCaseHubPage() {
           </section>
         ))}
         <p className={styles.sharedRecord}>
-          Shared work memory, with source, time and visibility attached. Lasting changes wait for
-          your approval.
+          Shared work memory, with source, time and visibility attached.
         </p>
       </MarketingContainer>
 
       <MarketingCtaBand
         title="Start with the work you want to keep."
-        body="Choose one internal decision, capture its source, then ask why it was made and what changed. Review proposed record changes with their evidence."
+        body="Choose one internal decision, capture its source, then ask why it was made and what remains open."
       />
     </main>
   );

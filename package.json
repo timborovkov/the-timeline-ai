@@ -13,7 +13,7 @@
     "typecheck": "turbo run typecheck",
     "test": "bun scripts/testing/run.ts",
     "test:ci": "bun run test:e2e-env && bun run test:demo-fixture && bun run test:eval && bun run test:reconciliation-eval && bun run test:dist-imports",
-    "test:eval": "bun --conditions=development scripts/testing/run.ts src/agent/evals.test.ts src/agent/ask.test.ts src/agent/surface-evals.test.ts src/objects/summary-evals.test.ts src/task-categories/evals.test.ts src/team-scope.search.test.ts && bun --conditions=development scripts/testing/run.ts src/agent/mcp-evals.test.ts && bun --conditions=development scripts/testing/run.ts src/app/api/chat/route.test.ts && bun --conditions=development scripts/testing/run.ts src/workers/suggestions.evals.test.ts",
+    "test:eval": "bun --conditions=development scripts/testing/run.ts src/agent/evals.test.ts src/agent/ask.test.ts src/agent/surface-evals.test.ts src/objects/summary-evals.test.ts src/task-categories/evals.test.ts src/team-scope.search.test.ts && bun --conditions=development scripts/testing/run.ts src/app/api/chat/route.test.ts && bun --conditions=development scripts/testing/run.ts src/workers/suggestions.evals.test.ts",
     "test:task-category-eval:live": "TASK_CATEGORY_LIVE_EVAL=1 bun --conditions=development scripts/testing/run.ts src/task-categories/live-eval.test.ts --live",
     "test:freshness-eval:live": "FRESHNESS_LIVE_EVAL=1 bun --conditions=development scripts/testing/run.ts src/agent/freshness.live-eval.test.ts --live",
     "test:agent-eval:live": "AGENT_LIVE_EVAL=1 bun --conditions=development scripts/testing/run.ts src/agent/live-eval.test.ts --live",
@@ -21,13 +21,14 @@
     "test:proposal-engine:live": "PROPOSAL_ENGINE_LIVE_EVAL=1 bun --conditions=development scripts/testing/run.ts src/workers/proposal-engine.live-eval.test.ts --live",
     "test:transcribe-eval:live": "TRANSCRIBE_LIVE_EVAL=1 bun --conditions=development scripts/testing/run.ts src/workers/transcribe.live-eval.test.ts --live",
     "eval:transcription-quality:live": "TRANSCRIPTION_QUALITY_EVAL_LIVE=1 bun --conditions=development apps/worker/src/scripts/transcription-quality-eval.ts",
-    "test:reconciliation-eval": "bun --conditions=development scripts/testing/run.ts src/reconciliation/index.test.ts src/reconciliation/authority.test.ts src/reconciliation/dev-seed-contract.test.ts src/reconciliation/evals.test.ts src/reconciliation/live-artifacts.test.ts src/reconciliation/planner.test.ts src/reconciliation/production-sampling.test.ts src/reconciliation/stable-json.test.ts && bun --conditions=development scripts/testing/run.ts src/reconciliation/normalization.test.ts src/reconciliation/backfill.test.ts src/reconciliation/dashboard.test.ts src/reconciliation/mcp-capture.test.ts src/reconciliation/resolver.test.ts && bun --conditions=development scripts/testing/run.ts src/scripts/reconciliation-production-sampling.test.ts src/scripts/reconciliation-legacy-provenance.test.ts",
+    "test:reconciliation-eval": "bun --conditions=development scripts/testing/run.ts src/reconciliation/index.test.ts src/reconciliation/authority.test.ts src/reconciliation/dev-seed-contract.test.ts src/reconciliation/evals.test.ts src/reconciliation/live-artifacts.test.ts src/reconciliation/planner.test.ts src/reconciliation/production-sampling.test.ts src/reconciliation/stable-json.test.ts && bun --conditions=development scripts/testing/run.ts src/reconciliation/normalization.test.ts src/reconciliation/backfill.test.ts src/reconciliation/dashboard.test.ts src/reconciliation/resolver.test.ts && bun --conditions=development scripts/testing/run.ts src/scripts/reconciliation-production-sampling.test.ts src/scripts/reconciliation-legacy-provenance.test.ts",
     "test:reconciliation-eval:live": "RECONCILIATION_LIVE_EVAL=1 bun --conditions=development scripts/testing/run.ts src/reconciliation/live-eval.test.ts --live",
     "test:dist-imports": "bun run --filter @timeline/db build && bun run --filter @timeline/shared build && bun scripts/check-dist-imports.mjs",
     "test:e2e-env": "bun scripts/e2e-env.test.ts",
     "check:web-bundle": "bun scripts/check-web-bundle-hygiene.ts",
     "check:public-origin": "bun --cwd apps/web --no-env-file --conditions=development scripts/check-public-origin.ts",
     "e2e": "bun scripts/run-e2e-strict.ts",
+    "e2e:precompiled": "bun scripts/run-e2e-strict.ts --precompile-fixtures",
     "e2e:ui": "bun scripts/run-e2e-command.ts bun x --bun --no-install playwright test --ui",
     "e2e:prod-smoke": "bun scripts/run-e2e-prod-smoke.ts",
     "ops:restore-drill": "bun --no-env-file --conditions=development scripts/restore-drill.ts",
@@ -100,31 +101,31 @@
       "fast-copy": "4.1.0"
     },
     "postcss": {
-      "source-map-js": "1.2.2"
+      "source-map-js": "1.2.4"
     },
     "posthog-js": {
       "fflate": "0.4.9"
     }
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "3.1165.0",
+    "@aws-sdk/client-s3": "3.1183.0",
     "@happy-dom/global-registrator": "21.0.4",
-    "@playwright/test": "^1.65.0",
+    "@playwright/test": "^1.65.1",
     "@sentry/cli": "3.8.2",
     "@testing-library/react": "^16.3.3",
     "@timeline/db": "workspace:*",
     "@timeline/shared": "workspace:*",
     "@types/bun": "1.4.5",
     "@typescript/native": "npm:typescript@7.0.2",
-    "bullmq": "6.7.3",
+    "bullmq": "6.7.10",
     "drizzle-orm": "^0.45.4",
-    "eslint": "^10.14.0",
-    "eslint-config-prettier": "^10.1.8",
-    "knip": "^6.45.0",
-    "react-doctor": "^0.9.22",
-    "turbo": "^2.11.9",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "knip": "^6.49.0",
+    "react-doctor": "^0.9.23",
+    "turbo": "^2.11.13",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "typescript-eslint": "^8.72.2"
+    "typescript-eslint": "^8.74.0"
   },
   "engines": {
     "bun": ">=1.4.6"

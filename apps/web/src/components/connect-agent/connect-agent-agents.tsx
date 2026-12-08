@@ -4,7 +4,7 @@ import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ItemActionGroup } from '@/components/ui/item-actions';
-import { CONNECT_AGENT_HREF, mcpScopeLabel } from '@/lib/connect-agent-content';
+import { mcpScopeLabel } from '@/lib/connect-agent-content';
 
 export interface ConnectAgentGrant {
   id: string;
@@ -90,7 +90,6 @@ export function ConnectAgentAgents({
                   <form action={revokeMcpOAuthGrantAction}>
                     <input type="hidden" name="grant_id" value={grant.id} />
                     <input type="hidden" name="team_id" value={teamId} />
-                    <input type="hidden" name="return_to" value={CONNECT_AGENT_HREF} />
                     <Button type="submit" size="sm" variant="destructive">
                       Revoke
                     </Button>

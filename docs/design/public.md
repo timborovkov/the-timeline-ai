@@ -1,47 +1,33 @@
 # Public-site design patterns
 
-The public site helps small remote teams using AI agents understand shared work
-memory, why it is useful alongside direct tool connections, and how to try it on
-their internal work. The [product brief](../product-brief.md) owns the audience,
-positioning and working public copy. Preserve the official Timeline mark,
-Switzer typography, one lime signal, and source-backed explanations. Start free
-is the primary acquisition action; See it first links to the product tour.
-Warm paper and near-black are
-plain, theme-matched surfaces, without a grain overlay.
+The public site helps context-heavy small remote teams and their AI agents
+understand shared work memory and how to try it on internal work. The
+[product brief](../product-brief.md) owns positioning and the selected opening.
+Preserve the official Timeline mark, Switzer typography, one lime signal and
+source-backed explanations. Start free is the primary action; Take the tour
+opens the product walkthrough. Warm paper and near-black are plain,
+theme-matched surfaces.
 
 ## Landing narrative
 
-Use the
-[working opening and narrative](../product-brief.md#working-public-copy) from the
-product brief. Runtime copy and page composition implement this direction. Do not use an earlier headline or a customer-call
-example as a competing positioning rule.
+Use the selected “Context shouldn’t be a research project” opening. Explain the
+internal context problem, the shared-memory category and the difference from
+direct source connectors near the opening. Follow one failed backfill check
+through an internal decision to retain the old importer, an owner taking
+validation and a linked implementation merge. Keep the merge distinct from
+completed validation. Preserve the three-event walkthrough and current page
+structure; use-case links follow it and precede the closing action.
 
-Make the shared-memory category and the cost of reconstructing internal context
-clear before presenting the feature inventory. Explain the difference from
-connecting an agent directly to source tools in ordinary language near the
-opening. Show an internal decision, later progress and the remaining work through
-structured records, history and sources. Agent handoffs extend the memory; manual
-reporting is not the required source of its first value.
+People and agents use the same connected records, history and sources. Agent
+notes add attributed evidence on request or under a scoped reporting agreement.
+Describe applied history and review exceptions under current workspace policy.
+Customer preparation remains an additional use of the same memory. Screenshot
+captions must describe the actual captured UI, including the Northstar tour.
 
-Keep one coherent illustrative story and introduce it before a standalone answer
-panel. Capture options, questions, connected records, updates and handoffs
-demonstrate how people and agents use the same memory. Keep sources and approval
-boundaries explicit. Section headings carry the narrative without decorative
-numbered rails or repeated eyebrows. Source timestamps, citation numbers and
-actual process order remain meaningful metadata.
-
-The existing six-use-case overview appears once, immediately after intake. It
-presents linked job rows as uses of shared memory; lead the revised copy with
-internal work and keep customer preparation as an additional use. The intake
-section brings supported capture surfaces, document uploads and native connectors together as
-compact links. Frame the voice-note example around capturing updates, decisions
-and commitments for later retrieval and cited answers, rather than transcription
-as the primary benefit. Live MCP lookup and coming-soon connectors are not ingest options.
-The hero heading uses the available column width to keep the approved opening compact.
 The nine-source animation sits beside the hero copy, with the plain-language product
 introduction directly below. Use quiet curved paths and a slowly rotating wireframe record mesh;
 source logos and selected-source boundaries carry the meaning. The output is a
-compact record summary (“Decisions, progress & history” with “Sources attached”),
+compact record summary (“What changed & what’s next” with “Sources attached”),
 not a pair of button-like feature labels.
 Keep one diagram instance, a keyboard-accessible pause control, offscreen and
 hidden-tab suspension, and a static reduced-motion alternative. Extend source
@@ -56,60 +42,36 @@ only quiet static routes for reduced motion. Avoid continuous canvas rendering,
 blur filters and unrelated particles. Mobile stacks
 the diagram after the primary action without removing its source labels.
 
-AgentSetupCard is always visible beneath the hero actions in its compact variant.
-Use a short setup instruction, small official marks and the copyable command; do
-not put this signup/setup path behind a disclosure.
-The card explains agents retrieving shared work memory and contributing
-authorized notes. Connecting the agent alone does not establish automatic
-context injection or an ongoing reporting agreement. It shows official Claude,
-ChatGPT, Cursor, Grok, OpenClaw and Hermes marks, and keeps
-the copyable `Set up The Timeline - https://thetimeline.cc/llms.txt` command.
-It uses the landing tokens in both themes. At narrow widths the command takes a
-full row and the Copy control is at least 44px tall. Clipboard errors occupy
-their own line so the command remains selectable and readable.
+The homepage pairs one compact agent setup card with the illustrative Acme importer
+handoff. Link to the original context, attribute the progress note to its agent,
+and give the next person or agent a concrete check with evidence. Keep the
+official client marks and the selectable setup command. The example sits beside
+the introduction and setup at wide widths, then stacks before setup on phones.
+On narrow screens the command takes a full row and Copy stays at least 44px tall.
+The agents page gives the same command with an account prerequisite and a link to setup help.
 
-Existing Acme examples keep their people, source identifiers and outcomes
-coherent. The lead example follows an internal decision to retain the old importer until
-backfill validation passes, with an open task and a merged implementation. The
-product brief owns the positioning. Captured work stays inspectable by source and time. The
-complete cited answer keeps its source list visible alongside it on desktop and stacked
-on mobile; each source has its details in place. Numbered references are static
-labels matching those sources, not controls that require a modal or expansion.
-The Chat and Agent comparison uses the same question, concise answer and local
-source legend in two provider-neutral panels. Raw MCP tool calls and
-provider-specific setup belong on their dedicated pages.
-
-Explain connected records through the project, task or decision in the example
-and its history. People, companies and deals remain available views; the reader
-should understand shared memory before encountering a taxonomy of records. The
-conversation → suggestion → approval → record sequence keeps durable changes
-explicitly approval-backed. This is a product explanation, not customer proof.
-Audience copy leads with internal discussions, documents, tickets, code and agent
-work. Email, calls and customer context remain supported sources and uses.
-Updates are daily, without weekly framing.
-
-Homepage screenshot captions own their supporting copy: search guidance belongs
-with the timeline capture, approval guidance with the client record. Alternate
-copy and screenshots on desktop and stack them on phones. Keep one specific
-heading and short explanation per capture. The daily-update screenshot and trust
-summary have a clear gap. The trust summary presents capture, immutability,
-visibility and approval as flat evidence steps, with a direct Trust & Security
-link; it does not imply certification.
+The importer example keeps its source details visible alongside the answer on
+desktop and stacked on mobile. Numbered references match the visible source
+list. Genuine screenshots from other sample records are framed as separate
+product views. Alternate copy and screenshots on desktop, and stack them on
+phones. Put review guidance beside the relevant evidence and approval visuals.
 
 Secondary-page closing CTAs are open, compact copy-and-action rows, side by side on desktop and
 stacked on phones. Keep the action near the headline without repeated nested
 panels, decorative labels or first-run walkthroughs. The product tour and pricing signup disclosure own the first-run path: create a team, connect one capture source,
-then inspect a source-linked record or ask a question. Pricing leads with Start
-free and no card; its estimator is optional planning.
-The homepage closing action follows its heading and supporting paragraph in one
-left-aligned column. Keep the signed-in “Open your Timeline” button and the
-signed-out “Start free” button in the same position, with account and pricing
-notes below. Do not float the action in a separate right-hand column.
+then inspect a source-linked record or ask a question. Pricing leads with Start free and no card.
+The homepage closing panel pairs the heading and supporting paragraph on the
+left with a right-hand action column on wider screens. On phones, the action
+follows the copy in a single column. “Start free” and “Open your Timeline”
+share the same full-width button placement, with pricing and sign-in links
+below “Start free.”
 
 ## Evidence and motion
 
-Acme rollout is the canonical fictional public story across landing, connector
-and guide examples. Keep people, identifiers, records and outcomes coherent.
+The homepage uses the internal Acme importer/backfill illustration. The tour
+follows the Northstar handoff shown in the actual product screenshots.
+The Acme rollout supplies fictional context across connector and guide examples.
+Keep people, identifiers, records and outcomes coherent.
 Real captures may show a different named project; distinguish that screen from
 an adjacent story rather than implying a matching before/after result. Do not
 recast examples as customer testimonials or measured proof, and avoid repeating
@@ -121,76 +83,56 @@ explains provenance or hierarchy; backgrounds remain still. Evidence flows run
 only in view and pause offscreen. Reduced motion keeps the complete static
 explanation and hides decorative packets. Every moving packet follows the exact
 visible path; static paths and nodes do not compete with extra pulse animation.
-There are no playback controls in public diagrams. Scroll progress updates its
-own indicator, never an inherited property on the landing root.
+The homepage provides a pause control for its repeating motion. Scroll progress
+updates its own indicator.
 
 The complete four-stage loop lives on `/how-it-works`. Its inputs group
-conversations, meetings and documents, and delivery and incidents; five
-representative events lead to useful records and a compact assistant exchange
-across Web, Slack, Telegram and an own MCP agent. Permitted live CRM context,
-approval-backed changes and enabled MCP tool effects stay explicit. Wide layouts
+conversations, meetings and documents, and delivery and incidents. Three
+representative events lead to a record and a compact assistant exchange across
+web, Slack, Telegram, and a connected AI agent. Proposal review remains visible. Wide layouts
 use one row, medium layouts a 2 × 2 grid without decorative connectors, and
-narrow layouts stack stages. One-shot source-to-answer, external-agent and
-inbound-MCP diagrams retain their complete static paths without JavaScript.
+narrow layouts stack stages. One-shot source-to-answer and external-agent diagrams retain their complete static paths without JavaScript.
 
 ## Navigation and destinations
 
-The public header stays uncluttered: Product, Use cases, Integrations, Agents,
-and Pricing. Use cases and Integrations are `details` dropdowns on desktop and
-in the mobile menu. Expandable rows show a down chevron when collapsed and an up
-chevron when expanded; the mobile Menu overlay must not invert those icons.
-Escape closes the focused dropdown and returns focus to its own summary. In the
-mobile menu, dismiss a nested dropdown before dismissing the outer menu. Both
-levels dismiss on outside pointer interaction, focus departure, and navigation,
-including selecting the current route. Only one sibling group opens at a time.
-Dropdown destinations use two columns, with an emphasized overview and a named
-Agent tools group. Active child links identify the exact current page. The
-homepage scroll progress bar remains above the sticky header.
-Second-level nav popups use a hairline border, compact padding, and a short
-black-based shadow in light and dark mode rather than a large foreground glow.
-The Integrations dropdown is the hub, then Slack · Native sync and Telegram ·
-Capture, then Google Drive, GitHub, Linear, Monday.com, Sentry, then Connect
-MCP tools. Slack and Telegram keep those status labels so channel-history sync
-is not confused with deliberate capture. Other live destinations stay as plain
-product names. The menu does not list Jira or Notion as if they were native
-integrations. Coming-soon tools stay on the integrations directory and their
-pages, not in the header dropdown or footer Integrations column. How it works,
-Help, Trust, and head-to-head Compare pages remain in the footer. The footer is
-shared by the homepage and public shell: an official wordmark and short brand
-statement, followed by Product, Use cases, Integrations, and Resources columns.
-Resources contains help, contact, trust, the comparison hub, and a disclosure
-for individual comparisons. Product tour lives under Product. GitHub and the
-session-aware account action sit in the brand row; copyright, Terms, Privacy,
-Cookies, and Cookie settings have their own bottom rail. Auth-neutral shells
-omit account actions. The footer uses sentence-case Switzer labels and two
+The public header has Product, Use cases, Integrations, Pricing, and Resources.
+Product opens How it works, Product tour, and AI agents. Use cases leads to
+Customer calls, Catching up, Decisions, Follow-ups, and Handoffs. Resources opens
+Guides, Help & setup, Compare, FAQ, and Security & privacy. Help links directly to `/help`. Integrations and Pricing link
+directly to their hubs. Desktop and mobile share this hierarchy. Escape closes
+the focused disclosure and returns focus to its summary. The mobile disclosure
+dismisses nested groups before the outer menu. Dropdowns and the outer menu close
+on outside pointer interaction, focus departure, or navigation. Exact child links
+mark the current page.
+
+The shared footer keeps the Product, Use cases, Integrations, and Resources
+columns. It links to feature details, handoffs, connector setup, questions,
+comparisons, enterprise contact, support, and self-hosting. `/faq` gathers the
+existing pricing, how-it-works, and use-case answers; it does not add a second
+FAQ list. GitHub and the session-aware
+account action sit in the brand row. Legal and cookie controls use the bottom row.
+The footer uses sentence-case Switzer labels and two
 columns on phones, with 44px-tall link and cookie-setting targets. Mobile homepage scenes keep 48px vertical padding;
 the hero starts at 40px and stacks its evidence example below the opening copy.
+Features are explained within How it works. Person-based catch-up belongs in
+the daily-update use case, and client handoffs belong in the handoff use case.
+Their former URLs permanently redirect, including Markdown counterparts.
+Sales/search comparisons stay accessible from Compare rather than global navigation.
+
 `/compare` is a
 thin hub for head-to-head pages versus Day AI, Folk, Glean, Geekbot, Suda,
-MemoryCrow, and Achiral. Those pages keep the honest “vs” framing and also
-target “[competitor] alternatives” on the existing URLs rather than extra
-doorway routes; every competitor fact cites and links that competitor's own
-site. Notion stays under Integrations, never as a vs page.
-Works-with pages live under `/integrations` (Linear, Jira, Notion, HubSpot,
-Attio, Pipedrive), not under Compare: Linear has native ingest, Jira and Notion
-explain hosted MCP lookup and link to `/integrations/mcp`, and HubSpot, Attio,
-and Pipedrive native ingest is coming soon. `/integrations/mcp` is the general
-guide for connecting third-party MCP servers to The Timeline Agent, distinct
-from `/agents`. Retired `/compare/{hubspot,jira,linear,notion}` URLs
-permanent-redirect to the matching integrations page.
+MemoryCrow, Achiral, GBrain, and Granola. Those pages compare workflows on their existing URLs, without extra keyword-swapped
+pages or stuffed hero copy. Every competitor fact cites and links the competitor’s
+own site. Notion stays under Integrations, never as a vs page.
+Works-with pages live under `/integrations` (Linear, Notion, HubSpot, Granola). Linear and Notion have native capture. Both appear in the homepage intake list. The Notion page links
+directly to its source panel in Connections. Granola uses the [official spiral icon](https://www.granola.ai/favicon/favicon.svg) from its website across public pages and connection settings. Its setup page uses the same layout with a Connect action and anchored setup, sharing, history, webhook and connection-management sections. Its comparison, Help and directory links lead to that setup owner; Granola appears alongside the other native integrations. Its workflow guide follows a meeting commitment across email, Slack and delivery activity; API-key instructions remain on the integration page, and team-sharing and retention details sit beside folder selection in the walkthrough.
+Unimplemented integrations have no public listings or setup pages. The retired MCP guide and `/compare/jira` redirect to the integration directory. Retired `/compare/{hubspot,linear,notion}` URLs permanent-redirect to the matching integrations page.
 
-Use-case pages extend this story for six jobs from one record: work record,
-team daily log, communication trail, CRM, task board, and onboarding and repeat
-questions. They live under `/use-cases`, appear in the public Use cases menu,
-and are registered for sitemap and LLM discovery. `/compare` remains an
-indexable vs-only hub reachable from the footer. `/agents` leads with agents as
-teammates who read the team’s cited context and write updates back, plus the
-copyable AgentSetupCard. Retired solution URLs
-`/solutions/weekly-project-updates` and `/solutions/crm-context-from-team-activity`
-permanent-redirect to the matching use-case pages. Client project handoffs remain
-at `/solutions/client-project-handoffs` with related use-case links. `/product-tour`
-is a screenshot walkthrough linked from the home hero as See it first and from
-pricing; `/integrations/telegram` is the public Telegram capture page. Product
+The old work-record route redirects to How it works and the old CRM routes
+redirect directly to Customer calls. The homepage explains an internal backfill problem and importer decision; the tour follows the fictional Northstar handoff through real product
+captures. The homepage hero’s
+secondary action opens the tour and provides a placement for a founder
+recording when one is available. Product
 screenshots live in `apps/web/public/marketing/screenshots` under the filenames
 referenced by the public screenshot inventory. Each public slot has matching `<stem>-light.png`
 and `<stem>-dark.png` twins from the same fictional seed and framing. The
@@ -209,53 +151,47 @@ frame. The
 homepage shows proof shots in alternating split rows (screenshot beside the
 copy, stacked on small screens): voice notes, work record, stored cited Ask
 answer, client record, and daily update. On small screens those landscape
-frames retain the same 16×10 aspect ratio. `/agents` pairs the current Agent
-tools screen with a read-out / write-in diagram for external agents.
-`/integrations/mcp` has a
-separate inbound live-lookup diagram for The Timeline Agent calling third-party
-MCP tools. `/use-cases` puts the six linked jobs first, grouped into Understand what
-happened (work record and communication trail), Keep work moving (CRM and task
-board), and Share the context (team daily log and onboarding). Each group has
-an aligned heading and two descriptive link rows, followed by one shared-record
-explanation. Do not repeat the chooser as a second diagram. Referenced screenshot files are
+frames retain the same 16×10 aspect ratio. `/agents` pairs the Agent tools screen with an example of an external agent reading and contributing. The use-case hub groups catch-up and decisions, follow-through, and
+picking up work. Referenced screenshot files are
 inventory-tested so a missing asset fails CI instead of shipping as a silent
 placeholder. Public screenshot URLs carry a hash of the committed PNG bytes so recaptures invalidate optimized variants. Ask
 captures are stored examples; captions explain the pictured workflow without
 repeated demo disclaimers or implementation noise.
-Visible copy must stay consistent with deliberate capture, source-linked claims,
-daily (not weekly) updates, and human review before inferred durable workspace
-changes. Do not claim WhatsApp, Teams chat, or Slack Connect.
+Explain automatic capture within configured source scope and optional explicit
+capture. Describe the daily update where it is pictured. Eligible routine
+changes can apply under workspace policy and appear in history. Changes that
+need a decision go to Approvals. Do not claim WhatsApp, Teams chat, or Slack Connect.
 
 Public pages use responsive Switzer display headings, readable body copy and
-Commit Mono for source metadata. Plain warm surfaces and deliberate whitespace
+Commit Mono for source metadata. The root layout preloads `/fonts/switzer`
+with `font-display: swap` so marketing heroes can paint in Switzer instead of
+the system fallback. Acquisition pages share one heading scale:
+H1 is Switzer 600, section H2 is Switzer 500, and card headings are Switzer
+500. Those weights live in `--public-h1-weight`, `--public-h2-weight`, and
+`--public-card-heading-weight`, applied through `public-heading.module.css`
+(`.h1`, `.h2`, `.cardTitle`) and the matching CSS-module title classes. Do not
+override them with one-off `font-semibold` or `font-medium` on headings. Plain warm surfaces and deliberate whitespace
 separate page jobs without repeating the authenticated application's density. Motion must explain provenance or
 hierarchy, use transforms and opacity, and opt in only under
 `prefers-reduced-motion: no-preference`; the default HTML is a complete static
 narrative. Public pages still use one lime signal, hairline structure, and no
-decorative AI gradients. Connector references distinguish native ingestion
-(GitHub, Linear, Google Drive, Monday.com, Slack, and Sentry), hosted live MCP
-access, local-desktop MCP access, and planned support. Local-desktop entries
-must never imply they connect from hosted Timeline; planned integrations remain clearly unavailable; links to explanatory pages
-must not suggest that the connection itself can be enabled. The landing claim owns the largest display
+decorative AI gradients. Connector references cover implemented integrations and state any remaining availability limits. Links to explanatory pages must not suggest that the connection itself can be enabled. The landing claim owns the largest display
 scale. Integration directory and connector-detail titles use a subordinate,
 capped display scale so long provider headlines preserve the first viewport's
 explanation and evidence.
 Review dates, implementation labels and indexing state belong in metadata and
 the typed content manifest. Visible capability labels explain the available
-connection: native sync, live lookup, local-only access or coming later.
-Public copy explains the same truth through customer actions and constraints:
-what enters the record, what is looked up only on request, what requires local
-setup, and what cannot be connected yet.
-The integration directory is a chooser before a guide. Three prominent local
-links lead to capture, native sync and live lookup, with a subordinate link
-to planned integrations. Telegram
+connection and its capture scope. The directory links to capture and native sync. Telegram
 and Slack conversation capture lead the compact capture rows; email forwarding,
 meeting transcripts, ingest webhooks and websites remain available with their
 existing boundaries. Capture details and limits stay in closed native
-disclosures. Six native provider connectors have descriptive rows with visible
-Native sync labels. Live lookup and planned integrations have distinct groups;
-Local-desktop and complete provider lists use disclosures. Provider detail pages
+disclosures. Native provider connectors have descriptive rows with visible Native sync labels. Only implemented integrations appear in the directory. Provider detail pages
 supply the specific evidence examples; the directory prioritizes finding a source.
+The capability overview gives native sync and activity capture
+one short column each on wider screens, with coverage and permission details
+grouped below. On phones both groups stack in reading order. Keep the provider
+limits one link away and explain that connected Slack channels and Telegram
+groups capture new activity automatically.
 
 Slack conversation capture and selected-channel history sync remain separate
 contracts. Generic ingest webhooks are evidence-only; meeting capture stores
@@ -283,23 +219,16 @@ account actions rather than guessing the visitor's session state.
 The landing main landmark remains focusable for skip navigation but suppresses
 the browser's page-sized focus outline; interactive controls retain their focus indicators.
 The agent setup card and evidence ledger are labelled sections within the landing main content.
-The masthead exposes five primary destinations in this order:
-Product (`/`), Use cases (`/use-cases`), Integrations (`/integrations`), Agents (`/agents`),
-and Pricing (`/pricing`). Desktop headers show them directly; below the hamburger
-breakpoint the top bar keeps only the wordmark, `Start free`, and a far-right
-native menu disclosure (icon-only hamburger, stable accessible name `Menu`, no
-border box, focus ring retained). `Sign in` moves into that disclosure (still
-server-rendered and usable without JavaScript via native `<details>`). At phone
-widths the header theme control also moves into the disclosure instead of
-disappearing, and the disclosure closes after link activation or a
-persisted-layout route change. The shared footer repeats the
-primary destinations alongside How it works, Resources, and a legal/privacy
-rail. The current destination uses `aria-current="page"`.
+Below the hamburger breakpoint the top bar keeps the wordmark, GitHub icon,
+primary account action, and a far-right native disclosure with the accessible name
+`Menu`. Keep the focus ring. Sign in and the theme control move into the
+disclosure at phone widths.
 Native connector labels on the landing page link to their integration detail
 pages, while native source badges in public walkthroughs link back to the same
-provider truth. The landing hero and public navigation also link directly to
-the project's source on GitHub; the
-public help shell and developer docs repeat that path. Legal pages use the
+provider truth. The hero’s GitHub icon, link label, and external arrow sit in
+one compact row aligned with the primary actions. In the shared header the
+GitHub icon sits next to the theme and account controls. The public help shell
+and developer docs also link to the source repository. Legal pages use the
 shared public shell at reading width (65–70ch).
 Public pricing copy explains plans, usage costs, and billing terms in customer language. Keep sandbox rollout status, implementation terminology, and internal launch assumptions in setup documentation rather than the pricing page.
 
@@ -403,50 +332,16 @@ Foundations and shared components: [design system](../../design.md).
 
 ### Public pricing
 
-A compact no-card introduction leads directly to four catalog-backed plans.
-Distinguish the platform fee from usage charges at the price, show included
-members and pooled usage credit, and keep Free/PAYG monthly allowances visible
-below the plans. The plan grid uses four columns on wide screens, two on tablet
-and one on phones. No repeated plan-name eyebrows or recommended-plan badge.
-The optional signup walkthrough is a disclosure; Enterprise is a quiet contact
-block that links to `/contact/enterprise` (not general support) and may mention
-managed on-premise plus self-hosting from the public source-available repository
-under Elastic License 2.0. Follow the estimator with complete comparison,
-spending boundaries, billing-focused questions and a final Start free action.
-When calculator usage exceeds every self-serve plan, the breakdown links the
-same Enterprise enquiry path with the current estimate as query-param context.
-
-Comparison tables have row/column scopes, a keyboard-focusable labelled scroll
-region, a mobile scroll hint and a sticky row-label column. Billing copy makes
-clear that spend caps exclude platform fees and tax, commitment credit is
-applied after the cap check, and capacity limits are separate.
-
-### Public pricing calculator
-
-The pricing Usage section compares PAYG, Team and Business through paired native
-sliders and exact number fields. Example starting-point presets (for example a
-five-person client team, a Slack-heavy engineering team, and a meeting-heavy
-delivery team) fill the fields and stay editable; they are labelled as examples,
-not quotes. Do not repeat those values in a separate activity breakdown panel.
-At most one short muted line states catalog unit assumptions (website pages and
-email units), with no per-question euro figure. A labelled editable example
-renders on the server. Desktop inputs sit beside a single hairline results panel;
-mobile stacks them with a compact selected-plan estimate that stays visible while
-editing. Number inputs and slider targets are at least 44px high. Reset restores
-the default usage example and Pay as you go selection. Invalid inputs suppress
-all estimates. Plan totals share one border with the selected breakdown underneath
-— no nested cards or extra plan-card chrome. PAYG shows native allowances per
-meter; Team and Business show a pooled usage-credit deduction. Capacity warnings
-exclude unsuitable plans from the lowest-estimated-cost badge. Accepted sources
-live in Advanced usage with their value visible when closed. Metadata stays at
-the 12px floor. Rates and workspace eligibility remain in the closed How this
-estimate works disclosure. Inputs stay local; the calculator neither changes
-billing nor collects telemetry.
-
-Website scanning is an optional, closed disclosure in the pricing calculator. Expanded controls use a two-column grid and show one monthly page/unit subtotal; calculation assumptions are a secondary disclosure. The website feature page leads with the benefit and a concrete five-page price example, followed by three short benefits and expandable setup, limits, billing, and retention details.
+A no-card introduction leads to Free, Team and Enterprise. Show Team’s monthly
+USD price per member and link Enterprise to `/contact/enterprise`. The three
+columns stack on small screens. Explain shared Included usage and the default
+processing pause near the plans. Link to billing help for methodology and
+fair-use limits. Keep the FAQ focused on purchase and account questions.
 
 The homepage hero disclosure, `/agents` page, agent help page, and authenticated Connect
-your agent screen share AgentSetupCard and its generic llms.txt setup command. Client-specific setup starts
+your agent screen share AgentSetupCard and its generic llms.txt setup command. The card
+shows Claude, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok, OpenClaw, and
+Hermes marks. Client-specific setup starts
 closed. Long agent instructions remain copyable payloads, never a visible Codex
 text wall; advanced setup and access explanations are optional disclosures.
 
@@ -466,41 +361,43 @@ Do not add numeric section rails when
 sequence does not explain the work.
 
 Use-case details pair a clear outcome and acquisition action with a readable,
-semantic example of the work: chronology, daily update, agreement, customer,
-proposed task or handoff. Examples are labelled illustrative and never imitate
+semantic example of the work: chronology, daily update, person-filtered record, agreement,
+customer, proposed task or handoff. Examples are labelled illustrative and never imitate
 clickable product controls. Preserve approval and visibility boundaries in the
-example; CRM explicitly distinguishes Timeline records from planned external
-CRM sync. A full-width, theme-matched product capture follows the explanation,
+example; CRM distinguishes Timeline records from supported external pipeline sync. A full-width, theme-matched product capture follows the explanation,
 with further captures and FAQs supporting the specific use case. Keep complete
 screenshot frames. The fictional Acme examples and Northstar product captures
 remain separate. Source entries may arrive once with a brief transform/opacity
 sequence; content is visible by default and reduced motion is static.
 
 Integration details use short benefit headlines, explicit capability labels and
-provider-specific evidence previews. Native sync, deliberate capture, live MCP
-lookup and planned integrations must be distinguishable in the first viewport.
+provider-specific evidence previews. Native sync and deliberate capture must be distinguishable in the first viewport.
 Provider setup and recovery belong in anchored sections after the value and
 example; do not duplicate raw errors or OAuth prerequisites in the hero.
 Native pages preserve captured-record lists, provider ownership, permissions,
 limits, recipes and FAQ content. Questions are one way to use the work record,
 not the whole pitch. Planned integrations show Today and Planned alongside the
 introduction and link to available sources, never an unavailable connect flow.
-MCP introduces live lookup beside the hero and keeps inbound tools separate
-from external agents reading Timeline. Websites shows capture history before
+Websites shows capture history before
 its concrete scan price. Related tools use compact rows with readable status.
 
 The use-case hub pairs its introduction with an illustrative shared record,
-then groups six distinct outcomes by the visitor’s job. The integrations hub
-leads with capture, native history and live-lookup choices, followed by a
+then leads with five concrete jobs. Each link has one job title and a short
+outcome, without a second tagline. The integrations hub
+leads with capture, native history choices, followed by a
 compact two-column directory that stacks on mobile. Planned support is
 subordinate and explicitly unavailable. Keep complete capture boundaries in
 native disclosures; do not use long connector introductions as directory copy.
 
-Agents keeps its copyable setup command visible beside the introduction and a
-read/contribute example. Notes add evidence, not canonical changes. The
-connection screenshot supports access instructions below; manual commands,
-scopes and key details belong in an optional disclosure. Keep the distinction
-between external agents reading Timeline and Timeline looking up external tools.
+Agents follows one illustrative Acme importer task from retrieved context to an
+attributed progress note, then offers one copyable setup command. Notes add evidence, not canonical changes. Manual commands, scopes and key details belong in `/help/agents` and machine
+setup documents. Show how external agents can read and contribute to Timeline.
+How it works follows one reported problem from capture to a linked task, a cited
+answer and a later correction. The product tour follows one demo project through
+source, project, task and handoff views; captions describe the evidence actually
+shown. Native connector pages lead with one worked scenario. Keep supported-record
+inventories and customer-relevant limits in disclosures beside concise setup steps.
+Put detailed recovery mechanics in the Help reference and link directly to each provider. Do not repeat the scenario in recipe grids or question lists.
 Native connector pages retain local section links. Telegram, MCP guides,
 works-with pages and Trust keep a compact reading rhythm. Keep one idea per paragraph and
 avoid repeating capture, approval and citation explanations. Policy detail uses
@@ -526,34 +423,45 @@ persistent button with the footer links' typography and treatment.
 
 ### Guides directory
 
-`/guides` is the public directory for cross-tool walkthroughs. Use the shared
+`/guides` is the public directory for cross-tool walkthroughs, including Slack
+and Telegram capture workflows. Use the shared
 editorial shell, a short introduction and a responsive guide-card grid. Each
 card draws its title, outcome and integrations from the editorial guide model,
 and its visible last-reviewed date from the public-document metadata. No search
-or filters are needed for the current collection. Guides may include selectable
-plain-text templates, clearly labelled fictional worked examples, and
-authoritative setup references. Templates and examples remain server-rendered
-and are included in machine-readable discovery. The footer Resources column
-links to Guides. Article breadcrumbs use Home → Guides → Article, with a Browse
-all guides link beside related walkthroughs. `/how-it-works` remains the product
-explanation; existing article URLs remain canonical.
+or filters are needed for the current collection. Guides answer a reader’s question with a short explanation and a worked example.
+Group the directory by catching up, recovering decisions, handing over and agent
+context. A guide uses only the sections its topic needs: a decision history,
+checklist, conversation, product view or source-to-answer diagram. Comparison
+tables are optional. Do not require a second hero answer, field inventory,
+source-card grid or “Output” column. Keep setup steps short and link to the
+owning help page for troubleshooting. Related links are limited to two guides;
+help, Trust and How it works are quiet links beside one closing CTA.
+
+Comparison pages use the same public type and spacing with a concise side-by-side
+workflow table. Keep first-party references and review dates in a disclosure.
+Give each product a practical fit statement. Lead the directory with shared
+context, meetings and updates; adjacent sales/search evaluations are secondary.
+Keep established URLs until traffic and backlink evidence supports retirement.
+
+Slack, Telegram and updates each have a task-focused setup guide in Help. State
+chat audience boundaries before people bind a group or enable shared delivery.
+Markdown summaries are explicitly labelled as abridged and link to the complete
+HTML page; legal summaries are never presented as the policy itself.
 
 ## Search and social previews
 
-The [product brief](../product-brief.md) owns positioning and working public copy.
-Shared implemented homepage strings live in
-`apps/web/src/lib/product-positioning.ts`. Use that source for the hero, root
-metadata defaults, manifest and homepage registry entry. When revising the copy,
-carry the same meaning into search/social previews and machine-readable summaries.
+Shared homepage positioning lives in `apps/web/src/lib/product-positioning.ts`.
+Use it for the hero, root metadata defaults, manifest and homepage registry entry.
 Specialized pages retain their own search intent and capability boundaries in the
 [public document registry](../public-site-registry.md).
 
 OG and Twitter cards share the 1200 × 630 format, the official mark, Switzer,
-near-black background, and lime emphasis. The default artwork presents the
-shared work memory. Pricing, Product tour, and selected guides use their own
-headlines and show the options or steps covered on the page. Static social
-font subsets and their generation instructions live
-in `apps/web/public/fonts/switzer/SOCIAL-FONTS.md`.
+near-black background, and lime emphasis. Every public HTML page sets `og:image`
+and `twitter:image` to a unique `/social/<id>` PNG that shows that page's title
+and section label. Pricing, Product tour, and selected guides also show the
+options or steps covered on the page. `/opengraph-image` remains the fallback
+for routes without a public document. Static social font subsets and their
+generation instructions live in `apps/web/public/fonts/switzer/SOCIAL-FONTS.md`.
 
 ## Invitation recovery
 

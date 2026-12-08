@@ -3,7 +3,12 @@ import { join } from 'node:path';
 
 import { ImageResponse } from 'next/og';
 
-import { PUBLIC_SOCIAL_CARDS } from '@/lib/public-social-cards';
+import {
+  findPublicSocialCardById,
+  PUBLIC_SOCIAL_CARDS,
+  socialCardTitleFontSize,
+  type PublicSocialCard,
+} from '@/lib/public-social-cards';
 
 export const dynamic = 'force-static';
 export const dynamicParams = false;
@@ -18,14 +23,58 @@ export function generateStaticParams() {
   return PUBLIC_SOCIAL_CARDS.map(({ id }) => ({ id }));
 }
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const card = PUBLIC_SOCIAL_CARDS.find((candidate) => candidate.id === id);
-  if (!card) return new Response(null, { status: 404 });
+function BrandMark({ brand }: { brand: string }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 28, fontWeight: 600 }}>
+      <img alt="" width={42} height={42} src={`data:image/png;base64,${brand}`} />
+      The Timeline
+    </div>
+  );
+}
 
-  const [regular, semibold, brand] = await cardAssets;
+function FeaturedSteps({ card }: { card: PublicSocialCard }) {
+  const steps = card.steps;
+  const markers = card.markers;
+  if (!steps || !markers) return null;
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        width: 416,
+        gap: 10,
+        padding: 22,
+        border: '1px solid #37402e',
+        borderRadius: 18,
+        background: '#11170f',
+      }}
+    >
+      <div style={{ color: '#b5f754', margin: '2px 0 10px', fontSize: 22 }}>{card.label}</div>
+      {steps.map((step, index) => (
+        <div
+          key={step}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 14,
+            padding: '14px 13px',
+            borderRadius: 8,
+            color: index === 2 ? '#b5f754' : '#f1f0e3',
+            background: index === 2 ? '#26371a' : '#1b2217',
+            fontSize: 24,
+          }}
+        >
+          <span style={{ color: '#b5f754', width: 52, fontSize: 18 }}>{markers[index]}</span>
+          <span>{step}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
-  return new ImageResponse(
+function SocialCardMarkup({ card, brand }: { card: PublicSocialCard; brand: string }) {
+  const featured = Boolean(card.steps);
+  return (
     <div
       style={{
         display: 'flex',
@@ -39,70 +88,62 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         fontFamily: 'Switzer',
       }}
     >
-      <div
-        style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 28, fontWeight: 600 }}
-      >
-        <img alt="" width={42} height={42} src={`data:image/png;base64,${brand}`} />
-        The Timeline
-      </div>
-      <div
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 56 }}
-      >
-        <div
-          style={{
-            width: 560,
-            fontSize: 73,
-            fontWeight: 600,
-            lineHeight: 1.04,
-            letterSpacing: '-0.04em',
-          }}
-        >
-          {card.title}
-        </div>
+      <BrandMark brand={brand} />
+      {featured ? (
         <div
           style={{
             display: 'flex',
-            flexDirection: 'column',
-            width: 416,
-            gap: 10,
-            padding: 22,
-            border: '1px solid #37402e',
-            borderRadius: 18,
-            background: '#11170f',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 56,
           }}
         >
-          <div style={{ color: '#b5f754', margin: '2px 0 10px', fontSize: 22 }}>{card.label}</div>
-          {card.steps.map((step, index) => (
-            <div
-              key={step}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 14,
-                padding: '14px 13px',
-                borderRadius: 8,
-                color: index === 2 ? '#b5f754' : '#f1f0e3',
-                background: index === 2 ? '#26371a' : '#1b2217',
-                fontSize: 24,
-              }}
-            >
-              <span style={{ color: '#b5f754', width: 52, fontSize: 18 }}>
-                {card.markers[index]}
-              </span>
-              <span>{step}</span>
-            </div>
-          ))}
+          <div
+            style={{
+              width: 560,
+              fontSize: socialCardTitleFontSize(card.title),
+              fontWeight: 600,
+              lineHeight: 1.04,
+              letterSpacing: '-0.04em',
+            }}
+          >
+            {card.title}
+          </div>
+          <FeaturedSteps card={card} />
         </div>
-      </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 28, maxWidth: 1070 }}>
+          <div style={{ color: '#b5f754', fontSize: 24, fontWeight: 600 }}>{card.label}</div>
+          <div
+            style={{
+              fontSize: socialCardTitleFontSize(card.title),
+              fontWeight: 600,
+              lineHeight: 1.06,
+              letterSpacing: '-0.04em',
+            }}
+          >
+            {card.title}
+          </div>
+        </div>
+      )}
       <div style={{ display: 'flex', fontSize: 22, color: '#b6baaa' }}>thetimeline.cc</div>
-    </div>,
-    {
-      width: 1200,
-      height: 630,
-      fonts: [
-        { name: 'Switzer', data: regular, weight: 400, style: 'normal' },
-        { name: 'Switzer', data: semibold, weight: 600, style: 'normal' },
-      ],
-    },
+    </div>
   );
+}
+
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const card = findPublicSocialCardById(id);
+  if (!card) return new Response(null, { status: 404 });
+
+  const [regular, semibold, brand] = await cardAssets;
+
+  return new ImageResponse(<SocialCardMarkup card={card} brand={brand} />, {
+    width: 1200,
+    height: 630,
+    fonts: [
+      { name: 'Switzer', data: regular, weight: 400, style: 'normal' },
+      { name: 'Switzer', data: semibold, weight: 600, style: 'normal' },
+    ],
+  });
 }

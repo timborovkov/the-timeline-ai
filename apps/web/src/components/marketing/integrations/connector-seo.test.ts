@@ -23,11 +23,13 @@ describe('connector structured data', () => {
     expect(serialized).toContain(connector.capturedRecords[0]);
   });
 
-  it('lists only the six published native connectors in the directory graph', () => {
+  it('lists the published native connectors in the directory graph', () => {
     const serialized = JSON.stringify(directoryStructuredData('https://timeline.test'));
-    expect(serialized).toContain('numberOfItems\":6');
+    expect(serialized).toContain('numberOfItems\":9');
     expect(serialized).toContain('/integrations/google-drive');
-    expect(serialized).not.toContain('/integrations/notion');
+    expect(serialized).toContain('/integrations/notion');
+    expect(serialized).toContain('/integrations/granola');
+    expect(serialized).not.toContain('/integrations/jira');
   });
 
   it('escapes characters that could break the JSON script boundary', () => {

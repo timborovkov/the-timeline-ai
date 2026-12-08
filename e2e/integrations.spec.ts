@@ -4,7 +4,7 @@ import { encryptJson } from '@timeline/shared/crypto';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { getDbClient } from '@timeline/db';
 
-import { signIn, waitForPost } from './helpers.js';
+import { newSignedInContext, newSignedInPage, signIn, waitForPost } from './helpers.js';
 import { E2E_PREFIX, e2eTeam, e2eUsers } from './test-data.js';
 
 const SEED_PREFIX = `${E2E_PREFIX} integration health`;
@@ -44,7 +44,7 @@ async function cleanupIntegrationHealthSeed(): Promise<void> {
   `;
   await sql`
     DELETE FROM provider_connections
-    WHERE owner_user_id = ${e2eUsers.owner.id}
+    WHERE owner_user_id = ${e2eUsers.member.id}
       AND external_account_id LIKE ${`${EXTERNAL_PREFIX}%`}
   `;
 }
@@ -74,7 +74,7 @@ async function seedIntegrationHealthState(): Promise<void> {
     )
     VALUES (
       ${githubConnectionId},
-      ${e2eUsers.owner.id},
+      ${e2eUsers.member.id},
       'github',
       ${`${SEED_PREFIX} GitHub connection`},
       ${`${EXTERNAL_PREFIX}-github-account`},
@@ -224,7 +224,7 @@ async function cleanupIntegrationManageSeed(): Promise<void> {
         )
         OR provider_connection_id IN (
           SELECT id FROM provider_connections
-          WHERE owner_user_id = ${e2eUsers.owner.id}
+          WHERE owner_user_id = ${e2eUsers.member.id}
             AND external_account_id LIKE ${`${MANAGE_EXTERNAL_PREFIX}%`}
         )
       )
@@ -241,7 +241,7 @@ async function cleanupIntegrationManageSeed(): Promise<void> {
   `;
   await sql`
     DELETE FROM provider_connections
-    WHERE owner_user_id = ${e2eUsers.owner.id}
+    WHERE owner_user_id = ${e2eUsers.member.id}
       AND external_account_id LIKE ${`${MANAGE_EXTERNAL_PREFIX}%`}
   `;
 }
@@ -419,7 +419,7 @@ async function seedIntegrationManageState(): Promise<{
     VALUES
       (
         ${firstConnectionId},
-        ${e2eUsers.owner.id},
+        ${e2eUsers.member.id},
         'github',
         ${`${MANAGE_PREFIX} first GitHub connection`},
         ${`${MANAGE_EXTERNAL_PREFIX}-github-first`},
@@ -430,7 +430,7 @@ async function seedIntegrationManageState(): Promise<{
       ),
       (
         ${secondConnectionId},
-        ${e2eUsers.owner.id},
+        ${e2eUsers.member.id},
         'github',
         ${`${MANAGE_PREFIX} second GitHub connection`},
         ${`${MANAGE_EXTERNAL_PREFIX}-github-second`},
@@ -741,8 +741,7 @@ async function clickSourceCheckbox(sourceCard: Locator, label: string): Promise<
 }
 
 async function openProviderDetails(page: Page, label: string): Promise<Locator> {
-  const overlay = page.getByRole('button', { name: `Open ${label} details` });
-  await overlay.click({ force: true });
+  await page.getByRole('link', { name: `Open ${label} details`, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: label });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -829,7 +828,7 @@ test('Telegram settings admins can generate tokens, revoke tokens, and unbind gr
   await signIn(page, e2eUsers.owner.email);
 
   await page.goto('/app/team/telegram');
-  await expect(page).toHaveURL(/\/app\/sources#telegram/);
+  await expect(page).toHaveURL(/\/app\/connections\/sources#telegram$/);
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
   const telegram = page.getByRole('dialog', { name: 'Telegram' });
   await expect(telegram).toBeVisible();
@@ -875,6 +874,46 @@ test('Telegram settings admins can generate tokens, revoke tokens, and unbind gr
   await expect.poll(telegramBoundGroupTitles).toEqual([]);
 });
 
+test('Connections tabs keep the directory mounted and restore each search through history', async ({
+  browser,
+}) => {
+  const context = await newSignedInContext(browser, 'member', {
+    viewport: { width: 320, height: 720 },
+  });
+  const page = await context.newPage();
+  await page.goto('/app/connections/sources');
+  const sourceSearch = page.getByRole('searchbox', { name: 'Search sources' });
+  await sourceSearch.fill('GitHub');
+  const tabs = page.getByRole('tablist', { name: 'Connections sections' });
+  expect(await tabs.evaluate((strip) => strip.scrollHeight - strip.clientHeight)).toBe(0);
+  const mountedTabs = await tabs.elementHandle();
+
+  await page.getByRole('tab', { name: 'Agent tools' }).click();
+  await expect(page).toHaveURL(/\/app\/connections\/agent-tools$/);
+  await expect(page.getByRole('link', { name: 'Open Connected agents' })).toHaveAttribute(
+    'href',
+    '/app/connect-agent#connected-agents',
+  );
+  await page.getByRole('tab', { name: 'Agent tools' }).press('ArrowRight');
+  await expect(page.getByText('Developer tools are admin-only')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('tab', { name: 'Agent tools' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.goBack();
+  await expect(sourceSearch).toHaveValue('GitHub');
+  await page.goForward();
+  await expect(page.getByText('Agent access')).toBeVisible();
+  expect(await mountedTabs?.evaluate((strip) => strip.isConnected)).toBe(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('tab', { name: 'Agent tools' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await context.close();
+});
+
 test.describe.serial('integrations health states', () => {
   test.beforeAll(async () => {
     await seedIntegrationHealthState();
@@ -895,24 +934,28 @@ test.describe.serial('integrations health states', () => {
     await expect(page.getByText('integration items need attention')).toHaveCount(0);
 
     const githubPanel = await openProviderDetails(page, 'GitHub');
-    const githubRow = githubPanel
-      .locator('div')
-      .filter({ has: githubPanel.getByRole('combobox', { name: 'Default visibility for GitHub' }) })
-      .filter({ hasText: `${SEED_PREFIX} GitHub` })
-      .last();
-    await expect(githubRow.getByText('Webhook delivery degraded:')).toBeVisible();
-    await expect(githubRow.getByText('reconciliation remains active')).toBeVisible();
-    await expect(githubRow.getByRole('button', { name: 'Sync now' })).toBeEnabled();
+    const githubActions = githubPanel.getByRole('group', {
+      name: `Actions for ${SEED_PREFIX} GitHub`,
+      exact: true,
+    });
+    await expect(
+      githubPanel.getByRole('combobox', { name: 'Default visibility for GitHub' }),
+    ).toBeVisible();
+    await expect(githubPanel.getByText('Webhook delivery degraded:')).toBeVisible();
+    await expect(githubPanel.getByText('reconciliation remains active')).toBeVisible();
+    await expect(githubActions.getByRole('button', { name: 'Sync now' })).toBeEnabled();
     await page.keyboard.press('Escape');
 
     const linearPanel = await openProviderDetails(page, 'Linear');
-    const linearRow = linearPanel
-      .locator('div')
-      .filter({ has: linearPanel.getByRole('combobox', { name: 'Default visibility for Linear' }) })
-      .filter({ hasText: `${SEED_PREFIX} Linear` })
-      .last();
-    await expect(linearRow.getByText('Provider quota cooldown (requests).')).toBeVisible();
-    await expect(linearRow.getByRole('button', { name: 'Paused' })).toBeDisabled();
+    const linearActions = linearPanel.getByRole('group', {
+      name: `Actions for ${SEED_PREFIX} Linear`,
+      exact: true,
+    });
+    await expect(
+      linearPanel.getByRole('combobox', { name: 'Default visibility for Linear' }),
+    ).toBeVisible();
+    await expect(linearPanel.getByText('Provider quota cooldown (requests).')).toBeVisible();
+    await expect(linearActions.getByRole('button', { name: 'Paused' })).toBeDisabled();
   });
 
   test('keeps integration management usable on mobile', async ({ page }) => {
@@ -927,9 +970,8 @@ test.describe.serial('integrations health states', () => {
 
     const githubPanel = await openProviderDetails(page, 'GitHub');
     const sourceCard = githubPanel
-      .locator('section.border-y')
-      .filter({ hasText: `${SEED_PREFIX} GitHub connection` })
-      .first();
+      .getByText(`${SEED_PREFIX} GitHub connection`, { exact: true })
+      .locator('xpath=ancestor::section[1]');
     const saveButton = sourceCard.getByRole('button', { name: 'Save team sync' });
     await expect(saveButton).toBeVisible();
 
@@ -942,12 +984,14 @@ test.describe.serial('integrations health states', () => {
       (sourceBox?.x ?? 0) + (sourceBox?.width ?? 0) + 1,
     );
 
-    const githubRow = githubPanel
-      .locator('div')
-      .filter({ has: githubPanel.getByRole('combobox', { name: 'Default visibility for GitHub' }) })
-      .filter({ hasText: `${SEED_PREFIX} GitHub` })
-      .last();
-    const attentionPanel = githubRow
+    const githubActions = githubPanel.getByRole('group', {
+      name: `Actions for ${SEED_PREFIX} GitHub`,
+      exact: true,
+    });
+    await expect(
+      githubPanel.getByRole('combobox', { name: 'Default visibility for GitHub' }),
+    ).toBeVisible();
+    const attentionPanel = githubPanel
       .getByText('Webhook delivery degraded:', { exact: true })
       .locator('xpath=ancestor::div[1]');
     await expect(attentionPanel).toBeVisible();
@@ -955,8 +999,8 @@ test.describe.serial('integrations health states', () => {
     expect(attentionBox).not.toBeNull();
     expect(attentionBox?.width ?? 0).toBeGreaterThan(300);
 
-    const syncButton = githubRow.getByRole('button', { name: 'Sync now' });
-    const disconnectButton = githubRow.getByRole('button', { name: /^Actions for / });
+    const syncButton = githubActions.getByRole('button', { name: 'Sync now' });
+    const disconnectButton = githubActions.getByRole('button', { name: /^Actions for / });
     const syncBox = await syncButton.boundingBox();
     const disconnectBox = await disconnectButton.boundingBox();
     expect(syncBox).not.toBeNull();
@@ -998,32 +1042,49 @@ test.describe.serial('integrations source management', () => {
 
     const githubPanel = await openProviderDetails(page, 'GitHub');
     const firstCard = githubPanel
-      .locator('section.border-y')
-      .filter({ hasText: `${MANAGE_PREFIX} first GitHub connection` })
-      .first();
+      .getByText(`${MANAGE_PREFIX} first GitHub connection`, { exact: true })
+      .locator('xpath=ancestor::section[1]');
     await expect(firstCard.getByText('Shared, not syncing')).toBeVisible();
+    const history = firstCard.getByRole('combobox', { name: /Import GitHub history/ });
+    await expect(history).toHaveValue('30');
+    await history.selectOption('7');
     await clickSourceCheckbox(firstCard, sourceLabel);
     await expect(firstCard.getByText('1 source selected for team sync')).toBeVisible();
-    await waitForPost(page, '/api/team/integrations/activate', () =>
-      firstCard.getByRole('button', { name: 'Activate team sync' }).click(),
+    await waitForPost(
+      page,
+      '/api/team/integrations/activate',
+      () => firstCard.getByRole('button', { name: 'Activate team sync' }).click(),
+      (response) => response.ok(),
     );
-    await expect(firstCard.getByRole('button', { name: 'Save team sync' })).toBeVisible();
     await expect.poll(() => activeIntegrationConnectionIdForManageRepo()).toBe(firstConnectionId);
+    await expect(firstCard.getByRole('button', { name: 'Save team sync' })).toBeVisible();
 
+    await page.goto('/app/connections');
+    await openProviderDetails(page, 'GitHub');
+    await expect(history).toHaveValue('7');
+    await history.selectOption('730');
+    await waitForPost(
+      page,
+      '/api/team/integrations/activate',
+      () => firstCard.getByRole('button', { name: 'Save team sync' }).click(),
+      (response) => response.ok(),
+    );
     const secondCard = githubPanel
-      .locator('section.border-y')
-      .filter({ hasText: `${MANAGE_PREFIX} second GitHub connection` })
-      .first();
+      .getByText(`${MANAGE_PREFIX} second GitHub connection`, { exact: true })
+      .locator('xpath=ancestor::section[1]');
     await expect(secondCard.getByText('Shared, not syncing')).toBeVisible();
     await clickSourceCheckbox(secondCard, sourceLabel);
     await expect(secondCard.getByRole('button', { name: 'Replace active import' })).toBeVisible();
-    await waitForPost(page, '/api/team/integrations/activate', () =>
-      secondCard.getByRole('button', { name: 'Replace active import' }).click(),
+    await waitForPost(
+      page,
+      '/api/team/integrations/activate',
+      () => secondCard.getByRole('button', { name: 'Replace active import' }).click(),
+      (response) => response.ok(),
     );
 
+    await expect.poll(() => activeIntegrationConnectionIdForManageRepo()).toBe(secondConnectionId);
     await expect(secondCard.getByRole('button', { name: 'Save team sync' })).toBeVisible();
     await expect(firstCard.getByRole('button', { name: 'Activate team sync' })).toBeVisible();
-    await expect.poll(() => activeIntegrationConnectionIdForManageRepo()).toBe(secondConnectionId);
   });
 });
 
@@ -1094,12 +1155,15 @@ test.describe.serial('provider-backed source listing', () => {
 
     await signIn(page, e2eUsers.owner.email);
     await page.goto('/app/me/connections');
+    await expect(page).toHaveURL(/\/app\/connections\/sources$/);
+    await page.getByRole('link', { name: 'Open GitHub details' }).click();
 
-    const accountCard = page
-      .locator('section.border-y')
-      .filter({ hasText: `${SOURCE_LISTING_PREFIX} GitHub account` })
-      .first();
-    await expect(accountCard.getByText('Choose individual repositories')).toBeVisible();
+    const accountCard = page.getByRole('region', {
+      name: `GitHub account ${SOURCE_LISTING_PREFIX} GitHub account`,
+      exact: true,
+    });
+    await accountCard.getByText('Sharing guidance').click();
+    await expect(accountCard.getByText(/Choose individual repositories/)).toBeVisible();
     await expect(accountCard.getByText(`${SOURCE_LISTING_PREFIX} organization`)).toBeVisible();
     await expect(accountCard.getByText(sourceLabel)).toBeVisible();
 
@@ -1108,7 +1172,7 @@ test.describe.serial('provider-backed source listing', () => {
     await expect(accountCard.getByText(`${SOURCE_LISTING_PREFIX} organization`)).toHaveCount(0);
 
     await clickSourceCheckbox(accountCard, sourceLabel);
-    await expect(accountCard.getByText('1 source shared to this team')).toBeVisible();
+    await expect(accountCard.getByText('1 source shared', { exact: true })).toBeVisible();
     await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -1166,9 +1230,12 @@ test.describe.serial('provider-backed source listing', () => {
     });
 
     await signIn(page, e2eUsers.owner.email);
-    await page.goto('/app/me/connections');
+    await page.goto('/app/connections/sources#monday');
 
-    const accountCard = page.locator('section.border-y').filter({ hasText: accountLabel }).first();
+    const accountCard = page.getByRole('region', {
+      name: `Monday.com account ${accountLabel}`,
+      exact: true,
+    });
     await expect(accountCard.getByText(parentLabel)).toBeVisible();
     await expect(accountCard.getByText(`Subitems of ${parentLabel}`)).toHaveCount(0);
     await clickSourceCheckbox(accountCard, parentLabel);
@@ -1225,7 +1292,7 @@ test('renders native provider OAuth callback denial in the browser', async ({ pa
 
   await page.goto('/api/integrations/github/callback?error=access_denied');
 
-  await expect(page).toHaveURL(/\/app\/sources\?error=oauth_denied$/);
+  await expect(page).toHaveURL(/\/app\/connections\/sources\?error=oauth_denied$/);
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
   await expect(page.getByText('The provider denied access. Try connecting again.')).toBeVisible();
   await expect(page.getByText('GitHub', { exact: true }).first()).toBeVisible();
@@ -1326,7 +1393,9 @@ test('Timeline MCP remember stores ingest evidence without mutating records', as
   try {
     await signIn(page, e2eUsers.owner.email);
     await page.goto('/app/team/mcp-share');
-    await expect(page.getByRole('heading', { name: 'Timeline as MCP server' })).toBeVisible();
+    await expect(page).toHaveURL(/\/app\/connect-agent/);
+    await expect(page.getByRole('heading', { name: 'Connect your agent' })).toBeVisible();
+    await page.locator('summary').filter({ hasText: 'Advanced' }).click();
 
     await page.getByRole('button', { name: 'New key' }).click();
     await page
@@ -1335,7 +1404,7 @@ test('Timeline MCP remember stores ingest evidence without mutating records', as
     await waitForPost(
       page,
       '/api/team/mcp-keys',
-      () => page.getByRole('button', { name: 'Create' }).click(),
+      () => page.getByRole('button', { name: 'Create key', exact: true }).click(),
       (res) => res.ok(),
     );
 
@@ -1466,17 +1535,75 @@ test.describe.serial('provider OAuth callback success', () => {
       )}`,
     );
 
-    await expect(page).toHaveURL(
-      /\/app\/me\/connections\?connected=github&providerConnectionId=[0-9a-f-]+$/,
-    );
-    await expect(page.getByRole('heading', { name: 'Provider accounts', level: 1 })).toBeVisible();
+    await expect(page).toHaveURL(/\/app\/connections\/sources\?connected=github#github-accounts$/);
+    await expect(page.getByRole('dialog', { name: 'GitHub' })).toBeVisible();
     await expect(
-      page.getByText('Connected github. Choose which sources this team may use.'),
+      page.getByText('Connected GitHub. Choose which sources to share with this team.'),
     ).toBeVisible();
     const accountCard = page.getByRole('region', {
       name: 'GitHub account GitHub - Timeline E2E',
     });
     await expect(accountCard.getByText('GitHub - Timeline E2E')).toBeVisible();
-    await expect(accountCard.getByText('Personal provider account')).toBeVisible();
+    await expect(accountCard.getByText(/Personal provider account/)).toBeVisible();
   });
+});
+
+test('previews a pipeline import, links a company, and releases the synced lane', async ({
+  browser,
+}) => {
+  const page = await newSignedInPage(browser, 'owner');
+  const sql = getDbClient();
+  const board = randomUUID();
+  const lane = randomUUID();
+  const integration = randomUUID();
+  const company = randomUUID();
+  const dealName = E2E_PREFIX + ' renewal';
+  const companyName = E2E_PREFIX + ' CRM company';
+  await sql`insert into integrations(id,team_id,connected_by_user_id,provider,external_account_id,display_name)
+    values(${integration},${e2eTeam.id},${e2eUsers.owner.id},'hubspot',${integration},'Fixture CRM')`;
+  await sql`insert into integration_selections(integration_id,selection_kind,external_id,external_label)
+    values(${integration},'hubspot.pipeline','sales','Fixture sales')`;
+  await sql`insert into boards(id,team_id,name) values(${board},${e2eTeam.id},'Fixture sales board')`;
+  await sql`insert into board_lanes(id,team_id,board_id,name,position) values(${lane},${e2eTeam.id},${board},'Qualified',0)`;
+  await sql`insert into entities(id,team_id,type,canonical_name) values(${company},${e2eTeam.id},'company',${companyName})`;
+  const sourceMetadata = {
+    provider: 'hubspot',
+    integration_id: integration,
+    external_object_id: '123:deal:5',
+    event_type: 'deal.updated',
+    dedup_key: 'hubspot:' + integration,
+    signal_class: 'captured_work',
+    hubspot: {
+      id: '5',
+      title: dealName,
+      active: true,
+      pipeline_id: 'sales',
+      stage_id: 'qualified',
+      stage_label: 'Qualified deal',
+      companies: [{ id: '2', name: companyName }],
+    },
+  };
+  await sql`insert into raw_events(team_id,source,visibility,occurred_at,content_text,source_metadata)
+    values(${e2eTeam.id},'integration','team',now(),${dealName},${JSON.stringify(sourceMetadata)}::jsonb)`;
+  await page.goto('/app/connections/import?provider=hubspot');
+  await page
+    .getByRole('combobox', { name: 'Source', exact: true })
+    .selectOption({ label: 'Fixture sales' });
+  await page.getByRole('combobox', { name: 'Destination board', exact: true }).selectOption(board);
+  await page.getByRole('button', { name: 'Preview import' }).click();
+  await page.getByRole('combobox', { name: 'Qualified deal', exact: true }).selectOption(lane);
+  await page.getByRole('button', { name: 'Preview import' }).click();
+  await page.getByLabel('Match for ' + companyName).selectOption(company);
+  await page.getByRole('button', { name: 'Confirm and keep in sync' }).click();
+  await expect(page.getByText('Import saved.', { exact: false })).toBeVisible();
+  await page.goto('/app/boards/' + board);
+  await page.getByRole('link', { name: dealName, exact: true }).click();
+  await expect(page.getByText('Stage synced from HubSpot', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Lane', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Stop syncing stage' }).click();
+  await expect(page.getByRole('combobox', { name: 'Lane', exact: true })).toBeEnabled();
+  const companies =
+    await sql`select id from entities where team_id=${e2eTeam.id} and type='company' and canonical_name=${companyName}`;
+  expect(companies.map((row) => row.id)).toEqual([company]);
+  await page.context().close();
 });

@@ -1,4 +1,4 @@
-import { ArrowRight, Check, LockKeyhole, Minus, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, LockKeyhole, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 
 import {
@@ -42,11 +42,7 @@ export function ConnectorPage({ connector }: { connector: ConnectorContent }) {
             </section>
           ) : null}
 
-          <CapturedRecords connector={connector} />
-          <Recipes connector={connector} />
-          <Questions connector={connector} />
           <SetupAndPrivacy connector={connector} />
-          <Limitations connector={connector} />
           <Faq connector={connector} />
           <Related connector={connector} />
           <FinalCta connector={connector} />
@@ -110,7 +106,9 @@ function ConnectorHero({ connector }: { connector: ConnectorContent }) {
           <a href="#truth-boundary">What comes in</a>
           <a href="#how-it-works">In practice</a>
           <a href="#setup">Setup & permissions</a>
-          <a href="#limitations">Limits</a>
+          <a href={connector.slug === 'slack' ? '/help/slack' : '/help/integrations'}>
+            Connection help
+          </a>
         </nav>
       </MarketingContainer>
     </section>
@@ -128,6 +126,13 @@ function TruthBoundary({ connector }: { connector: ConnectorContent }) {
           <div>
             <h3 className="text-lg font-medium">Timeline captures</h3>
             <p>{connector.captureStatement}</p>
+            <MarketingDisclosure summary="See supported records">
+              <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-relaxed text-fg-muted">
+                {connector.capturedRecords.map((record) => (
+                  <li key={record}>{record}</li>
+                ))}
+              </ul>
+            </MarketingDisclosure>
           </div>
           <div>
             <h3 className="text-lg font-medium">{connector.name} remains</h3>
@@ -135,28 +140,6 @@ function TruthBoundary({ connector }: { connector: ConnectorContent }) {
           </div>
         </div>
       </div>
-    </section>
-  );
-}
-
-function Questions({ connector }: { connector: ConnectorContent }) {
-  return (
-    <section className="border-b border-border py-8" aria-labelledby="questions">
-      <details>
-        <summary
-          id="questions"
-          className="cursor-pointer rounded-sm py-3 text-lg font-medium focus-visible:outline-2"
-        >
-          Questions you can explore with {connector.name} evidence
-        </summary>
-        <ul className="mt-4 grid gap-x-8 sm:grid-cols-2">
-          {connector.exampleQuestions.map((question) => (
-            <li key={question} className="border-t border-border py-4 leading-7 text-fg-muted">
-              {question}
-            </li>
-          ))}
-        </ul>
-      </details>
     </section>
   );
 }
@@ -200,67 +183,6 @@ function WorkedScenario({ connector }: { connector: ConnectorContent }) {
   );
 }
 
-function CapturedRecords({ connector }: { connector: ConnectorContent }) {
-  return (
-    <section className="border-b border-border py-10 sm:py-14" aria-labelledby="records">
-      <MarketingSectionGrid>
-        <div>
-          <h2 id="records" className="text-3xl font-semibold tracking-tight sm:text-4xl">
-            What enters the Timeline
-          </h2>
-          <div className="mt-6 grid gap-x-8 sm:grid-cols-2">
-            {connector.capturedRecords.map((record) => (
-              <div key={record} className="border-t border-border py-5">
-                <p className="font-medium text-fg">{record}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </MarketingSectionGrid>
-    </section>
-  );
-}
-
-function Recipes({ connector }: { connector: ConnectorContent }) {
-  return (
-    <section className="border-b border-border py-10 sm:py-14" aria-labelledby="recipes">
-      <MarketingSectionGrid>
-        <div>
-          <h2 id="recipes" className="text-3xl font-semibold tracking-tight sm:text-4xl">
-            Connect it to the rest of the work
-          </h2>
-          <div className="mt-8 divide-y divide-border">
-            {connector.recipes.map((recipe) => (
-              <article
-                key={recipe.title}
-                className="grid gap-4 py-6 sm:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)]"
-              >
-                <h3 className="text-lg font-semibold text-fg">{recipe.title}</h3>
-                <p className="text-base leading-relaxed text-fg-muted">{recipe.summary}</p>
-                <div
-                  className="sm:col-start-2 flex flex-wrap items-center gap-2"
-                  aria-label="Recipe sources"
-                >
-                  {recipe.sources.map((source, index) => (
-                    <span key={source} className="contents">
-                      {index > 0 ? (
-                        <span className="text-fg-dim" aria-hidden="true">
-                          +
-                        </span>
-                      ) : null}
-                      <span className="text-xs font-medium text-fg">{source}</span>
-                    </span>
-                  ))}
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </MarketingSectionGrid>
-    </section>
-  );
-}
-
 function SetupAndPrivacy({ connector }: { connector: ConnectorContent }) {
   return (
     <section className="border-b border-border py-10 sm:py-14" aria-labelledby="setup">
@@ -279,6 +201,12 @@ function SetupAndPrivacy({ connector }: { connector: ConnectorContent }) {
                 </li>
               ))}
             </ol>
+            <Link
+              href={connector.slug === 'slack' ? '/help/slack' : '/help/integrations'}
+              className="mt-6 inline-flex text-sm underline underline-offset-4"
+            >
+              Setup and troubleshooting help
+            </Link>
           </article>
           <article className="bg-surface p-6 sm:p-8">
             <LockKeyhole aria-hidden="true" className="size-5 text-signal" />
@@ -295,43 +223,26 @@ function SetupAndPrivacy({ connector }: { connector: ConnectorContent }) {
                 ))}
               </ul>
             </MarketingDisclosure>
+            <details className="mt-5 border-t border-border pt-4">
+              <summary
+                id="limitations"
+                className="scroll-mt-24 cursor-pointer rounded-sm py-2 font-medium text-fg focus-visible:outline-2"
+              >
+                Capture limits and recovery
+              </summary>
+              <ul className="mt-4 list-disc space-y-4 pl-5 text-sm leading-relaxed text-fg-muted">
+                {connector.captureLimits.map((limitation) => (
+                  <li key={limitation}>{limitation}</li>
+                ))}
+              </ul>
+              <Link
+                href={`/help/capture-limits#${connector.slug}`}
+                className="mt-4 inline-flex text-sm underline underline-offset-4"
+              >
+                Detailed history and recovery limits
+              </Link>
+            </details>
           </article>
-        </div>
-      </MarketingSectionGrid>
-    </section>
-  );
-}
-
-function Limitations({ connector }: { connector: ConnectorContent }) {
-  return (
-    <section className="border-b border-border py-10 sm:py-14" aria-labelledby="limitations">
-      <MarketingSectionGrid>
-        <div>
-          <h2
-            id="limitations"
-            className="scroll-mt-24 text-3xl font-semibold tracking-tight sm:text-4xl"
-          >
-            Capture limits and recovery
-          </h2>
-          <p className="mt-4 max-w-[62ch] text-base leading-relaxed text-fg-muted">
-            Review these capture and recovery boundaries before connecting your account.
-          </p>
-          <details className="mt-6 border-t border-border pt-4">
-            <summary className="cursor-pointer text-base font-medium text-fg">
-              Read capture limits, history coverage and recovery behaviour
-            </summary>
-            <ul className="mt-4 border-t border-border">
-              {connector.limitations.map((limitation) => (
-                <li
-                  key={limitation}
-                  className="grid grid-cols-[1.5rem_1fr] gap-4 border-b border-border py-5"
-                >
-                  <Minus aria-hidden="true" className="mt-1 size-4 text-fg-dim" />
-                  <span className="text-base leading-relaxed text-fg">{limitation}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
         </div>
       </MarketingSectionGrid>
     </section>

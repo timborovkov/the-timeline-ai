@@ -23,21 +23,15 @@ describe('agents hub', () => {
     expect(html).toContain('Why are we keeping the old importer?');
     expect(html).toContain('data-agent-loop');
     expect(html).not.toContain('data-inbound-mcp');
-    expect(html).toContain('href="/integrations/mcp"');
-    expect(html).toContain('data-screenshot-file="19-agent-tools-dark.png"');
-    expect(html).toContain('data-screenshot-present="true"');
+    expect(html).not.toContain('href="/integrations/mcp"');
     expect(html).not.toContain('Screenshot placeholder');
     expect(html).toContain('Get started with your agent');
-    expect(html).toContain('Manual connection, tools and permissions');
+    expect(html).not.toContain('Manual connection, tools and permissions');
+    expect(html).not.toContain('tla_');
+    expect(html).not.toContain('agent:ask');
     expect(html).toContain(TIMELINE_AGENT_SETUP_COMMAND);
-    expect(html).toContain(AGENTS_HUB.readOut.endpoint);
-    expect(html).toContain(
-      'timeline.search, timeline.get, timeline.subject, timeline.ask, timeline.remember',
-    );
-    expect(html).toContain('capture is a separate consent checkbox, on by default');
-    expect(html).toContain('accepted-sources meter');
-    expect(html).toContain('plugins/timeline');
-    expect(html).toContain('POST /api/webhooks/ingest');
+    expect(html).toContain('attributed evidence');
+    expect(html).not.toContain('POST /api/webhooks/ingest');
     expect(html).toContain(`href="${AGENTS_HUB.installGuide.href}"`);
     expect(html).toContain(AGENTS_HUB.example.label);
     expect(html).toContain(AGENTS_HUB.example.title);
@@ -45,8 +39,6 @@ describe('agents hub', () => {
     expect(html).toContain('data-agent-setup-prerequisites');
     expect(html).toContain(AGENTS_HUB.setupPrerequisite.title);
     expect(html).toContain(AGENTS_HUB.setupPrerequisite.body);
-    expect(html).toContain(AGENTS_HUB.setupPrerequisite.distinction);
-    expect(html).toContain(`href="${AGENTS_HUB.setupPrerequisite.mcpHref}"`);
     expect([...TIMELINE_HOSTED_MCP_TOOLS].sort()).toEqual([...ADVERTISED_MCP_TOOL_NAMES].sort());
   });
 });

@@ -125,8 +125,7 @@ test('indexes an authenticated ingest webhook without creating an approval for a
   ).toBe(false);
 });
 
-test('routes a signed and replayed GitHub delivery through indexing and approval', async ({
-  browser,
+test('routes a signed and replayed GitHub merge through automatic task completion', async ({
   request,
 }) => {
   const db = getDb();
@@ -247,29 +246,11 @@ test('routes a signed and replayed GitHub delivery through indexing and approval
   );
   if (!proposalJob) throw new Error('Expected GitHub to enqueue coalesced proposal review');
   await processSuggestionJobForTests({ db }, proposalJob.data);
-  await expect(scope.objects.getObject(task.id)).resolves.toMatchObject({ status: 'doing' });
-  const visible = await scope.suggestions.listPendingSuggestions();
-  const proposed = visible
-    .flatMap((bundle) => bundle.items)
-    .filter((item) => item.targetId === task.id);
-  expect(proposed).toHaveLength(1);
-  expect(proposed[0]?.proposedPayload.status).toBe('done');
-
-  const page = await newSignedInPage(browser, 'owner');
-  try {
-    await page.goto('/app/approvals');
-    await page
-      .getByRole('button', { name: new RegExp(title, 'i') })
-      .first()
-      .click();
-    await page
-      .getByRole('region', { name: 'Review proposal' })
-      .getByRole('button', { name: 'Accept', exact: true })
-      .click();
-    await expect.poll(async () => (await scope.objects.getObject(task.id))?.status).toBe('done');
-  } finally {
-    await page.context().close();
-  }
+  await expect(scope.objects.getObject(task.id)).resolves.toMatchObject({ status: 'done' });
+  const pending = await scope.suggestions.listPendingSuggestions();
+  expect(
+    pending.flatMap((bundle) => bundle.items).filter((item) => item.targetId === task.id),
+  ).toHaveLength(0);
 });
 
 test('reviews the exact stale evidence and rejects with a reason', async ({ browser }, info) => {
@@ -403,12 +384,23 @@ test('shows coverage, diagnostics and an interrupted workflow on reload', async 
   });
   const desktop = await newSignedInPage(browser, 'owner');
   try {
+    await desktop.emulateMedia({ colorScheme: 'dark' });
     await desktop.goto(`/app/chat?session=${session.id}`);
+    const header = desktop
+      .locator('header')
+      .filter({ has: desktop.getByRole('heading', { name: 'Ask', exact: true }) });
+    const transcript = desktop.getByRole('region', { name: 'Conversation transcript' });
+    const headerBox = await header.boundingBox();
+    const scrollBox = await transcript.boundingBox();
+    expect(scrollBox!.y).toBe(headerBox!.y + headerBox!.height);
     await desktop.getByText('Sources checked · partial coverage', { exact: true }).click();
     await expect(desktop.getByText('Still indexing', { exact: false })).toBeVisible();
     await expect(desktop.getByText('Document v4', { exact: false })).toBeVisible();
     await screenshot(desktop, info, 'answer-source-coverage');
-    await desktop.getByRole('link', { name: 'Report an issue' }).click();
+    const reportLink = desktop.getByRole('link', { name: 'Report an issue' });
+    const inputBox = await desktop.getByRole('textbox', { name: 'Ask the timeline' }).boundingBox();
+    expect((await reportLink.boundingBox())!.y).toBeGreaterThan(inputBox!.y + inputBox!.height);
+    await reportLink.click();
     await desktop
       .getByLabel('Issue with the answer (optional)')
       .selectOption('wrong_document_version');
@@ -423,6 +415,7 @@ test('shows coverage, diagnostics and an interrupted workflow on reload', async 
   });
   try {
     const page = await mobile.newPage();
+    await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto(`/app/chat?session=${session.id}`);
     // Visible label is aria-hidden; the accessible name lives in the sr-only twin.
     await expect(

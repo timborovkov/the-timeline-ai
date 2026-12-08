@@ -1,13 +1,13 @@
+import { TEAM_MONTHLY_SEAT_CENTS } from '@timeline/shared/billing/catalog';
 import { PRIVACY_VERSION, TERMS_VERSION } from '@timeline/shared/legal-versions';
 
 import { AGENTS_PUBLIC_DOCUMENTS } from '@/components/marketing/agents/public-documents';
 import { COMPARE_PUBLIC_DOCUMENTS } from '@/components/marketing/compare/public-documents';
 import { EDITORIAL_PUBLIC_DOCUMENTS } from '@/components/marketing/editorial/public-documents';
+import { FAQ_PUBLIC_DOCUMENTS } from '@/components/marketing/faq/public-documents';
 import { CONNECTOR_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/connector-public-documents';
-import { MCP_GUIDE_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/mcp-guide-public-documents';
 import { WORKS_WITH_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/works-with-public-documents';
 import { PRICING_FAQS } from '@/components/marketing/pricing-faq-content';
-import { SOLUTION_PUBLIC_DOCUMENTS } from '@/components/marketing/solutions/public-documents';
 import {
   PRODUCT_TOUR_DOCUMENT,
   USE_CASE_PUBLIC_DOCUMENTS,
@@ -80,20 +80,12 @@ const LANDING_SECTIONS = [
     body: `${PRODUCT_POSITIONING.hero} ${PRODUCT_POSITIONING.summary}`,
   },
   {
-    title: 'Best-fit teams',
-    body: PRODUCT_POSITIONING.audience,
+    title: 'Who uses shared work memory',
+    body: 'Context-heavy small remote teams whose internal work spans discussions, documents, code, tickets and AI agents. Recover why a decision was made, what changed and what the next teammate or agent needs to continue.',
   },
   {
     title: 'Core differentiator',
-    body: PRODUCT_POSITIONING.difference,
-  },
-  {
-    title: 'Prepared memory and question-time retrieval',
-    body: 'Captured work can contribute structured projects, tasks and decisions, relationships, change history and background object summaries. Retrieval selects relevant records, events and document passages when someone asks. Summaries can be pending or stale; accepted records, pending changes and source claims remain distinct. Inferred durable changes follow the approval rules.',
-  },
-  {
-    title: 'First useful result',
-    body: 'Choose one internal project and a source containing a decision you can verify. After capture and processing, ask why the decision was made and what remains open. Inspect the sources. Source history and timing vary by connector; connecting an account does not import everything.',
+    body: 'Connectors give your agent sources to investigate. Timeline maintains connected projects, tasks, decisions and their source-linked history for people and agents to reuse. Background summaries can be pending or stale. Retrieval selects relevant records, events and document passages when someone asks, within their access. Accepted state, source claims and pending changes remain distinct.',
   },
   {
     title: 'Trust model',
@@ -105,7 +97,7 @@ const LANDING_SECTIONS = [
   },
   {
     title: 'Main capture surfaces',
-    body: 'Native surfaces include the web app, Telegram, Slack, inbound email, calendar, document uploads, meeting transcripts for Google Meet, Microsoft Teams, and Zoom, and first-party integrations for GitHub, Linear, Google Drive, Monday.com, Slack workspace history, and Sentry. Native integrations create durable cited events; custom MCP servers cover long-tail live tool access without passive timeline ingestion by default.',
+    body: 'Native surfaces include the web app, Telegram, Slack, inbound email, calendar, document uploads, optional meeting bot capture on supported Google Meet, Microsoft Teams and Zoom calls, and first-party integrations for GitHub, Linear, Google Drive, Monday.com, Slack workspace history, Sentry, selected Notion pages and databases, HubSpot pipelines, and Granola meeting summaries and available transcripts. Native integrations create durable cited events that Ask and suggestions can use.',
   },
 ] as const;
 
@@ -133,7 +125,7 @@ const TRUST_SECTIONS = [
   },
   {
     title: 'Website sources and scanning',
-    body: 'When a user requests a website scan, Firecrawl (SideGuide Technologies, Inc. d/b/a Firecrawl) fetches public pages of a website URL the user submits. Timeline sends that public URL; Firecrawl returns markdown. Firecrawl documents United States processing and a 24-hour crawl-result API window. Broader page-content retention is to be confirmed. Timeline does not enable Firecrawl Enterprise zero-data-retention.',
+    body: 'For requested website scans, including onboarding and configured recurring scans, Firecrawl (SideGuide Technologies, Inc. d/b/a Firecrawl) fetches public pages of a website URL the user submits. Timeline sends that public URL; Firecrawl returns markdown. Firecrawl documents United States processing and a 24-hour crawl-result API window. Broader page-content retention is to be confirmed. Timeline does not enable Firecrawl Enterprise zero-data-retention.',
   },
   {
     title: 'Analytics and third parties',
@@ -151,7 +143,7 @@ const TRUST_SECTIONS = [
   },
   {
     title: 'Deployment options',
-    body: 'Hosted Timeline cloud is operated by Timeline with the processors listed on the Trust page. Self-hosting uses the public GitHub repository under Elastic License 2.0 (source-available): use, modify, and self-host for your own organisation; do not offer it as a hosted/managed service to third parties; keep licensing notices. Self-hosted operators configure connectors and an OpenAI-compatible LLM endpoint. Timeline can also set up and maintain a managed on-premise or private-cloud deployment via the Enterprise enquiry form. This page does not invent certifications or SLAs that are not otherwise documented.',
+    body: 'Hosted Timeline cloud is operated by Timeline with the processors listed on the Trust page. Self-hosting uses the public GitHub repository under Elastic License 2.0 (source-available): use, modify, and self-host for your own organisation; do not offer it as a hosted/managed service to third parties; keep licensing notices. Self-hosted operators configure connectors and an OpenAI-compatible LLM endpoint. Timeline can also set up and maintain a managed on-premise or private-cloud deployment via the Enterprise enquiry form.',
     links: [
       {
         label: 'Inspect the public source repository',
@@ -213,13 +205,21 @@ const coreDocuments = definePublicDocuments('public-core', [
         applicationCategory: 'BusinessApplication',
         operatingSystem: 'Web',
         features: [
-          'Shared work memory for small remote teams and their AI agents',
-          'Connected projects, tasks and decisions with source-linked change history',
-          'Deliberate Telegram, Slack, email, meeting transcript, and webhook capture',
+          'Connected clients, projects, tasks and decisions from selected tools and sources',
+          'Automatic capture in activated Slack channels and linked Telegram groups, plus optional notes, documents and meeting capture',
           'Cited status, handoffs, blockers, decisions, and commitments',
-          'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, and Sentry',
+          'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, Sentry, Notion, HubSpot and Granola',
           'Source, time, and visibility preserved with captured evidence',
-          'Human approval before inferred durable workspace changes',
+          'Source-linked history for applied changes and a review queue for exceptions',
+        ],
+        offers: [
+          { name: 'Free', price: '0', priceCurrency: 'USD' },
+          {
+            name: 'Team',
+            price: String(TEAM_MONTHLY_SEAT_CENTS / 100),
+            priceCurrency: 'USD',
+            unitText: 'member / month',
+          },
         ],
       },
     ],
@@ -229,7 +229,7 @@ const coreDocuments = definePublicDocuments('public-core', [
       label: 'Landing page',
       summary: PRODUCT_POSITIONING.description,
       fullSummary:
-        'Shared work memory from selected internal conversations, documents and tool activity, with connected records, source-linked history and agent access.',
+        'A running record for teams and their AI agents, with cited answers, daily updates and views.',
       sections: LANDING_SECTIONS,
     },
   },
@@ -243,7 +243,16 @@ const coreDocuments = definePublicDocuments('public-core', [
     dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.8 },
-    structuredData: [{ type: 'collection-page' }],
+    structuredData: [
+      { type: 'collection-page' },
+      {
+        type: 'breadcrumbs',
+        items: [
+          { name: 'Home', path: '/' },
+          { name: 'Help', path: '/help' },
+        ],
+      },
+    ],
     llms: {
       section: 'primary',
       order: 20,
@@ -258,9 +267,9 @@ const coreDocuments = definePublicDocuments('public-core', [
     kind: 'guide-index',
     title: 'Pricing',
     description:
-      'Start free for up to 3 members, no card. Then choose Pay as you go (€0 fee), Team (€49/mo, 25 members) or Business (€199/mo, 100 members). Compare monthly estimates from the same usage. Prices in EUR, excluding VAT.',
+      'Free for up to three members with no card required. Team starts at $10 per member per month in USD. Contact sales for custom Enterprise pricing.',
     indexability: 'index',
-    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
+    dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.9 },
     structuredData: [
@@ -279,21 +288,17 @@ const coreDocuments = definePublicDocuments('public-core', [
       order: 15,
       label: 'Pricing',
       summary:
-        'Free no-card plan, €0-base pay as you go with native meters, optional Team (€49) and Business (€199) commitments, Enterprise custom.',
+        'Free for up to three members, Team at $10 per member per month, and custom Enterprise.',
       fullSummary:
-        'Commercial catalog: Free, PAYG, Team, Business, Enterprise with native AI/meeting/email/storage meters.',
+        'AI processing and optional capture by Timeline’s meeting bot use a shared monthly allowance. Team admins can opt into capped additional usage.',
       sections: [
         {
-          title: 'Commercial journey',
-          body: 'Free → PAYG without a mandatory upgrade cliff. Team and Business are optional commitment discounts, not member-count gates.',
-        },
-        {
-          title: 'Meters',
-          body: 'AI usage in euros, meeting minutes, email units, storage GB-month, accepted source units (one per ordinary source; 20 per captured website page, including unchanged pages). Display native units and euro values. The public calculator reuses the shared billing preview; it does not invent rates.',
+          title: 'Plans and usage',
+          body: 'Free supports up to three members and includes $4 of shared monthly usage at internal rates. Team is $10 per full member per month in USD, excluding taxes; each paid seat adds $12 to the monthly usage pool. AI processing consumes four times reported model cost. Timeline’s meeting bot consumes $0.03 per minute, including joining and waiting. Importing Granola notes has no meeting-bot per-minute charge; AI analysis still uses the allowance. These allowances are not cash credits.',
         },
         {
           title: 'Questions',
-          body: 'Current product boundaries for CRM, existing tools, data use, and the Free plan.',
+          body: 'Membership, Included usage, and payment management.',
           items: PRICING_FAQS.map((faq) => `${faq.question} ${faq.answer}`),
         },
       ],
@@ -425,7 +430,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     description:
       'The cookies, browser storage, analytics, and related technologies used by The Timeline.',
     indexability: 'index',
-    dates: { modified: '2026-10-24', reviewed: '2026-10-24' },
+    dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
     capability: { kind: 'not-applicable' },
     sitemap: { changeFrequency: 'monthly', priority: 0.4 },
     structuredData: [{ type: 'web-page' }],
@@ -456,7 +461,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     kind: 'machine',
     title: 'Agent setup',
     description:
-      'Agent-readable Markdown that branches MCP and skill setup by ChatGPT, Claude, Claude Code, Codex, Cursor, Grok Bot, Hermes, and OpenClaw.',
+      'Agent-readable Markdown that branches MCP and skill setup by ChatGPT, Claude, Claude Code, Codex, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok Bot, Hermes, and OpenClaw.',
     indexability: 'index',
     dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
@@ -519,12 +524,11 @@ export const PUBLIC_DOCUMENT_REGISTRY = createPublicDocumentRegistry(
   helpDocuments,
   publicUtilityDocuments,
   CONNECTOR_PUBLIC_DOCUMENTS,
-  MCP_GUIDE_PUBLIC_DOCUMENTS,
   WORKS_WITH_PUBLIC_DOCUMENTS,
   EDITORIAL_PUBLIC_DOCUMENTS,
-  SOLUTION_PUBLIC_DOCUMENTS,
   USE_CASE_PUBLIC_DOCUMENTS,
   COMPARE_PUBLIC_DOCUMENTS,
   AGENTS_PUBLIC_DOCUMENTS,
+  FAQ_PUBLIC_DOCUMENTS,
   productTourDocuments,
 );

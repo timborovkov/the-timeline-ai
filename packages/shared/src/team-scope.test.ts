@@ -200,7 +200,8 @@ describe('withTeam namespaced port', () => {
     expect(scope.calendar).toBeDefined();
     expect(scope.integrations).toBeDefined();
     expect(scope.telegram).toBeDefined();
-    expect(scope.mcp).toBeDefined();
+    expect(scope.mcpOAuth).toBeDefined();
+    expect('mcp' in scope).toBe(false);
     expect(scope.billing).toBeDefined();
     expect(scope.billingOperator).toBeDefined();
 
@@ -313,7 +314,7 @@ describe('withTeam namespaced port', () => {
     const scope = withTeam(db as never, TEAM_A, USER_A);
     const parent = await scope.timeline.createEmailEvent({
       authorUserId: USER_A,
-      messageId: 'FRWP191MB3001FC5DB2A53F79176AA7D4981C2@FRWP191MB3001.EURP191.PROD.OUTLOOK.COM',
+      messageId: 'fixture-parent-001@mail.example.invalid',
       contentText: 'parent email',
       occurredAt: new Date('2026-06-11T00:30:00Z'),
       sourceMetadata: {},
@@ -322,8 +323,8 @@ describe('withTeam namespaced port', () => {
     const child = await scope.timeline.createEmailEvent({
       authorUserId: USER_A,
       messageId: 'child-message@example.com',
-      inReplyTo: 'FRWP191MB3001FC5DB2A53F79176AA7D4981C2@FRWP191MB3001.EURP191.PROD.OUTLOOK.COM',
-      references: ['FRWP191MB3001FC5DB2A53F79176AA7D4981C2@FRWP191MB3001.EURP191.PROD.OUTLOOK.COM'],
+      inReplyTo: 'fixture-parent-001@mail.example.invalid',
+      references: ['fixture-parent-001@mail.example.invalid'],
       contentText: 'reply email',
       occurredAt: new Date('2026-06-11T00:32:00Z'),
       sourceMetadata: {},
@@ -336,7 +337,7 @@ describe('withTeam namespaced port', () => {
       .where(eq(rawEvents.id, child?.id ?? ''));
     expect(row?.sourceMetadata).toMatchObject({
       thread_root_id: parent?.id,
-      in_reply_to: 'FRWP191MB3001FC5DB2A53F79176AA7D4981C2@FRWP191MB3001.EURP191.PROD.OUTLOOK.COM',
+      in_reply_to: 'fixture-parent-001@mail.example.invalid',
     });
   });
 
@@ -1302,7 +1303,7 @@ describe('withTeam namespaced port', () => {
       await scope.billing.getAccount();
       await pg.exec(`
         UPDATE team_billing_accounts
-        SET plan_id = 'payg', billing_state = 'payg_active', spend_cap_cents = 0, shadow_billing = false
+        SET plan_id = 'team', billing_state = 'team_active', spend_cap_cents = 0, shadow_billing = false
         WHERE team_id = '${TEAM_A}';
         INSERT INTO billing_usage_counters (team_id, period_ym, meter_id, native_units, customer_charge_cents)
         VALUES ('${TEAM_A}', '${periodYm()}', 'ai', 500, 0);
@@ -1654,6 +1655,31 @@ describe('withTeam namespaced port', () => {
 
     await ownerScope.timeline.setEventVisibility(event.id, { visibility: 'team' });
     await expect(ownerScope.timeline.getEvent(event.id)).resolves.toMatchObject({ id: event.id });
+  });
+
+  it('retains the visibility of historical MCP evidence after server retirement', async () => {
+    const [event] = await db
+      .insert(rawEvents)
+      .values({
+        teamId: TEAM_A,
+        source: 'integration',
+        visibility: 'private',
+        visibilityOwnerUserId: USER_A,
+        contentText: 'Captured issue resolution',
+        sourceMetadata: { provider: 'mcp', event_type: 'mcp.tool_result' },
+      })
+      .returning();
+    if (!event) throw new Error('Missing legacy fixture');
+    const owner = withTeam(db as never, TEAM_A, USER_A);
+    await expect(owner.timeline.getEvent(event.id)).resolves.toMatchObject({
+      id: event.id,
+      contentText: 'Captured issue resolution',
+    });
+    for (const userId of [USER_B, USER_C]) {
+      await expect(
+        withTeam(db as never, TEAM_A, userId).timeline.getEvent(event.id),
+      ).resolves.toBeNull();
+    }
   });
 
   it('lets a private source-owned event be read and edited by its visibility owner', async () => {
@@ -2257,6 +2283,44 @@ describe('withTeam namespaced port', () => {
     });
   });
 
+  it('links an explicitly selected Sentry project and lets the admin expand its history', async () => {
+    const scope = withTeam(db as never, TEAM_A, USER_A);
+    const connection = await scope.integrations.upsertProviderConnection({
+      provider: 'sentry',
+      displayName: 'Sentry',
+      externalAccountId: 'sentry-acme',
+      scopes: ['project:read'],
+      tokens: { access_token: 'sentry-token' },
+    });
+    await scope.integrations.shareProviderResources(connection.id, [
+      { kind: 'sentry.project', externalId: 'acme/orbit', label: 'Orbit' },
+    ]);
+    const shares = await scope.integrations.listOwnedTeamResourceShares();
+    const resourceShareIds = shares
+      .filter((row) => row.connection.id === connection.id)
+      .map((row) => row.share.id);
+    const input = { providerConnectionId: connection.id, resourceShareIds };
+    const first = await scope.integrations.activateSharedResources(input);
+    const [selection] = await scope.integrations.listSelections(first.id);
+    if (!selection?.linkedObjectId) throw new Error('Expected a linked Sentry project');
+    expect(await scope.objects.getObject(selection.linkedObjectId)).toMatchObject({
+      type: 'project',
+      canonicalName: 'orbit',
+      metadata: { sentry_project: 'acme/orbit' },
+    });
+    const expanded = await scope.integrations.activateSharedResources({
+      ...input,
+      historyDays: 730,
+    });
+    expect(expanded.historyExpanded).toBe(true);
+    expect(await scope.integrations.loadCursor(first.id, 'sentry.history')).toMatchObject({
+      days: 730,
+    });
+    expect((await scope.integrations.listSelections(first.id))[0]?.linkedObjectId).toBe(
+      selection.linkedObjectId,
+    );
+  });
+
   // Provider connections are personal grants, while team integration scopes are
   // admin-activated source paths. This regression covers the ownership,
   // activation, duplicate-source, token, and revocation contracts together.
@@ -2321,14 +2385,61 @@ describe('withTeam namespaced port', () => {
       providerConnectionId: ownerConnection.id,
       resourceShareIds: [orgShare.id, ownerRepoShare.id],
     });
+    const selections = await adminScope.integrations.listSelections(ownerIntegration.id);
+    const repoProjectId = selections.find(
+      (row) => row.selectionKind === 'github.repo',
+    )?.linkedObjectId;
+    if (!repoProjectId) throw new Error('Expected a linked repository project');
+    expect(selections.find((row) => row.selectionKind === 'github.org')?.linkedObjectId).toBeNull();
+    expect(await adminScope.objects.getObject(repoProjectId)).toMatchObject({
+      type: 'project',
+      canonicalName: 'app',
+      aliases: ['acme/app'],
+    });
     expect(ownerIntegration.addedSelectionCount).toBe(2);
     expect(ownerIntegration.removedSelectionCount).toBe(0);
+    const selectedAt = selections.find((row) => row.externalId === 'acme/app')?.createdAt;
+    expect(selectedAt).toBeInstanceOf(Date);
+    const defaultHistory = await adminScope.integrations.loadCursor(
+      ownerIntegration.id,
+      'github.history',
+    );
+    expect(defaultHistory).toMatchObject({ days: 30 });
+    // Existing connections can have a selected repository without its project link.
+    await db
+      .update(integrationSelections)
+      .set({ linkedObjectId: null })
+      .where(eq(integrationSelections.linkedObjectId, repoProjectId));
     const unchangedIntegration = await adminScope.integrations.activateSharedResources({
       providerConnectionId: ownerConnection.id,
       resourceShareIds: [orgShare.id, ownerRepoShare.id],
     });
     expect(unchangedIntegration.addedSelectionCount).toBe(0);
     expect(unchangedIntegration.removedSelectionCount).toBe(0);
+    expect(unchangedIntegration.historyExpanded).toBe(false);
+    expect(
+      (await adminScope.integrations.listSelections(ownerIntegration.id)).find(
+        (row) => row.externalId === 'acme/app',
+      )?.linkedObjectId,
+    ).toBe(repoProjectId);
+    expect(await adminScope.integrations.loadCursor(ownerIntegration.id, 'github.history')).toEqual(
+      defaultHistory,
+    );
+    const expanded = await adminScope.integrations.activateSharedResources({
+      providerConnectionId: ownerConnection.id,
+      resourceShareIds: [orgShare.id, ownerRepoShare.id],
+      githubHistoryDays: 730,
+    });
+    expect(expanded.historyExpanded).toBe(true);
+    expect(expanded.addedSelectionCount).toBe(0);
+    expect(
+      (await adminScope.integrations.listSelections(expanded.id)).find(
+        (row) => row.externalId === 'acme/app',
+      )?.createdAt,
+    ).toEqual(selectedAt);
+    expect(
+      await adminScope.integrations.loadCursor(ownerIntegration.id, 'github.history'),
+    ).toMatchObject({ days: 730 });
     await expect(adminDecryptIntegrationTokens(db as never, ownerIntegration)).resolves.toEqual({
       access_token: 'owner-token',
     });

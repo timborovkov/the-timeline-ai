@@ -16,11 +16,14 @@ import {
 describe('editorial metadata', () => {
   it('publishes the guides collection with canonical metadata and all articles', () => {
     const metadata = createGuidesMetadata();
-    expect(metadata.alternates).toEqual({ canonical: '/guides' });
+    expect(metadata.alternates).toEqual({
+      canonical: '/guides',
+      types: { 'text/markdown': '/guides.md' },
+    });
     expect(metadata.robots).toMatchObject({ index: true, follow: true });
     const graph = buildGuidesStructuredData()['@graph'];
     const collection = graph.find((node) => node['@type'] === 'CollectionPage');
-    expect(collection?.hasPart).toHaveLength(7);
+    expect(collection?.hasPart).toHaveLength(EDITORIAL_GUIDES.length);
     for (const guide of EDITORIAL_GUIDES) {
       const articleGraph = buildGuideStructuredData(guide)['@graph'];
       const article = articleGraph.find((node) => node['@type'] === 'TechArticle');
@@ -35,7 +38,7 @@ describe('editorial metadata', () => {
     }
   });
 
-  it('explains prepared memory and query-time selection on the rendered page', () => {
+  it('explains prepared memory and task-specific retrieval on the rendered page', () => {
     const html = renderToStaticMarkup(<HowItWorksPage />);
     expect(html).toContain('data-prepared-memory');
     expect(html).toContain('Connectors give your agent sources to investigate.');
@@ -45,15 +48,19 @@ describe('editorial metadata', () => {
     expect(html).toContain('They may be pending or stale.');
     expect(html).toContain('retrieval selects relevant records');
     expect(html).toContain('MCP access alone does not');
+    expect(html).toContain('Eligible routine changes follow workspace policy');
   });
 
   it('publishes canonical index metadata', () => {
     const metadata = createHowItWorksMetadata();
 
     const description =
-      'See how selected internal activity contributes connected records, history and summaries, then retrieve the relevant evidence for a question. Accepted state and pending changes remain distinct.';
+      'See how selected internal activity contributes connected records, source-linked history and background summaries. Retrieve relevant evidence and inspect changes under workspace policy.';
     expect(metadata.description).toBe(description);
-    expect(metadata.alternates).toEqual({ canonical: HOW_IT_WORKS_ROUTE });
+    expect(metadata.alternates).toEqual({
+      canonical: HOW_IT_WORKS_ROUTE,
+      types: { 'text/markdown': `${HOW_IT_WORKS_ROUTE}.md` },
+    });
     expect(metadata.openGraph).toMatchObject({
       description,
       type: 'website',
@@ -65,9 +72,12 @@ describe('editorial metadata', () => {
   it.each(EDITORIAL_GUIDES)('publishes Article metadata for $route', (guide) => {
     const metadata = createGuideMetadata(guide);
 
-    expect(metadata.title).toBe(guide.title);
+    expect(metadata.title).toBe(guide.seoTitle ?? guide.title);
     expect(metadata.description).toBe(guide.summary);
-    expect(metadata.alternates).toEqual({ canonical: guide.route });
+    expect(metadata.alternates).toEqual({
+      canonical: guide.route,
+      types: { 'text/markdown': `${guide.route}.md` },
+    });
     expect(metadata.openGraph).toMatchObject({ type: 'article', url: guide.route });
     expect(metadata.robots).toMatchObject({ index: true, follow: true });
   });

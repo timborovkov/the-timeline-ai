@@ -25,10 +25,10 @@ describe('extractionResultSchema', () => {
     const parsed = normalizeExtractionResult({
       facts: [
         {
-          text: 'AuditAI has a meeting scheduled for Monday.',
+          text: 'CedarAI has a meeting scheduled for Monday.',
           confidence: 0.7,
           entities: [
-            { name: 'AuditAI', type: 'project', role: 'subject' },
+            { name: 'CedarAI', type: 'project', role: 'subject' },
             { name: 'Monday meeting', type: 'topic', role: 'topic' },
           ],
         },
@@ -36,10 +36,10 @@ describe('extractionResultSchema', () => {
     });
 
     expect(parsed.facts[0]).toEqual({
-      statement: 'AuditAI has a meeting scheduled for Monday.',
+      statement: 'CedarAI has a meeting scheduled for Monday.',
       confidence: 0.7,
       mentions: [
-        { name: 'AuditAI', type: 'project', role: 'subject' },
+        { name: 'CedarAI', type: 'project', role: 'subject' },
         { name: 'Monday meeting', type: 'topic', role: 'topic' },
       ],
     });

@@ -8,8 +8,8 @@ import { BillingUsageSummary } from '@/components/billing-usage-summary';
 
 const capacityUsage: PlanCapacityUsageRow[] = [
   { kind: 'agent_turns', label: 'Ask turns', used: 12, limit: 100 },
+  { kind: 'concurrent_recall_bots', label: 'Concurrent meeting notetakers', used: 0, limit: 0 },
   { kind: 'indexed_chunks', label: 'Indexed chunks', used: 23, limit: 50_000 },
-  { kind: 'custom_mcp_servers', label: 'Custom MCP servers', used: 0, limit: 0 },
 ];
 
 describe('BillingUsageSummary', () => {
@@ -55,50 +55,7 @@ describe('BillingUsageSummary', () => {
   });
 });
 
-it('keeps all PAYG meters visible and separates included usage from chargeable spend', () => {
-  const html = renderToStaticMarkup(
-    <BillingUsageSummary
-      planId="payg"
-      spendCapCents={2500}
-      meteredSpendCents={0}
-      meters={{ ai: { nativeUnits: 1, customerChargeCents: 1, capEligibleChargeCents: 0 } }}
-      capacityUsage={[]}
-    />,
-  );
-  for (const meter of [
-    'ai',
-    'recall_minutes',
-    'email_units',
-    'storage_gb_month',
-    'accepted_sources',
-    'member_days',
-  ]) {
-    expect(html).toContain(`data-billing-meter="${meter}"`);
-  }
-  expect(html).toContain('Monthly spend cap:');
-  expect(html).toContain('€25');
-  expect(html).toContain('Included: €2');
-  expect(html).toContain('Remaining: €1.99');
-  expect(html).toContain('Included: 60 min');
-  // Earlier Free AI usage retains its measured value but must not appear as a charge.
-  expect(html.match(/€0\.01/g)).toHaveLength(2);
-  expect(html).toContain('>€0</span>');
-});
-
-it('shows exhausted PAYG allowance and actual chargeable overage', () => {
-  const html = renderToStaticMarkup(
-    <BillingUsageSummary
-      planId="payg"
-      meters={{ ai: { nativeUnits: 600, customerChargeCents: 101, capEligibleChargeCents: 100 } }}
-      capacityUsage={[]}
-    />,
-  );
-  expect(html).toContain('Remaining: €0');
-  expect(html).toContain('>€1<');
-  expect(html).not.toContain('€1.01');
-});
-
-it('does not imply that Team has the PAYG native allowances', () => {
+it('shows Team usage without native allowances', () => {
   const html = renderToStaticMarkup(
     <BillingUsageSummary planId="team" meters={{}} capacityUsage={[]} />,
   );
@@ -141,15 +98,12 @@ it('formats sub-gigabyte storage from the same live bytes as infrastructure limi
       ]}
     />,
   );
-  expect(html).toContain('Used: 20 MB');
-  expect(html).toContain('Included: 100 MB');
   expect(html).toContain('20 MB of 100 MB');
-  expect(html).toMatch(/style="width:20%"/);
-  expect(html).not.toContain('Used: 0 GB');
+  expect(html).not.toContain('Included: 100 MB');
   expect(html).not.toContain('0.02 GB');
 });
 
-it('fills the storage allowance bar when the 100 MB floor is used up', () => {
+it('reports full storage as a capacity limit without drawing a second allowance bar', () => {
   const html = renderToStaticMarkup(
     <BillingUsageSummary
       planId="free"
@@ -159,11 +113,11 @@ it('fills the storage allowance bar when the 100 MB floor is used up', () => {
       ]}
     />,
   );
-  expect(html).toContain('Used: 100 MB');
-  expect(html).toMatch(/style="width:100%"/);
+  expect(html).toContain('100 MB of 100 MB');
+  expect(html).not.toContain('style="width:100%"');
 });
 
-it('uses live storage and retains accrued paid charges in allowance cards', () => {
+it('uses live storage and retains recorded paid charges in the breakdown', () => {
   const html = renderToStaticMarkup(
     <BillingUsageSummary
       layout="cards"
@@ -175,11 +129,48 @@ it('uses live storage and retains accrued paid charges in allowance cards', () =
     />,
   );
   expect(html).toContain('20 MB');
-  expect(html).toContain('80 MB remaining');
   expect(html).toContain('Meter charges:');
   expect(html).toContain('>€5</span>');
-  expect(html).toContain('Allowance used up');
+  expect(html).not.toContain('Allowance used up');
 });
+
+it('uses recorded USD amounts or omits them when the calendar totals are unavailable', () => {
+  const meters = {
+    ai: { nativeUnits: 1000, customerChargeCents: 1000, capEligibleChargeCents: 500 },
+  };
+  const recordedCharges = {
+    currency: 'USD',
+    invoiceCentsByMeter: { ai: 400 },
+    usageCents: 1000,
+    creditAppliedCents: 600,
+    usageAfterCreditCents: 400,
+    extraMemberCents: 0,
+    totalCents: 400,
+  } as const;
+  const known = renderToStaticMarkup(
+    <BillingUsageSummary
+      layout="cards"
+      planId="free"
+      meters={meters}
+      capacityUsage={[]}
+      recordedCharges={recordedCharges}
+    />,
+  );
+  expect(known).toContain('>$4</span>');
+  expect(known).not.toContain('>€5</span>');
+  const unavailable = renderToStaticMarkup(
+    <BillingUsageSummary
+      layout="cards"
+      planId="free"
+      meters={meters}
+      capacityUsage={[]}
+      recordedCharges={null}
+    />,
+  );
+  expect(unavailable).toContain('data-billing-meter="ai"');
+  expect(unavailable).not.toContain('Meter charges:');
+});
+
 it('does not invent native allowances or bill tracked comped usage in cards', () => {
   const html = renderToStaticMarkup(
     <BillingUsageSummary

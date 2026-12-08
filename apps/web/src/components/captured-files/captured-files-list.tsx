@@ -1,5 +1,6 @@
 'use client';
 
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { documentKindLabel, truncateFilenameMiddle } from '@timeline/shared/documents/presentation';
 import { FileText, Image as ImageIcon, Link2, Paperclip, Upload } from 'lucide-react';
 import Link from 'next/link';
@@ -34,8 +35,9 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ItemActionGroup } from '@/components/ui/item-actions';
-import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import { formatCollectionCount } from '@/lib/collection-count';
+import { formatDisplayDate } from '@/lib/display-dates';
 import { displaySourceLabel } from '@/lib/display-labels';
 import { selectedValues } from '@/lib/filter-values';
 import { notifyAction } from '@/lib/notify';
@@ -45,7 +47,7 @@ interface CapturedFileItem {
   id: string;
   name: string;
   metadata: Record<string, unknown>;
-  visibility: 'team' | 'private' | 'specific_users';
+  visibility: EventVisibility;
   visibilityUserIds: string[] | null;
   updatedAt: string;
   pinned: boolean;
@@ -89,7 +91,7 @@ interface Props {
   members: { id: string; label: string }[];
 }
 
-type Visibility = 'team' | 'private' | 'specific_users';
+type Visibility = EventVisibility;
 
 const ALL = 'all';
 
@@ -625,7 +627,7 @@ function CapturedFileRow({
   selected?: boolean;
   onSelect?: () => void;
 }) {
-  const timezone = useWorkspaceTimezone();
+  const region = useRegionalFormat();
   const contentType = file.currentVersion?.contentType ?? '';
   const Icon = contentType.startsWith('image/') ? ImageIcon : FileText;
   const presentation = file.presentation;
@@ -698,7 +700,7 @@ function CapturedFileRow({
               {visibilityLabel(file.visibility)}
             </Badge>
             <span className="text-xs tabular-nums text-fg-dim">
-              Updated {formatDate(file.updatedAt, timezone)}
+              Updated {formatDisplayDate(file.updatedAt, region)}
             </span>
           </>
         </CollectionRow.Metadata>
@@ -981,14 +983,6 @@ function matchesDateFilter(value: string, filter: string): boolean {
   if (filter === ALL) return true;
   const days = filter === '7d' ? 7 : 30;
   return Date.now() - new Date(value).getTime() <= days * 24 * 60 * 60 * 1000;
-}
-
-function formatDate(value: string, timezone: string): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: timezone,
-  }).format(new Date(value));
 }
 
 function fileTypeLabel(contentType: string): string {

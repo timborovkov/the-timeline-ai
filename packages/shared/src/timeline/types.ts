@@ -1,3 +1,4 @@
+import type { NativeProviderId } from '@timeline/db/integration-providers';
 export interface EventListFilters {
   authorUserId?: string | string[];
   personObjectId?: string;
@@ -8,6 +9,10 @@ export interface EventListFilters {
   /** Exclusive upper bound on `occurred_at`. Callers wanting "include all of
    *  day X" should pass midnight UTC of day X+1. */
   to?: Date;
+  /** Inclusive lower bound on when the event was captured. */
+  capturedFrom?: Date;
+  /** Exclusive upper bound on when the event was captured. */
+  capturedBefore?: Date;
   /**
    * Narrow to one or more `event_source` values. Pushes the predicate into
    * SQL so `limit` bounds the matching rows (not the pre-filter window).
@@ -44,7 +49,7 @@ export interface TimelineSourceFacet {
 }
 
 export interface ListIntegrationSearchEventIdsInput {
-  provider?: 'google_drive' | 'linear' | 'github' | 'monday' | 'slack' | 'sentry';
+  provider?: NativeProviderId;
   mondayBoardIds?: string[];
   mondayDocIds?: string[];
   limit: number;

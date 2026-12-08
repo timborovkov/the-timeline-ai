@@ -190,6 +190,7 @@ const {
 const { default: userEvent } = await import('@testing-library/user-event');
 const { createElement } = await import('react');
 const { useTaskCategoryPolling } = await import('@/components/tasks/task-category-polling');
+const { WorkspaceTimezoneProvider } = await import('@/components/workspace-timezone-context');
 
 const { TaskBoard } = await import('./task-board.js');
 
@@ -290,8 +291,9 @@ function renderBoard(
   view: 'kanban' | 'list' = 'kanban',
   filterParams: Record<string, string> = {},
   selectedTaskContext?: objects.ObjectDetail['connectedWork'] | null,
+  displayRegion?: { timezone: string; locale: string },
 ) {
-  return render(
+  const board = (
     <TaskBoard
       rows={rows}
       columns={['backlog', 'open', 'doing', 'blocked', 'done', 'cancelled']}
@@ -305,7 +307,16 @@ function renderBoard(
       totalCount={rows.length}
       nextCursor={null}
       filterParams={filterParams}
-    />,
+    />
+  );
+  return render(
+    displayRegion ? (
+      <WorkspaceTimezoneProvider timezone="Europe/Helsinki" region={displayRegion}>
+        {board}
+      </WorkspaceTimezoneProvider>
+    ) : (
+      board
+    ),
   );
 }
 
@@ -592,19 +603,19 @@ describe('TaskBoard', () => {
         {
           taskId: 'task-1',
           projectId: 'project-1',
-          projectName: 'Faba redesign',
+          projectName: 'Clover redesign',
           archivedAt: null,
         },
       ],
     });
     renderBoard('task-1');
-    await screen.findAllByText(/Faba redesign/);
+    await screen.findAllByText(/Clover redesign/);
 
     await chooseTaskProject('No project');
 
     await waitFor(() => {
       expect(fakes.setTaskProjectAction).toHaveBeenCalledWith({ id: 'task-1', projectId: null });
-      expect(screen.queryByText('Faba redesign')).toBeNull();
+      expect(screen.queryByText('Clover redesign')).toBeNull();
     });
   });
 
@@ -625,7 +636,7 @@ describe('TaskBoard', () => {
         {...renderProps}
         projects={[
           { id: 'project-old', label: 'Old project' },
-          { id: 'project-new', label: 'Faba redesign' },
+          { id: 'project-new', label: 'Clover redesign' },
         ]}
         primaryProjects={[
           {
@@ -638,7 +649,7 @@ describe('TaskBoard', () => {
       />,
     );
 
-    await chooseTaskProject('Faba redesign');
+    await chooseTaskProject('Clover redesign');
     await waitFor(() => {
       expect(fakes.refresh).toHaveBeenCalled();
     });
@@ -648,13 +659,13 @@ describe('TaskBoard', () => {
         {...renderProps}
         projects={[
           { id: 'project-old', label: 'Old project' },
-          { id: 'project-new', label: 'Faba website redesign' },
+          { id: 'project-new', label: 'Clover website redesign' },
         ]}
         primaryProjects={[
           {
             taskId: 'task-1',
             projectId: 'project-new',
-            projectName: 'Faba website redesign',
+            projectName: 'Clover website redesign',
             archivedAt: null,
           },
         ]}
@@ -662,8 +673,8 @@ describe('TaskBoard', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getAllByText('Faba website redesign').length).toBeGreaterThan(0);
-      expect(screen.queryByText('Faba redesign')).toBeNull();
+      expect(screen.getAllByText('Clover website redesign').length).toBeGreaterThan(0);
+      expect(screen.queryByText('Clover redesign')).toBeNull();
     });
   });
 
@@ -714,7 +725,7 @@ describe('TaskBoard', () => {
         {
           id: 'project-remote',
           type: 'project',
-          canonicalName: 'Faba website redesign',
+          canonicalName: 'Clover website redesign',
         },
       ],
     });
@@ -727,8 +738,8 @@ describe('TaskBoard', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(projectSearch);
     });
-    await userEvent.type(projectSearch, 'Faba');
-    await screen.findByRole('button', { name: 'Faba website redesign' }, { timeout: 1_000 });
+    await userEvent.type(projectSearch, 'Clover');
+    await screen.findByRole('button', { name: 'Clover website redesign' }, { timeout: 1_000 });
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
 
     await waitFor(() => {
@@ -836,9 +847,9 @@ describe('TaskBoard', () => {
           whyThisExists: [
             {
               id: 'origin-1',
-              title: 'Fix M-14 effectOnTotalAssets sign',
+              title: 'Fix sample counter direction',
               reason:
-                'Cursor Bugbot flagged a Medium-severity defect: M-14’s effectOnTotalAssets is +2_100 but should be -2_100.',
+                'A reviewer flagged a counter error: the sample counter increases when a row is removed.',
               operation: 'create',
               targetKind: 'task',
               createdAt: new Date('2026-08-10T10:00:00.000Z'),
@@ -863,7 +874,7 @@ describe('TaskBoard', () => {
       />,
     );
 
-    expect(screen.getByText(/Cursor Bugbot flagged a Medium-severity defect/)).toBeTruthy();
+    expect(screen.getByText(/A reviewer flagged a counter error/)).toBeTruthy();
     expect(screen.getByText('Related context')).toBeTruthy();
     expect(screen.getByRole('link', { name: /example.com\/pilot/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Pilot brief.pdf' })).toBeTruthy();
@@ -994,6 +1005,27 @@ describe('TaskBoard', () => {
       });
     });
   });
+
+  it.each([
+    ['peek', 'task-1', 'kanban', 'Task due date'],
+    ['list', null, 'list', 'Due date for Send proposal'],
+    ['kanban', null, 'kanban', 'Due date for Send proposal'],
+  ] as const)(
+    'shows the workspace day and skips an unchanged deadline in the %s editor',
+    async (_surface, selected, view, label) => {
+      const user = userEvent.setup();
+      const dueAt = new Date('2026-11-30T22:15:00.000Z');
+      renderBoard(selected, [task({ dueAt })], view, {}, undefined, {
+        locale: 'de-DE',
+        timezone: 'America/Los_Angeles',
+      });
+
+      await user.click(screen.getByRole('button', { name: label }));
+      expect(screen.getByLabelText<HTMLInputElement>('Due date').value).toBe('2026-12-01');
+      await user.click(screen.getByRole('button', { name: 'Apply' }));
+      expect(fakes.updateObjectAction).not.toHaveBeenCalled();
+    },
+  );
 
   it('switches to list view and preserves list mode when opening a task', () => {
     renderBoard(null, [task()], 'list');
@@ -1402,6 +1434,23 @@ describe('TaskBoard', () => {
     ).toBe(true);
     expect(project.className).toContain('min-h-7');
     expect(drag.className).toContain('size-8');
+  });
+
+  it('shows a synced status without revealing its private source or offering an edit', async () => {
+    const user = userEvent.setup();
+    const rows = [task({ id: 'task-1', statusSource: 'locked' })];
+    const panel = renderBoard('task-1', rows, 'list');
+    expect(screen.getByText('Status controlled by an integration')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Task status' })).toBeNull();
+    panel.unmount();
+    renderBoard(null, rows, 'list');
+    expect(screen.queryByRole('button', { name: 'Status for Send proposal' })).toBeNull();
+    expect(screen.queryByText(/GitHub/i)).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: 'Select Send proposal' }));
+    expect(
+      screen.getByRole<HTMLOptionElement>('option', { name: /selection includes a synced task/i })
+        .disabled,
+    ).toBe(true);
   });
 
   it('bulk assigns selected tasks from list view', async () => {

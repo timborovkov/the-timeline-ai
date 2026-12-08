@@ -219,9 +219,9 @@ export function withProviderAccount<T>(account: string | undefined, run: () => T
   return current && account ? context.run({ ...current, externalAccountId: account }, run) : run();
 }
 
-/** Chat and arbitrary MCP servers have their own quota identities, outside native sync. */
+/** Telegram has its own quota identity, outside native sync. */
 export async function withExternalRequest<T>(
-  input: { provider: 'telegram' | 'mcp'; identity: string; operation: string },
+  input: { provider: 'telegram'; identity: string; operation: string },
   run: () => Promise<T>,
 ): Promise<T> {
   const key = requestBudgetIdentity(input.provider, input.identity);

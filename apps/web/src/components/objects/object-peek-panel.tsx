@@ -1,16 +1,16 @@
 'use client';
 import type * as objects from '@timeline/shared/objects/types';
-import { presentDueDate } from '@timeline/shared/time';
 import { ArrowUpRight, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useReducer, useTransition } from 'react';
 
 import { createNoteAction, deleteNoteAction, updateNoteAction } from '@/app/actions/objects';
+import { ImportSourceControl } from '@/components/boards/import-source-control';
 import { CollectionStatus } from '@/components/collections/collection-status';
 import { priorityTone } from '@/components/collections/collection-status-tone';
 import { EditableMetadata } from '@/components/collections/editable-metadata';
-import { MetadataDateEditor } from '@/components/collections/metadata-date-editor';
+import { MetadataDueDateEditor } from '@/components/collections/metadata-date-editor';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { ObjectDiscussionPanel } from '@/components/objects/object-discussion-panel';
 import { ObjectOrigin } from '@/components/objects/object-origin';
@@ -20,7 +20,6 @@ import { ObjectRelatedContext } from '@/components/objects/object-related-contex
 import { TaskCategorySelect } from '@/components/tasks/task-category-select';
 import { TaskProjectSelect } from '@/components/tasks/task-project-select';
 import { DetailField, DetailRail } from '@/components/ui/detail-rail';
-import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
 import { displayText } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
 import { notifyAction } from '@/lib/notify';
@@ -124,7 +123,6 @@ export function ObjectPeekPanel({
   });
   const { saving, error, noteBody, editingNoteId, editingBody } = panelUi;
   const [notePending, startNoteTransition] = useTransition();
-  const timezone = useWorkspaceTimezone();
   const router = useRouter();
   const title = displayObjectTitle(task);
   const assignee = members.find((member) => member.id === task.assigneeUserId);
@@ -244,7 +242,6 @@ export function ObjectPeekPanel({
             columns={columns}
             assignee={assignee}
             members={members}
-            timezone={timezone}
             primaryProject={primaryProject}
             projects={projects}
             onProjectChange={onProjectChange}
@@ -293,7 +290,6 @@ function TaskDetailMetadata({
   columns,
   assignee,
   members,
-  timezone,
   primaryProject,
   projects,
   onProjectChange,
@@ -307,7 +303,6 @@ function TaskDetailMetadata({
   columns: string[];
   assignee: TaskMemberOption | undefined;
   members: TaskMemberOption[];
-  timezone: string;
   primaryProject: objects.TaskPrimaryProjectRow | null;
   projects: TaskMemberOption[];
   onProjectChange: (project: { id: string; label: string } | null) => void;
@@ -315,39 +310,16 @@ function TaskDetailMetadata({
   onProjectChangeReverted: () => void;
   taskCategoriesEnabled: boolean;
 }) {
-  const displayedStatus = task.type === 'task' ? taskDisplayStatus(task.status) : task.status;
   return (
     <div className="space-y-1 px-5 py-5">
-      <DetailField label="Status">
-        <EditableMetadata
-          label={task.type === 'task' ? 'Task status' : 'Object status'}
-          className="min-h-8 px-1.5"
-          pending={saving === 'status'}
-        >
-          <EditableMetadata.Value>
-            <CollectionStatus value={task.status} label={statusLabel(displayedStatus)} />
-          </EditableMetadata.Value>
-          <EditableMetadata.Editor>
-            <select
-              value={displayedStatus}
-              onChange={(event) => {
-                save('status', { status: event.currentTarget.value });
-              }}
-              className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
-              aria-label="Status"
-            >
-              {columns.map((column) => (
-                <option key={column} value={column}>
-                  {statusLabel(column)}
-                </option>
-              ))}
-              {!columns.includes(displayedStatus) ? (
-                <option value={task.status}>{statusLabel(task.status)}</option>
-              ) : null}
-            </select>
-          </EditableMetadata.Editor>
-        </EditableMetadata>
-      </DetailField>
+      <ObjectStatusMetadata
+        task={task}
+        columns={columns}
+        pending={saving === 'status'}
+        onChange={(status) => {
+          save('status', { status });
+        }}
+      />
       <DetailField label="Priority">
         <EditableMetadata
           label={task.type === 'task' ? 'Task priority' : 'Object priority'}
@@ -389,7 +361,6 @@ function TaskDetailMetadata({
           save={save}
           assignee={assignee}
           members={members}
-          timezone={timezone}
         />
       ) : null}
       {task.type === 'task' ? (
@@ -423,20 +394,71 @@ function TaskDetailMetadata({
   );
 }
 
+function ObjectStatusMetadata({
+  task,
+  columns,
+  pending,
+  onChange,
+}: {
+  task: objects.ObjectRow;
+  columns: string[];
+  pending: boolean;
+  onChange: (status: string) => void;
+}) {
+  const displayedStatus = task.type === 'task' ? taskDisplayStatus(task.status) : task.status;
+  return (
+    <DetailField label="Status">
+      {task.statusSource ? (
+        <div>
+          <CollectionStatus value={task.status} label={statusLabel(displayedStatus)} />
+          <ImportSourceControl source={task.statusSource} />
+        </div>
+      ) : (
+        <EditableMetadata
+          label={task.type === 'task' ? 'Task status' : 'Object status'}
+          className="min-h-8 px-1.5"
+          pending={pending}
+        >
+          <EditableMetadata.Value>
+            <CollectionStatus value={task.status} label={statusLabel(displayedStatus)} />
+          </EditableMetadata.Value>
+          <EditableMetadata.Editor>
+            <select
+              value={displayedStatus}
+              onChange={(event) => {
+                onChange(event.currentTarget.value);
+              }}
+              className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
+              aria-label="Status"
+            >
+              {columns.map((column) => (
+                <option key={column} value={column}>
+                  {statusLabel(column)}
+                </option>
+              ))}
+              {!columns.includes(displayedStatus) ? (
+                <option value={task.status}>{statusLabel(task.status)}</option>
+              ) : null}
+            </select>
+          </EditableMetadata.Editor>
+        </EditableMetadata>
+      )}
+    </DetailField>
+  );
+}
+
 function ObjectScheduleMetadata({
   task,
   saving,
   save,
   assignee,
   members,
-  timezone,
 }: {
   task: objects.ObjectRow;
   saving: string | null;
   save: (field: string, patch: TaskPatch) => void;
   assignee: TaskMemberOption | undefined;
   members: TaskMemberOption[];
-  timezone: string;
 }) {
   return (
     <>
@@ -476,15 +498,10 @@ function ObjectScheduleMetadata({
             <DueDateDisplay workStatus={task.status} value={task.dueAt} variant="field-hint" />
           </EditableMetadata.Value>
           <EditableMetadata.Editor>
-            <MetadataDateEditor
-              defaultValue={
-                task.dueAt ? (presentDueDate(task.dueAt, { timezone }).dateKey ?? '') : ''
-              }
-              label="Due date"
-              onApply={(value) => {
-                save('due date', {
-                  dueAt: value ? new Date(`${value}T00:00:00.000Z`) : null,
-                });
+            <MetadataDueDateEditor
+              value={task.dueAt}
+              onApply={(dueAt) => {
+                save('due date', { dueAt });
               }}
             />
           </EditableMetadata.Editor>

@@ -4,6 +4,7 @@ import {
   COMPARE_PAGES,
   type ComparePageContent,
 } from '@/components/marketing/compare/content';
+import { moreLinkText } from '@/components/marketing/editorial-more';
 import type { PublicDocument } from '@/lib/public-site';
 import { definePublicDocuments, validatePublicDate } from '@/lib/public-site/registry';
 
@@ -52,7 +53,7 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
       sections: [
         {
           title: 'What Compare means here',
-          body: "Head-to-head pages compare The Timeline with Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow and Achiral, including for people searching those alternatives. Every competitor fact cites that company's own site. Works-with pages live under /integrations and are labelled for native sync, MCP lookup, or coming soon.",
+          body: 'Compare tools for shared context, meeting notes and team updates. Each comparison includes dated first-party references. Setup pages for implemented connections live under /integrations, with availability limits stated explicitly.',
         },
       ],
     },
@@ -84,13 +85,23 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
       summary: page.seoDescription,
       sections: [
         {
-          title: `What ${page.name} publishes`,
+          title: 'Compare the workflow',
+          body: page.summary,
+          items: page.dimensions.map(
+            (row) => `${row.label} — ${page.name}: ${row.competitor} The Timeline: ${row.timeline}`,
+          ),
+        },
+        {
+          title: 'Sources and review dates',
           body: `Comparison last reviewed ${page.dates.reviewed}.`,
           items: reviewedClaimItems(page),
           links: uniqueCitations(page.facts.map((fact) => fact.source)),
         },
-        { title: 'What The Timeline is', body: page.timelineSide },
-        { title: `When ${page.name} is the better pick`, body: page.whenCompetitorBetter },
+        {
+          title: 'When The Timeline fits',
+          body: `${page.timelineSide}${moreLinkText(page.more)}`,
+        },
+        { title: `When ${page.name} fits`, body: page.whenCompetitorBetter },
       ],
     },
   })),

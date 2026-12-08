@@ -12,8 +12,6 @@ import {
   providerSyncPolicy,
 } from '#src/integrations/types.js';
 const requiredAdapterMethods = [
-  'startOAuth',
-  'handleOAuthCallback',
   'browseResources',
   'validateResourceSelections',
   'backfill',
@@ -104,6 +102,10 @@ describe('native provider adapter contracts', () => {
   it('requires every native provider to implement the shared adapter surface', () => {
     for (const providerId of NATIVE_PROVIDER_IDS) {
       const provider = getProvider(providerId);
+      if (provider.authentication !== 'api_key') {
+        expect(typeof provider.startOAuth).toBe('function');
+        expect(typeof provider.handleOAuthCallback).toBe('function');
+      }
       for (const method of requiredAdapterMethods) {
         expect(typeof provider[method], `${providerId}.${method} should be implemented`).toBe(
           'function',

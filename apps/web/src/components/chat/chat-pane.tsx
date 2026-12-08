@@ -36,7 +36,7 @@ import { CitationText } from '@/components/chat/citation';
 import { ToolStep } from '@/components/chat/tool-step';
 import { InlineSpinner } from '@/components/loading-states';
 import { Button } from '@/components/ui/button';
-import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import { consumeChatHandoffEntry, type ChatHandoff } from '@/lib/chat-handoff';
 import { chatRequestMessages } from '@/lib/chat-session';
 import type { ChatSaveResult } from '@/lib/chat-turn-save';
@@ -289,6 +289,9 @@ function useStickTranscriptToBottom(
   }, [messages, scrollRef, status]);
 }
 
+const chatFooterActionClassName =
+  'inline-flex min-h-6 items-center rounded-sm text-xs text-fg-muted underline-offset-4 hover:underline focus-visible:underline disabled:opacity-50';
+
 function ChatSessionControls({
   sessionId,
   messages,
@@ -323,27 +326,26 @@ function ChatSessionControls({
         retrying={history.retrying}
         onRetry={history.retrySave}
       />
-      <ChatHandoffControl
-        sessionId={sessionId}
-        pinned={pinned}
-        streaming={isStreaming}
-        messages={messages}
-      />
-      {sessionId && !isStreaming && messages.length > 0 && (
-        <Link
-          href={`/app/diagnostics?session=${encodeURIComponent(sessionId)}`}
-          prefetch={false}
-          className="inline-flex min-h-11 items-center text-sm text-fg-muted underline underline-offset-4"
-        >
-          Report an issue
-        </Link>
-      )}
-      <ChatComposer
-        input={input}
-        isStreaming={isStreaming || history.saveBlocked}
-        onChange={setInput}
-        onSubmit={onSubmit}
-      />
+      <div className="flex shrink-0 flex-col gap-1">
+        <ChatComposer
+          input={input}
+          isStreaming={isStreaming || history.saveBlocked}
+          onChange={setInput}
+          onSubmit={onSubmit}
+        />
+        {sessionId && !isStreaming && messages.length > 0 && (
+          <div className="flex items-center justify-end gap-3">
+            <ChatHandoffControl sessionId={sessionId} pinned={pinned} messages={messages} />
+            <Link
+              href={`/app/diagnostics?session=${encodeURIComponent(sessionId)}`}
+              prefetch={false}
+              className={chatFooterActionClassName}
+            >
+              Report an issue
+            </Link>
+          </div>
+        )}
+      </div>
     </>
   );
 }
@@ -351,15 +353,13 @@ function ChatSessionControls({
 function ChatHandoffControl({
   sessionId,
   pinned,
-  streaming,
   messages,
 }: {
-  sessionId: string | null;
+  sessionId: string;
   pinned: boolean;
-  streaming: boolean;
   messages: UIMessage[];
 }) {
-  if (!sessionId || !pinned || streaming) return null;
+  if (!pinned) return null;
   const message = messages.find(
     (item) =>
       item.role === 'assistant' &&
@@ -372,29 +372,32 @@ function SaveHandoffButton({ sessionId, messageId }: { sessionId: string; messag
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   return (
-    <Button
-      className="self-start"
+    <button
+      className={chatFooterActionClassName}
       type="button"
-      size="sm"
-      variant="outline"
       disabled={saving}
       title="Save a snapshot for teammates who can read the project and its sources"
-      onClick={() => {
+      onClick={async () => {
         setSaving(true);
-        void notifyAction({
-          id: `handoff:${messageId}`,
-          loading: 'Saving handoff…',
-          success: 'Handoff saved',
-          error: 'Couldn’t save handoff',
-          run: () => saveProjectHandoff(sessionId, messageId),
-        }).then((result) => {
-          setSaving(false);
+        const id = `handoff:${messageId}`;
+        try {
+          const result = await notifyAction({
+            id,
+            loading: 'Saving handoff…',
+            success: 'Handoff saved',
+            error: 'Couldn’t save handoff',
+            run: () => saveProjectHandoff(sessionId, messageId),
+          });
           if ('id' in result && result.id) router.push(`/app/handoffs/${result.id}`);
-        });
+        } catch {
+          notifyError(id, 'Couldn’t complete handoff');
+        } finally {
+          setSaving(false);
+        }
       }}
     >
       Save handoff
-    </Button>
+    </button>
   );
 }
 
@@ -796,8 +799,11 @@ function ChatTranscript({
   return (
     <div
       ref={scrollRef}
+      role="region"
+      aria-label="Conversation transcript"
       className={cn(
         'min-h-0 flex-1 overflow-y-auto',
+        !compact && 'md:first:pt-4',
         messages.length === 0 && !compact && 'flex flex-col justify-end',
       )}
     >
@@ -954,7 +960,7 @@ function ChatMessage({
 }
 
 function AnswerEvidence({ metadata }: { metadata: unknown }) {
-  const timezone = useWorkspaceTimezone();
+  const region = useRegionalFormat();
   const parsed = answerEvidenceSchema.safeParse(
     (metadata as { answerEvidence?: unknown } | null | undefined)?.answerEvidence,
   );
@@ -979,7 +985,7 @@ function AnswerEvidence({ metadata }: { metadata: unknown }) {
                     : latest.basis === 'uploaded'
                       ? 'Latest relevant upload'
                       : 'Latest relevant evidence'}
-                  {latest.date ? ` · ${formatDisplayDate(latest.date, { timezone })}` : ''}
+                  {latest.date ? ` · ${formatDisplayDate(latest.date, region)}` : ''}
                   {latest.version ? ` · Document v${String(latest.version)}` : ''}
                 </span>
                 {latest.citation ? <CitationText text={latest.citation} /> : null}
@@ -1038,17 +1044,10 @@ function ChatSaveNotice({
   retrying: boolean;
   onRetry: () => void;
 }) {
-  if (!save) return null;
-  if (save.status === 'saved') {
-    return (
-      <p role="status" className="text-xs text-fg-muted">
-        Saved to chat history
-      </p>
-    );
-  }
+  if (!save || save.status === 'saved') return null;
   return (
-    <div className="shrink-0 rounded-sm border border-danger/30 bg-danger/5 px-3 py-2">
-      <p role="alert" className="text-sm text-danger">
+    <div className="min-w-0 shrink-0">
+      <p role="alert" className="notice-badge">
         {save.status === 'conflict'
           ? 'Chat history changed before this answer could be saved.'
           : 'This answer could not be saved to chat history.'}
@@ -1070,8 +1069,8 @@ function ChatSaveNotice({
 function ChatError({ error }: { error: Error | undefined }) {
   if (!error) return null;
   return (
-    <div role="alert" className="shrink-0 rounded-sm border border-danger/30 bg-danger/5 px-3 py-2">
-      <p className="text-sm text-danger">{error.message || 'Unable to answer right now.'}</p>
+    <div role="alert" className="min-w-0 shrink-0">
+      <p className="notice-badge">{error.message || 'Unable to answer right now.'}</p>
       <p className="mt-1 text-xs text-fg-muted">
         Check your connection and send your question again. Timeline history is still available.
       </p>

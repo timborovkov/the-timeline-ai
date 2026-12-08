@@ -1,5 +1,6 @@
 import { getEnv } from '#src/env.js';
 import type { externalFetch } from '#src/http/external-fetch.js';
+import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { providerFetch, providerRetryAt } from '#src/integrations/request.js';
 import { defineResourceAccess } from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
@@ -9,7 +10,7 @@ import {
 } from '#src/integrations/types.js';
 import type {
   IntegrationEvent,
-  IntegrationProvider,
+  OAuthIntegrationProvider,
   OAuthCallbackInput,
   ProviderRateLimitError,
   ProviderResource,
@@ -86,6 +87,7 @@ interface SlackCursor {
   latest_ts?: string | undefined;
   backfill_before_ts?: string | undefined;
   history_page?: string | undefined;
+  history_since?: string;
   history_oldest?: string | undefined;
   pending_threads?: { ts: string; next?: string; signature: string }[];
   thread_versions?: Record<string, string>;
@@ -277,11 +279,14 @@ async function syncChannel(
   };
   try {
     if (!next.pending_threads?.length && !next.history_complete) {
-      const oldest =
+      const cursorOldest =
         next.history_oldest ??
         ((next.initialized || next.latest_ts) && !next.backfill_before_ts && !next.full_walk
           ? ((Date.now() - INCREMENTAL_LOOKBACK_MS) / 1000).toFixed(6)
           : undefined);
+      const oldest = ctx.historySince
+        ? Math.max(Number(cursorOldest ?? 0), Date.parse(ctx.historySince) / 1000).toFixed(6)
+        : cursorOldest;
       const page = await slackCall<SlackHistoryResponse>(token, 'conversations.history', {
         channel,
         limit: 15,
@@ -317,6 +322,7 @@ async function syncChannel(
       const page = await slackCall<SlackHistoryResponse>(replyToken, 'conversations.replies', {
         channel,
         ts: thread.ts,
+        ...(ctx.historySince && { oldest: (Date.parse(ctx.historySince) / 1000).toFixed(6) }),
         cursor: thread.next,
         limit: 15,
       });
@@ -360,7 +366,7 @@ async function syncChannel(
 }
 
 async function syncSlackResources(
-  { integration, tokens, selections, ctx }: Parameters<IntegrationProvider['backfill']>[0],
+  { integration, tokens, selections, ctx }: Parameters<OAuthIntegrationProvider['backfill']>[0],
   full: boolean,
 ) {
   const slackTokens = tokens as SlackTokens;
@@ -368,7 +374,12 @@ async function syncSlackResources(
   if (!teamId) throw new Error('slack_missing_team_id');
   const continuations: SyncContinuation[] = [];
   for (const selection of selections.filter((item) => item.kind === 'slack.channel')) {
-    const cursor = (await ctx.loadCursor(`slack.channel:${selection.externalId}`)) as SlackCursor;
+    const sourceCtx = ctx.forSource?.(selection.kind, selection.externalId) ?? ctx;
+    let cursor = (await sourceCtx.loadCursor(
+      `slack.channel:${selection.externalId}`,
+    )) as SlackCursor;
+    if (sourceCtx.historySince && cursor.history_since !== sourceCtx.historySince)
+      cursor = { history_since: sourceCtx.historySince };
     // A migration-paused initial import can resume via the scheduled worker.
     // Keep its unbounded initial window stable across all continuation pages.
     if (!cursor.initialized && !cursor.latest_ts) cursor.full_walk = true;
@@ -383,7 +394,7 @@ async function syncSlackResources(
         teamId,
         selection.externalId,
         cursor,
-        ctx,
+        sourceCtx,
         slackTokens.authed_user?.access_token,
       )),
     );
@@ -391,9 +402,9 @@ async function syncSlackResources(
   return continuations.length ? { continuations } : undefined;
 }
 
-export const slackProvider: IntegrationProvider = {
+export const slackProvider: OAuthIntegrationProvider = {
   id: 'slack',
-  displayLabel: 'Slack',
+  displayLabel: NATIVE_PROVIDER_LABELS.slack,
   syncSelectionPolicy: {
     recovery: 'per_resource',
     resolveTarget: exactTargetSelections,

@@ -153,6 +153,37 @@ describe('POST /api/team/integrations/activate', () => {
     expect(fakes.activateSharedResources).not.toHaveBeenCalled();
   });
 
+  it('queues a larger history window for an already active GitHub repository', async () => {
+    const body = {
+      providerConnectionId: CONNECTION_ID,
+      resourceShareIds: [SHARE_ID],
+      githubHistoryDays: 730,
+    };
+    fakes.activateSharedResources.mockResolvedValueOnce({
+      id: INTEGRATION_ID,
+      provider: 'github',
+      historyExpanded: true,
+      addedSelectionCount: 0,
+      removedSelectionCount: 0,
+    });
+    const response = await POST(request(body));
+    expect(fakes.activateSharedResources).toHaveBeenCalledWith(body);
+    expect(fakes.enqueueIntegrationSyncJob).toHaveBeenCalledTimes(1);
+    expect(await response.json()).toMatchObject({ syncQueued: true });
+  });
+
+  it('rejects an unsupported history window before updating activation', async () => {
+    const response = await POST(
+      request({
+        providerConnectionId: CONNECTION_ID,
+        resourceShareIds: [SHARE_ID],
+        githubHistoryDays: -1,
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(fakes.activateSharedResources).not.toHaveBeenCalled();
+  });
+
   it('validates and activates shared source ids', async () => {
     const badBody = await POST(
       request({ providerConnectionId: CONNECTION_ID, resourceShareIds: ['nope'] }),

@@ -1,12 +1,16 @@
 import { ingestWebhookCredentials, ingestWebhooks, users } from '@timeline/db';
 import * as integrationsLib from '@timeline/shared/integrations';
+import {
+  githubHistoryCursorSchema,
+  historyResource,
+  supportsTeamHistory,
+} from '@timeline/shared/integrations/github-history';
 import { withTeam } from '@timeline/shared/team-scope';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { visibleConnectionAttentionStats } from '@/app/app/team/integrations/connection-attention';
 import type { ConnectedIntegrations } from '@/components/integrations/connected';
 import type { IngestWebhookRow } from '@/components/integrations/ingest-webhooks';
-import type { McpServersUi } from '@/components/integrations/mcp-servers';
 import type { TeamSourcesUi } from '@/components/integrations/provider-connections';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
@@ -18,7 +22,6 @@ type ConnectedIntegrationSyncPause = NonNullable<ConnectedIntegrationUiRow['sync
 type ConnectedMemberOption = NonNullable<
   Parameters<typeof ConnectedIntegrations>[0]['members']
 >[number];
-type McpServerUiRow = Parameters<typeof McpServersUi>[0]['servers'][number];
 
 export type IntegrationsPageModel = Awaited<ReturnType<typeof loadIntegrationsPageModel>>;
 
@@ -63,7 +66,6 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
   const [
     role,
     connected,
-    mcpServers,
     members,
     resourceShares,
     attention,
@@ -72,7 +74,6 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
   ] = await Promise.all([
     scope.requireMembership(),
     scope.integrations.listIntegrations(),
-    scope.mcp.listTeamServers(),
     scope.timeline.listMembers(),
     scope.integrations.listTeamResourceShares(),
     scope.integrations.listConnectionAttention(),
@@ -102,10 +103,7 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
       : [];
   const memberUserMap = new Map(memberUsers.map((u) => [u.id, u] as const));
   const nativeCatalog = integrationsLib.listAvailableProviders();
-  const mcpCatalog = integrationsLib.listCatalog().filter((c) => c.kind === 'mcp');
   const ingestWebhookList = ingestWebhookListFromRows(ingestWebhookRows);
-  const connectedUrls = new Set(mcpServers.map((s) => s.url));
-  const mcpCatalogAvailable = mcpCatalog.filter((c) => !c.mcpUrl || !connectedUrls.has(c.mcpUrl));
   const [selectionLists, syncPauseEntries, recoveryStates] = await Promise.all([
     Promise.all(
       connected.map(async (integration) => scope.integrations.listSelections(integration.id)),
@@ -184,23 +182,36 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
   const activeShareIds = selectionLists
     .flat()
     .flatMap((selection) => (selection.resourceShareId ? [selection.resourceShareId] : []));
-  const driveSelectionByShareId = new Map<
+  const linkableSelectionByShareId = new Map<
     string,
     { integrationId: string; selectionId: string; linkedObjectId: string | null }
   >();
   for (const integration of connected) {
-    if (integration.provider !== 'google_drive') continue;
+    if (integration.provider !== 'google_drive' && integration.provider !== 'notion') continue;
     for (const selection of selectionsByIntegrationId.get(integration.id) ?? []) {
-      if (!selection.resourceShareId) continue;
-      driveSelectionByShareId.set(selection.resourceShareId, {
+      if (
+        !selection.resourceShareId ||
+        (integration.provider === 'notion' && selection.selectionKind !== 'notion.page')
+      )
+        continue;
+      linkableSelectionByShareId.set(selection.resourceShareId, {
         integrationId: integration.id,
         selectionId: selection.id,
         linkedObjectId: selection.linkedObjectId,
       });
     }
   }
+  const historyByConnectionId = new Map<string, number>();
+  for (const [index, integration] of connected.entries()) {
+    if (!supportsTeamHistory(integration.provider) || !integration.providerConnectionId) continue;
+    const state = recoveryStates[index]?.find(
+      (row) => row.resourceType === historyResource(integration.provider),
+    );
+    const history = githubHistoryCursorSchema.safeParse(state?.cursor).data;
+    if (history) historyByConnectionId.set(integration.providerConnectionId, history.days);
+  }
   const teamSourceRows: TeamSourceUiRow[] = resourceShares.map((row) => {
-    const driveLink = driveSelectionByShareId.get(row.share.id);
+    const sourceLink = linkableSelectionByShareId.get(row.share.id);
     return {
       share: {
         id: row.share.id,
@@ -222,7 +233,8 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
         lastError: row.connection.lastError,
         lastConnectedAt: row.connection.lastConnectedAt.toISOString(),
       },
-      ...(driveLink ? { driveLink } : {}),
+      historyDays: historyByConnectionId.get(row.connection.id),
+      ...(sourceLink ? { sourceLink } : {}),
     };
   });
   const connectedRows: ConnectedIntegrationUiRow[] = connected.map((c, index) => ({
@@ -274,21 +286,8 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
     lastError: connection.lastError,
     lastConnectedAt: connection.lastConnectedAt.toISOString(),
   }));
-  const mcpServerRows: McpServerUiRow[] = mcpServers.map((s) => ({
-    id: s.id,
-    name: s.name,
-    url: s.url,
-    authType: s.authType,
-    enabled: s.enabled,
-    cachedTools: Array.isArray(s.cachedTools)
-      ? (s.cachedTools as { name: string; description?: string }[])
-      : [],
-    disabledTools: Array.isArray(s.disabledTools) ? (s.disabledTools as string[]) : [],
-    toolsCachedAt: s.toolsCachedAt ? s.toolsCachedAt.toISOString() : null,
-    lastError: s.lastError,
-  }));
-  const totalConnected = connected.length + mcpServers.length;
-  const totalCatalog = nativeCatalog.length + mcpCatalogAvailable.length;
+  const totalConnected = connected.length;
+  const totalCatalog = nativeCatalog.length;
   const totalSharedSources = resourceShares.length;
   const { blockingAttentionCount, webhookDegradedCount } =
     visibleConnectionAttentionStats(connectedRows);
@@ -306,13 +305,11 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
       totalSharedSources > 0 ||
       ingestWebhookList.length > 0,
     nativeCatalog,
-    mcpCatalogAvailable,
     ingestWebhookList,
     activeShareIds,
     teamSourceRows,
     connectedRows,
     connectedMembers,
     ownedConnections,
-    mcpServerRows,
   };
 }

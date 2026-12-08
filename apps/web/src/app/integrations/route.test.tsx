@@ -32,23 +32,29 @@ describe('public integration routes', () => {
     resetPublicSessionCache();
   });
 
-  it('puts the same answers in the rendered capability table and both LLM files', () => {
+  it('groups connection modes separately from their limits and keeps both LLM files aligned', () => {
     const html = renderToStaticMarkup(<IntegrationsPage />);
     const document = new DOMParser().parseFromString(html, 'text/html');
-    const rows = [...document.querySelectorAll('table[aria-labelledby="capabilities"] tbody tr')];
-    expect(rows.map((row) => row.querySelector('th')?.textContent)).toEqual([
+    const section = document.querySelector('section[aria-labelledby="capabilities"]');
+    if (!section) throw new Error('Missing integration capabilities');
+    const modes = [...section.querySelectorAll('h3')];
+    const details = [...section.querySelectorAll('dl dt')];
+    expect(modes.map((heading) => heading.textContent)).toEqual([
       'Native sync',
-      'Deliberate capture',
-      'Live lookup',
+      'Activity capture',
+    ]);
+    expect(details.map((heading) => heading.textContent)).toEqual([
       'Historical coverage',
       'Permissions',
     ]);
+    expect(section.querySelector('a[href="/integrations/github#limitations"]')).not.toBeNull();
+    expect(section.querySelector('a[href="/integrations/linear#limitations"]')).not.toBeNull();
 
     const compact = buildLlmsTxt();
     const full = buildLlmsFullTxt();
-    for (const row of rows) {
-      const title = row.querySelector('th')?.textContent ?? '';
-      const body = row.querySelector('td')?.textContent ?? '';
+    for (const heading of [...modes, ...details]) {
+      const title = heading.textContent;
+      const body = heading.parentElement?.querySelector('p')?.textContent ?? '';
       expect(body.length).toBeGreaterThan(30);
       expect(compact).toContain(`- ${title}: ${body}`);
       expect(full).toContain(`#### ${title}\n${body}`);
@@ -61,12 +67,14 @@ describe('public integration routes', () => {
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(text).toContain('Your team’s tools. Shared work memory.');
-    expect(html).toContain('Send work in. Keep the context.');
+    expect(html).toContain('Capture work from conversations and files.');
     expect(text).toContain('Bring selected tool history into Timeline');
     expect(text).toContain('Send work in');
     expect(text).toContain('Connect your tools');
-    expect(text).toContain('Look up live tools');
-    expect(text).toContain('Coming later');
+    expect(text).not.toContain('Look up live tools');
+    expect(text).not.toContain('In validation');
+    expect(html).toContain('href="/integrations/granola"');
+    expect(text).not.toContain('Coming later');
     expect(text).not.toMatch(
       /Last reviewed|capability directory|Capability tiers|Implemented|First-party capture|Provider record sync|MCP access|Planned native support/u,
     );
@@ -74,7 +82,7 @@ describe('public integration routes', () => {
     expect(html).not.toContain('Indexable');
     expect(html).not.toContain('Noindex');
     expect(html).not.toContain('Shared structure keeps the experience coherent');
-    expect(text).toContain('Current information through MCP, without importing history');
+    expect(text).not.toContain('Current information through MCP, without importing history');
     expect(html).not.toContain('Fictional Acme example, not customer data.');
     expect(html).toContain('href="/integrations/slack"');
     expect(html).toContain('href="/integrations/telegram"');
@@ -92,25 +100,28 @@ describe('public integration routes', () => {
     expect(text).toContain('Start with Meeting transcripts');
     expect(html).toMatch(/<a(?=[^>]*aria-current="page")(?=[^>]*href="\/integrations")[^>]*>/u);
     expect(html).toContain('href="/how-it-works"');
-    expect(html).toContain('href="/integrations/mcp"');
-    expect(html).toContain('Connect MCP tools');
+    expect(html).not.toContain('href="/integrations/mcp"');
+    expect(html).not.toContain('Connect MCP tools');
     expect(html).toContain('href="/integrations/notion"');
-    expect(html).toContain('href="/integrations/jira"');
+    expect(html).not.toContain('href="/integrations/jira"');
     expect(html).toContain('href="/integrations/hubspot"');
-    expect(html).toContain('href="/integrations/attio"');
-    expect(html).toContain('href="/integrations/pipedrive"');
+    expect(html).not.toContain('href="/integrations/attio"');
+    expect(html).not.toContain('href="/integrations/pipedrive"');
     expect(html).not.toMatch(/href="(?:\/(?:app\/)?demo|\/workspace\/demo|https?:\/\/t\.me\/)/u);
     expect(text).not.toMatch(/captures? (?:all|every) (?:chat|conversation|message)/iu);
     expect(html).toContain('bg-white');
     expect(html).not.toContain('7.5vw');
     expect(text).toContain('Send work in');
-    for (const id of ['capture-surfaces', 'native', 'live-lookup', 'planned']) {
+    expect(html).toContain('href="/help/contact"');
+    expect(text).toContain('Do we have to invite a bot to meetings?');
+    expect(text).toContain('upload existing notes or a text transcript as a document');
+    for (const id of ['capture-surfaces', 'native']) {
       expect(html).toContain(`href="#${id}"`);
       expect(html).toContain(`id="${id}"`);
     }
     expect(html.indexOf('<h3>Telegram')).toBeLessThan(html.indexOf('<h3>Websites'));
     expect(html.match(/<h3>Linear<\/h3>/g)).toHaveLength(1);
-    expect(text).toContain('They do not import or sync tool history into Timeline');
+    expect(text).toContain('Granola');
     expect(html).not.toMatch(/font-mono[^>]*>Integrations \/ capability directory/u);
     expect(html).not.toContain('Available now');
     expect(html).toContain('max-w-6xl');
@@ -119,6 +130,29 @@ describe('public integration routes', () => {
     expect(html).not.toContain('03 / Tiers');
     expect(html.match(/bg-white/g)?.length).toBeGreaterThanOrEqual(6);
   });
+
+  it('excludes every unimplemented provider from the public directory', () => {
+    const html = renderToStaticMarkup(<IntegrationsPage />);
+    const text = visibleText(html);
+    for (const slug of ['jira', 'attio', 'pipedrive', 'stripe']) {
+      expect(html).not.toContain(`href="/integrations/${slug}"`);
+    }
+    expect(text).toContain('Request an integration');
+    expect(text).not.toContain('All planned native integrations');
+  });
+
+  it.each(['jira', 'attio', 'pipedrive', 'stripe'])(
+    'does not publish a speculative %s integration page',
+    async (slug) => {
+      expect(connectorRoute.generateStaticParams()).not.toContainEqual({ slug });
+      expect(await connectorRoute.generateMetadata({ params: Promise.resolve({ slug }) })).toEqual(
+        {},
+      );
+      await expect(connectorRoute.default({ params: Promise.resolve({ slug }) })).rejects.toThrow(
+        'NEXT_HTTP_ERROR_FALLBACK;404',
+      );
+    },
+  );
 
   it('routes signed-in visitors to each implemented capture setup', () => {
     setPublicSessionCache({ status: 'signed-in' });
@@ -210,12 +244,12 @@ describe('public integration routes', () => {
     expect(html).not.toMatch(/font-mono[^>]*>Last reviewed/u);
     expect(html).toContain('Timeline captures');
     expect(html).toContain('GitHub remains');
-    expect(html).toContain('What enters the Timeline');
-    expect(html).toContain('Read capture limits, history coverage and recovery behaviour');
+    expect(html).toContain('See supported records');
+    expect(html).toContain('Detailed history and recovery limits');
     expect(html).toContain('Questions, answered');
     expect(html).not.toContain('02 / Questions');
     expect(html).not.toContain('09 / Related');
-    for (const id of ['truth-boundary', 'how-it-works', 'setup', 'limitations']) {
+    for (const id of ['truth-boundary', 'how-it-works', 'setup']) {
       expect(html).toContain(`href="#${id}"`);
       expect(html).toContain(`id="${id}"`);
     }
@@ -227,25 +261,68 @@ describe('public integration routes', () => {
   });
 
   it('generates static parameters and provider metadata from the manifest', async () => {
-    expect(connectorRoute.generateStaticParams()).toHaveLength(11);
+    expect(connectorRoute.generateStaticParams()).toHaveLength(9);
     expect(connectorRoute.dynamicParams).toBe(false);
 
     const github = await connectorRoute.generateMetadata({
       params: Promise.resolve({ slug: 'github' }),
     });
     expect(github.title).toBe('GitHub integration for cited release history');
-    expect(github.alternates).toEqual({ canonical: '/integrations/github' });
+    expect(github.alternates).toEqual({
+      canonical: '/integrations/github',
+      types: { 'text/markdown': '/integrations/github.md' },
+    });
     expect(github.robots).toMatchObject({ googleBot: { 'max-image-preview': 'large' } });
 
-    expect(metadata.alternates).toEqual({ canonical: '/integrations' });
+    expect(metadata.alternates).toEqual({
+      canonical: '/integrations',
+      types: { 'text/markdown': '/integrations.md' },
+    });
     expect(metadata.title).toBe('Integrations and capture surfaces');
 
     const hubspot = await connectorRoute.generateMetadata({
       params: Promise.resolve({ slug: 'hubspot' }),
     });
-    expect(hubspot.title).toBe('HubSpot and The Timeline');
-    expect(hubspot.alternates).toEqual({ canonical: '/integrations/hubspot' });
-    expect(hubspot.robots).toEqual({ index: false, follow: false });
+    expect(hubspot.title).toBe('HubSpot integration for one-way deal pipeline sync');
+    expect(hubspot.alternates).toEqual({
+      canonical: '/integrations/hubspot',
+      types: { 'text/markdown': '/integrations/hubspot.md' },
+    });
+    expect(hubspot.robots).toMatchObject({ googleBot: { 'max-image-preview': 'large' } });
+  });
+
+  it('renders Granola setup with sharing boundaries and a working Connect destination', async () => {
+    const html = renderToStaticMarkup(
+      await connectorRoute.default({ params: Promise.resolve({ slug: 'granola' }) }),
+    );
+    const text = visibleText(html);
+    expect(text).toContain('Connect Granola');
+    expect(text).not.toMatch(/coming soon|in validation|not generally available/i);
+    expect(text).toContain('Settings → Connectors → Workspace API keys');
+    expect(text).toContain('Notes by ID');
+    expect(text).toContain('A Timeline workspace admin');
+    expect(text).toContain('team-visible evidence');
+    expect(text).toContain('summaries can include information from your private notes');
+    expect(text).toContain('note’s creation date');
+    expect(text).toContain('You do not paste a callback URL or signing secret');
+    expect(text).toContain('it does not erase captured history');
+    expect(html).toContain('href="/app/connections/sources#granola"');
+    for (const id of ['setup', 'sharing', 'history', 'webhooks', 'manage']) {
+      expect(html).toContain(`href="#${id}"`);
+      expect(html).toContain(`id="${id}"`);
+    }
+    expect(html).toContain('href="/help/support"');
+    expect(html).toContain('application/ld+json');
+    const meta = await connectorRoute.generateMetadata({
+      params: Promise.resolve({ slug: 'granola' }),
+    });
+    expect(meta.alternates).toEqual({
+      canonical: '/integrations/granola',
+      types: { 'text/markdown': '/integrations/granola.md' },
+    });
+    expect(meta.robots).toMatchObject({ googleBot: { 'max-image-preview': 'large' } });
+    expect(meta.openGraph?.images).toBeDefined();
+    expect(meta.twitter).toBeDefined();
   });
 
   it.each(WORKS_WITH_PAGE_TOOLS)('renders $route with honest status and guidance', async (tool) => {
@@ -260,11 +337,11 @@ describe('public integration routes', () => {
     expect(text).toContain(tool.statusLabel);
     expect(text).toContain('Start with the work you need to keep.');
     expect(text).toContain(`When ${tool.name} is enough.`);
+    expect(text).toContain('What Timeline captures');
+    expect(text).toContain(`What stays in ${tool.name}`);
+    expect(text).not.toContain('What works today');
     expect(html).toContain('Start free');
-    if (tool.status === 'mcp-lookup') {
-      expect(html).toContain('href="/integrations/mcp"');
-      expect(text).toContain('Connect MCP tools');
-    }
+    expect(html).toContain('href="/app/connections/sources#' + tool.slug + '"');
   });
 
   it('keeps Google Drive on the native connector route without a works-with overlay', async () => {
@@ -276,12 +353,15 @@ describe('public integration routes', () => {
       params: Promise.resolve({ slug: 'google-drive' }),
     });
 
-    expect(metadata.alternates).toEqual({ canonical: '/integrations/google-drive' });
+    expect(metadata.alternates).toEqual({
+      canonical: '/integrations/google-drive',
+      types: { 'text/markdown': '/integrations/google-drive.md' },
+    });
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(text).toContain('Stay in Drive alone');
     expect(text).toContain('changes.watch');
     expect(text).toContain('remaining selections no longer cover it');
-    expect(text).toContain('Pending suggested inserts');
+    expect(html).toContain('href="/help/capture-limits#google-drive"');
     expect(text).not.toContain('When Google Drive alone is the better pick');
     expect(html).not.toContain('data-works-with-route');
   });

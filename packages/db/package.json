@@ -16,6 +16,12 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./integration-providers": {
+      "types": "./src/integration-providers.ts",
+      "development": "./src/integration-providers.ts",
+      "import": "./dist/integration-providers.js",
+      "default": "./dist/integration-providers.js"
+    },
     "./migrate": {
       "types": "./src/migrate.ts",
       "development": "./src/migrate.ts",
@@ -33,6 +39,12 @@
       "development": "./src/wait-for-migrations.ts",
       "import": "./dist/wait-for-migrations.js",
       "default": "./dist/wait-for-migrations.js"
+    },
+    "./contracts/*": {
+      "types": "./src/contracts/*.ts",
+      "development": "./src/contracts/*.ts",
+      "import": "./dist/contracts/*.js",
+      "default": "./dist/contracts/*.js"
     }
   },
   "main": "./dist/index.js",
@@ -49,11 +61,11 @@
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
-    "postgres": "^4.1.0"
+    "postgres": "^4.1.1"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.16",
-    "@types/node": "^24.19.2",
+    "@electric-sql/pglite": "^0.6.1",
+    "@types/node": "^25.9.12",
     "drizzle-kit": "^0.31.11",
     "@typescript/native": "npm:typescript@7.0.2",
     "typescript": "npm:@typescript/typescript6@6.0.2",

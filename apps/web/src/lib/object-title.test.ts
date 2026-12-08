@@ -108,13 +108,13 @@ describe('displayObjectTitle', () => {
 
     expect(
       displayObjectTitle({
-        canonicalName: 'timborovkov/audit-ai#19: Sync invoices',
+        canonicalName: 'example-org/cedar-ai#19: Sync invoices',
         metadata: {
           integration_provider: 'github',
-          integration_external_id: 'timborovkov/audit-ai#issue:19',
+          integration_external_id: 'example-org/cedar-ai#issue:19',
         },
       }),
-    ).toBe('timborovkov/audit-ai#19: Sync invoices');
+    ).toBe('example-org/cedar-ai#19: Sync invoices');
   });
 
   it('leaves non-GitHub object titles unchanged', () => {

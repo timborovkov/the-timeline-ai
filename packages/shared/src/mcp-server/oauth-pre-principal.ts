@@ -13,7 +13,7 @@ import { and, eq, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { externalFetch } from '#src/http/external-fetch.js';
-import { validateMcpUrl } from '#src/mcp/auth.js';
+import { validatePublicUrl } from '#src/http/public-url.js';
 import { hashKey } from '#src/mcp-server/keys.js';
 import {
   ACCESS_TOKEN_PREFIX,
@@ -101,7 +101,7 @@ function normalizeCimdClientId(raw: string): string {
       'A client metadata document client_id must be an HTTPS URL with a non-root path',
     );
   }
-  const urlError = validateMcpUrl(url.toString());
+  const urlError = validatePublicUrl(url.toString());
   if (urlError) throw new McpOAuthError('invalid_client', 'Unsafe client metadata document URL');
   return url.toString();
 }

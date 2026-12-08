@@ -60,13 +60,13 @@ describe('TaskProjectSelect', () => {
       <TaskProjectSelect
         taskId="task-1"
         projectId={null}
-        projects={[{ id: 'project-1', label: 'Faba website redesign' }]}
+        projects={[{ id: 'project-1', label: 'Clover website redesign' }]}
       />,
     );
 
     const selector = screen.getByRole('button', { name: 'Task project: No project' });
     await userEvent.click(selector);
-    await userEvent.click(screen.getByRole('button', { name: 'Faba website redesign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Clover website redesign' }));
 
     expect((selector as HTMLButtonElement).disabled).toBe(true);
     expect(fakes.setTaskProjectAction).toHaveBeenCalledWith({
@@ -88,13 +88,13 @@ describe('TaskProjectSelect', () => {
       <TaskProjectSelect
         taskId="task-1"
         projectId="project-1"
-        currentProjectLabel="Faba website redesign"
-        projects={[{ id: 'project-1', label: 'Faba website redesign' }]}
+        currentProjectLabel="Clover website redesign"
+        projects={[{ id: 'project-1', label: 'Clover website redesign' }]}
       />,
     );
 
     const selector = screen.getByRole('button', {
-      name: 'Task project: Faba website redesign',
+      name: 'Task project: Clover website redesign',
     });
     await userEvent.click(selector);
 
@@ -102,7 +102,7 @@ describe('TaskProjectSelect', () => {
       '1 project shown. Search to find other projects.',
     );
     expect(
-      screen.getByRole('button', { name: 'Faba website redesign' }).getAttribute('aria-pressed'),
+      screen.getByRole('button', { name: 'Clover website redesign' }).getAttribute('aria-pressed'),
     ).toBe('true');
   });
 
@@ -113,7 +113,7 @@ describe('TaskProjectSelect', () => {
         {
           id: 'project-1',
           type: 'project',
-          canonicalName: 'Faba website redesign',
+          canonicalName: 'Clover website redesign',
         },
       ],
     });
@@ -129,7 +129,7 @@ describe('TaskProjectSelect', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(screen.getByRole('status').textContent).toBe('Searching projects…');
-    expect(await screen.findByRole('button', { name: 'Faba website redesign' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Clover website redesign' })).toBeTruthy();
   });
 
   it('announces when a remote search has no matching projects', async () => {
@@ -168,13 +168,13 @@ describe('TaskProjectSelect', () => {
       <TaskProjectSelect
         taskId="task-1"
         projectId={null}
-        projects={[{ id: 'project-1', label: 'Faba website redesign' }]}
+        projects={[{ id: 'project-1', label: 'Clover website redesign' }]}
       />,
     );
 
     const selector = screen.getByRole('button', { name: 'Task project: No project' });
     await userEvent.click(selector);
-    await userEvent.click(screen.getByRole('button', { name: 'Faba website redesign' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Clover website redesign' }));
 
     await waitFor(() => {
       expect((selector as HTMLButtonElement).disabled).toBe(false);

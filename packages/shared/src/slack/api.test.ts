@@ -15,8 +15,77 @@ const { currentProviderRequestContext, withProviderRequestContext } =
 const { SlackApi } = await import('#src/slack/api.js');
 
 describe('SlackApi message posting', () => {
+  it('rejects expiring installation grants instead of losing rotation credentials', async () => {
+    for (const rotating of [
+      { refresh_token: 'synthetic-refresh', expires_in: 43200 },
+      { authed_user: { id: 'U1', refresh_token: 'synthetic-refresh', expires_in: 43200 } },
+    ]) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() =>
+          Promise.resolve(Response.json({ ok: true, access_token: 'synthetic', ...rotating })),
+        ),
+      );
+      await expect(
+        new SlackApi('').oauthV2Access({
+          clientId: 'client',
+          clientSecret: 'secret',
+          code: 'code',
+          redirectUri: 'https://example.test/callback',
+        }),
+      ).rejects.toThrow('slack_token_rotation_unsupported');
+    }
+  });
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('rejects repeated channel cursors rather than returning an incomplete list', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        Response.json({
+          ok: true,
+          channels: [],
+          response_metadata: { next_cursor: 'repeated' },
+        }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(new SlackApi('token').conversationsList()).rejects.toThrow('cursor repeated');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('finishes channel discovery past ten pages', async () => {
+    let page = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          Response.json({
+            ok: true,
+            channels: [],
+            response_metadata: { next_cursor: ++page < 12 ? `page-${page}` : '' },
+          }),
+        ),
+      ),
+    );
+    await expect(new SlackApi('token').conversationsList()).resolves.toEqual([]);
+    expect(page).toBe(12);
+  });
+
+  it('never sends a Slack credential to an external file host', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    for (const url of [
+      'https://files.slack.com.attacker.test/a',
+      'http://files.slack.com/a',
+      'https://attacker.test/a',
+    ]) {
+      await expect(
+        new SlackApi('token').downloadFile({ id: 'F1', url_private: url }),
+      ).rejects.toThrow('unsupported');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('retains the native setup account and purpose when using the shared Slack client', async () => {
@@ -70,14 +139,14 @@ describe('SlackApi message posting', () => {
 
     await new SlackApi('xoxb-test').postMessage({
       channel: 'C123',
-      text: 'Meeting with **DFK:n** [ev:123]',
+      text: 'Meeting with **NVP:n** [ev:123]',
     });
 
     expect(fetchMock).toHaveBeenCalledOnce();
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(init.body).toBeInstanceOf(URLSearchParams);
     const body = init.body as URLSearchParams;
-    expect(body.get('text')).toBe('Meeting with **DFK:n** [ev:123]');
+    expect(body.get('text')).toBe('Meeting with **NVP:n** [ev:123]');
     expect(body.get('mrkdwn')).toBe('false');
   });
 
@@ -88,7 +157,7 @@ describe('SlackApi message posting', () => {
     await new SlackApi('xoxb-test').postMessage({
       channel: 'C123',
       response_url: 'https://hooks.slack.test/response',
-      text: 'Meeting with **DFK:n** [ev:123]',
+      text: 'Meeting with **NVP:n** [ev:123]',
     });
 
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -96,7 +165,7 @@ describe('SlackApi message posting', () => {
     expect(typeof init.body).toBe('string');
     const body = typeof init.body === 'string' ? init.body : '';
     expect(JSON.parse(body)).toMatchObject({
-      text: 'Meeting with **DFK:n** [ev:123]',
+      text: 'Meeting with **NVP:n** [ev:123]',
       mrkdwn: false,
       response_type: 'ephemeral',
     });
@@ -157,7 +226,7 @@ describe('SlackApi file downloads', () => {
 
     await expect(
       new SlackApi('xoxb-test').downloadFile(
-        { id: 'F1', url_private_download: 'https://files.example/large.bin' },
+        { id: 'F1', url_private_download: 'https://files.slack.com/large.bin' },
         5,
       ),
     ).rejects.toThrow('file_oversize');
@@ -171,7 +240,7 @@ describe('SlackApi file downloads', () => {
 
     await expect(
       new SlackApi('xoxb-test').downloadFile(
-        { id: 'F1', url_private_download: 'https://files.example/large.bin' },
+        { id: 'F1', url_private_download: 'https://files.slack.com/large.bin' },
         5,
       ),
     ).rejects.toThrow('file_oversize');

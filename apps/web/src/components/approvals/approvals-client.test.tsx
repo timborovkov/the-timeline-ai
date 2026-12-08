@@ -6,8 +6,10 @@ import type { ComponentProps, ReactNode } from 'react';
 
 const fakes = vi.hoisted(() => ({
   refresh: vi.fn(),
+  loadSuggestionsPageAction: vi.fn(),
   acceptAllSuggestionAction: vi.fn(),
   acceptSuggestionItemAction: vi.fn(),
+  undoAutomaticTaskUpdateAction: vi.fn(),
   acceptVisibleSuggestionsAction: vi.fn(),
   rejectSuggestionItemAction: vi.fn(),
   rejectVisibleSuggestionsAction: vi.fn(),
@@ -32,6 +34,7 @@ await vi.mock(
   () => ({
     acceptAllSuggestionAction: fakes.acceptAllSuggestionAction,
     acceptSuggestionItemAction: fakes.acceptSuggestionItemAction,
+    undoAutomaticTaskUpdateAction: fakes.undoAutomaticTaskUpdateAction,
     acceptVisibleSuggestionsAction: fakes.acceptVisibleSuggestionsAction,
     rejectSuggestionItemAction: fakes.rejectSuggestionItemAction,
     rejectVisibleSuggestionsAction: fakes.rejectVisibleSuggestionsAction,
@@ -64,7 +67,7 @@ await vi.mock(
 await vi.mock(
   import.meta.resolve('@/app/actions/collection-pages'),
   () => ({
-    loadSuggestionsPageAction: vi.fn(() => Promise.resolve({ suggestions: [], nextCursor: null })),
+    loadSuggestionsPageAction: fakes.loadSuggestionsPageAction,
   }),
   () => import('@/app/actions/collection-pages'),
 );
@@ -108,8 +111,10 @@ const PARENT_ID = '66666666-6666-4666-8666-666666666666';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fakes.loadSuggestionsPageAction.mockResolvedValue({ suggestions: [], nextCursor: null });
   fakes.acceptAllSuggestionAction.mockResolvedValue({ ok: true });
   fakes.acceptSuggestionItemAction.mockResolvedValue({ ok: true });
+  fakes.undoAutomaticTaskUpdateAction.mockResolvedValue({ ok: true });
   fakes.acceptVisibleSuggestionsAction.mockResolvedValue({ ok: true });
   fakes.rejectSuggestionItemAction.mockResolvedValue({ ok: true });
   fakes.rejectVisibleSuggestionsAction.mockResolvedValue({ ok: true });
@@ -132,6 +137,41 @@ afterEach(() => {
 });
 
 describe('ApprovalsClient', () => {
+  it('selects all matching pages before deciding and reports batch progress', async () => {
+    const user = userEvent.setup();
+    const first = inboxBundle(
+      'pending',
+      Array.from({ length: 20 }, (_, i) => `Task ${i}`),
+    );
+    const next = inboxBundle('pending');
+    next.id = 'more';
+    next.items = next.items.map((item) => ({ ...item, id: 'more-item' }));
+    fakes.loadSuggestionsPageAction
+      .mockResolvedValueOnce({ suggestions: [], nextCursor: 'next-page' })
+      .mockResolvedValueOnce({ suggestions: [next], nextCursor: null });
+    const decision = Promise.withResolvers<{ ok: boolean }>();
+    fakes.acceptVisibleSuggestionsAction
+      .mockResolvedValueOnce({ ok: true })
+      .mockReturnValueOnce(decision.promise);
+    render(<ApprovalsClient suggestions={[first]} nextCursor="page" projectId="project" />);
+    await user.click(screen.getByRole('button', { name: 'Select all matching' }));
+    expect(fakes.loadSuggestionsPageAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: 'next-page', projectId: 'project' }),
+    );
+    expect(screen.getByLabelText('21 proposals selected')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /^Accept$/ }));
+    await waitFor(() => {
+      expect(screen.getByText(/20 of 21 processed/)).toBeTruthy();
+    });
+    expect(fakes.acceptVisibleSuggestionsAction).toHaveBeenLastCalledWith({
+      suggestions: [{ suggestionId: 'more', itemIds: ['more-item'] }],
+    });
+    decision.resolve({ ok: true });
+    await waitFor(() => {
+      expect(screen.queryByText(/of 21 processed/)).toBeNull();
+    });
+  });
+
   it.each(['accepted', 'rejected', 'superseded'])(
     'keeps %s inbox proposals read-only',
     (status) => {
@@ -206,6 +246,41 @@ describe('ApprovalsClient', () => {
       expect(fakes.acceptSuggestionItemAction).toHaveBeenCalledWith({ itemId: 'inbox-item' });
     });
   });
+  it('offers Undo only in resolved history for a supported automatic task change', async () => {
+    const bundle = inboxBundle('accepted');
+    const item = bundle.items[0];
+    if (!item) throw new Error('Missing test approval');
+    render(
+      <ApprovalsClient
+        layout="inbox"
+        suggestions={[
+          {
+            ...bundle,
+            items: [
+              {
+                ...item,
+                operation: 'update',
+                targetKind: 'task',
+                metadata: {
+                  approval_decision: 'automatic',
+                  approval_policy_revision: 'revision-1',
+                  task_update_undo_available: true,
+                },
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+    const review = screen.getByRole('region', { name: 'Review proposal' });
+    expect(within(review).getByText(/workspace policy revision revision-1/i)).toBeTruthy();
+    expect(within(review).queryByRole('button', { name: 'Accept' })).toBeNull();
+    fireEvent.click(within(review).getByRole('button', { name: 'Undo task change' }));
+    await waitFor(() => {
+      expect(fakes.undoAutomaticTaskUpdateAction).toHaveBeenCalledWith({ itemId: item.id });
+    });
+  });
+
   it('renders the empty approval state', () => {
     const html = renderToStaticMarkup(createElement(ApprovalsClient, { suggestions: [] }));
 
@@ -984,7 +1059,7 @@ describe('ApprovalsClient', () => {
             id: 'bundle-1',
             source: 'background',
             status: 'pending',
-            title: 'Remember Jonne Granqvist and DFK',
+            title: 'Remember Riley Example and NVP',
             summary: 'This person appears connected to the object in source-backed evidence.',
             reason: 'An extracted fact connects this person to the object.',
             confidence: 'medium',
@@ -992,7 +1067,7 @@ describe('ApprovalsClient', () => {
             evidence: [
               {
                 rawEventId: EVENT_ID,
-                quote: 'Jonne Granqvist from DFK discussed the pilot scope.',
+                quote: 'Riley Example from NVP discussed the pilot scope.',
                 occurredAt: '2026-06-01T10:00:00.000Z',
                 source: 'web',
               },
@@ -1004,12 +1079,12 @@ describe('ApprovalsClient', () => {
                 operation: 'create',
                 targetKind: 'object',
                 targetId: null,
-                title: 'Jonne Granqvist',
+                title: 'Riley Example',
                 description: 'An extracted fact connects this person to the object.',
                 proposedPayload: {
                   type: 'person',
-                  canonicalName: 'Jonne Granqvist',
-                  localRef: 'jonne-granqvist',
+                  canonicalName: 'Riley Example',
+                  localRef: 'riley-example',
                 },
                 failureReason: null,
               },
@@ -1019,13 +1094,13 @@ describe('ApprovalsClient', () => {
                 operation: 'create',
                 targetKind: 'object_relationship',
                 targetId: null,
-                title: 'Relate Jonne Granqvist and DFK',
+                title: 'Relate Riley Example and NVP',
                 description: 'An extracted fact connects this person to the object.',
                 proposedPayload: {
-                  fromRef: 'jonne-granqvist',
+                  fromRef: 'riley-example',
                   toEntityId: '44444444-4444-4444-8444-444444444444',
-                  fromName: 'Jonne Granqvist',
-                  toName: 'DFK',
+                  fromName: 'Riley Example',
+                  toName: 'NVP',
                   kind: 'related',
                 },
                 failureReason: null,
@@ -1037,11 +1112,11 @@ describe('ApprovalsClient', () => {
     );
 
     expect(html).toContain('create person');
-    expect(html).toContain('<span>Jonne Granqvist</span>');
-    expect(html).toContain('<span>DFK</span>');
+    expect(html).toContain('<span>Riley Example</span>');
+    expect(html).toContain('<span>NVP</span>');
     expect(html).toContain('related');
     expect(html).toContain('Requires the referenced record in this group.');
-    expect(html).toContain('Jonne Granqvist from DFK discussed the pilot scope.');
+    expect(html).toContain('Riley Example from NVP discussed the pilot scope.');
   });
 
   it('opens evidence references with the full timeline event id', async () => {
@@ -1112,6 +1187,7 @@ describe('ApprovalsClient', () => {
     expect(url).toBe('/api/artifacts/preview');
     expect(JSON.parse(init.body)).toEqual({
       ref: { kind: 'timeline_event', id: EVENT_ID },
+      region: { locale: 'en-US', timezone: 'Europe/Helsinki' },
     });
     const fullPage = await screen.findByRole('link', { name: /Open on Timeline/ });
     expect(fullPage.getAttribute('href')).toBe(`/app/timeline?event=${EVENT_ID}#ev-${EVENT_ID}`);
@@ -1126,7 +1202,7 @@ describe('ApprovalsClient', () => {
             id: 'bundle-edit',
             source: 'background',
             status: 'pending',
-            title: 'Prepare Faba wireframes',
+            title: 'Prepare Clover wireframes',
             summary: null,
             reason: null,
             confidence: 'high',
@@ -1152,8 +1228,8 @@ describe('ApprovalsClient', () => {
                   canonicalName: 'Prepare homepage wireframes',
                   taskCategory: 'design',
                   taskCategoryMode: 'automatic',
-                  projectName: 'Faba website redesign',
-                  createProjectName: 'Faba website redesign',
+                  projectName: 'Clover website redesign',
+                  createProjectName: 'Clover website redesign',
                 },
                 failureReason: null,
               },
@@ -1163,7 +1239,7 @@ describe('ApprovalsClient', () => {
       }),
     );
 
-    expect(screen.getByText('Faba website redesign')).toBeTruthy();
+    expect(screen.getByText('Clover website redesign')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Preview Prepare homepage wireframes' }));
     expect(await screen.findByText(/Proposed record/)).toBeTruthy();
     expect(
@@ -1182,7 +1258,7 @@ describe('ApprovalsClient', () => {
             id: 'bundle-category-disabled',
             source: 'background',
             status: 'pending',
-            title: 'Prepare Faba wireframes',
+            title: 'Prepare Clover wireframes',
             summary: null,
             reason: null,
             confidence: 'high',
@@ -1201,7 +1277,7 @@ describe('ApprovalsClient', () => {
                   canonicalName: 'Prepare homepage wireframes',
                   taskCategory: 'design',
                   taskCategoryMode: 'automatic',
-                  projectName: 'Faba website redesign',
+                  projectName: 'Clover website redesign',
                 },
                 failureReason: null,
               },
@@ -1211,7 +1287,7 @@ describe('ApprovalsClient', () => {
       }),
     );
 
-    expect(html).toContain('Faba website redesign');
+    expect(html).toContain('Clover website redesign');
     expect(html).not.toContain('Edit proposal');
     expect(html).not.toContain('Category for Prepare homepage wireframes');
   });

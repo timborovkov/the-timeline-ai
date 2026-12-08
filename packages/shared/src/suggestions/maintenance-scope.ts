@@ -22,6 +22,7 @@ import {
   tombstoneObjectDueDateCalendarEventsForEntities,
   dispatchDueDateCalendarEffects,
 } from '#src/calendar/due-dates.js';
+import { NIL_UUID } from '#src/identifiers.js';
 import { embed } from '#src/llm/embed.js';
 import { getQdrantClient } from '#src/qdrant/client.js';
 import { assertDevelopmentResetEnvironment } from '#src/suggestions/development-reset.js';
@@ -355,10 +356,10 @@ export function createEngineMaintenanceScope(db: Db, scope: TeamScopeCore) {
             isNull(entities.mergedIntoId),
             archiveFilter,
             eq(entities.type, subject.type as typeof entities.$inferSelect.type),
-            sql`${entities.id} <> ${subject.id === 'candidate' ? '00000000-0000-0000-0000-000000000000' : subject.id}::uuid`,
+            sql`${entities.id} <> ${subject.id === 'candidate' ? NIL_UUID : subject.id}::uuid`,
             or(
               sql`${entities.metadata} ->> 'companyId' IS NOT NULL AND ${entities.metadata} ->> 'companyId' = ${typeof (subject.metadata as Record<string, unknown> | undefined)?.companyId === 'string' ? (subject.metadata as Record<string, string>).companyId : null}`,
-              sql`EXISTS (SELECT 1 FROM fact_entities a JOIN fact_entities b ON a.fact_id = b.fact_id WHERE a.entity_id = ${subject.id === 'candidate' ? '00000000-0000-0000-0000-000000000000' : subject.id}::uuid AND b.entity_id = ${entities.id})`,
+              sql`EXISTS (SELECT 1 FROM fact_entities a JOIN fact_entities b ON a.fact_id = b.fact_id WHERE a.entity_id = ${subject.id === 'candidate' ? NIL_UUID : subject.id}::uuid AND b.entity_id = ${entities.id})`,
             ),
           ),
         )
@@ -406,7 +407,7 @@ export function createEngineMaintenanceScope(db: Db, scope: TeamScopeCore) {
           ),
         );
     },
-    async identityEvidence(objectIds: string[]) {
+    async identityEvidence(objectIds: string[], includeFactStatements = false) {
       await scope.requireMembership();
       if (!objectIds.length) return [];
       const evidence = await db
@@ -429,9 +430,51 @@ export function createEngineMaintenanceScope(db: Db, scope: TeamScopeCore) {
         )
         .orderBy(desc(rawEvents.occurredAt))
         .limit(80);
+      // A linked fact can locate a passage in a long source. Only the original
+      // source text is sent as evidence to the missing-person reviewer.
+      const longSourceIds = includeFactStatements
+        ? evidence.filter((row) => (row.text?.length ?? 0) > 600).map((row) => row.rawEventId)
+        : [];
+      const locators = new Map<string, string[]>();
+      if (longSourceIds.length) {
+        const rows = await db
+          .select({
+            rawEventId: facts.rawEventId,
+            statement: sql<string>`left(${facts.statement}, 1200)`,
+          })
+          .from(facts)
+          .innerJoin(factEntities, eq(factEntities.factId, facts.id))
+          .innerJoin(rawEvents, eq(rawEvents.id, facts.rawEventId))
+          .where(
+            and(
+              eq(facts.teamId, scope.teamId),
+              eq(rawEvents.teamId, scope.teamId),
+              eq(rawEvents.visibility, 'team'),
+              sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`,
+              inArray(factEntities.entityId, objectIds),
+              inArray(facts.rawEventId, longSourceIds),
+            ),
+          )
+          .orderBy(desc(facts.extractedAt), desc(facts.id))
+          .limit(400);
+        for (const row of rows) {
+          const statements = locators.get(row.rawEventId) ?? [];
+          statements.push(row.statement);
+          locators.set(row.rawEventId, statements);
+        }
+      }
       return evidence.flatMap((row) =>
         row.text?.trim()
-          ? [{ objectId: row.objectId, rawEventId: row.rawEventId, text: row.text }]
+          ? [
+              {
+                objectId: row.objectId,
+                rawEventId: row.rawEventId,
+                text: row.text,
+                ...(includeFactStatements
+                  ? { factStatements: locators.get(row.rawEventId) ?? [] }
+                  : {}),
+              },
+            ]
           : [],
       );
     },

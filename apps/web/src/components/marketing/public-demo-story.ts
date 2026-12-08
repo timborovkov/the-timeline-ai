@@ -1,7 +1,6 @@
 /**
- * One coherent fictional project for every public acquisition surface.
- * Provider pages use different slices of the same chronology so examples can
- * explain each source without resembling unrelated customer stories.
+ * The illustrative login example for the homepage and tour, plus related
+ * fictional examples used by provider pages.
  */
 export const PUBLIC_DEMO_STORY = {
   organization: 'Acme',
@@ -22,57 +21,35 @@ export const PUBLIC_DEMO_STORY = {
       {
         id: '01',
         day: 'Monday',
-        dateTime: '2026-08-03T08:46:00+03:00',
-        time: '08:46',
-        source: 'Telegram / Acme launch group',
-        shortSource: 'Telegram',
-        title: 'Migration handoff requested',
+        dateTime: '2026-11-23T09:14:00-05:00',
+        time: '9:14 AM',
+        source: 'Slack / #acme-rollout',
+        shortSource: 'Slack',
+        title: 'Backfill check fails; keep the old importer',
         detail:
-          'Maya asks the internal launch group for the current migration plan and the checks the next engineer needs to finish.',
+          'The team agrees to keep the old importer until backfill validation passes. The failed check can become a task; nobody has taken ownership yet.',
       },
       {
         id: '02',
-        day: 'Monday',
-        dateTime: '2026-08-03T09:14:00+03:00',
-        time: '09:14',
-        source: 'Slack / #acme-rollout',
-        shortSource: 'Slack',
-        title: 'Keep the old importer until validation passes',
+        day: 'Tuesday',
+        dateTime: '2026-11-24T11:40:00-05:00',
+        time: '11:40 AM',
+        source: 'Meeting / rollout review',
+        shortSource: 'Meeting',
+        title: 'Priya takes backfill validation',
         detail:
-          'The team agrees in #acme-rollout to keep the old importer until backfill validation passes.',
+          'Priya says she’ll run the remaining validation on Friday. The task now has a proposed owner and a planned date.',
       },
       {
         id: '03',
-        day: 'Tuesday',
-        dateTime: '2026-08-04T11:40:00+03:00',
-        time: '11:40',
-        source: 'Linear / ENG-241',
-        shortSource: 'Linear',
-        title: 'Backfill validation remains open',
-        detail:
-          'ENG-241 records the outstanding backfill check and links it to the Acme migration. Validation is not complete.',
-      },
-      {
-        id: '04',
-        day: 'Wednesday',
-        dateTime: '2026-08-05T15:22:00+03:00',
-        time: '15:22',
+        day: 'Friday',
+        dateTime: '2026-11-27T15:22:00-05:00',
+        time: '3:22 PM',
         source: 'GitHub / PR #482',
         shortSource: 'GitHub',
-        title: 'New importer implementation merged',
+        title: 'New importer implementation merges',
         detail:
-          'PR #482 implements the new importer and references ENG-241. The merge records implementation progress; backfill validation remains separate.',
-      },
-      {
-        id: '05',
-        day: 'Thursday',
-        dateTime: '2026-08-06T17:08:00+03:00',
-        time: '17:08',
-        source: 'Timeline Document Drive / migration checklist',
-        shortSource: 'Documents',
-        title: 'Checklist records the next owner and review',
-        detail:
-          'The migration checklist names Priya Shah as owner of backfill validation and Friday as the next review.',
+          'PR #482 implements the new importer and links the validation work. The merge records implementation progress; completed backfill validation still needs its own evidence.',
       },
     ],
     flow: {
@@ -87,7 +64,7 @@ export const PUBLIC_DEMO_STORY = {
           id: 'knowledge',
           icons: ['Meeting', 'Documents'],
           label: 'Meetings & documents',
-          detail: 'Launch review · Document Drive baseline',
+          detail: 'Optional call capture · Uploaded reference files',
         },
         {
           id: 'systems',
@@ -96,78 +73,22 @@ export const PUBLIC_DEMO_STORY = {
           detail: 'GitHub changes · Sentry issues',
         },
       ],
-      timelineEvents: [
-        {
-          id: '01',
-          stamp: 'Mon 08:46',
-          dateTime: '2026-08-03T08:46:00+03:00',
-          source: 'Telegram',
-          title: 'Migration handoff requested',
-        },
-        {
-          id: '02',
-          stamp: 'Mon 09:14',
-          dateTime: '2026-08-03T09:14:00+03:00',
-          source: 'Slack',
-          title: 'Keep the old importer',
-        },
-        {
-          id: '03',
-          stamp: 'Tue 11:40',
-          dateTime: '2026-08-04T11:40:00+03:00',
-          source: 'Linear',
-          title: 'Validation remains open',
-        },
-        {
-          id: '04',
-          stamp: 'Wed 15:22',
-          dateTime: '2026-08-05T15:22:00+03:00',
-          source: 'GitHub',
-          title: 'New importer merged',
-        },
-        {
-          id: '05',
-          stamp: 'Thu 17:08',
-          dateTime: '2026-08-06T17:08:00+03:00',
-          source: 'Document Drive',
-          title: 'Priya owns validation',
-        },
-      ],
       workspaceRecords: [
-        {
-          type: 'Project',
-          title: 'Acme rollout',
-          detail: 'At risk · Priya · Review Fri',
-          state: 'Status update',
-        },
         {
           type: 'Task',
           title: 'Validate backfill',
-          detail: 'Blocked · Priya · Due Fri',
-          state: 'New task',
-        },
-        {
-          type: 'Person',
-          title: 'Priya Shah',
-          detail: 'Owns backfill validation',
-          state: 'Existing records linked',
-        },
-        {
-          type: 'Decision',
-          title: 'Keep the old importer',
-          detail: 'Until backfill validation passes',
-          state: 'Decision record',
+          detail: 'Priya Shah · Validation planned for Friday',
+          state: 'Implementation merged; validation still open',
         },
       ],
-      workspaceViews: ['Projects', 'Task boards', 'Decisions', 'Calendar', 'Document Drive'],
+      workspaceViews: ['Task boards', 'Customer context', 'Calendar', 'Files'],
       agent: {
         surfaces: ['Web', 'Slack', 'Telegram', 'Own agent via MCP'],
         clients: ['Claude', 'Codex', 'Any MCP client'],
         question: 'Why are we keeping the old importer, and what remains open?',
         answer:
-          'Keep it until backfill validation passes [02]. The validation task is still open [03].',
-        conflict:
-          'Implementation merged; validation remains open. Inspect the decision and outstanding check.',
+          'Keep it until backfill validation passes [01]. Priya planned that check [02]. The new implementation merged [03].',
+        conflict: 'The merge does not complete validation. Inspect the remaining check.',
       },
     },
   },
@@ -202,7 +123,7 @@ export const PUBLIC_DEMO_STORY = {
           'The Acme rollout changes across a channel message, a reply thread, and a shared risk document. Two days later, leadership asks for the final decision.',
         chronology: [
           'Timeline syncs #acme-rollout and keeps the message and reply context together.',
-          'The shared launch-risk file remains adjacent evidence without implying that Timeline read its attachment body.',
+          'The record keeps the shared file’s name and link beside the discussion. Its attachment contents are not imported.',
           'The answer resolves the staged-launch decision in time order and links to the exact Slack records.',
         ],
         result:
@@ -231,14 +152,14 @@ export const PUBLIC_DEMO_STORY = {
           'Release v2.8.0 closes the publication sequence while citations preserve the route back to GitHub.',
         ],
         result:
-          'The release summary reflects review and verification without claiming when or where the change was deployed.',
+          'The summary shows the review and verification recorded in GitHub. Deployment status needs separate evidence.',
       },
     },
     linear: {
       diagram: {
         question: 'Why is the Acme rollout still waiting?',
         records: [
-          { label: 'ENG-241', detail: 'Backfill validation raised to urgent', time: 'Mon' },
+          { label: 'ENG-241', detail: 'backfill validation raised to urgent', time: 'Mon' },
           { label: 'Issue comment', detail: 'Test tenant needs one more run', time: 'Tue' },
           { label: 'Project update', detail: 'Friday review remains the target', time: 'Wed' },
         ],
@@ -338,7 +259,7 @@ export const PUBLIC_DEMO_STORY = {
         citations: ['Release v2.8.0', 'ACME-913 occurrence', 'ACME-913 status'],
       },
       scenario: {
-        title: 'Connect the incident to the response and follow-up',
+        title: 'An alert becomes a complete incident narrative',
         situation:
           'ACME-913 opens after release v2.8.0, the team discusses impact, a pull request rolls back the change, and Sentry later reports the issue as resolved.',
         chronology: [
@@ -359,7 +280,7 @@ export const PUBLIC_DEMO_STORY = {
         {
           provider: 'Slack',
           stamp: 'Mon / 09:14',
-          signal: 'The team agrees to keep the old importer until backfill validation passes.',
+          signal: 'Maya Chen approves the onboarding copy in #acme-rollout.',
         },
         {
           provider: 'Google Drive',
@@ -369,13 +290,13 @@ export const PUBLIC_DEMO_STORY = {
         {
           provider: 'Slack',
           stamp: 'Wed / 11:05',
-          signal: 'The rollout thread says the backfill validation result is still missing.',
+          signal: 'The rollout thread says pricing language is still open.',
         },
       ],
-      chronology: ['Importer decision captured', 'Review assigned', 'Validation still open'],
-      answerTitle: 'Priya owns the review; backfill validation remains open.',
+      chronology: ['Copy approved', 'Review assigned', 'Open pricing question'],
+      answerTitle: 'The review date and owner are set; pricing is still unresolved.',
       answerBody:
-        'The team is keeping the old importer until backfill validation passes. The migration review is due Friday with Priya Shah as owner; the latest discussion still lacks a validation result.',
+        'The migration review is due Friday with Priya Shah as owner. The latest Acme rollout discussion still leaves pricing language open.',
       citations: ['01', '02', '03'],
     },
     weeklyEngineering: {

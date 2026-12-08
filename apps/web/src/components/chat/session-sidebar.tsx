@@ -13,7 +13,7 @@ import { EmptyState } from '@/components/empty-state';
 import { useAppDialog } from '@/components/ui/app-dialog';
 import { Button } from '@/components/ui/button';
 import { ItemActionGroup } from '@/components/ui/item-actions';
-import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import {
   chatSessionLabel,
   filterChatSessions,
@@ -62,20 +62,20 @@ function SurfaceBadge({ surface }: { surface: string }) {
 }
 
 function SessionAge({ updatedAt }: { updatedAt: string }) {
-  const timezone = useWorkspaceTimezone();
+  const region = useRegionalFormat();
   const isClient = useSyncExternalStore(
     subscribeClientRender,
     clientRenderSnapshot,
     serverRenderSnapshot,
   );
-  const absolute = isClient ? formatDisplayDateTime(updatedAt, { timezone }) : undefined;
+  const absolute = isClient ? formatDisplayDateTime(updatedAt, region) : undefined;
   return (
     <time
       dateTime={updatedAt}
       title={absolute}
       className="mt-0.5 block truncate font-mono text-[11px] leading-4 text-fg-dim"
     >
-      {isClient ? formatRelativeAge(updatedAt) : '\u00a0'}
+      {isClient ? formatRelativeAge(updatedAt, region) : '\u00a0'}
     </time>
   );
 }
@@ -399,7 +399,7 @@ function MobileSessionNavContent({
   }
 
   return (
-    <nav aria-label="Chat sessions" className="mb-3 shrink-0 md:hidden">
+    <nav aria-label="Chat sessions" className="mt-4 mb-3 shrink-0 md:hidden">
       <details className="group rounded-sm border border-border bg-surface">
         <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 px-3 text-sm font-medium marker:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
           <span className="min-w-0 truncate">

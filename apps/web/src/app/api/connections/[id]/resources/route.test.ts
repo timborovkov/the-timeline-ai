@@ -37,7 +37,13 @@ await vi.mock(
 );
 await vi.mock(
   import.meta.resolve('@timeline/shared/integrations'),
-  () => ({ getProvider: fakes.getProvider }),
+  () => ({
+    getProvider: fakes.getProvider,
+    adminProviderConnectionCredentialContext: () => ({
+      persistTokens: vi.fn(),
+      refreshTokens: vi.fn(),
+    }),
+  }),
   () => import('@timeline/shared/integrations'),
 );
 await vi.mock(
@@ -246,7 +252,10 @@ describe('/api/connections/[id]/resources', () => {
       { id: CONNECTION_ID, externalAccountId: '42' },
       { accessToken: 'token' },
       [{ kind: 'github.org', externalId: 'openai', label: 'OpenAI' }],
-      { persistTokens: expect.any(Function) as unknown },
+      {
+        persistTokens: expect.any(Function) as unknown,
+        refreshTokens: expect.any(Function) as unknown,
+      },
     );
   });
 
@@ -361,4 +370,21 @@ describe('/api/connections/[id]/resources', () => {
       { kind: 'monday.doc', externalId: 'doc-1', label: 'Launch notes' },
     ]);
   });
+});
+
+it('requires explicit Granola team-sharing consent and history choice', async () => {
+  fakes.getOwnedProviderConnection.mockResolvedValue({ ...connection, provider: 'granola' });
+  fakes.validateResourceSelections.mockResolvedValue([
+    { kind: 'granola.folder', externalId: 'fol_example' },
+  ]);
+  const resources = [{ kind: 'granola.folder', externalId: 'fol_example' }];
+  const rejected = await PUT(request({ resources }), params());
+  expect(rejected.status).toBe(400);
+  expect(fakes.shareProviderResources).not.toHaveBeenCalled();
+  const accepted = await PUT(
+    request({ resources, granolaConsent: true, captureHistory: 'new_only' }),
+    params(),
+  );
+  expect(accepted.status).toBe(200);
+  expect(fakes.shareProviderResources).toHaveBeenCalledWith(CONNECTION_ID, resources, 'new_only');
 });

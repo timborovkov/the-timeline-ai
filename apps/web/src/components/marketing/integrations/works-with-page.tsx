@@ -5,10 +5,14 @@ import { EditorialStructuredData } from '@/components/marketing/editorial/editor
 import styles from '@/components/marketing/integrations/integration-detail.module.css';
 import {
   WORKS_WITH_TOOLS,
+  worksWithStatusHeadings,
   type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
 import { findWorksWithPublicDocument } from '@/components/marketing/integrations/works-with-public-documents';
-import { WorksWithGuidance } from '@/components/marketing/integrations/works-with-sections';
+import {
+  WorksWithGuidance,
+  WorksWithSetup,
+} from '@/components/marketing/integrations/works-with-sections';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { ProviderLogo } from '@/components/provider-logo';
@@ -18,7 +22,7 @@ import { getSiteUrl } from '@/lib/site-url';
 
 export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
   const related = WORKS_WITH_TOOLS.filter((candidate) => candidate.slug !== tool.slug);
-  const live = tool.status === 'mcp-lookup';
+  const action = { href: `/app/connections/sources#${tool.slug}`, label: `Connect ${tool.name}` };
   return (
     <PublicShell footerLabel={`${tool.name} and The Timeline`} currentSection="integrations">
       <EditorialStructuredData
@@ -43,32 +47,36 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                   <p className={styles.intro}>{tool.summary}</p>
                   <div className={styles.actions}>
                     <Link
-                      href={live ? '/integrations/mcp' : '/integrations#capture-surfaces'}
+                      href={action.href}
                       className="inline-flex min-h-12 items-center gap-3 rounded-sm bg-signal px-5 font-semibold text-signal-fg"
                     >
-                      {live ? 'Explore MCP setup' : 'Explore available sources'}
+                      {action.label}
                       <ArrowRight size={16} aria-hidden="true" />
                     </Link>
                   </div>
-                  <p className={styles.note}>
-                    {live
-                      ? 'Live tool access is separate from native sync.'
-                      : `Native ${tool.name} sync is not available today.`}
-                  </p>
                 </div>
                 <div className={styles.preview}>
                   <div className={styles.status}>
                     <div>
-                      <h2>What works today</h2>
+                      <h2>{worksWithStatusHeadings(tool).today}</h2>
                       <p>{tool.today}</p>
                     </div>
                     <div>
-                      <h2>What is planned</h2>
+                      <h2>{worksWithStatusHeadings(tool).later}</h2>
                       <p>{tool.later}</p>
                     </div>
                   </div>
                 </div>
               </div>
+              {tool.setupSections?.length ? (
+                <nav aria-label="On this integration page" className={styles.nav}>
+                  {tool.setupSections.map((section) => (
+                    <a key={section.id} href={`#${section.id}`}>
+                      {section.title}
+                    </a>
+                  ))}
+                </nav>
+              ) : null}
             </MarketingContainer>
           </header>
           <MarketingContainer>
@@ -77,18 +85,11 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                 <h2 id="how-it-plugs-in">Where {tool.name} fits.</h2>
                 <div>
                   <p className="text-base leading-7 text-fg-muted">{tool.howItPlugsIn}</p>
-                  {live ? (
-                    <Link
-                      href="/integrations/mcp"
-                      className="mt-5 inline-flex min-h-11 items-center gap-2 underline underline-offset-4"
-                    >
-                      Connect MCP tools <ArrowRight size={16} aria-hidden="true" />
-                    </Link>
-                  ) : null}
                 </div>
               </div>
             </section>
             <WorksWithGuidance tool={tool} />
+            <WorksWithSetup tool={tool} />
             <section className={styles.section} aria-labelledby="related-tools">
               <h2 id="related-tools">The rest of your stack.</h2>
               <div className="mt-6 divide-y divide-border">
@@ -113,7 +114,7 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
           </MarketingContainer>
           <MarketingCtaBand
             title="Start with the sources you already use."
-            body="Keep decisions, progress and source-linked history together around the tools your team already uses. Review proposed changes before they become lasting records."
+            body="Build a shared work record around your team’s tools. Open sources and record history, and review changes that need a decision."
           />
         </article>
       </main>

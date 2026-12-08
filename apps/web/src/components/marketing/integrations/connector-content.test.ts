@@ -2,18 +2,16 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import {
-  CONNECTOR_DIRECTORY_SUMMARY,
   CONNECTOR_SLUGS,
   CONNECTORS,
   findConnector,
-  getConnectorCapabilityTiers,
   INDEXABLE_CONNECTOR_ROUTES,
 } from '@/components/marketing/integrations/connector-content';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
 describe('connector content manifest', () => {
-  it('exports exactly the six implemented native connector routes for public indexing', () => {
+  it('exports exactly the seven implemented native connector routes for public indexing', () => {
     expect(CONNECTORS.map((connector) => connector.slug)).toEqual(CONNECTOR_SLUGS);
-    expect(INDEXABLE_CONNECTOR_ROUTES).toHaveLength(6);
+    expect(INDEXABLE_CONNECTOR_ROUTES).toHaveLength(7);
     expect(new Set(INDEXABLE_CONNECTOR_ROUTES.map((route) => route.indexable))).toEqual(
       new Set([true]),
     );
@@ -27,27 +25,14 @@ describe('connector content manifest', () => {
       '/integrations/google-drive',
       '/integrations/monday',
       '/integrations/sentry',
+      '/integrations/hubspot',
     ]);
   });
 
-  it('keeps MCP and planned tiers out of the canonical connector route export', () => {
-    const capabilityTiers = getConnectorCapabilityTiers();
+  it('keeps planned integrations out of the canonical connector route export', () => {
     const serializedRoutes = JSON.stringify(INDEXABLE_CONNECTOR_ROUTES);
     expect(serializedRoutes).not.toContain('notion');
     expect(serializedRoutes).not.toContain('jira');
-    expect(capabilityTiers.mcpAccess).toContain('Notion');
-    expect(capabilityTiers.mcpAccess).not.toContain('Figma');
-    expect(capabilityTiers.localDesktopAccess).toEqual(['Figma']);
-    expect(capabilityTiers.nativeProviders).toEqual([
-      'GitHub',
-      'Linear',
-      'Google Drive',
-      'Monday.com',
-      'Slack',
-      'Sentry',
-    ]);
-    expect(capabilityTiers.plannedProviders).toContain('HubSpot');
-    expect(CONNECTOR_DIRECTORY_SUMMARY.planned.indexable).toBe(false);
   });
 
   it('uses one explicitly fictional Acme corpus across every provider example', () => {
@@ -97,11 +82,11 @@ describe('connector content manifest', () => {
     if (!slack) throw new Error('expected Slack connector');
 
     const limitations = slack.limitations.join(' ');
-    expect(limitations).toContain('looks back 14 days');
+    expect(limitations).toContain('looks back 48 hours');
     expect(limitations).toContain('new replies whose thread root is older than that window');
     expect(limitations).toContain('Slack history is processed in bounded batches');
     expect(limitations).toContain('Unfinished pages retain a continuation');
-    expect(limitations).toContain('14-day recent lookback still limits recovery');
+    expect(limitations).toContain('48-hour recent lookback still limits recovery');
     expect(limitations).toContain('remain the first-observed snapshot');
     expect(limitations).toContain('Slack thread replies retain a page continuation');
     expect(limitations).toContain('Large threads can take multiple jobs');
@@ -112,7 +97,6 @@ describe('connector content manifest', () => {
     expect(slack.setup.join(' ')).toContain(
       'invite the app to every selected public or private channel before syncing',
     );
-    expect(slack.setup.join(' ')).toContain('fail with not_in_channel');
     expect(limitations).toContain('does not preserve Slack’s membership flag');
     expect(limitations).toContain('A listed public channel still requires the bot to be invited');
     expect(slack.permissions.join(' ')).toContain(
@@ -161,7 +145,7 @@ describe('connector content manifest', () => {
     );
     expect(githubClaims).toContain('returns to a previously captured combination');
     expect(githubClaims).toContain('reuses the earlier immutable row');
-    expect(githubClaims).toContain('scheduled reconciliation runs every six hours');
+    expect(githubClaims).toContain('Scheduled GitHub reconciliation runs daily');
     expect(githubClaims).toContain('GitHub App installation discovery is paginated');
     expect(githubClaims).toContain('No broader OAuth credential is substituted');
 
@@ -176,7 +160,7 @@ describe('connector content manifest', () => {
     expect(linear.limitations.join(' ')).toContain('Page checkpoints preserve unfinished scans');
     expect(linear.limitations.join(' ')).toContain('continuation');
     expect(linear.limitations.join(' ')).toContain('multiple jobs');
-    expect(linear.limitations.join(' ')).toContain('runs every six hours');
+    expect(linear.limitations.join(' ')).toContain('runs daily');
     expect(linear.limitations.join(' ')).toContain(
       'retains issue status for at most 5,000 issue IDs',
     );
@@ -190,9 +174,9 @@ describe('connector content manifest', () => {
     expect(monday.limitations.join(' ')).toContain('Activity-log pages are processed');
     expect(monday.limitations.join(' ')).toContain('lag Monday.com by up to 24 hours');
     expect(monday.limitations.join(' ')).toContain(
-      'Scheduled Monday.com board reconciliation runs every hour',
+      'Scheduled Monday.com board reconciliation runs daily',
     );
-    expect(monday.limitations.join(' ')).toContain('remain stale for nearly an hour');
+    expect(monday.limitations.join(' ')).toContain('remain stale for a day');
     expect(monday.limitations.join(' ')).toContain(
       'Polling item keys change only when the normalized lifecycle bucket changes',
     );
@@ -303,8 +287,8 @@ describe('connector content manifest', () => {
     expect(publicClaims).toContain('keeps the latest extracted text to detect later changes');
     expect(publicClaims).toContain('remaining selections no longer cover it');
     expect(publicClaims).toContain('does not harvest Drive files into the document drive');
-    expect(publicClaims).toContain('quiet editing window of about 15 minutes');
-    expect(publicClaims).toContain('at most one hour');
+    expect(publicClaims).toContain('quiet for about 15 minutes');
+    expect(publicClaims).toContain('up to one hour');
     expect(publicClaims).toContain('webhook-delivery worker');
     expect(publicClaims).toContain('delayed `drive.file` job');
     expect(publicClaims).toContain('changes.list');

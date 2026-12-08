@@ -27,12 +27,13 @@ import { startEmbedWorker } from '#src/workers/embed.js';
 import { startExtractWorker } from '#src/workers/extract.js';
 import { startIntegrationSyncWorker } from '#src/workers/integrationSync.js';
 import { startJanitorWorker } from '#src/workers/janitor.js';
-import { startMcpHealthWorker } from '#src/workers/mcpHealth.js';
 import { startMeetingFinalizeWorker } from '#src/workers/meetingFinalize.js';
 import { startMeetingSchedulerWorker } from '#src/workers/meetingScheduler.js';
 import { startObjectSummaryWorker } from '#src/workers/objectSummary.js';
 import { startOverdueWorker } from '#src/workers/overdue.js';
 import { startReconciliationWorker } from '#src/workers/reconciliation.js';
+import { startRetiredMcpQueueDrain } from '#src/workers/retired-mcp-queue.js';
+import { startSlackInboundWorker } from '#src/workers/slackInbound.js';
 import { startSuggestionWorker } from '#src/workers/suggestions.js';
 import { startTaskCategoryWorker } from '#src/workers/taskCategory.js';
 import { startTeamExportWorker } from '#src/workers/teamExport.js';
@@ -106,6 +107,11 @@ async function main(): Promise<void> {
       name: queue.QUEUE_NAMES.emailInbound,
       start: () => startEmailInboundWorker({ db }),
       closeQueue: queue.closeEmailInboundQueue,
+    },
+    {
+      name: queue.QUEUE_NAMES.slackInbound,
+      start: () => startSlackInboundWorker({ db }),
+      closeQueue: queue.closeSlackInboundQueue,
     },
     {
       name: queue.QUEUE_NAMES.websiteScan,
@@ -210,9 +216,9 @@ async function main(): Promise<void> {
     },
     {
       name: queue.QUEUE_NAMES.mcpHealth,
-      start: () => startMcpHealthWorker({ db }),
+      start: startRetiredMcpQueueDrain,
       closeQueue: queue.closeMcpHealthQueue,
-      schedule: queue.scheduleMcpHealthPing,
+      schedule: queue.retireMcpHealthSchedule,
     },
     {
       name: queue.QUEUE_NAMES.teamExport,
@@ -229,6 +235,12 @@ async function main(): Promise<void> {
       start: () => startDailyDigestWorker({ db }),
       closeQueue: queue.closeDailyDigestQueue,
       schedule: queue.scheduleDailyDigest,
+    },
+    {
+      name: queue.QUEUE_NAMES.scheduledUpdates,
+      start: () => startDailyDigestWorker({ db }, queue.QUEUE_NAMES.scheduledUpdates),
+      closeQueue: queue.closeScheduledUpdatesQueue,
+      schedule: queue.schedulePersonalUpdates,
     },
     {
       name: queue.QUEUE_NAMES.reconciliation,

@@ -1,7 +1,11 @@
 import { teams, users } from '@timeline/db';
+import { isFullMemberRole } from '@timeline/db/contracts/workspace-access';
 import {
-  latestDailyDigest,
-  presentSavedViewDigest,
+  buildUpdateReport,
+  HOME_UPDATE_KEY,
+  getDigestPreference,
+  hasScheduledUpdateBillingHold,
+  presentUpdateReport,
   type DailyDigestPayload,
 } from '@timeline/shared/messaging';
 import {
@@ -23,18 +27,18 @@ import { BillingUpgradeNudge } from '@/components/billing-upgrade-nudge';
 import { CaptureForm } from '@/components/capture-form';
 import { ConnectAgentOnboardingCard } from '@/components/connect-agent/connect-agent-onboarding';
 import { CaptureDialog } from '@/components/home/capture-dialog';
-import { DailyDigestBlock } from '@/components/home/daily-digest-block';
 import { HomeAskComposer } from '@/components/home/home-ask-composer';
 import { HomeAttention } from '@/components/home/home-attention';
 import { HomeProcessingAttention } from '@/components/home/home-processing-attention';
 import { HomeTeamEmail } from '@/components/home/home-team-email';
+import { WorkspaceBrief } from '@/components/home/workspace-brief';
 import { FirstRunHomeCapture } from '@/components/onboarding/first-run-home-capture';
 import { OnboardingChecklist } from '@/components/onboarding-checklist';
-import { PaygValueNudge } from '@/components/payg-value-nudge';
 import { PinnedWorkspacePreview } from '@/components/pins/pinned-workspace-preview';
+import { TeamValueNudge } from '@/components/team-value-nudge';
 import { TimelineFeed } from '@/components/timeline-feed';
 import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { auth, getRequestIdentity } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
 import {
@@ -87,7 +91,7 @@ async function signAudio(events: { id: string; contentAudioUrl: string | null }[
   return audioUrls;
 }
 
-async function shouldShowPaygSuggestion(input: {
+async function shouldShowTeamSuggestion(input: {
   isAdmin: boolean;
   dashboard: {
     account?: { planId: string };
@@ -104,7 +108,7 @@ async function shouldShowPaygSuggestion(input: {
   )
     return false;
   return input.hasAnswer().catch((err: unknown) => {
-    reportCaughtError(err, { surface: 'render', operation: 'payg_suggestion' });
+    reportCaughtError(err, { surface: 'render', operation: 'team_suggestion' });
     return false;
   });
 }
@@ -409,15 +413,49 @@ async function HomeRecentActivity({
   );
 }
 
-async function HomeDigest({ scope }: { scope: TeamScope }) {
-  const digest = await loadHomePanel('home_digest', () =>
-    latestDailyDigest({ db, teamId: scope.teamId, userId: scope.userId }),
+type HomeConnections = Promise<Awaited<
+  ReturnType<TeamScope['integrations']['listConnectionAttention']>
+> | null>;
+
+async function HomeDigest({
+  scope,
+  connections,
+  billing,
+}: {
+  scope: TeamScope;
+  connections: HomeConnections;
+  billing: HomeBillingData;
+}) {
+  const identity = { db, teamId: scope.teamId, userId: scope.userId };
+  const digestPromise = loadHomePanel('home_digest', async () => {
+    const now = new Date();
+    const row = await scope.updates.latestHome();
+    const payload = row?.payload as DailyDigestPayload | undefined;
+    if (row && payload?.update && now.getTime() - row.windowEnd.getTime() < 36 * 60 * 60 * 1000) {
+      const report = await presentUpdateReport(scope, payload, now);
+      if (report.update?.groups.some((group) => group.section === 'activity')) return report;
+    }
+    const { schedule, timezone } = await scope.updates.current(HOME_UPDATE_KEY);
+    return schedule
+      ? buildUpdateReport({ scope, schedule, timezone, windowEnd: now, synthesize: false })
+      : undefined;
+  });
+  const holdPromise = loadHomePanel('home_update_billing_hold', async () =>
+    hasScheduledUpdateBillingHold({ ...identity, preference: await getDigestPreference(identity) }),
   );
-  const payload = digest?.payload as DailyDigestPayload | undefined;
-  const rendered = payload?.savedViewChanges
-    ? (await presentSavedViewDigest(scope, payload)).payload
-    : payload;
-  return <DailyDigestBlock digest={rendered} />;
+  const [digest, issues, dashboard, held] = await Promise.all([
+    digestPromise,
+    connections,
+    billing,
+    holdPromise,
+  ]);
+  return (
+    <WorkspaceBrief
+      digest={digest ?? undefined}
+      sourcesNeedAttention={Boolean(issues?.length)}
+      billingPaused={held === true || dashboard?.costBearingPaused === true}
+    />
+  );
 }
 
 async function HomePins({ scope }: { scope: TeamScope }) {
@@ -437,18 +475,26 @@ async function HomeEmail({ teamId }: { teamId: string }) {
   return <HomeTeamEmail inboundEmail={displayInboundEmail(team)} />;
 }
 
-async function HomeProcessing({ scope, isAdmin }: { scope: TeamScope; isAdmin: boolean }) {
-  const [jobs, connections] = await Promise.all([
+async function HomeProcessing({
+  scope,
+  isAdmin,
+  connections,
+}: {
+  scope: TeamScope;
+  isAdmin: boolean;
+  connections: HomeConnections;
+}) {
+  const [jobs, connectionIssues] = await Promise.all([
     isAdmin
       ? loadHomePanel('home_recoverable_jobs', () => scope.jobRecovery.listRecoverableJobs())
       : null,
-    loadHomePanel('home_connections', () => scope.integrations.listConnectionAttention()),
+    connections,
   ]);
   return (
     <HomeProcessingAttention
       isAdmin={isAdmin}
       recoverableJobs={jobs?.length ?? 0}
-      connectionIssues={connections?.length ?? 0}
+      connectionIssues={connectionIssues?.length ?? 0}
     />
   );
 }
@@ -474,7 +520,7 @@ async function HomeBillingNudges({
   isAdmin: boolean;
 }) {
   const dashboard = await billing;
-  const showPaygSuggestion = await shouldShowPaygSuggestion({
+  const showTeamSuggestion = await shouldShowTeamSuggestion({
     isAdmin,
     dashboard,
     hasAnswer: () => scope.objects.hasCompletedChatAnswer(),
@@ -482,8 +528,8 @@ async function HomeBillingNudges({
   return (
     <>
       {isAdmin && dashboard?.nudge ? <BillingUpgradeNudge nudge={dashboard.nudge} /> : null}
-      {showPaygSuggestion ? (
-        <PaygValueNudge storageKey={`tl-coachmark:payg:${scope.userId}:${scope.teamId}`} />
+      {showTeamSuggestion ? (
+        <TeamValueNudge storageKey={`tl-coachmark:team:${scope.userId}:${scope.teamId}`} />
       ) : null}
     </>
   );
@@ -501,7 +547,7 @@ async function HomeChecklist({ data, agent }: { data: HomeChecklistData; agent?:
 }
 
 export default async function HomeDashboardPage() {
-  const session = await auth();
+  const [session, { impersonation }] = await Promise.all([auth(), getRequestIdentity()]);
   if (!session?.user) redirect('/sign-in');
   const { active } = await resolveActiveTeam(session.user.id);
   if (!active) redirect('/sign-in');
@@ -530,6 +576,9 @@ export default async function HomeDashboardPage() {
   const billing = loadHomePanel('billing_dashboard', () =>
     scope.billing.getDashboard({ canManageBilling: isAdmin }),
   );
+  const connections = loadHomePanel('home_connections', () =>
+    scope.integrations.listConnectionAttention(),
+  );
   const checklist = loadHomePanel('onboarding_checklist', () =>
     loadOnboardingChecklistView({
       teamId: active.teamId,
@@ -543,9 +592,7 @@ export default async function HomeDashboardPage() {
     <div data-app-width="overview" className="home-overview space-y-8">
       <header className="grid items-start gap-6 border-b border-border pb-6 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,1fr)]">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight [overflow-wrap:anywhere]">
-            {active.teamName}
-          </h1>
+          <h1 className="text-3xl font-semibold tracking-tight wrap-anywhere">{active.teamName}</h1>
           <p className="mt-2 text-sm text-fg-muted">
             Review what needs attention and catch up on recent work.
           </p>
@@ -585,14 +632,16 @@ export default async function HomeDashboardPage() {
 
       <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0 space-y-8">
+          {!impersonation && isFullMemberRole(role) ? (
+            <Suspense fallback={null}>
+              <HomeDigest scope={scope} connections={connections} billing={billing} />
+            </Suspense>
+          ) : null}
           <Suspense fallback={<HomePanelFallback />}>
             <HomeWork scope={scope} now={now} calendar={calendar} />
           </Suspense>
           <Suspense fallback={<HomePanelFallback />}>
             <HomeRecentActivity scope={scope} eventsPage={eventsPage} calendar={calendar} />
-          </Suspense>
-          <Suspense fallback={null}>
-            <HomeDigest scope={scope} />
           </Suspense>
         </div>
         <aside
@@ -609,7 +658,7 @@ export default async function HomeDashboardPage() {
             <HomeEmail teamId={active.teamId} />
           </Suspense>
           <Suspense fallback={null}>
-            <HomeProcessing scope={scope} isAdmin={isAdmin} />
+            <HomeProcessing scope={scope} isAdmin={isAdmin} connections={connections} />
           </Suspense>
           <Suspense fallback={null}>
             <HomeBillingNudges scope={scope} billing={billing} isAdmin={isAdmin} />

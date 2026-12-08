@@ -1,9 +1,8 @@
 import type { ChatContextRef } from '@timeline/shared/chat-context';
+import { isUuidV1ToV5 as isUuid } from '@timeline/shared/identifiers';
+import { MOMENT_ID_RE } from '@timeline/shared/timeline-moments/identifiers';
 
 import type { DashboardChatContext, DashboardContextIds } from '@/lib/dashboard-chat-context';
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const MOMENT_ID_RE = /^moment:[a-z0-9:._/-]{1,180}$/i;
 
 export interface ChatViewOverlay extends DashboardContextIds {
   viewKey: string;
@@ -38,21 +37,15 @@ const PAGE_LABELS: Record<string, string> = {
   'team/integrations': 'Connections',
   'team/slack': 'Slack',
   'team/telegram': 'Telegram',
-  'team/mcp-servers': 'MCP servers',
   'team/mcp-share': 'Connect your agent',
   'connect-agent': 'Connect your agent',
   'team/audit': 'Audit',
   'team/jobs': 'Job recovery',
   'team/reconciliation': 'Reconciliation',
   'me/connections': 'Provider accounts',
-  'me/mcp-servers': 'Personal MCP',
 };
 
 const CHAT_VIEW_LABEL_MAX = 80;
-
-function isUuid(value: string | undefined): value is string {
-  return typeof value === 'string' && UUID_RE.test(value);
-}
 
 export function chatViewLabel(value: string | null | undefined, fallback: string): string {
   const trimmed = value?.trim() ?? '';

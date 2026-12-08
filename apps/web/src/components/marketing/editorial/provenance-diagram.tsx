@@ -1,6 +1,7 @@
 import type { EditorialDiagram } from '@/components/marketing/editorial/content';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { ProvenanceReveal } from '@/components/marketing/editorial/provenance-reveal';
+import heading from '@/components/marketing/public-heading.module.css';
 
 export function ProvenanceDiagram({
   diagram,
@@ -9,8 +10,7 @@ export function ProvenanceDiagram({
   diagram: EditorialDiagram;
   answerHeadingLevel?: 2 | 3;
 }) {
-  const answerHeadingClassName =
-    'mt-8 text-balance text-2xl font-semibold tracking-[-0.035em] sm:text-3xl';
+  const answerHeadingClassName = `${heading.h2} mt-8 text-2xl sm:text-3xl`;
 
   return (
     <ProvenanceReveal>
@@ -30,7 +30,7 @@ export function ProvenanceDiagram({
           <div className={`${styles.sourceStack} grid content-start gap-3`}>
             {diagram.sources.map((source, index) => (
               <div
-                key={`${source.provider}-${source.stamp}`}
+                key={`${source.provider}-${source.stamp}-${source.signal}`}
                 className={`${styles.sourceCard} p-4`}
               >
                 <div className="flex items-center justify-between gap-3 font-mono text-[0.62rem] tracking-[0.1em] uppercase">
@@ -46,7 +46,7 @@ export function ProvenanceDiagram({
           <div className={`${styles.chronologyRail} hidden md:block`} aria-hidden="true">
             {diagram.sources.map((source, index) => (
               <span
-                key={`${source.stamp}-node`}
+                key={`${source.provider}-${source.stamp}-${source.signal}-node`}
                 className={styles.railNode}
                 style={{ top: `${((index + 0.5) / diagram.sources.length) * 100}%` }}
               />

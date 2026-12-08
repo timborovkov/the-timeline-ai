@@ -12,6 +12,8 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const resourcesSchema = z.object({
+  granolaConsent: z.boolean().optional(),
+  captureHistory: z.enum(['30_days', 'new_only']).optional(),
   resources: z.array(
     z.object({
       kind: z.string().min(1).max(64),
@@ -76,8 +78,7 @@ export async function GET(
       { id: connection.id, externalAccountId: connection.externalAccountId },
       tokens,
       {
-        persistTokens: (fresh) =>
-          integrationsLib.adminPersistProviderConnectionTokens(db, connection.id, fresh),
+        ...integrationsLib.adminProviderConnectionCredentialContext(db, connection.id),
         ...(parentId ? { parentId } : {}),
         ...(query ? { query } : {}),
       },
@@ -85,6 +86,12 @@ export async function GET(
   } catch (err) {
     return publicApiErrorResponse(err, {
       operation: 'list_owned_connection_resources',
+      expected: {
+        github_authorization_unavailable: {
+          message: 'Reconnect GitHub to list resources.',
+          status: 409,
+        },
+      },
       fallbackCode: 'list_resources_failed',
       fallbackStatus: 502,
     });
@@ -132,21 +139,36 @@ export async function PUT(
     tokens,
     parsed.data.resources,
     {
-      persistTokens: (fresh) =>
-        integrationsLib.adminPersistProviderConnectionTokens(db, connection.id, fresh),
+      ...integrationsLib.adminProviderConnectionCredentialContext(db, connection.id),
     },
   );
   const allowed = new Set(available.map((r) => `${r.kind}\x00${r.externalId}`));
   const shares = await scope.integrations.listOwnedTeamResourceShares();
   for (const row of shares) {
     if (row.connection.id !== connection.id || row.share.revokedAt) continue;
-    if (connection.provider === 'monday' && row.share.resourceKind === 'monday.board') continue;
+    if (
+      connection.provider === 'granola' ||
+      (connection.provider === 'monday' && row.share.resourceKind === 'monday.board')
+    )
+      continue;
     allowed.add(`${row.share.resourceKind}\x00${row.share.externalId}`);
   }
   const invalid = parsed.data.resources.filter((r) => !allowed.has(`${r.kind}\x00${r.externalId}`));
   if (invalid.length > 0) {
     return NextResponse.json({ error: 'resource_not_in_scope', invalid }, { status: 400 });
   }
-  await scope.integrations.shareProviderResources(id, parsed.data.resources);
+  if (
+    connection.provider === 'granola' &&
+    parsed.data.resources.length &&
+    (!parsed.data.granolaConsent || !parsed.data.captureHistory)
+  )
+    return NextResponse.json({ error: 'granola_capture_consent_required' }, { status: 400 });
+  if (connection.provider === 'granola')
+    await scope.integrations.shareProviderResources(
+      id,
+      parsed.data.resources,
+      parsed.data.captureHistory,
+    );
+  else await scope.integrations.shareProviderResources(id, parsed.data.resources);
   return NextResponse.json({ ok: true });
 }

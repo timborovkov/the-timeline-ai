@@ -10,6 +10,7 @@ import { beforeEach, describe, it } from 'bun:test';
 const fakes = vi.hoisted(() => ({
   fakeResolveScope: vi.fn(),
   fakeRevalidatePath: vi.fn(),
+  fakeEnqueueSuggestionJob: vi.fn(),
   fakeReportCaughtError: vi.fn(),
   trackProductEventBestEffort: vi.fn(),
   fakeSuggestions: {
@@ -20,6 +21,7 @@ const fakes = vi.hoisted(() => ({
     reviseSuggestionItem: vi.fn(),
     reviseTaskSuggestionItem: vi.fn(),
     listSuggestions: vi.fn(),
+    setRecordMaintenancePolicy: vi.fn(),
   },
 }));
 
@@ -52,6 +54,12 @@ await vi.mock(
   () => import('@/lib/sentry-report'),
 );
 
+await vi.mock(
+  import.meta.resolve('@timeline/shared/queue'),
+  () => ({ enqueueSuggestionJob: fakes.fakeEnqueueSuggestionJob }),
+  () => import('@timeline/shared/queue'),
+);
+
 const { z } = await import('zod');
 const {
   acceptAllSuggestionAction,
@@ -61,6 +69,7 @@ const {
   rejectVisibleSuggestionsAction,
   reviseSuggestionItemAction,
   reviseTaskSuggestionItemAction,
+  setRecordMaintenancePolicyAction,
 } = await import('@/app/actions/suggestions');
 
 const ITEM_ID = '11111111-1111-4111-8111-111111111111';
@@ -92,7 +101,11 @@ beforeEach(() => {
   fakes.fakeSuggestions.acceptSuggestionItemWithOutcome.mockResolvedValue('accepted');
   fakes.fakeSuggestions.rejectSuggestionItem.mockResolvedValue(true);
   fakes.fakeSuggestions.acceptAll.mockResolvedValue({ accepted: 2, failed: 0 });
-  fakes.fakeSuggestions.acceptSelected.mockResolvedValue({ accepted: 2, failed: 0 });
+  fakes.fakeSuggestions.acceptSelected.mockResolvedValue({
+    accepted: 2,
+    failed: 0,
+    failedItemIds: [],
+  });
   fakes.fakeSuggestions.reviseSuggestionItem.mockResolvedValue({
     id: ITEM_ID,
     status: 'pending',
@@ -111,6 +124,32 @@ function expectSuggestionSurfacesRevalidated() {
     expect(fakes.fakeRevalidatePath).toHaveBeenCalledWith(...args);
   }
 }
+
+describe('record maintenance settings', () => {
+  it('reports a saved policy with a failed immediate sweep and permits retry', async () => {
+    const policy = { reviewManualValues: true, approveRemovals: false, approveMerges: true };
+    fakes.fakeSuggestions.setRecordMaintenancePolicy
+      .mockResolvedValueOnce({ ...policy, revision: 'first-revision' })
+      .mockResolvedValueOnce({ ...policy, revision: 'retry-revision' });
+    fakes.fakeEnqueueSuggestionJob
+      .mockRejectedValueOnce(new Error('Queue unavailable'))
+      .mockResolvedValueOnce({ enqueued: true, jobId: 'maintenance' });
+
+    const deferred = await setRecordMaintenancePolicyAction(policy);
+    expect(deferred.ok).toBeUndefined();
+    expect(deferred.error).toContain('Settings saved. Timeline could not schedule a check');
+    expect(fakes.fakeSuggestions.setRecordMaintenancePolicy).toHaveBeenCalledWith(policy);
+    const job = { scope: 'record_maintenance', teamId: ANALYTICS_ACTOR.teamId };
+    expect(fakes.fakeEnqueueSuggestionJob).toHaveBeenNthCalledWith(1, job, {
+      jobIdSuffix: 'first-revision',
+    });
+
+    await expect(setRecordMaintenancePolicyAction(policy)).resolves.toEqual({ ok: true });
+    expect(fakes.fakeEnqueueSuggestionJob).toHaveBeenNthCalledWith(2, job, {
+      jobIdSuffix: 'retry-revision',
+    });
+  });
+});
 
 describe('suggestion action validation and scope', () => {
   it('rejects malformed ids before resolving scope', async () => {
@@ -273,7 +312,7 @@ describe('suggestion item actions', () => {
     await expect(
       reviseSuggestionItemAction({
         itemId: ITEM_ID,
-        feedback: 'Assign this to Otto',
+        feedback: 'Assign this to Remy',
       }),
     ).resolves.toEqual({
       error: 'Proposal changed while it was being revised. Try again.',
@@ -286,14 +325,14 @@ describe('suggestion item actions', () => {
       reviseTaskSuggestionItemAction({
         itemId: ITEM_ID,
         category: 'design',
-        project: { kind: 'create', projectName: 'Faba website redesign' },
+        project: { kind: 'create', projectName: 'Clover website redesign' },
       }),
     ).resolves.toEqual({ ok: true });
 
     expect(fakes.fakeSuggestions.reviseTaskSuggestionItem).toHaveBeenCalledWith({
       itemId: ITEM_ID,
       category: 'design',
-      project: { kind: 'create', projectName: 'Faba website redesign' },
+      project: { kind: 'create', projectName: 'Clover website redesign' },
     });
     expect(fakes.trackProductEventBestEffort).toHaveBeenCalledWith(
       ANALYTICS_ACTOR,
@@ -592,38 +631,35 @@ describe('accept-visible suggestions action', () => {
     expectSuggestionSurfacesRevalidated();
   });
 
-  it('accepts visible suggestion groups in order before revalidating', async () => {
-    const secondSuggestionId = '55555555-5555-4555-8555-555555555555';
-    let resolveFirst!: (result: { accepted: number; failed: number }) => void;
-    const firstAcceptance = new Promise<{ accepted: number; failed: number }>((resolve) => {
-      resolveFirst = resolve;
+  it('limits concurrent bundles, merges duplicate selections and continues after a failure', async () => {
+    const groups = Array.from({ length: 5 }, () => ({
+      suggestionId: crypto.randomUUID(),
+      itemIds: [crypto.randomUUID()],
+    }));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
     });
     fakes.fakeSuggestions.acceptSelected
-      .mockReturnValueOnce(firstAcceptance)
-      .mockResolvedValueOnce({ accepted: 1, failed: 0 });
+      .mockImplementationOnce(async () => {
+        await gate;
+        return { accepted: 1, failed: 0, failedItemIds: [] };
+      })
+      .mockRejectedValueOnce(new Error('bundle unavailable'));
 
-    const action = acceptVisibleSuggestionsAction({
-      suggestions: [
-        { suggestionId: SUGGESTION_ID, itemIds: [ITEM_ID] },
-        {
-          suggestionId: secondSuggestionId,
-          itemIds: ['66666666-6666-4666-8666-666666666666'],
-        },
-      ],
-    });
-
+    const action = acceptVisibleSuggestionsAction({ suggestions: [...groups, groups[0]] });
     await vi.waitFor(() => {
-      expect(fakes.fakeSuggestions.acceptSelected).toHaveBeenCalledTimes(1);
+      expect(fakes.fakeSuggestions.acceptSelected).toHaveBeenCalledTimes(4);
     });
     expect(fakes.fakeRevalidatePath).not.toHaveBeenCalled();
+    release();
 
-    resolveFirst({ accepted: 1, failed: 0 });
-    await expect(action).resolves.toEqual({ ok: true });
-
-    expect(fakes.fakeSuggestions.acceptSelected).toHaveBeenNthCalledWith(2, {
-      suggestionId: secondSuggestionId,
-      itemIds: ['66666666-6666-4666-8666-666666666666'],
+    await expect(action).resolves.toEqual({
+      error: '1 item(s) failed to apply',
+      failedItemIds: groups[1]?.itemIds,
     });
+    expect(fakes.fakeSuggestions.acceptSelected).toHaveBeenCalledTimes(5);
+    expect(fakes.fakeSuggestions.acceptSelected).toHaveBeenCalledWith(groups[4]);
     expectSuggestionSurfacesRevalidated();
   });
 });

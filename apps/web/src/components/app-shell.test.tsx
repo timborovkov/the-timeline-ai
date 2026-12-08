@@ -139,8 +139,8 @@ const { AppShell } = await import('@/components/app-shell');
 describe('AppShell', () => {
   const active: TeamMembership = {
     teamId: 'team-1',
-    teamName: 'AuditAI',
-    teamSlug: 'auditai',
+    teamName: 'CedarAI',
+    teamSlug: 'cedarai',
     role: 'owner',
   };
 

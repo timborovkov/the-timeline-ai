@@ -105,7 +105,7 @@ type CapturedFile = Parameters<typeof CapturedFilesList>[0]['files'][number];
 function capturedFile(overrides: Partial<CapturedFile> = {}): CapturedFile {
   return {
     id: 'doc-1',
-    name: 'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.jpg',
+    name: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg',
     metadata: { suggested_title: 'Whiteboard planning photo' },
     visibility: 'team' as const,
     visibilityUserIds: null,
@@ -129,7 +129,7 @@ function capturedFile(overrides: Partial<CapturedFile> = {}): CapturedFile {
     description: 'A photo of a whiteboard with planning notes.',
     presentation: {
       displayTitle: 'Whiteboard planning photo',
-      storedName: 'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.jpg',
+      storedName: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg',
       suggestedTitle: 'Whiteboard planning photo',
       isGeneratedName: true,
       fallbackTitle: 'Image attachment',
@@ -167,7 +167,7 @@ describe('CapturedFilesList', () => {
     expect(html).toContain('Whiteboard planning photo');
     expect(html).toContain('stored as');
     expect(html).toContain(
-      'title="AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.jpg"',
+      'title="AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg"',
     );
     expect(html).toContain('Telegram');
     expect(html).toContain('Ready for search');

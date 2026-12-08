@@ -3,8 +3,14 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { HelpGuideDirectory } from '@/components/help/help-guide-directory';
+import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { SupportMailto } from '@/components/support-email-provider';
-import { PUBLIC_DOCUMENT_REGISTRY, metadataForPublicDocument } from '@/lib/public-site';
+import {
+  PUBLIC_DOCUMENT_REGISTRY,
+  buildPublicStructuredData,
+  metadataForPublicDocument,
+} from '@/lib/public-site';
+import { getSiteUrl } from '@/lib/site-url';
 import {
   GITHUB_BUG_REPORT_URL,
   GITHUB_CONTRIBUTING_URL,
@@ -14,14 +20,20 @@ import {
 const supportLinkClass =
   'rounded-sm text-fg transition-colors hover:text-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
 
-const helpDocument = PUBLIC_DOCUMENT_REGISTRY.get('/help');
-if (!helpDocument) throw new Error('The public document registry is missing the help index');
+function findHelpIndexDocument() {
+  const document = PUBLIC_DOCUMENT_REGISTRY.get('/help');
+  if (!document) throw new Error('The public document registry is missing the help index');
+  return document;
+}
+
+const helpDocument = findHelpIndexDocument();
 
 export const metadata: Metadata = metadataForPublicDocument(helpDocument);
 
 export default function HelpIndexPage() {
   return (
     <article className="space-y-12">
+      <EditorialStructuredData data={buildPublicStructuredData(helpDocument, getSiteUrl())} />
       <header className="max-w-[70ch] space-y-4">
         <h1 className="text-3xl font-semibold tracking-tight text-fg sm:text-4xl">
           Find the guide for the work in front of you.

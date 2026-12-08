@@ -564,7 +564,7 @@ describe('GET /api/timeline', () => {
         source: 'telegram',
         contentText: 'Different bucket',
         occurredAt: new Date('2026-06-27T15:30:00.000Z'),
-        sourceMetadata: { tg_chat_id: 'chat-a', tg_sender_name: 'Otto' },
+        sourceMetadata: { tg_chat_id: 'chat-a', tg_sender_name: 'Remy' },
       }),
     ]);
     fakes.fakeListImpactItems.mockResolvedValue({});

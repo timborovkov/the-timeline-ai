@@ -7,7 +7,7 @@ import UseCasesHubPage from '@/app/use-cases/page';
 import { USE_CASES } from '@/components/marketing/use-cases/content';
 
 describe('use-case routes', () => {
-  it('renders the hub with six jobs grouped by the reader’s goal', () => {
+  it('renders the hub with five jobs grouped by the reader’s goal', () => {
     const html = renderToStaticMarkup(<UseCasesHubPage />);
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
@@ -15,6 +15,7 @@ describe('use-case routes', () => {
     expect(html).toContain('data-use-cases-hub');
     expect(html).not.toContain('data-record-jobs');
     expect(html).toContain('Understand what happened');
+    expect(html).toContain('Decisions');
     expect(html).toContain('Keep work moving');
     expect(html).toContain('Share the context');
     expect(html).toContain('Start free');
@@ -36,7 +37,6 @@ describe('use-case routes', () => {
       expect(html).toContain('Start free');
       expect(html).toContain('data-use-case-route');
       expect(html).not.toMatch(/WhatsApp|Slack Connect|Teams chat/iu);
-      expect(html).not.toMatch(/\bweekly\b/iu);
       for (const shot of useCase.screenshots) {
         expect(html).toContain(`data-screenshot-file="${shot.file}"`);
         expect(html).toContain(`data-screenshot-present="true"`);
@@ -45,16 +45,6 @@ describe('use-case routes', () => {
       expect(html).not.toContain('Screenshot placeholder');
     },
   );
-
-  it('distinguishes the Acme walkthrough from the Northstar product capture', async () => {
-    const html = renderToStaticMarkup(
-      await UseCaseRoutePage({ params: Promise.resolve({ slug: 'work-record' }) }),
-    );
-
-    expect(html).toContain('The Acme rollout, in order.');
-    expect(html).toContain('The Northstar project below shows the record view.');
-    expect(html).toContain('23-project-northstar-dark.png');
-  });
 
   it('keeps the daily log CTA compact and preserves digest callouts', async () => {
     const html = renderToStaticMarkup(
@@ -66,7 +56,26 @@ describe('use-case routes', () => {
     expect(html).toContain('What changed');
     expect(html).toContain('Open linked work');
     expect(html).toContain('Tasks and calendar items open from the digest.');
+    expect(html).toContain('personal briefing and its delivery schedule');
+    expect(html).toContain('A workspace admin manages delivery');
     expect(html).not.toContain('Who owns the next step');
     expect(html).not.toContain('find captured sources in Timeline');
+  });
+
+  it('keeps work history as a person filter, not a timesheet', async () => {
+    const html = renderToStaticMarkup(
+      await UseCaseRoutePage({ params: Promise.resolve({ slug: 'team-daily-log' }) }),
+    );
+
+    expect(html).toContain('Catch up on someone’s work');
+    expect(html).toContain('What did Priya work on this week?');
+    expect(html).not.toContain('no separate personal work-history product');
+    expect(html).toContain('do not record hours or provide a complete account');
+    expect(html).not.toContain('billable hour tracker');
+    expect(html).not.toContain('timesheet software');
+    expect(html).not.toContain('personal recap');
+    expect(html).not.toContain('seamless');
+    expect(html).not.toContain('unlock');
+    expect(html).not.toContain('supercharge');
   });
 });

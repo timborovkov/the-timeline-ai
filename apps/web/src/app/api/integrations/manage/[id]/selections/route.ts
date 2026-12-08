@@ -172,7 +172,7 @@ export async function GET(
   try {
     const provider = integrationsLib.getProvider(integration.provider);
     const resources = await provider.browseResources(integration, tokens, {
-      persistTokens: (fresh) => integrationsLib.adminPersistTokens(db, integration.id, fresh),
+      ...integrationsLib.adminIntegrationCredentialContext(db, integration.id),
     });
     return NextResponse.json({ resources, selections });
   } catch (err) {
@@ -235,7 +235,7 @@ export async function PUT(
       tokens,
       parsed.data.selections,
       {
-        persistTokens: (fresh) => integrationsLib.adminPersistTokens(db, integration.id, fresh),
+        ...integrationsLib.adminIntegrationCredentialContext(db, integration.id),
       },
     );
   } catch (err) {

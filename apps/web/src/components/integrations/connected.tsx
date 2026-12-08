@@ -1,9 +1,16 @@
 'use client';
 
-import { formatHealthPauseNotice, healthPauseAction } from '@timeline/shared/integrations/health';
-import { Plug } from 'lucide-react';
+import type { connectionAttentionCategory } from '@timeline/db';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
+import {
+  formatHealthPauseNotice,
+  healthPauseAction,
+  type IntegrationHealthPauseKind,
+} from '@timeline/shared/integrations/health';
+import { CircleAlert, Plug } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useActionState, useId, useState } from 'react';
+import { toast } from 'sonner';
 
 import { setIntegrationVisibilityDefaultAction } from '@/app/actions/visibility';
 import { CollectionRow } from '@/components/collections/collection-row';
@@ -32,24 +39,18 @@ interface ConnectedRow {
   lastError: string | null;
   syncPause: { retryAt: string; reason: string; scope: string | null } | null;
   healthPause: {
-    kind: 'access_revoked' | 'connectivity' | 'auth' | 'permanent';
+    kind: IntegrationHealthPauseKind;
     pausedAt: string;
     firstFailedAt: string | null;
   } | null;
   attention: ConnectedAttention[];
-  visibilityDefault: 'team' | 'private' | 'specific_users';
+  visibilityDefault: EventVisibility;
   visibilityDefaultUserIds: string[] | null;
 }
 
 interface ConnectedAttention {
   id: string;
-  category:
-    | 'needs_reconnect'
-    | 'needs_new_owner'
-    | 'access_changed'
-    | 'sync_error'
-    | 'webhook_degraded'
-    | 'access_revoked';
+  category: (typeof connectionAttentionCategory.enumValues)[number];
   summary: string;
   lastSeenAt: string;
 }
@@ -108,6 +109,7 @@ function hasOnlyWebhookDegradedAttention(attention: ConnectedAttention[]): boole
 }
 
 function blockingAttentionAction(
+  provider: string,
   attention: ConnectedAttention[],
   sourceRecoveryHref: string,
 ): { href: string; label: string } | null {
@@ -116,7 +118,10 @@ function blockingAttentionAction(
       (item) => item.category === 'needs_reconnect' || item.category === 'access_revoked',
     )
   ) {
-    return { href: '/app/me/connections', label: 'Reconnect account' };
+    return {
+      href: `/app/connections/sources#${encodeURIComponent(provider)}-accounts`,
+      label: provider === 'granola' ? 'Replace API key' : 'Reconnect account',
+    };
   }
   if (attention.some((item) => item.category === 'needs_new_owner')) {
     return { href: sourceRecoveryHref, label: 'Choose replacement' };
@@ -143,11 +148,27 @@ function dedupeAttention(attention: ConnectedAttention[]): ConnectedAttention[] 
   return deduped;
 }
 
+function connectionHealthPause(c: ConnectedRow) {
+  return c.healthPause
+    ? {
+        notice: formatHealthPauseNotice({
+          provider: c.provider,
+          kind: c.healthPause.kind,
+          firstFailedAt: c.healthPause.firstFailedAt,
+          providerLabel: providerLabel(c.provider),
+        }),
+        action: healthPauseAction(c.healthPause.kind, c.provider),
+      }
+    : null;
+}
+
 export function ConnectedIntegrations({
   connected,
+  inSheet = false,
   members = EMPTY_MEMBERS,
   sourceRecoveryHref = '#available-shared-sources',
 }: {
+  inSheet?: boolean;
   connected: ConnectedRow[];
   members?: MemberOption[];
   sourceRecoveryHref?: string;
@@ -195,6 +216,12 @@ export function ConnectedIntegrations({
           const data = (await res.json().catch(() => ({}))) as { error?: string };
           return { error: connectionErrorMessage(data.error, res.status) };
         }
+        const payload = (await res.json().catch(() => ({}))) as { cleanupPending?: boolean };
+        if (payload.cleanupPending)
+          toast.warning(
+            'Capture stopped. Remove the remaining Timeline webhooks in Granola’s webhook settings.',
+            { duration: 20000 },
+          );
         return { ok: true };
       },
     });
@@ -215,35 +242,40 @@ export function ConnectedIntegrations({
     <>
       {visibleConnected.map((c) => {
         const pause = syncPauseText(c.syncPause);
-        const healthPause = c.healthPause
-          ? {
-              notice: formatHealthPauseNotice({
-                provider: c.provider,
-                kind: c.healthPause.kind,
-                firstFailedAt: c.healthPause.firstFailedAt,
-                providerLabel: providerLabel(c.provider),
-              }),
-              action: healthPauseAction(c.healthPause.kind),
-            }
-          : null;
+        const healthPause = connectionHealthPause(c);
         const attention = dedupeAttention(c.attention);
+        const missingInstallation =
+          c.provider === 'github' &&
+          [c.lastError, ...attention.map((item) => item.summary)].some((message) =>
+            message?.includes('github_installation_missing'),
+          );
+        const remainingAttention = missingInstallation
+          ? attention.filter((item) => !item.summary.includes('github_installation_missing'))
+          : attention;
         const needsReplacement =
           attention.length === 0 && needsReplacementFromLastError(c.lastError);
         const blockingAction =
           (healthPause?.action.action === 'reconnect' && healthPause.action.href
-            ? { href: healthPause.action.href, label: healthPause.action.label }
+            ? {
+                href: healthPause.action.href,
+                label: c.provider === 'granola' ? 'Replace API key' : healthPause.action.label,
+              }
             : null) ??
-          blockingAttentionAction(attention, sourceRecoveryHref) ??
+          blockingAttentionAction(c.provider, attention, sourceRecoveryHref) ??
           (needsReplacement ? { href: sourceRecoveryHref, label: 'Choose replacement' } : null);
+        const needsSlackEvents =
+          c.provider === 'slack' &&
+          (c.setupRequired === true || c.lastError?.startsWith('Slack setup required:') === true);
         const syncDisabled =
           busy !== null ||
           !c.enabled ||
           Boolean(c.syncPause) ||
           Boolean(c.healthPause) ||
+          needsSlackEvents ||
           hasBlockingAttention(attention) ||
           needsReplacement;
-        return (
-          <div key={c.id}>
+        const settings = (
+          <div>
             <CollectionRow>
               <CollectionRow.Leading>
                 <ProviderLogo src={providerLogoSrc(c.provider)} />
@@ -255,9 +287,6 @@ export function ConnectedIntegrations({
                   {c.pendingSync ? (
                     <span className="text-[11px] text-fg-dim">Setup or recovery pending</span>
                   ) : null}
-                  {c.setupRequired ? (
-                    <span className="text-[11px] text-fg-dim">Slack event setup required</span>
-                  ) : null}
                   {!c.enabled ? <span className="text-[11px] text-fg-dim">Disabled</span> : null}
                   <RelativeTimestamp
                     prefix="Last synced"
@@ -268,9 +297,15 @@ export function ConnectedIntegrations({
               </CollectionRow.Metadata>
               <CollectionRow.Actions>
                 <ItemActionGroup label={`Actions for ${c.displayName}`}>
-                  {blockingAction ? (
+                  {missingInstallation ? null : blockingAction ? (
                     <Button asChild size="sm" variant="outline">
                       <a href={blockingAction.href}>{blockingAction.label}</a>
+                    </Button>
+                  ) : needsSlackEvents ? (
+                    <Button asChild size="sm" variant="outline">
+                      <a href="https://api.slack.com/apps" target="_blank" rel="noreferrer">
+                        Open Slack app settings
+                      </a>
                     </Button>
                   ) : healthPause?.action.action === 'resume' ? (
                     <Button
@@ -320,10 +355,17 @@ export function ConnectedIntegrations({
               </CollectionRow.Actions>
             </CollectionRow>
             <div className="space-y-2 px-3 pb-3">
-              {attention.length > 0 ? (
-                <IntegrationAttentionPanel attention={attention} details={c.lastError} />
+              {needsSlackEvents && (
+                <p className="text-sm text-fg-muted">
+                  Ask your Slack app admin to enable channel message and reaction events and
+                  reinstall the app if its permissions changed. Invite the app to a selected channel
+                  and send a test message there to verify delivery.
+                </p>
+              )}
+              {remainingAttention.length > 0 ? (
+                <IntegrationAttentionPanel attention={remainingAttention} details={c.lastError} />
               ) : null}
-              {healthPause ? (
+              {healthPause && !missingInstallation ? (
                 <output className="block text-sm text-danger">{healthPause.notice}</output>
               ) : null}
               {pause ? (
@@ -331,7 +373,12 @@ export function ConnectedIntegrations({
                   {pause.reason} <RelativeTimestamp value={pause.retryAt} />.
                 </output>
               ) : null}
-              {c.lastError && !pause && !healthPause && c.attention.length === 0 ? (
+              {c.lastError &&
+              !(needsSlackEvents && c.lastError.startsWith('Slack setup required:')) &&
+              !missingInstallation &&
+              !pause &&
+              !healthPause &&
+              c.attention.length === 0 ? (
                 <InlineError
                   message={connectionErrorMessage(c.lastError)}
                   details={c.lastError}
@@ -375,8 +422,79 @@ export function ConnectedIntegrations({
             </div>
           </div>
         );
+        return (
+          <div key={c.id}>
+            {missingInstallation && (
+              <GithubInstallationRecovery
+                account={visibleConnected.length > 1 ? c.displayName : undefined}
+                disabled={busy !== null || !c.enabled || Boolean(c.syncPause)}
+                onRetry={() => void call(c.healthPause ? 'resume' : 'sync', c.id)}
+              />
+            )}
+            {inSheet ? (
+              <details
+                className="text-sm"
+                open={Boolean(
+                  needsSlackEvents ||
+                  remainingAttention.length > 0 ||
+                  Boolean(pause) ||
+                  (!missingInstallation && (healthPause ?? c.lastError)),
+                )}
+              >
+                <summary className="cursor-pointer py-2 text-fg-muted">
+                  Connection settings{visibleConnected.length > 1 ? ` · ${c.displayName}` : ''}
+                </summary>
+                {settings}
+              </details>
+            ) : (
+              settings
+            )}
+          </div>
+        );
       })}
     </>
+  );
+}
+
+function GithubInstallationRecovery({
+  account,
+  disabled,
+  onRetry,
+}: {
+  account?: string;
+  disabled: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <section className="mb-3 rounded-md border border-border bg-surface-2 p-4">
+      <div className="flex items-start gap-3">
+        <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-danger" />
+        <div>
+          <h3 className="font-semibold">Allow repository access</h3>
+          <p className="mt-1 max-w-prose text-sm text-fg-muted">
+            Grant the GitHub App access to your selected repositories
+            {account ? ` for ${account}` : ''}, then retry sync.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button asChild size="sm">
+              <a href="/api/integrations/github/install" target="_blank" rel="noreferrer">
+                Set up GitHub App
+              </a>
+            </Button>
+            <Button size="sm" variant="ghost" disabled={disabled} onClick={onRetry}>
+              Retry sync
+            </Button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function needsOAuthPermissions(item: ConnectedAttention) {
+  return (
+    item.category === 'needs_reconnect' &&
+    item.summary.includes('connection is missing required OAuth scopes (')
   );
 }
 
@@ -389,6 +507,10 @@ function IntegrationAttentionPanel({
 }) {
   const [showDetails, setShowDetails] = useState(false);
   const sorted = [...attention].sort((a, b) => a.category.localeCompare(b.category));
+  const permissionDetails = sorted.find(needsOAuthPermissions)?.summary;
+  const diagnostic = [permissionDetails, details === permissionDetails ? null : details]
+    .filter(Boolean)
+    .join('\n');
   const softStatus = hasOnlyWebhookDegradedAttention(sorted);
   return (
     <div className={softStatus ? 'text-sm text-fg' : 'text-sm text-danger'}>
@@ -398,11 +520,15 @@ function IntegrationAttentionPanel({
             <span className={softStatus ? 'font-medium text-signal' : 'font-medium'}>
               {attentionTitle(item.category)}:
             </span>{' '}
-            <span>{item.summary}</span>
+            <span>
+              {needsOAuthPermissions(item)
+                ? 'Reconnect the account and approve the requested permissions. If a permission is unavailable, ask the provider app administrator to enable it first.'
+                : item.summary}
+            </span>
           </li>
         ))}
       </ul>
-      {details ? (
+      {diagnostic ? (
         <div className="mt-2">
           <button
             type="button"
@@ -416,7 +542,7 @@ function IntegrationAttentionPanel({
           </button>
           {showDetails ? (
             <pre className="mt-1 overflow-auto rounded-sm bg-bg/60 p-2 font-mono text-[11px] text-fg-muted">
-              {details}
+              {diagnostic}
             </pre>
           ) : null}
         </div>

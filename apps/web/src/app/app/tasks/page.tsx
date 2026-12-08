@@ -1,5 +1,6 @@
 import { getEnv } from '@timeline/shared/env';
 import type { ObjectListFilter } from '@timeline/shared/objects';
+import { TASK_PRIMARY_PROJECT_LOOKUP_LIMIT } from '@timeline/shared/objects/types';
 import { withTeam } from '@timeline/shared/team-scope';
 import { ListTodo, Plus } from 'lucide-react';
 import type { Metadata } from 'next';
@@ -19,9 +20,9 @@ import { resolveActiveTeam } from '@/lib/active-team';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
+import type { ObjectRowsPage } from '@/lib/object-page';
 import { loadProjectFilterRows } from '@/lib/project-filter-options';
 import { serializeSuggestionBundle } from '@/lib/suggestions';
-import type { TaskRowsPage } from '@/lib/task-page';
 import { countTaskRows, loadTaskRowsPage } from '@/lib/task-page';
 import { TASK_STATUS_COLUMNS } from '@/lib/task-statuses';
 import {
@@ -308,7 +309,7 @@ function TasksEmptyState({
   );
 }
 async function resolveSelectedTask(
-  taskPage: TaskRowsPage,
+  taskPage: ObjectRowsPage,
   selectedTaskId: string | null,
   scope: ReturnType<typeof withTeam>,
   taskFilter: ObjectListFilter,
@@ -379,18 +380,27 @@ async function loadTasksPage({ searchParams }: Pick<PageProps<'/app/tasks'>, 'se
     scope,
     taskFilter,
   );
-  const [selectedTaskDetail, selectedTaskPinned, primaryProjects, taskPinState] = await Promise.all(
-    [
+  const taskIds = rows.map((row) => row.id);
+  const projectLookups = Array.from(
+    { length: Math.ceil(taskIds.length / TASK_PRIMARY_PROJECT_LOOKUP_LIMIT) },
+    (_, page) => {
+      const offset = page * TASK_PRIMARY_PROJECT_LOOKUP_LIMIT;
+      return scope.objects.listPrimaryProjectsForTasks(
+        taskIds.slice(offset, offset + TASK_PRIMARY_PROJECT_LOOKUP_LIMIT),
+      );
+    },
+  );
+  const [selectedTaskDetail, selectedTaskPinned, primaryProjectPages, taskPinState] =
+    await Promise.all([
       selectedVisibleTaskId
         ? scope.objects.getObject(selectedVisibleTaskId)
         : Promise.resolve(null),
       selectedVisibleTaskId
         ? scope.pins.isPinned({ kind: 'object', key: selectedVisibleTaskId })
         : Promise.resolve(false),
-      scope.objects.listPrimaryProjectsForTasks(rows.map((row) => row.id)),
-      scope.pins.isPinnedMany(rows.map((row) => ({ kind: 'object' as const, key: row.id }))),
-    ],
-  );
+      Promise.all(projectLookups),
+      scope.pins.isPinnedMany(taskIds.map((id) => ({ kind: 'object' as const, key: id }))),
+    ]);
   const memberOptions = members.map((member) => ({
     id: member.userId,
     label: displayMemberLabel(member),
@@ -429,7 +439,7 @@ async function loadTasksPage({ searchParams }: Pick<PageProps<'/app/tasks'>, 'se
     selectedTaskDetail,
     selectedTaskPinned,
     session,
-    primaryProjects,
+    primaryProjects: primaryProjectPages.flat(),
     taskPage,
     taskCategoriesEnabled,
     taskSuggestions,

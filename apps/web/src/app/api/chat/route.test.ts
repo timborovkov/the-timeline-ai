@@ -189,8 +189,8 @@ await vi.mock(
 );
 await vi.mock(
   import.meta.resolve('@timeline/shared/billing'),
-  () => ({
-    askBillingUserMessage: (error: string) => error,
+  async () => ({
+    askBillingUserMessage: (await import('@timeline/shared/billing')).askBillingUserMessage,
     askOperationId: () => 'ask:web:test',
     ASK_AI_RESERVE_CUSTOMER_CHARGE_CENTS: 250,
     mapAskBillingError: (code: string) => code,
@@ -722,24 +722,34 @@ describe('POST /api/chat', () => {
     expect(fakes.fakeStreamChat).not.toHaveBeenCalled();
   });
 
-  it('returns the admission error when Ask billing reservation hits a free allowance cap', async () => {
-    const { reserveAskAi } = await import('@timeline/shared/billing');
-    vi.mocked(reserveAskAi).mockResolvedValueOnce({
-      ok: false,
-      code: 'free_allowance_reached',
-    });
+  it.each([
+    [
+      'free_allowance_reached',
+      /Free Included usage.*share the allowance.*ask a workspace admin about upgrading to Team/,
+    ],
+    [
+      'spend_cap_reached',
+      /Included usage.*ask a workspace admin about enabling capped additional spending/,
+    ],
+  ] as const)(
+    'returns customer guidance without starting inference for %s',
+    async (code, message) => {
+      const { reserveAskAi } = await import('@timeline/shared/billing');
+      vi.mocked(reserveAskAi).mockResolvedValueOnce({
+        ok: false,
+        code,
+      });
 
-    const response = await POST(request(validBody()));
+      const response = await POST(request(validBody()));
 
-    expect(response.status).toBe(402);
-    await expect(response.json()).resolves.toEqual({
-      ok: false,
-      error: 'free_allowance_reached',
-      message: 'free_allowance_reached',
-    });
-    expect(fakes.fakeStreamChat).not.toHaveBeenCalled();
-    expect(fakes.fakeReportCaughtError).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(402);
+      const body = (await response.json()) as { ok: boolean; error: string; message: string };
+      expect(body).toMatchObject({ ok: false, error: code });
+      expect(body.message).toMatch(message);
+      expect(fakes.fakeStreamChat).not.toHaveBeenCalled();
+      expect(fakes.fakeReportCaughtError).not.toHaveBeenCalled();
+    },
+  );
 
   it('forwards chat tool BillingAdmissionError through reportCaughtError for expected caps', async () => {
     let onToolError: ((err: unknown, context: { tool: string }) => void) | undefined;
@@ -931,7 +941,7 @@ describe('POST /api/chat', () => {
     const memoryMessage = {
       id: 'm-memory',
       role: 'user',
-      parts: [{ type: 'text', text: 'Remember that AuditAL is an alias for AuditAI' }],
+      parts: [{ type: 'text', text: 'Remember that CedarAL is an alias for CedarAI' }],
     };
     fakes.fakeSafeValidateUIMessages.mockResolvedValue({
       success: true,
@@ -970,7 +980,7 @@ describe('POST /api/chat', () => {
     const correctionMessage = {
       id: 'm-correction',
       role: 'user',
-      parts: [{ type: 'text', text: "It's not Otto who is in Italy, it's Casey." }],
+      parts: [{ type: 'text', text: "It's not Remy who is in Italy, it's Casey." }],
     };
     fakes.fakeSafeValidateUIMessages.mockResolvedValue({
       success: true,
@@ -1142,7 +1152,6 @@ describe('POST /api/chat', () => {
               selectedToolGroups?: string[];
               omittedToolGroups?: string[];
               selectedNativeToolCount?: number;
-              mcpDiscoverySkipped?: boolean;
             };
           },
         ]
@@ -1159,7 +1168,6 @@ describe('POST /api/chat', () => {
         'pins',
       ],
       selectedNativeToolCount: 11,
-      mcpDiscoverySkipped: true,
     });
 
     await finishUi('I can update this once you confirm the exact status.');
@@ -1226,7 +1234,7 @@ describe('POST /api/chat', () => {
     });
   });
 
-  it('discovers MCP tools only for connected-source turns', async () => {
+  it('uses captured evidence tools for connected-source turns', async () => {
     const sourceMessage = {
       id: 'm-source',
       role: 'user',
@@ -1240,12 +1248,11 @@ describe('POST /api/chat', () => {
     const response = await POST(request(validBody({ messages: [sourceMessage] })));
 
     expect(response.status).toBe(200);
-    expect(fakes.fakeBuildMcpTools).toHaveBeenCalled();
+    expect(fakes.fakeBuildMcpTools).not.toHaveBeenCalled();
     const streamCall = fakes.fakeStreamChat.mock.calls.at(-1) as unknown as
       [{ tools?: Record<string, unknown> }] | undefined;
     expect(streamCall?.[0].tools).toMatchObject({
       search_timeline: { type: 'native' },
-      external_tool: { type: 'mcp' },
     });
   });
 
@@ -1525,9 +1532,8 @@ describe('POST /api/chat', () => {
     );
   });
 
-  it('tolerates new-session creation and MCP discovery failures by streaming without persistence', async () => {
+  it('tolerates new-session creation failures by streaming without persistence', async () => {
     fakes.fakeCreateChatSession.mockRejectedValue(new Error('bad pinned object'));
-    fakes.fakeBuildMcpTools.mockRejectedValue(new Error('mcp down'));
     const sourceMessage = {
       id: 'm-source',
       role: 'user',
@@ -1557,10 +1563,6 @@ describe('POST /api/chat', () => {
       (call) => call[1] === 'chat session create failed',
     )?.[0] as { err?: unknown } | undefined;
     expect(createSessionWarning?.err).toBeInstanceOf(Error);
-    expect(fakes.fakeLoggerWarn).toHaveBeenCalledWith(
-      matchingObject({ teamId: TEAM_ID }),
-      'mcp tool discovery failed; chat continues with native tools only',
-    );
   });
 
   it('retries a streamed turn with the same payload and no second generation', async () => {
@@ -1592,8 +1594,6 @@ describe('POST /api/chat', () => {
         ],
         selectedNativeToolCount: 1,
         omittedNativeToolCount: 0,
-        mcpToolCount: 0,
-        mcpDiscoverySkipped: true,
       },
       totalResultCount: 1,
       topArtifactRefs: [{ kind: 'timeline_event', id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' }],

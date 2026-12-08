@@ -858,6 +858,18 @@ const oauthAuthorizeCanaries = [
     docs: 'docs/setup/github.md',
   },
   {
+    name: 'Notion OAuth authorize',
+    provider: 'notion',
+    envKeys: ['NOTION_CLIENT_ID', 'NOTION_CLIENT_SECRET', 'NOTION_WEBHOOK_VERIFICATION_TOKEN'],
+    docs: 'docs/setup/notion.md',
+  },
+  {
+    name: 'HubSpot OAuth authorize',
+    provider: 'hubspot',
+    envKeys: ['HUBSPOT_CLIENT_ID', 'HUBSPOT_CLIENT_SECRET'],
+    docs: 'docs/setup/hubspot.md',
+  },
+  {
     name: 'Monday OAuth authorize',
     provider: 'monday',
     envKeys: ['MONDAY_CLIENT_ID', 'MONDAY_CLIENT_SECRET'],
@@ -891,6 +903,13 @@ async function checkOAuthAuthorizeEndpoint(
   }
   try {
     const provider = getProvider(canary.provider);
+    if (provider.authentication === 'api_key')
+      return {
+        name: canary.name,
+        status: 'skip',
+        detail: 'API-key providers require their own lifecycle canary',
+        docs: canary.docs,
+      };
     const { authorizeUrl } = await provider.startOAuth({
       teamId: 'live-canary-team',
       userId: 'live-canary-user',
@@ -944,7 +963,7 @@ async function checkMondayBoardContract(): Promise<LiveIntegrationCanaryResult> 
       method: 'POST',
       headers: {
         authorization: token,
-        'api-version': '2026-04',
+        'api-version': '2026-10',
         'content-type': 'application/json',
       },
       body: JSON.stringify({ query, variables }),

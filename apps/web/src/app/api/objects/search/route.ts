@@ -34,13 +34,16 @@ export async function GET(req: Request): Promise<Response> {
   }
   const exclude = url.searchParams.get('exclude');
   const scope = withTeam(db, active.teamId, session.user.id);
+  const typeFilter = url.searchParams.get('type') === 'project' ? { type: 'project' as const } : {};
   const rows = query
     ? await scope.objects.searchObjects({
         query,
+        ...typeFilter,
         archived: false,
         limit: OBJECT_SEARCH_RESULT_LIMIT + 1,
       })
     : await scope.objects.listObjects({
+        ...typeFilter,
         archived: false,
         limit: OBJECT_SEARCH_RESULT_LIMIT + 1,
       });

@@ -168,6 +168,9 @@ describe('webhook delivery persistence', () => {
       .from(integrationWebhookDeliveryTargets)
       .where(eq(integrationWebhookDeliveryTargets.id, targetId));
     expect(target).toMatchObject({ status: 'processing', attempts: 1 });
+    // A stalled worker can die after claiming but before it enqueues the source read.
+    const resumed = await loadWebhookDeliveryWork(db as never, recorded.deliveryId);
+    expect(resumed?.targets.map(({ target }) => target.id)).toContain(targetId);
 
     await markWebhookDeliveryTargetProcessed(db as never, targetId, {
       eventDedupKeys: ['linear:issue:1'],

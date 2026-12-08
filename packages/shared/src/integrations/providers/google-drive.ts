@@ -67,8 +67,12 @@ import {
   formatDriveSpreadsheetWorkbook,
   quoteSheetsA1SheetName,
 } from '#src/integrations/google-drive-spreadsheet.js';
+import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { providerFetch } from '#src/integrations/request.js';
-import { defineResourceAccess } from '#src/integrations/resource-access.js';
+import {
+  defineResourceAccess,
+  type ResourceAccessContext,
+} from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
 import {
   attachSyncContinuation,
@@ -77,7 +81,7 @@ import {
 } from '#src/integrations/types.js';
 import type {
   IntegrationEvent,
-  IntegrationProvider,
+  OAuthIntegrationProvider,
   IntegrationRow,
   OAuthCallbackInput,
   OAuthStartInput,
@@ -117,7 +121,6 @@ const SHEETS_BATCH_RANGE_LIMIT = 40;
 const MAX_HARVEST_BYTES = 20 * 1024 * 1024;
 /** Same page size and page cap as folder listing so comment/ACL fingerprints stay bounded. */
 const DRIVE_METADATA_PAGE_SIZE = '100';
-const DRIVE_METADATA_MAX_PAGES = 10;
 const FILE_FIELDS =
   'id,name,mimeType,modifiedTime,headRevisionId,md5Checksum,webViewLink,parents,driveId,owners(displayName,emailAddress),shortcutDetails(targetId,targetMimeType)';
 export const DRIVE_EVENT_CONTENT_MAX_CHARS = 4000;
@@ -197,20 +200,25 @@ async function postForm(
       parsed.error === 'invalid_grant'
     )
       throw new ProviderAuthorizationError('google_drive');
-    throw new Error(
-      `Google Drive ${String(res.status)}: ${typeof parsed === 'string' ? parsed : JSON.stringify(parsed)}`,
-    );
+    throw new Error(`Google Drive OAuth failed: HTTP ${String(res.status)}`);
   }
   return parsed as Record<string, unknown>;
 }
 
-async function ensureAccessToken(tokens: DriveTokens): Promise<DriveTokens> {
+async function ensureAccessToken(
+  tokens: DriveTokens,
+  ctx?: ResourceAccessContext,
+): Promise<DriveTokens> {
   const env = getEnv();
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
     throw new Error('GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET not configured');
   }
   const now = Date.now();
   if (tokens.expires_at && tokens.expires_at > now + 60_000) return tokens;
+  if (ctx?.refreshTokens)
+    return (await ctx.refreshTokens(async (current) => ({
+      ...(await ensureAccessToken(current as unknown as DriveTokens)),
+    }))) as unknown as DriveTokens;
   if (!tokens.refresh_token) {
     throw new ProviderAuthorizationError('google_drive');
   }
@@ -223,6 +231,8 @@ async function ensureAccessToken(tokens: DriveTokens): Promise<DriveTokens> {
   const access = typeof body.access_token === 'string' ? body.access_token : '';
   const expiresIn = Number(body.expires_in ?? 3600);
   if (!access) throw new Error('Google Drive refresh returned no access_token');
+  if (!Number.isFinite(expiresIn) || expiresIn <= 0)
+    throw new Error('Google Drive refresh returned an invalid expiry');
   return {
     ...tokens,
     access_token: access,
@@ -231,11 +241,11 @@ async function ensureAccessToken(tokens: DriveTokens): Promise<DriveTokens> {
 }
 
 async function persistRefreshedTokens(
-  ctx: { persistTokens(tokens: Record<string, unknown>): Promise<void> } | undefined,
+  ctx: ResourceAccessContext | undefined,
   original: DriveTokens,
   refreshed: DriveTokens,
 ): Promise<void> {
-  if (!ctx) return;
+  if (!ctx || ctx.refreshTokens) return;
   if (
     refreshed.access_token === original.access_token &&
     refreshed.expires_at === original.expires_at
@@ -256,7 +266,8 @@ async function driveGet<T>(
   });
   const text = await res.text();
   if (!res.ok) {
-    throw new Error(`Drive GET ${path} ${String(res.status)}: ${text}`);
+    if (res.status === 401) throw new ProviderAuthorizationError('google_drive');
+    throw new Error(`Drive GET ${path} ${String(res.status)}: request failed`);
   }
   return JSON.parse(text) as T;
 }
@@ -321,34 +332,74 @@ function resourceFromFile(file: DriveFile): ProviderResource {
   };
 }
 
-async function listFolderChildren(
-  tokens: DriveTokens,
-  parentId: string,
+async function listDriveResources(
+  readPage: (
+    pageToken: string | undefined,
+  ) => Promise<{ resources: ProviderResource[]; nextPageToken?: string | undefined }>,
 ): Promise<ProviderResource[]> {
-  const items: ProviderResource[] = [];
-  let pageToken: string | undefined;
-  let safety = 0;
-  while (safety++ < 10) {
+  const resources: ProviderResource[] = [];
+  const seen = new Set<string>();
+  let token: string | undefined;
+  do {
+    const page = await readPage(token);
+    resources.push(...page.resources);
+    token = page.nextPageToken;
+    if (token && seen.has(token)) throw new Error('Google Drive pagination cursor repeated');
+    if (token) seen.add(token);
+  } while (token);
+  return resources;
+}
+
+function listDriveFiles(tokens: DriveTokens, query: string, corpora?: string) {
+  return listDriveResources(async (pageToken) => {
     const page = await driveGet<{ files?: DriveFile[]; nextPageToken?: string }>(tokens, '/files', {
-      q: `'${driveQueryLiteral(parentId)}' in parents and trashed = false and (${supportedMimeQuery()})`,
+      q: query,
       fields: `files(${FILE_FIELDS}),nextPageToken`,
       pageSize: '100',
       supportsAllDrives: 'true',
       includeItemsFromAllDrives: 'true',
-      ...(pageToken ? { pageToken } : {}),
+      ...(corpora && { corpora }),
+      ...(pageToken && { pageToken }),
     });
-    for (const file of page.files ?? []) {
-      if (
-        file.mimeType === 'application/vnd.google-apps.folder' ||
-        isSupportedDriveMimeType(file.mimeType)
-      ) {
-        items.push(resourceFromFile(file));
-      }
-    }
-    if (!page.nextPageToken) break;
-    pageToken = page.nextPageToken;
-  }
-  return items;
+    return {
+      resources: (page.files ?? [])
+        .filter(
+          (file) =>
+            file.mimeType === 'application/vnd.google-apps.folder' ||
+            isSupportedDriveMimeType(file.mimeType),
+        )
+        .map(resourceFromFile),
+      nextPageToken: page.nextPageToken,
+    };
+  });
+}
+
+function listSharedDrives(tokens: DriveTokens, q?: string) {
+  return listDriveResources(async (pageToken) => {
+    const page = await driveGet<{
+      drives?: { id: string; name: string }[];
+      nextPageToken?: string;
+    }>(tokens, '/drives', {
+      pageSize: '100',
+      ...(q && { q }),
+      ...(pageToken && { pageToken }),
+    });
+    return {
+      resources: (page.drives ?? []).map((drive) => ({
+        externalId: drive.id,
+        label: drive.name,
+        kind: DRIVE_SHARED_DRIVE_KIND,
+      })),
+      nextPageToken: page.nextPageToken,
+    };
+  });
+}
+
+function listFolderChildren(tokens: DriveTokens, parentId: string) {
+  return listDriveFiles(
+    tokens,
+    `'${driveQueryLiteral(parentId)}' in parents and trashed = false and (${supportedMimeQuery()})`,
+  );
 }
 
 async function searchDriveResources(
@@ -357,40 +408,18 @@ async function searchDriveResources(
 ): Promise<ProviderResource[]> {
   const needle = driveQueryLiteral(query.trim().slice(0, 100));
   if (!needle) return [];
-  const page = await driveGet<{ files?: DriveFile[] }>(tokens, '/files', {
-    q: `trashed = false and name contains '${needle}' and (${supportedMimeQuery()})`,
-    fields: `files(${FILE_FIELDS})`,
-    pageSize: '50',
-    corpora: 'user',
-    supportsAllDrives: 'true',
-    includeItemsFromAllDrives: 'true',
-  });
-  const items: ProviderResource[] = [];
-  for (const file of page.files ?? []) {
-    if (
-      file.mimeType === 'application/vnd.google-apps.folder' ||
-      isSupportedDriveMimeType(file.mimeType)
-    ) {
-      items.push(resourceFromFile(file));
-    }
-  }
+  const items = await listDriveFiles(
+    tokens,
+    `trashed = false and name contains '${needle}' and (${supportedMimeQuery()})`,
+    'user',
+  );
   try {
-    const drives = await driveGet<{ drives?: { id: string; name: string }[] }>(tokens, '/drives', {
-      pageSize: '100',
-      q: `name contains '${needle}'`,
-    });
-    for (const drive of drives.drives ?? []) {
-      items.push({
-        externalId: drive.id,
-        label: drive.name,
-        kind: DRIVE_SHARED_DRIVE_KIND,
-      });
-    }
+    return items.concat(await listSharedDrives(tokens, `name contains '${needle}'`));
   } catch (error) {
     if (isProviderRateLimitError(error)) throw error;
     log.warn({ err: error }, 'drive shared-drive search failed');
+    return items;
   }
-  return items;
 }
 
 async function validateDriveResourceSelections(
@@ -441,21 +470,10 @@ async function validateDriveResourceSelections(
 }
 
 async function listTopLevelResources(tokens: DriveTokens): Promise<ProviderResource[]> {
-  const items: ProviderResource[] = [
+  return [
     { externalId: 'root', label: 'My Drive (root)', kind: DRIVE_FOLDER_KIND },
+    ...(await listSharedDrives(tokens)),
   ];
-  try {
-    const drives = await driveGet<{ drives?: { id: string; name: string }[] }>(tokens, '/drives', {
-      pageSize: '100',
-    });
-    for (const drive of drives.drives ?? []) {
-      items.push({ externalId: drive.id, label: drive.name, kind: DRIVE_SHARED_DRIVE_KIND });
-    }
-  } catch (error) {
-    if (isProviderRateLimitError(error)) throw error;
-    log.warn({ err: error }, 'listing drives failed');
-  }
-  return items;
 }
 
 async function resolveDriveScope(
@@ -541,7 +559,8 @@ async function googleJsonFetch<T>(tokens: DriveTokens, url: URL, label: string):
   );
   const text = await res.text();
   if (!res.ok) {
-    throw new Error(`${label} GET ${url.pathname} ${String(res.status)}: ${text}`);
+    if (res.status === 401) throw new ProviderAuthorizationError('google_drive');
+    throw new Error(`${label} GET ${url.pathname} ${String(res.status)}: request failed`);
   }
   return JSON.parse(text) as T;
 }
@@ -811,8 +830,8 @@ async function paginateDriveList<TItem>(
 ): Promise<TItem[]> {
   const items: TItem[] = [];
   let pageToken: string | undefined;
-  let safety = 0;
-  while (safety++ < DRIVE_METADATA_MAX_PAGES) {
+  const seen = new Set<string>();
+  for (;;) {
     const page = await driveGetOptional<Record<string, unknown>>(tokens, path, {
       ...params,
       pageSize: DRIVE_METADATA_PAGE_SIZE,
@@ -821,9 +840,10 @@ async function paginateDriveList<TItem>(
     items.push(...readItems(page));
     const next = typeof page?.nextPageToken === 'string' ? page.nextPageToken : undefined;
     if (!next) return items;
+    if (seen.has(next)) throw new Error('Drive metadata pagination cursor repeated');
+    seen.add(next);
     pageToken = next;
   }
-  return items;
 }
 
 async function listDriveComments(tokens: DriveTokens, fileId: string): Promise<DriveComment[]> {
@@ -1743,14 +1763,14 @@ function driveWebhookResourceState(payload: unknown): string | null {
 
 async function refreshForSync(tokens: unknown, ctx: DriveSyncContext): Promise<DriveTokens> {
   const original = tokens as DriveTokens;
-  const refreshed = await ensureAccessToken(original);
+  const refreshed = await ensureAccessToken(original, ctx);
   await persistRefreshedTokens(ctx, original, refreshed);
   return refreshed;
 }
 
-export const googleDriveProvider: IntegrationProvider = {
+export const googleDriveProvider: OAuthIntegrationProvider = {
   id: 'google_drive',
-  displayLabel: 'Google Drive',
+  displayLabel: NATIVE_PROVIDER_LABELS.google_drive,
   syncSelectionPolicy: {
     recovery: 'shared_cursor',
     resolveTarget(selections, target) {
@@ -1782,12 +1802,24 @@ export const googleDriveProvider: IntegrationProvider = {
     });
     const access = typeof body.access_token === 'string' ? body.access_token : '';
     if (!access) throw new Error('Google Drive token exchange returned no access_token');
+    const scope = typeof body.scope === 'string' ? body.scope : SCOPES.join(' ');
+    if (!scope.split(/\s+/).includes('https://www.googleapis.com/auth/drive.readonly')) {
+      throw new Error(
+        'Google Drive missing required scopes; reconnect and allow read access to Drive',
+      );
+    }
+    if (typeof body.refresh_token !== 'string' || !body.refresh_token.trim()) {
+      throw new Error('Google Drive offline access missing; reconnect and grant offline access');
+    }
     const expiresIn = Number(body.expires_in ?? 3600);
+    if (!Number.isFinite(expiresIn) || expiresIn <= 0) {
+      throw new Error('Google Drive token exchange returned an invalid expiry');
+    }
     const tokens: DriveTokens = {
       access_token: access,
       expires_at: Date.now() + expiresIn * 1000,
       token_type: typeof body.token_type === 'string' ? body.token_type : 'Bearer',
-      scope: typeof body.scope === 'string' ? body.scope : SCOPES.join(' '),
+      scope,
     };
     if (typeof body.refresh_token === 'string') tokens.refresh_token = body.refresh_token;
     let displayName = 'Google Drive';
@@ -1818,7 +1850,7 @@ export const googleDriveProvider: IntegrationProvider = {
     return {
       externalAccountId: sub,
       displayName,
-      scopes: [...SCOPES],
+      scopes: scope.split(/\s+/).filter(Boolean),
       tokens: tokens as unknown as Record<string, unknown>,
       accessTokenExpiresAt: new Date(tokens.expires_at ?? Date.now() + expiresIn * 1000),
     };
@@ -1827,7 +1859,7 @@ export const googleDriveProvider: IntegrationProvider = {
   ...defineResourceAccess({
     async browseResources(integration, tokens, ctx): Promise<ProviderResource[]> {
       const original = tokens as DriveTokens;
-      const refreshed = await ensureAccessToken(original);
+      const refreshed = await ensureAccessToken(original, ctx);
       await persistRefreshedTokens(ctx, original, refreshed);
       try {
         if (ctx?.query?.trim()) return await searchDriveResources(refreshed, ctx.query);
@@ -1843,7 +1875,7 @@ export const googleDriveProvider: IntegrationProvider = {
     },
     async validateResourceSelections(_identity, tokens, selections, ctx) {
       const original = tokens as DriveTokens;
-      const refreshed = await ensureAccessToken(original);
+      const refreshed = await ensureAccessToken(original, ctx);
       await persistRefreshedTokens(ctx, original, refreshed);
       return validateDriveResourceSelections(refreshed, selections);
     },
@@ -1907,7 +1939,7 @@ export const googleDriveProvider: IntegrationProvider = {
     if (!env.GOOGLE_DRIVE_WEBHOOK_SECRET)
       throw new Error('Google Drive notification setup requires GOOGLE_DRIVE_WEBHOOK_SECRET');
     const original = tokens as DriveTokens;
-    const refreshed = await ensureAccessToken(original);
+    const refreshed = await ensureAccessToken(original, ctx);
     await persistRefreshedTokens(ctx, original, refreshed);
     const pageToken = await startPageToken(refreshed);
     const token = `${integration.id}.${createHmac('sha256', env.GOOGLE_DRIVE_WEBHOOK_SECRET).update(integration.id).digest('hex')}`;
@@ -1950,7 +1982,7 @@ export const googleDriveProvider: IntegrationProvider = {
   async deprovisionWebhook({ tokens, subscription, ctx }) {
     if (!subscription.externalSubscriptionId) return;
     const original = tokens as DriveTokens;
-    const refreshed = await ensureAccessToken(original);
+    const refreshed = await ensureAccessToken(original, ctx);
     await persistRefreshedTokens(ctx, original, refreshed);
     const channel = JSON.parse(subscription.externalSubscriptionId) as {
       id: string;

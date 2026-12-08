@@ -1,4 +1,10 @@
 {
+  "apps/web/scripts/standalone-runtime.test.ts": {
+    "group": "integration"
+  },
+  "packages/shared/src/guest-access/scope.test.ts": {
+    "group": "integration"
+  },
   "apps/web/scripts/check-public-origin.test.ts": {
     "group": "unit"
   },
@@ -21,6 +27,9 @@
     "group": "integration"
   },
   "apps/web/src/app/workspace-suspended/page.test.tsx": {
+    "group": "dom"
+  },
+  "apps/web/src/app/app/connections/import/import-form.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/agent-reporting-settings.test.tsx": {
@@ -49,6 +58,9 @@
   },
   "apps/web/src/app/(landing)/route-states.test.tsx": {
     "group": "dom"
+  },
+  "apps/web/src/app/.well-known/llms.txt/route.test.ts": {
+    "group": "unit"
   },
   "apps/web/src/app/.well-known/openai-apps-challenge/route.test.ts": {
     "group": "unit"
@@ -131,6 +143,12 @@
   "apps/web/src/app/agents/route.test.tsx": {
     "group": "unit"
   },
+  "apps/web/src/app/faq/page.test.tsx": {
+    "group": "unit"
+  },
+  "apps/web/src/app/md/[[...path]]/route.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/api/artifacts/preview/route.test.ts": {
     "group": "unit"
   },
@@ -189,12 +207,6 @@
     "group": "unit"
   },
   "apps/web/src/app/api/jobs/dashboard/route.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/app/api/mcp/oauth/callback/route.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/app/api/mcp/oauth/start/route.test.ts": {
     "group": "unit"
   },
   "apps/web/src/app/api/mcp/server/route.test.ts": {
@@ -278,15 +290,6 @@
   "apps/web/src/app/api/team/mcp-keys/route.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/app/api/team/mcp-servers/[id]/route.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/app/api/team/mcp-servers/[id]/tools/route.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/app/api/team/mcp-servers/route.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/app/api/telegram/webhook/route.test.ts": {
     "group": "unit"
   },
@@ -302,10 +305,16 @@
   "apps/web/src/app/api/webhooks/ingest/route.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/app/api/webhooks/hubspot/route.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/api/webhooks/linear/route.test.ts": {
     "group": "unit"
   },
   "apps/web/src/app/api/webhooks/monday/route.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/app/api/webhooks/notion/route.test.ts": {
     "group": "unit"
   },
   "apps/web/src/app/api/webhooks/polar/route.test.ts": {
@@ -413,15 +422,6 @@
   "apps/web/src/app/app/layout.test.tsx": {
     "group": "unit"
   },
-  "apps/web/src/app/app/me/connections/page-states.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/app/app/me/mcp-servers/page-states.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/app/app/me/mcp-servers/page.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/app/app/meetings/[id]/page.test.tsx": {
     "group": "unit"
   },
@@ -506,9 +506,6 @@
   "apps/web/src/app/app/team/jobs/route-states.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/app/app/team/mcp-servers/page-states.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/app/app/team/mcp-share/route-states.test.tsx": {
     "group": "dom"
   },
@@ -535,6 +532,9 @@
   },
   "apps/web/src/app/app/timeline/route-states.test.tsx": {
     "group": "dom"
+  },
+  "apps/web/src/app/app/updates/actions.test.ts": {
+    "group": "unit"
   },
   "apps/web/src/app/app/work/page.test.tsx": {
     "group": "unit"
@@ -601,6 +601,9 @@
   },
   "apps/web/src/app/privacy/route-states.test.tsx": {
     "group": "dom"
+  },
+  "apps/web/src/app/sign-in/continue/route.test.ts": {
+    "group": "unit"
   },
   "apps/web/src/app/sign-in/page.test.tsx": {
     "group": "unit"
@@ -672,9 +675,6 @@
     "group": "dom"
   },
   "apps/web/src/components/billing-comp-notice.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/billing-plan-preview.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/billing-settings-panel.test.tsx": {
@@ -839,7 +839,7 @@
   "apps/web/src/components/home/capture-dialog.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/home/daily-digest-block.test.tsx": {
+  "apps/web/src/components/home/workspace-brief.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/home/digest-history-table.test.tsx": {
@@ -882,12 +882,6 @@
     "group": "dom"
   },
   "apps/web/src/components/integrations/connected.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/integrations/mcp-catalog.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/integrations/mcp-servers.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/integrations/mcp-share.test.tsx": {
@@ -968,40 +962,19 @@
   "apps/web/src/components/marketing/integrations/connector-seo.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/components/marketing/integrations/inbound-mcp-diagram.test.tsx": {
-    "group": "unit"
-  },
-  "apps/web/src/components/marketing/integrations/mcp-guide-content.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/components/marketing/integrations/mcp-guide-public-documents.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/components/marketing/integrations/works-with-content.test.ts": {
     "group": "unit"
   },
   "apps/web/src/components/marketing/integrations/works-with-public-documents.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/components/marketing/pricing-blocks.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/marketing/pricing-calculator.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/components/marketing/product-screenshot.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/components/marketing/public-heading.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/components/marketing/screenshot-inventory.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/components/marketing/solutions/content.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/components/marketing/solutions/public-documents.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/components/marketing/solutions/solution-page.test.tsx": {
     "group": "unit"
   },
   "apps/web/src/components/marketing/use-cases/content.test.ts": {
@@ -1009,9 +982,6 @@
   },
   "apps/web/src/components/marketing/use-cases/public-documents.test.ts": {
     "group": "unit"
-  },
-  "apps/web/src/components/mcp-oauth-grants.test.tsx": {
-    "group": "dom"
   },
   "apps/web/src/components/meeting-forms.test.tsx": {
     "group": "dom"
@@ -1088,7 +1058,7 @@
   "apps/web/src/components/password-recovery-form.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/payg-value-nudge.test.tsx": {
+  "apps/web/src/components/team-value-nudge.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/plan-intent-prompt.test.tsx": {
@@ -1260,10 +1230,16 @@
   "apps/web/src/lib/app-metadata.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/app-region.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/app-scroll.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/approval-preview.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/guest-access-errors.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/auth-continuation.test.ts": {
@@ -1347,10 +1323,16 @@
   "apps/web/src/lib/form-action-toast.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/lib/github-login-link.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/google-drive-limited-use.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/handoff-provenance.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/help-content.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/hub-status.test.ts": {
@@ -1428,9 +1410,6 @@
   "apps/web/src/lib/plan-intent-prompt.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/lib/pricing-calculator.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/lib/processing-health.test.ts": {
     "group": "unit"
   },
@@ -1459,6 +1438,9 @@
   "apps/web/src/lib/public-metadata.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/public-social-cards.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/public-runtime.test.tsx": {
     "group": "dom"
   },
@@ -1466,6 +1448,9 @@
     "group": "dom"
   },
   "apps/web/src/lib/public-site/documents.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/public-site/markdown.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/public-site/metadata.test.ts": {
@@ -1708,9 +1693,6 @@
   "apps/worker/src/workers/janitor.test.ts": {
     "group": "integration"
   },
-  "apps/worker/src/workers/mcpHealth.test.ts": {
-    "group": "integration"
-  },
   "apps/worker/src/workers/meetingFinalize.test.ts": {
     "group": "integration"
   },
@@ -1791,9 +1773,6 @@
   },
   "packages/shared/src/agent/live-eval.test.ts": {
     "group": "live"
-  },
-  "packages/shared/src/agent/mcp-evals.test.ts": {
-    "group": "unit"
   },
   "packages/shared/src/agent/observability.test.ts": {
     "group": "unit"
@@ -1892,9 +1871,6 @@
   "packages/shared/src/billing/presentation.test.ts": {
     "group": "unit"
   },
-  "packages/shared/src/billing/preview.test.ts": {
-    "group": "unit"
-  },
   "packages/shared/src/billing/recall-leave.test.ts": {
     "group": "unit"
   },
@@ -1911,6 +1887,9 @@
   },
   "packages/shared/src/boards/index.test.ts": {
     "group": "integration"
+  },
+  "packages/shared/src/calendar/google.test.ts": {
+    "group": "unit"
   },
   "packages/shared/src/calendar/locking.test.ts": {
     "group": "unit"
@@ -2112,6 +2091,9 @@
   "packages/shared/src/integrations/providers/google-drive.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/integrations/providers/hubspot.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/integrations/providers/linear.test.ts": {
     "group": "unit"
   },
@@ -2119,6 +2101,9 @@
     "group": "unit",
     "isolation": "batch",
     "batchSize": 20
+  },
+  "packages/shared/src/integrations/providers/notion.test.ts": {
+    "group": "unit"
   },
   "packages/shared/src/integrations/providers/sentry.test.ts": {
     "group": "unit"
@@ -2203,16 +2188,7 @@
   "packages/shared/src/mcp-server/shipped-install-content.test.ts": {
     "group": "unit"
   },
-  "packages/shared/src/mcp/auth.test.ts": {
-    "group": "unit"
-  },
-  "packages/shared/src/mcp/client.test.ts": {
-    "group": "unit"
-  },
-  "packages/shared/src/mcp/oauth-state.test.ts": {
-    "group": "unit"
-  },
-  "packages/shared/src/mcp/tool-namespace.test.ts": {
+  "packages/shared/src/http/public-url.test.ts": {
     "group": "unit"
   },
   "packages/shared/src/meeting-bots/recall.test.ts": {
@@ -2245,6 +2221,9 @@
   "packages/shared/src/messaging/digest.generate.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/messaging/digest-window.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/messaging/digest.integration.test.ts": {
     "group": "integration"
   },
@@ -2259,6 +2238,9 @@
   },
   "packages/shared/src/messaging/templates.test.ts": {
     "group": "unit"
+  },
+  "packages/shared/src/messaging/updates.integration.test.ts": {
+    "group": "integration"
   },
   "packages/shared/src/monitoring/sentry-runtime.test.ts": {
     "group": "unit"
@@ -2356,9 +2338,6 @@
   "packages/shared/src/reconciliation/live-eval.test.ts": {
     "group": "live"
   },
-  "packages/shared/src/reconciliation/mcp-capture.test.ts": {
-    "group": "integration"
-  },
   "packages/shared/src/reconciliation/normalization.test.ts": {
     "group": "integration"
   },
@@ -2392,6 +2371,9 @@
   },
   "packages/shared/src/slack/dispatcher.test.ts": {
     "group": "integration"
+  },
+  "packages/shared/src/slack/inbound.test.ts": {
+    "group": "unit"
   },
   "packages/shared/src/slack/outbound.test.ts": {
     "group": "unit"
@@ -2600,10 +2582,40 @@
   "apps/worker/src/evals/communication-report.test.ts": {
     "group": "unit"
   },
+  "apps/worker/src/workers/proposal-evidence.test.ts": {
+    "group": "unit"
+  },
   "apps/worker/src/workers/communication-grounding.test.ts": {
     "group": "unit"
   },
   "apps/worker/src/workers/communication-audit.test.ts": {
     "group": "unit"
+  },
+  "packages/shared/src/billing/guest-membership.test.ts": {
+    "group": "integration"
+  },
+  "apps/web/src/components/guest-record-details.test.tsx": {
+    "group": "dom"
+  },
+  "packages/shared/src/integrations/providers/granola.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/integrations/granola-ingress.test.ts": {
+    "group": "integration"
+  },
+  "apps/web/src/components/integrations/granola.test.tsx": {
+    "group": "dom"
+  },
+  "apps/web/src/app/api/integrations/github/install/route.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/app/api/integrations/granola/connect/route.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/app/api/webhooks/firecrawl/route.test.ts": {
+    "group": "integration"
+  },
+  "apps/web/src/app/api/webhooks/google-calendar/route.test.ts": {
+    "group": "integration"
   }
 }

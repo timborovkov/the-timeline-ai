@@ -31,6 +31,11 @@ export {
   takeConnectionIngestSlot,
 } from '#src/integrations/ingest-processing.js';
 export * from '#src/integrations/webhooks.js';
+export {
+  notionWebhookHint,
+  notionWebhookRecipients,
+  verifyNotionSignature,
+} from '#src/integrations/notion-webhooks.js';
 export * from '#src/integrations/canary.js';
 export * from '#src/integrations/monday-repair.js';
 export * from '#src/integrations/registry.js';
@@ -73,6 +78,7 @@ export { linearProvider, verifyLinearSignature } from '#src/integrations/provide
 export {
   GITHUB_RATE_LIMIT_CODE,
   GithubRateLimitError,
+  githubAppInstallationUrl,
   githubProvider,
 } from '#src/integrations/providers/github.js';
 export { mondayProvider } from '#src/integrations/providers/monday.js';
@@ -94,3 +100,20 @@ export {
   takeDriveExtractSlot,
   takeDriveProcessSlot,
 } from '#src/integrations/google-drive-capture.js';
+export {
+  hubspotWebhookBatches,
+  verifyHubSpotSignature,
+} from '#src/integrations/hubspot-webhooks.js';
+export { boardImportConfig } from '#src/integrations/board-imports.js';
+export { notionProvider } from '#src/integrations/providers/notion.js';
+export { hubspotProvider } from '#src/integrations/providers/hubspot.js';
+
+export {
+  granolaCredentials,
+  listGranolaFolders,
+  granolaRequest,
+  GranolaHttpError,
+} from '#src/integrations/granola-api.js';
+export { granolaNotification, verifyGranolaSignature } from '#src/integrations/granola-webhooks.js';
+export { granolaProvider } from '#src/integrations/providers/granola.js';
+export { acceptGranolaDelivery } from '#src/integrations/granola-ingress.js';

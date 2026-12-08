@@ -1,3 +1,4 @@
+import { FULL_MEMBER_ROLES } from '@timeline/db/contracts/workspace-access';
 import type { DirectoryOptions } from '@timeline/shared/platform-admin';
 import Link from 'next/link';
 
@@ -44,7 +45,7 @@ export function AdminSearch({
           Plan
           <select name="plan" defaultValue={options.plan ?? ''} className={`${field} block`}>
             <option value="">All plans</option>
-            {['free', 'payg', 'team', 'business', 'enterprise'].map((plan) => (
+            {['free', 'team', 'enterprise'].map((plan) => (
               <option key={plan}>{plan}</option>
             ))}
           </select>
@@ -129,7 +130,7 @@ export function AdminMembershipFilters({ options }: { options: DirectoryOptions 
         Role
         <select name="role" defaultValue={options.role ?? ''} className={`${field} block`}>
           <option value="">All roles</option>
-          {['owner', 'admin', 'member'].map((role) => (
+          {FULL_MEMBER_ROLES.map((role) => (
             <option key={role}>{role}</option>
           ))}
         </select>

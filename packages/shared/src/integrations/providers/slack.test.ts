@@ -337,6 +337,7 @@ describe('slackProvider', () => {
       if (!input.endsWith('/conversations.history')) {
         return Promise.resolve(jsonResponse({ ok: true, messages: [] }));
       }
+      expect(params.get('oldest')).toBe('1782000000.000000');
       const cursor = params.get('cursor');
       const page = cursor ? Number(cursor.replace('page-', '')) : 0;
       const ts = `${String(1782001000 - page)}.000100`;
@@ -350,6 +351,7 @@ describe('slackProvider', () => {
     });
     vi.stubGlobal('fetch', fetch);
     const ctx = {
+      historySince: new Date(1782000000000).toISOString(),
       loadCursor: vi.fn().mockResolvedValue({}),
       saveCursor: vi.fn().mockResolvedValue(undefined),
       writeEvents: vi.fn().mockResolvedValue([]),

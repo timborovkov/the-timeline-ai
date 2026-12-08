@@ -2,6 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import {
   teams,
   auditLog,
+  integrations,
   platformAdminAudit,
   platformImpersonationSessions,
   users,
@@ -528,7 +529,12 @@ it('exposes workspace sharing permissions to verified platform admins', async ()
       },
     })
     .where(eq(teams.id, TEAM));
+  await db.insert(integrations).values([
+    { teamId: TEAM, provider: 'github', displayName: 'GitHub' },
+    { teamId: TEAM, provider: 'mcp', displayName: 'Legacy connection' },
+  ]);
   const detail = await readPlatformTeam(db, actor, TEAM);
+  expect(detail?.integrationCount).toBe(1);
   expect(detail?.diagnosticSharingEnabled).toBe(true);
   expect(detail?.evaluationTracing.sources).toEqual(['telegram']);
   const list = await listPlatformTeams(db, actor, TEAM, 1);

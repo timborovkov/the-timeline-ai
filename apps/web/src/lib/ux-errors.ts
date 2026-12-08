@@ -88,6 +88,12 @@ export function connectionErrorMessage(error: string | undefined, status?: numbe
       return 'This source is not supported yet.';
     case 'oauth_denied':
       return 'The provider denied access. Try connecting again.';
+    case 'oauth_callback_failed':
+      return 'Could not finish connecting. Try again; if it keeps failing, ask your administrator to check the provider app settings.';
+    case 'hubspot_missing_read_scopes':
+      return 'HubSpot did not grant all required read permissions. Ask a HubSpot admin to approve the requested CRM access, then reconnect HubSpot.';
+    case 'slack_token_rotation_unsupported':
+      return 'This Slack app uses expiring tokens, which Timeline does not support yet. Ask your administrator to configure a separate Slack app without token rotation, then reconnect.';
     case 'oauth_start_failed':
       return 'Could not start the connection. The provider may be temporarily unavailable — try again in a moment.';
     case 'no_active_team':

@@ -43,8 +43,9 @@ describe('generateDailyDigest conflict handling', () => {
     vi.clearAllMocks();
     fakes.withTeam.mockReturnValue({
       requireMembership: vi.fn().mockResolvedValue('member'),
+      savedViews: { evaluate: vi.fn().mockResolvedValue([]) },
       timeline: {
-        team: vi.fn().mockResolvedValue({ name: 'AuditAI' }),
+        team: vi.fn().mockResolvedValue({ name: 'CedarAI' }),
         listAllEventsInWindow: vi.fn().mockResolvedValue([
           {
             id: 'event-1',
@@ -108,7 +109,7 @@ describe('generateDailyDigest conflict handling', () => {
       digestId: 'digest-1',
       skipped: false,
       payload: {
-        teamName: 'AuditAI',
+        teamName: 'CedarAI',
         summary: 'Pilot invite flow moved toward launch.',
         sections: [],
         eventCount: 1,
@@ -126,7 +127,7 @@ describe('generateDailyDigest conflict handling', () => {
     expect(generatedUpdate).toBeDefined();
     expect(generatedUpdate?.summary).toBe('Pilot invite flow moved toward launch.');
     expect(generatedUpdate?.payload).toMatchObject({
-      teamName: 'AuditAI',
+      teamName: 'CedarAI',
       eventCount: 1,
       momentCount: 1,
       sections: [],
@@ -223,8 +224,9 @@ describe('generateDailyDigest conflict handling', () => {
       });
     fakes.withTeam.mockReturnValue({
       requireMembership: vi.fn().mockResolvedValue('member'),
+      savedViews: { evaluate: vi.fn().mockResolvedValue([]) },
       timeline: {
-        team: vi.fn().mockResolvedValue({ name: 'AuditAI' }),
+        team: vi.fn().mockResolvedValue({ name: 'CedarAI' }),
         listAllEventsInWindow: vi.fn().mockResolvedValue([]),
         listMomentPresentations: vi.fn().mockResolvedValue({}),
       },
@@ -346,7 +348,7 @@ describe('generateDailyDigest conflict handling', () => {
               id: 'digest-1',
               status: 'generated',
               payload: {
-                teamName: 'AuditAI',
+                teamName: 'CedarAI',
                 summary: 'Existing digest.',
                 windowStart: '2026-06-13T12:00:00.000Z',
                 windowEnd: '2026-06-14T12:00:00.000Z',

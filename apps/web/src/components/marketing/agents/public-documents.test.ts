@@ -14,9 +14,9 @@ import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 const SITE_URL = 'https://thetimeline.cc';
 
 describe('agents public documents', () => {
-  it('registers the hub for sitemap and LLM discovery with the shared-memory framing', () => {
+  it('registers the hub for sitemap and LLM discovery with the teammates framing', () => {
     expect(AGENTS_PUBLIC_DOCUMENTS.documents).toEqual([AGENTS_HUB_DOCUMENT]);
-    expect(PUBLIC_DOCUMENT_REGISTRY.get(AGENTS_HUB.route)).toBe(AGENTS_HUB_DOCUMENT);
+    expect(PUBLIC_DOCUMENT_REGISTRY.get(AGENTS_HUB.route)).toEqual(AGENTS_HUB_DOCUMENT);
     expect(AGENTS_HUB_DOCUMENT).toMatchObject({
       title: AGENTS_HUB.seoTitle,
       description: AGENTS_HUB.seoDescription,
@@ -42,9 +42,11 @@ describe('agents public documents', () => {
     const compact = buildLlmsTxt({ registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL });
     const full = buildLlmsFullTxt({ registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL });
 
-    expect(compact).toContain(`[Agents](${SITE_URL}/agents): ${AGENTS_HUB.llmsSummary}`);
-    expect(compact).toContain('External agents retrieve permitted context over MCP');
+    expect(compact).toContain(`[Agents](${SITE_URL}/agents.md): ${AGENTS_HUB.llmsSummary}`);
+    expect(compact).toContain('Agents retrieve permitted memory');
     expect(full).toContain(AGENT_SETUP_CARD.title);
-    expect(full).toContain('validation result still needs its own evidence');
+    expect(full).toContain(
+      'Illustrative progress note. It records the agent’s observation; the validation result still needs its own evidence.',
+    );
   });
 });

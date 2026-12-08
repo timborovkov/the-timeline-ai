@@ -16,9 +16,6 @@ import {
   directoryHashOwnerId,
   isConnectionsToolSheet,
   parseConnectionsLocation,
-  partitionAdvancedMcpCatalog,
-  partitionMcpCatalog,
-  partitionMcpServers,
 } from '@/app/app/connections/connection-directory';
 import { ConnectionsDirectory } from '@/app/app/connections/connections-directory';
 import { ConnectionsTabs } from '@/app/app/connections/connections-tabs';
@@ -29,6 +26,7 @@ import {
 } from '@/app/app/connections/connections-tool-panels';
 import { ProviderDetailsPanel } from '@/app/app/connections/provider-details-panel';
 import type { IntegrationsPageModel } from '@/app/app/team/integrations/integrations-page-model';
+import { ConnectionHealthNotices } from '@/components/integrations/connection-health-notices';
 import { subscribeToClientUrlChanges } from '@/lib/client-url-changes';
 import { connectionsTabFromPathname } from '@/lib/connections';
 
@@ -40,8 +38,9 @@ function writeConnectionsUrl(
   const next = connectionsTabHref(tab, hash);
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   if (current === next) return;
-  if (mode === 'replace') window.history.replaceState(window.history.state, '', next);
-  else window.history.pushState(window.history.state, '', next);
+  // Next copies its router state and uses the new URL for subsequent refreshes.
+  if (mode === 'replace') window.history.replaceState(null, '', next);
+  else window.history.pushState(null, '', next);
 }
 
 function readConnectionsLocation(
@@ -56,31 +55,6 @@ function readConnectionsLocation(
     connectedRows,
     integrationId,
   });
-}
-
-function ConnectionHealthNotices({ model }: { model: IntegrationsPageModel }) {
-  if (model.blockingAttentionCount === 0 && model.webhookDegradedCount === 0) return null;
-  return (
-    <div className="space-y-2">
-      {model.blockingAttentionCount > 0 ? (
-        <div
-          role="alert"
-          className="border-y border-danger/25 bg-danger/5 px-3 py-2 text-sm text-danger"
-        >
-          {String(model.blockingAttentionCount)} integration item
-          {model.blockingAttentionCount === 1 ? '' : 's'} need attention. Open the affected provider
-          to reconnect, replace the connection, or retry failed sync.
-        </div>
-      ) : null}
-      {model.webhookDegradedCount > 0 ? (
-        <output className="block bg-surface-2 px-3 py-2 text-sm text-fg-muted">
-          {String(model.webhookDegradedCount)} webhook subscription
-          {model.webhookDegradedCount === 1 ? '' : 's'} degraded. Reconciliation remains active
-          while provider webhook delivery is repaired.
-        </output>
-      ) : null}
-    </div>
-  );
 }
 
 export function ConnectionsWorkspace({
@@ -110,18 +84,6 @@ export function ConnectionsWorkspace({
     () => [email, ...connected, ...available],
     [available, connected, email],
   );
-  const mcpByProvider = useMemo(
-    () => partitionMcpCatalog(model.mcpCatalogAvailable, model.nativeCatalog),
-    [model.mcpCatalogAvailable, model.nativeCatalog],
-  );
-  const mcpServers = useMemo(
-    () => partitionMcpServers(model.mcpServerRows, model.nativeCatalog),
-    [model.mcpServerRows, model.nativeCatalog],
-  );
-  const advancedCatalog = useMemo(
-    () => partitionAdvancedMcpCatalog(mcpByProvider.advanced),
-    [mcpByProvider.advanced],
-  );
   const [tab, setTab] = useState<ConnectionsTab>(initialTab ?? 'sources');
   const [hash, setHash] = useState<string | null>(initialHash ?? null);
   const [queryByTab, setQueryByTab] = useState<Record<ConnectionsTab, string>>({
@@ -137,7 +99,6 @@ export function ConnectionsWorkspace({
   const connectedRowsRef = useRef(model.connectedRows);
   const integrationIdRef = useRef(integrationId);
   const dismissedIntegrationIdRef = useRef(false);
-  const userTabRef = useRef<ConnectionsTab | null>(null);
 
   useEffect(() => {
     providersRef.current = providers;
@@ -159,36 +120,27 @@ export function ConnectionsWorkspace({
     const applyLocation = (source: 'initial' | 'hash' | 'popstate') => {
       const parsed = read(source);
       const pathTab = connectionsTabFromPathname(window.location.pathname);
+      setTab(parsed.tab);
       setHash(parsed.hash);
       if (parsed.hash && parsed.tab !== pathTab) {
-        userTabRef.current = parsed.tab;
-        setTab(parsed.tab);
         writeConnectionsUrl(parsed.tab, parsed.hash, 'replace');
-        return;
       }
-      if (parsed.hash) {
-        userTabRef.current = parsed.tab;
-        setTab(parsed.tab);
-        return;
-      }
-      if (source === 'hash' && userTabRef.current) {
-        setTab(userTabRef.current);
-        return;
-      }
-      userTabRef.current = parsed.tab;
-      setTab(parsed.tab);
     };
     applyLocation('initial');
     const onPopState = () => {
-      userTabRef.current = null;
       dismissedIntegrationIdRef.current = false;
       applyLocation('popstate');
     };
     window.addEventListener('popstate', onPopState);
+    let subscribed = true;
     const stop = subscribeToClientUrlChanges(() => {
-      applyLocation('hash');
+      // Next can write history during a React insertion effect.
+      queueMicrotask(() => {
+        if (subscribed) applyLocation('hash');
+      });
     });
     return () => {
+      subscribed = false;
       window.removeEventListener('popstate', onPopState);
       stop();
     };
@@ -197,8 +149,10 @@ export function ConnectionsWorkspace({
   useEffect(() => {
     if (!hash) return;
     const section = document.getElementById(hash);
-    if (section?.closest('[data-slot="sheet-content"]'))
+    if (section?.closest('[data-slot="sheet-content"]')) {
+      if (section instanceof HTMLDetailsElement) section.open = true;
       section.scrollIntoView({ block: 'nearest' });
+    }
   }, [hash, tab]);
 
   function selectTab(next: ConnectionsTab) {
@@ -211,7 +165,6 @@ export function ConnectionsWorkspace({
       }).tab === next
         ? hash
         : null;
-    userTabRef.current = next;
     setTab(next);
     setHash(keepHash);
     writeConnectionsUrl(next, keepHash);
@@ -224,7 +177,6 @@ export function ConnectionsWorkspace({
       providers,
       connectedRows: model.connectedRows,
     });
-    userTabRef.current = parsed.tab;
     setTab(parsed.tab);
     setHash(parsed.hash);
     writeConnectionsUrl(parsed.tab, parsed.hash);
@@ -247,7 +199,11 @@ export function ConnectionsWorkspace({
           setQueryByTab((current) => ({ ...current, [tab]: value }));
         }}
       />
-      <ConnectionHealthNotices model={model} />
+      <ConnectionHealthNotices
+        blockingAttentionCount={model.blockingAttentionCount}
+        webhookDegradedCount={model.webhookDegradedCount}
+        recoveryHint="Open the affected provider to reconnect, replace the connection, or retry sync."
+      />
       <div
         role="tabpanel"
         id={`connections-panel-${tab}`}
@@ -266,9 +222,6 @@ export function ConnectionsWorkspace({
         {tab === 'agent' ? (
           <ConnectionsAgentTools
             isAdmin={isAdmin}
-            mcpServers={mcpServers.advanced}
-            connectable={advancedCatalog.connectable}
-            comingSoon={advancedCatalog.comingSoon}
             query={query}
             selectedId={openToolSheet}
             onOpenSheet={openHash}
@@ -297,8 +250,6 @@ export function ConnectionsWorkspace({
             ? model.ownedConnections.filter((row) => row.provider === openProvider.id)
             : []
         }
-        mcpCatalog={openProvider ? (mcpByProvider.byProviderId.get(openProvider.id) ?? []) : []}
-        mcpServers={openProvider ? (mcpServers.byProviderId.get(openProvider.id) ?? []) : []}
         inboundEmail={inboundEmail}
         telegramSetup={telegramSetup}
       />
@@ -308,8 +259,6 @@ export function ConnectionsWorkspace({
           if (!nextOpen) closeSheet();
         }}
         isAdmin={isAdmin}
-        mcpServers={mcpServers.advanced}
-        mcpCatalog={advancedCatalog.connectable}
         webhooks={model.ingestWebhookList}
       />
     </div>

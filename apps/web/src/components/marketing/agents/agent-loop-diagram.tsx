@@ -21,7 +21,7 @@ export function AgentLoopDiagram() {
           </div>
           <div>
             <dt>Sources</dt>
-            <dd>Team decision, linked pull request and validation task.</dd>
+            <dd>Internal decision, validation task and linked pull request.</dd>
           </div>
         </dl>
       </section>
@@ -31,12 +31,12 @@ export function AgentLoopDiagram() {
       </div>
       <section className={styles.write} aria-labelledby="agent-loop-write">
         <h3 id="agent-loop-write">Agents write into Timeline</h3>
-        <blockquote>“Smoke check passed. Priya’s backfill validation is still open.”</blockquote>
+        <blockquote>“Smoke check passed. Backfill validation is still open.”</blockquote>
         <p>
           <Link2 size={16} aria-hidden="true" /> Agent progress note · Source attached
         </p>
       </section>
-      <figcaption>A note adds evidence. Lasting record changes still wait for approval.</figcaption>
+      <figcaption>An agent’s note becomes attributed evidence a later answer can cite.</figcaption>
     </MotionFigure>
   );
 }

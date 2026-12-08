@@ -43,8 +43,11 @@ describe('llms text files', () => {
     expect(text).toContain('[Timeline skill](https://thetimeline.cc/agents/SKILL.md)');
     expect(text).toContain('[Agent setup](https://thetimeline.cc/agents/setup.md)');
     expect(text).toContain('[Landing page](https://thetimeline.cc/)');
-    expect(text).toContain('[Trust and security](https://thetimeline.cc/trust)');
-    expect(text).toContain('[Cookies and similar technologies](https://thetimeline.cc/cookies)');
+    expect(text).toContain('[Questions](https://thetimeline.cc/faq.md)');
+    expect(text).toContain('[Catching up](https://thetimeline.cc/use-cases/team-daily-log.md)');
+    expect(text).toContain('VS Code / GitHub Copilot');
+    expect(text).toContain('[Trust and security](https://thetimeline.cc/trust.md)');
+    expect(text).toContain('[Cookies and similar technologies](https://thetimeline.cc/cookies.md)');
     expect(text).toContain('[llms-full.txt](https://thetimeline.cc/llms-full.txt)');
     expect(text).toContain('Integration capabilities');
     expect(text).toContain('does not automatically import');
@@ -55,7 +58,7 @@ describe('llms text files', () => {
     expect(text).not.toContain('human approval before anything changes');
     expect(text).toContain('Signed-in app routes, auth routes, invite routes, and API routes');
     for (const page of HELP_PAGES) {
-      expect(text).toContain(`[${page.title}](https://thetimeline.cc/help/${page.slug})`);
+      expect(text).toContain(`[${page.title}](https://thetimeline.cc/help/${page.slug}.md)`);
     }
   });
 
@@ -69,9 +72,9 @@ describe('llms text files', () => {
     expect(text.indexOf('Already connected')).toBeLessThan(text.indexOf('## Product guides'));
     expect(text.indexOf('## For agents')).toBeLessThan(text.indexOf('## Optional'));
     expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('## Use cases'));
-    expect(text.indexOf('## Use cases')).toBeLessThan(text.indexOf('## Solutions'));
-    expect(text.indexOf('## Solutions')).toBeLessThan(text.indexOf('## Compare'));
-    expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('/compare)'));
+    expect(text).not.toContain('## Solutions');
+    expect(text.indexOf('## Use cases')).toBeLessThan(text.indexOf('## Compare'));
+    expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('/compare.md)'));
   });
 
   it('builds an expanded llms-full.txt with help page bodies', () => {
@@ -95,7 +98,7 @@ describe('llms text files', () => {
     );
     expect(text).not.toContain('buckets remain non-public');
     expect(text).toContain(
-      '[Cookies and similar technologies](https://thetimeline.cc/cookies): Cookie, local-storage, and session-storage inventory',
+      '[Cookies and similar technologies](https://thetimeline.cc/cookies.md): Cookie, local-storage, and session-storage inventory',
     );
     expect(text).toContain('notice-versus-consent boundary');
     for (const route of TRUST_AI_ROUTES) {
@@ -136,7 +139,7 @@ describe('llms text files', () => {
     expect(markdown).toContain(`${siteUrl}/api/webhooks/ingest`);
     expect(markdown).toContain(`${siteUrl}/api/mcp/server`);
     expect(markdown).toContain(`[Agent setup](${siteUrl}/agents/setup.md)`);
-    expect(markdown).toContain(`[Connect MCP tools](${siteUrl}/integrations/mcp)`);
+    expect(markdown).not.toContain(`[Connect MCP tools](${siteUrl}/integrations/mcp)`);
     expect(markdown).toContain('https://day.ai');
     expect(markdown).not.toContain('https://thetimeline.cc/');
   });
@@ -174,18 +177,18 @@ describe('llms text files', () => {
     }
   });
 
-  it('explains shared memory beyond direct connectors without promising automatic injection', () => {
+  it('uses the the shared work record, scoped capture and review queue positioning', () => {
     const compact = buildLlmsTxt({ siteUrl: 'https://thetimeline.cc' });
     const full = buildLlmsFullTxt({ siteUrl: 'https://thetimeline.cc' });
 
     for (const text of [compact, full]) {
-      expect(text).toContain('shared work memory');
-      expect(text).toContain('Connectors give your agent sources to investigate.');
-      expect(text).toContain('background summaries');
-      expect(text).toContain('selected internal');
-      expect(text).toContain('accepted state');
+      expect(text).toContain('Shared work memory for small remote teams and their AI agents');
+      expect(text).toContain('within each configured source’s scope');
+      expect(text).toContain('read a daily update');
       expect(text).toMatch(/citation|cite the source/iu);
-      expect(text).toContain('human approval');
+      expect(text).toContain(
+        'Eligible routine changes can apply automatically and appear in history',
+      );
       expect(text).not.toContain('operations log your team can talk to');
       expect(text).not.toContain('captures messy real-world work');
     }
@@ -211,7 +214,7 @@ describe('llms text files', () => {
     const text = buildLlmsTxt({ registry, siteUrl: 'https://canonical.example/base' });
 
     expect(text).toContain(
-      '[Guide \\[one\\] \\\\ path](https://canonical.example/safe-guide): Use &lt;script&gt;globalThis.evil()&lt;/script&gt; safely.',
+      '[Guide \\[one\\] \\\\ path](https://canonical.example/safe-guide.md): Use &lt;script&gt;globalThis.evil()&lt;/script&gt; safely.',
     );
     expect(text).not.toContain('wrong.example');
   });
@@ -241,11 +244,11 @@ describe('llms text files', () => {
 
     expect(compact).toContain('## Integrations');
     expect(compact).toContain(
-      `[GitHub integration](https://thetimeline.cc/integrations/github): ${github.llms.summary}`,
+      `[GitHub integration](https://thetimeline.cc/integrations/github.md): ${github.llms.summary}`,
     );
     expect(compact).toContain('## How Timeline works');
     expect(compact).toContain(
-      '[Why citations matter](https://thetimeline.cc/how-it-works/why-citations-matter): An editorial note about evidence-backed answers.',
+      '[Why citations matter](https://thetimeline.cc/how-it-works/why-citations-matter.md): An editorial note about evidence-backed answers.',
     );
     expect(full).toContain('## Integrations');
     expect(full).toContain('URL: https://thetimeline.cc/integrations/github');

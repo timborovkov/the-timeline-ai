@@ -12,18 +12,20 @@ export const PUBLIC_DOCUMENT_KINDS = [
 ] as const;
 
 export const NATIVE_INGESTION_PROVIDERS = [
+  'slack',
   'github',
   'linear',
   'google-drive',
   'monday',
-  'slack',
   'sentry',
+  'hubspot',
+  'notion',
+  'granola',
 ] as const;
 
 export const PUBLIC_LLM_SECTIONS = [
   'primary',
   'product-guides',
-  'solutions',
   'use-cases',
   'compare',
   'integrations',
@@ -41,7 +43,6 @@ export type PublicIndexability = 'index' | 'noindex';
 export type PublicCapabilityState =
   | { kind: 'current-product' }
   | { kind: 'native-ingestion'; provider: NativeIngestionProvider }
-  | { kind: 'mcp-access'; provider: string }
   | { kind: 'planned'; provider?: string }
   | { kind: 'not-applicable' };
 
@@ -86,6 +87,12 @@ export type PublicStructuredDataInput =
       applicationCategory: string;
       operatingSystem: string;
       features?: readonly string[];
+      offers?: readonly {
+        name: string;
+        price: string;
+        priceCurrency: 'USD';
+        unitText?: string;
+      }[];
     };
 
 export interface PublicSitemapSettings {

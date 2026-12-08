@@ -19,7 +19,9 @@ import {
   parseChatContextTrail,
   pinnedObjectIdFromContext,
 } from '@timeline/shared/chat-context';
+import { CHAT_TITLE_MAX_LENGTH } from '@timeline/shared/conversation-surfaces/titles';
 import { getEnv } from '@timeline/shared/env';
+import { UUID_RE } from '@timeline/shared/identifiers';
 import * as llm from '@timeline/shared/llm';
 import { childLogger } from '@timeline/shared/logger';
 import * as rateLimit from '@timeline/shared/rate-limit';
@@ -82,8 +84,6 @@ export const dynamic = 'force-dynamic';
 
 const log = childLogger('web:api:chat');
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CHAT_TITLE_MAX_LENGTH = 48;
 const chatTitleSchema = z.object({
   title: z.string().min(1).max(CHAT_TITLE_MAX_LENGTH),
 });
@@ -766,30 +766,10 @@ export async function POST(req: Request): Promise<Response> {
     0,
     Object.keys(nativeTools).length - Object.keys(selectedNativeTools).length,
   );
-  // Phase 11 — custom MCP tools can be numerous and provider-shaped, so only
-  // discover/include them when the turn asks for connected/external sources.
-  // Failures here (discovery failed, OAuth expired, server down) MUST NOT crash
-  // the chat, but we log/report them so operators can inspect the degraded turn.
-  const mcpTools = toolSelection.includeMcp
-    ? await agent
-        .buildMcpTools(scope, { onToolError: reportChatAgentToolError })
-        .catch((err: unknown) => {
-          log.warn(
-            { err, teamId: active.teamId },
-            'mcp tool discovery failed; chat continues with native tools only',
-          );
-          reportCaughtError(err, { surface: 'api', operation: 'chat_mcp_tool_discovery' });
-          return {};
-        })
-    : {};
-  const tools = {
-    ...selectedNativeTools,
-    ...mcpTools,
-  };
   const toolObservations: agent.AgentToolObservation[] = [];
   const answerEvidence = createAnswerEvidenceCollector();
   const observedTools = agent.instrumentAgentTools(
-    tools,
+    selectedNativeTools,
     (observation) => {
       toolObservations.push(observation);
     },
@@ -925,8 +905,6 @@ export async function POST(req: Request): Promise<Response> {
       toolGroups: toolSelection.groups,
       selectedNativeToolCount: Object.keys(selectedNativeTools).length,
       omittedNativeToolCount,
-      mcpToolCount: Object.keys(mcpTools).length,
-      mcpDiscoverySkipped: !toolSelection.includeMcp,
     },
     'chat agent tools selected',
   );
@@ -996,8 +974,6 @@ export async function POST(req: Request): Promise<Response> {
           omittedToolGroups: omittedNativeToolGroups(toolSelection.groups),
           selectedNativeToolCount: Object.keys(selectedNativeTools).length,
           omittedNativeToolCount,
-          mcpToolCount: Object.keys(mcpTools).length,
-          mcpDiscoverySkipped: !toolSelection.includeMcp,
         },
       });
       log.info(

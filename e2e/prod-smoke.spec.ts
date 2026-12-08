@@ -17,11 +17,16 @@ test('public 404 responses carry one noindex directive and no canonical', async 
 
 test('high-intent pages publish distinct social cards', async ({ page, request }) => {
   const paths = [
+    '/',
     '/pricing',
     '/product-tour',
+    '/guides',
     '/guides/search-slack-and-google-drive-together',
-    '/guides/track-action-items-meetings-slack-email',
-    '/guides/automate-daily-team-updates-in-slack',
+    '/guides/telegram-vs-slack-for-work',
+    '/guides/decision-log-template',
+    '/compare',
+    '/use-cases',
+    '/help',
   ];
   const imageUrls = new Set<string>();
   const imageBytes = new Set<string>();

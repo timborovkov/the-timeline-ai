@@ -318,25 +318,11 @@ passes, run the fresh 36-case held-out set three times with complete feedback.
 Retain partial and failed runs; do not weaken labels or reuse an inspected holdout
 as fresh evidence after tuning. Per-call timings distinguish extraction from its
 completeness check; both use shared inference and its billing/tracing controls.
-The [historical failure register](../evidence/communications-completeness-failure-register-2026-11-16.json)
-links every previously failed case to its original report. An implementation change
-alone is not closure evidence.
+Keep raw failure reports outside the checkout. Record the revision and unresolved failures in a redacted summary.
 
 The inspected family registry in the communications selector prevents subsequent
 runs of these held-out families from claiming `benchmarkEvidence`, even after a
 corpus hash changes. They remain useful diagnostic regressions. Fresh benchmark
 evidence requires a held-out split containing only uninspected, reviewed families.
-See the [dated follow-up evidence](../evidence/communications-follow-up-2026-11-15.json)
-for the frozen pre-fix runs and subsequent diagnostics; they are different revisions.
 
-The [dated grounding evidence](../evidence/communications-grounding-2026-11-16.json)
-retains the expanded corpus runs, original scorer versions and unexecuted holdout
-status. Use its frozen revision and individual failure reports when diagnosing
-remaining recall or field errors.
-
-The [completion diagnostics](../evidence/communications-completion-2026-11-17.json) retain subsequent reasoning-budget and citation/link validation attempts, including failed runs.
-
-The [completeness-check diagnostics](../evidence/communications-completeness-2026-11-16.json)
-retain failed checker-contract runs separately from benchmark evidence. Known-object
-references in a no-action ledger entry do not authorize writes; unavailable IDs
-still reject the complete attempt.
+Known-object references in a no-action ledger entry do not authorize writes. Unavailable IDs still reject the complete attempt.

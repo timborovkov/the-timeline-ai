@@ -1,6 +1,10 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  DEFAULT_GITHUB_HISTORY_DAYS,
+  supportsTeamHistory,
+} from '@timeline/shared/integrations/github-history';
 import { ChevronRight, ExternalLink, Plug, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import {
@@ -12,23 +16,25 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { toast } from 'sonner';
 
 import { EmptyState } from '@/components/empty-state';
 import { InlineError } from '@/components/inline-error';
 import { GoogleDriveConnectDisclosure } from '@/components/integrations/google-drive-connect-disclosure';
+import { GranolaConnect } from '@/components/integrations/granola-connect';
+import { GranolaSharing } from '@/components/integrations/granola-sharing';
 import {
   type ObjectSearchResponse,
   visibleObjectSearchResultsForQuery,
 } from '@/components/objects/object-search-results';
-import { ProviderLogo } from '@/components/provider-logo';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions';
+import { NativeSelect } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { readJson } from '@/lib/api-response';
-import { providerLogoSrc } from '@/lib/connections';
 import { isGoogleDriveProviderId } from '@/lib/google-drive-limited-use';
 import { notifyAction } from '@/lib/notify';
 import { queryKeys } from '@/lib/query-keys';
@@ -162,11 +168,13 @@ export function PersonalConnectionsUi({
   connectProviderHref = '#connect-provider',
   compact = false,
   connectControl,
+  onShared,
 }: {
   connections: ProviderConnection[];
   connectProviderHref?: string;
   compact?: boolean;
   connectControl?: ReactNode;
+  onShared?: (id: string, keys: string[]) => void;
 }) {
   if (connections.length === 0) {
     return (
@@ -192,7 +200,12 @@ export function PersonalConnectionsUi({
       {compact ? null : <PersonalConnectionFlow />}
       {compact && connectControl ? <div className="flex justify-end">{connectControl}</div> : null}
       {connections.map((connection) => (
-        <ConnectionSources compact={compact} connection={connection} key={connection.id} />
+        <ConnectionSources
+          onShared={onShared}
+          compact={compact}
+          connection={connection}
+          key={connection.id}
+        />
       ))}
     </div>
   );
@@ -204,7 +217,7 @@ function PersonalConnectionFlow() {
       <div className="grid gap-2 md:grid-cols-3">
         <div>
           <p className="font-medium text-fg">1. Provider account</p>
-          <p className="mt-1 text-fg-muted">Your OAuth grant. It belongs to you, not the team.</p>
+          <p className="mt-1 text-fg-muted">Your provider authorization belongs to you.</p>
         </div>
         <div>
           <p className="font-medium text-fg">2. Shared sources</p>
@@ -243,7 +256,7 @@ function TeamSyncStatus({
   if (selectedSize === 0) {
     return (
       <span className="text-xs text-fg-muted sm:text-right">
-        {hasActiveSources ? 'Team sync paused' : 'Shared, not syncing'}
+        {hasActiveSources ? 'Save to stop syncing' : 'Shared, not syncing'}
       </span>
     );
   }
@@ -263,7 +276,7 @@ function TeamConnectionRoleLine({ ownerLabel }: { ownerLabel: string }) {
 function PersonalConnectionRoleLine({ lastConnectedAt }: { lastConnectedAt: string }) {
   return (
     <p className="mt-0.5 truncate text-xs text-fg-muted">
-      Personal provider account · <RelativeTimestamp prefix="Connected" value={lastConnectedAt} />
+      <RelativeTimestamp prefix="Connected" value={lastConnectedAt} />
     </p>
   );
 }
@@ -280,32 +293,18 @@ function ProviderAccountHint({ provider }: { provider: string }) {
 
 function PersonalConnectionHeader({ connection }: { connection: ProviderConnection }) {
   return (
-    <div className="flex min-w-0 items-start gap-2">
-      <ProviderLogo src={providerLogoSrc(connection.provider)} />
-      <div className="min-w-0 space-y-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="text-sm font-medium">{providerLabel(connection.provider)}</span>
-          <span className="min-w-0 max-w-full break-words text-sm text-fg-muted">
-            {connection.displayName}
-          </span>
-        </div>
-        <PersonalConnectionRoleLine lastConnectedAt={connection.lastConnectedAt} />
-      </div>
+    <div className="min-w-0">
+      <p className="break-words text-sm font-medium">{connection.displayName}</p>
+      <PersonalConnectionRoleLine lastConnectedAt={connection.lastConnectedAt} />
     </div>
   );
 }
 
 function TeamConnectionHeader({ connection }: { connection: TeamShareRow['connection'] }) {
   return (
-    <div className="flex min-w-0 items-start gap-2">
-      <ProviderLogo src={providerLogoSrc(connection.provider)} />
-      <div className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="text-sm font-medium">{providerLabel(connection.provider)}</span>
-          <span className="min-w-0 truncate text-sm text-fg-muted">{connection.displayName}</span>
-        </div>
-        <TeamConnectionRoleLine ownerLabel={connection.ownerLabel} />
-      </div>
+    <div className="min-w-0">
+      <p className="break-words text-sm font-medium">{connection.displayName}</p>
+      <TeamConnectionRoleLine ownerLabel={connection.ownerLabel} />
     </div>
   );
 }
@@ -318,6 +317,7 @@ function PersonalConnectionToolbar({
   deleteButtonRef,
   onSave,
   onDelete,
+  onReconnect,
 }: {
   busy: SourcePickerState['busy'];
   isSourcesLoading: boolean;
@@ -326,14 +326,26 @@ function PersonalConnectionToolbar({
   deleteButtonRef: React.RefObject<HTMLButtonElement | null>;
   onSave: () => void;
   onDelete: () => void;
+  onReconnect?: () => void;
 }) {
   const canSave = !isSourcesLoading && !hasSourceLoadError;
   return (
     <ItemActionGroup label="Actions for this provider account" className="shrink-0">
-      <Button size="sm" className="min-h-9" disabled={busy !== null || !canSave} onClick={onSave}>
+      <Button
+        size="sm"
+        variant="outline"
+        className="min-h-9"
+        disabled={busy !== null || !canSave}
+        onClick={onSave}
+      >
         {busy === 'save' ? 'Saving' : 'Save sharing'}
       </Button>
       <ItemOverflowMenu targetLabel="this provider account" triggerRef={deleteButtonRef}>
+        {onReconnect && (
+          <DropdownMenuItem disabled={busy !== null} onSelect={onReconnect}>
+            Reconnect account
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           disabled={busy !== null || confirmingDeletion}
           className="text-destructive focus:text-destructive"
@@ -346,11 +358,56 @@ function PersonalConnectionToolbar({
   );
 }
 
+async function deleteProviderAccount(connection: ProviderConnection) {
+  return notifyAction({
+    id: `connection:${connection.id}:delete`,
+    loading: 'Deleting provider account…',
+    success: 'Provider account deleted',
+    error: 'Couldn’t delete provider account',
+    run: async () => {
+      try {
+        const res = await fetch(`/api/connections/${connection.id}`, { method: 'DELETE' });
+        const result = await readJson<{ cleanupPending?: boolean }>(res, { emptyValue: {} });
+        if (result.cleanupPending)
+          toast.warning(
+            'Capture stopped. Remove the remaining Timeline webhooks in Granola’s webhook settings.',
+            { duration: 20000 },
+          );
+        return { ok: true };
+      } catch {
+        return { error: 'failed' };
+      }
+    },
+  });
+}
+
+async function reconnectProviderAccount(connection: ProviderConnection) {
+  return notifyAction({
+    id: `connection:${connection.id}:reconnect`,
+    loading: 'Opening sign-in…',
+    success: 'Opening sign-in',
+    error: 'Couldn’t start reconnection',
+    run: async () => {
+      const res = await fetch(`/api/integrations/${connection.provider}/start`, {
+        method: 'POST',
+      });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        return { error: data.error ?? connectionErrorMessage(data.error, res.status) };
+      }
+      window.location.href = data.url;
+      return { ok: true };
+    },
+  });
+}
+
 function ConnectionSources({
+  onShared,
   connection,
   compact = false,
 }: {
   connection: ProviderConnection;
+  onShared?: (id: string, keys: string[]) => void;
   compact?: boolean;
 }) {
   const router = useRouter();
@@ -358,6 +415,8 @@ function ConnectionSources({
   const [state, dispatch] = useReducer(sourcePickerReducer, initialSourcePickerState);
   const [driveParentId, setDriveParentId] = useState('');
   const [driveCrumbs, setDriveCrumbs] = useState([{ id: '', label: 'Google Drive' }]);
+  const [granolaOpen, setGranolaOpen] = useState(false);
+  const [granolaSharingOpen, setGranolaSharingOpen] = useState(false);
   const [driveDisclosureOpen, setDriveDisclosureOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
@@ -469,17 +528,10 @@ function ConnectionSources({
     dispatch({ type: 'toggle', key: resourceKey(resource), currentSelected: selected });
   }
 
-  async function save() {
+  async function save(captureHistory?: '30_days' | 'new_only') {
     dispatch({ type: 'busy', busy: 'save' });
     dispatch({ type: 'error', error: null });
-    const chosen = [...selected]
-      .map(
-        (key) =>
-          resourceByKey.get(key) ??
-          knownResourcesRef.current.get(key) ??
-          activeShareToResource(activeShareByKey.get(key)),
-      )
-      .filter((resource): resource is ProviderResource => Boolean(resource));
+    const chosen = selectableResources.filter((resource) => selected.has(resourceKey(resource)));
     const result = await notifyAction({
       id: `connection:${connection.id}:save`,
       loading: 'Saving sources…',
@@ -491,6 +543,7 @@ function ConnectionSources({
             method: 'PUT',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
+              ...(captureHistory ? { granolaConsent: true, captureHistory } : {}),
               resources: chosen.map((resource) => ({
                 kind: resource.kind,
                 externalId: resource.externalId,
@@ -510,54 +563,25 @@ function ConnectionSources({
     });
     dispatch({ type: 'busy', busy: null });
     if (result.error) return;
+    onShared?.(
+      connection.id,
+      [...selected].filter((key) => !savedSelected.has(key)),
+    );
     dispatch({ type: 'resetSelection' });
     router.refresh();
   }
 
   async function deleteConnection() {
     dispatch({ type: 'busy', busy: 'delete' });
-    dispatch({ type: 'error', error: null });
-    const result = await notifyAction({
-      id: `connection:${connection.id}:delete`,
-      loading: 'Deleting provider account…',
-      success: 'Provider account deleted',
-      error: 'Couldn’t delete provider account',
-      run: async () => {
-        try {
-          const res = await fetch(`/api/connections/${connection.id}`, { method: 'DELETE' });
-          await readJson(res, { emptyValue: {} });
-          return { ok: true };
-        } catch {
-          return { error: 'failed' };
-        }
-      },
-    });
+    const result = await deleteProviderAccount(connection);
     dispatch({ type: 'busy', busy: null });
     if (!result.error) router.refresh();
   }
 
   async function reconnect() {
     dispatch({ type: 'busy', busy: 'reconnect' });
-    dispatch({ type: 'error', error: null });
-    const result = await notifyAction({
-      id: `connection:${connection.id}:reconnect`,
-      loading: 'Opening sign-in…',
-      success: 'Opening sign-in',
-      error: 'Couldn’t start reconnection',
-      run: async () => {
-        const res = await fetch(`/api/integrations/${connection.provider}/start`, {
-          method: 'POST',
-        });
-        const data = (await res.json()) as { url?: string; error?: string };
-        if (!res.ok || !data.url) {
-          return { error: data.error ?? connectionErrorMessage(data.error, res.status) };
-        }
-        window.location.href = data.url;
-        return { ok: true };
-      },
-    });
+    await reconnectProviderAccount(connection);
     dispatch({ type: 'busy', busy: null });
-    if (result.error) return;
   }
 
   return (
@@ -612,7 +636,10 @@ function ConnectionSources({
         onQueryChange={(nextQuery) => {
           dispatch({ type: 'query', query: nextQuery });
         }}
-        onSave={() => void save()}
+        onSave={() => {
+          if (connection.provider === 'granola' && selected.size) setGranolaSharingOpen(true);
+          else void save();
+        }}
         onDelete={() => {
           dispatch({ type: 'openDeleteConfirmation' });
         }}
@@ -622,6 +649,10 @@ function ConnectionSources({
           deleteButtonRef.current?.focus();
         }}
         onReconnect={() => {
+          if (connection.provider === 'granola') {
+            setGranolaOpen(true);
+            return;
+          }
           if (isGoogleDriveProviderId(connection.provider)) {
             setDriveDisclosureOpen(true);
             return;
@@ -633,6 +664,30 @@ function ConnectionSources({
         }}
         onToggle={toggle}
         onClearSearch={clearSearch}
+      />
+      <GranolaConnect
+        open={granolaOpen}
+        onOpenChange={setGranolaOpen}
+        connectionId={connection.id}
+        onConnected={() => {
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.providerConnectionResourcesPrefix(connection.id),
+          });
+        }}
+      />
+      <GranolaSharing
+        open={granolaSharingOpen}
+        onOpenChange={setGranolaSharingOpen}
+        folders={[...selected].map(
+          (key) =>
+            knownResourcesRef.current.get(key)?.label ??
+            activeShareByKey.get(key)?.externalLabel ??
+            key,
+        )}
+        onConfirm={(history) => {
+          setGranolaSharingOpen(false);
+          void save(history);
+        }}
       />
       <GoogleDriveConnectDisclosure
         open={driveDisclosureOpen}
@@ -708,12 +763,16 @@ function ConnectionSourcesPanel({
   onClearSearch: () => void;
 }) {
   return (
-    <section aria-label={`${providerLabel(connection.provider)} account ${connection.displayName}`}>
+    <section
+      className="rounded-md border border-border"
+      aria-label={`${providerLabel(connection.provider)} account ${connection.displayName}`}
+    >
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <div className="min-w-0 flex-1">
           <PersonalConnectionHeader connection={connection} />
         </div>
         <ConnectionReconnectControls
+          apiKey={connection.provider === 'granola'}
           lastError={connection.lastError}
           busy={busy}
           onReconnect={onReconnect}
@@ -724,6 +783,9 @@ function ConnectionSourcesPanel({
           sourceLoadError={sourceLoadError}
         />
         <PersonalConnectionToolbar
+          onReconnect={
+            connection.lastError || connection.provider === 'granola' ? undefined : onReconnect
+          }
           busy={busy}
           isSourcesLoading={picker.isLoading}
           hasSourceLoadError={Boolean(sourceLoadError)}
@@ -742,8 +804,20 @@ function ConnectionSourcesPanel({
         />
       ) : null}
       <div className="space-y-2.5 border-t border-border px-3 py-3">
-        {compact ? null : <ProviderAccountHint provider={connection.provider} />}
-        {compact ? null : <ProviderSourceHint provider={connection.provider} />}
+        {compact && providerSourceHints[connection.provider] ? (
+          <details className="text-sm text-fg-muted">
+            <summary className="cursor-pointer">Sharing guidance</summary>
+            <div className="mt-2 space-y-2">
+              <ProviderAccountHint provider={connection.provider} />
+              <ProviderSourceHint provider={connection.provider} />
+            </div>
+          </details>
+        ) : (
+          <>
+            <ProviderAccountHint provider={connection.provider} />
+            <ProviderSourceHint provider={connection.provider} />
+          </>
+        )}
         <SourceSearchField
           id={searchInputId}
           inputRef={searchInputRef}
@@ -780,22 +854,26 @@ function ConnectionSourcesPanel({
 }
 
 function ConnectionReconnectControls({
+  apiKey,
   lastError,
   busy,
   onReconnect,
 }: {
+  apiKey: boolean;
   lastError: string | null;
   busy: SourcePickerState['busy'];
   onReconnect: () => void;
 }) {
-  if (!lastError) return null;
+  if (!lastError && !apiKey) return null;
   return (
     <>
-      <span className="rounded-sm border border-destructive/40 px-1.5 py-0.5 text-xs text-destructive">
-        Needs reconnect
-      </span>
+      {lastError ? (
+        <span className="rounded-sm border border-destructive/40 px-1.5 py-0.5 text-xs text-destructive">
+          Needs reconnect
+        </span>
+      ) : null}
       <Button size="sm" variant="outline" disabled={busy !== null} onClick={onReconnect}>
-        {busy === 'reconnect' ? 'Redirecting…' : 'Reconnect'}
+        {apiKey ? 'Replace key' : busy === 'reconnect' ? 'Redirecting…' : 'Reconnect'}
       </Button>
     </>
   );
@@ -833,9 +911,9 @@ function ProviderAccountDeleteConfirmation({
     <section
       id={id}
       aria-label="Confirm provider account deletion"
-      className="flex flex-wrap items-center gap-2 border-t border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
+      className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm"
     >
-      <p role="status" className="min-w-0 flex-1 text-destructive">
+      <p role="status" className="notice-badge">
         Deleting this provider account stops team sync that depends on it.
       </p>
       <Button size="sm" variant="destructive" disabled={busy !== null} onClick={onConfirm}>
@@ -923,7 +1001,7 @@ function SourceResourcePicker({
   onToggle: (resource: ProviderResource) => void;
 }) {
   return (
-    <div data-slot="provider-resource-picker" data-provider={provider}>
+    <div className="space-y-3" data-slot="provider-resource-picker" data-provider={provider}>
       {driveBrowse ? (
         <DriveFolderBreadcrumb crumbs={driveBrowse.crumbs} onCrumb={driveBrowse.onCrumb} />
       ) : null}
@@ -931,6 +1009,7 @@ function SourceResourcePicker({
         <ResourceGroup
           key={group.kind}
           title={group.label}
+          description={resourceKindDescription(group.kind)}
           resources={group.resources}
           selected={selected}
           onToggle={onToggle}
@@ -1018,12 +1097,14 @@ function ProviderSourceHint({ provider }: { provider: string }) {
 
 function ResourceGroup({
   title,
+  description,
   resources,
   selected,
   onToggle,
   onOpen,
 }: {
   title: string;
+  description: string;
   resources: ProviderResource[];
   selected: Set<string>;
   onToggle: (resource: ProviderResource) => void;
@@ -1032,11 +1113,11 @@ function ResourceGroup({
   if (resources.length === 0) return null;
   return (
     <div className="space-y-1">
-      <h3 className="text-xs text-fg-muted">{title}</h3>
+      <h4 className="text-sm font-medium">{title}</h4>
+      <p className="text-xs text-fg-muted">{description}</p>
       <div className="max-h-72 overflow-auto">
         {resources.map((resource) => {
           const key = `${resource.kind}\x00${resource.externalId}`;
-          const description = resourceKindDescription(resource.kind);
           return (
             <div
               key={key}
@@ -1053,9 +1134,6 @@ function ResourceGroup({
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block break-words">{resource.label}</span>
-                  {description ? (
-                    <span className="block break-words text-xs text-fg-muted">{description}</span>
-                  ) : null}
                 </span>
               </label>
               {onOpen ? (
@@ -1121,9 +1199,10 @@ function activeShareToResource(share: ResourceShare | undefined): ProviderResour
 }
 
 interface TeamShareRow {
+  historyDays?: number | undefined;
   share: ResourceShare;
   connection: ProviderConnection & { ownerLabel: string; ownerUserId: string };
-  driveLink?: {
+  sourceLink?: {
     integrationId: string;
     selectionId: string;
     linkedObjectId: string | null;
@@ -1134,11 +1213,19 @@ function sourceKey(share: Pick<ResourceShare, 'resourceKind' | 'externalId'>) {
   return `${share.resourceKind}\x00${share.externalId}`;
 }
 
-function buildSelectedByConnection(rows: TeamShareRow[], activeShareIdSet: Set<string>) {
+function buildSelectedByConnection(
+  rows: TeamShareRow[],
+  activeShareIdSet: Set<string>,
+  choices: Record<string, boolean>,
+  suggestions?: Record<string, Set<string>>,
+) {
   const initial: Record<string, Set<string>> = {};
   for (const row of rows) {
     const selected = (initial[row.connection.id] ??= new Set<string>());
-    if (activeShareIdSet.has(row.share.id)) selected.add(row.share.id);
+    const suggested =
+      !row.share.revokedAt && suggestions?.[row.connection.id]?.has(shareKey(row.share));
+    if (choices[row.share.id] ?? (activeShareIdSet.has(row.share.id) || suggested))
+      selected.add(row.share.id);
   }
   return initial;
 }
@@ -1148,11 +1235,15 @@ export function TeamSourcesUi({
   activeShareIds,
   isAdmin,
   compact = false,
+  suggestions,
+  onSaved,
 }: {
   rows: TeamShareRow[];
   activeShareIds: string[];
   isAdmin: boolean;
   compact?: boolean;
+  suggestions?: Record<string, Set<string>>;
+  onSaved?: (id: string) => void;
 }) {
   const router = useRouter();
   const activeShareIdSet = useMemo(() => new Set(activeShareIds), [activeShareIds]);
@@ -1165,14 +1256,12 @@ export function TeamSourcesUi({
     }
     return owners;
   }, [activeShareIdSet, rows]);
-  const activeSelectedByConnection = useMemo(
-    () => buildSelectedByConnection(rows, activeShareIdSet),
-    [activeShareIdSet, rows],
-  );
-  const [selectedOverrides, setSelectedOverrides] = useState<Record<string, Set<string>>>({});
+  const [historyDays, setHistoryDays] = useState<Record<string, number>>({});
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
   const selectedByConnection = useMemo(
-    () => ({ ...activeSelectedByConnection, ...selectedOverrides }),
-    [activeSelectedByConnection, selectedOverrides],
+    () =>
+      buildSelectedByConnection(rows, activeShareIdSet, choices, isAdmin ? suggestions : undefined),
+    [rows, activeShareIdSet, choices, isAdmin, suggestions],
   );
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -1209,6 +1298,7 @@ export function TeamSourcesUi({
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             providerConnectionId,
+            historyDays: historyDays[providerConnectionId],
             resourceShareIds: [...(selectedByConnection[providerConnectionId] ?? new Set())],
           }),
         });
@@ -1223,7 +1313,15 @@ export function TeamSourcesUi({
           : payload.syncQueued
             ? 'Initial import queued. Older items will be available after the first sync completes.'
             : 'Sources were saved, but the initial import could not be queued. Retry team sync.';
-        setSelectedOverrides({});
+        onSaved?.(providerConnectionId);
+        setChoices((previous) => {
+          const saved = new Set(
+            rows
+              .filter((row) => row.connection.id === providerConnectionId)
+              .map((row) => row.share.id),
+          );
+          return Object.fromEntries(Object.entries(previous).filter(([id]) => !saved.has(id)));
+        });
         return { ok: true };
       },
     });
@@ -1250,7 +1348,7 @@ export function TeamSourcesUi({
             ? 'Save team sync'
             : 'Activate team sync';
         return (
-          <section key={connectionId}>
+          <section key={connectionId} className="overflow-hidden rounded-md border border-border">
             <div className="grid gap-2 border-b border-border px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
               <TeamConnectionHeader connection={connection} />
               <TeamSyncStatus selectedSize={selected.size} hasActiveSources={hasActiveSources} />
@@ -1265,6 +1363,44 @@ export function TeamSourcesUi({
                 </Button>
               ) : null}
             </div>
+            {isAdmin && supportsTeamHistory(connection.provider) ? (
+              <label className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                {connection.provider === 'github'
+                  ? 'Import GitHub history'
+                  : 'Import activity history'}
+                <NativeSelect
+                  className="w-auto"
+                  value={
+                    historyDays[connectionId] ??
+                    groupRows[0]?.historyDays ??
+                    DEFAULT_GITHUB_HISTORY_DAYS
+                  }
+                  disabled={busy !== null}
+                  onChange={(event) => {
+                    const days = Number(event.currentTarget.value);
+                    setHistoryDays((current) => ({ ...current, [connectionId]: days }));
+                  }}
+                >
+                  <option value={0}>New activity only</option>
+                  <option value={7}>Past 7 days</option>
+                  <option value={30}>Past 30 days</option>
+                  <option value={90}>Past 90 days</option>
+                  <option value={365}>Past year</option>
+                  <option value={730}>Past two years</option>
+                </NativeSelect>
+                <span className="text-fg-muted">
+                  Save a longer window to import older activity.
+                </span>
+              </label>
+            ) : null}
+            {connection.provider === 'granola' ? (
+              <p className="px-3 py-2 text-sm text-fg-muted">
+                Activating capture shares summaries and available transcripts with this team,
+                including notes in subfolders. Separate private-note fields and attachments are
+                excluded, but Granola summaries may incorporate private notes. History follows the
+                connection owner’s choice; captured history is retained after disconnect.
+              </p>
+            ) : null}
             <div className="divide-y divide-border">
               {groupRows.map((row) => {
                 const checked = selected.has(row.share.id);
@@ -1274,21 +1410,23 @@ export function TeamSourcesUi({
                     <label className="flex min-w-0 flex-1 items-center gap-2">
                       <input
                         type="checkbox"
-                        disabled={!isAdmin || revoked}
+                        className="size-4 shrink-0 accent-signal"
+                        disabled={!isAdmin || revoked || busy !== null}
                         checked={checked}
                         onChange={() => {
-                          setSelectedOverrides((current) => {
-                            const next = new Set(selected);
-                            if (next.has(row.share.id)) next.delete(row.share.id);
-                            else next.add(row.share.id);
-                            return { ...current, [connectionId]: next };
-                          });
+                          setChoices((current) => ({ ...current, [row.share.id]: !checked }));
                         }}
                       />
-                      <span className="min-w-0 flex-1 truncate">{shareDisplayName(row.share)}</span>
+                      <span className="min-w-0 flex-1 break-words">
+                        {shareDisplayName(row.share)}
+                      </span>
                     </label>
-                    {isAdmin && row.driveLink ? (
-                      <DriveObjectLinkField link={row.driveLink} disabled={busy !== null} />
+                    {isAdmin && row.sourceLink ? (
+                      <SourceObjectLinkField
+                        link={row.sourceLink}
+                        projectOnly={row.connection.provider === 'notion'}
+                        disabled={busy !== null}
+                      />
                     ) : null}
                     {revoked ? (
                       <>
@@ -1301,11 +1439,7 @@ export function TeamSourcesUi({
                             variant="ghost"
                             disabled={busy !== null}
                             onClick={() => {
-                              setSelectedOverrides((current) => {
-                                const next = new Set(selected);
-                                next.delete(row.share.id);
-                                return { ...current, [connectionId]: next };
-                              });
+                              setChoices((current) => ({ ...current, [row.share.id]: false }));
                             }}
                           >
                             Remove
@@ -1324,24 +1458,27 @@ export function TeamSourcesUi({
   );
 }
 
-function DriveObjectLinkField({
+function SourceObjectLinkField({
   link,
   disabled,
+  projectOnly,
 }: {
   link: { integrationId: string; selectionId: string; linkedObjectId: string | null };
   disabled: boolean;
+  projectOnly: boolean;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const trimmed = query.trim();
   const { data } = useQuery<ObjectSearchResponse>({
-    queryKey: queryKeys.objectSearch(trimmed, ''),
+    queryKey: [...queryKeys.objectSearch(trimmed, ''), projectOnly],
     enabled: trimmed.length >= 2 && !disabled && !busy,
     staleTime: 0,
     gcTime: 30_000,
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({ q: trimmed });
+      if (projectOnly) params.set('type', 'project');
       const payload = await readJson<{
         error?: string;
         results?: ObjectSearchResponse['results'];
@@ -1355,10 +1492,10 @@ function DriveObjectLinkField({
     setBusy(true);
     try {
       const result = await notifyAction({
-        id: `drive-link:${link.selectionId}`,
+        id: `source-link:${link.selectionId}`,
         loading: 'Saving object link…',
-        success: linkedObjectId ? 'Linked Drive source' : 'Cleared Drive object link',
-        error: 'Couldn’t update Drive object link',
+        success: linkedObjectId ? 'Linked source' : 'Cleared source object link',
+        error: 'Couldn’t update source object link',
         run: async () => {
           const res = await fetch(
             `/api/integrations/manage/${link.integrationId}/selections/${link.selectionId}`,
@@ -1385,9 +1522,17 @@ function DriveObjectLinkField({
     <span className="relative min-w-[12rem] max-w-xs">
       <span className="flex items-center gap-1">
         <Input
-          aria-label="Link Drive source to a Timeline object"
+          aria-label={
+            projectOnly ? 'Link page to a Timeline project' : 'Link source to a Timeline object'
+          }
           className="h-8 text-xs"
-          placeholder={link.linkedObjectId ? 'Linked · search to replace' : 'Link object'}
+          placeholder={
+            link.linkedObjectId
+              ? 'Linked · search to replace'
+              : projectOnly
+                ? 'Link project'
+                : 'Link object'
+          }
           value={query}
           disabled={disabled || busy}
           onChange={(event) => {

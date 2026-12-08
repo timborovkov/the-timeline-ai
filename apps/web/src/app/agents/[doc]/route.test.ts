@@ -44,6 +44,8 @@ describe('agent markdown routes', () => {
       'Claude Code',
       'Codex',
       'Cursor',
+      'Gemini CLI',
+      'VS Code / GitHub Copilot',
       'Hermes',
       'OpenClaw',
     ]) {

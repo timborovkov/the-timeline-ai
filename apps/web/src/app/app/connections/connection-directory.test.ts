@@ -2,7 +2,6 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import {
-  agentMcpAccessMatchesQuery,
   buildDirectoryProviders,
   connectionsIntegrationIdFallback,
   connectionsTabHref,
@@ -11,9 +10,6 @@ import {
   filterAvailableProviders,
   initialOpenProviderId,
   parseConnectionsLocation,
-  partitionAdvancedMcpCatalog,
-  partitionMcpCatalog,
-  partitionMcpServers,
   providerRowStatus,
   providerStatusLabel,
 } from '@/app/app/connections/connection-directory';
@@ -53,19 +49,51 @@ function model(overrides: Partial<IntegrationsPageModel> = {}): IntegrationsPage
     totalSharedSources: 0,
     hasAnything: true,
     nativeCatalog,
-    mcpCatalogAvailable: [],
     ingestWebhookList: [],
     activeShareIds: [],
     teamSourceRows: [],
     connectedRows: [],
     connectedMembers: [],
     ownedConnections: [],
-    mcpServerRows: [],
     ...overrides,
   };
 }
 
 describe('connection directory helpers', () => {
+  it('opens Granola account details for key replacement while OAuth providers reconnect directly', () => {
+    const directory = buildDirectoryProviders({
+      slackConnections: 0,
+      telegramConnections: 0,
+      model: model({
+        nativeCatalog: [
+          ...nativeCatalog,
+          {
+            id: 'granola',
+            label: 'Granola',
+            description: 'Meeting notes',
+            logo: '/connectors/granola.svg',
+            available: true,
+          },
+        ],
+        ownedConnections: (['granola', 'github'] as const).map((provider) => ({
+          id: `${provider}-account`,
+          provider,
+          displayName: provider,
+          lastError: 'invalid_grant',
+          lastConnectedAt: '2026-11-30T00:00:00.000Z',
+        })),
+      }),
+    });
+    expect(directory.connected.find((provider) => provider.id === 'granola')).toMatchObject({
+      primaryAction: 'open',
+      status: 'attention',
+    });
+    expect(directory.connected.find((provider) => provider.id === 'github')).toMatchObject({
+      primaryAction: 'reconnect',
+      status: 'attention',
+    });
+  });
+
   it('maps attention, team sync, and personal-only connection into one status each', () => {
     expect(providerRowStatus({ attention: true, teamSyncing: true })).toBe('attention');
     expect(providerRowStatus({ attention: false, teamSyncing: true })).toBe('syncing');
@@ -129,80 +157,6 @@ describe('connection directory helpers', () => {
       'Syncing for team',
     );
     expect(directory.connected.find((row) => row.id === 'github')?.statusLabel).toBe('Connected');
-  });
-
-  it('keeps native MCP entries off the Advanced catalog', () => {
-    const partitioned = partitionMcpCatalog(
-      [
-        { id: 'linear', label: 'Linear' },
-        { id: 'notion', label: 'Notion' },
-      ],
-      nativeCatalog,
-    );
-    expect(partitioned.advanced.map((entry) => entry.id)).toEqual(['notion']);
-    expect(partitioned.byProviderId.get('linear')?.map((entry) => entry.id)).toEqual(['linear']);
-  });
-
-  it('counts a native-named MCP server as connected so the provider sheet stays reachable', () => {
-    const directory = buildDirectoryProviders({
-      model: model({
-        mcpServerRows: [
-          {
-            id: 'mcp-linear',
-            name: 'Linear',
-            url: 'https://mcp.linear.app',
-            authType: 'oauth',
-            enabled: true,
-            cachedTools: [],
-            disabledTools: [],
-            toolsCachedAt: null,
-            lastError: null,
-          },
-        ],
-      }),
-      slackConnections: 0,
-      telegramConnections: 0,
-    });
-    expect(directory.connected.map((row) => row.id)).toEqual(['linear']);
-    expect(directory.connected.find((row) => row.id === 'linear')).toMatchObject({
-      kind: 'native',
-      primaryAction: 'open',
-      statusLabel: 'Connected',
-    });
-    expect(directory.available.map((row) => row.id)).toEqual(['telegram', 'slack', 'github']);
-    expect(directory.email.connected).toBe(false);
-
-    const attention = buildDirectoryProviders({
-      model: model({
-        mcpServerRows: [
-          {
-            id: 'mcp-linear',
-            name: 'Linear',
-            url: 'https://mcp.linear.app',
-            authType: 'oauth',
-            enabled: true,
-            cachedTools: [],
-            disabledTools: [],
-            toolsCachedAt: null,
-            lastError: 'token expired',
-          },
-        ],
-      }),
-      slackConnections: 0,
-      telegramConnections: 0,
-    });
-    expect(attention.connected.find((row) => row.id === 'linear')?.statusLabel).toBe(
-      'Needs attention',
-    );
-  });
-
-  it('routes exact-name MCP servers onto the matching provider panel', () => {
-    const partitioned = partitionMcpServers(
-      [{ name: 'Linear' }, { name: 'Custom tools' }],
-      nativeCatalog,
-    );
-    expect(partitioned.advanced.map((entry) => entry.name)).toEqual(['Custom tools']);
-    expect(partitioned.byProviderId.get('linear')?.map((entry) => entry.name)).toEqual(['Linear']);
   });
 
   it('filters available providers by name', () => {
@@ -347,17 +301,7 @@ describe('connection directory helpers', () => {
     expect(
       directoryHashOwnerId('#google-team-sources', [{ id: 'google' }, { id: 'google_drive' }]),
     ).toBe('google');
-    expect(directoryHashOwnerId('#agent-mcp', providers)).toBeNull();
-  });
-
-  it('moves local-only and planned MCP catalog rows into Coming soon', () => {
-    const partitioned = partitionAdvancedMcpCatalog([
-      { id: 'notion', label: 'Notion', status: 'mcp_available' },
-      { id: 'figma', label: 'Figma', status: 'mcp_local' },
-      { id: 'hubspot', label: 'HubSpot', status: 'coming_soon' },
-    ]);
-    expect(partitioned.connectable.map((entry) => entry.id)).toEqual(['notion']);
-    expect(partitioned.comingSoon.map((entry) => entry.id)).toEqual(['figma', 'hubspot']);
+    expect(directoryHashOwnerId('#timeline-mcp', providers)).toBeNull();
   });
 
   it('routes hashes onto Sources, Agent tools, or Developer', () => {
@@ -390,11 +334,11 @@ describe('connection directory helpers', () => {
     ).toEqual({ tab: 'sources', hash: 'github-accounts' });
     expect(
       parseConnectionsLocation({
-        hash: '#agent-mcp',
+        hash: '#timeline-mcp',
         providers,
         connectedRows: [],
       }),
-    ).toEqual({ tab: 'agent', hash: 'agent-mcp' });
+    ).toEqual({ tab: 'agent', hash: 'timeline-mcp' });
     expect(
       parseConnectionsLocation({
         hash: '#webhooks',
@@ -496,33 +440,5 @@ describe('connection directory helpers', () => {
         }),
       }),
     ).toEqual({ tab: 'sources', hash: 'linear' });
-  });
-
-  it('keeps the Agent MCP row when search matches a connectable catalog tool or connected server', () => {
-    const connectable = [
-      { id: 'notion', label: 'Notion', description: 'Workspace pages and databases.' },
-    ];
-    const servers = [{ id: 'srv-1', name: 'Stripe MCP', url: 'https://mcp.stripe.com' }];
-    expect(
-      agentMcpAccessMatchesQuery({
-        query: 'notion',
-        connectable,
-        servers,
-      }),
-    ).toBe(true);
-    expect(
-      agentMcpAccessMatchesQuery({
-        query: 'stripe',
-        connectable,
-        servers,
-      }),
-    ).toBe(true);
-    expect(
-      agentMcpAccessMatchesQuery({
-        query: 'figma',
-        connectable,
-        servers,
-      }),
-    ).toBe(false);
   });
 });

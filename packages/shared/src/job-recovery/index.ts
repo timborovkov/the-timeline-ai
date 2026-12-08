@@ -12,6 +12,7 @@ import {
   rawEvents,
   type Db,
 } from '@timeline/db';
+import type { TeamRole } from '@timeline/db/contracts/workspace-access';
 import type { JobType } from 'bullmq';
 import {
   and,
@@ -23,25 +24,22 @@ import {
   isNotNull,
   isNull,
   lt,
+  ne,
   notExists,
   or,
   sql,
 } from 'drizzle-orm';
 
 import { isProviderCooldownErrorMessage } from '#src/integrations/types.js';
-import { RECOVERY_STALE_AFTER_MS } from '#src/job-recovery/policy.js';
+import {
+  isJobRecoveryKind,
+  RECOVERY_STALE_AFTER_MS,
+  type JobRecoveryKind,
+} from '#src/job-recovery/policy.js';
 import * as queue from '#src/queue/index.js';
 import { rawEventVisibleToUser } from '#src/visibility.js';
 
-type TeamRole = 'owner' | 'admin' | 'member';
-
-export type JobRecoveryKind =
-  | 'transcription'
-  | 'extraction'
-  | 'embedding'
-  | 'document_processing'
-  | 'meeting_finalization'
-  | 'integration_sync';
+export type { JobRecoveryKind } from '#src/job-recovery/policy.js';
 
 export type JobRecoveryArtifactKind =
   | 'raw_event'
@@ -128,7 +126,7 @@ export interface FinishedJobArchiveItem {
   id: string;
   queue: string;
   name: string;
-  kind: JobRecoveryKind | 'overdue_scan' | 'janitor' | 'mcp_health' | 'team_export' | 'suggestions';
+  kind: JobRecoveryKind | 'overdue_scan' | 'janitor' | 'team_export' | 'suggestions';
   artifactKind: JobRecoveryArtifactKind | 'team' | 'suggestion' | null;
   artifactId: string | null;
   label: string;
@@ -168,7 +166,6 @@ interface RecoveryQueues {
   getIntegrationSyncQueue?: () => FailedQueueLike;
   getOverdueScanQueue?: () => FinishedQueueLike;
   getJanitorQueue?: () => FinishedQueueLike;
-  getMcpHealthQueue?: () => FinishedQueueLike;
   getTeamExportQueue?: () => FinishedQueueLike;
   getSuggestionQueue?: () => FinishedQueueLike;
 }
@@ -246,7 +243,6 @@ const queuesDefault: Required<RecoveryQueues> = {
   getDocumentExtractQueue: queue.getDocumentExtractQueue,
   getOverdueScanQueue: queue.getOverdueScanQueue,
   getJanitorQueue: queue.getJanitorQueue,
-  getMcpHealthQueue: queue.getMcpHealthQueue,
   getTeamExportQueue: queue.getTeamExportQueue,
   getSuggestionQueue: queue.getSuggestionQueue,
 };
@@ -615,7 +611,6 @@ async function collectFinishedJobs(
     q.getIntegrationSyncQueue(),
     q.getOverdueScanQueue(),
     q.getJanitorQueue(),
-    q.getMcpHealthQueue(),
     q.getTeamExportQueue(),
     q.getSuggestionQueue(),
   ];
@@ -747,9 +742,6 @@ function archiveIdentity(
   }
   if (queueName === queue.QUEUE_NAMES.janitor) {
     return { kind: 'janitor', artifactKind: null, artifactId: null, label: 'Janitor sweep' };
-  }
-  if (queueName === queue.QUEUE_NAMES.mcpHealth) {
-    return { kind: 'mcp_health', artifactKind: null, artifactId: null, label: 'MCP health' };
   }
   return { kind: 'janitor', artifactKind: null, artifactId: null, label: queueName };
 }
@@ -1067,6 +1059,7 @@ async function collectIntegrationCandidates(
     .where(
       and(
         eq(integrations.teamId, teamId),
+        ne(integrations.provider, 'mcp'),
         or(isNotNull(integrations.lastError), isNotNull(integrationSyncState.lastError)),
       ),
     )
@@ -1662,7 +1655,13 @@ async function assertArtifactVisible(
     const rows = await db
       .select({ id: integrations.id })
       .from(integrations)
-      .where(and(eq(integrations.teamId, teamId), eq(integrations.id, parsed.artifactId)))
+      .where(
+        and(
+          eq(integrations.teamId, teamId),
+          ne(integrations.provider, 'mcp'),
+          eq(integrations.id, parsed.artifactId),
+        ),
+      )
       .limit(1);
     if (!rows[0]) throw new Error('not_found');
     return;
@@ -1785,7 +1784,7 @@ function decodeRecoveryId(id: string): EncodedRecoveryId {
     Buffer.from(id, 'base64url').toString('utf8'),
   ) as Partial<EncodedRecoveryId>;
   if (
-    !isKind(parsed.kind) ||
+    !isJobRecoveryKind(parsed.kind) ||
     !isArtifactKind(parsed.artifactKind) ||
     typeof parsed.artifactId !== 'string'
   ) {
@@ -1802,17 +1801,6 @@ function decodeRecoveryId(id: string): EncodedRecoveryId {
       ? { syncKind: parsed.syncKind }
       : {}),
   };
-}
-
-function isKind(v: unknown): v is JobRecoveryKind {
-  return (
-    v === 'transcription' ||
-    v === 'extraction' ||
-    v === 'embedding' ||
-    v === 'document_processing' ||
-    v === 'meeting_finalization' ||
-    v === 'integration_sync'
-  );
 }
 
 function isArtifactKind(v: unknown): v is JobRecoveryArtifactKind {
@@ -2142,7 +2130,13 @@ async function integrationLabelsByIds(
   const rows = await db
     .select({ id: integrations.id, displayName: integrations.displayName })
     .from(integrations)
-    .where(and(eq(integrations.teamId, teamId), inArray(integrations.id, uniqueIds)));
+    .where(
+      and(
+        eq(integrations.teamId, teamId),
+        ne(integrations.provider, 'mcp'),
+        inArray(integrations.id, uniqueIds),
+      ),
+    );
   return new Map(rows.map((row) => [row.id, row.displayName]));
 }
 

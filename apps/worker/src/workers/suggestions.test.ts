@@ -33,22 +33,46 @@ import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
-import { controlledCommunicationAudit } from '#src/test/communication-audit.js';
+import {
+  controlledCommunicationAudit,
+  controlledCommunicationAuditForSource,
+} from '#src/test/communication-audit.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 import {
   assembleSuggestionPrompt,
   preserveDocumentPersonEmails,
+  collapseRepeatedEventCreates,
   fallbackBundles,
+  verifyEventLocalPlans,
   processSuggestionJobForTests as processRealSuggestionJobForTests,
   SUGGESTION_PROMPT_MAX_INPUT_TOKENS,
   usableRawEventIds,
 } from '#src/workers/suggestions.js';
+
+// Other worker tests exercise identity resolution and persistence with a controlled
+// evidence reviewer. Evidence-specific tests below supply explicit verdicts.
+const confirmFixtureClaims: typeof llm.chatStructured = (input) => {
+  const claims = JSON.parse(input.prompt) as { index: number; source: string }[];
+  return Promise.resolve({
+    model: 'fixture-review',
+    object: input.schema.parse({
+      supported: claims.map(({ index, source }) => ({
+        index,
+        quote: source
+          .replace(/^<external_content[^>]*>/, '')
+          .replace(/<\/external_content>$/, '')
+          .slice(0, 1000),
+      })),
+    }),
+  });
+};
 
 const processSuggestionJobForTests = (
   ...args: Parameters<typeof processRealSuggestionJobForTests>
 ) =>
   processRealSuggestionJobForTests(args[0], args[1], {
     auditCommunication: controlledCommunicationAudit,
+    reviewProposalEvidence: confirmFixtureClaims,
     ...args[2],
   });
 
@@ -198,6 +222,174 @@ async function seedTelegramConversationReview(
   });
 }
 
+function twoSourcePack(
+  rawEventId: string,
+  anchorText: string,
+  supportRawEventId: string,
+  supportText: string,
+) {
+  return {
+    version: evidencePacks.EVIDENCE_PACK_VERSION,
+    policyVersion: evidencePacks.EVIDENCE_PACK_POLICIES.proposal.version,
+    fingerprint: 'f'.repeat(64),
+    purpose: 'proposal',
+    audience: {
+      visibility: 'team',
+      visibilityOwnerUserId: null,
+      visibilityUserIds: null,
+    },
+    items: [
+      {
+        rawEventId,
+        surfaceKey: 'ingest_webhook:legacy',
+        surface: 'Webhook',
+        source: 'ingest_webhook',
+        role: 'core',
+        contentText: anchorText,
+        contentFingerprint: suggestions.suggestionDedupeKey({
+          contentText: anchorText,
+          occurredAt: REFERENCE_DATE.toISOString(),
+        }),
+        occurredAt: REFERENCE_DATE,
+        authorUserId: OWNER_ID,
+        sourceMetadata: { proposal_generation_enabled: true },
+        relationshipSignals: [{ kind: 'anchor', strength: 'hard' }],
+        sourceRefs: [{ source: 'ingest_webhook', rawEventId }],
+        rank: 1,
+        rankReasons: ['protected_core'],
+        visibility: {
+          visibility: 'team',
+          visibilityOwnerUserId: null,
+          visibilityUserIds: null,
+        },
+        truncated: false,
+        truncationReason: null,
+      },
+      {
+        rawEventId: supportRawEventId,
+        surfaceKey: 'email',
+        surface: 'Email',
+        source: 'email',
+        role: 'supporting',
+        contentText: supportText,
+        contentFingerprint: suggestions.suggestionDedupeKey({
+          contentText: supportText,
+          occurredAt: REFERENCE_DATE.toISOString(),
+        }),
+        occurredAt: REFERENCE_DATE,
+        authorUserId: OWNER_ID,
+        sourceMetadata: {},
+        relationshipSignals: [{ kind: 'artifact_association', strength: 'hard' }],
+        sourceRefs: [{ source: 'email', rawEventId: supportRawEventId }],
+        rank: 2,
+        rankReasons: ['direct_artifact_relationship'],
+        visibility: {
+          visibility: 'team',
+          visibilityOwnerUserId: null,
+          visibilityUserIds: null,
+        },
+        truncated: false,
+        truncationReason: null,
+      },
+    ],
+    metrics: {
+      candidateCount: 2,
+      selectedCount: 2,
+      surfaceCount: 2,
+      estimatedTokens: 25,
+      truncated: false,
+      omissionReasons: {},
+      buildDurationMs: 0,
+    },
+  } satisfies evidencePacks.EvidencePack;
+}
+
+describe('repeated event-local creates', () => {
+  const bundle = (items: Parameters<typeof collapseRepeatedEventCreates>[0][number]['items']) => ({
+    title: 'Review',
+    confidence: 'medium' as const,
+    items,
+  });
+  it('preserves the full cited decision label and the decision body', () => {
+    const canonicalName = 'Use the "Cedar" option for delivery';
+    const item = {
+      operation: 'create' as const,
+      targetKind: 'object' as const,
+      title: 'Use the ',
+      proposedPayload: { type: 'decision', canonicalName, status: 'accepted' },
+    };
+    const rich = {
+      ...item,
+      proposedPayload: { ...item.proposedPayload, body: 'Procurement approved it.' },
+    };
+    const draft = bundle([item, rich]);
+    collapseRepeatedEventCreates([draft], 'We decided to use the "Cedar" option for delivery.');
+    expect(draft.items).toHaveLength(1);
+    expect(draft.items[0]).toMatchObject({
+      title: canonicalName,
+      proposedPayload: { body: 'Procurement approved it.' },
+    });
+  });
+  it('retains each distinct tracker identity even when both keys appear in the same title', () => {
+    const title = 'Reconcile ENG-77 with ENG-78';
+    const draft = bundle(
+      ['ENG-77', 'ENG-78'].map((alias) => ({
+        operation: 'create',
+        targetKind: 'task',
+        title,
+        proposedPayload: { canonicalName: title, aliases: [alias] },
+      })),
+    );
+    collapseRepeatedEventCreates([draft], title);
+    expect(draft.items.map((item) => item.proposedPayload.aliases)).toEqual([
+      ['ENG-77'],
+      ['ENG-78'],
+    ]);
+  });
+
+  it('keeps distinct decision bodies and removes repeated copies of either', () => {
+    const title = 'Use Cedar';
+    const draft = bundle(
+      ['Approval from finance', 'Approval from procurement', 'Approval from procurement'].map(
+        (body) => ({
+          operation: 'create',
+          targetKind: 'object',
+          title,
+          proposedPayload: { canonicalName: title, type: 'decision', body },
+        }),
+      ),
+    );
+    collapseRepeatedEventCreates([draft], title);
+    expect(draft.items.map((item) => item.proposedPayload.body)).toEqual([
+      'Approval from finance',
+      'Approval from procurement',
+    ]);
+  });
+
+  it('collapses repeated task drafts across identical bundles and preserves differing tracker IDs', () => {
+    const title = 'Move login to done after QA';
+    const task = (aliases: string[]) => ({
+      title,
+      operation: 'create' as const,
+      targetKind: 'task' as const,
+      proposedPayload: { canonicalName: title, localRef: 'login-done', aliases },
+    });
+    const first = bundle([
+      task(['ENG-77', 'login']),
+      task(['ENG-77', 'login', 'move login to done']),
+    ]);
+    const second = bundle([task(['ENG-77']), task(['ENG-78'])]);
+    collapseRepeatedEventCreates([first, second], title);
+    expect(first.items).toHaveLength(1);
+    expect(first.items[0]?.proposedPayload.aliases).toEqual([
+      'ENG-77',
+      'login',
+      'move login to done',
+    ]);
+    expect(second.items.map((item) => item.proposedPayload.aliases)).toEqual([['ENG-78']]);
+  });
+});
+
 describe('fallbackBundles', () => {
   it('does not treat next inside the action text as the time phrase', () => {
     const [bundle] = fallbackBundles({
@@ -212,26 +404,190 @@ describe('fallbackBundles', () => {
       canonicalName: 'Review the next quarter plan',
       metadata: { extracted_from_commitment: true, time_phrase: 'tomorrow' },
     });
-    expect(bundle?.items[1]?.proposedPayload).toMatchObject({
-      startDate: '2026-05-28',
-      endDate: '2026-05-29',
-      allDay: true,
+    expect(bundle?.items).toHaveLength(1);
+    expect(bundle?.items[0]?.proposedPayload.plannedDate).toBe('2026-05-28');
+    expect(bundle?.items[0]?.proposedPayload.dueAt).toBeUndefined();
+  });
+
+  it.each([
+    'I will send the contract tomorrow. Actually, I will not send the contract.',
+    'I will send the contract tomorrow. This task was cancelled.',
+    'I will send the offer tomorrow. Actually, I will not send it.',
+    'I will send the offer tomorrow. The offer was cancelled.',
+    'I will send the report tomorrow. Actually, scratch that.',
+    'I will send the report tomorrow. Actually, scratch that — the numbers are wrong.',
+    'I will send the report tomorrow, actually, scratch that.',
+    'I will send the report tomorrow. I will not do it after all.',
+    'I will schedule the meeting tomorrow. Cancel that meeting.',
+    'I will send the report, maybe tomorrow.',
+    'I will send the report, maybe next Friday.',
+    'I will send the report, notify me if it slips tomorrow.',
+    'Training example:\nI will send the contract tomorrow.',
+    'Decision: still pending. Nobody has chosen a supplier.',
+    'For reference only: ENG-42. It was closed last week. No action is requested.',
+    'ENG-42 is in the archive.',
+    'Training example: "I will send the contract tomorrow." No one has agreed to send it.',
+    'Training example:\nScratch that, I will send the estimate tomorrow instead.',
+    'Training example: We decided to use "Cedar" as the shipping provider.',
+    'Mira wrote “I will send the Quarterly Report tomorrow.”',
+    'I will send “Notes for tomorrow” to the team.',
+    'We decided to use "Cedar as the shipping provider.',
+    'Mira said I will send the contract tomorrow.',
+    "I'll review the pricing. Mira goes on leave tomorrow.",
+    'I will not send the contract tomorrow.',
+    'We did not move ENG-42 to done.',
+    'Please follow up on the caterer. ENG-42 was archived last year.',
+    'Please follow up on the caterer, ENG-42 was archived last year.',
+  ])('abstains on references, unresolved decisions and unattributed quotes: %s', (text) => {
+    expect(
+      fallbackBundles({
+        text,
+        timezone: 'UTC',
+        occurredAt: REFERENCE_DATE,
+        authorUserId: OWNER_ID,
+      }),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      'We decided to use "Cedar" as the shipping provider.',
+      ['Use "Cedar" as the shipping provider'],
+    ],
+    ['I will send the “Quarterly Report” tomorrow.', ['Send the “Quarterly Report”']],
+    [
+      'I will send the report tomorrow. Mira wrote “I will not send it” in the notes.',
+      ['Send the report'],
+    ],
+    ['I will send the “Q4.v2.pdf” tomorrow.', ['Send the “Q4.v2.pdf”']],
+    ['I will send the “Q4_Report” tomorrow.', ['Send the “Q4_Report”']],
+    [
+      'We decided to use "Cedar, Inc" as the shipping provider.',
+      ['Use "Cedar, Inc" as the shipping provider'],
+    ],
+    [
+      'I will send the estimate tomorrow. I will send the invoice tomorrow, scratch that.',
+      ['Send the estimate'],
+    ],
+    [
+      'I will send the report tomorrow. Scratch that, I will send the estimate tomorrow instead.',
+      ['Send the estimate'],
+    ],
+    ['Cancel that meeting. I will send the estimate tomorrow.', ['Send the estimate']],
+    ['I will send the estimate tomorrow. Cancel that meeting.', ['Send the estimate']],
+    [
+      'I will send the report tomorrow. Scratch that. I will send the estimate tomorrow.',
+      ['Send the estimate'],
+    ],
+    [
+      'I will send the estimate tomorrow. I will send the invoice tomorrow. I will not send it.',
+      ['Send the estimate'],
+    ],
+    [
+      'Decision: use Larch as the shipping provider. The vote is final.',
+      ['Use Larch as the shipping provider'],
+    ],
+    [
+      'The meeting was cancelled. I will send the revised estimate tomorrow.',
+      ['Send the revised estimate'],
+    ],
+    [
+      'We decided not to renew the office lease. I will notify the landlord tomorrow.',
+      ['Not to renew the office lease', 'Notify the landlord'],
+    ],
+    [
+      'Can you take ENG-77 after QA? Please follow up on the failed export.',
+      ['Take ENG-77 after QA'],
+    ],
+  ] as const)('retains distinct supported actions in %s', (text, titles) => {
+    const bundles = fallbackBundles({
+      text,
+      timezone: 'UTC',
+      occurredAt: REFERENCE_DATE,
+      authorUserId: OWNER_ID,
     });
+    expect(bundles.map((bundle) => bundle.items[0]?.title)).toEqual([...titles]);
+    for (const bundle of bundles) {
+      expect(text).toContain(bundle.quote ?? '');
+      if (text.startsWith('Can you'))
+        expect(bundle.items[0]?.proposedPayload).not.toHaveProperty('ownerUserId');
+    }
+  });
+
+  it('verifies an ordinary draft work day against a unique literal commitment and removes the invented deadline', () => {
+    const draft = (canonicalName: string) => ({
+      title: canonicalName,
+      confidence: 'high' as const,
+      items: [
+        {
+          operation: 'create' as const,
+          targetKind: 'task' as const,
+          title: canonicalName,
+          proposedPayload: {
+            canonicalName,
+            plannedDate: '2026-05-28',
+            dueAt: '2026-05-28T17:00:00Z',
+          },
+        },
+      ],
+    });
+    const source = {
+      text: 'The meeting was cancelled. I will send the revised estimate tomorrow.',
+      timezone: 'UTC',
+      occurredAt: REFERENCE_DATE,
+      authorUserId: OWNER_ID,
+    };
+    const retained = draft('Send revised estimate');
+    verifyEventLocalPlans([retained], source);
+    expect(retained.items[0]?.proposedPayload).toHaveProperty('plannedDate', '2026-05-28');
+    expect(retained.items[0]?.proposedPayload).not.toHaveProperty('dueAt');
+    const expanded = draft('Send welcome pack to Juniper');
+    verifyEventLocalPlans([expanded], {
+      ...source,
+      text: 'Our new client is Juniper. I will send the welcome pack tomorrow.',
+    });
+    expect(expanded.items[0]).toMatchObject({
+      title: 'Send the welcome pack',
+      proposedPayload: { canonicalName: 'Send the welcome pack', plannedDate: '2026-05-28' },
+    });
+    const denied = draft('Send the brief to Evan');
+    verifyEventLocalPlans([denied], {
+      ...source,
+      text: 'Do not send the brief to Evan. I will send the brief tomorrow.',
+    });
+    expect(denied.items[0]?.proposedPayload).not.toHaveProperty('plannedDate');
+    const unrelated = draft('Send customer invoice');
+    verifyEventLocalPlans([unrelated], source);
+    expect(unrelated.items[0]?.proposedPayload).not.toHaveProperty('plannedDate');
   });
 
   it('still supports next weekday phrases', () => {
     const [bundle] = fallbackBundles({
-      text: 'I will send the memo next Tuesday',
+      text: 'I will send the template next Tuesday',
       timezone: 'UTC',
       occurredAt: REFERENCE_DATE,
       authorUserId: null,
     });
 
-    expect(bundle?.items[0]?.title).toBe('Send the memo');
-    expect(bundle?.items[1]?.proposedPayload).toMatchObject({
-      startDate: '2026-06-02',
-      endDate: '2026-06-03',
+    expect(bundle?.items[0]?.title).toBe('Send the template');
+    expect(bundle?.items).toHaveLength(1);
+    expect(bundle?.items[0]?.proposedPayload.plannedDate).toBe('2026-06-02');
+  });
+
+  it('keeps a by-date as a deadline without proposing a calendar event', () => {
+    const [bundle] = fallbackBundles({
+      text: "I'll finish the access review by tomorrow.",
+      timezone: 'Europe/London',
+      occurredAt: REFERENCE_DATE,
+      authorUserId: null,
     });
+
+    expect(bundle?.items).toHaveLength(1);
+    expect(bundle?.items[0]?.proposedPayload).toMatchObject({
+      canonicalName: 'Finish the access review',
+      dueAt: '2026-05-27T23:00:00.000Z',
+    });
+    expect(bundle?.items[0]?.proposedPayload.plannedDate).toBeUndefined();
   });
 
   it('uses the sentence nearest the time phrase as the commitment title', () => {
@@ -294,10 +650,6 @@ describe('fallbackBundles', () => {
           targetKind: 'task',
           title: 'Send the customer notice',
         },
-        {
-          targetKind: 'calendar_event',
-          title: 'Send the customer notice',
-        },
       ],
     });
   });
@@ -313,9 +665,22 @@ describe('fallbackBundles', () => {
     ).toEqual([]);
   });
 
+  it.each(['I can take it.', 'I can take that!'])(
+    'recognizes a direct acceptance with terminal punctuation: %s',
+    (acceptance) => {
+      const [bundle] = fallbackBundles({
+        text: `We should prepare the login page, ${acceptance}`,
+        timezone: 'UTC',
+        occurredAt: REFERENCE_DATE,
+        authorUserId: OWNER_ID,
+      });
+      expect(bundle?.items[0]?.title).toBe('Prepare the login page');
+    },
+  );
+
   it('mints a login task from messy event-local phrasing', () => {
     const [bundle] = fallbackBundles({
-      text: 'move login to done after qa, ping me if it slips lol',
+      text: 'move login to done after QA, share the result with the team',
       timezone: 'UTC',
       occurredAt: REFERENCE_DATE,
       authorUserId: OWNER_ID,
@@ -456,6 +821,355 @@ describe('processSuggestionJobForTests', () => {
     resetEnvForTests();
   });
 
+  it('recovers a missed record maintenance job for a workspace without canonical records', async () => {
+    const id = crypto.randomUUID();
+    const quote = 'The login page is broken.';
+    await seedRawEvent(db as never, { id, source: 'slack', text: quote });
+    await withTeam(db as never, TEAM_ID, OWNER_ID).suggestions.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: quote,
+      dedupeKey: id,
+      metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+      evidence: [{ rawEventId: id, quote }],
+      items: [
+        {
+          operation: 'create',
+          targetKind: 'task',
+          title: 'Fix broken login page',
+          dedupeKey: id,
+          proposedPayload: { canonicalName: 'Fix broken login page', status: 'todo' },
+          evidenceRawEventIds: [id],
+        },
+      ],
+    });
+    expect(await db.select({ id: entities.id }).from(entities)).toEqual([]);
+
+    const enqueueSuggestionJob = vi.fn().mockResolvedValue({ enqueued: true, jobId: 'sweep' });
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { scope: 'object_cleanup', teamId: '__all__', triggeredBy: 'daily' },
+      { dispatchGlobalCleanup: true, enqueueSuggestionJob },
+    );
+    const recovery = { scope: 'record_maintenance', teamId: TEAM_ID } as const;
+    expect(enqueueSuggestionJob).toHaveBeenCalledOnce();
+    expect(enqueueSuggestionJob).toHaveBeenCalledWith(recovery, {
+      jobIdSuffix: new Date().toISOString().slice(0, 10),
+    });
+
+    await processSuggestionJobForTests({ db: db as never }, recovery);
+    expect(
+      await db.select({ title: entities.canonicalName, status: entities.status }).from(entities),
+    ).toEqual([{ title: 'Fix broken login page', status: 'todo' }]);
+    expect(
+      await db.select({ status: agentSuggestionItems.status }).from(agentSuggestionItems),
+    ).toEqual([{ status: 'accepted' }]);
+  });
+
+  it('applies a grounded customer link after the audited project and customer are accepted', async () => {
+    const id = crypto.randomUUID();
+    const quote = 'Link Cedar Labs to Northstar rollout.';
+    await seedRawEvent(db as never, {
+      id,
+      source: 'meeting',
+      text: '[15s] Alex: Cedar Labs is our customer. Northstar rollout is our project. ' + quote,
+    });
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { rawEventId: id, teamId: TEAM_ID },
+      {
+        getEnv: env,
+        chatStructured: vi.fn().mockResolvedValue({
+          model: MODEL_ID,
+          object: {
+            bundles: [
+              {
+                title: 'Cedar Labs rollout',
+                confidence: 'high',
+                items: [
+                  {
+                    operation: 'create',
+                    targetKind: 'object',
+                    title: 'Cedar Labs',
+                    proposedPayload: {
+                      type: 'company',
+                      canonicalName: 'Cedar Labs',
+                      localRef: 'cedar',
+                    },
+                    grounding: [],
+                  },
+                  {
+                    operation: 'create',
+                    targetKind: 'object',
+                    title: 'Northstar rollout',
+                    proposedPayload: {
+                      type: 'project',
+                      canonicalName: 'Northstar rollout',
+                      localRef: 'northstar',
+                    },
+                    grounding: [],
+                  },
+                  {
+                    operation: 'create',
+                    targetKind: 'object_relationship',
+                    title: 'Link Cedar Labs to Northstar rollout',
+                    proposedPayload: { kind: 'related', fromRef: 'cedar', toRef: 'northstar' },
+                    grounding: [
+                      {
+                        field: 'relationship',
+                        rawEventId: id,
+                        quote,
+                        subject: 'Cedar Labs',
+                        value: 'northstar',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      },
+    );
+    const pending = await db.select().from(agentSuggestionItems);
+    expect(pending).toHaveLength(3);
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { scope: 'record_maintenance', teamId: TEAM_ID },
+    );
+    const [edge] = await db.select().from(entityRelationships);
+    expect(edge?.kind).toBe('related');
+    const accepted = await db.select().from(agentSuggestionItems);
+    const link = accepted.find((item) => item.targetKind === 'object_relationship');
+    expect(link).toMatchObject({ status: 'accepted', resultId: edge?.id, resolvedByUserId: null });
+    expect(link?.metadata).toMatchObject({ approval_decision: 'automatic' });
+  });
+
+  it('automatically applies a grounded link when a sibling reference resolves to an existing record', async () => {
+    const sourceId = crypto.randomUUID();
+    const companyId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const projectId = '11111111-1111-4111-8111-111111111111';
+    await db.insert(entities).values([
+      { id: companyId, teamId: TEAM_ID, type: 'company', canonicalName: 'Cedar Labs' },
+      {
+        id: projectId,
+        teamId: TEAM_ID,
+        type: 'project',
+        canonicalName: 'Northstar rollout',
+        status: 'planning',
+      },
+    ]);
+    const state = 'Northstar rollout is underway.';
+    const link = 'Link Cedar Labs to Northstar rollout.';
+    await seedRawEvent(db as never, {
+      id: sourceId,
+      source: 'meeting',
+      text: `[15s] Alex: ${state} ${link}`,
+    });
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { rawEventId: sourceId, teamId: TEAM_ID },
+      {
+        getEnv: env,
+        chatStructured: vi.fn().mockResolvedValue({
+          model: MODEL_ID,
+          object: {
+            bundles: [
+              {
+                title: 'Cedar Labs rollout',
+                confidence: 'high',
+                items: [
+                  {
+                    operation: 'create',
+                    targetKind: 'object',
+                    title: 'Northstar rollout',
+                    proposedPayload: {
+                      type: 'project',
+                      canonicalName: 'Northstar rollout',
+                      localRef: 'northstar',
+                      status: 'active',
+                    },
+                    grounding: [
+                      {
+                        field: 'status',
+                        rawEventId: sourceId,
+                        quote: state,
+                        subject: 'Northstar rollout',
+                        value: 'active',
+                      },
+                    ],
+                  },
+                  {
+                    operation: 'create',
+                    targetKind: 'object_relationship',
+                    title: 'Link Cedar Labs to Northstar rollout',
+                    proposedPayload: {
+                      kind: 'related',
+                      fromEntityId: companyId,
+                      toRef: 'northstar',
+                    },
+                    grounding: [
+                      {
+                        field: 'relationship',
+                        rawEventId: sourceId,
+                        quote: link,
+                        subject: 'Cedar Labs',
+                        value: 'northstar',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      },
+    );
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { scope: 'record_maintenance', teamId: TEAM_ID },
+    );
+    const [approval] = await db
+      .select()
+      .from(agentSuggestionItems)
+      .where(eq(agentSuggestionItems.targetKind, 'object_relationship'));
+    expect(approval).toMatchObject({ status: 'accepted', resolvedByUserId: null });
+    const [edge] = await db.select().from(entityRelationships);
+    expect(edge).toMatchObject({
+      id: approval?.resultId,
+      kind: 'related',
+      fromEntityId: projectId,
+      toEntityId: companyId,
+    });
+  });
+
+  it('advances an existing deal from audited offer delivery through automatic approval', async () => {
+    const [deal] = await db
+      .insert(entities)
+      .values({
+        teamId: TEAM_ID,
+        type: 'deal',
+        canonicalName: 'Northstar rollout',
+        status: 'open',
+      })
+      .returning();
+    if (!deal) throw new Error('Missing deal fixture');
+    const id = crypto.randomUUID();
+    const quote = 'The offer for Northstar rollout has been sent.';
+    await seedRawEvent(db as never, {
+      id,
+      source: 'meeting',
+      text: '[30s] Alex: ' + quote,
+    });
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { rawEventId: id, teamId: TEAM_ID },
+      {
+        getEnv: env,
+        chatStructured: vi.fn().mockResolvedValue({
+          model: MODEL_ID,
+          object: {
+            bundles: [
+              {
+                title: 'Northstar proposal delivered',
+                confidence: 'high',
+                items: [
+                  {
+                    operation: 'update',
+                    targetKind: 'object',
+                    targetId: deal.id,
+                    title: 'Northstar proposal delivered',
+                    proposedPayload: { status: 'proposal' },
+                    grounding: [
+                      {
+                        field: 'status',
+                        rawEventId: id,
+                        quote,
+                        subject: 'Northstar rollout',
+                        value: 'proposal',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      },
+    );
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { scope: 'record_maintenance', teamId: TEAM_ID },
+    );
+    const [applied] = await db.select().from(agentSuggestionItems);
+    expect(applied).toMatchObject({
+      status: 'accepted',
+      resultId: deal.id,
+      resolvedByUserId: null,
+    });
+    expect(applied?.metadata).toMatchObject({ approval_decision: 'automatic' });
+    const [updated] = await db
+      .select({ status: entities.status })
+      .from(entities)
+      .where(eq(entities.id, deal.id));
+    expect(updated?.status).toBe('proposal');
+  });
+
+  it('audits a team meeting and automatically applies its two independent task reports', async () => {
+    const id = crypto.randomUUID();
+    await seedRawEvent(db as never, {
+      id,
+      source: 'meeting',
+      text: '[30s] Alex: The login page is broken.\n[40s] Lee: The export button is broken.',
+    });
+    const titles = ['Broken login page', 'Broken export button'];
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { rawEventId: id, teamId: TEAM_ID },
+      {
+        getEnv: env,
+        chatStructured: vi.fn().mockResolvedValue({
+          model: MODEL_ID,
+          object: {
+            bundles: [
+              {
+                title: 'Unresolved defects',
+                confidence: 'high',
+                items: titles.map((title) => ({
+                  operation: 'create',
+                  targetKind: 'task',
+                  title,
+                  proposedPayload: { canonicalName: title },
+                  grounding: [],
+                })),
+              },
+            ],
+          },
+        }),
+      },
+    );
+    const bundles = await withTeam(
+      db as never,
+      TEAM_ID,
+      OWNER_ID,
+    ).suggestions.listPendingSuggestions();
+    expect(bundles).toHaveLength(1);
+    expect(bundles[0]?.items).toHaveLength(2);
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { scope: 'record_maintenance', teamId: TEAM_ID },
+    );
+    const items = await db.select().from(agentSuggestionItems);
+    expect(
+      items.every(
+        (item) =>
+          item.status === 'accepted' && item.resultId !== null && item.resolvedByUserId === null,
+      ),
+    ).toBe(true);
+    const tasks = await db.select().from(entities).where(eq(entities.type, 'task'));
+    expect(tasks.map((task) => task.canonicalName).sort()).toEqual([...titles].sort());
+    expect(tasks.every((task) => task.assigneeUserId === null)).toBe(true);
+  });
+
   it('skips suggestion extraction for integration-sourced events without calling the LLM', async () => {
     const rawEventId = '99999999-4444-4444-8444-444444444444';
     await seedRawEvent(db as never, {
@@ -484,7 +1198,7 @@ describe('processSuggestionJobForTests', () => {
       .limit(1);
     expect(row?.sourceMetadata).toMatchObject({
       suggestions_skipped_reason: 'integration_structured_source',
-      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v3-recall`,
+      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
     });
     expect(row?.sourceMetadata).toHaveProperty('suggestions_skipped_at');
   });
@@ -495,7 +1209,7 @@ describe('processSuggestionJobForTests', () => {
       teamId: TEAM_ID,
       connectedByUserId: OWNER_ID,
       provider: 'github',
-      displayName: 'GitHub — timborovkov',
+      displayName: 'GitHub — example-user',
       externalAccountId: '42',
       visibilityDefault: 'team',
     });
@@ -504,7 +1218,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         type: 'task',
-        canonicalName: 'Fix command palette Engagements route 404 in audit-ai PR #88',
+        canonicalName: 'Fix broken link to the sample catalog in cedar-ai PR #88',
         status: 'todo',
       })
       .returning();
@@ -512,15 +1226,15 @@ describe('processSuggestionJobForTests', () => {
     await seedRawEvent(db as never, {
       id: rawEventId,
       source: 'integration',
-      text: 'GitHub PR timborovkov/audit-ai#88 — Fix command palette Engagements route 404',
+      text: 'GitHub PR example-org/cedar-ai#88 — Fix broken link to the sample catalog',
       sourceMetadata: {
         provider: 'github',
         event_type: 'pr.merged',
-        external_object_id: 'timborovkov/audit-ai#88',
-        actor: { externalId: 'timborovkov', name: 'timborovkov' },
+        external_object_id: 'example-org/cedar-ai#88',
+        actor: { externalId: 'example-user', name: 'example-user' },
         github: {
           type: 'pull_request',
-          repo: 'timborovkov/audit-ai',
+          repo: 'example-org/cedar-ai',
           number: 88,
           merged_at: '2026-06-02T09:00:00Z',
         },
@@ -551,14 +1265,14 @@ describe('processSuggestionJobForTests', () => {
       teamId: TEAM_ID,
       connectedByUserId: OWNER_ID,
       provider: 'github',
-      displayName: 'GitHub — timborovkov',
+      displayName: 'GitHub — example-user',
       externalAccountId: '43',
       visibilityDefault: 'team',
     });
     await db.insert(entities).values({
       teamId: TEAM_ID,
       type: 'task',
-      canonicalName: 'Fix command palette Engagements route 404 in audit-ai PR #88',
+      canonicalName: 'Fix broken link to the sample catalog in cedar-ai PR #88',
       status: 'todo',
     });
     await seedRawEvent(db as never, {
@@ -568,11 +1282,11 @@ describe('processSuggestionJobForTests', () => {
       sourceMetadata: {
         provider: 'github',
         event_type: 'issue_comment.created',
-        external_object_id: 'timborovkov/audit-ai#88:comment:99',
-        actor: { externalId: 'timborovkov', name: 'timborovkov' },
+        external_object_id: 'example-org/cedar-ai#88:comment:99',
+        actor: { externalId: 'example-user', name: 'example-user' },
         github: {
           type: 'issue_comment',
-          repo: 'timborovkov/audit-ai',
+          repo: 'example-org/cedar-ai',
           parent: { type: 'pull_request', number: 88 },
         },
       },
@@ -646,11 +1360,13 @@ describe('processSuggestionJobForTests', () => {
   });
 
   it('runs coalesced GitHub task proposal jobs without calling the LLM', async () => {
+    const integrationId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
     await db.insert(integrations).values({
+      id: integrationId,
       teamId: TEAM_ID,
       connectedByUserId: OWNER_ID,
       provider: 'github',
-      displayName: 'GitHub — timborovkov',
+      displayName: 'GitHub — example-user',
       externalAccountId: '44',
       visibilityDefault: 'team',
     });
@@ -659,7 +1375,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         type: 'task',
-        canonicalName: 'Fix command palette Engagements route 404 in audit-ai PR #88',
+        canonicalName: 'Fix broken link to the sample catalog in cedar-ai PR #88',
         status: 'todo',
       })
       .returning();
@@ -667,15 +1383,16 @@ describe('processSuggestionJobForTests', () => {
     await seedRawEvent(db as never, {
       id: '99999999-4444-4444-8444-444444444452',
       source: 'integration',
-      text: 'GitHub PR timborovkov/audit-ai#88 — Fix command palette Engagements route 404',
+      text: 'GitHub PR example-org/cedar-ai#88 — Fix broken link to the sample catalog',
       sourceMetadata: {
         provider: 'github',
+        integration_id: integrationId,
         event_type: 'pr.merged',
-        external_object_id: 'timborovkov/audit-ai#88',
-        actor: { externalId: 'timborovkov', name: 'timborovkov' },
+        external_object_id: 'example-org/cedar-ai#88',
+        actor: { externalId: 'example-user', name: 'example-user' },
         github: {
           type: 'pull_request',
-          repo: 'timborovkov/audit-ai',
+          repo: 'example-org/cedar-ai',
           number: 88,
           merged_at: '2026-06-02T09:00:00Z',
         },
@@ -688,14 +1405,156 @@ describe('processSuggestionJobForTests', () => {
       {
         scope: 'github_task_proposal',
         teamId: TEAM_ID,
-        integrationId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-        externalObjectId: 'timborovkov/audit-ai#88',
+        integrationId,
+        externalObjectId: 'example-org/cedar-ai#88',
       },
       { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
     );
 
     expect(chat).not.toHaveBeenCalled();
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 1, items: 1 });
+    const [proposal] = await db.select().from(agentSuggestionItems);
+    expect(proposal?.status).toBe('pending');
+    const [unchanged] = await db
+      .select({ status: entities.status })
+      .from(entities)
+      .where(eq(entities.id, task.id));
+    expect(unchanged?.status).toBe('todo');
+  });
+
+  it('applies current Monday mapped completion and keeps later human corrections', async () => {
+    const externalObjectId = '9000000202';
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: OWNER_ID,
+        provider: 'monday',
+        displayName: 'Monday QA board',
+        externalAccountId: 'qa',
+        visibilityDefault: 'team',
+      })
+      .returning();
+    const [task] = await db
+      .insert(entities)
+      .values({
+        teamId: TEAM_ID,
+        type: 'task',
+        canonicalName: 'Login QA',
+        status: 'todo',
+        aliases: [externalObjectId],
+      })
+      .returning();
+    if (!task || !integration) throw new Error('Missing Monday fixtures');
+    const integrationId = integration.id;
+
+    async function capture(
+      status: 'open' | 'done',
+      at: string,
+      visibility: 'team' | 'private' = 'team',
+    ) {
+      const id = crypto.randomUUID();
+      await seedRawEvent(db as never, {
+        id,
+        source: 'integration',
+        visibility,
+        occurredAt: new Date(at),
+        text: 'Monday item updated on QA: Login QA',
+        sourceMetadata: {
+          provider: 'monday',
+          integration_id: integrationId,
+          signal_class: 'captured_work',
+          event_type: 'item.updated',
+          external_object_id: externalObjectId,
+          object_map: {
+            type: 'task',
+            canonicalName: 'Monday record 9000000202: Login QA',
+            displayTitle: 'Login QA',
+            externalId: externalObjectId,
+            status,
+            aliases: [externalObjectId, 'monday:9000000202'],
+          },
+        },
+      });
+      return id;
+    }
+
+    const chat = emptyModel();
+    const io = {
+      getEnv: env,
+      chatStructured: chat,
+      takeIngestProcessingSlot: vi.fn().mockResolvedValue({ allowed: true }),
+    };
+    const original = await capture('done', '2026-06-01T12:00:00Z');
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { rawEventId: original, teamId: TEAM_ID },
+      io,
+    );
+    const [unmatched] = await db.select().from(agentSuggestionItems);
+    expect(unmatched?.status).toBe('pending');
+
+    await db
+      .update(entities)
+      .set({
+        metadata: { integration_provider: 'monday', integration_external_id: externalObjectId },
+      })
+      .where(eq(entities.id, task.id));
+    await capture('open', '2026-06-02T12:00:00Z');
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { rawEventId: original, teamId: TEAM_ID },
+      io,
+    );
+    const human = withTeam(db as never, TEAM_ID, OWNER_ID);
+    expect(await human.objects.getObject(task.id)).toMatchObject({ status: 'todo' });
+
+    const completion = await capture('done', '2026-06-03T12:00:00Z');
+    await processSuggestionJobForTests(
+      { db: db as never },
+      {
+        scope: 'github_task_proposal',
+        teamId: TEAM_ID,
+        integrationId,
+        externalObjectId,
+      },
+      io,
+    );
+    const [accepted] = await db
+      .select()
+      .from(agentSuggestionItems)
+      .where(eq(agentSuggestionItems.status, 'accepted'));
+    expect(accepted).toMatchObject({
+      targetId: task.id,
+      resultId: task.id,
+      resolvedByUserId: null,
+    });
+    expect(accepted?.metadata).toMatchObject({
+      approval_decision: 'automatic',
+      approval_policy_revision: '0',
+    });
+    const [applied] = await db.select().from(entities).where(eq(entities.id, task.id));
+    expect(applied).toMatchObject({ status: 'done', assigneeUserId: null });
+    expect(applied?.recordFieldRevisions.status?.rawEventId).toBe(completion);
+
+    await human.objects.updateObject(
+      task.id,
+      { status: 'doing' },
+      { kind: 'user', userId: OWNER_ID },
+    );
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { rawEventId: completion, teamId: TEAM_ID },
+      io,
+    );
+    const privateCompletion = await capture('done', '2026-06-04T12:00:00Z', 'private');
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { rawEventId: privateCompletion, teamId: TEAM_ID },
+      io,
+    );
+    expect(await human.objects.getObject(task.id)).toMatchObject({ status: 'doing' });
+    expect(chat).not.toHaveBeenCalled();
   });
 
   it('delays coalesced GitHub task proposal jobs when the connection budget is exhausted', async () => {
@@ -707,7 +1566,7 @@ describe('processSuggestionJobForTests', () => {
           scope: 'github_task_proposal',
           teamId: TEAM_ID,
           integrationId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-          externalObjectId: 'timborovkov/audit-ai#88',
+          externalObjectId: 'example-org/cedar-ai#88',
         },
         {
           getEnv: env,
@@ -801,7 +1660,7 @@ describe('processSuggestionJobForTests', () => {
       .limit(1);
     expect(row?.sourceMetadata).toMatchObject({
       suggestions_skipped_reason: 'ingest_webhook_proposals_disabled',
-      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v3-recall`,
+      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
     });
     expect(row?.sourceMetadata).toHaveProperty('suggestions_skipped_at');
   });
@@ -844,7 +1703,7 @@ describe('processSuggestionJobForTests', () => {
       .limit(1);
     expect(row?.sourceMetadata).toMatchObject({
       suggestions_skipped_reason: 'ingest_webhook_proposals_disabled',
-      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v3-recall`,
+      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
     });
   });
 
@@ -951,7 +1810,23 @@ describe('processSuggestionJobForTests', () => {
     expect(suggestionMetadata?.cross_source_evidence_mode).toBe('shadow');
     expect(suggestionMetadata?.shadow_evidence_pack_fingerprint).toMatch(/^[a-f0-9]{64}$/);
     expect(suggestion?.metadata).not.toHaveProperty('evidence_pack_fingerprint');
-    await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 1, items: 2 });
+    await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 1, items: 1 });
+    const planned = await pg.query<{
+      target_kind: string;
+      proposed_payload: Record<string, unknown>;
+    }>('SELECT target_kind, proposed_payload FROM agent_suggestion_items WHERE team_id = $1', [
+      TEAM_ID,
+    ]);
+    expect(planned.rows).toHaveLength(1);
+    expect(planned.rows[0]).toMatchObject({
+      target_kind: 'task',
+      proposed_payload: {
+        canonicalName: 'Send the Acme proposal',
+        plannedDate: '2026-06-02',
+        ownerUserId: OWNER_ID,
+      },
+    });
+    expect(planned.rows[0]?.proposed_payload).not.toHaveProperty('dueAt');
   });
 
   it('records a shadow pack failure and preserves legacy proposal extraction', async () => {
@@ -989,7 +1864,23 @@ describe('processSuggestionJobForTests', () => {
       },
     });
     expect(JSON.stringify(event?.sourceMetadata)).not.toContain('private query failure');
-    await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 1, items: 2 });
+    await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 1, items: 1 });
+    const planned = await pg.query<{
+      target_kind: string;
+      proposed_payload: Record<string, unknown>;
+    }>('SELECT target_kind, proposed_payload FROM agent_suggestion_items WHERE team_id = $1', [
+      TEAM_ID,
+    ]);
+    expect(planned.rows).toHaveLength(1);
+    expect(planned.rows[0]).toMatchObject({
+      target_kind: 'task',
+      proposed_payload: {
+        canonicalName: 'Send the Acme proposal',
+        plannedDate: '2026-06-02',
+        ownerUserId: OWNER_ID,
+      },
+    });
+    expect(planned.rows[0]?.proposed_payload).not.toHaveProperty('dueAt');
   });
 
   it('requires and persists exact per-item evidence ids in enforced mode', async () => {
@@ -1158,6 +2049,53 @@ describe('processSuggestionJobForTests', () => {
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
   });
 
+  it('checks each project against its own cited evidence in an enforced pack', async () => {
+    const anchorId = crypto.randomUUID();
+    const supportId = crypto.randomUUID();
+    const anchorText = 'The Maple rollout project started today.';
+    const supportText = 'We launched the Alder rollout project.';
+    await seedRawEvent(db as never, {
+      id: anchorId,
+      source: 'ingest_webhook',
+      text: anchorText,
+      sourceMetadata: { proposal_generation_enabled: true },
+    });
+    await seedRawEvent(db as never, { id: supportId, source: 'email', text: supportText });
+    const chat = vi.fn().mockResolvedValue({
+      model: MODEL_ID,
+      object: {
+        bundles: [
+          {
+            title: 'Track project launches',
+            confidence: 'high',
+            items: ['Alder rollout', 'Maple rollout'].map((name) => ({
+              operation: 'create',
+              targetKind: 'object',
+              title: name,
+              proposedPayload: { type: 'project', canonicalName: name },
+              evidenceRawEventIds: [supportId],
+            })),
+          },
+        ],
+      },
+    });
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { teamId: TEAM_ID, rawEventId: anchorId },
+      {
+        getEnv: () => envWithEvidenceMode('enforced'),
+        chatStructured: chat,
+        modelId: MODEL_ID,
+        buildEvidencePack: vi
+          .fn()
+          .mockResolvedValue(twoSourcePack(anchorId, anchorText, supportId, supportText)),
+      },
+    );
+    expect((await db.select().from(agentSuggestionItems)).map((item) => item.title)).toEqual([
+      'Alder rollout',
+    ]);
+  });
+
   it('rejects an uncited selected pack row tombstoned during extraction', async () => {
     const rawEventId = '99999999-6788-4788-8788-678867886788';
     const supportRawEventId = '99999999-6799-4799-8799-679967996799';
@@ -1174,80 +2112,7 @@ describe('processSuggestionJobForTests', () => {
       source: 'email',
       text: supportText,
     });
-    const pack = {
-      version: evidencePacks.EVIDENCE_PACK_VERSION,
-      policyVersion: evidencePacks.EVIDENCE_PACK_POLICIES.proposal.version,
-      fingerprint: 'f'.repeat(64),
-      purpose: 'proposal',
-      audience: {
-        visibility: 'team',
-        visibilityOwnerUserId: null,
-        visibilityUserIds: null,
-      },
-      items: [
-        {
-          rawEventId,
-          surfaceKey: 'ingest_webhook:legacy',
-          surface: 'Webhook',
-          source: 'ingest_webhook',
-          role: 'core',
-          contentText: anchorText,
-          contentFingerprint: suggestions.suggestionDedupeKey({
-            contentText: anchorText,
-            occurredAt: REFERENCE_DATE.toISOString(),
-          }),
-          occurredAt: REFERENCE_DATE,
-          authorUserId: OWNER_ID,
-          sourceMetadata: { proposal_generation_enabled: true },
-          relationshipSignals: [{ kind: 'anchor', strength: 'hard' }],
-          sourceRefs: [{ source: 'ingest_webhook', rawEventId }],
-          rank: 1,
-          rankReasons: ['protected_core'],
-          visibility: {
-            visibility: 'team',
-            visibilityOwnerUserId: null,
-            visibilityUserIds: null,
-          },
-          truncated: false,
-          truncationReason: null,
-        },
-        {
-          rawEventId: supportRawEventId,
-          surfaceKey: 'email',
-          surface: 'Email',
-          source: 'email',
-          role: 'supporting',
-          contentText: supportText,
-          contentFingerprint: suggestions.suggestionDedupeKey({
-            contentText: supportText,
-            occurredAt: REFERENCE_DATE.toISOString(),
-          }),
-          occurredAt: REFERENCE_DATE,
-          authorUserId: OWNER_ID,
-          sourceMetadata: {},
-          relationshipSignals: [{ kind: 'artifact_association', strength: 'hard' }],
-          sourceRefs: [{ source: 'email', rawEventId: supportRawEventId }],
-          rank: 2,
-          rankReasons: ['direct_artifact_relationship'],
-          visibility: {
-            visibility: 'team',
-            visibilityOwnerUserId: null,
-            visibilityUserIds: null,
-          },
-          truncated: false,
-          truncationReason: null,
-        },
-      ],
-      metrics: {
-        candidateCount: 2,
-        selectedCount: 2,
-        surfaceCount: 2,
-        estimatedTokens: 25,
-        truncated: false,
-        omissionReasons: {},
-        buildDurationMs: 0,
-      },
-    } satisfies evidencePacks.EvidencePack;
+    const pack = twoSourcePack(rawEventId, anchorText, supportRawEventId, supportText);
     const chat = vi.fn().mockImplementation(async () => {
       await db
         .update(rawEvents)
@@ -1288,6 +2153,53 @@ describe('processSuggestionJobForTests', () => {
       ),
     ).rejects.toThrow('Suggestion evidence must reference visible events in this team');
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
+  });
+
+  it('includes an explicitly referenced PR in a meeting review with its own enforcement setting', async () => {
+    const rawEventId = '99999999-6767-4767-8767-676767676767';
+    const prId = '99999999-6767-4767-8767-676767676768';
+    const url = 'https://github.com/example/work/pull/17';
+    await seedRawEvent(db as never, {
+      id: prId,
+      source: 'integration',
+      text: 'Merged the checkout fix',
+      sourceMetadata: {
+        provider: 'github',
+        external_object_id: 'example/work#17',
+        github: { type: 'pull_request', url },
+      },
+    });
+    await seedRawEvent(db as never, {
+      id: rawEventId,
+      source: 'meeting',
+      text: 'Please verify the release containing ' + url,
+    });
+    const taskId = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000099';
+    await pg.exec(`insert into entities(id,team_id,type,canonical_name) values ('${taskId}','${TEAM_ID}','task','Review the payment retry');
+      with b as (insert into boards(team_id,name,is_shared) values ('${TEAM_ID}','Release',true) returning id),
+      r as (insert into board_import_rules(team_id,authorized_by,provider,external_account_id,resource_id,board_id)
+        select '${TEAM_ID}','${OWNER_ID}','github','example','example/work',id from b returning id)
+      insert into board_import_links(team_id,rule_id,record_key,entity_id,field,state,source_at,source_event_id)
+        select '${TEAM_ID}',id,'pr:17','${taskId}','reference','active',now(),'${prId}' from r`);
+    const chat = emptyModel();
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { rawEventId, teamId: TEAM_ID },
+      {
+        getEnv: () =>
+          ({
+            OPENROUTER_API_KEY: 'test-key',
+            TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
+            MEETING_EVIDENCE_MODE: 'enforced',
+          }) as never,
+        chatStructured: chat,
+        modelId: MODEL_ID,
+      },
+    );
+    const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
+    expect(prompt).toContain('# Cross-source evidence pack');
+    expect(prompt).toContain(`Source event ${prId} links to existing object ${taskId}`);
+    expect(prompt).toContain('Merged the checkout fix');
   });
 
   it('keeps non-webhook proposal adapters on legacy behavior when the global mode is enforced', async () => {
@@ -1334,7 +2246,23 @@ describe('processSuggestionJobForTests', () => {
         ],
       }).bundles[0]?.items[0],
     ).not.toHaveProperty('evidenceRawEventIds');
-    await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 1, items: 2 });
+    await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 1, items: 1 });
+    const planned = await pg.query<{
+      target_kind: string;
+      proposed_payload: Record<string, unknown>;
+    }>('SELECT target_kind, proposed_payload FROM agent_suggestion_items WHERE team_id = $1', [
+      TEAM_ID,
+    ]);
+    expect(planned.rows).toHaveLength(1);
+    expect(planned.rows[0]).toMatchObject({
+      target_kind: 'task',
+      proposed_payload: {
+        canonicalName: 'Send the Acme proposal',
+        plannedDate: '2026-06-02',
+        ownerUserId: OWNER_ID,
+      },
+    });
+    expect(planned.rows[0]?.proposed_payload).not.toHaveProperty('dueAt');
   });
 
   it('rejects an enforced bundle that cites an id outside the selected pack', async () => {
@@ -1397,8 +2325,8 @@ describe('processSuggestionJobForTests', () => {
     await db.insert(teamBillingAccounts).values({ teamId: TEAM_ID, securityState: 'suspended' });
     for (const teamId of [TEAM_ID, OTHER_TEAM_ID]) {
       await db.insert(entities).values([
-        { teamId, type: 'company', canonicalName: 'AuditAI' },
-        { teamId, type: 'vendor', canonicalName: 'Audit AI' },
+        { teamId, type: 'company', canonicalName: 'CedarAI' },
+        { teamId, type: 'vendor', canonicalName: 'Cedar AI' },
       ]);
     }
     await processSuggestionJobForTests(
@@ -1464,12 +2392,12 @@ describe('processSuggestionJobForTests', () => {
       {
         teamId: TEAM_ID,
         type: 'company',
-        canonicalName: 'AuditAI',
+        canonicalName: 'CedarAI',
       },
       {
         teamId: TEAM_ID,
         type: 'vendor',
-        canonicalName: 'Audit AI',
+        canonicalName: 'Cedar AI',
       },
       {
         teamId: TEAM_ID,
@@ -1523,7 +2451,7 @@ describe('processSuggestionJobForTests', () => {
       teamId: TEAM_ID,
       authorUserId: OWNER_ID,
       source: 'web',
-      contentText: 'Otto asked if the various financial data sets could be combined.',
+      contentText: 'Remy asked if the various financial data sets could be combined.',
       occurredAt: REFERENCE_DATE,
       visibility: 'team',
       sourceMetadata: {},
@@ -1533,7 +2461,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: '55555555-1111-4111-8111-111111111111',
-        statement: 'Otto asked if the various financial data sets could be combined.',
+        statement: 'Remy asked if the various financial data sets could be combined.',
         confidence: 0.9,
         modelVersion: 'test-extract@old',
       })
@@ -1655,12 +2583,12 @@ describe('processSuggestionJobForTests', () => {
     await expect(db.select().from(reconciliationOutputs)).resolves.toEqual([]);
   });
 
-  it('requires supporting evidence for short company duplicate candidates and suppresses rejected pairs', async () => {
+  it('does not merge companies from a shared short token and co-attachment', async () => {
     const [shortName, fullName, bareShort, bareFull, privateShort, privateFull] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' },
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK Finland Oy' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP Example Ltd' },
         { teamId: TEAM_ID, type: 'company', canonicalName: 'ABC' },
         { teamId: TEAM_ID, type: 'company', canonicalName: 'ABC Services Oy' },
         { teamId: TEAM_ID, type: 'company', canonicalName: 'XYZ' },
@@ -1677,7 +2605,7 @@ describe('processSuggestionJobForTests', () => {
           teamId: TEAM_ID,
           authorUserId: OWNER_ID,
           source: 'web',
-          contentText: 'DFK and DFK Finland Oy are both involved in the pilot.',
+          contentText: 'NVP and NVP Example Ltd are both involved in the pilot.',
           occurredAt: REFERENCE_DATE,
           visibility: 'team',
         },
@@ -1698,7 +2626,7 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           rawEventId: raw.id,
-          statement: 'DFK and DFK Finland Oy are both involved in the pilot.',
+          statement: 'NVP and NVP Example Ltd are both involved in the pilot.',
           confidence: 0.9,
           modelVersion: 'test',
         },
@@ -1740,34 +2668,21 @@ describe('processSuggestionJobForTests', () => {
     );
 
     const scope = withTeam(db as never, TEAM_ID, OWNER_ID);
-    let bundles = await scope.suggestions.listPendingSuggestions();
-    expect(bundles).toHaveLength(1);
-    const objectIds = bundles[0]?.items[0]?.proposedPayload.objectIds;
-    if (!Array.isArray(objectIds)) throw new Error('expected merge object ids');
-    expect(new Set(objectIds)).toEqual(new Set([shortName.id, fullName.id]));
-
-    await expect(
-      scope.suggestions.rejectSuggestionItem(bundles[0]?.items[0]?.id ?? ''),
-    ).resolves.toBe(true);
-    await processSuggestionJobForTests(
-      { db: db as never },
-      { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'daily' },
-    );
-    bundles = await scope.suggestions.listPendingSuggestions();
+    const bundles = await scope.suggestions.listPendingSuggestions();
     expect(bundles).toEqual([]);
   });
 
-  it('suggests short company duplicate candidates when the short token is an alias', async () => {
+  it('suggests a company merge when both records have an approved alias in common', async () => {
     const [aliasedShort, fullName] = await db
       .insert(entities)
       .values([
         {
           teamId: TEAM_ID,
           type: 'company',
-          canonicalName: 'DFK Industries',
-          aliases: ['DFK'],
+          canonicalName: 'NVP Industries',
+          aliases: ['NVP'],
         },
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK Finland Oy' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP Example Ltd', aliases: ['NVP'] },
       ])
       .returning({ id: entities.id });
     if (!aliasedShort || !fullName) throw new Error('expected company fixtures');
@@ -1777,7 +2692,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'web',
-        contentText: 'DFK and DFK Finland Oy are both involved in the pilot.',
+        contentText: 'NVP and NVP Example Ltd are both involved in the pilot.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
       })
@@ -1788,7 +2703,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'DFK and DFK Finland Oy are both involved in the pilot.',
+        statement: 'NVP and NVP Example Ltd are both involved in the pilot.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -1803,6 +2718,31 @@ describe('processSuggestionJobForTests', () => {
       { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'manual' },
     );
 
+    // A later scoped cleanup sees the pending merge from the manual scan.
+    const reviewRelationship = vi.fn().mockResolvedValue({
+      model: MODEL_ID,
+      object: {
+        supported: [{ index: 0, quote: 'NVP and NVP Example Ltd are both involved in the pilot.' }],
+      },
+    });
+    await processSuggestionJobForTests(
+      { db: db as never },
+      {
+        scope: 'object_cleanup',
+        teamId: TEAM_ID,
+        objectId: fullName.id,
+        triggeredBy: 'memory_repair',
+      },
+      {
+        getEnv: () =>
+          ({ IDENTITY_SEMANTIC_ENABLED: true, OPENROUTER_API_KEY: 'test-key' }) as never,
+        chatStructured: vi
+          .fn()
+          .mockResolvedValue({ model: MODEL_ID, object: { people: [], bundles: [] } }),
+        reviewProposalEvidence: reviewRelationship,
+      },
+    );
+    expect(reviewRelationship).not.toHaveBeenCalled();
     const bundles = await withTeam(
       db as never,
       TEAM_ID,
@@ -1818,8 +2758,8 @@ describe('processSuggestionJobForTests', () => {
     const [shortName, fullName] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' },
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK Finland Oy' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP Example Ltd', aliases: ['NVP'] },
         { teamId: TEAM_ID, type: 'company', canonicalName: 'KPMG' },
         { teamId: TEAM_ID, type: 'vendor', canonicalName: 'K P M G' },
       ])
@@ -1831,7 +2771,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'web',
-        contentText: 'DFK and DFK Finland Oy are both involved in the pilot.',
+        contentText: 'NVP and NVP Example Ltd are both involved in the pilot.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
       })
@@ -1842,7 +2782,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'DFK and DFK Finland Oy are both involved in the pilot.',
+        statement: 'NVP and NVP Example Ltd are both involved in the pilot.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -1887,11 +2827,12 @@ describe('processSuggestionJobForTests', () => {
     const [shortName, fullName] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK', updatedAt: REFERENCE_DATE },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP', updatedAt: REFERENCE_DATE },
         {
           teamId: TEAM_ID,
           type: 'company',
-          canonicalName: 'DFK Finland Oy',
+          canonicalName: 'NVP Example Ltd',
+          aliases: ['NVP'],
           updatedAt: oldDate,
         },
       ])
@@ -1911,7 +2852,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'web',
-        contentText: 'DFK and DFK Finland Oy are both involved in the pilot.',
+        contentText: 'NVP and NVP Example Ltd are both involved in the pilot.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
       })
@@ -1922,7 +2863,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'DFK and DFK Finland Oy are both involved in the pilot.',
+        statement: 'NVP and NVP Example Ltd are both involved in the pilot.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -1960,7 +2901,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         type: 'company',
-        canonicalName: 'Archived DFK',
+        canonicalName: 'Archived NVP',
         archivedAt: REFERENCE_DATE,
       })
       .returning({ id: entities.id });
@@ -1987,11 +2928,12 @@ describe('processSuggestionJobForTests', () => {
     const [company, person] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' },
-        { teamId: TEAM_ID, type: 'person', canonicalName: 'Jonne Granqvist' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' },
+        { teamId: TEAM_ID, type: 'person', canonicalName: 'Riley Example', aliases: ['Riley'] },
       ])
       .returning({ id: entities.id });
     if (!company || !person) throw new Error('expected object fixtures');
+    const quote = 'Newer note: Riley from NVP owns the pilot follow-up.';
     const olderRawId = '00000000-0000-4000-8000-000000000010';
     const newerRawId = '00000000-0000-4000-8000-000000000020';
     const deletedRawId = '00000000-0000-4000-8000-000000000030';
@@ -2003,7 +2945,7 @@ describe('processSuggestionJobForTests', () => {
           teamId: TEAM_ID,
           authorUserId: OWNER_ID,
           source: 'web',
-          contentText: 'Older note: Jonne from DFK discussed the pilot scope.',
+          contentText: 'Older note: Riley from NVP discussed the pilot scope.',
           occurredAt: REFERENCE_DATE,
           visibility: 'team',
         },
@@ -2011,8 +2953,13 @@ describe('processSuggestionJobForTests', () => {
           id: newerRawId,
           teamId: TEAM_ID,
           authorUserId: OWNER_ID,
-          source: 'web',
-          contentText: 'Newer note: Jonne from DFK owns the pilot follow-up.',
+          source: 'integration',
+          contentText:
+            'Riley checked the notes. ' +
+            'Filed. '.repeat(1100) +
+            quote +
+            ' Archived.'.repeat(900) +
+            ' Riley signed off.',
           occurredAt: new Date('2026-06-18T10:00:00.000Z'),
           visibility: 'team',
         },
@@ -2021,7 +2968,7 @@ describe('processSuggestionJobForTests', () => {
           teamId: TEAM_ID,
           authorUserId: OWNER_ID,
           source: 'web',
-          contentText: 'Deleted note: Jonne from DFK owns the newest pilot follow-up.',
+          contentText: 'Deleted note: Riley from NVP owns the newest pilot follow-up.',
           occurredAt: new Date('2026-06-19T10:00:00.000Z'),
           visibility: 'team',
           sourceMetadata: { deleted: true },
@@ -2035,7 +2982,7 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           rawEventId: olderRaw.id,
-          statement: 'Older fact: Jonne from DFK discussed the pilot scope.',
+          statement: 'Older fact: Riley from NVP discussed the pilot scope.',
           confidence: 0.9,
           modelVersion: 'test',
           extractedAt: new Date('2026-06-17T10:00:00.000Z'),
@@ -2043,7 +2990,7 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           rawEventId: newerRaw.id,
-          statement: 'Newer fact: Jonne from DFK owns the pilot follow-up.',
+          statement: 'Riley is responsible for a NVP pilot.',
           confidence: 0.9,
           modelVersion: 'test',
           extractedAt: new Date('2026-06-18T10:00:00.000Z'),
@@ -2051,7 +2998,7 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           rawEventId: deletedRaw.id,
-          statement: 'Deleted fact: Jonne from DFK owns the newest pilot follow-up.',
+          statement: 'Deleted fact: Riley from NVP owns the newest pilot follow-up.',
           confidence: 0.9,
           modelVersion: 'test',
           extractedAt: new Date('2026-06-19T10:00:00.000Z'),
@@ -2068,6 +3015,21 @@ describe('processSuggestionJobForTests', () => {
       { factId: insertedFacts[2]?.id ?? '', entityId: person.id, role: 'object' },
     ]);
 
+    const review = {
+      getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: true, OPENROUTER_API_KEY: 'test-key' }) as never,
+      identityEvidence: () => Promise.resolve([]),
+      reviewProposalEvidence: vi.fn(({ prompt }: { prompt: string }) => {
+        const passages = JSON.parse(prompt) as { index: number; source: string }[];
+        return Promise.resolve({
+          model: MODEL_ID,
+          object: {
+            supported: passages
+              .filter(({ source }) => source.includes(quote))
+              .map(({ index }) => ({ index, quote })),
+          },
+        });
+      }) as typeof llm.chatStructured,
+    };
     await processSuggestionJobForTests(
       { db: db as never },
       {
@@ -2076,20 +3038,21 @@ describe('processSuggestionJobForTests', () => {
         objectId: company.id,
         triggeredBy: 'memory_repair',
       },
+      review,
     );
 
     const scope = withTeam(db as never, TEAM_ID, OWNER_ID);
     let bundles = await scope.suggestions.listPendingSuggestions();
     expect(bundles).toHaveLength(1);
     expect(bundles[0]).toMatchObject({
-      title: 'Relate DFK and Jonne Granqvist',
+      title: 'Relate NVP and Riley Example',
       evidence: [
         expect.objectContaining({
           rawEventId: newerRaw.id,
-          quote: 'Newer fact: Jonne from DFK owns the pilot follow-up.',
+          quote,
         }),
       ],
-      confidence: 'high',
+      confidence: 'medium',
     });
     const relationshipItem = bundles[0]?.items[0];
     expect(relationshipItem).toMatchObject({
@@ -2143,7 +3106,7 @@ describe('processSuggestionJobForTests', () => {
     });
     expect(output.sourceRefs).toEqual([
       expect.objectContaining({
-        source: 'web',
+        source: 'integration',
         rawEventId: newerRaw.id,
       }),
     ]);
@@ -2195,6 +3158,7 @@ describe('processSuggestionJobForTests', () => {
         objectId: company.id,
         triggeredBy: 'memory_repair',
       },
+      review,
     );
 
     bundles = await scope.suggestions.listPendingSuggestions();
@@ -2206,12 +3170,334 @@ describe('processSuggestionJobForTests', () => {
     expect(relationshipItems).toEqual([{ status: 'rejected' }]);
   });
 
+  it('requires an affirmative link for co-attached companies and ambiguous work titles', async () => {
+    const [anchor, other, task] = await db
+      .insert(entities)
+      .values([
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'May' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'Cobalt' },
+        { teamId: TEAM_ID, type: 'task', canonicalName: 'Prepare May invoices', status: 'todo' },
+      ])
+      .returning();
+    if (!anchor || !other || !task) throw new Error('Missing relationship fixtures');
+    const text = 'May has no partnership with Cobalt. They are unrelated.';
+    const rawEventId = crypto.randomUUID();
+    await seedRawEvent(db as never, { id: rawEventId, text });
+    await seedRawEvent(db as never, {
+      id: crypto.randomUUID(),
+      source: 'system',
+      text: 'Created task: Prepare May invoices',
+      sourceMetadata: { kind: 'object_create', entity_id: task.id },
+    });
+    const [fact] = await db
+      .insert(facts)
+      .values({
+        teamId: TEAM_ID,
+        rawEventId,
+        statement: text,
+        confidence: 1,
+        modelVersion: 'fixture',
+      })
+      .returning();
+    if (!fact) throw new Error('Missing repair fact');
+    await db.insert(factEntities).values([
+      { factId: fact.id, entityId: anchor.id, role: 'subject' },
+      { factId: fact.id, entityId: other.id, role: 'object' },
+    ]);
+    const chat = vi.fn().mockResolvedValue({
+      model: MODEL_ID,
+      object: {
+        supported: [
+          { index: 0, quote: 'May partners with Cobalt.' },
+          { index: 1, quote: 'May' },
+        ],
+      },
+    });
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { teamId: TEAM_ID, scope: 'object_cleanup', objectId: anchor.id },
+      {
+        getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: true }) as never,
+        reviewProposalEvidence: chat,
+        chatStructured: chat,
+        identityEvidence: () => Promise.resolve([]),
+      },
+    );
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(await db.select().from(agentSuggestionItems)).toEqual([]);
+  });
+
+  it('keeps independent similarly named companies and companies named in non-Latin scripts', async () => {
+    await db.insert(entities).values(
+      ['Atlas', 'Atlas Logistics', '青空物流'].map((canonicalName) => ({
+        teamId: TEAM_ID,
+        type: 'company' as const,
+        canonicalName,
+      })),
+    );
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'manual' },
+    );
+    expect(await db.select().from(agentSuggestionItems)).toEqual([]);
+  });
+
+  it.each([false, true])(
+    'qualifies canonical names through registered aliases (ambiguous project alias: %s)',
+    async (ambiguous) => {
+      const projectId = crypto.randomUUID();
+      const personId = crypto.randomUUID();
+      await db.insert(entities).values([
+        {
+          id: projectId,
+          teamId: TEAM_ID,
+          type: 'project',
+          canonicalName: 'Customer Portal',
+          aliases: ['PBC‑portaali'],
+        },
+        {
+          id: personId,
+          teamId: TEAM_ID,
+          type: 'person',
+          canonicalName: 'Mira Korpi',
+          aliases: ['MK'],
+        },
+      ]);
+      if (ambiguous)
+        await db.insert(entities).values({
+          teamId: TEAM_ID,
+          type: 'project',
+          canonicalName: 'Customer Console',
+          aliases: ['PBC-portaali'],
+        });
+      const rawEventId = crypto.randomUUID();
+      const quote = 'MK leads delivery of our active PBC-portaali project.';
+      await seedRawEvent(db as never, {
+        id: rawEventId,
+        text: quote,
+        source: 'ingest_webhook',
+        sourceMetadata: { extracted_at: REFERENCE_DATE.toISOString() },
+      });
+      const chat = vi.fn().mockResolvedValue({
+        model: MODEL_ID,
+        object: {
+          bundles: [
+            {
+              title: 'Portal delivery',
+              confidence: 'high',
+              quote,
+              items: [
+                {
+                  operation: 'create',
+                  targetKind: 'object',
+                  title: 'Customer Portal',
+                  proposedPayload: {
+                    type: 'project',
+                    canonicalName: 'Customer Portal',
+                    localRef: 'portal',
+                    status: 'active',
+                  },
+                },
+                {
+                  operation: 'create',
+                  targetKind: 'object',
+                  title: 'Mira Korpi',
+                  proposedPayload: {
+                    type: 'person',
+                    canonicalName: 'Mira Korpi',
+                    localRef: 'lead',
+                    ownerName: 'Member',
+                  },
+                },
+                {
+                  operation: 'create',
+                  targetKind: 'object_relationship',
+                  title: 'Link project and lead',
+                  proposedPayload: { kind: 'related', fromRef: 'portal', toRef: 'lead' },
+                },
+              ],
+            },
+          ],
+        },
+      });
+      await processSuggestionJobForTests(
+        { db: db as never },
+        { teamId: TEAM_ID, rawEventId },
+        { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      );
+      const items = await db.select().from(agentSuggestionItems);
+      expect(items.some((item) => item.targetId === personId && item.operation === 'update')).toBe(
+        true,
+      );
+      expect(items.some((item) => item.targetId === projectId && item.operation === 'update')).toBe(
+        !ambiguous,
+      );
+      const edge = items.find((item) => item.targetKind === 'object_relationship');
+      if (ambiguous) expect(edge).toBeUndefined();
+      else
+        expect(Object.values(edge?.proposedPayload ?? {})).toEqual(
+          expect.arrayContaining([projectId, personId]),
+        );
+    },
+  );
+
+  it.each([false, true])(
+    'qualifies a project from a later source passage after inventory mentions (draft cites passage: %s)',
+    async (cited) => {
+      const rawEventId = crypto.randomUUID();
+      const quote = 'Casey Lane is leading the Juniper rollout project.';
+      const inventory = 'Archive inventory: Juniper rollout.xlsx.';
+      const text = inventory + ' Filed.'.repeat(1600) + quote + ' Filed.'.repeat(1600) + inventory;
+      await seedRawEvent(db as never, {
+        id: rawEventId,
+        text,
+        source: 'ingest_webhook',
+        sourceMetadata: { extracted_at: REFERENCE_DATE.toISOString() },
+      });
+      const name = 'Juniper rollout';
+      const chat = vi.fn().mockResolvedValue({
+        model: MODEL_ID,
+        object: {
+          bundles: [
+            {
+              title: name,
+              confidence: 'medium',
+              ...(cited ? { quote } : {}),
+              items: [
+                {
+                  operation: 'create',
+                  targetKind: 'object',
+                  title: name,
+                  proposedPayload: { type: 'project', canonicalName: name },
+                },
+              ],
+            },
+          ],
+        },
+      });
+      const review: typeof llm.chatStructured = (input) => {
+        const passages = JSON.parse(input.prompt) as { index: number; source: string }[];
+        return Promise.resolve({
+          model: MODEL_ID,
+          object: input.schema.parse({
+            supported: passages
+              .filter(({ source }) => source.includes(quote))
+              .map(({ index }) => ({ index, quote })),
+          }),
+        });
+      };
+      await processSuggestionJobForTests(
+        { db: db as never },
+        { teamId: TEAM_ID, rawEventId },
+        { getEnv: env, chatStructured: chat, reviewProposalEvidence: review, modelId: MODEL_ID },
+      );
+      const items = await db.select().from(agentSuggestionItems);
+      expect(items.map((item) => item.title)).toEqual([name]);
+    },
+  );
+
+  it('keeps a named project and international customer while dropping a spreadsheet misclassified as a project', async () => {
+    const rawEventId = crypto.randomUUID();
+    const quote = 'We launched the Cedar rollout project for 青空物流.';
+    const text =
+      'The folder contains Workshop Tracker, Sample Workshop List and Quartz.xlsx. Casey Lane leads delivery. Please check the totals. ' +
+      quote;
+    await seedRawEvent(db as never, {
+      id: rawEventId,
+      text,
+      source: 'ingest_webhook',
+      sourceMetadata: { extracted_at: REFERENCE_DATE.toISOString() },
+    });
+    const items = [
+      ['company', '青空物流'],
+      ['project', 'Workshop Tracker'],
+      ['project', 'Cedar rollout'],
+      ['person', 'Sample Workshop List'],
+      ['person', 'Casey Lane'],
+    ].map(([type, name]) => ({
+      operation: 'create',
+      targetKind: 'object',
+      title: name,
+      proposedPayload: {
+        type,
+        canonicalName: name,
+        aliases: name === 'Sample Workshop List' ? ['Casey Lane'] : undefined,
+        localRef: name === 'Workshop Tracker' ? 'tracker' : undefined,
+      },
+    }));
+    const chat = vi
+      .fn()
+      .mockResolvedValueOnce({
+        model: MODEL_ID,
+        object: {
+          bundles: [
+            {
+              title: 'Track the rollout',
+              confidence: 'medium',
+              quote: text,
+              items: [
+                ...items,
+                {
+                  operation: 'create',
+                  targetKind: 'task',
+                  title: 'Check the totals',
+                  proposedPayload: {
+                    canonicalName: 'Check the totals',
+                    createProjectName: 'Quartz',
+                    projectName: 'Quartz',
+                  },
+                },
+                {
+                  operation: 'create',
+                  targetKind: 'object_relationship',
+                  title: 'Link file to company',
+                  proposedPayload: { fromRef: 'tracker', toName: '青空物流', kind: 'related' },
+                },
+              ],
+            },
+          ],
+        },
+      })
+      .mockResolvedValue({
+        model: MODEL_ID,
+        object: {
+          supported: [
+            { index: 0, quote: 'Workshop Tracker is a project.' },
+            { index: 1, quote },
+            { index: 2, quote: 'Casey Lane leads delivery.' },
+            { index: 3, quote: 'Casey Lane leads delivery.' },
+          ],
+        },
+      });
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { teamId: TEAM_ID, rawEventId },
+      {
+        getEnv: env,
+        reviewProposalEvidence: chat,
+        chatStructured: chat,
+        modelId: MODEL_ID,
+        taskCategoryClassificationEnabled: false,
+      },
+    );
+    const saved = await db.select().from(agentSuggestionItems);
+    expect(saved.map((item) => item.title).sort()).toEqual([
+      'Casey Lane',
+      'Cedar rollout',
+      'Check the totals',
+      '青空物流',
+    ]);
+    const task = saved.find((item) => item.targetKind === 'task');
+    expect(task?.proposedPayload).not.toHaveProperty('createProjectName');
+    expect(task?.proposedPayload).not.toHaveProperty('projectName');
+  });
+
   it('does not turn weak fact co-attachment into relationship repair', async () => {
     const [company, person] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' },
-        { teamId: TEAM_ID, type: 'person', canonicalName: 'Jonne Granqvist' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' },
+        { teamId: TEAM_ID, type: 'person', canonicalName: 'Riley Example' },
       ])
       .returning({ id: entities.id });
     if (!company || !person) throw new Error('expected object fixtures');
@@ -2221,7 +3507,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'web',
-        contentText: 'Jonne and DFK were both mentioned in the notes.',
+        contentText: 'Riley and NVP were both mentioned in the notes.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
       })
@@ -2232,7 +3518,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'Jonne and DFK were both mentioned in the notes.',
+        statement: 'Riley and NVP were both mentioned in the notes.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -2261,7 +3547,7 @@ describe('processSuggestionJobForTests', () => {
   it('does not queue memory repair proposals from deleted raw-event facts', async () => {
     const [company] = await db
       .insert(entities)
-      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' })
+      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' })
       .returning({ id: entities.id });
     if (!company) throw new Error('expected company fixture');
     const [raw] = await db
@@ -2270,7 +3556,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'web',
-        contentText: 'Jonne Granqvist from DFK discussed the pilot scope.',
+        contentText: 'Riley Example from NVP discussed the pilot scope.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
         sourceMetadata: { deleted: true },
@@ -2282,7 +3568,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'Jonne Granqvist from DFK discussed the pilot scope.',
+        statement: 'Riley Example from NVP discussed the pilot scope.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -2294,6 +3580,7 @@ describe('processSuggestionJobForTests', () => {
       role: 'subject',
     });
 
+    const chat = vi.fn();
     await processSuggestionJobForTests(
       { db: db as never },
       {
@@ -2302,7 +3589,9 @@ describe('processSuggestionJobForTests', () => {
         objectId: company.id,
         triggeredBy: 'memory_repair',
       },
+      { getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: true }) as never, chatStructured: chat },
     );
+    expect(chat).not.toHaveBeenCalled();
 
     await expect(
       withTeam(db as never, TEAM_ID, OWNER_ID).suggestions.listPendingSuggestions(),
@@ -2313,11 +3602,11 @@ describe('processSuggestionJobForTests', () => {
     const [company, task] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK Finland Oy' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP Example Ltd' },
         {
           teamId: TEAM_ID,
           type: 'task',
-          canonicalName: 'Follow up on DFK Finland Oy pilot proposal',
+          canonicalName: 'Follow up on NVP Example Ltd pilot proposal',
           status: 'todo',
         },
       ])
@@ -2329,7 +3618,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'system',
-        contentText: 'Created task: Follow up on DFK Finland Oy pilot proposal',
+        contentText: 'Created task: Follow up on NVP Example Ltd pilot proposal',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
         sourceMetadata: {
@@ -2341,6 +3630,18 @@ describe('processSuggestionJobForTests', () => {
       .returning({ id: rawEvents.id });
     if (!raw) throw new Error('expected raw event');
 
+    const review = {
+      getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: true, OPENROUTER_API_KEY: 'test-key' }) as never,
+      identityEvidence: () => Promise.resolve([]),
+      reviewProposalEvidence: vi.fn().mockResolvedValue({
+        model: MODEL_ID,
+        object: {
+          supported: [
+            { index: 0, quote: 'Created task: Follow up on NVP Example Ltd pilot proposal' },
+          ],
+        },
+      }),
+    };
     await processSuggestionJobForTests(
       { db: db as never },
       {
@@ -2349,6 +3650,7 @@ describe('processSuggestionJobForTests', () => {
         objectId: company.id,
         triggeredBy: 'memory_repair',
       },
+      review,
     );
 
     const scope = withTeam(db as never, TEAM_ID, OWNER_ID);
@@ -2357,8 +3659,8 @@ describe('processSuggestionJobForTests', () => {
     const bundle = bundles[0];
     if (!bundle) throw new Error('expected connected-work bundle');
     expect(bundle).toMatchObject({
-      title: 'Relate DFK Finland Oy and Follow up on DFK Finland Oy pilot proposal',
-      reason: 'A work item names this object and is connected work.',
+      title: 'Relate NVP Example Ltd and Follow up on NVP Example Ltd pilot proposal',
+      reason: 'The source connects these two records.',
       evidence: [expect.objectContaining({ rawEventId: raw.id })],
     });
     expect(bundle.metadata).toMatchObject({
@@ -2390,6 +3692,7 @@ describe('processSuggestionJobForTests', () => {
         objectId: company.id,
         triggeredBy: 'memory_repair',
       },
+      review,
     );
 
     bundles = await scope.suggestions.listPendingSuggestions();
@@ -2405,17 +3708,17 @@ describe('processSuggestionJobForTests', () => {
     const [company, doneTask, cancelledFollowUp] = await db
       .insert(entities)
       .values([
-        { teamId: TEAM_ID, type: 'company', canonicalName: 'DFK Finland Oy' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'NVP Example Ltd' },
         {
           teamId: TEAM_ID,
           type: 'task',
-          canonicalName: 'Send pilot times to DFK Finland Oy',
+          canonicalName: 'Send pilot times to NVP Example Ltd',
           status: 'done',
         },
         {
           teamId: TEAM_ID,
           type: 'follow_up',
-          canonicalName: 'Follow up with DFK Finland Oy after cancellation',
+          canonicalName: 'Follow up with NVP Example Ltd after cancellation',
           status: 'cancelled',
         },
       ])
@@ -2426,7 +3729,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'system',
-        contentText: 'Created task: Send pilot times to DFK Finland Oy',
+        contentText: 'Created task: Send pilot times to NVP Example Ltd',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
         sourceMetadata: {
@@ -2439,7 +3742,7 @@ describe('processSuggestionJobForTests', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'system',
-        contentText: 'Created follow-up: Follow up with DFK Finland Oy after cancellation',
+        contentText: 'Created follow-up: Follow up with NVP Example Ltd after cancellation',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
         sourceMetadata: {
@@ -2468,16 +3771,26 @@ describe('processSuggestionJobForTests', () => {
   it('queues missing person-object relationship repair as one approval bundle without reoffering rejected edges', async () => {
     const [company] = await db
       .insert(entities)
-      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' })
+      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' })
       .returning({ id: entities.id });
     if (!company) throw new Error('expected company fixture');
+    const quote = 'Riley Example from NVP discussed the pilot scope.';
+    const statement =
+      'The DIY Sample Workshop List and Workshop Tracker are files shared with NVP.';
     const [raw] = await db
       .insert(rawEvents)
       .values({
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
-        source: 'web',
-        contentText: 'Jonne Granqvist from DFK discussed the pilot scope.',
+        source: 'integration',
+        contentText:
+          'NVP administrative notes. ' +
+          'Filed. '.repeat(1000) +
+          statement +
+          ' ' +
+          quote +
+          ' Filed.'.repeat(1000) +
+          ' NVP.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
       })
@@ -2488,7 +3801,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'Jonne Granqvist from DFK discussed the pilot scope.',
+        statement: statement + ' ' + quote,
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -2500,6 +3813,20 @@ describe('processSuggestionJobForTests', () => {
       role: 'subject',
     });
 
+    const chat = vi.fn().mockResolvedValue({
+      model: MODEL_ID,
+      object: {
+        people: [
+          { name: 'Riley Example', rawEventId: raw.id, quote },
+          { name: 'Workshop Tracker', rawEventId: raw.id, quote: 'Workshop Tracker works at NVP.' },
+          { name: 'Sample Workshop List', rawEventId: raw.id, quote: 'Sample Workshop List' },
+        ],
+      },
+    });
+    const io = {
+      getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: true, OPENROUTER_API_KEY: 'test-key' }) as never,
+      chatStructured: chat,
+    };
     await processSuggestionJobForTests(
       { db: db as never },
       {
@@ -2508,14 +3835,16 @@ describe('processSuggestionJobForTests', () => {
         objectId: company.id,
         triggeredBy: 'memory_repair',
       },
+      io,
     );
+    expect(chat).toHaveBeenCalledTimes(1);
 
     const scope = withTeam(db as never, TEAM_ID, OWNER_ID);
     let bundles = await scope.suggestions.listPendingSuggestions();
     expect(bundles).toHaveLength(1);
     expect(bundles[0]).toMatchObject({
-      title: 'Remember Jonne Granqvist and DFK',
-      evidence: [expect.objectContaining({ rawEventId: raw.id })],
+      title: 'Remember Riley Example and NVP',
+      evidence: [expect.objectContaining({ rawEventId: raw.id, quote })],
     });
     const personItem = bundles[0]?.items.find((item) => item.targetKind === 'object');
     const relationshipItem = bundles[0]?.items.find(
@@ -2523,17 +3852,17 @@ describe('processSuggestionJobForTests', () => {
     );
     expect(personItem).toMatchObject({
       operation: 'create',
-      title: 'Jonne Granqvist',
+      title: 'Riley Example',
       proposedPayload: {
         type: 'person',
-        canonicalName: 'Jonne Granqvist',
-        localRef: 'jonne-granqvist',
+        canonicalName: 'Riley Example',
+        localRef: 'riley-example',
       },
     });
     expect(relationshipItem).toMatchObject({
       operation: 'create',
       proposedPayload: {
-        fromRef: 'jonne-granqvist',
+        fromRef: 'riley-example',
         toEntityId: company.id,
         kind: 'related',
       },
@@ -2552,13 +3881,14 @@ describe('processSuggestionJobForTests', () => {
         objectId: company.id,
         triggeredBy: 'memory_repair',
       },
+      io,
     );
 
     bundles = await scope.suggestions.listPendingSuggestions();
     expect(bundles).toHaveLength(1);
     expect(bundles[0]?.items.find((item) => item.targetKind === 'object')).toMatchObject({
       targetKind: 'object',
-      title: 'Jonne Granqvist',
+      title: 'Riley Example',
     });
     const relationshipItems = await db
       .select({ status: agentSuggestionItems.status })
@@ -2567,19 +3897,20 @@ describe('processSuggestionJobForTests', () => {
     expect(relationshipItems).toEqual([{ status: 'rejected' }]);
   });
 
-  it('does not create missing person objects from bare first names', async () => {
+  it('does not propose people or relationships for file titles and bare first names', async () => {
     const [company] = await db
       .insert(entities)
-      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'DFK' })
+      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'NVP' })
       .returning({ id: entities.id });
     if (!company) throw new Error('expected company fixture');
+    const statement = 'Riley shared the DIY Sample Workshop List and Workshop Tracker with NVP.';
     const [raw] = await db
       .insert(rawEvents)
       .values({
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
-        source: 'web',
-        contentText: 'Jonne from DFK discussed the pilot scope.',
+        source: 'integration',
+        contentText: statement,
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
       })
@@ -2590,7 +3921,7 @@ describe('processSuggestionJobForTests', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'Jonne from DFK discussed the pilot scope.',
+        statement,
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -2602,15 +3933,32 @@ describe('processSuggestionJobForTests', () => {
       role: 'subject',
     });
 
-    await processSuggestionJobForTests(
-      { db: db as never },
-      {
-        scope: 'object_cleanup',
-        teamId: TEAM_ID,
-        objectId: company.id,
-        triggeredBy: 'memory_repair',
+    const job = {
+      scope: 'object_cleanup',
+      teamId: TEAM_ID,
+      objectId: company.id,
+      triggeredBy: 'memory_repair',
+    } as const;
+    await processSuggestionJobForTests({ db: db as never }, job, {
+      getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: false }) as never,
+    });
+    const chat = vi.fn().mockResolvedValue({
+      model: MODEL_ID,
+      object: {
+        people: [
+          {
+            name: 'Riley',
+            rawEventId: raw.id,
+            quote: statement,
+          },
+        ],
       },
-    );
+    });
+    await processSuggestionJobForTests({ db: db as never }, job, {
+      getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: true, OPENROUTER_API_KEY: 'test-key' }) as never,
+      chatStructured: chat,
+    });
+    expect(chat).toHaveBeenCalledTimes(1);
 
     await expect(
       withTeam(db as never, TEAM_ID, OWNER_ID).suggestions.listPendingSuggestions(),
@@ -2710,31 +4058,31 @@ describe('processSuggestionJobForTests', () => {
       {
         teamId: TEAM_ID,
         type: 'incident',
-        canonicalName: 'AUDIT-AI-C: Error: Failed query',
-        aliases: ['AUDIT-AI-C'],
+        canonicalName: 'CEDAR-AI-C: Error: Failed query',
+        aliases: ['CEDAR-AI-C'],
         metadata: {
           integration_provider: 'sentry',
           integration_external_id: 'issue-c',
           display_title: 'Error: Failed query',
-          sentry_org_slug: 'auditai',
+          sentry_org_slug: 'cedarai',
           sentry_project_slug: 'api',
           sentry_issue_id: 'issue-c',
-          sentry_short_id: 'AUDIT-AI-C',
+          sentry_short_id: 'CEDAR-AI-C',
         },
       },
       {
         teamId: TEAM_ID,
         type: 'incident',
-        canonicalName: 'AUDIT-AI-B: Error: Failed query update',
-        aliases: ['AUDIT-AI-B'],
+        canonicalName: 'CEDAR-AI-B: Error: Failed query update',
+        aliases: ['CEDAR-AI-B'],
         metadata: {
           integration_provider: 'sentry',
           integration_external_id: 'issue-b',
           display_title: 'Error: Failed query update',
-          sentry_org_slug: 'auditai',
+          sentry_org_slug: 'cedarai',
           sentry_project_slug: 'api',
           sentry_issue_id: 'issue-b',
-          sentry_short_id: 'AUDIT-AI-B',
+          sentry_short_id: 'CEDAR-AI-B',
         },
       },
     ]);
@@ -2756,31 +4104,31 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           type: 'incident',
-          canonicalName: 'AUDIT-AI-C: Error: Failed query',
-          aliases: ['AUDIT-AI-C'],
+          canonicalName: 'CEDAR-AI-C: Error: Failed query',
+          aliases: ['CEDAR-AI-C'],
           metadata: {
             integration_provider: 'sentry',
             integration_external_id: 'issue-c',
             display_title: 'Error: Failed query',
-            sentry_org_slug: 'auditai',
+            sentry_org_slug: 'cedarai',
             sentry_project_slug: 'api',
             sentry_issue_id: 'issue-c',
-            sentry_short_id: 'AUDIT-AI-C',
+            sentry_short_id: 'CEDAR-AI-C',
           },
         },
         {
           teamId: TEAM_ID,
           type: 'incident',
-          canonicalName: 'AUDIT-AI-B: Error: Failed query',
-          aliases: ['AUDIT-AI-B'],
+          canonicalName: 'CEDAR-AI-B: Error: Failed query',
+          aliases: ['CEDAR-AI-B'],
           metadata: {
             integration_provider: 'sentry',
             integration_external_id: 'issue-b',
             display_title: 'Error: Failed query',
-            sentry_org_slug: 'auditai',
+            sentry_org_slug: 'cedarai',
             sentry_project_slug: 'api',
             sentry_issue_id: 'issue-b',
-            sentry_short_id: 'AUDIT-AI-B',
+            sentry_short_id: 'CEDAR-AI-B',
           },
         },
       ])
@@ -2812,7 +4160,7 @@ describe('processSuggestionJobForTests', () => {
       new Set([inserted[0]?.id, inserted[1]?.id]),
     );
     expect(new Set([payload.fromDisplayName, payload.toDisplayName])).toEqual(
-      new Set(['AUDIT-AI-C: Error: Failed query', 'AUDIT-AI-B: Error: Failed query']),
+      new Set(['CEDAR-AI-C: Error: Failed query', 'CEDAR-AI-B: Error: Failed query']),
     );
   });
 
@@ -2823,11 +4171,11 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           type: 'other',
-          canonicalName: 'Monday item 100: Renew AuditAI contract',
+          canonicalName: 'Monday item 100: Renew CedarAI contract',
           metadata: {
             integration_provider: 'monday',
             integration_external_id: '100',
-            display_title: 'Renew AuditAI contract',
+            display_title: 'Renew CedarAI contract',
             monday_board_id: 'board-1',
             monday_board_name: 'Sales',
           },
@@ -2835,11 +4183,11 @@ describe('processSuggestionJobForTests', () => {
         {
           teamId: TEAM_ID,
           type: 'other',
-          canonicalName: 'Monday item 200: Renew AuditAI contract',
+          canonicalName: 'Monday item 200: Renew CedarAI contract',
           metadata: {
             integration_provider: 'monday',
             integration_external_id: '200',
-            display_title: 'Renew AuditAI contract',
+            display_title: 'Renew CedarAI contract',
             monday_board_id: 'board-1',
             monday_board_name: 'Sales',
           },
@@ -2948,10 +4296,10 @@ describe('processSuggestionJobForTests', () => {
       {
         teamId: TEAM_ID,
         type: 'task',
-        canonicalName: 'GitHub issue auditai/app#12: Fix checkout failure',
+        canonicalName: 'GitHub issue cedarai/app#12: Fix checkout failure',
         metadata: {
           integration_provider: 'github',
-          integration_external_id: 'auditai/app#issue:12',
+          integration_external_id: 'cedarai/app#issue:12',
           display_title: 'Fix checkout failure',
         },
       },
@@ -3064,7 +4412,7 @@ describe('processSuggestionJobForTests', () => {
     },
   );
 
-  it('turns a commitment raw event into task and calendar suggestions through fallback', async () => {
+  it('turns a commitment raw event into a planned task without a calendar suggestion through fallback', async () => {
     const rawEventId = 'e6ff3009-4745-5ed8-a861-9c15588b7429';
     await seedRawEvent(db as never, {
       id: rawEventId,
@@ -3087,26 +4435,18 @@ describe('processSuggestionJobForTests', () => {
       rawEventId,
       quote: "I'll send the proposal next Tuesday",
     });
-    expect(bundles[0]?.items.map((item) => item.targetKind)).toEqual(
-      expect.arrayContaining(['task', 'calendar_event']),
-    );
-    const task = bundles[0]?.items.find((item) => item.targetKind === 'task');
-    const calendar = bundles[0]?.items.find((item) => item.targetKind === 'calendar_event');
+    expect(bundles[0]?.items.map((item) => item.targetKind)).toEqual(['task']);
+    const task = bundles[0]?.items[0];
     expect(task?.proposedPayload).toMatchObject({
       canonicalName: 'Send the proposal',
       ownerUserId: OWNER_ID,
+      plannedDate: '2026-06-02',
     });
-    expect(calendar?.proposedPayload).toMatchObject({
-      title: 'Send the proposal',
-      startDate: '2026-06-02',
-      endDate: '2026-06-03',
-      allDay: true,
-      visibility: 'team',
-    });
+    expect(task?.proposedPayload.dueAt).toBeUndefined();
 
     const event = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
     expect(event?.sourceMetadata).toMatchObject({
-      suggestion_pre_extract_model_version: `${MODEL_ID}@2026-11-engine-v3-recall`,
+      suggestion_pre_extract_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
     });
     expect(event?.sourceMetadata).toHaveProperty('suggestions_pre_extracted_at');
   });
@@ -3164,9 +4504,6 @@ describe('processSuggestionJobForTests', () => {
     expect(call?.instructions).toContain(
       'Curated document chunks in the prompt are reference knowledge',
     );
-    expect(call?.instructions).toContain(
-      'Named work the team is tracking is a task, not a follow_up',
-    );
     expect(prompt).toContain(
       'Open tasks listed here can be marked done from later outcome evidence',
     );
@@ -3207,7 +4544,7 @@ describe('processSuggestionJobForTests', () => {
     ]);
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'brand book v3 is in drive, we went with Helix, already sent the pdf to Faba lol',
+      text: 'the final branding guide is in Drive, we picked the sample name and already emailed Clover the PDF',
       sourceMetadata: {
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
@@ -3948,6 +5285,7 @@ describe('processSuggestionJobForTests', () => {
           ],
         },
       });
+      chat.mockResolvedValueOnce({ model: MODEL_ID, object: { people: [] } });
       await processSuggestionJobForTests(
         { db: db as never },
         { scope: 'object_cleanup', teamId: TEAM_ID, objectId: task.id },
@@ -5739,12 +7077,12 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = '6c723bec-696a-5c49-8c2d-e01f1dc8cef4';
     const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'For the Faba website redesign, prepare the homepage wireframes.',
+      text: 'For the Clover website redesign, prepare the homepage wireframes.',
       sourceMetadata: {
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
@@ -5755,7 +7093,7 @@ describe('processSuggestionJobForTests', () => {
       object: {
         bundles: [
           {
-            title: 'Prepare Faba wireframes',
+            title: 'Prepare Clover wireframes',
             confidence: 'high',
             items: [
               {
@@ -5792,7 +7130,7 @@ describe('processSuggestionJobForTests', () => {
     ).suggestions.listPendingSuggestions();
     expect(bundle?.items[0]?.proposedPayload).toMatchObject({
       parentObjectId: project.id,
-      projectName: 'Faba website redesign',
+      projectName: 'Clover website redesign',
       taskCategory: 'design',
       taskCategoryConfidence: 0.96,
       taskCategoryModel: 'task-category-model',
@@ -5806,11 +7144,11 @@ describe('processSuggestionJobForTests', () => {
     expect(classifyTaskCategory).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Prepare homepage wireframes',
-        primaryProjectName: 'Faba website redesign',
+        primaryProjectName: 'Clover website redesign',
       }),
     );
     const extractionCall = chat.mock.calls[0]?.[0] as unknown as { prompt: string } | undefined;
-    expect(extractionCall?.prompt).toContain(`${project.id}: project "Faba website redesign"`);
+    expect(extractionCall?.prompt).toContain(`${project.id}: project "Clover website redesign"`);
 
     await withTeam(db as never, TEAM_ID, OWNER_ID).suggestions.acceptSuggestionItem(
       bundle?.items[0]?.id ?? '',
@@ -5835,12 +7173,12 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = 'b27dfffc-1318-5316-bb1b-5c07e464becc';
     const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'For the Faba website redesign, prepare the mobile wireframes.',
+      text: 'For the Clover website redesign, prepare the mobile wireframes.',
       sourceMetadata: {
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
@@ -5851,7 +7189,7 @@ describe('processSuggestionJobForTests', () => {
       object: {
         bundles: [
           {
-            title: 'Prepare Faba mobile wireframes',
+            title: 'Prepare Clover mobile wireframes',
             confidence: 'high',
             items: [
               {
@@ -5891,7 +7229,7 @@ describe('processSuggestionJobForTests', () => {
       proposedPayload: {
         type: 'task',
         parentObjectId: project.id,
-        projectName: 'Faba website redesign',
+        projectName: 'Clover website redesign',
         taskCategory: 'design',
         taskCategoryMode: 'automatic',
       },
@@ -5899,21 +7237,21 @@ describe('processSuggestionJobForTests', () => {
     expect(classifyTaskCategory).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Prepare mobile wireframes',
-        primaryProjectName: 'Faba website redesign',
+        primaryProjectName: 'Clover website redesign',
       }),
     );
   });
 
-  it('attaches a Faba meeting task to the existing company and project even when they are not in the recency dump', async () => {
+  it('attaches a Clover meeting task to the existing company and project even when they are not in the recency dump', async () => {
     const rawEventId = '255e893e-f38b-59ec-afd7-d571d1dc2623';
     const company = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     for (let index = 0; index < 40; index += 1) {
@@ -5928,7 +7266,7 @@ describe('processSuggestionJobForTests', () => {
       source: 'web',
       text: 'We should prepare the login page.',
       sourceMetadata: {
-        meeting_title: 'Faba weekly',
+        meeting_title: 'Clover weekly',
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
       },
@@ -5970,8 +7308,8 @@ describe('processSuggestionJobForTests', () => {
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt;
     expect(prompt).toContain('# Mentioned workspace hubs');
-    expect(prompt).toContain(`${company.id}: company "Faba"`);
-    expect(prompt).toContain(`${project.id}: project "Faba website redesign"`);
+    expect(prompt).toContain(`${company.id}: company "Clover"`);
+    expect(prompt).toContain(`${project.id}: project "Clover website redesign"`);
     const [bundle] = await withTeam(
       db as never,
       TEAM_ID,
@@ -5983,7 +7321,7 @@ describe('processSuggestionJobForTests', () => {
           targetKind: 'task',
           proposedPayload: expect.objectContaining({
             parentObjectId: project.id,
-            projectName: 'Faba website redesign',
+            projectName: 'Clover website redesign',
           }) as unknown,
         }),
         expect.objectContaining({
@@ -6123,25 +7461,25 @@ describe('processSuggestionJobForTests', () => {
     },
   );
 
-  it('attaches a Faba Monday-board task from the board container name', async () => {
+  it('attaches a Clover Monday-board task from the board container name', async () => {
     const rawEventId = '6697e915-42a5-5981-bbff-0a43d69b61bc';
     const company = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'move login to done after QA, ping me if it slips',
+      text: 'move login to done after QA, share the result with the team',
       sourceMetadata: {
-        monday_board_id: 'board-faba-ext',
-        monday_board_name: 'Faba-ext',
-        monday_item_board_name: 'Faba-ext',
+        monday_board_id: 'board-clover-ext',
+        monday_board_name: 'Clover-ext',
+        monday_item_board_name: 'Clover-ext',
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
       },
@@ -6192,7 +7530,7 @@ describe('processSuggestionJobForTests', () => {
           targetKind: 'task',
           proposedPayload: expect.objectContaining({
             parentObjectId: project.id,
-            projectName: 'Faba website redesign',
+            projectName: 'Clover website redesign',
           }) as unknown,
         }),
         expect.objectContaining({
@@ -6206,25 +7544,40 @@ describe('processSuggestionJobForTests', () => {
     );
   });
 
+  it('does not turn a board label into a commitment by the capturing author', async () => {
+    const rawEventId = crypto.randomUUID();
+    await seedRawEvent(db as never, {
+      id: rawEventId,
+      text: 'Notes for reference.',
+      sourceMetadata: { monday_board_name: "I'll send the memo tomorrow" },
+    });
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { teamId: TEAM_ID, rawEventId },
+      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID },
+    );
+    await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
+  });
+
   it('mints and attaches a messy Monday capture when the model returns nothing', async () => {
     const rawEventId = 'e1b232fb-a6a7-5394-80b6-f0cbb49b4b44';
     const company = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'move login to done after QA, ping me if it slips',
+      text: 'move login to done after QA, share the result with the team',
       sourceMetadata: {
-        monday_board_id: 'board-faba-ext',
-        monday_board_name: 'Faba-ext',
-        monday_item_board_name: 'Faba-ext',
+        monday_board_id: 'board-clover-ext',
+        monday_board_name: 'Clover-ext',
+        monday_item_board_name: 'Clover-ext',
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
       },
@@ -6248,7 +7601,7 @@ describe('processSuggestionJobForTests', () => {
           title: 'Prepare the login page',
           proposedPayload: expect.objectContaining({
             parentObjectId: project.id,
-            projectName: 'Faba website redesign',
+            projectName: 'Clover website redesign',
           }) as unknown,
         }),
         expect.objectContaining({
@@ -6376,21 +7729,21 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = '8e56f7e8-d7e7-57ec-b97b-cbc641c06ca4';
     const company = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'move login to done after QA, ping me if it slips',
+      text: 'move login to done after QA, share the result with the team',
       sourceMetadata: {
-        monday_board_id: 'board-faba-ext',
-        monday_board_name: 'Faba-ext',
-        monday_item_board_name: 'Faba-ext',
+        monday_board_id: 'board-clover-ext',
+        monday_board_name: 'Clover-ext',
+        monday_item_board_name: 'Clover-ext',
       },
     });
     const chat = vi.fn().mockRejectedValue(
@@ -6439,7 +7792,7 @@ describe('processSuggestionJobForTests', () => {
     });
     await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedRawEvent(db as never, {
@@ -6502,7 +7855,7 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = '1fcf1418-0564-5e51-8b1c-0c4845dba52d';
     await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
@@ -6512,7 +7865,7 @@ describe('processSuggestionJobForTests', () => {
     });
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'After the Faba call, also ping Acme about the login page.',
+      text: 'After the Clover call, also ping Acme about the login page.',
       sourceMetadata: {
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
@@ -6569,13 +7922,13 @@ describe('processSuggestionJobForTests', () => {
     const reviewId = '95ea85c7-9442-5a48-b789-faf3c671cfc5';
     const company = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: OWNER_ID },
     });
     await seedTelegramConversationReview(db as never, {
       rawEventId: firstEventId,
       reviewId,
-      chatId: 'faba-amend',
+      chatId: 'clover-amend',
       text: 'We should prepare the login page.',
       occurredAt: new Date('2026-05-27T10:00:00.000Z'),
     });
@@ -6622,9 +7975,9 @@ describe('processSuggestionJobForTests', () => {
     await seedRawEvent(db as never, {
       id: secondEventId,
       source: 'telegram',
-      text: "That's for Faba.",
+      text: "That's for Clover.",
       occurredAt: new Date('2026-05-27T10:05:00.000Z'),
-      sourceMetadata: { tg_chat_id: 'faba-amend', tg_message_id: '2' },
+      sourceMetadata: { tg_chat_id: 'clover-amend', tg_message_id: '2' },
     });
     await db
       .update(conversationReviews)
@@ -7205,7 +8558,7 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = '28417ae7-12ef-5d2b-9eb8-26718ffef302';
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'Otto shared a link to an X post by asaadmahmood5.',
+      text: 'Remy shared a link to an X post by asaadmahmood5.',
       sourceMetadata: {
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
@@ -7217,10 +8570,10 @@ describe('processSuggestionJobForTests', () => {
         bundles: [
           {
             title: 'Track X',
-            summary: 'Otto shared an X link.',
+            summary: 'Remy shared an X link.',
             reason: 'The source mentions X.',
             confidence: 'medium',
-            quote: 'Otto shared a link to an X post by asaadmahmood5.',
+            quote: 'Remy shared a link to an X post by asaadmahmood5.',
             items: [
               {
                 operation: 'create',
@@ -7253,7 +8606,7 @@ describe('processSuggestionJobForTests', () => {
     const rawEventId = '30f7ed02-07b1-58ba-905a-8463c5d36777';
     await seedRawEvent(db as never, {
       id: rawEventId,
-      text: 'Otto shared a link to an X post by asaadmahmood5.',
+      text: 'Remy shared a link to an X post by asaadmahmood5.',
       sourceMetadata: {
         extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
         extraction_model_version: 'test-extract@1',
@@ -7265,10 +8618,10 @@ describe('processSuggestionJobForTests', () => {
         bundles: [
           {
             title: 'Track X',
-            summary: 'Otto shared an X link.',
+            summary: 'Remy shared an X link.',
             reason: 'The source mentions X.',
             confidence: 'medium',
-            quote: 'Otto shared a link to an X post by asaadmahmood5.',
+            quote: 'Remy shared a link to an X post by asaadmahmood5.',
             items: [
               {
                 operation: 'create',
@@ -7477,7 +8830,7 @@ describe('processSuggestionJobForTests', () => {
     const [event] = await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId));
     expect(event?.sourceMetadata).toMatchObject({
       suggestions_skipped_reason: 'visibility=private',
-      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v3-recall`,
+      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
     });
   });
 
@@ -8164,6 +9517,89 @@ describe('processSuggestionJobForTests', () => {
     expect(review?.metadata).toMatchObject({ review_outcome: 'identity_missing' });
   });
 
+  it('keeps an independent Slack task report when a merge request ends the review window', async () => {
+    const reportId = crypto.randomUUID();
+    const mergeId = crypto.randomUUID();
+    const reviewId = crypto.randomUUID();
+    const rootTimestamp = '1716810300.000100';
+    const channel = { slack_workspace_id: 'T1', slack_channel_id: 'C2' };
+    const report = 'The login page is broken.';
+    await db.insert(entities).values([
+      { teamId: TEAM_ID, type: 'company', canonicalName: 'First import' },
+      { teamId: TEAM_ID, type: 'company', canonicalName: 'Second import' },
+    ]);
+    await seedRawEvent(db as never, {
+      id: reportId,
+      source: 'slack',
+      text: report,
+      occurredAt: new Date('2026-05-27T10:05:00.000Z'),
+      sourceMetadata: { ...channel, slack_message_ts: rootTimestamp },
+    });
+    await seedRawEvent(db as never, {
+      id: mergeId,
+      source: 'slack',
+      text: 'Merge Second import into First import.',
+      occurredAt: new Date('2026-05-27T10:07:00.000Z'),
+      sourceMetadata: {
+        ...channel,
+        slack_message_ts: '1716810420.000200',
+        slack_thread_ts: rootTimestamp,
+      },
+    });
+    await seedConversationReview(db as never, {
+      id: reviewId,
+      conversationKey: `slack:${TEAM_ID}:T1:C2:thread:${rootTimestamp}`,
+      lastRawEventId: mergeId,
+      quietUntil: new Date('2026-05-27T09:00:00.000Z'),
+    });
+
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
+      {
+        getEnv: env,
+        chatStructured: vi.fn().mockResolvedValue({
+          model: MODEL_ID,
+          object: {
+            bundles: [
+              {
+                title: 'Fix broken login page',
+                quote: report,
+                evidenceRawEventIds: [reportId],
+                confidence: 'high',
+                items: [
+                  {
+                    operation: 'create',
+                    targetKind: 'task',
+                    title: 'Fix broken login page',
+                    proposedPayload: { canonicalName: 'Fix broken login page' },
+                    grounding: [],
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      },
+    );
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { scope: 'record_maintenance', teamId: TEAM_ID },
+    );
+    const items = await db.select().from(agentSuggestionItems);
+    expect(items).toHaveLength(2);
+    expect(items.find(({ operation }) => operation === 'merge')).toMatchObject({
+      status: 'pending',
+      resultId: null,
+    });
+    expect(items.find(({ targetKind }) => targetKind === 'task')).toMatchObject({
+      status: 'accepted',
+      resolvedByUserId: null,
+    });
+    const [task] = await db.select().from(entities).where(eq(entities.type, 'task'));
+    expect(task?.canonicalName).toBe('Fix broken login page');
+  });
+
   it('includes the Slack thread root and follow-up in the thread evidence window', async () => {
     const rootId = 'ec34642e-863d-532c-84ad-18d3433d32f2';
     const replyId = 'e5cde87c-909a-5de3-b453-e20ce90768c9';
@@ -8688,7 +10124,12 @@ describe('processSuggestionJobForTests', () => {
     await processSuggestionJobForTests(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      {
+        getEnv: env,
+        chatStructured: chat,
+        modelId: MODEL_ID,
+        auditCommunication: controlledCommunicationAuditForSource(promiseId),
+      },
     );
 
     const call = chat.mock.calls[0]?.[0] as { prompt: string; instructions: string };
@@ -8718,7 +10159,7 @@ describe('processSuggestionJobForTests', () => {
     });
   });
 
-  it('ignores conversation-review item citations that lexical bundle evidence omitted', async () => {
+  it('uses audited coverage instead of unrelated model item citations', async () => {
     const citedId = '10000000-0000-4000-8000-0000000000a1';
     const anchorId = '10000000-0000-4000-8000-0000000000a2';
     const reviewId = '20000000-0000-4000-8000-0000000000a1';
@@ -8803,17 +10244,15 @@ describe('processSuggestionJobForTests', () => {
       OWNER_ID,
     ).suggestions.listPendingSuggestions();
     expect(bundle?.evidence).toEqual([expect.objectContaining({ rawEventId: anchorId })]);
-    expect(bundle?.items[0]).toMatchObject({
-      evidenceStatus: 'legacy',
-      evidence: [],
-    });
+    expect(bundle?.items[0]?.evidenceStatus).toBe('current');
+    expect(bundle?.items[0]?.evidence?.map((entry) => entry.rawEventId)).toEqual([anchorId]);
     const [item] = await db
       .select({ metadata: agentSuggestionItems.metadata })
       .from(agentSuggestionItems)
       .limit(1);
     expect(
       (item?.metadata as { evidence_raw_event_ids?: string[] } | null)?.evidence_raw_event_ids,
-    ).toBeUndefined();
+    ).toEqual([anchorId]);
   });
 
   it('drops event-local item citations that are not the current raw event', async () => {
@@ -10353,11 +11792,11 @@ describe('processSuggestionJobForTests', () => {
       .from(rawEvents);
     expect(skipped.find((row) => row.id === privateEventId)?.sourceMetadata).toMatchObject({
       suggestions_skipped_reason: 'visibility=private',
-      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v3-recall`,
+      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
     });
     expect(skipped.find((row) => row.id === specificEventId)?.sourceMetadata).toMatchObject({
       suggestions_skipped_reason: 'visibility=specific_users',
-      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v3-recall`,
+      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
     });
   });
 
@@ -10393,11 +11832,11 @@ describe('processSuggestionJobForTests', () => {
       .from(rawEvents);
     expect(skipped.find((row) => row.id === inactivePrivateId)?.sourceMetadata).toMatchObject({
       suggestions_skipped_reason: 'visibility=private',
-      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v3-recall`,
+      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
     });
     expect(skipped.find((row) => row.id === emptySpecificId)?.sourceMetadata).toMatchObject({
       suggestions_skipped_reason: 'visibility=specific_users',
-      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v3-recall`,
+      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
     });
     expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
   });
@@ -10426,7 +11865,7 @@ describe('processSuggestionJobForTests', () => {
       .update(rawEvents)
       .set({
         sourceMetadata: {
-          suggestion_pre_extract_model_version: `${MODEL_ID}@2026-11-engine-v3-recall`,
+          suggestion_pre_extract_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
           suggestions_pre_extracted_at: '2026-05-27T10:00:00.000Z',
           extracted_at: '2026-05-27T10:01:00.000Z',
           extraction_model_version: 'test-extract@1',
@@ -10446,10 +11885,10 @@ describe('processSuggestionJobForTests', () => {
     );
     const event = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
     expect(event?.sourceMetadata).toMatchObject({
-      suggestion_pre_extract_model_version: `${MODEL_ID}@2026-11-engine-v3-recall`,
-      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v3-recall`,
+      suggestion_pre_extract_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
+      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
     });
-    expect(await suggestionCounts(pg)).toEqual({ suggestions: 1, items: 2 });
+    expect(await suggestionCounts(pg)).toEqual({ suggestions: 1, items: 1 });
   });
 
   it('is idempotent when the same model version reruns', async () => {
@@ -10472,8 +11911,17 @@ describe('processSuggestionJobForTests', () => {
     );
 
     expect(chat).toHaveBeenCalledOnce();
-    expect(await suggestionCounts(pg)).toEqual({ suggestions: 1, items: 2 });
+    expect(await suggestionCounts(pg)).toEqual({ suggestions: 1, items: 1 });
     const rows = await db.select().from(agentSuggestionItems);
-    expect(new Set(rows.map((row) => row.dedupeKey)).size).toBe(2);
+    expect(new Set(rows.map((row) => row.dedupeKey)).size).toBe(1);
+    expect(rows[0]).toMatchObject({
+      targetKind: 'task',
+      proposedPayload: {
+        canonicalName: 'Send the proposal',
+        plannedDate: '2026-06-02',
+        ownerUserId: OWNER_ID,
+      },
+    });
+    expect(rows[0]?.proposedPayload).not.toHaveProperty('dueAt');
   });
 });

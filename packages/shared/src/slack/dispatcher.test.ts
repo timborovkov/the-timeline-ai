@@ -156,7 +156,7 @@ function installFetchMock(onRequest?: () => void): ReturnType<typeof vi.fn> {
     if (href.includes('reactions.add') || href.includes('chat.postMessage')) {
       return Promise.resolve(Response.json({ ok: true }));
     }
-    if (href.includes('files.example')) {
+    if (href.includes('files.slack.com')) {
       return Promise.resolve(
         new Response(Buffer.from('%PDF-1.7'), {
           headers: { 'content-type': 'application/pdf' },
@@ -363,6 +363,46 @@ describe('Slack dispatcher routing', () => {
     );
 
     expect(result).toEqual({ ok: false });
+  });
+
+  it('does not capture a delayed retry or edit after deletion arrives before the first insert', async () => {
+    await seedBoundSlackUser(db, 'C_DOCS');
+    const event = {
+      type: 'message',
+      channel: 'C_DOCS',
+      channel_type: 'channel',
+      user: 'U_SLACK',
+      text: 'Deleted before retry',
+      ts: '1700000000.000400',
+    };
+    const transaction = vi
+      .spyOn(db, 'transaction')
+      .mockRejectedValueOnce(new Error('temporary database failure'));
+    expect(
+      await handleSlackEnvelope({ db: db as never }, slackEnvelope('EvDelayedCreate', event)),
+    ).toEqual({ ok: false, retryable: true });
+    transaction.mockRestore();
+    expect(await db.select().from(rawEvents)).toHaveLength(0);
+    await handleSlackEnvelope(
+      { db: db as never },
+      slackEnvelope('EvDeleteFirst', {
+        ...event,
+        subtype: 'message_deleted',
+        deleted_ts: event.ts,
+        ts: '1700000001.000400',
+      }),
+    );
+    await handleSlackEnvelope({ db: db as never }, slackEnvelope('EvDelayedCreate', event));
+    await handleSlackEnvelope(
+      { db: db as never },
+      slackEnvelope('EvDelayedEdit', {
+        ...event,
+        subtype: 'message_changed',
+        ts: '1700000002.000400',
+        message: { ...event, text: 'Delayed edit' },
+      }),
+    );
+    expect(await db.select().from(rawEvents)).toHaveLength(0);
   });
 
   it('tombstones Slack source deletes before bot message filtering', async () => {
@@ -1102,7 +1142,7 @@ describe('Slack dispatcher routing', () => {
         proposalOrigin: { surface: 'slack', actorKind: 'team_agent' },
         question: 'what changed?',
       }),
-      expect.objectContaining({ includeMcpTools: true }),
+      expect.anything(),
     );
   });
 
@@ -1154,7 +1194,7 @@ describe('Slack dispatcher routing', () => {
             name: 'plan.pdf',
             mimetype: 'application/pdf',
             size: 8,
-            url_private_download: 'https://files.example/plan.pdf',
+            url_private_download: 'https://files.slack.com/plan.pdf',
           },
         ],
       }),
@@ -1223,7 +1263,7 @@ describe('Slack dispatcher routing', () => {
             name: 'private-plan.pdf',
             mimetype: 'application/pdf',
             size: 8,
-            url_private_download: 'https://files.example/private-plan.pdf',
+            url_private_download: 'https://files.slack.com/private-plan.pdf',
           },
         ],
       }),
@@ -1276,7 +1316,7 @@ describe('Slack dispatcher routing', () => {
             name: 'caption-plan.pdf',
             mimetype: 'application/pdf',
             size: 8,
-            url_private_download: 'https://files.example/caption-plan.pdf',
+            url_private_download: 'https://files.slack.com/caption-plan.pdf',
           },
         ],
       }),
@@ -1330,7 +1370,7 @@ describe('Slack dispatcher routing', () => {
             name: 'standup-note.mp3',
             mimetype: 'audio/mpeg',
             size: 12,
-            url_private_download: 'https://files.example/standup-note.mp3',
+            url_private_download: 'https://files.slack.com/standup-note.mp3',
           },
         ],
       }),
@@ -1405,7 +1445,7 @@ describe('Slack dispatcher routing', () => {
       name: 'edited-plan.pdf',
       mimetype: 'application/pdf',
       size: 8,
-      url_private_download: 'https://files.example/edited-plan.pdf',
+      url_private_download: 'https://files.slack.com/edited-plan.pdf',
     };
 
     await handleSlackEnvelope(
@@ -1470,14 +1510,14 @@ describe('Slack dispatcher routing', () => {
       name: 'original-plan.pdf',
       mimetype: 'application/pdf',
       size: 8,
-      url_private_download: 'https://files.example/original-plan.pdf',
+      url_private_download: 'https://files.slack.com/original-plan.pdf',
     };
     const addedFile = {
       id: 'F_ADDED',
       name: 'added-plan.pdf',
       mimetype: 'application/pdf',
       size: 8,
-      url_private_download: 'https://files.example/added-plan.pdf',
+      url_private_download: 'https://files.slack.com/added-plan.pdf',
     };
 
     await handleSlackEnvelope(
@@ -1601,7 +1641,7 @@ describe('Slack dispatcher routing', () => {
         proposalOrigin: { surface: 'slack', actorKind: 'team_agent' },
         question: 'what changed?',
       }),
-      expect.objectContaining({ includeMcpTools: true }),
+      expect.anything(),
     );
     expect(fetchBodyContaining(fetchMock, 'answer')).not.toBeNull();
     expect(deliveryPrincipal).toMatchObject({ teamId: TEAM_A });
@@ -1745,7 +1785,9 @@ describe('Slack dispatcher routing', () => {
       },
     );
     expect(JSON.stringify(responseBodies(fetchMock))).toContain('Team: Team B');
-    expect(JSON.stringify(responseBodies(fetchMock))).toContain('20 per page');
+    expect(JSON.stringify(responseBodies(fetchMock))).toContain(
+      'On Free and Team, AI processing uses shared Included usage.',
+    );
     expect(await db.select().from(rawEvents)).toHaveLength(0);
   });
 

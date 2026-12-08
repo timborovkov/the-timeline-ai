@@ -4,12 +4,15 @@ import { PGlite } from '@electric-sql/pglite';
 import {
   agentSuggestionItems,
   entities,
+  factEntities,
+  facts,
   rawEvents,
   reconciliationOutputs,
   teamMembers,
   teams,
   users,
 } from '@timeline/db';
+import { llm } from '@timeline/shared';
 import { generateAndStoreObjectSummary } from '@timeline/shared/objects';
 import { withTeam } from '@timeline/shared/team-scope';
 import { expect } from '@timeline/test-support';
@@ -48,6 +51,214 @@ maybeDescribe('live suggestion worker evals', () => {
   afterEach(async () => {
     await pg.close();
   });
+
+  // A reported problem can originate one proposal without inventing a commitment.
+  it('proposes an unassigned login issue from a concrete report', async () => {
+    await db
+      .update(rawEvents)
+      .set({ contentText: 'The login page is broken.' })
+      .where(eq(rawEvents.id, RAW_EVENT_ID));
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID },
+      { getEnv: liveEnv },
+    );
+
+    const bundles = await withTeam(
+      db as never,
+      TEAM_ID,
+      USER_ID,
+    ).suggestions.listPendingSuggestions();
+    const tasks = bundles
+      .flatMap((bundle) => bundle.items)
+      .filter((item) => item.targetKind === 'task');
+    expect(tasks).toHaveLength(1);
+    const [task] = tasks;
+    if (!task) throw new Error('missing reported task');
+    expect(task.operation).toBe('create');
+    expect(task.title).toMatch(/login/i);
+    expect(task.proposedPayload.assigneeUserId ?? null).toBeNull();
+    expect(task.proposedPayload.assigneeName ?? null).toBeNull();
+    expect(task.proposedPayload.dueAt ?? null).toBeNull();
+    expect(task.proposedPayload.status ?? 'todo').toBe('todo');
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { scope: 'record_maintenance', teamId: TEAM_ID },
+    );
+    const [accepted] = await db
+      .select()
+      .from(agentSuggestionItems)
+      .where(eq(agentSuggestionItems.id, task.id));
+    expect(accepted).toMatchObject({
+      status: 'accepted',
+      resolvedByUserId: null,
+    });
+    expect(accepted?.metadata).toMatchObject({ approval_decision: 'automatic' });
+    const taskResultId = accepted?.resultId ?? null;
+    const rows = await db.select().from(entities);
+    expect(rows.filter((row) => row.type === 'task')).toEqual([
+      expect.objectContaining({
+        id: taskResultId,
+        status: 'todo',
+        assigneeUserId: null,
+        dueAt: null,
+        plannedDate: null,
+      }),
+    ]);
+  }, 240_000);
+
+  it('uses source roles for webhook person and project drafts', async () => {
+    const text =
+      'Drive refresh: Sample Workshop List.xlsx, Workshop Tracker.xlsx, and Quartz.xlsx. Casey Lane is leading the new Juniper rollout project. Our delivery team started the rollout yesterday.';
+    await db
+      .update(rawEvents)
+      .set({
+        source: 'ingest_webhook',
+        contentText: text,
+        sourceMetadata: {
+          proposal_generation_enabled: true,
+          extracted_at: new Date().toISOString(),
+        },
+      })
+      .where(eq(rawEvents.id, RAW_EVENT_ID));
+    const items = [
+      ['person', 'Sample Workshop List'],
+      ['project', 'Workshop Tracker'],
+      ['project', 'Quartz'],
+      ['person', 'Casey Lane'],
+      ['project', 'Juniper rollout'],
+    ].map(([type, name]) => ({
+      operation: 'create',
+      targetKind: 'object',
+      title: name,
+      proposedPayload: { type, canonicalName: name },
+    }));
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { teamId: TEAM_ID, rawEventId: RAW_EVENT_ID },
+      {
+        getEnv: liveEnv,
+        chatStructured: (input) =>
+          Promise.resolve({
+            model: 'fixture',
+            object: input.schema.parse({
+              bundles: [{ title: 'Track the rollout', quote: text, confidence: 'medium', items }],
+            }),
+          }),
+        reviewProposalEvidence: llm.chatStructured,
+      },
+    );
+    const pending = await withTeam(
+      db as never,
+      TEAM_ID,
+      USER_ID,
+    ).suggestions.listPendingSuggestions();
+    expect(pending.flatMap((bundle) => bundle.items.map((item) => item.title)).sort()).toEqual([
+      'Casey Lane',
+      'Juniper rollout',
+    ]);
+  }, 240_000);
+
+  it('declines a denied company relationship and a month used in a task title', async () => {
+    const [may, vendor, task] = await db
+      .insert(entities)
+      .values([
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'May' },
+        { teamId: TEAM_ID, type: 'company', canonicalName: 'Cobalt' },
+        { teamId: TEAM_ID, type: 'task', canonicalName: 'Prepare May invoices', status: 'todo' },
+      ])
+      .returning();
+    if (!may || !vendor || !task) throw new Error('missing fixture objects');
+    const text =
+      'May explicitly denied any partnership with Cobalt. They have never worked together.';
+    await db
+      .update(rawEvents)
+      .set({ source: 'integration', contentText: text })
+      .where(eq(rawEvents.id, RAW_EVENT_ID));
+    const [fact] = await db
+      .insert(facts)
+      .values({
+        teamId: TEAM_ID,
+        rawEventId: RAW_EVENT_ID,
+        statement: text,
+        confidence: 1,
+        modelVersion: 'fixture',
+      })
+      .returning();
+    if (!fact) throw new Error('missing fixture fact');
+    await db.insert(factEntities).values([
+      { factId: fact.id, entityId: may.id, role: 'subject' },
+      { factId: fact.id, entityId: vendor.id, role: 'object' },
+    ]);
+    await db.insert(rawEvents).values({
+      teamId: TEAM_ID,
+      source: 'system',
+      contentText: 'Created task: Prepare May invoices',
+      sourceMetadata: { kind: 'object_create', entity_id: task.id, actor_kind: 'user' },
+      visibility: 'team',
+      occurredAt: new Date(),
+    });
+    await processSuggestionJobForTests(
+      { db: db as never },
+      { scope: 'object_cleanup', teamId: TEAM_ID, objectId: may.id, triggeredBy: 'memory_repair' },
+      { identityEvidence: () => Promise.resolve([]) },
+    );
+    const pending = await withTeam(
+      db as never,
+      TEAM_ID,
+      USER_ID,
+    ).suggestions.listPendingSuggestions();
+    expect(pending.flatMap((bundle) => bundle.items)).toEqual([]);
+  }, 240_000);
+
+  it('identifies the named contact among Drive file titles during object repair', async () => {
+    const text =
+      'Acme uses the DIY Sample Workshop List and Workshop Tracker for its launch. Casey Lane is the launch coordinator for Acme.';
+    await db
+      .update(rawEvents)
+      .set({ source: 'integration', contentText: text })
+      .where(eq(rawEvents.id, RAW_EVENT_ID));
+    const [fact] = await db
+      .insert(facts)
+      .values({
+        teamId: TEAM_ID,
+        rawEventId: RAW_EVENT_ID,
+        statement: text,
+        confidence: 1,
+        modelVersion: 'fixture',
+      })
+      .returning({ id: facts.id });
+    if (!fact) throw new Error('missing repair fact');
+    await db.insert(factEntities).values({ factId: fact.id, entityId: ACME_ID, role: 'subject' });
+    await processSuggestionJobForTests(
+      { db: db as never },
+      {
+        scope: 'object_cleanup',
+        teamId: TEAM_ID,
+        objectId: ACME_ID,
+        triggeredBy: 'memory_repair',
+      },
+    );
+    const bundles = await withTeam(
+      db as never,
+      TEAM_ID,
+      USER_ID,
+    ).suggestions.listPendingSuggestions();
+    const people = bundles
+      .flatMap((bundle) => bundle.items)
+      .filter((item) => item.proposedPayload.type === 'person');
+    expect(people.map((item) => item.proposedPayload.canonicalName)).toEqual(['Casey Lane']);
+    expect(
+      bundles
+        .flatMap((bundle) => bundle.evidence)
+        .some(
+          (entry) =>
+            entry.rawEventId === RAW_EVENT_ID &&
+            entry.quote?.includes('Casey Lane') &&
+            text.includes(entry.quote),
+        ),
+    ).toBe(true);
+  }, 240_000);
 
   // Recall gate: tentative but concrete requests must survive missing optional fields.
   // Real model + migrated persistence, synthetic evidence only; no canonical writes before approval.
@@ -324,7 +535,7 @@ maybeDescribe('live suggestion worker evals', () => {
     expect(isRecord(sourceMetadata)).toBe(true);
     if (!isRecord(sourceMetadata)) throw new Error('expected raw event source metadata');
     expect(sourceMetadata.suggestion_pre_extract_model_version).toMatch(
-      /@2026-11-engine-v3-recall$/,
+      /@2026-11-engine-v4-evidence$/,
     );
     expect(typeof sourceMetadata.suggestions_pre_extracted_at).toBe('string');
   }, 240_000);

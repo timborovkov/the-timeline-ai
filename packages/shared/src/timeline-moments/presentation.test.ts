@@ -451,7 +451,7 @@ describe('timeline moment AI presentation', () => {
           event({
             id: 'message-a',
             source: 'telegram',
-            contentText: 'Can we meet at 16:20 to review AuditAI timeline moments?',
+            contentText: 'Can we meet at 16:20 to review CedarAI timeline moments?',
             sourceMetadata: { tg_chat_id: 'chat-a', tg_sender_name: 'Ada' },
           }),
           event({
@@ -494,7 +494,7 @@ describe('timeline moment AI presentation', () => {
       const presentedText =
         `${result.suggestion.title} ${result.suggestion.summary}`.toLocaleLowerCase();
       expect(presentedText).toContain('16:20');
-      expect(presentedText).toMatch(/auditai|timeline|screenshot/);
+      expect(presentedText).toMatch(/cedarai|timeline|screenshot/);
     },
     60_000,
   );

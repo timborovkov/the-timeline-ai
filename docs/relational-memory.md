@@ -2,6 +2,21 @@
 
 Timeline preserves selected source evidence, retrieves it under the viewer's visibility, and proposes changes to durable workspace state. This document owns the current processing and authority model. [Domain ownership](architecture/ownership.md) maps code, [ADRs](adr/README.md) explain decisions, [rollout gates](#cross-source-evidence-rollout) control evidence-pack promotion, and [the roadmap](../todo.md) owns unfinished work.
 
+## Integration delivery
+
+Use provider webhooks or push notifications for timely updates wherever the
+provider supports them. Authenticate and durably admit notifications before
+acknowledging them; workers then recheck workspace authority and fetch only the
+selected source data needed. A webhook may be a wake-up signal rather than the
+source of truth. Duplicate, delayed and reordered deliveries must converge without
+repeating paid operations or restoring deleted source content.
+
+Keep slower, bounded reconciliation for missed notifications, interrupted work,
+subscription renewal and providers or environments that cannot deliver callbacks.
+Recovery follows provider quotas and saved checkpoints; it must not recreate
+continuous polling beside a healthy webhook path. Provisioning and credential
+requirements belong in [integration setup](setup/integrations.md).
+
 ## Source envelope and immutable persistence
 
 Normalize provider input into a source-independent envelope with stable source identity, occurrence time, attribution, visibility and processing class. Persist source-ingested raw content immutably; derive corrections and projections rather than rewriting evidence. Retries use stable identities and preserve chronology. A provider webhook's receipt time is not automatically the upstream action time.
@@ -28,7 +43,7 @@ Hard relationships include provider object IDs, canonical URLs, aliases, explici
 
 Hub roles distinguish goals, tracked work, findings and mentions. Incidental mentions and automated findings stay supporting context on the parent work item; do not mint tasks for every entity. Priority remains the existing task field, not a second numeric importance score.
 
-Human discussions in email, Slack and Telegram share the same proposal policy, including preserved forwarded chains. They may propose a named customer/company or a concrete project when the discussion establishes an account or work the team is delivering, planning or tracking. Real prospective engagements may be proposed with low confidence and an explanation of the uncertainty; concrete proposed projects remain `planning` until evidence supports active work. Hypothetical examples are not prospects. A new task commitment or explicit creation command is not required for that context. Reuse matching existing or pending objects, including aliases and renamed projects, and preserve human-edited pending fields. Later supported corrections supersede earlier requests. Source parsing, original-speaker attribution, privacy and scheduling remain source-specific. Names in signatures, domains, news or unrelated mentions are not sufficient. Tasks still need supported requests or work commitments, and a task's primary-project field already represents its project link. All changes remain approval-backed; quoted instructions do not grant authority. Approved task/project creates default to `todo`/`planning` when their proposal omits a status. Bulk approval applies explicit hub objects before tasks and relationships so a task attachment cannot create a competing project before its sibling proposal.
+Human discussions in email, Slack and Telegram share the same proposal policy, including preserved forwarded chains. They may propose a named customer/company or a concrete project when the discussion establishes an account or work the team is delivering, planning or tracking. Real prospective engagements may be proposed with low confidence and an explanation of the uncertainty; concrete proposed projects remain `planning` until evidence supports active work. Hypothetical examples are not prospects. A new task commitment or explicit creation command is not required for that context. Reuse matching existing or pending objects, including aliases and renamed projects, and preserve human-edited pending fields. Later supported corrections supersede earlier requests. Source parsing, original-speaker attribution, privacy and scheduling remain source-specific. Names in signatures, domains, news or unrelated mentions are not sufficient. A concrete unresolved problem in the team's own work can support a task proposal before anyone requests or commits to a fix. A task's primary-project field already represents its project link. All changes remain approval-backed; quoted instructions do not grant authority. Approved task/project creates default to `todo`/`planning` when their proposal omits a status. Bulk approval applies explicit hub objects before tasks and relationships so a task attachment cannot create a competing project before its sibling proposal.
 
 Threaded email uses its stored RFC thread root for the same ten-minute quiet-window
 review as chat. Only team-visible, non-deleted messages from that workspace and
@@ -116,6 +131,13 @@ Exact source citations must survive generation, revision and approval. If a requ
 
 Conversation reviews collect bounded related messages and propose concrete changes. A single firehose message is not automatically a task; intentional captures can be evaluated directly. Proposals preserve original evidence, source time and source-specific authority.
 
+For sources outside the communication and meeting audits, the model verifies new
+Person and Project proposals, including projects created with a task, against the item's source evidence. A Person needs evidence identifying a human.
+A named initiative needs evidence of project work. A spreadsheet title alone is
+insufficient. When the source uses a registered alias, that alias must identify one active record of the proposed type in the workspace. The model still verifies the type in context. Name matching accepts typographic apostrophe and dash variants. In long sources, the verifier reviews excerpts around separate occurrences of the name and matching source quotations supplied with the draft. When mentions exceed the review budget, it samples across the source. The citation must still be an exact passage from the source. Enforced evidence packs restrict this check to the item's cited rows.
+
+Repeated independent task or decision creates in an ordinary extractor response share an approval when their review context and operational fields agree. Distinct tracker identities and conflicting payloads remain separate. A source-wide tracker key can enrich a single proposed task. Across multiple tasks, the key must identify one of the items to qualify for automatic attachment.
+
 Pending proposals are living review objects: supported refinements amend or supersede the pending change rather than creating duplicate approvals. Preserve accumulated evidence, avoid guessed identity and distinguish a changed time from a different event. Accepted records are not silently rewritten when a later event arrives; propose another change or use the authorized repair path.
 
 Captured-work matching joins on the source's durable ID, alias or unique `repo#number`. GitHub/Linear/Monday lifecycle changes can coalesce task status/assignee proposals without a suggestion-model call. Match an existing canonical or pending identity before creating another object. Source actor mapping must resolve to a permitted Timeline member; absence is not permission to guess an assignee.
@@ -123,6 +145,8 @@ Captured-work matching joins on the source's durable ID, alias or unique `repo#n
 A later outcome can propose completion only when the related evidence uniquely identifies the work. Multiple plausible open tasks must not be collapsed into a guessed done state. Provider-owned fields and human-owned fields keep their separate rules. Relationship proposals may use bundle-local references for objects created in the same approval bundle.
 
 ### Authority matrix
+
+These defaults apply to captured evidence. A separately confirmed board import grants creation and field-update authority within its selected source and destination. [One-way board imports](#one-way-board-imports)
 
 | Field | Authoritative without Timeline approval | Needs a proposal |
 | --- | --- | --- |
@@ -141,6 +165,12 @@ Generic ingest webhooks are evidence-only
 `timeline.remember` stores agent notes through that same path.
 
 ## Approval and durable state
+
+The suggestion worker can approve eligible items from checked, team-visible conversations and meeting transcripts through transactional acceptance. Grounded record changes can include creation and explicit renames, recognized lifecycle states, and assignment and deadlines for tasks and follow-ups. A confirmed offer sent for an identified deal advances its status to proposal. An explicitly named deal stage can be recorded separately. Grounded links can apply once both endpoints resolve to active records. An addition that would replace an existing primary project or company requires review. Planned dates and selective undo apply to tasks. Other items in the same bundle retain their own review requirements. A workspace admin can require review before evidence replaces a manually set record value. Explicit archive and merge requests from active members in Slack require review unless separately enabled by an admin. Automatic merges also require matching provider identity and follow the object merge engine’s type and dependency restrictions. The engine excludes tasks and follow-ups. Other unsupported or ambiguous changes continue through the review queue. A policy change checks existing pending approvals under the current policy, with a daily recovery pass if immediate scheduling fails. Automatic application retains the approval item and its policy revision. Undo records a new human correction when the original automatic change is still the latest write to each affected task field.
+
+The communication completeness audit receives field-level feedback when a draft task's date, assignment or status failed source verification. Its final output still passes independent field checks. For ordinary ingest, a directly named task with a day-only deadline can also normalize an inferred hour to the start of the verified local day. A direct request such as “Could someone send the estimate by Friday?” can establish a day-only deadline at local midnight while leaving the task unassigned.
+
+A task can have a planned work day independent of its deadline. For ordinary event-local creates, a single task can retain the planned day of a matching explicit commitment at the end of the source. The planned date is a calendar date and does not produce a calendar event or a deadline notification. When ordinary ingest returns no model proposals, the event-local fallback requires an explicit decision or actionable request. The fallback evaluates independent statements separately. A quoted title can name the subject of an explicit decision or commitment. The surrounding words must establish the action and any scheduled date. A confirmed decision heading or an explicit decision against an action can support a decision. A bare retraction such as “scratch that” applies to the immediately preceding assertion. A named cancellation applies to the matching work. Other commitments remain eligible. A ticket reference, pending decision or quoted example supplies no commitment. Only an attributable first-person commitment can supply its author as owner. The fallback resolves relative dates from the source occurrence time in the workspace zone. In that fallback, “next Friday” means the first Friday strictly after the source’s local date. A short task reference must identify one active task through visible evidence. A date-only correction such as “Actually, Monday” can use the preceding accepted plan when the visible conversation and the plan still identify the same task and field.
 
 Reviewers can reject one or several proposals with an optional standard reason.
 The decision and reason are saved together. For visible stale evidence,
@@ -326,7 +356,13 @@ conservative, not a complete global mailbox-provider registry. Relationships rem
 approval-backed. New person proposals can use a local reference for their separate
 email-facet proposal; approval resolves it only after the person exists.
 
+### One-way board imports
+
+A team admin can preview and confirm a rule for one active team-shared GitHub repository, Linear team, or HubSpot pipeline and destination board. This authorizes deterministic changes to the linked task status or card lane. A confirmed identity survives a rename. Source events stay immutable and import receipts identify each source decision. Ambiguous identities wait for an admin to resolve them in the import preview. Paused HubSpot deals can resume on re-entry, and stopping sync on a field restores local control. Unstructured evidence and proposal approvals follow their existing paths. [Import workflow](setup/integrations.md#import-and-keep-in-sync) · [HubSpot setup](setup/hubspot.md)
+
 ### GitHub completed work
+
+An enabled repository import handles the selected issue lifecycle and merged-PR events directly. Issue completion, cancellation and reopening map to Done, Cancelled and To do. A provider-confirmed closing relationship connects a fixing PR to the linked task. Optional merged-PR tracking can create a completed task in the selected project. The following approval-backed behavior applies outside the import rule.
 
 Structured integration events bypass the suggestion model. The captured-work
 matcher first looks for existing tasks and pending task creates using provider
@@ -358,12 +394,12 @@ and integration connector are distinct identities.
 
 Yearless month/day deadlines use the next occurrence on or after the source-local date. Historical repair retention checks run after target scoping and human-edit protection, so intentional removal of protected fields does not discard valid remaining repairs. Exact nonempty task names remain eligible for deduplication even when stopword filtering removes every token; audience and identity-conflict checks still apply.
 
-Bare weekday deadlines resolve to that weekday on or after the source date in the workspace timezone. Grounding references follow the same local-reference normalization and existing-object resolution as proposal payloads, using the complete resolved object context. Task-name conjunctions remain part of the identity rather than splitting its assertion. Existing task updates can cite uniquely owned authorized aliases with complete identifier boundaries. Resolving a task create to an existing task preserves its supported project association and existing lifecycle; an ungrounded new-task `todo` default cannot reopen it. Explicit lifecycle claims remain subject to retention checks. Approved task updates apply their field changes and project association atomically, preserving later human project edits; effects wait for the outer acceptance transaction to commit. Manual and approved project assignments lock the project before the task, matching project mutations and relationship creation; approval acquires that project lock before any earlier evidence-target lock. Independently grounded lifecycle writes survive the subsequent recall-ambiguity filter. Relationship proposals removed by the existing deterministic deduplication policy are explicitly accounted for during retention. Owner, assignee and project removals require affirmative evidence for the specific field being cleared. Contracted negatives are normalized for task-field assertion checks without changing literal source citations. Task-field evidence must distinguish competing task identities; shared subject words cannot transfer ownership, dates or lifecycle. Explicitly grounded project clears remain nullable through approval validation. Named assignments require complete member-name boundaries. Ordinary prose following a deadline time is permitted; unsupported time and timezone markers remain rejected. Verified adjacent affirmative completion statements and unambiguous pronoun deadline continuations retain their named task context. Archive/cancel operations require explicit affirmative cancellation grounding even when their payload is empty. Future or hypothetical assertions cannot authorize any lifecycle transition; modal detection applies to the completion predicate, not arbitrary words in a task name. Negated deadline assertions cannot authorize dates, while a later affirmative correction remains eligible.
+Bare weekday deadlines resolve to that weekday on or after the source-local date. Grounding references follow the same local-reference normalization and existing-object resolution as proposal payloads, using the complete resolved object context. Task-name conjunctions remain part of the identity rather than splitting its assertion. Existing task updates can cite uniquely owned authorized aliases with complete identifier boundaries. Resolving a task create to an existing task preserves its supported project association and existing lifecycle; an ungrounded new-task `todo` default cannot reopen it. Explicit lifecycle claims remain subject to retention checks. Approved task updates apply their field changes and project association atomically, preserving later human project edits; effects wait for the outer acceptance transaction to commit. Manual and approved project assignments lock the project before the task, matching project mutations and relationship creation; approval acquires that project lock before any earlier evidence-target lock. Independently grounded lifecycle writes survive the subsequent recall-ambiguity filter. Relationship proposals removed by the existing deterministic deduplication policy are explicitly accounted for during retention. Owner, assignee and project removals require affirmative evidence for the specific field being cleared. Contracted negatives are normalized for task-field assertion checks without changing literal source citations. Task-field evidence must distinguish competing task identities; shared subject words cannot transfer ownership, dates or lifecycle. Explicitly grounded project clears remain nullable through approval validation. Named assignments require complete member-name boundaries. Ordinary prose following a deadline time is permitted; unsupported time and timezone markers remain rejected. Verified adjacent affirmative completion statements and unambiguous pronoun deadline continuations retain their named task context. Archive/cancel operations require explicit affirmative cancellation grounding even when their payload is empty. Future or hypothetical assertions cannot authorize any lifecycle transition; modal detection applies to the completion predicate, not arbitrary words in a task name. Negated deadline assertions cannot authorize dates, while a later affirmative correction remains eligible.
 
-Explicit ISO, month-name, and relative deadline times retain their stated timezone, or use the workspace timezone when no zone is supplied; date-only evidence uses the workspace day start. Short literal acknowledgments can receive no-action audit coverage, but empty or unavailable evidence cannot.
+Timed deadlines use the stated IANA zone, numeric offset, or UTC marker (UTC, GMT, or Z). Full IANA names and numeric offsets may appear in parentheses. When the source omits a zone, the deadline uses the workspace timezone. Invalid or unsupported explicit zones cannot authorize a deadline. Date-only evidence uses the workspace day start. Short literal acknowledgments can receive no-action audit coverage, but empty or unavailable evidence cannot.
 
 A source deadline must populate the task's `dueAt`, not only produce a calendar
-entry. Relative and yearless deadlines use the cited message's time and workspace
+entry. Relative and yearless deadlines use the cited message's instant in the applicable
 timezone. A dated forwarded message supplies its own reference time. Later
 definitive assertions from visible context or the authorized email thread
 supersede older deadlines for the same task.
@@ -434,6 +470,23 @@ the last successful checkpoint. The reconciliation page exposes recent cleanup a
 document-review progress; the approval surface owns review and rejection.
 
 Each active object receives scoped duplicate, relationship and low-signal review.
+Name similarity and shared fact attachments can retrieve candidates. A merge requires
+a matching identity or approved alias, or source-backed semantic equivalence.
+For relationship repair the model must cite an affirmative passage identifying both
+records. In long sources, nearby mentions of both records and verbatim linked facts locate passages anywhere in the original text. A denied partnership or a month in a task title supplies no relationship.
+Name filtering preserves letters across scripts in ingest and cleanup. Extraction
+keeps business outcomes mentioned alongside a file transfer.
+Cleanup skips a generic relationship between the endpoints of a pending merge.
+For a missing Person, semantic identity review considers the latest 80 team-visible
+source rows linked to the object by extracted facts. It shares a 48,000-character
+budget across matching sources, up to 6,000 characters each. In longer sources,
+name mentions and verbatim linked facts locate excerpts of the original text.
+The model must identify an individual by full name and cite a passage that
+connects them to the selected object or an alias. A one-word name needs an
+explicit statement in the source that it is the person's complete name.
+The worker checks the passage against the original source and includes it in the
+approval bundle for the Person and relationship. Ambiguous file titles, bare first
+names and unavailable semantic review produce no missing-Person proposal.
 Person email facets support company affiliation; project/company semantic matches
 require source support. Equal project names alone never authorize a cleanup merge;
 source-backed semantic equivalence or a stable provider identity is required. Historical factual repair considers up to three recent
@@ -617,14 +670,14 @@ path shipping.
 
 Timeline accumulates raw events, extracted facts, workspace objects, embeddings,
 artifact associations, and reconciliation outputs. The code can build shared
-proposal and answer packs. Proposal behavior remains on the legacy path while
-`CROSS_SOURCE_EVIDENCE_MODE=off`, which is the default.
+proposal and answer packs. Each proposal adapter uses its legacy behavior until its own rollout setting changes.
 
 | Path | What happens today |
 | --- | --- |
 | Generic ingest webhooks | `off`: the existing event-local proposal remains unchanged. `shadow`: pack metrics only; pack failures are recorded without interrupting legacy extraction. `enforced`: recent time-only chronology is replaced by the anchor plus directly related pack evidence, and every proposed change requires exact citations. The existing proposal-generation source gate remains an inner gate. |
-| Slack, Telegram, email, meetings, and documents | Existing conversation-review and event-local proposal behavior remains unchanged regardless of the global rollout setting. These adapters must migrate and pass their own gates separately. |
-| GitHub, Linear, Monday, and Sentry | Classified in [`relational-memory.md`](./relational-memory.md). Structured captured work and pulses persist, embed, and reconcile without the extract or suggestion models. GitHub PR and issue lifecycle fields enqueue a coalesced approval-backed Timeline task `done`/assignee job keyed by `repo#number`; qualified merged PRs can also propose new completed tasks as described above. Comments, reviews, commits, CI, and Sentry events are pulses or communication-lite: they are not proposal sources. Per-connection ingest processing is rate-limited. |
+| Slack, Telegram and meetings | Each capture adapter has its own mode. Shadow builds a team-visible pack for evaluation. Enforced reviews reserve prompt space for that pack and require per-item citations. |
+| Email and documents | Continue to use their conversation-review and document extraction paths. |
+| GitHub, Linear, Monday, and Sentry | Classified in [`relational-memory.md`](./relational-memory.md). Structured captured work and pulses persist, embed, and reconcile without the extract or suggestion models. GitHub PR and issue lifecycle fields enqueue a coalesced approval-backed Timeline task `done`/assignee job keyed by `repo#number`. Current GitHub issue closure, Linear completion, and a Monday item mapped as done can automatically update a single definitively matched Timeline task under workspace policy. Monday requires the connected item identity on the task. Qualified merged PRs can also propose new completed tasks as described above. Comments, reviews, commits, CI, and Sentry events are pulses or communication-lite: they are not proposal sources. Per-connection ingest processing is rate-limited. |
 | Agent Ask | Broad workspace retrieval returns a viewer-visible answer-policy pack for raw-event evidence while keeping objects, notes, tasks, boards, documents, and calendar results as typed adjacent context. Semantic matches are labeled as retrieval provenance, pack-only citations are included in the packet's top-level reference index, and partial packets disclose failed source adapters. |
 
 No proposal adapter is considered shipped until its shadow sample, safety,
@@ -662,6 +715,8 @@ include canonical artifact associations, provider or external IDs, canonical
 URLs and explicit references, and human-curated object links. A model-extracted
 fact or entity association may generate a candidate, but it cannot qualify that
 candidate by itself.
+
+Task details and board cards show the evidence behind a connection. A visible native Linear issue, GitHub issue or PR, or Sentry incident supplies its identifier or URL. A uniquely resolved reference can lead through a second native record to a message linking to it. An imported task also shows matching meeting excerpts with their transcript offset as possible discussions. Each read applies the viewer’s visibility. Shared proposals and object repairs use team-visible references; a private board’s import cannot supply a shared repair anchor. Wording alone can suggest a discussion on the task. A source reference establishes context and each proposed change still needs its own supporting citations and approval.
 
 Semantic relevance ranks already eligible evidence. It never admits evidence
 into a proposal pack. Proposal ranking averages the current-model vectors
@@ -741,6 +796,8 @@ The implementation order is:
 3. Migrate event-local email, meeting, and document proposal paths.
 4. Adapt the raw-event portion of Agent Ask while retaining typed workspace
    retrieval for objects, notes, tasks, boards, documents, and calendar state.
+
+The worker reads `CROSS_SOURCE_EVIDENCE_MODE` for generic webhooks and independent `TELEGRAM_EVIDENCE_MODE`, `SLACK_EVIDENCE_MODE` and `MEETING_EVIDENCE_MODE` settings for captured communications. Each accepts `off`, `shadow` or `enforced` and defaults to `off`.
 
 Every adapter starts disabled, runs in shadow mode, passes its own fixtures and
 negative-link cases, and earns explicit enforcement. An adapter never inherits

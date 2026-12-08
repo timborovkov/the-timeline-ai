@@ -6,11 +6,9 @@
 | Applies to | Hosted Timeline, public Timeline surfaces, development, support, and vendor operations |
 | Service operator | Nyxone OÜ, Estonian registry code 16172329 |
 | Control owner | **TBD: named security/privacy owner** |
-| Version | 2026-11-15 |
+| Version | 2026-11-28 |
 | Last evidence review | 2026-08-27 |
 | Next scheduled review | **TBD: no later than 2026-11-27** |
-| Evidence memo | [Provider privacy and data-handling research](evidence/provider-privacy-research.md) |
-| Legal research | [GDPR, cookies, and consent audit](evidence/gdpr-cookie-consent-audit-2026-08-21.md) |
 | Google OAuth readiness | [Drive and sign-in scopes, callbacks, APIs](./research/google-oauth-readiness.md) |
 | Analytics interface | [Privacy and analytics implementation interface](./privacy-analytics-interface.md) |
 | Public derivatives | Trust page, Privacy Policy, Cookies and similar technologies notice, Terms of Use, help, guides, sales and security answers |
@@ -75,7 +73,7 @@ This standard covers:
   membership;
 - workspace events, messages, files, voice notes, meetings, transcripts,
   documents, vectors, derived facts, AI prompts and outputs;
-- native integrations, chat surfaces, webhooks, MCP servers, and outbound MCP;
+- native integrations, chat surfaces, webhooks, and Timeline’s MCP endpoint;
 - hosted infrastructure, logs, product analytics, error monitoring, email, and
   anti-abuse services;
 - human access by Timeline personnel and provider support personnel; and
@@ -146,6 +144,10 @@ Timeline or third-party model, or assembled into a model-training dataset.
 Product improvement may use content-free aggregate metrics, synthetic data, or
 public data whose license permits that use; real customer content is excluded.
 
+Native Notion capture requires its own OAuth authorization, member-selected sources and team activation. The worker stores the selected page text, properties and open comments as immutable source evidence with the integration’s visibility. A project date proposal requires a team-visible observation and an explicit page link. Approval rechecks the link and latest observed date. Existing MCP credentials do not grant native capture. [Notion capture and verification](setup/notion.md)
+
+Granola capture requires an encrypted user-supplied API key, explicit folder sharing consent and team activation. Selected summaries and available transcripts enter the existing immutable evidence and inference path; separate private-note fields and attachments are excluded, but Granola summaries may incorporate private notes and the sharing confirmation discloses this. Granola-side deletion does not delete retained Timeline evidence. API availability and live webhook lifecycle remain provider-side verification requirements. [Granola capture and setup](setup/granola.md)
+
 Connections are opt-in and resource-scoped. Connecting an account does not
 authorize importing every resource. Disconnecting stops future access where the
 provider permits it, but it does not by itself prove deletion of copies already
@@ -192,13 +194,13 @@ Provider support access follows the same minimum-necessary principle and must be
 governed by the provider contract and account controls. [The security gap register](security-gaps.md) records the
 current gap in evidencing staff access, break-glass logging, and review.
 
-Current Terms/Privacy versions and renewed-acceptance requirements are owned by `packages/shared/src/legal-versions.ts`. Historical retention approval is recorded in [the dated decision](evidence/platform-retention-decision-2026-11-03.md); it does not override later publication changes.
+Current Terms/Privacy versions and renewed-acceptance requirements are owned by `packages/shared/src/legal-versions.ts`.
 
 ## 6. User, team, and agent permissions
 
 Every data path must enforce both boundaries:
 
-1. the authenticated actor is an active member of the requested team; and
+1. the authenticated actor is an active member of the requested team or has an active, explicit guest grant for the requested item; and
 2. the actor may see the item's `team`, `private`, or `specific_users`
    visibility.
 
@@ -217,9 +219,9 @@ Current repository hard rules include:
   `team`-visible evidence. Personal and `specific_users` evidence remains
   unavailable.
 - Synthetic team agents are proposal-only for Timeline state. They may create
-  team-visible proposals but cannot approve them or use personal pins. Enabled
-  third-party tools can still cause external side effects and must be disclosed
-  before connection.
+  team-visible proposals but cannot approve them or use personal pins.
+
+Guest invitations are bound to a verified email and are separate from full membership. The guest surface reads explicitly granted, team-visible text notes and active task or project records explicitly shared with the guest, including an optional admin-authored snapshot mode. Live views read the current title, status and due date only where the current field revision has a verified direct human write or an applied approval-backed write whose source events are all still team-visible. Older revisions with the same value cannot authorize a new write. Undo preserves the prior value in the workspace and withholds it from the guest projection pending independently authorized proof. Record IDs and type support the authorized view itself. Owner, assignee, relationship, private evidence and cached summaries are outside the live projection. A snapshot carries only the published title and text. Record properties, derived summaries, and linked evidence do not flow into the guest snapshot. A linked note requires its own grant. Guest search runs over the same authorized text. Questions send a bounded selection of granted excerpts and the current question to shared, workspace-metered inference. Permission is checked at read, before provider dispatch, and before answer delivery. Billing retains usage and actor attribution. Guest question and answer content is excluded from chat history and billing recovery metadata.
 
 New roles, admin endpoints, exports, caches, agents, background jobs, and search
 indices must demonstrate both boundaries with negative cross-team and
@@ -378,7 +380,7 @@ must be limited to the web entry point, necessary verified webhooks, and the
 RustFS endpoint needed to serve short-lived signed browser transfers. A public
 object endpoint does not make a bucket public.
 
-Integration and MCP OAuth/bearer secrets are encrypted at rest with AES-256-GCM
+Integration credentials and retained legacy remote MCP secrets are encrypted at rest with AES-256-GCM
 through the shared secrets helper. Hash one-time bearer credentials where the
 caller never needs plaintext again. Do not describe ordinary PostgreSQL rows,
 vectors, or RustFS object bytes as application-encrypted unless a verified
@@ -475,8 +477,8 @@ a soft-delete flag alone is not a complete deletion claim.
 | Recall.ai | Timeline-hosted mode requests one-hour meeting-media retention, which Recall documents as starting at recording `done`; an explicit self-managed deployment can choose another supported duration. Operational logs can remain seven days and meeting URLs fourteen days after termination; Timeline transcript persists | Never say call media is deleted or provider deletion is verified until deployed evidence exists |
 | Daytona | Ephemeral sandbox state is discarded/deleted; observability data may remain three days | Never equate ephemeral compute with zero provider retention |
 | Firecrawl | Firecrawl documents US processing and a 24-hour crawl-result API window. Privacy policy PII retention is until written deletion, with no recurring deletion schedule. Enterprise zero-data-retention is not enabled. | Cite the published 24-hour API window and US location. Say broader page-content retention is to be confirmed. Never claim zero-data retention. |
-| Resend | Domain `in.thetimeline.cc` sends from `eu-west-1`; inbound receiving enabled; open/click tracking currently enabled at domain level (no per-send flags in code). Resend states US storage regardless of sending region and 30-day email/log retention on Free/Pro/Scale while active, deletion within 90 days after termination. Timeline deletion does not itself delete Resend copies. | Cite Resend's published statements. Do not claim Timeline's plan name, a signed DPA on file, custom retention, API key scope, or that tracking is off |
-| PostHog | Current source enforces zero browser capture/identifier before valid consent or after rejection, public-route-only browser analytics after opt-in, fixed personless surface streams, and explicit minimized server/worker events. The EU account review verifies disabled automatic capture and IP discard. Pay-as-you-go documents seven-year product-event retention, which exceeds the 90-day target; production and deletion completion remain unverified. | Public copy may describe the source-enforced product design and the dated account review. Do not claim that it is deployed, that retention is 90 days, that queued deletion is complete, or that pseudonymous analytics is anonymous until G-10 closes. |
+| Resend | Resend states that email is stored in the US regardless of sending region, with 30-day email/log retention on Free/Pro/Scale while active and deletion within 90 days after termination. Timeline deletion does not itself delete Resend copies. | Verify tracking, retention and contract terms before making account-specific claims. |
+| PostHog | Source enforces consent and public-route checks for browser events, fixed personless surface streams, and minimized server/worker events. The retention target is 90 days. | Verify deployed controls, configured retention and deletion completion before making hosted assurances. Pseudonymous events may still be personal data. |
 | Sentry | Account retention is unverified | Describe minimized error monitoring, not a retention period |
 | LangSmith | General production tracing is rejected; scoped opt-in requires processor readiness | [Workspace evaluation](workspace-evaluation-tracing.md) schedules deletion within 30 days and on permission changes; provider review and backup evidence remain required |
 | Connected services | Source retention remains controlled by the customer's provider; Timeline retains captured copies separately | Disconnecting is not deletion from either system |
@@ -565,7 +567,7 @@ Every change must preserve these rules:
 - General automatic production tracing remains disabled. [Workspace evaluation tracing](workspace-evaluation-tracing.md) is a separately gated, source-limited opt-in. Explicitly submitted conversation reports follow the separate [diagnostic-report contract](conversation-diagnostics.md); report consent does not authorize background collection.
 - Credentials use the shared secret-encryption or one-way hashing path; no
   plaintext secret persistence.
-- External MCP/integration content is fenced as untrusted, and untrusted URLs
+- Historical MCP evidence and captured integration content are fenced as untrusted, and untrusted URLs
   pass the SSRF guard before network access.
 - Webhooks authenticate signatures or strong shared secrets before processing;
   logs never expose webhook URLs or tokens.
@@ -617,7 +619,7 @@ Public claims must be specific, time-bounded where needed, and tied to evidence.
   is ZDR.
 - Qdrant and RustFS run as self-hosted software in the documented Railway
   topology.
-- Integration and MCP credentials use AES-256-GCM at rest in Timeline.
+- Integration credentials and retained legacy remote MCP secrets use AES-256-GCM at rest in Timeline.
 - Team admins do not receive a general product bypass for private or
   specific-user items.
 - Timeline does not copy Recall meeting audio/video into Timeline storage;
@@ -698,6 +700,34 @@ removed.
 
 Deferred Slack/Telegram command delivery stores an AES-256-GCM encrypted payload in the existing Redis queue infrastructure, including the credential needed to complete that authorized send. Successful jobs are removed immediately; failed jobs expire after 24 hours. Pending quota-delayed sends remain until eligible. Delivery logs contain job IDs, never message contents or credentials. Agent answers retain their existing conversation-turn delivery path.
 
+Signed Slack event callbacks are encrypted in Redis before acknowledgement, with
+an independent one-day key expiry; job receipts contain only opaque identifiers.
+The payload contains incoming event content, not the workspace bot credential.
+Slash commands and button callbacks use the same encrypted handoff, with a
+30-minute expiry for content and temporary Slack reply URLs. These actions have
+one processing attempt because replay can duplicate a paid operation or reply.
+Processing resolves current workspace bindings and actor authority and deletes
+the temporary content after success. Interrupted jobs that may have started a
+paid run or sent an answer require inspection instead of automatic replay.
+Content-free deletion receipts remain with the Slack installation so delayed
+events cannot restore messages deleted at the source.
+
+Calendar push callbacks persist only authenticated channel routing and a due marker;
+private event details are fetched under the current importer scope. Firecrawl
+completion callbacks use its account HMAC secret and resolve a previously recorded
+crawl ID. They do not authorize new crawls or import callback page content. These
+callbacks retain the source's existing visibility, consent and billing boundaries.
+
+## GitHub sign-in linking
+
+GitHub sign-in resolves a linked account by its stable GitHub user ID. An
+existing Timeline account can add that identity from Account settings after
+signing in. The callback requires the initiating account, the OAuth state, and
+a current session for the same active Timeline account. The write checks current
+legal acceptance and session revocation under the account lock. Linking stores
+the GitHub user ID and keeps the Timeline email and verification status intact.
+Each GitHub identity can belong to one Timeline account.
+
 ## Password recovery
 
 Password recovery stores SHA-256 digests of random 32-byte, single-use tokens,
@@ -713,7 +743,10 @@ Request responses do not disclose whether an email has a password account. Redis
 rate limits apply before account lookup and fail closed when Redis is unavailable.
 Reset email retry payloads use the existing AES-256-GCM encrypted delivery format;
 Resend receives the reset URL to deliver the email. Recovery routes have no browser
-analytics, no-index/no-store/no-referrer policies, and sanitized error events.
+analytics, no-index/no-store policies, origin-only referrers that omit URL paths
+and query tokens, and sanitized error events. Sensitive pages retain the browser
+origin for same-origin form submissions so Server Action CSRF validation stays
+enforced.
 Open/click tracking is disclosed as currently enabled. Signed DPA on file, custom
 retention, API key scope, and support access remain G-09; this feature makes no
 new claim for those items. Infrastructure access logs must not retain reset
@@ -775,7 +808,15 @@ Live Google Cloud configuration and scope verification remain open. See
 
 Handoff snapshots and saved views follow workspace deletion. Handoff reads
 recheck the project, sources and commitments. Saved-view digests reevaluate
-matches for the recipient and use personal destinations. Source-health counts
-apply source visibility before aggregation. OCR correction history retains
+matches for the recipient and use personal destinations. Configurable briefings
+recheck their sources in the archive. Their personal email and chat notices
+contain an authenticated archive link. Dispatch rechecks the recipient’s verified
+email or workspace chat link and the currently enabled workspace delivery
+destination. New team defaults also send a link. Members can opt in to including the selected content in a personally
+configured schedule. The worker checks the current schedule, membership, and source access
+before delivery. Archive views check access again. Shared channel delivery uses
+team-visible content.
+Preview and generation use the host workspace’s existing inference budget. Source-health
+counts apply source visibility before aggregation. OCR correction history retains
 earlier derived text subject to the source document's access and deletion
 policy.

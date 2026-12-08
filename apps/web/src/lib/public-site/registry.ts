@@ -162,12 +162,12 @@ function validateDocument(document: PublicDocument, sourceId: string): void {
   }
   if (
     document.kind === 'connector' &&
-    !['native-ingestion', 'mcp-access', 'planned'].includes(document.capability.kind)
+    !['native-ingestion', 'planned'].includes(document.capability.kind)
   ) {
     throw new Error(`Connector public document must declare a connector capability: ${context}`);
   }
   if (
-    (document.capability.kind === 'mcp-access' || document.capability.kind === 'planned') &&
+    document.capability.kind === 'planned' &&
     document.capability.provider !== undefined &&
     !document.capability.provider.trim()
   ) {

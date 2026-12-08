@@ -19,11 +19,15 @@ import { cn } from '@/lib/utils';
  * - Grok: Wikimedia Commons XAI-Logo.svg (`/connectors/xai.svg`)
  * - OpenClaw: official pixel-lobster.svg (`/connectors/openclaw.svg`)
  * - Hermes: official Nous Hermes Agent icon (`/connectors/hermes.png`)
+ * - Gemini CLI: Simple Icons Google Gemini (`/connectors/gemini.svg`)
+ * - VS Code / GitHub Copilot: Simple Icons Visual Studio Code (`/connectors/vscode.svg`)
  */
 const COMPATIBLE_AGENTS = [
   { name: 'Claude', src: '/connectors/claude.svg' },
   { name: 'ChatGPT', src: '/connectors/openai.svg' },
   { name: 'Cursor', src: '/connectors/cursor.svg' },
+  { name: 'Gemini CLI', src: '/connectors/gemini.svg' },
+  { name: 'VS Code / GitHub Copilot', src: '/connectors/vscode.svg' },
   { name: 'Grok', src: '/connectors/xai.svg' },
   { name: 'OpenClaw', src: '/connectors/openclaw.svg' },
   { name: 'Hermes', src: '/connectors/hermes.png' },
@@ -65,8 +69,8 @@ export function AgentSetupCard({
           publicFeedback
           value={TIMELINE_AGENT_SETUP_COMMAND}
           label="Copy setup command"
-          appearance="icon"
-          className={styles.copyButton}
+          buttonLabel="Copy"
+          className={cn('h-7 shrink-0 px-2', styles.copyButton)}
         />
       </div>
     </section>

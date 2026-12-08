@@ -81,8 +81,9 @@ function PrivacyOverviewSections() {
         </li>
         <li>
           <strong>Connection data:</strong> provider account identifiers, selected resources,
-          webhook metadata, OAuth tokens, API credentials, and custom MCP configuration. Secrets are
-          stored encrypted, not as readable plaintext.
+          webhook metadata, OAuth tokens, and API credentials. Earlier custom MCP configurations and
+          encrypted credentials may remain stored during retirement. Captured results retain their
+          original visibility.
         </li>
         <li>
           <strong>Authorized-app data:</strong> OAuth client identity and callback metadata, the
@@ -360,10 +361,9 @@ function PrivacyAiAndProviderSections() {
       <h2>8. Customer-directed integrations</h2>
       <p>
         A team may choose to connect services such as Slack, Telegram, GitHub, Google Drive, Linear,
-        Monday.com, Sentry, calendar providers, custom webhooks, and custom MCP servers. We exchange
-        data with them only when configured or invoked by the customer and according to the
-        permissions granted. Those providers act under their own terms and privacy notices for their
-        services.
+        Monday.com, Sentry, calendar providers, and custom webhooks. We exchange data with them only
+        when configured or invoked by the customer and according to the permissions granted. Those
+        providers act under their own terms and privacy notices for their services.
       </p>
       <p>Disconnecting access and deleting captured records are different actions:</p>
       <ul>
@@ -455,10 +455,9 @@ function PrivacyAiAndProviderSections() {
       </p>
       <p>
         The separate <strong>agent:ask</strong> scope can be approved only by a current team owner
-        or admin. It lets the client ask the Timeline agent using team-visible context, create
-        team-visible proposals for review, and use enabled team tools. Those tools may act on
-        third-party services and can have external side effects. This scope does not give the client
-        general team-administration access.
+        or admin. It lets the client ask the Timeline agent using team-visible context and create
+        team-visible proposals for review. This scope does not give the client general
+        team-administration access.
       </p>
       <p>
         The authorized app receives the content returned in response to its requests and may process

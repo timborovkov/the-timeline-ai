@@ -19,6 +19,7 @@ import { and, desc, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
 import type { DeferredChatDelivery } from '#src/conversation-surfaces/deferred-delivery.js';
 import { encryptJson } from '#src/crypto/secrets.js';
 import { getEnv, isFirecrawlConfigured } from '#src/env.js';
+import { NIL_UUID } from '#src/identifiers.js';
 import type { McpAuthPrincipal } from '#src/mcp-server/oauth-core.js';
 import { cancelWebsiteCrawl } from '#src/onboarding/firecrawl-website-scan.js';
 import { operatorContext } from '#src/platform-admin/runtime.js';
@@ -596,6 +597,8 @@ export function createWebsiteScope({
           | 'handoffAt'
           | 'providerFinishedAt'
           | 'providerStartedAt'
+          | 'providerCrawlId'
+          | 'nextProviderCheckAt'
         >
       >,
     ) {
@@ -617,7 +620,7 @@ export function createWebsiteScope({
         .set({ blockedReason: reason })
         .where(and(sourceWhere(run.websiteId), isNull(websites.blockedReason)))
         .returning();
-      if (episode && run.requestedBy !== '00000000-0000-0000-0000-000000000000')
+      if (episode && run.requestedBy !== NIL_UUID)
         await db.insert(notifications).values({
           teamId,
           userId: run.requestedBy,
@@ -625,6 +628,31 @@ export function createWebsiteScope({
           summary: 'A website scan is blocked. Check billing in Website sources.',
           payload: { href: '/app/connections/websites', websiteId: run.websiteId },
         });
+    },
+    async notifyProvider(
+      crawlId: string,
+    ): Promise<{ runId: string; userId: string; platformOperatorSessionId: string | null } | null> {
+      await permission('read');
+      const [run] = await db
+        .update(websiteRuns)
+        .set({
+          providerNotifiedAt: new Date(),
+          nextProviderCheckAt: new Date(),
+        })
+        .where(
+          and(
+            eq(websiteRuns.teamId, teamId),
+            eq(websiteRuns.providerCrawlId, crawlId),
+            isNull(websiteRuns.finishedAt),
+            isNull(websiteRuns.providerNotifiedAt),
+          ),
+        )
+        .returning({
+          runId: websiteRuns.id,
+          userId: websiteRuns.requestedBy,
+          platformOperatorSessionId: websiteRuns.platformOperatorSessionId,
+        });
+      return run ?? null;
     },
     async claimProvider(id: string): Promise<boolean> {
       await permission('read');

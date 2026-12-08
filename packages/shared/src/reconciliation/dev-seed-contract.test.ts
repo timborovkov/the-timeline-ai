@@ -45,6 +45,8 @@ function shouldScanSourceFile(path: string): boolean {
     '/packages/shared/src/evals/',
     // Disposable erasure fixtures are not production event writers.
     '/scripts/testing/team-deletion-rehearsal.ts',
+    // Restore drills seed newly created local containers, never application stores.
+    '/scripts/restore-drill.ts',
   ].some((excluded) => path.includes(excluded));
 }
 
@@ -323,7 +325,6 @@ describe('reconciliation cutover contracts', () => {
       'packages/shared/src/ingest-webhooks/accept.ts',
       'packages/shared/src/integrations/event-writer.ts',
       'packages/shared/src/objects/index.ts',
-      'packages/shared/src/reconciliation/mcp-capture.ts',
       'packages/shared/src/slack/dispatcher.ts',
       'packages/shared/src/team-scope.ts',
       'packages/shared/src/telegram/dispatcher.ts',

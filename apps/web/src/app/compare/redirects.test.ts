@@ -12,7 +12,7 @@ describe('legacy compare redirects', () => {
     );
 
     expect(content).toContain("hubspot: '/integrations/hubspot'");
-    expect(content).toContain("jira: '/integrations/jira'");
+    expect(content).toContain("jira: '/integrations'");
     expect(content).toContain("linear: '/integrations/linear'");
     expect(content).toContain("notion: '/integrations/notion'");
     expect(route).toContain('LEGACY_COMPARE_REDIRECTS');

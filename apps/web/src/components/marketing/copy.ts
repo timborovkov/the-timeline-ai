@@ -2,7 +2,7 @@ import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-cont
 
 export const START_FREE_LABEL = 'Start free';
 export const START_FREE_HREF = '/sign-up' as const;
-export const SEE_IT_FIRST_LABEL = 'See it first';
+export const SEE_IT_FIRST_LABEL = 'Take the tour';
 export const SEE_IT_FIRST_HREF = '/product-tour' as const;
 export const CTA_MICROCOPY_LEAD = 'Free for up to 3 members · no card required ·';
 export const PRODUCT_SCREENSHOT_DIR = '/marketing/screenshots';
@@ -17,13 +17,13 @@ export const FIRST_RUN_STEPS = [
     index: '02',
     title: 'Add one project source',
     detail:
-      'Add a project document or note with a decision you can check. Connect a relevant Slack channel or Telegram group at go-live.',
+      'Start with an existing project document or connect its Slack channel or Telegram group from Sources. Choose a decision you can verify.',
   },
   {
     index: '03',
-    title: 'Recover the decision and its reason',
+    title: 'Ask about the work',
     detail:
-      'After processing, ask what was decided and why. Open the supporting source from the answer.',
+      'Once activity is available, ask a question from Home or Ask and follow the answer back to its sources.',
   },
 ] as const;
 
@@ -31,26 +31,23 @@ export const FIRST_RUN_NOTE =
   'A linked Slack channel or Telegram group captures the conversation. Plain-text questions in a direct chat ask the agent; explicit notes and supported media can still be captured.';
 
 export const USE_CASE_NAV_ITEMS = [
-  { href: '/use-cases/work-record', label: 'Shared work memory' },
   { href: '/use-cases/team-daily-log', label: 'Catching up' },
-  { href: '/use-cases/communication-trail', label: 'Decisions and their history' },
-  { href: '/use-cases/crm', label: 'Customer context' },
-  { href: '/use-cases/task-board', label: 'Task board' },
+  { href: '/use-cases/communication-trail', label: 'Decisions' },
+  { href: '/use-cases/task-board', label: 'Follow-ups' },
   {
     href: '/use-cases/onboarding-and-repeat-questions',
-    label: 'Handoffs and repeat questions',
+    label: 'Handoffs',
   },
-  { href: '/product-tour', label: 'Product tour' },
+  { href: '/use-cases/customer-context', label: 'Customer context' },
 ] as const;
 
 export const COMPARE_NAV_ITEMS = [
-  { href: '/compare/the-timeline-vs-day-ai', label: 'The Timeline vs Day AI' },
-  { href: '/compare/the-timeline-vs-folk', label: 'The Timeline vs Folk' },
-  { href: '/compare/the-timeline-vs-glean', label: 'The Timeline vs Glean' },
   { href: '/compare/the-timeline-vs-geekbot', label: 'The Timeline vs Geekbot' },
   { href: '/compare/the-timeline-vs-suda', label: 'The Timeline vs Suda' },
   { href: '/compare/the-timeline-vs-memorycrow', label: 'The Timeline vs MemoryCrow' },
   { href: '/compare/the-timeline-vs-achiral', label: 'The Timeline vs Achiral' },
+  { href: '/compare/the-timeline-vs-gbrain', label: 'The Timeline vs GBrain' },
+  { href: '/compare/the-timeline-vs-granola', label: 'The Timeline vs Granola' },
 ] as const;
 
 const NATIVE_AND_CAPTURE_NAV_ITEMS = [
@@ -65,20 +62,16 @@ const NATIVE_AND_CAPTURE_NAV_ITEMS = [
     statusLabel: 'Capture' as const,
   },
   { href: '/integrations/google-drive' as const, label: 'Google Drive' },
+  { href: '/integrations/notion' as const, label: 'Notion' },
+  { href: '/integrations/granola' as const, label: 'Granola' },
   { href: '/integrations/github' as const, label: 'GitHub' },
+  { href: '/integrations/hubspot' as const, label: 'HubSpot' },
   { href: '/integrations/linear' as const, label: 'Linear' },
   { href: '/integrations/monday' as const, label: 'Monday.com' },
   { href: '/integrations/sentry' as const, label: 'Sentry' },
 ] as const;
 
-export const INTEGRATION_NAV_ITEMS = [
-  ...NATIVE_AND_CAPTURE_NAV_ITEMS,
-  {
-    href: '/integrations/mcp' as const,
-    label: 'Connect MCP tools',
-    group: 'agent-tools' as const,
-  },
-];
+export const INTEGRATION_NAV_ITEMS = NATIVE_AND_CAPTURE_NAV_ITEMS;
 
 export function publicNavItemLabel(item: { label: string; statusLabel?: string }): string {
   return item.statusLabel ? `${item.label} · ${item.statusLabel}` : item.label;
@@ -89,5 +82,5 @@ export const TIMELINE_AGENT_SETUP_COMMAND = 'Set up The Timeline - https://theti
 export const AGENT_SETUP_CARD = {
   kicker: 'For agents',
   title: 'Stop making every agent reconstruct the work.',
-  body: 'Connect your agent to the decisions, progress and history your team has captured. With capture permission, it can leave an attributed handoff too.',
+  body: 'Connect your agent to the decisions, progress and history your team has captured. With capture permission, it can leave an attributed handoff when asked.',
 } as const;

@@ -4,6 +4,7 @@ import {
   documents,
   rawEvents,
   slackConversationBindings,
+  slackMessageTombstones,
   slackUsers,
   slackUserTeams,
   slackWorkspaces,
@@ -12,6 +13,7 @@ import {
   teamMembers,
   teams,
 } from '@timeline/db';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { and, asc, desc, eq, inArray, isNull, ne, notExists, sql } from 'drizzle-orm';
 
 import { askAgent, TEAM_BOT_ACTOR_USER_ID, type AskAgentDeps } from '#src/agent/ask.js';
@@ -49,7 +51,12 @@ import { activeWorkspaceCondition, assertActivePrincipal } from '#src/platform-a
 import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
 import { inlineSourceSnapshotMetadata } from '#src/reconciliation/source-snapshot.js';
 import { getRedisConnection } from '#src/redis/connection.js';
-import { SlackApi, type SlackConversation, type SlackOAuthAccessResponse } from '#src/slack/api.js';
+import {
+  SlackApi,
+  assertSlackPersistentGrant,
+  type SlackConversation,
+  type SlackOAuthAccessResponse,
+} from '#src/slack/api.js';
 import { createSlackConversationDeliveryAdapter } from '#src/slack/conversation-adapter.js';
 import {
   slackEnvelopeSchema,
@@ -123,7 +130,7 @@ function definedString(value: string | undefined): string | null {
 export async function handleSlackEnvelope(
   deps: SlackIngestDeps,
   rawEnvelope: unknown,
-): Promise<{ ok: boolean; challenge?: string }> {
+): Promise<{ ok: boolean; challenge?: string; retryable?: boolean }> {
   const parsed = slackEnvelopeSchema.safeParse(rawEnvelope);
   if (!parsed.success) return { ok: false };
   const envelope = parsed.data;
@@ -138,6 +145,15 @@ export async function handleSlackEnvelope(
     const api =
       deps.api ?? new SlackApi(decryptWorkspaceToken(workspace).accessToken, workspace.slackTeamId);
     const event = envelope.event;
+    const sourceTs =
+      event.type === 'message' && event.subtype === 'message_changed'
+        ? (event.message?.ts ?? event.previous_message?.ts ?? event.ts)
+        : event.ts;
+    if (
+      !(event.type === 'message' && event.subtype === 'message_deleted') &&
+      (await isSlackMessageDeleted(deps.db, workspace.id, event.channel, sourceTs))
+    )
+      return { ok: true };
     if (event.type === 'app_mention') {
       await handleAppMention(deps, api, workspace, envelope.event_id, event);
       return { ok: true };
@@ -146,7 +162,7 @@ export async function handleSlackEnvelope(
   } catch (err) {
     if (isBillingAdmissionError(err)) throw err;
     log.error({ err: redactConversationError(err) }, 'slack dispatch failed');
-    return { ok: false };
+    return { ok: false, retryable: true };
   }
   return { ok: true };
 }
@@ -176,7 +192,6 @@ function replyToSlackCommand(
 export async function handleSlackSlashCommand(
   deps: SlackIngestDeps,
   input: SlackSlashCommandInput,
-  options: { deferStatelessAsk?: boolean } = {},
 ): Promise<void> {
   if (input.command !== '/ask' && input.command !== '/timeline') return;
   const workspace = await findWorkspaceBySlackTeamId(deps.db, input.team_id);
@@ -202,17 +217,7 @@ export async function handleSlackSlashCommand(
         question: input.text,
       });
     } else {
-      const answer = handleSlackAskCommand(deps, api, workspace.id, input);
-      if (options.deferStatelessAsk) {
-        void answer.catch((err: unknown) => {
-          if (isBillingAdmissionError(err)) throw err;
-          const safeError = redactConversationError(err);
-          log.error({ err: safeError }, 'slack slash command background answer failed');
-          deps.onAgentError?.(safeError);
-        });
-      } else {
-        await answer;
-      }
+      await handleSlackAskCommand(deps, api, workspace.id, input);
     }
     return;
   }
@@ -346,7 +351,6 @@ async function handleSlackAskCommand(
           },
           {
             ...deps.agentDeps,
-            ...(route.trustedTeamActor ? { includeMcpTools: true } : {}),
             onToolError: deps.onAgentToolError,
             onAgentError: deps.onAgentError,
             sanitizeError: redactConversationError,
@@ -851,6 +855,7 @@ export async function upsertSlackWorkspaceFromOAuth(input: {
   teamId: string;
 }): Promise<string> {
   const oauthTeam = input.oauth.team;
+  assertSlackPersistentGrant(input.oauth);
   if (!oauthTeam?.id || !input.oauth.access_token)
     throw new Error('slack_oauth_missing_team_or_token');
   const tokenPayload: SlackTokenJson = {
@@ -1078,7 +1083,6 @@ async function handleAppMention(
           },
           {
             ...deps.agentDeps,
-            ...(!route.linkedUserId && !route.isDm ? { includeMcpTools: true } : {}),
             onToolError: deps.onAgentToolError,
             onAgentError: deps.onAgentError,
             sanitizeError: redactConversationError,
@@ -1405,7 +1409,7 @@ async function insertSlackEvent(
     authorUserId: string | null;
     text: string | null;
     occurredAt: Date;
-    visibility: 'team' | 'private' | 'specific_users';
+    visibility: EventVisibility;
     visibilityOwnerUserId: string | null;
     metadata: Record<string, unknown>;
     isEdit: boolean;
@@ -1432,17 +1436,19 @@ async function insertSlackEvent(
       .returning({ id: rawEvents.id, teamId: rawEvents.teamId });
     return rows[0] ?? null;
   }
-  const row = !input.isEdit
-    ? await insert(db)
-    : await db.transaction(async (tx) => {
-        await lockSlackMessageRevisions(tx, input);
-        const row = await insert(tx);
-        const latest = await findLatestSlackRevision(tx, input);
-        if (latest) {
-          await tombstoneSupersededSlackRevisions(tx, { ...input, supersededByEventId: latest.id });
-        }
-        return row && latest?.id === row.id ? row : null;
-      });
+  const row = await db.transaction(async (tx) => {
+    await lockSlackWorkspaceCapture(tx, input.workspaceId);
+    if (await isSlackMessageDeleted(tx, input.workspaceId, input.channelId, input.messageTs))
+      return null;
+    if (!input.isEdit) return insert(tx);
+    await lockSlackMessageRevisions(tx, input);
+    const row = await insert(tx);
+    const latest = await findLatestSlackRevision(tx, input);
+    if (latest) {
+      await tombstoneSupersededSlackRevisions(tx, { ...input, supersededByEventId: latest.id });
+    }
+    return row && latest?.id === row.id ? row : null;
+  });
   if (row) await normalizeRawEventEvidence(db, row);
   return row;
 }
@@ -1471,7 +1477,7 @@ async function resolveSlackRoute(
   teamId: string;
   sourceOwnerUserId: string | null;
   linkedUserId: string | null;
-  visibility: 'team' | 'private' | 'specific_users';
+  visibility: EventVisibility;
   isDm: boolean;
   conversationType: string;
   conversationTitle: string | null;
@@ -1524,7 +1530,7 @@ async function processSlackAttachments(
     teamId: string;
     parentRawEventId: string;
     parentAuthorUserId: string | null;
-    visibility: 'team' | 'private' | 'specific_users';
+    visibility: EventVisibility;
     files: SlackFile[];
     workspace: SlackWorkspaceRecord;
     channelId: string;
@@ -1764,6 +1770,7 @@ async function findEventBySlackEventId(
       and(
         eq(rawEvents.source, 'slack'),
         sql`${rawEvents.sourceMetadata} ->> 'slack_event_id' = ${slackEventId}`,
+        sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`,
       ),
     )
     .limit(1);
@@ -1776,7 +1783,7 @@ async function createSlackDocumentAttachment(
     teamId: string;
     parentRawEventId: string;
     parentAuthorUserId: string | null;
-    visibility: 'team' | 'private' | 'specific_users';
+    visibility: EventVisibility;
     workspace: SlackWorkspaceRecord;
     channelId: string;
     messageTs: string;
@@ -2138,26 +2145,37 @@ async function tombstoneSlackSourceDeletes(
   db: Db,
   input: { workspaceId: string; channel: string; ts: string },
 ): Promise<void> {
-  const rows = await db
-    .selectDistinct({ teamId: rawEvents.teamId })
-    .from(rawEvents)
-    .where(
-      and(
-        eq(rawEvents.source, 'slack'),
-        sql`${rawEvents.sourceMetadata} ->> 'slack_workspace_id' = ${input.workspaceId}`,
-        sql`${rawEvents.sourceMetadata} ->> 'slack_channel_id' = ${input.channel}`,
-        sql`${rawEvents.sourceMetadata} ->> 'slack_message_ts' = ${input.ts}`,
-        sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`,
-      ),
-    );
+  await db.transaction(async (tx) => {
+    await lockSlackWorkspaceCapture(tx, input.workspaceId);
+    await tx
+      .insert(slackMessageTombstones)
+      .values({
+        workspaceId: input.workspaceId,
+        channelId: input.channel,
+        messageTs: input.ts,
+      })
+      .onConflictDoNothing();
+    const rows = await tx
+      .selectDistinct({ teamId: rawEvents.teamId })
+      .from(rawEvents)
+      .where(
+        and(
+          eq(rawEvents.source, 'slack'),
+          sql`${rawEvents.sourceMetadata} ->> 'slack_workspace_id' = ${input.workspaceId}`,
+          sql`${rawEvents.sourceMetadata} ->> 'slack_channel_id' = ${input.channel}`,
+          sql`${rawEvents.sourceMetadata} ->> 'slack_message_ts' = ${input.ts}`,
+          sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`,
+        ),
+      );
 
-  for (const row of rows) {
-    await tombstoneSlackSourceDelete(db, { ...input, teamId: row.teamId });
-  }
+    for (const row of rows) {
+      await tombstoneSlackSourceDelete(tx, { ...input, teamId: row.teamId });
+    }
+  });
 }
 
 async function tombstoneSlackSourceDelete(
-  db: Db,
+  db: DbOrTx,
   input: { teamId: string; workspaceId: string; channel: string; ts: string },
 ): Promise<void> {
   const patch = JSON.stringify({
@@ -2180,6 +2198,36 @@ async function tombstoneSlackSourceDelete(
         sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`,
       ),
     );
+}
+
+async function lockSlackWorkspaceCapture(db: DbOrTx, workspaceId: string): Promise<void> {
+  // The workspace row exists even when deletion arrives before the first capture.
+  // Serialize the short insert/delete transactions so either order leaves content hidden.
+  await db
+    .select({ id: slackWorkspaces.id })
+    .from(slackWorkspaces)
+    .where(eq(slackWorkspaces.id, workspaceId))
+    .for('update');
+}
+
+async function isSlackMessageDeleted(
+  db: DbOrTx,
+  workspaceId: string,
+  channelId: string,
+  messageTs: string,
+): Promise<boolean> {
+  const [deleted] = await db
+    .select({ workspaceId: slackMessageTombstones.workspaceId })
+    .from(slackMessageTombstones)
+    .where(
+      and(
+        eq(slackMessageTombstones.workspaceId, workspaceId),
+        eq(slackMessageTombstones.channelId, channelId),
+        eq(slackMessageTombstones.messageTs, messageTs),
+      ),
+    )
+    .limit(1);
+  return Boolean(deleted);
 }
 
 async function tombstoneSupersededSlackRevisions(

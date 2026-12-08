@@ -1,6 +1,7 @@
 /** Shared product positioning; route-specific metadata stays in the public registry. */
 export const PRODUCT_POSITIONING = {
   headline: 'Context shouldn’t be a research project.',
+  promise: 'Shared work memory for small remote teams and their AI agents.',
   audience: 'Shared work memory for small remote teams and their AI agents.',
   hero: 'The decision is in Slack. The implementation is on GitHub. What changed is buried in another thread.',
   summary:

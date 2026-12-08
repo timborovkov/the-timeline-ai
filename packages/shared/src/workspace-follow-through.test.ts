@@ -6,6 +6,7 @@ import {
   documents,
   documentVersions,
   entities,
+  integrations,
   meetings,
   notifications,
   rawEvents,
@@ -234,6 +235,22 @@ describe('workspace follow-through', () => {
     expect((await owner.getDocumentVersion(version.id))?.objectKey).toBe(version.objectKey);
   });
 
+  it('excludes a retired connection from source health and manual sync lookup', async () => {
+    const retiredId = '11111111-1111-4111-8111-000000000001';
+    await db.insert(integrations).values([
+      { teamId: TEAM, provider: 'notion', displayName: 'Captured docs' },
+      { id: retiredId, teamId: TEAM, provider: 'mcp', displayName: 'Legacy connection' },
+    ]);
+    const scope = withTeam(db, TEAM, OWNER);
+    expect((await scope.sourceHealth.read()).connections.map((row) => row.provider)).toEqual([
+      'notion',
+    ]);
+    expect(await scope.integrations.getIntegration(retiredId)).toBeNull();
+    await expect(scope.integrations.resumeIntegrationHealth(retiredId)).rejects.toThrow(
+      'Integration not found',
+    );
+  });
+
   it('reports visible index evidence and excludes another member’s private deliveries', async () => {
     await db.insert(rawEvents).values([
       {
@@ -326,6 +343,8 @@ describe('workspace follow-through', () => {
     if (!added) throw new Error('Missing task');
     const firstWindow = new Date(Date.now() + 60_000);
     const laterWindow = new Date(firstWindow.getTime() + 60_000);
+    expect(await owner.preview(firstWindow)).toMatchObject([{ count: 1 }]);
+    expect(await owner.preview(firstWindow)).toMatchObject([{ count: 1 }]);
     const result = await owner.evaluate(firstWindow, firstWindow);
     expect(result).toEqual([{ viewId: id, itemIds: [added.id] }]);
     expect(await owner.evaluate(firstWindow, firstWindow)).toEqual(result);

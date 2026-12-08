@@ -809,6 +809,58 @@ describe('object scope — team ownership and audit behavior', () => {
     });
   });
 
+  it('stores and audits a planned task date independently of the deadline', async () => {
+    const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
+    const actor = { kind: 'user', userId: USER_OWNER } as const;
+    const task = await scope.createObject({
+      type: 'task',
+      canonicalName: 'Investigate login issue',
+      plannedDate: '2026-11-27',
+      actor,
+    });
+    expect(task).toMatchObject({ plannedDate: '2026-11-27', dueAt: null });
+
+    await expect(scope.updateObject(task.id, { plannedDate: '2026-02-30' }, actor)).rejects.toThrow(
+      'valid calendar date',
+    );
+    const updated = await scope.updateObject(task.id, { plannedDate: '2026-11-30' }, actor);
+    expect(updated.object).toMatchObject({ plannedDate: '2026-11-30', dueAt: null });
+    expect(updated.changedFields).toEqual(['plannedDate']);
+    const history = await db
+      .select()
+      .from(objectChanges)
+      .where(eq(objectChanges.entityId, task.id));
+    expect(history).toContainEqual(
+      expect.objectContaining({
+        field: 'plannedDate',
+        previousValue: '2026-11-27',
+        newValue: '2026-11-30',
+        actorUserId: USER_OWNER,
+      }),
+    );
+  });
+
+  it('keeps a manual planned date when older evidence is replayed', async () => {
+    const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
+    const actor = { kind: 'user', userId: USER_OWNER } as const;
+    const task = await scope.createObject({
+      type: 'task',
+      canonicalName: 'Verify the login fix',
+      plannedDate: '2026-06-05',
+      actor,
+    });
+    await scope.updateObject(task.id, { plannedDate: '2026-06-09' }, actor);
+    await expect(
+      scope.updateObject(
+        task.id,
+        { plannedDate: '2026-06-05' },
+        { kind: 'agent', userId: null },
+        { plannedDateEvidence: { rawEventId: task.id, assertedAt: new Date('2026-06-01') } },
+      ),
+    ).rejects.toThrow('This item changed');
+    expect(await scope.getObject(task.id)).toMatchObject({ plannedDate: '2026-06-09' });
+  });
+
   it('notifies the responsible user and mirrors task due dates to the team calendar', async () => {
     const teamScope = withTeam(db, TEAM_A, USER_OWNER);
     await teamScope.calendar.upsertCalendarSettings({ defaultTimezone: 'Europe/Madrid' });
@@ -2196,29 +2248,29 @@ describe('object scope — notes and suggestions', () => {
     const scope = workspace.objects;
     const company = await scope.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const person = await scope.createObject({
       type: 'person',
-      canonicalName: 'Jonne Granqvist',
+      canonicalName: 'Riley Example',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const openTask = await scope.createObject({
       type: 'task',
-      canonicalName: 'Send message to DFK with proposed meeting times',
+      canonicalName: 'Send message to NVP with proposed meeting times',
       status: 'todo',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const doneTask = await scope.createObject({
       type: 'task',
-      canonicalName: 'Send pilot times to DFK',
+      canonicalName: 'Send pilot times to NVP',
       status: 'done',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const substringTask = await scope.createObject({
       type: 'task',
-      canonicalName: 'Investigate ADFK parser warning',
+      canonicalName: 'Investigate ANVP parser warning',
       status: 'todo',
       actor: { kind: 'user', userId: USER_OWNER },
     });
@@ -2242,16 +2294,26 @@ describe('object scope — notes and suggestions', () => {
       {
         teamId: TEAM_A,
         createdByUserId: USER_OWNER,
-        title: 'Meeting with DFK Finland Oy',
-        startAt: new Date('2026-06-17T12:00:00.000Z'),
-        endAt: new Date('2026-06-17T13:00:00.000Z'),
+        title: 'Meeting with NVP Example Ltd',
+        startAt: new Date('2026-06-16T21:00:00.000Z'),
+        endAt: new Date('2026-06-17T21:00:00.000Z'),
         timezone: 'Europe/Helsinki',
+        allDay: true,
         visibility: 'team',
       },
       {
         teamId: TEAM_A,
+        createdByUserId: USER_MEMBER,
+        title: 'Private planning for NVP',
+        startAt: new Date('2026-06-17T15:00:00.000Z'),
+        endAt: new Date('2026-06-17T16:00:00.000Z'),
+        timezone: 'America/Los_Angeles',
+        visibility: 'private',
+      },
+      {
+        teamId: TEAM_A,
         createdByUserId: USER_OWNER,
-        title: 'ADFK parser planning',
+        title: 'ANVP parser planning',
         startAt: new Date('2026-06-18T12:00:00.000Z'),
         endAt: new Date('2026-06-18T13:00:00.000Z'),
         timezone: 'Europe/Helsinki',
@@ -2265,7 +2327,7 @@ describe('object scope — notes and suggestions', () => {
           teamId: TEAM_A,
           authorUserId: USER_OWNER,
           source: 'web',
-          contentText: 'Jonne from DFK discussed the pilot.',
+          contentText: 'Riley from NVP discussed the pilot.',
           occurredAt: new Date('2026-06-16T10:00:00.000Z'),
           visibility: 'team',
         },
@@ -2273,7 +2335,7 @@ describe('object scope — notes and suggestions', () => {
           teamId: TEAM_A,
           authorUserId: USER_OWNER,
           source: 'web',
-          contentText: 'ADFK parser emitted a warning.',
+          contentText: 'ANVP parser emitted a warning.',
           occurredAt: new Date('2026-06-18T10:00:00.000Z'),
           visibility: 'team',
         },
@@ -2284,7 +2346,7 @@ describe('object scope — notes and suggestions', () => {
       .values({
         teamId: TEAM_A,
         rawEventId: raw?.id ?? '',
-        statement: 'Jonne from DFK discussed the pilot.',
+        statement: 'Riley from NVP discussed the pilot.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -2307,13 +2369,13 @@ describe('object scope — notes and suggestions', () => {
       {
         teamId: TEAM_A,
         ownerUserId: USER_OWNER,
-        name: 'DFK pilot deck.pdf',
+        name: 'NVP pilot deck.pdf',
         visibility: 'team',
       },
       {
         teamId: TEAM_A,
         ownerUserId: USER_OWNER,
-        name: 'ADFK parser notes.pdf',
+        name: 'ANVP parser notes.pdf',
         visibility: 'team',
       },
     ]);
@@ -2323,7 +2385,7 @@ describe('object scope — notes and suggestions', () => {
         teamId: TEAM_A,
         fileKind: 'captured',
         ownerUserId: USER_OWNER,
-        name: 'dfk-whiteboard.png',
+        name: 'nvp-whiteboard.png',
         visibility: 'team',
         sourceRawEventId: raw?.id ?? '',
       })
@@ -2334,7 +2396,7 @@ describe('object scope — notes and suggestions', () => {
         teamId: TEAM_A,
         documentId: capturedFile?.id ?? '',
         version: 1,
-        objectKey: 'team/captured/v1/dfk-whiteboard.png',
+        objectKey: 'team/captured/v1/nvp-whiteboard.png',
         contentType: 'image/png',
       })
       .returning({ id: documentVersions.id });
@@ -2347,10 +2409,10 @@ describe('object scope — notes and suggestions', () => {
       .values({
         teamId: TEAM_A,
         artifactType: 'link',
-        canonicalName: 'example.com/dfk-pilot',
+        canonicalName: 'example.com/nvp-pilot',
         metadata: {
-          canonical_url: 'https://example.com/dfk-pilot',
-          display_url: 'example.com/dfk-pilot',
+          canonical_url: 'https://example.com/nvp-pilot',
+          display_url: 'example.com/nvp-pilot',
           domain: 'example.com',
         },
       })
@@ -2382,9 +2444,9 @@ describe('object scope — notes and suggestions', () => {
       visibility: 'team',
       visibilityFloor: 'team',
       metadata: {
-        canonical_name: 'example.com/dfk-pilot',
-        canonical_url: 'https://example.com/dfk-pilot',
-        display_url: 'example.com/dfk-pilot',
+        canonical_name: 'example.com/nvp-pilot',
+        canonical_url: 'https://example.com/nvp-pilot',
+        display_url: 'example.com/nvp-pilot',
         domain: 'example.com',
       },
       dedupeKey: 'association:connected-work-link',
@@ -2395,15 +2457,15 @@ describe('object scope — notes and suggestions', () => {
         {
           teamId: TEAM_A,
           source: 'background',
-          title: 'Merge duplicate DFK object',
-          dedupeKey: 'merge-dfk-object',
+          title: 'Merge duplicate NVP object',
+          dedupeKey: 'merge-nvp-object',
           visibility: 'team',
         },
         {
           teamId: TEAM_A,
           source: 'background',
-          title: 'Review ADFK parser object',
-          dedupeKey: 'review-adfk-parser',
+          title: 'Review ANVP parser object',
+          dedupeKey: 'review-anvp-parser',
           visibility: 'team',
         },
       ])
@@ -2414,8 +2476,8 @@ describe('object scope — notes and suggestions', () => {
         teamId: TEAM_A,
         operation: 'merge',
         targetKind: 'object_merge',
-        title: 'Merge DFK Finland Oy into DFK',
-        dedupeKey: 'merge-dfk-object:item',
+        title: 'Merge NVP Example Ltd into NVP',
+        dedupeKey: 'merge-nvp-object:item',
         proposedPayload: { objectIds: [company.id, '77777777-7777-4777-8777-777777777777'] },
       },
       {
@@ -2423,9 +2485,9 @@ describe('object scope — notes and suggestions', () => {
         teamId: TEAM_A,
         operation: 'update',
         targetKind: 'object',
-        title: 'Review ADFK parser settings',
-        dedupeKey: 'review-adfk-parser:item',
-        proposedPayload: { canonicalName: 'ADFK parser settings' },
+        title: 'Review ANVP parser settings',
+        dedupeKey: 'review-anvp-parser:item',
+        proposedPayload: { canonicalName: 'ANVP parser settings' },
       },
     ]);
     const [artifactRaw] = await db
@@ -2520,16 +2582,20 @@ describe('object scope — notes and suggestions', () => {
       expect.objectContaining({ id: doneTask.id }),
     ]);
     expect(detail?.connectedWork.calendarEvents).toEqual([
-      expect.objectContaining({ title: 'Meeting with DFK Finland Oy' }),
+      expect.objectContaining({
+        title: 'Meeting with NVP Example Ltd',
+        allDay: true,
+        timezone: 'Europe/Helsinki',
+      }),
     ]);
     expect(detail?.connectedWork.calendarEvents).not.toContainEqual(
-      expect.objectContaining({ title: 'ADFK parser planning' }),
+      expect.objectContaining({ title: 'ANVP parser planning' }),
     );
     expect(detail?.connectedWork.timelineEvents).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           id: raw?.id,
-          contentText: 'Jonne from DFK discussed the pilot.',
+          contentText: 'Riley from NVP discussed the pilot.',
         }),
         expect.objectContaining({
           id: artifactRaw?.id,
@@ -2548,34 +2614,34 @@ describe('object scope — notes and suggestions', () => {
     );
     expect(eventsPage?.items).not.toContainEqual(expect.objectContaining({ id: substringRaw?.id }));
     expect(detail?.connectedWork.objects).toEqual([
-      expect.objectContaining({ id: person.id, canonicalName: 'Jonne Granqvist', factCount: 1 }),
+      expect.objectContaining({ id: person.id, canonicalName: 'Riley Example', factCount: 1 }),
     ]);
     expect(detail?.connectedWork.boards).toEqual([
       expect.objectContaining({ boardName: 'Pilot pipeline', nextStep: 'Agree pilot scope' }),
     ]);
     expect(detail?.connectedWork.pendingApprovals).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ title: 'Merge DFK Finland Oy into DFK' }),
+        expect.objectContaining({ title: 'Merge NVP Example Ltd into NVP' }),
         expect.objectContaining({ title: 'Review customer-impact incident' }),
       ]),
     );
     expect(detail?.connectedWork.pendingApprovals).not.toContainEqual(
-      expect.objectContaining({ title: 'Review ADFK parser settings' }),
+      expect.objectContaining({ title: 'Review ANVP parser settings' }),
     );
     expect(detail?.connectedWork.documents).toEqual([
-      expect.objectContaining({ name: 'DFK pilot deck.pdf' }),
+      expect.objectContaining({ name: 'NVP pilot deck.pdf' }),
     ]);
     expect(detail?.connectedWork.documents).not.toContainEqual(
-      expect.objectContaining({ name: 'ADFK parser notes.pdf' }),
+      expect.objectContaining({ name: 'ANVP parser notes.pdf' }),
     );
     expect(detail?.connectedWork.links).toEqual([
       expect.objectContaining({
-        canonicalUrl: 'https://example.com/dfk-pilot',
-        displayUrl: 'example.com/dfk-pilot',
+        canonicalUrl: 'https://example.com/nvp-pilot',
+        displayUrl: 'example.com/nvp-pilot',
       }),
     ]);
     expect(detail?.connectedWork.capturedFiles).toEqual([
-      expect.objectContaining({ name: 'dfk-whiteboard.png', contentType: 'image/png' }),
+      expect.objectContaining({ name: 'nvp-whiteboard.png', contentType: 'image/png' }),
     ]);
   });
 
@@ -2986,7 +3052,7 @@ describe('object scope — notes and suggestions', () => {
     const scope = workspace.objects;
     const company = await scope.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const [raw] = await db
@@ -2995,7 +3061,7 @@ describe('object scope — notes and suggestions', () => {
         teamId: TEAM_A,
         authorUserId: USER_OWNER,
         source: 'web',
-        contentText: 'DFK shared https://legacy.example.com/dfk-pilot.',
+        contentText: 'NVP shared https://legacy.example.com/nvp-pilot.',
         occurredAt: new Date('2026-06-16T10:00:00.000Z'),
         visibility: 'team',
       })
@@ -3005,7 +3071,7 @@ describe('object scope — notes and suggestions', () => {
       .values({
         teamId: TEAM_A,
         rawEventId: raw?.id ?? '',
-        statement: 'DFK shared a legacy pilot link.',
+        statement: 'NVP shared a legacy pilot link.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -3020,10 +3086,10 @@ describe('object scope — notes and suggestions', () => {
       .values({
         teamId: TEAM_A,
         artifactType: 'link',
-        canonicalName: 'legacy.example.com/dfk-pilot',
+        canonicalName: 'legacy.example.com/nvp-pilot',
         metadata: {
-          canonical_url: 'https://legacy.example.com/dfk-pilot',
-          display_url: 'legacy.example.com/dfk-pilot',
+          canonical_url: 'https://legacy.example.com/nvp-pilot',
+          display_url: 'legacy.example.com/nvp-pilot',
           domain: 'legacy.example.com',
         },
       })
@@ -3035,9 +3101,9 @@ describe('object scope — notes and suggestions', () => {
       role: 'related_context',
       strength: 'semantic',
       metadata: {
-        canonical_name: 'legacy.example.com/dfk-pilot',
-        canonical_url: 'https://legacy.example.com/dfk-pilot',
-        display_url: 'legacy.example.com/dfk-pilot',
+        canonical_name: 'legacy.example.com/nvp-pilot',
+        canonical_url: 'https://legacy.example.com/nvp-pilot',
+        display_url: 'legacy.example.com/nvp-pilot',
         domain: 'legacy.example.com',
       },
     });
@@ -3054,7 +3120,7 @@ describe('object scope — notes and suggestions', () => {
     const workspace = withTeam(db, TEAM_A, USER_OWNER);
     const company = await workspace.objects.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const hiddenPerson = await workspace.objects.createObject({
@@ -3068,7 +3134,7 @@ describe('object scope — notes and suggestions', () => {
         teamId: TEAM_A,
         authorUserId: USER_MEMBER,
         source: 'web',
-        contentText: 'Private Contact from DFK discussed confidential terms.',
+        contentText: 'Private Contact from NVP discussed confidential terms.',
         occurredAt: new Date('2026-06-16T10:00:00.000Z'),
         visibility: 'private',
       })
@@ -3078,7 +3144,7 @@ describe('object scope — notes and suggestions', () => {
       .values({
         teamId: TEAM_A,
         rawEventId: raw?.id ?? '',
-        statement: 'Private Contact from DFK discussed confidential terms.',
+        statement: 'Private Contact from NVP discussed confidential terms.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -3093,7 +3159,7 @@ describe('object scope — notes and suggestions', () => {
         teamId: TEAM_A,
         artifactClusterKind: 'customer_project',
         artifactType: 'project',
-        canonicalName: 'Private DFK terms',
+        canonicalName: 'Private NVP terms',
         canonicalEntityId: company.id,
       })
       .returning({ id: artifactClusters.id });
@@ -3138,7 +3204,7 @@ describe('object scope — notes and suggestions', () => {
     const workspace = withTeam(db, TEAM_A, USER_OWNER);
     const company = await workspace.objects.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const [raw] = await db
@@ -3147,7 +3213,7 @@ describe('object scope — notes and suggestions', () => {
         teamId: TEAM_A,
         authorUserId: USER_OWNER,
         source: 'integration',
-        contentText: 'Sentry incident INC-99 affects DFK onboarding.',
+        contentText: 'Sentry incident INC-99 affects NVP onboarding.',
         occurredAt: new Date('2026-06-17T10:00:00.000Z'),
         visibility: 'team',
       })
@@ -3212,13 +3278,13 @@ describe('object scope — notes and suggestions', () => {
         targetKind: 'object',
         operation: 'update',
         targetId: company.id,
-        payload: { title: 'Visible DFK incident review' },
+        payload: { title: 'Visible NVP incident review' },
         authorityDecision: { decision: 'approval_required', policy_version: 'test-v1' },
         requiresApproval: true,
         sourceRefs: [{ source: 'sentry', rawEventId: raw?.id }],
         visibility: 'team',
         visibilityFloor: 'team',
-        dedupeKey: 'output:visible-dfk-incident-review',
+        dedupeKey: 'output:visible-nvp-incident-review',
         status: 'pending',
       },
       {
@@ -3229,7 +3295,7 @@ describe('object scope — notes and suggestions', () => {
         targetKind: 'object',
         operation: 'update',
         targetId: company.id,
-        payload: { title: 'Hidden direct DFK approval' },
+        payload: { title: 'Hidden direct NVP approval' },
         authorityDecision: { decision: 'approval_required', policy_version: 'test-v1' },
         requiresApproval: true,
         sourceRefs: [{ source: 'sentry', rawEventId: raw?.id }],
@@ -3237,7 +3303,7 @@ describe('object scope — notes and suggestions', () => {
         visibilityOwnerUserId: USER_MEMBER,
         visibilityFloor: 'private',
         visibilityFloorOwnerUserId: USER_MEMBER,
-        dedupeKey: 'output:hidden-direct-dfk-approval',
+        dedupeKey: 'output:hidden-direct-nvp-approval',
         status: 'pending',
       },
       {
@@ -3248,7 +3314,7 @@ describe('object scope — notes and suggestions', () => {
         targetKind: 'object',
         operation: 'update',
         targetId: null,
-        payload: { title: 'Hidden source-ref DFK approval' },
+        payload: { title: 'Hidden source-ref NVP approval' },
         authorityDecision: { decision: 'approval_required', policy_version: 'test-v1' },
         requiresApproval: true,
         sourceRefs: [{ source: 'sentry', rawEventId: raw?.id }],
@@ -3256,7 +3322,7 @@ describe('object scope — notes and suggestions', () => {
         visibilityOwnerUserId: USER_MEMBER,
         visibilityFloor: 'private',
         visibilityFloorOwnerUserId: USER_MEMBER,
-        dedupeKey: 'output:hidden-source-ref-dfk-approval',
+        dedupeKey: 'output:hidden-source-ref-nvp-approval',
         status: 'pending',
       },
     ]);
@@ -3264,13 +3330,13 @@ describe('object scope — notes and suggestions', () => {
     const detail = await workspace.objects.getObject(company.id);
 
     expect(detail?.connectedWork.pendingApprovals).toEqual([
-      expect.objectContaining({ title: 'Visible DFK incident review' }),
+      expect.objectContaining({ title: 'Visible NVP incident review' }),
     ]);
     expect(detail?.connectedWork.pendingApprovals).not.toContainEqual(
-      expect.objectContaining({ title: 'Hidden direct DFK approval' }),
+      expect.objectContaining({ title: 'Hidden direct NVP approval' }),
     );
     expect(detail?.connectedWork.pendingApprovals).not.toContainEqual(
-      expect.objectContaining({ title: 'Hidden source-ref DFK approval' }),
+      expect.objectContaining({ title: 'Hidden source-ref NVP approval' }),
     );
   });
 
@@ -3278,15 +3344,15 @@ describe('object scope — notes and suggestions', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const task = await scope.createObject({
       type: 'task',
-      canonicalName: 'Replace FSLI scoping logic with risk-informed approach',
-      aliases: ['fsli-scoping-logic-overhaul'],
+      canonicalName: 'Replace queue sorting logic with priority-aware ordering',
+      aliases: ['queue-sorting-logic-overhaul'],
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const weakEventInputs = Array.from({ length: 25 }, (_, index) => ({
       teamId: TEAM_A,
       authorUserId: USER_OWNER,
       source: 'telegram' as const,
-      contentText: `The team discussed a general risk approach for audit planning update ${index}.`,
+      contentText: `The team discussed a general priority policy for queue planning update ${index}.`,
       occurredAt: new Date(`2026-06-29T12:${String(index).padStart(2, '0')}:00.000Z`),
       visibility: 'team' as const,
     }));
@@ -3298,7 +3364,7 @@ describe('object scope — notes and suggestions', () => {
           authorUserId: USER_OWNER,
           source: 'telegram',
           contentText:
-            'Cameron asked to replace the current FSLI scoping logic in AuditAI with a risk-informed approach based on ISA 320 and ISA 315.',
+            'Cameron asked to replace the current queue sorting logic in CedarAI with priority-aware ordering based on ticket age and queue depth.',
           occurredAt: new Date('2026-06-29T11:00:00.000Z'),
           visibility: 'team',
         },
@@ -3313,7 +3379,7 @@ describe('object scope — notes and suggestions', () => {
       expect.objectContaining({
         id: sourceEvent?.id,
         contentText:
-          'Cameron asked to replace the current FSLI scoping logic in AuditAI with a risk-informed approach based on ISA 320 and ISA 315.',
+          'Cameron asked to replace the current queue sorting logic in CedarAI with priority-aware ordering based on ticket age and queue depth.',
       }),
     ]);
     expect(detail?.provenance.relatedEvidence).toEqual([
@@ -3333,7 +3399,7 @@ describe('object scope — notes and suggestions', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const task = await scope.createObject({
       type: 'task',
-      canonicalName: 'Repair FSLI rollup calculations',
+      canonicalName: 'Repair sample rollup calculations',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const longSuffix = ' multi-kilobyte audit evidence'.repeat(80);
@@ -3342,7 +3408,7 @@ describe('object scope — notes and suggestions', () => {
         teamId: TEAM_A,
         authorUserId: USER_OWNER,
         source: 'integration' as const,
-        contentText: `Repair FSLI rollup calculations event ${index}.${longSuffix}`,
+        contentText: `Repair sample rollup calculations event ${index}.${longSuffix}`,
         occurredAt: new Date(`2026-07-10T10:${String(index).padStart(2, '0')}:00.000Z`),
         visibility: 'team' as const,
         sourceMetadata: { provider: 'github' },
@@ -3916,6 +3982,36 @@ describe('object scope — archive visibility', () => {
     expect(rowIds).toContain(oldestId);
     expect(rowIds).not.toContain(newestId);
     expect(rowIds).not.toContain(middleId);
+  });
+
+  it('pages active objects before newer closed work, with no gaps between groups', async () => {
+    await pg.query(
+      `INSERT INTO entities (id, team_id, type, canonical_name, status, updated_at)
+       VALUES
+         ('00000000-0000-4000-8000-000000000101', $1, 'task', 'Active task', 'doing', '2026-06-01T10:00:01.123456Z'),
+         ('00000000-0000-4000-8000-000000000102', $1, 'project', 'Active project', 'active', '2026-06-01T10:00:01.123456Z'),
+         ('00000000-0000-4000-8000-000000000103', $1, 'task', 'Finished task', 'DONE', '2026-06-01T10:00:03Z'),
+         ('00000000-0000-4000-8000-000000000104', $1, 'incident', 'Resolved incident', 'resolved', '2026-06-01T10:00:02Z')`,
+      [TEAM_A],
+    );
+    const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
+    const filter = { archived: false, order: 'active' as const, limit: 1 };
+    let cursor: string | null = null;
+    for (const [name, rank] of [
+      ['Active project', 1],
+      ['Active task', 1],
+      ['Finished task', 0],
+      ['Resolved incident', 0],
+    ] as const) {
+      const [item] = await scope.listObjects({ ...filter, cursor });
+      if (!item) throw new Error(`Expected a row for ${name}`);
+      expect(item.canonicalName).toBe(name);
+      cursor = encodeCursor({ at: item.updatedAt.toISOString(), id: item.id, rank });
+    }
+    await expect(scope.listObjects({ ...filter, cursor })).resolves.toEqual([]);
+    await expect(scope.listObjects({ ...filter, type: 'task', status: 'DONE' })).resolves.toEqual([
+      expect.objectContaining({ canonicalName: 'Finished task' }),
+    ]);
   });
 });
 
@@ -4846,7 +4942,7 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const object = await scope.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
 
@@ -4856,7 +4952,7 @@ describe('object scope — merge cleanup', () => {
         teamId: TEAM_A,
         authorUserId: USER_OWNER,
         source: 'web',
-        contentText: 'DFK private note',
+        contentText: 'NVP private note',
         occurredAt: new Date('2026-06-01T10:00:00.000Z'),
         visibility: 'private',
         visibilityOwnerUserId: USER_OWNER,
@@ -4868,7 +4964,7 @@ describe('object scope — merge cleanup', () => {
       .values({
         teamId: TEAM_A,
         rawEventId: privateEvent.id,
-        statement: 'DFK has private evidence.',
+        statement: 'NVP has private evidence.',
         confidence: 1,
         modelVersion: 'test',
       })
@@ -4890,7 +4986,7 @@ describe('object scope — merge cleanup', () => {
         teamId: TEAM_A,
         authorUserId: USER_OWNER,
         source: 'web',
-        contentText: 'DFK team-visible planning',
+        contentText: 'NVP team-visible planning',
         occurredAt: new Date('2026-06-02T10:00:00.000Z'),
         visibility: 'team',
       })
@@ -4902,14 +4998,14 @@ describe('object scope — merge cleanup', () => {
         {
           teamId: TEAM_A,
           rawEventId: teamEvent.id,
-          statement: 'DFK is discussing a pilot.',
+          statement: 'NVP is discussing a pilot.',
           confidence: 1,
           modelVersion: 'test',
         },
         {
           teamId: TEAM_A,
           rawEventId: teamEvent.id,
-          statement: 'DFK meeting is confirmed for June 30.',
+          statement: 'NVP meeting is confirmed for June 30.',
           confidence: 1,
           modelVersion: 'test',
         },
@@ -4936,7 +5032,7 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const object = await scope.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const [event] = await db
@@ -4945,7 +5041,7 @@ describe('object scope — merge cleanup', () => {
         teamId: TEAM_A,
         authorUserId: USER_OWNER,
         source: 'web',
-        contentText: 'DFK team-visible planning',
+        contentText: 'NVP team-visible planning',
         occurredAt: new Date('2026-06-02T10:00:00.000Z'),
         visibility: 'team',
       })
@@ -4957,14 +5053,14 @@ describe('object scope — merge cleanup', () => {
         {
           teamId: TEAM_A,
           rawEventId: event.id,
-          statement: 'DFK is discussing a pilot.',
+          statement: 'NVP is discussing a pilot.',
           confidence: 1,
           modelVersion: 'test',
         },
         {
           teamId: TEAM_A,
           rawEventId: event.id,
-          statement: 'DFK meeting is confirmed for June 30.',
+          statement: 'NVP meeting is confirmed for June 30.',
           confidence: 1,
           modelVersion: 'test',
         },
@@ -4982,13 +5078,13 @@ describe('object scope — merge cleanup', () => {
       entityId: object.id,
       status: 'ready',
       summary: {
-        overview: 'DFK is in discovery.',
+        overview: 'NVP is in discovery.',
         overviewSourceRefs: [{ kind: 'field', id: 'status' }],
         currentState: [],
         openQuestions: [],
         conflicts: [],
       },
-      plainText: 'DFK is in discovery.',
+      plainText: 'NVP is in discovery.',
       sourceRefs: [{ kind: 'field', id: 'status' }],
       sourceCounts: {
         fields: 1,
@@ -5013,19 +5109,19 @@ describe('object scope — merge cleanup', () => {
       .from(objectSummaries)
       .where(eq(objectSummaries.entityId, object.id));
     expect(rows[0]?.status).toBe('ready');
-    expect(rows[0]?.plainText).toBe('DFK is in discovery.');
+    expect(rows[0]?.plainText).toBe('NVP is in discovery.');
   });
 
   it('refreshes parent object summaries when a linked task changes', async () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const parent = await scope.createObject({
       type: 'project',
-      canonicalName: 'DFK rollout',
+      canonicalName: 'NVP rollout',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const task = await scope.createObject({
       type: 'task',
-      canonicalName: 'Send DFK proposal',
+      canonicalName: 'Send NVP proposal',
       parentObjectId: parent.id,
       actor: { kind: 'user', userId: USER_OWNER },
     });
@@ -5049,7 +5145,7 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const object = await scope.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     await vi.waitFor(() => {
@@ -5100,7 +5196,7 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const object = await scope.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     vi.mocked(queue.enqueueObjectSummaryJob).mockClear();
@@ -5109,13 +5205,13 @@ describe('object scope — merge cleanup', () => {
       entityId: object.id,
       status: 'ready',
       summary: {
-        overview: 'DFK is in discovery.',
+        overview: 'NVP is in discovery.',
         overviewSourceRefs: [{ kind: 'field', id: 'status' }],
         currentState: [],
         openQuestions: [],
         conflicts: [],
       },
-      plainText: 'DFK is in discovery.',
+      plainText: 'NVP is in discovery.',
       sourceRefs: [{ kind: 'field', id: 'status' }],
       sourceCounts: {
         fields: 1,
@@ -5139,7 +5235,7 @@ describe('object scope — merge cleanup', () => {
         .where(eq(objectSummaries.entityId, object.id));
       expect(rows[0]?.status).toBe('stale');
       expect(rows[0]?.staleAt).toBeInstanceOf(Date);
-      expect(rows[0]?.plainText).toBe('DFK is in discovery.');
+      expect(rows[0]?.plainText).toBe('NVP is in discovery.');
     });
     expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
       { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
@@ -5151,7 +5247,7 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const object = await scope.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const base = Date.parse('2026-06-02T10:00:00.000Z');
@@ -5185,7 +5281,7 @@ describe('object scope — merge cleanup', () => {
     const workspace = withTeam(db, TEAM_A, USER_OWNER);
     const object = await workspace.objects.createObject({
       type: 'task',
-      canonicalName: 'Fix M-14 effectOnTotalAssets sign',
+      canonicalName: 'Fix sample counter direction',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const [event] = await db
@@ -5195,7 +5291,7 @@ describe('object scope — merge cleanup', () => {
         authorUserId: USER_OWNER,
         source: 'integration',
         contentText:
-          'Cursor Bugbot flagged a Medium-severity defect in timborovkov/audit-ai#88: M-14 effectOnTotalAssets sign.',
+          'A reviewer flagged a counter error in example-org/cedar-ai#88: sample counter direction.',
         occurredAt: new Date('2026-05-11T12:10:00.000Z'),
         visibility: 'team',
       })
@@ -5220,15 +5316,15 @@ describe('object scope — merge cleanup', () => {
       targetKind: 'task',
       targetId: object.id,
       resultId: object.id,
-      title: 'Fix M-14 effectOnTotalAssets sign',
+      title: 'Fix sample counter direction',
       dedupeKey: 'create-bugbot-task:item',
-      proposedPayload: { canonicalName: 'Fix M-14 effectOnTotalAssets sign' },
+      proposedPayload: { canonicalName: 'Fix sample counter direction' },
     });
     await db.insert(agentSuggestionEvidence).values({
       suggestionId: suggestion.id,
       teamId: TEAM_A,
       rawEventId: event.id,
-      quote: 'Cursor Bugbot flagged a Medium-severity defect in timborovkov/audit-ai#88.',
+      quote: 'A reviewer flagged a counter error in example-org/cedar-ai#88.',
     });
 
     const detail = await workspace.objects.getObject(object.id);
@@ -5431,7 +5527,7 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const object = await scope.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     vi.mocked(queue.enqueueObjectSummaryJob).mockClear();
@@ -5457,7 +5553,7 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const object = await scope.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     vi.mocked(queue.enqueueObjectSummaryJob).mockClear();
@@ -5466,13 +5562,13 @@ describe('object scope — merge cleanup', () => {
       entityId: object.id,
       status: 'pending',
       summary: {
-        overview: 'DFK is in discovery.',
+        overview: 'NVP is in discovery.',
         overviewSourceRefs: [{ kind: 'field', id: 'status' }],
         currentState: [],
         openQuestions: [],
         conflicts: [],
       },
-      plainText: 'DFK is in discovery.',
+      plainText: 'NVP is in discovery.',
       sourceRefs: [{ kind: 'field', id: 'status' }],
       sourceCounts: {
         fields: 1,
@@ -5497,7 +5593,7 @@ describe('object scope — merge cleanup', () => {
         .where(eq(objectSummaries.entityId, object.id));
       expect(rows[0]?.status).toBe('stale');
       expect(rows[0]?.staleAt).toBeInstanceOf(Date);
-      expect(rows[0]?.plainText).toBe('DFK is in discovery.');
+      expect(rows[0]?.plainText).toBe('NVP is in discovery.');
     });
     expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
       { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
@@ -5509,7 +5605,7 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const object = await scope.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     await upsertObjectSummary({
@@ -5517,13 +5613,13 @@ describe('object scope — merge cleanup', () => {
       entityId: object.id,
       status: 'stale',
       summary: {
-        overview: 'DFK has a confirmed June 30 pilot discussion.',
+        overview: 'NVP has a confirmed June 30 pilot discussion.',
         overviewSourceRefs: [{ kind: 'field', id: 'status' }],
         currentState: [],
         openQuestions: [],
         conflicts: [],
       },
-      plainText: 'DFK has a confirmed June 30 pilot discussion.',
+      plainText: 'NVP has a confirmed June 30 pilot discussion.',
       sourceRefs: [{ kind: 'field', id: 'status' }],
       sourceCounts: {
         fields: 1,
@@ -5542,7 +5638,7 @@ describe('object scope — merge cleanup', () => {
     await expect(scope.listReadyObjectSummaries([object.id])).resolves.toMatchObject([
       {
         entityId: object.id,
-        plainText: 'DFK has a confirmed June 30 pilot discussion.',
+        plainText: 'NVP has a confirmed June 30 pilot discussion.',
       },
     ]);
   });
@@ -5551,7 +5647,7 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER);
     const object = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const [event] = await db
@@ -5560,7 +5656,7 @@ describe('object scope — merge cleanup', () => {
         teamId: TEAM_A,
         authorUserId: USER_OWNER,
         source: 'web',
-        contentText: 'DFK team-visible planning',
+        contentText: 'NVP team-visible planning',
         occurredAt: new Date('2026-06-02T10:00:00.000Z'),
         visibility: 'team',
       })
@@ -5571,7 +5667,7 @@ describe('object scope — merge cleanup', () => {
       .values({
         teamId: TEAM_A,
         rawEventId: event.id,
-        statement: 'DFK meeting is confirmed for June 30.',
+        statement: 'NVP meeting is confirmed for June 30.',
         confidence: 1,
         modelVersion: 'test',
       })
@@ -5585,7 +5681,7 @@ describe('object scope — merge cleanup', () => {
     await scope.objects.createNote({
       entityId: object.id,
       authorUserId: USER_OWNER,
-      body: 'DFK summary note with enough human-authored context for generation.',
+      body: 'NVP summary note with enough human-authored context for generation.',
     });
 
     const enqueueObjectEmbedJob = vi.fn().mockResolvedValue(undefined);
@@ -5603,7 +5699,7 @@ describe('object scope — merge cleanup', () => {
             Promise.resolve({
               model: 'test-summary-model',
               object: input.schema.parse({
-                overview: 'DFK has a confirmed June 30 meeting.',
+                overview: 'NVP has a confirmed June 30 meeting.',
                 overviewSourceRefs: [{ kind: 'fact', id: fact.id }],
                 currentState: [
                   {
@@ -6211,7 +6307,7 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER);
     const object = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const [event] = await db
@@ -6220,7 +6316,7 @@ describe('object scope — merge cleanup', () => {
         teamId: TEAM_A,
         authorUserId: USER_OWNER,
         source: 'web',
-        contentText: 'DFK team-visible planning',
+        contentText: 'NVP team-visible planning',
         occurredAt: new Date('2026-06-02T10:00:00.000Z'),
         visibility: 'team',
       })
@@ -6231,7 +6327,7 @@ describe('object scope — merge cleanup', () => {
       .values({
         teamId: TEAM_A,
         rawEventId: event.id,
-        statement: 'DFK meeting is confirmed for June 30.',
+        statement: 'NVP meeting is confirmed for June 30.',
         confidence: 1,
         modelVersion: 'test',
       })
@@ -6245,20 +6341,20 @@ describe('object scope — merge cleanup', () => {
     await scope.objects.createNote({
       entityId: object.id,
       authorUserId: USER_OWNER,
-      body: 'DFK summary note with enough human-authored context for generation.',
+      body: 'NVP summary note with enough human-authored context for generation.',
     });
     await upsertObjectSummary({
       teamId: TEAM_A,
       entityId: object.id,
       status: 'pending',
       summary: {
-        overview: 'DFK is in discovery.',
+        overview: 'NVP is in discovery.',
         overviewSourceRefs: [{ kind: 'field', id: 'status' }],
         currentState: [],
         openQuestions: [],
         conflicts: [],
       },
-      plainText: 'DFK is in discovery.',
+      plainText: 'NVP is in discovery.',
       sourceRefs: [{ kind: 'field', id: 'status' }],
       sourceCounts: {
         fields: 1,
@@ -6296,7 +6392,7 @@ describe('object scope — merge cleanup', () => {
             return {
               model: 'test-summary-model',
               object: input.schema.parse({
-                overview: 'Outdated DFK summary.',
+                overview: 'Outdated NVP summary.',
                 overviewSourceRefs: [{ kind: 'fact', id: fact.id }],
                 currentState: [],
                 openQuestions: [],
@@ -6314,7 +6410,7 @@ describe('object scope — merge cleanup', () => {
       .from(objectSummaries)
       .where(eq(objectSummaries.entityId, object.id));
     expect(rows[0]?.status).toBe('stale');
-    expect(rows[0]?.plainText).toBe('DFK is in discovery.');
+    expect(rows[0]?.plainText).toBe('NVP is in discovery.');
     expect(rows[0]?.plainText).not.toContain('Outdated');
     expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
       { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
@@ -6326,14 +6422,14 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER);
     const object = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const event = await scope.timeline.createEvent({
       authorUserId: USER_OWNER,
       visibilityOwnerUserId: USER_OWNER,
       source: 'web',
-      contentText: 'DFK private planning becomes team-visible',
+      contentText: 'NVP private planning becomes team-visible',
       occurredAt: new Date('2026-06-02T10:00:00.000Z'),
       visibility: 'private',
     });
@@ -6342,7 +6438,7 @@ describe('object scope — merge cleanup', () => {
       .values({
         teamId: TEAM_A,
         rawEventId: event.id,
-        statement: 'DFK meeting is confirmed for June 30.',
+        statement: 'NVP meeting is confirmed for June 30.',
         confidence: 1,
         modelVersion: 'test',
       })
@@ -6358,13 +6454,13 @@ describe('object scope — merge cleanup', () => {
       entityId: object.id,
       status: 'ready',
       summary: {
-        overview: 'DFK is in discovery.',
+        overview: 'NVP is in discovery.',
         overviewSourceRefs: [{ kind: 'field', id: 'status' }],
         currentState: [],
         openQuestions: [],
         conflicts: [],
       },
-      plainText: 'DFK is in discovery.',
+      plainText: 'NVP is in discovery.',
       sourceRefs: [{ kind: 'field', id: 'status' }],
       sourceCounts: {
         fields: 1,
@@ -6388,7 +6484,7 @@ describe('object scope — merge cleanup', () => {
       .where(eq(objectSummaries.entityId, object.id));
     expect(rows[0]?.status).toBe('stale');
     expect(rows[0]?.staleAt).toBeInstanceOf(Date);
-    expect(rows[0]?.plainText).toBe('DFK is in discovery.');
+    expect(rows[0]?.plainText).toBe('NVP is in discovery.');
     expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
       { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
       { delayMs: 120_000 },
@@ -6399,14 +6495,14 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER);
     const object = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const event = await scope.timeline.createEvent({
       authorUserId: USER_OWNER,
       visibilityOwnerUserId: USER_OWNER,
       source: 'web',
-      contentText: 'DFK team-visible planning',
+      contentText: 'NVP team-visible planning',
       occurredAt: new Date('2026-06-02T10:00:00.000Z'),
       visibility: 'team',
     });
@@ -6415,7 +6511,7 @@ describe('object scope — merge cleanup', () => {
       .values({
         teamId: TEAM_A,
         rawEventId: event.id,
-        statement: 'DFK meeting is confirmed for June 30.',
+        statement: 'NVP meeting is confirmed for June 30.',
         confidence: 1,
         modelVersion: 'test',
       })
@@ -6431,13 +6527,13 @@ describe('object scope — merge cleanup', () => {
       entityId: object.id,
       status: 'ready',
       summary: {
-        overview: 'DFK has a confirmed June 30 meeting.',
+        overview: 'NVP has a confirmed June 30 meeting.',
         overviewSourceRefs: [{ kind: 'fact', id: fact.id }],
         currentState: [],
         openQuestions: [],
         conflicts: [],
       },
-      plainText: 'DFK has a confirmed June 30 meeting.',
+      plainText: 'NVP has a confirmed June 30 meeting.',
       sourceRefs: [{ kind: 'fact', id: fact.id }],
       sourceCounts: {
         fields: 2,
@@ -6471,14 +6567,14 @@ describe('object scope — merge cleanup', () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER);
     const object = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_OWNER },
     });
     const event = await scope.timeline.createEvent({
       authorUserId: USER_OWNER,
       visibilityOwnerUserId: USER_OWNER,
       source: 'telegram',
-      contentText: 'DFK team-visible planning',
+      contentText: 'NVP team-visible planning',
       occurredAt: new Date('2026-06-02T10:00:00.000Z'),
       visibility: 'team',
       sourceMetadata: {
@@ -6493,7 +6589,7 @@ describe('object scope — merge cleanup', () => {
       .values({
         teamId: TEAM_A,
         rawEventId: event.id,
-        statement: 'DFK meeting is confirmed for June 30.',
+        statement: 'NVP meeting is confirmed for June 30.',
         confidence: 1,
         modelVersion: 'test',
       })
@@ -6509,13 +6605,13 @@ describe('object scope — merge cleanup', () => {
       entityId: object.id,
       status: 'ready',
       summary: {
-        overview: 'DFK has a confirmed June 30 meeting.',
+        overview: 'NVP has a confirmed June 30 meeting.',
         overviewSourceRefs: [{ kind: 'fact', id: fact.id }],
         currentState: [],
         openQuestions: [],
         conflicts: [],
       },
-      plainText: 'DFK has a confirmed June 30 meeting.',
+      plainText: 'NVP has a confirmed June 30 meeting.',
       sourceRefs: [{ kind: 'fact', id: fact.id }],
       sourceCounts: {
         fields: 2,

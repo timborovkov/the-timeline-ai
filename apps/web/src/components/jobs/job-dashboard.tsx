@@ -7,11 +7,12 @@ import { SectionHeading } from '@/components/section-heading';
 import { TechnicalDetails } from '@/components/technical-details';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useRegionalFormat } from '@/components/workspace-timezone-context';
+import { formatDisplayTime } from '@/lib/display-dates';
 import { useJobDashboardQuery } from '@/lib/use-paginated-queries';
 
 export function JobDashboard() {
-  const timezone = useWorkspaceTimezone();
+  const region = useRegionalFormat();
   const query = useJobDashboardQuery();
   const retryDashboard = () => {
     void query.refetch();
@@ -44,7 +45,7 @@ export function JobDashboard() {
         <p role="status" className="text-xs text-fg-dim">
           Updated{' '}
           <time dateTime={query.data.updatedAt} className="font-mono tabular-nums">
-            {new Date(query.data.updatedAt).toLocaleTimeString('en-GB', { timeZone: timezone })}
+            {formatDisplayTime(query.data.updatedAt, region)}
           </time>
         </p>
       ) : null}
@@ -73,14 +74,12 @@ function JobDashboardFailure({
   const errorDetail = error.message || 'No error message was returned.';
 
   return (
-    <div role="alert" className="rounded-sm border border-danger/40 bg-danger/10 p-4">
-      <div className="flex items-start gap-3">
-        <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger" />
-        <div className="min-w-0 space-y-1">
-          <p className="text-sm font-medium text-fg">Unable to load the jobs dashboard</p>
-          <p className="text-sm text-fg-muted">Check your connection and try again.</p>
-        </div>
-      </div>
+    <div role="alert" className="min-w-0">
+      <p className="notice-badge">
+        <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
+        Unable to load the jobs dashboard
+      </p>
+      <p className="mt-1 text-sm text-fg-muted">Check your connection and try again.</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button type="button" onClick={onRetry} disabled={retrying}>
           <RotateCw aria-hidden="true" className="size-4" />

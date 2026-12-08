@@ -93,7 +93,7 @@ export function FirstRecordScreen({
               <span className="rounded-sm bg-signal-soft px-1 font-mono text-[11px] text-signal">
                 {source.n}
               </span>
-              <span className="w-[5.5rem] text-xs text-fg-dim">{source.kind}</span>
+              <span className="w-22 text-xs text-fg-dim">{source.kind}</span>
               {source.href ? (
                 <Link href={source.href} className="text-sm text-fg hover:underline">
                   {source.title}
@@ -111,8 +111,8 @@ export function FirstRecordScreen({
       <ul className="mt-2 border-t border-border">
         {suggestions.length === 0 ? (
           <li className="py-2 text-sm text-fg-muted">
-            Suggestions appear here after this capture is reviewed. Nothing becomes a lasting record
-            until you approve it.
+            Changes from this capture appear here after processing. Some apply automatically. You
+            can review any changes that need your decision.
           </li>
         ) : (
           suggestions.map((suggestion) => {

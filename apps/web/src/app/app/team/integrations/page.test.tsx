@@ -103,7 +103,6 @@ function model(): Parameters<typeof IntegrationsPageView>[0]['model'] {
         available: true,
       },
     ],
-    mcpCatalogAvailable: [],
     ingestWebhookList: [],
     activeShareIds: [],
     teamSourceRows: [
@@ -151,7 +150,6 @@ function model(): Parameters<typeof IntegrationsPageView>[0]['model'] {
     ],
     connectedMembers: [],
     ownedConnections: [],
-    mcpServerRows: [],
   };
 }
 
@@ -309,7 +307,7 @@ describe('IntegrationsPageView', () => {
     expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
   });
 
-  it('toasts MCP OAuth success instead of a page banner', () => {
+  it('toasts provider OAuth success instead of a page banner', () => {
     render(
       <IntegrationsPageView
         params={{ connected: '1' }}
@@ -318,8 +316,8 @@ describe('IntegrationsPageView', () => {
       />,
     );
 
-    expect(notify.notifySuccess).toHaveBeenCalledWith('integrations:oauth', 'MCP server connected');
-    expect(screen.queryByText(/MCP server connected successfully/i)).toBeNull();
+    expect(notify.notifySuccess).toHaveBeenCalledWith('integrations:oauth', 'Source connected');
+    expect(screen.queryByText(/Source connected successfully/i)).toBeNull();
   });
 
   it('toasts connection errors without a page banner', () => {

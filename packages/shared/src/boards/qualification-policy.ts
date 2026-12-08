@@ -29,14 +29,20 @@ export const boardQualificationPolicySchema = z
     }
   });
 
+export function boardAcceptsObjectType(
+  board: { strictObjectTypes: boolean; recommendedObjectTypes: unknown },
+  type: string,
+) {
+  return (
+    !board.strictObjectTypes ||
+    (Array.isArray(board.recommendedObjectTypes) && board.recommendedObjectTypes.includes(type))
+  );
+}
+
 export function assertBoardObjectType(
   board: { strictObjectTypes: boolean; recommendedObjectTypes: unknown },
   type: string,
 ) {
-  if (
-    board.strictObjectTypes &&
-    (!Array.isArray(board.recommendedObjectTypes) || !board.recommendedObjectTypes.includes(type))
-  ) {
+  if (!boardAcceptsObjectType(board, type))
     throw new Error('This object type is not allowed on this board.');
-  }
 }

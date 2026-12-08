@@ -1,8 +1,11 @@
 import type * as objects from '@timeline/shared/objects';
-import { encodeCursor } from '@timeline/shared/pagination';
+import { OBJECT_TYPES, objectActivityRank } from '@timeline/shared/objects/types';
+import { pageWindow } from '@timeline/shared/pagination';
+
+import { objectListFilterFromWorkFilters, type WorkFilterState } from '@/lib/work-filters';
 
 const OBJECTS_PAGE_SIZE = 48;
-export const OBJECTS_SECTION_PREVIEW_SIZE = 8;
+const INITIAL_WORK_PAGE_SIZE = 1_000;
 
 export interface ObjectListScope {
   listObjects(filter: objects.ObjectListFilter): Promise<objects.ObjectRow[]>;
@@ -13,24 +16,36 @@ export interface ObjectRowsPage {
   nextCursor: string | null;
 }
 
+export function objectIndexFilterFromWorkFilters(
+  filters: WorkFilterState,
+  time: Parameters<typeof objectListFilterFromWorkFilters>[1],
+): objects.ObjectListFilter {
+  const filter = objectListFilterFromWorkFilters(filters, time);
+  return {
+    ...filter,
+    type: filter.type ?? (filters.category || filters.project ? 'task' : [...OBJECT_TYPES]),
+    archived: false,
+  };
+}
+
 export async function loadObjectRowsPage(
   objectScope: Pick<ObjectListScope, 'listObjects'>,
   cursor?: string | null,
   filter: objects.ObjectListFilter = {},
+  continuationSize = OBJECTS_PAGE_SIZE,
 ): Promise<ObjectRowsPage> {
+  const pageSize = cursor ? continuationSize : INITIAL_WORK_PAGE_SIZE;
   const rows = await objectScope.listObjects({
     ...filter,
     archived: false,
-    limit: OBJECTS_PAGE_SIZE + 1,
+    order: 'active',
+    limit: pageSize + 1,
     cursor,
   });
-  const pageRows = rows.slice(0, OBJECTS_PAGE_SIZE);
-  const last = pageRows.at(-1);
-  return {
-    rows: pageRows,
-    nextCursor:
-      rows.length > OBJECTS_PAGE_SIZE && last
-        ? encodeCursor({ at: last.updatedAt.toISOString(), id: last.id })
-        : null,
-  };
+  const page = pageWindow(rows, pageSize, (row) => ({
+    at: row.updatedAt.toISOString(),
+    id: row.id,
+    rank: objectActivityRank(row.status),
+  }));
+  return { rows: page.items, nextCursor: page.nextCursor };
 }

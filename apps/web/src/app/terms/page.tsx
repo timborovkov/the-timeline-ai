@@ -63,15 +63,15 @@ function TermsFormationSections() {
       <p>
         Timeline is an evidence-backed team memory product. It can capture, import, store, organize,
         search, transcribe, summarize, and cite information from web entry, Telegram, Slack, email,
-        documents, meetings, calendars, selected third-party integrations, webhooks, and connected
-        MCP servers. A team may add a public website as a source and request manual or scheduled
-        scans. Timeline uses Firecrawl (SideGuide Technologies, Inc.) to fetch up to five public
-        pages of that site. By submitting a website, you confirm that you may submit it for this
-        processing, including any public information about other people. Website crawling uses 20
-        accepted-source units per successfully captured page, including unchanged pages; AI
-        processing and storage are charged separately. Scheduled scans continue until paused,
-        removed, or blocked by applicable limits. Removing a website source stops future scans and
-        retains captured history. Only public pages are read; we do not access pages behind a login.
+        documents, meetings, calendars, selected third-party integrations, and webhooks. A team may
+        add a public website as a source and request manual or scheduled scans. Timeline uses
+        Firecrawl (SideGuide Technologies, Inc.) to fetch up to five public pages of that site. By
+        submitting a website, you confirm that you may submit it for this processing, including any
+        public information about other people. Website scans count toward source fair-use limits.
+        Ordinary capture and storage are included subject to plan and fair-use limits. AI processing
+        of captured pages draws from Included usage. Scheduled scans continue until paused, removed,
+        or blocked by applicable limits. Removing a website source stops future scans and retains
+        captured history. Only public pages are read; we do not access pages behind a login.
         Features and supported providers may change over time.
       </p>
 
@@ -167,23 +167,21 @@ function TermsContentAndAiSections() {
 
       <h2>9. Integrations, agents, and external actions</h2>
       <p>
-        You may connect third-party accounts, shared sources, webhooks, and MCP servers. You direct
-        us to exchange the data necessary to use them. Their services are governed by their own
-        terms, availability, and privacy practices. You are responsible for permissions, resource
+        You may connect third-party accounts, shared sources, and webhooks. You direct us to
+        exchange the data necessary to use them. Their services are governed by their own terms,
+        availability, and privacy practices. You are responsible for permissions, resource
         selection, credentials, and charges on those services.
       </p>
       <p>
         A member may authorize ChatGPT, Claude, Codex, or another MCP-compatible client to request
         data from one selected team. The default <strong>read</strong> scope follows that
         member&apos;s current membership and visibility. The optional <strong>agent:ask</strong>{' '}
-        scope requires a current owner or admin, can create proposals for human review, and may use
-        enabled team tools with external side effects. Revoking the app stops future Timeline
-        requests; it does not delete copies the app already received under its own terms.
+        scope requires a current owner or admin, and can create proposals for human review. Revoking
+        the app stops future Timeline requests; it does not delete copies the app already received
+        under its own terms.
       </p>
       <p>
-        Tools made available to an agent may cause external side effects, including creating or
-        changing records outside Timeline. Review scopes and approval settings before enabling a
-        tool. A member disconnecting a personal provider account removes Timeline&apos;s stored
+        A member disconnecting a personal provider account removes Timeline&apos;s stored
         credentials for that account and may disable workspace sources that depended on it. An admin
         removing a workspace source stops future capture and, where implemented, cancels
         provider-managed watches or webhooks; Google Drive source removal also deletes Drive change
@@ -326,18 +324,22 @@ function TermsProductAndLifecycleSections() {
       <p>
         Prices, included usage, member allowances and capacity limits are described on our{' '}
         <Link href="/pricing">pricing page</Link> and in Billing. Paid subscriptions renew on the
-        billing cycle shown at checkout until canceled. You authorize charges for the selected plan,
-        additional members and metered usage. Pay as you go has no platform fee; it is not a promise
-        of unlimited free use. AI is metered in euros according to the model and work performed,
-        including background processing. Usage records show the resulting charges.
+        billing cycle shown at checkout until canceled. You authorize charges for the selected plan
+        and paid seats as shown at checkout or in Billing. AI processing, including background
+        processing, and native meeting capture draw from one shared Included usage allowance. On
+        plans that support additional usage, an authorized owner or administrator may enable it and
+        set a monthly spending limit. Additional spending is off by default. When Included usage
+        runs out and no additional usage is available, new billable processing pauses. Existing
+        records remain accessible subject to the other terms of this agreement.
       </p>
       <p>
         Polar acts as merchant of record for supported checkout purchases and handles payment
         collection, invoices and applicable transaction taxes. Its buyer terms also apply to the
         purchase. You must provide accurate billing details and a valid payment method. Failed
         payments can pause cost-bearing work while outstanding charges remain payable. Spending
-        limits apply to metered usage, not platform fees or taxes; work already incurred or still
-        being reconciled can appear later. Included allowances are not cash and are not refundable.
+        limits apply to additional metered usage. Subscription charges and taxes are outside that
+        limit. Usage already incurred or still being reconciled can appear later. Included
+        allowances are not cash and are not refundable.
       </p>
       <p>
         A workspace owner or admin can cancel through Team settings → Billing → Manage payment.

@@ -13,7 +13,7 @@
   "interface": {
     "displayName": "The Timeline",
     "shortDescription": "Shared work memory",
-    "longDescription": "Connect Codex to shared work memory from your team’s internal discussions, documents and tool activity. Retrieve connected records and their history, then inspect the sources behind them. One general skill teaches agents how to choose MCP tools, expand source evidence, distinguish current state from activity, and adapt cited answers to the request. OAuth read access follows the consenting member's visibility; optional owner/admin-approved agent access may create reviewable proposals and call enabled team-shared tools.",
+    "longDescription": "Connect Codex to shared work memory from internal discussions, documents and tool activity. Retrieve connected records and their history, then inspect supporting sources. One general skill teaches agents how to choose MCP tools, expand source evidence, distinguish current state from activity, and adapt cited answers to the request. OAuth read access follows the consenting member's visibility. Optional owner/admin-approved agent access reads team-visible evidence and can create proposals for human review.",
     "developerName": "Nyxone OÜ",
     "category": "Productivity",
     "capabilities": ["Interactive", "Read", "Write"],

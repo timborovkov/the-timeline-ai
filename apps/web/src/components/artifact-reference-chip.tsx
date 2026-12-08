@@ -158,7 +158,7 @@ function ArtifactPreviewContent({
           Loading reference…
         </div>
       ) : error ? (
-        <div className="rounded-sm border border-border bg-surface p-4 text-sm text-danger">
+        <div role="alert" className="notice-badge">
           {error}
         </div>
       ) : preview ? (

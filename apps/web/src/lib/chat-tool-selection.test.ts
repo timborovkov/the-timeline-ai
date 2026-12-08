@@ -31,7 +31,6 @@ describe('chat tool selection', () => {
       ],
     });
     expect(selectedNativeToolNames(followup.groups)).toContain('get_board');
-    expect(followup.includeMcp).toBe(false);
     const approval = selectAgentToolGroups({
       question: 'What is happening?',
       recentMessages: [
@@ -91,7 +90,7 @@ describe('chat tool selection', () => {
   });
 
   it('offers the prompt-named tool for the phrases the system prompt uses', () => {
-    const cases: { question: string; tools: string[]; includeMcp?: boolean }[] = [
+    const cases: { question: string; tools: string[] }[] = [
       { question: "what's scheduled", tools: ['list_calendar_events'] },
       { question: "what's on my calendar", tools: ['list_calendar_events'] },
       { question: 'this meeting is cancelled', tools: ['execute_calendar_cancel'] },
@@ -101,7 +100,6 @@ describe('chat tool selection', () => {
       {
         question: 'look up this monday.com item',
         tools: ['search_integration_events'],
-        includeMcp: true,
       },
       { question: 'what changed on Acme?', tools: ['recent_changes'] },
       { question: 'where is the onboarding guide?', tools: ['search_documents'] },
@@ -115,7 +113,6 @@ describe('chat tool selection', () => {
       for (const tool of testCase.tools) {
         expect(names, `${testCase.question} -> ${tool}`).toContain(tool);
       }
-      if (testCase.includeMcp) expect(selection.includeMcp).toBe(true);
     }
   });
 

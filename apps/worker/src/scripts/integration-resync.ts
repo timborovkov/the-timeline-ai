@@ -16,10 +16,9 @@ import {
   integrations as integrationsTable,
 } from '@timeline/db';
 import { queue } from '@timeline/shared';
+import { UUID_RE } from '@timeline/shared/identifiers';
 import { closeAllRedisConnections } from '@timeline/shared/redis';
-import { and, eq } from 'drizzle-orm';
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { and, eq, ne } from 'drizzle-orm';
 
 interface Args {
   teamId: string;
@@ -50,9 +49,11 @@ async function main(): Promise<void> {
   const args = parseArgs();
   const db = getDb();
   try {
-    const where = args.integrationId
-      ? and(eq(integrationsTable.teamId, args.teamId), eq(integrationsTable.id, args.integrationId))
-      : eq(integrationsTable.teamId, args.teamId);
+    const where = and(
+      eq(integrationsTable.teamId, args.teamId),
+      ne(integrationsTable.provider, 'mcp'),
+      args.integrationId ? eq(integrationsTable.id, args.integrationId) : undefined,
+    );
     const rows = await db.select().from(integrationsTable).where(where);
     if (rows.length === 0) {
       console.log('No integrations matched.');

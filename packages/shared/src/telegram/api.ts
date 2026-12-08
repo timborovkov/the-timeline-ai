@@ -45,6 +45,7 @@ export interface TelegramApi {
     chat_id: number;
     text: string;
     parse_mode?: 'HTML' | 'MarkdownV2';
+    link_preview_options?: { is_disabled: boolean };
     reply_to_message_id?: number;
     reply_parameters?: {
       message_id: number;
@@ -244,9 +245,31 @@ export class HttpTelegramApi implements TelegramApi {
 
   private telegramMethodError(method: string, detail: string, payload?: unknown): Error {
     const migrated = parseTelegramMigratedChatId(payload ?? detail);
-    return Object.assign(new Error(`Telegram ${method} failed: ${detail}`), {
-      ...(migrated !== null ? { migrateToChatId: migrated } : {}),
-    });
+    // Keep delivery classification, but never log arbitrary provider bodies.
+    const responseText =
+      typeof payload === 'string'
+        ? payload
+        : payload &&
+            typeof payload === 'object' &&
+            'description' in payload &&
+            typeof payload.description === 'string'
+          ? payload.description
+          : '';
+    const reason =
+      [
+        'chat not found',
+        'bot was blocked',
+        'bot is not a member',
+        'not enough rights',
+        'forbidden',
+      ].find((value) => responseText.toLowerCase().includes(value)) ??
+      (detail === '403' ? 'forbidden' : undefined);
+    return Object.assign(
+      new Error(`Telegram ${method} failed: ${detail}${reason ? ` ${reason}` : ''}`),
+      {
+        ...(migrated !== null ? { migrateToChatId: migrated } : {}),
+      },
+    );
   }
 
   private async request<T>(method: string, body: unknown): Promise<T> {
@@ -255,13 +278,13 @@ export class HttpTelegramApi implements TelegramApi {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(this.requestTimeoutMs),
-    }).catch((error: unknown) => {
+      redirect: 'error',
+    }).catch(() => {
       if (method === 'sendMessage')
         throw Object.assign(new Error('Telegram delivery outcome unknown'), {
           code: 'delivery_outcome_unknown',
-          cause: error,
         });
-      throw error;
+      throw new Error(`Telegram ${method} request failed`);
     });
     if (res.status === 429) {
       const body = (await res.json().catch(() => ({}))) as {
@@ -276,16 +299,21 @@ export class HttpTelegramApi implements TelegramApi {
     }
     if (!res.ok) {
       const text = await res.text().catch(() => '');
-      throw this.telegramMethodError(method, `${res.status} ${text}`, text);
+      throw this.telegramMethodError(method, String(res.status), text);
     }
     const json = (await res.json()) as {
       ok: boolean;
       result?: T;
       description?: string;
+      error_code?: number;
       parameters?: { migrate_to_chat_id?: number };
     };
     if (!json.ok) {
-      throw this.telegramMethodError(method, json.description ?? 'unknown', json);
+      throw this.telegramMethodError(
+        method,
+        typeof json.error_code === 'number' ? String(json.error_code) : 'API error',
+        json,
+      );
     }
     return json.result as T;
   }
@@ -374,8 +402,19 @@ export class HttpTelegramApi implements TelegramApi {
   }
 
   private async readFile(filePath: string, maxBytes?: number): Promise<Buffer> {
-    const res = await fetch(`https://api.telegram.org/file/bot${this.token}/${filePath}`, {
+    const parts = filePath.split('/');
+    if (
+      parts.some((part) => !part || part === '.' || part === '..') ||
+      /[\\\x00-\x1f]/.test(filePath)
+    ) {
+      throw new Error('Telegram file path is invalid');
+    }
+    const encodedPath = parts.map((part) => encodeURIComponent(part)).join('/');
+    const res = await fetch(`https://api.telegram.org/file/bot${this.token}/${encodedPath}`, {
       signal: AbortSignal.timeout(this.requestTimeoutMs),
+      redirect: 'error',
+    }).catch(() => {
+      throw new Error('Telegram file download request failed');
     });
     if (!res.ok) {
       if (res.status === 429)
@@ -458,11 +497,18 @@ export async function sendTelegramBotMessage(input: {
   token: string;
   api?: TelegramApi;
   teamId?: string;
+  scheduledUpdate?: boolean;
 }): Promise<void> {
   const api =
     input.api ??
-    new HttpTelegramApi(input.token, 10_000, true, {
+    new HttpTelegramApi(input.token, 10_000, !input.scheduledUpdate, {
       ...(input.teamId ? { sendingTeamId: input.teamId } : {}),
     });
-  await api.sendMessage({ chat_id: input.chatId, text: input.text });
+  await api.sendMessage({
+    chat_id: input.chatId,
+    text: input.text,
+    ...(input.scheduledUpdate
+      ? { parse_mode: 'HTML', link_preview_options: { is_disabled: true } }
+      : {}),
+  });
 }

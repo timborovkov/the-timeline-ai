@@ -56,7 +56,7 @@ Use this section when the user requests a note, has told you to log this work, o
 - `timeline.remember`: one self-contained note per fact cluster. Lead with the subject, then who, the decision, the next step, the owner, and the date. Rate-limited to 30 notes per minute. Needs the `capture` scope. It stores cited ingest evidence only.
 - Email (only when the user has separately authorized this channel): send, forward, CC or BCC to the team address (Home → Team email). This works only if the sending address is a team member or an allowed sender.
 - Webhook (only with separately authorized ingest access): POST plain text or JSON (1 MB or less) to this Timeline deployment's `/api/webhooks/ingest` with `Authorization: Bearer $TIMELINE_INGEST_TOKEN`. Hosted Timeline uses `https://thetimeline.cc/api/webhooks/ingest`. Self-hosted Timeline must use that deployment's own origin; posting to the hosted URL returns 401. Never print the token. Keep it in the environment.
-- Tell the user what you recorded. Everything becomes cited evidence only. Any resulting proposals still need human approval.
+- Tell the user what you recorded and cite the source. Notes and webhook captures only add evidence. Eligible proposals from captured email can apply automatically under workspace policy. Check the record before reporting an applied change.
 
 ## Report meaningful work
 
@@ -83,7 +83,7 @@ For first use with no visible evidence, offer a project brief or handoff from co
 - Use explicit bounded limits. When a result reaches the requested limit or returns `truncated: true`, narrow the query or disclose the coverage limit. Semantic search surfaces have no exclusive time-range guarantee, so discard semantic hits outside the user's requested window.
 - Respect the active MCP principal. OAuth follows the consenting member's visibility in the selected team; a static `tla_` key exposes team-visible data only. Report unavailable private evidence or disconnected sources as gaps rather than guessing.
 - Say “No visible evidence found” when retrieval is empty; do not turn missing visible evidence into proof that something did not happen.
-- Use `timeline.ask` only when the user explicitly asks to delegate to Timeline's own agent. That optional scope may incur model cost, call enabled team-shared custom MCP tools with external side effects, and create reviewable proposals; it does not directly change canonical Timeline state.
+- Use `timeline.ask` only when the user explicitly asks to delegate to Timeline's own agent. That optional scope may incur model cost and create reviewable proposals; it does not directly change canonical Timeline state.
 
 Adapt the answer to the request rather than switching skills. For a status update, distinguish outcomes, decisions, blockers, commitments, and source mismatches. For an incident, build the chronology first and label causal claims as confirmed, likely, or unknown. For an exact lookup, answer tersely once the record is verified.
 
@@ -93,4 +93,4 @@ If a Timeline-dependent request has no `timeline.*` tools available, stop and di
 
 ## Website capture
 
-Use `timeline.crawl` only when the user explicitly requests a public website scan and confirms permission and usage (20 source units per captured page, up to five pages; AI/storage additional). It requires `websites:scan`; default grants do not include it. Supply a stable idempotency key, URL, subject and `permissionConfirmed: true`. Poll `timeline.crawl_status` with the returned run ID. Never crawl automatically to answer an ordinary search question.
+Use `timeline.crawl` only when the user explicitly requests a public website scan and confirms permission and usage. A scan captures up to five pages. On Free and Team, capture and ordinary storage are included within plan limits, and AI processing draws from the workspace's shared Included usage. It requires `websites:scan`; default grants do not include it. Supply a stable idempotency key, URL, subject and `permissionConfirmed: true`. Poll `timeline.crawl_status` with the returned run ID. Never crawl automatically to answer an ordinary search question.

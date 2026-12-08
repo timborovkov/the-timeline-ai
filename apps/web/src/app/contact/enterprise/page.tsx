@@ -11,16 +11,11 @@ import {
   parseEnterpriseTopicPrefill,
 } from '@/lib/enterprise-enquiry';
 import { publicMetadata } from '@/lib/public-metadata';
-import {
-  GITHUB_LICENSE_URL,
-  GITHUB_REPOSITORY_URL,
-  GITHUB_SELF_HOSTING_URL,
-} from '@/lib/support-links';
+import { GITHUB_LICENSE_URL, GITHUB_SELF_HOSTING_URL } from '@/lib/support-links';
 
 export const metadata: Metadata = publicMetadata({
   title: 'Enterprise enquiry',
-  description:
-    'Talk with Timeline about procurement, security review, SSO, SLA, data residency, on-premise deployment, or a custom Enterprise plan.',
+  description: 'Discuss custom pricing, volume, deployment and support needs with The Timeline.',
   path: '/contact/enterprise',
 });
 
@@ -51,15 +46,15 @@ export default async function EnterpriseContactPage({
               Enterprise enquiry
             </h1>
             <p className="text-lg text-fg-muted">
-              For procurement, security review, SSO, SLA, data residency, committed volume, or a
-              managed on-premise / private-cloud deployment. Not for routine product support — use{' '}
+              Discuss deployment, support, procurement and pricing for your team. For routine
+              product support, use{' '}
               <Link
                 href="/help/support"
                 className="text-fg underline decoration-border underline-offset-4 hover:decoration-fg"
               >
                 Help and support
-              </Link>{' '}
-              for that.
+              </Link>
+              .
             </p>
             <p className="text-sm text-fg-muted">{ENTERPRISE_RESPONSE_EXPECTATION}</p>
           </header>
@@ -78,16 +73,7 @@ export default async function EnterpriseContactPage({
               environment you need.
             </p>
             <p>
-              Anyone can also deploy The Timeline themselves from the{' '}
-              <a
-                href={GITHUB_REPOSITORY_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-fg underline decoration-border underline-offset-4 hover:decoration-fg"
-              >
-                public GitHub repository
-              </a>
-              . It is source-available under the{' '}
+              Prefer to manage your own deployment? The Timeline is source-available under the{' '}
               <a
                 href={GITHUB_LICENSE_URL}
                 target="_blank"
@@ -96,10 +82,7 @@ export default async function EnterpriseContactPage({
               >
                 Elastic License 2.0
               </a>
-              : you may use, modify, and self-host it for your own organisation, but not offer it to
-              third parties as a hosted or managed service, and not remove licensing notices.
-              Self-hosted operators configure their own connectors and AI providers (LLM calls go
-              through an OpenAI-compatible endpoint). See the{' '}
+              . See the license terms and{' '}
               <a
                 href={GITHUB_SELF_HOSTING_URL}
                 target="_blank"

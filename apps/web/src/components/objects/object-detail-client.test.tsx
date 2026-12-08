@@ -296,32 +296,152 @@ describe('ObjectDetailClient', () => {
     expect(html).toContain('border-border');
   });
 
-  it('formats string-backed due-date changes in the workspace timezone', () => {
+  it('shows a planned calendar day in its own task field', () => {
+    const html = renderObjectDetail({
+      detail: { ...detail, type: 'task', plannedDate: '2026-11-30', dueAt: null },
+      userId: 'user-1',
+      suggestions: [],
+    });
+
+    expect(html).toContain('Planned date');
+    expect(html).toContain('Nov 30, 2026');
+    expect(html).toContain('No due date');
+  });
+
+  it('uses the saved display locale for planned dates without shifting the day', () => {
+    render(
+      createElement(WorkspaceTimezoneProvider, {
+        timezone: 'America/Los_Angeles',
+        region: { locale: 'de-DE', timezone: 'America/Los_Angeles', browserLocale: 'en-US' },
+        children: objectDetailElement({
+          detail: {
+            ...detail,
+            type: 'task',
+            plannedDate: '2026-11-30',
+            recentChanges: [
+              {
+                id: 'change-planned-date',
+                field: 'plannedDate',
+                previousValue: '2026-11-29',
+                newValue: '2026-11-30',
+                actorKind: 'user',
+                actorUserId: 'user-1',
+                status: 'applied',
+                note: null,
+                changedAt: new Date('2026-11-24T10:00:00Z'),
+              },
+            ],
+          },
+          userId: 'user-1',
+          suggestions: [],
+        }),
+      }),
+    );
+
+    expect(screen.getByRole('button', { name: 'Planned date for Send proposal' }).textContent).toBe(
+      '30.11.2026',
+    );
+    expect(screen.getByText('29.11.2026 → 30.11.2026')).toBeTruthy();
+  });
+
+  it('labels the editable planned date separately from the due date', async () => {
+    const user = userEvent.setup();
     render(
       objectDetailElement({
-        detail: {
-          ...detail,
-          recentChanges: [
-            {
-              id: 'change-due-at',
-              field: 'dueAt',
-              previousValue: null,
-              newValue: '2026-07-01T00:00:00.000Z',
-              actorKind: 'user',
-              actorUserId: 'user-1',
-              status: 'applied',
-              note: null,
-              changedAt: new Date('2026-06-30T12:00:00.000Z'),
-            },
-          ],
-        },
+        detail: { ...detail, type: 'task', plannedDate: '2026-11-30', dueAt: null },
         userId: 'user-1',
         suggestions: [],
       }),
     );
 
-    expect(document.body.textContent).toContain('Jul 1, 2026');
-    expect(document.body.textContent).not.toContain('2026-07-01T00:00:00.000Z');
+    await user.click(screen.getByRole('button', { name: 'Planned date for Send proposal' }));
+    expect(screen.getByLabelText('Planned date')).toHaveProperty('value', '2026-11-30');
+    expect(screen.queryByLabelText('Due date')).toBeNull();
+  });
+
+  it('keeps calendar days and timed deadline edits distinct in recent changes', () => {
+    render(
+      createElement(WorkspaceTimezoneProvider, {
+        timezone: 'Europe/Helsinki',
+        region: { locale: 'de-DE', timezone: 'America/Los_Angeles' },
+        children: objectDetailElement({
+          detail: {
+            ...detail,
+            recentChanges: [
+              {
+                id: 'change-due-at',
+                field: 'dueAt',
+                previousValue: null,
+                newValue: '2026-12-01T00:00:00.000Z',
+                actorKind: 'user',
+                actorUserId: 'user-1',
+                status: 'applied',
+                note: null,
+                changedAt: new Date('2026-11-27T12:00:00.000Z'),
+              },
+              {
+                id: 'change-due-time',
+                field: 'dueAt',
+                previousValue: '2026-12-01T08:15:00.000Z',
+                newValue: '2026-12-01T16:15:00.000Z',
+                actorKind: 'user',
+                actorUserId: 'user-1',
+                status: 'applied',
+                note: null,
+                changedAt: new Date('2026-11-27T13:00:00.000Z'),
+              },
+            ],
+          },
+          userId: 'user-1',
+          suggestions: [],
+        }),
+      }),
+    );
+
+    expect(screen.getByText('∅ → 01.12.2026')).toBeTruthy();
+    expect(screen.getByText('01.12.2026, 00:15 → 01.12.2026, 08:15')).toBeTruthy();
+  });
+
+  it('keeps connected calendar links on the grid day and localizes the visible date', () => {
+    const allDay = {
+      id: 'offsite',
+      title: 'All-day offsite',
+      startAt: new Date('2026-11-30T15:00:00.000Z'),
+      endAt: new Date('2026-12-01T15:00:00.000Z'),
+      showAs: 'busy',
+      allDay: true,
+      timezone: 'Asia/Tokyo',
+    };
+    const timed = { ...allDay, id: 'review', title: 'Timed review', allDay: false };
+    render(
+      createElement(WorkspaceTimezoneProvider, {
+        timezone: 'Europe/Helsinki',
+        region: { locale: 'de-DE', timezone: 'America/Los_Angeles' },
+        children: objectDetailElement({
+          detail: {
+            ...detail,
+            type: 'company',
+            connectedWork: {
+              ...detail.connectedWork,
+              openTaskCount: 1200,
+              calendarEvents: [allDay, timed],
+            },
+          },
+          userId: 'user-1',
+          suggestions: [],
+        }),
+      }),
+    );
+
+    expect(screen.getByText('Open 1.200 · Done 0')).toBeTruthy();
+    const offsite = screen.getByRole('link', { name: 'All-day offsite' });
+    expect(offsite.getAttribute('href')).toBe(
+      '/app/calendar?event=offsite&date=2026-12-01&view=day',
+    );
+    expect(offsite.parentElement?.querySelector('time')?.textContent).toBe('01.12.2026');
+    const review = screen.getByRole('link', { name: 'Timed review' });
+    expect(review.getAttribute('href')).toBe('/app/calendar?event=review&date=2026-11-30&view=day');
+    expect(review.parentElement?.querySelector('time')?.textContent).toBe('30.11.2026, 07:00');
   });
 
   it('renders task category snapshots as readable recent changes', () => {
@@ -388,7 +508,7 @@ describe('ObjectDetailClient', () => {
         detail: { ...detail, archivedAt: new Date('2026-07-15T10:00:00.000Z') },
         userId: 'user-1',
         suggestions: [],
-        projects: [{ id: 'project-1', label: 'Faba website redesign' }],
+        projects: [{ id: 'project-1', label: 'Clover website redesign' }],
       }),
     );
 
@@ -574,14 +694,14 @@ describe('ObjectDetailClient', () => {
       detail: {
         ...detail,
         type: 'company',
-        canonicalName: 'DFK',
+        canonicalName: 'NVP',
         connectedWork: {
           openTasks: [
             {
               ...detail,
               id: 'task-1',
               type: 'task',
-              canonicalName: 'Send message to DFK with proposed meeting times',
+              canonicalName: 'Send message to NVP with proposed meeting times',
               status: 'todo',
               assigneeUserId: 'user-mika',
             },
@@ -591,7 +711,7 @@ describe('ObjectDetailClient', () => {
               ...detail,
               id: 'task-2',
               type: 'task',
-              canonicalName: 'Send pilot times to DFK',
+              canonicalName: 'Send pilot times to NVP',
               status: 'done',
             },
           ],
@@ -600,7 +720,7 @@ describe('ObjectDetailClient', () => {
           calendarEvents: [
             {
               id: 'calendar-1',
-              title: 'Meeting with DFK Finland Oy',
+              title: 'Meeting with NVP Example Ltd',
               startAt: new Date('2026-06-17T12:00:00.000Z'),
               endAt: new Date('2026-06-17T13:00:00.000Z'),
               showAs: 'busy',
@@ -610,14 +730,16 @@ describe('ObjectDetailClient', () => {
             {
               id: 'event-1',
               source: 'web',
-              contentText: 'Jonne from DFK discussed the pilot scope.',
+              contentText: 'Riley from NVP discussed the pilot scope.',
+              reason: 'Possible discussion · matching wording',
+              startMs: 65000,
               occurredAt: new Date('2026-06-16T10:00:00.000Z'),
             },
           ],
           objects: [
             {
               id: 'person-1',
-              canonicalName: 'Jonne Granqvist',
+              canonicalName: 'Riley Example',
               type: 'person',
               factCount: 2,
             },
@@ -638,7 +760,7 @@ describe('ObjectDetailClient', () => {
             {
               suggestionId: 'suggestion-1',
               itemId: 'approval-item-1',
-              title: 'Merge DFK Finland Oy into DFK',
+              title: 'Merge NVP Example Ltd into NVP',
               operation: 'merge',
               targetKind: 'object_merge',
               createdAt: new Date('2026-06-16T10:00:00.000Z'),
@@ -647,7 +769,7 @@ describe('ObjectDetailClient', () => {
           documents: [
             {
               id: 'document-1',
-              name: 'AgACAgQAAyEFAATcv6dYAAIBuWo4jeyMZiYwKT1k92NCNuPTCoTcAALpDWsbBCfJUUAcqaMvf4JYAQADAgADdwADPAQ.jpg',
+              name: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000001.jpg',
               fileKind: 'document',
               updatedAt: new Date('2026-06-16T11:00:00.000Z'),
             },
@@ -655,9 +777,9 @@ describe('ObjectDetailClient', () => {
           links: [
             {
               id: 'link-1',
-              canonicalName: 'example.com/dfk',
-              canonicalUrl: 'https://example.com/dfk',
-              displayUrl: 'example.com/dfk',
+              canonicalName: 'example.com/nvp',
+              canonicalUrl: 'https://example.com/nvp',
+              displayUrl: 'example.com/nvp',
               domain: 'example.com',
               provider: null,
               updatedAt: new Date('2026-06-16T11:00:00.000Z'),
@@ -679,24 +801,25 @@ describe('ObjectDetailClient', () => {
       members: [{ id: 'user-mika', label: 'Mika Product' }],
     });
 
-    expect(html).toContain('Send message to DFK with proposed meeting times');
-    expect(html).toContain('Meeting with DFK Finland Oy');
-    expect(html).not.toContain('Jonne from DFK discussed the pilot scope.');
+    expect(html).toContain('Send message to NVP with proposed meeting times');
+    expect(html).toContain('Meeting with NVP Example Ltd');
+    expect(html).toContain('Riley from NVP discussed the pilot scope.');
+    expect(html).toContain('Possible discussion · matching wording · 1:05');
     expect(html).not.toContain('Timeline moments');
-    expect(html).toContain('Jonne Granqvist');
+    expect(html).toContain('Riley Example');
     expect(html).toContain('Pilot pipeline');
     expect(html).toContain('Open 1 · Done 1');
     expect(html).toContain('Recent history');
     expect(html).toContain('Mika Product');
     expect(html).toContain('Add a task');
-    expect(html).not.toContain('Merge DFK Finland Oy into DFK');
+    expect(html).not.toContain('Merge NVP Example Ltd into NVP');
     expect(html).not.toContain('/app/approvals');
-    expect(html).toContain('Send pilot times to DFK');
-    expect(html).toContain('example.com/dfk');
+    expect(html).toContain('Send pilot times to NVP');
+    expect(html).toContain('example.com/nvp');
     expect(html).toContain('pilot-photo.png');
-    expect(html).toContain('AgACAgQ…wADPAQ.jpg');
+    expect(html).toContain('AgACAgQ…000001.jpg');
     expect(html).toContain(
-      'title="AgACAgQAAyEFAATcv6dYAAIBuWo4jeyMZiYwKT1k92NCNuPTCoTcAALpDWsbBCfJUUAcqaMvf4JYAQADAgADdwADPAQ.jpg"',
+      'title="AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000001.jpg"',
     );
     expect(html).toContain('/app/calendar?event=calendar-1&amp;date=2026-06-17&amp;view=day');
   });
@@ -749,7 +872,7 @@ describe('ObjectDetailClient', () => {
   });
 
   it('shows connected open tasks once on the object detail page', () => {
-    const taskTitle = 'Send message to DFK with proposed meeting times';
+    const taskTitle = 'Send message to NVP with proposed meeting times';
     const html = renderObjectDetail({
       detail: {
         ...detail,
@@ -857,7 +980,7 @@ describe('ObjectDetailClient', () => {
         summary: {
           status: 'ready',
           summary: {
-            overview: 'DFK has a confirmed June 30 pilot discussion.',
+            overview: 'NVP has a confirmed June 30 pilot discussion.',
             overviewSourceRefs: [{ kind: 'fact', id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }],
             currentState: [
               {
@@ -872,7 +995,7 @@ describe('ObjectDetailClient', () => {
             openQuestions: [],
             conflicts: [],
           },
-          plainText: 'DFK has a confirmed June 30 pilot discussion.',
+          plainText: 'NVP has a confirmed June 30 pilot discussion.',
           sourceRefs: [{ kind: 'fact', id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }],
           sourceCounts: {
             fields: 2,
@@ -896,7 +1019,7 @@ describe('ObjectDetailClient', () => {
     });
 
     expect(html.indexOf('Summary')).toBeLessThan(html.indexOf('Evidence'));
-    expect(html).toContain('DFK has a confirmed June 30 pilot discussion.');
+    expect(html).toContain('NVP has a confirmed June 30 pilot discussion.');
     expect(html).toContain('Timing');
     expect(html.match(/aria-label="Citation 1"/g)?.length).toBe(2);
     expect(html).toContain('aria-label="Citation 2"');
@@ -1699,7 +1822,7 @@ describe('ObjectDetailClient', () => {
               direction: 'out',
               kind: 'child',
               otherId: 'project-1',
-              otherName: 'Faba website redesign',
+              otherName: 'Clover website redesign',
               otherType: 'project',
             },
           ],
@@ -1709,13 +1832,13 @@ describe('ObjectDetailClient', () => {
         primaryProject: {
           taskId: detail.id,
           projectId: 'project-1',
-          projectName: 'Faba website redesign',
+          projectName: 'Clover website redesign',
           archivedAt: null,
         },
       }),
     );
 
-    expect(screen.getAllByText('Faba website redesign').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Clover website redesign').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Unlink' })).toBeNull();
   });
 

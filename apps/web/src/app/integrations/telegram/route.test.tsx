@@ -16,6 +16,10 @@ describe('Telegram integration route', () => {
     expect(html).toContain(TELEGRAM_PAGE.captured);
     expect(html).toContain(TELEGRAM_PAGE.boundary);
     expect(html).toContain(TELEGRAM_PAGE.dailyUpdate);
+    expect(html).toContain('href="/guides/telegram-summary-bot-for-work-groups"');
+    expect(html).toContain('How to bind a Telegram work group');
+    expect(html).toContain('href="/guides/automate-daily-team-updates-in-slack"');
+    expect(html).toContain('Automate daily team updates');
     expect(html).not.toMatch(/WhatsApp|Slack Connect|passive account-history sync is/iu);
     expect(html).toContain('Telegram is not a passive account-history sync');
     expect(html).toContain('Plain text in a direct chat asks the agent');

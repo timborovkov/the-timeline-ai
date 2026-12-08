@@ -29,8 +29,8 @@ Fill in at minimum:
 
 - `AUTH_SECRET` — `openssl rand -base64 32`
 - `OPENROUTER_API_KEY` — a funded development key for demo indexing, semantic search, and AI features.
-- `FIRECRAWL_API_KEY` — enables website scanning with Firecrawl Cloud. Firecrawl Local accepts a loopback origin outside production (see below).
-- `SECRETS_ENCRYPTION_KEY` — 32-byte base64 key required as soon as you connect any integration or custom MCP server. Generate with `openssl rand -base64 32`. See [integrations setup](integrations.md).
+- Firecrawl Cloud needs its API key, webhook signing secret and a reachable HTTPS app origin; follow [website completion setup](../websites.md#provider-completion). Firecrawl Local accepts a loopback origin outside production (see below).
+- `SECRETS_ENCRYPTION_KEY` — 32-byte base64 key required as soon as you connect any integration. Generate with `openssl rand -base64 32`. See [integrations setup](integrations.md).
 
 Other third-party service keys can stay empty for the demo.
 
@@ -56,20 +56,20 @@ Then in `.env` (non-production only):
     FIRECRAWL_API_ORIGIN=http://localhost:3002
     FIRECRAWL_API_KEY=
 
-Leave the key empty or set a dummy. `FIRECRAWL_API_ORIGIN` may only be loopback `http` (`localhost`, `127.0.0.1`, `[::1]`) or an `https` origin outside production; production refuses any value other than `https://api.firecrawl.dev`. Do not set this override on Railway or other production hosts.
+Leave the key empty or set a dummy, and leave `FIRECRAWL_WEBHOOK_SECRET` unset. This loopback mode uses bounded polling because it cannot receive public callbacks. `FIRECRAWL_API_ORIGIN` may only be loopback `http` (`localhost`, `127.0.0.1`, `[::1]`) or an `https` origin outside production; production refuses any value other than `https://api.firecrawl.dev`. Do not set this override on Railway or other production hosts.
 
 For the opt-in live scan with Firecrawl Local, export the origin (and `OPENROUTER_API_KEY`), start local RustFS, then run `bun run test:website-scan:live`.
 
-Local Compose uses PostgreSQL 18. For an existing PostgreSQL 16 volume, follow the [data-preserving PostgreSQL upgrade procedure](postgres18.md) before startup. Keep `POSTGRES_DATA_VOLUME=postgres_data` until the documented migration; the image refuses old data rather than silently replacing it. Never use a volume reset to resolve this upgrade error.
+Local Compose uses PostgreSQL 19. For an existing PostgreSQL 16 or 18 volume, follow the [data-preserving PostgreSQL upgrade procedure](postgres-upgrade.md) before startup.
 
-When upgrading an existing Qdrant container, check its running image with `docker compose ps qdrant` before starting the updated Compose stack. Back up the stopped container's `/qdrant/storage` directory and upgrade through the latest patch of each intermediate minor version; a persisted 1.12 collection must not jump directly to 1.20.0. See the [Qdrant upgrade guide](https://qdrant.tech/documentation/operations/upgrades/). Recreating the container keeps its data volume and existing collection layout. After the server upgrade, use the collection-copy command below to adopt on-disk vectors without re-embedding; keep the source collection until the copy and demo verification pass.
+When upgrading an existing Qdrant container, check its running image with `docker compose ps qdrant` before starting the updated Compose stack. Back up the stopped container's `/qdrant/storage` directory and upgrade through the latest patch of each intermediate minor version; a persisted 1.12 collection must not jump directly to 1.20.2. See the [Qdrant upgrade guide](https://qdrant.tech/documentation/operations/upgrades/). Recreating the container keeps its data volume and existing collection layout. After the server upgrade, use the collection-copy command below to adopt on-disk vectors without re-embedding; keep the source collection until the copy and demo verification pass.
 
 Start infra:
 
     docker compose up -d
     docker compose ps           # all services should be "healthy"
 
-This brings up Postgres (5432), Redis (6379), Qdrant (6333/6334), RustFS (9000 S3 API, 9001 console). RustFS uses `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY`, matching the app's local S3 credentials. The `rustfs-init` container uses the pinned `rustfs/rc:v0.1.37` client to create the required buckets, enable versioning, and allow direct browser document uploads from any local `localhost` or `127.0.0.1` port, including isolated worktree and E2E servers. Compose keeps Qdrant snapshots on the data volume (`QDRANT__STORAGE__SNAPSHOTS_PATH=/qdrant/storage/snapshots`) so snapshot create does not fail with overlayfs `EXDEV` / CrossesDevices on some Cloud Agent hosts. New collections store original vectors and payload on disk with scalar int8 quantization in RAM. An existing in-RAM `events` collection is not rewritten in place; copy it with `bun run --filter @timeline/worker qdrant-migrate-collection` (see [OpenRouter setup](../runbooks/reindex.md#qdrant-storage)) before expecting the lower memory footprint.
+This brings up Postgres (5432), Redis (6379), Qdrant (6333/6334), RustFS (9000 S3 API, 9001 console). RustFS uses `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY`, matching the app's local S3 credentials. The `rustfs-init` container uses the [pinned RustFS client](../../docker-compose.yml) to create the required buckets, enable versioning, and allow direct browser document uploads from any local `localhost` or `127.0.0.1` port, including isolated worktree and E2E servers. Compose keeps Qdrant snapshots on the data volume (`QDRANT__STORAGE__SNAPSHOTS_PATH=/qdrant/storage/snapshots`) so snapshot create does not fail with overlayfs `EXDEV` / CrossesDevices on some Cloud Agent hosts. New collections store original vectors and payload on disk with scalar int8 quantization in RAM. An existing in-RAM `events` collection is not rewritten in place; copy it with `bun run --filter @timeline/worker qdrant-migrate-collection` (see [OpenRouter setup](../runbooks/reindex.md#qdrant-storage)) before expecting the lower memory footprint.
 
 Install deps, run migrations, and optionally seed demo data:
 
@@ -184,6 +184,10 @@ This is a command reference, not a required local checklist. Follow the [validat
 
 Local E2E commands auto-detect published ports from a running `timeline-e2e-*` isolated Docker stack before falling back to the standard `localhost:5432`, `6379`, `9000`, and `6333` ports. Set `DATABASE_URL`, `REDIS_URL`, `S3_ENDPOINT`, or `QDRANT_URL` explicitly to override this, or set `E2E_USE_DOCKER_PORTS=0` to force the fallback defaults. Remote fixture services require the explicit `E2E_REMOTE_FIXTURES=isolated` opt-in; use only disposable synthetic data. Ordinary exported application secrets are replaced with fixture defaults. Configure custom fixture secrets with `E2E_AUTH_SECRET`, `E2E_SECRETS_ENCRYPTION_KEY`, `E2E_S3_ACCESS_KEY_ID`, `E2E_S3_SECRET_ACCESS_KEY`, and `E2E_QDRANT_API_KEY`. Setup and cleanup enforce the service guard before opening a database transaction. Keep `apps/web/bunfig.toml`: it prevents Bun subprocesses from loading the developer environment before the isolated E2E environment reaches Next.js. The E2E launcher separately disables Next.js environment-file loading.
 
+Web development and production builds explicitly use Next.js's supported Webpack bundler. With the pinned Bun/Next.js/Sentry combination, Turbopack's generated Sentry external-module aliases fail to resolve during instrumentation startup, including in standalone output. Keep instrumentation enabled; the E2E and production smoke commands exercise these same web scripts. The standalone preparation also traces Sentry with Bun export conditions: Next’s default Node trace does not include the Bun runtime entry and its dependencies. The isolated-artifact test verifies that instrumentation loads without falling back to the repository’s dependencies.
+
+Full browser CI uses a separate precompiled development fixture build so the browser server does not retain a live compiler. It uses the same disposable fixture services and deterministic integrations as development E2E. Production smoke continues to exercise the standalone build.
+
 `bun run validate` is the local static gate:
 
 1. `bun fmt --check`
@@ -197,7 +201,7 @@ CI Static checks run the same tools in parallel jobs. Package builds that emit `
 
 ## Resetting local data
 
-Use `bun run demo:reset` only for the disposable demo database configured by the local setup. It resets fixtures; it is not a PostgreSQL upgrade or production repair. For old database volumes, follow [PostgreSQL migration](postgres18.md). Never delete volumes to fix a major-version startup error.
+Use `bun run demo:reset` only for the disposable demo database configured by the local setup. It resets fixtures. For old database volumes, follow [PostgreSQL migration](postgres-upgrade.md).
 
 
 ## Troubleshooting

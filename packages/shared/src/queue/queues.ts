@@ -11,6 +11,7 @@ type TimelineQueue<TData> = Queue<TData, unknown, string, TData, unknown, string
 export const QUEUE_NAMES = {
   transcribe: 'transcribe',
   emailInbound: 'email-inbound',
+  slackInbound: 'slack-inbound',
   // Phase 4/5 consumers — names reserved here so producers compile cleanly.
   // No worker process is started for these until those phases land.
   extract: 'extract',
@@ -48,10 +49,6 @@ export const QUEUE_NAMES = {
   // provider deliveries, then this worker normalizes per-target events and
   // schedules targeted sync work without making providers wait on that work.
   webhookDelivery: 'webhook-delivery',
-  // Phase 11: 5-minute MCP server health ping. Sends a cheap initialize
-  // request to every enabled MCP server, updates last_connected_at /
-  // last_error so the settings UI can surface degraded servers without
-  // needing a chat turn to discover them.
   mcpHealth: 'mcp-health',
   // Phase 13.4: owner/admin initiated team data export. The web app writes a
   // team_exports row, then this worker builds the expiring archive out of band.
@@ -62,6 +59,7 @@ export const QUEUE_NAMES = {
   // Daily team digest. Tick fans out per-member generate/send plus workspace
   // bot posts for shared Slack/Telegram destinations.
   dailyDigest: 'daily-digest',
+  scheduledUpdates: 'scheduled-updates',
   // Generated object briefs. Produced by canonical object-memory writes and
   // manual object-page requests; consumed by the object-summary worker.
   objectSummary: 'object-summary',
@@ -216,7 +214,8 @@ export type SuggestionJobData =
   | SuggestionConversationReviewJobData
   | SuggestionDocumentJobData
   | SuggestionObjectCleanupJobData
-  | SuggestionGithubTaskProposalJobData;
+  | SuggestionGithubTaskProposalJobData
+  | { scope: 'record_maintenance'; teamId: string };
 
 export interface SuggestionRawEventJobData {
   rawEventId: string;
@@ -269,6 +268,13 @@ function suggestionJobId(data: SuggestionJobData, jobIdSuffix?: string): string 
       return bullmqCustomJobId([
         'conversation-review',
         data.conversationReviewId,
+        ...(jobIdSuffix ? [jobIdSuffix] : []),
+      ]);
+    }
+    if (data.scope === 'record_maintenance') {
+      return bullmqCustomJobId([
+        'record-maintenance',
+        data.teamId,
         ...(jobIdSuffix ? [jobIdSuffix] : []),
       ]);
     }
@@ -677,19 +683,27 @@ export async function scheduleCalendarJobs(): Promise<void> {
 
 let _googleCalendarQueue: TimelineQueue<CalendarRecurrenceJobData> | undefined;
 
-export async function scheduleGoogleCalendarImports(): Promise<void> {
-  _googleCalendarQueue ??= createTimelineQueue<CalendarRecurrenceJobData>(
+export function getGoogleCalendarQueue() {
+  return (_googleCalendarQueue ??= createTimelineQueue<CalendarRecurrenceJobData>(
     QUEUE_NAMES.googleCalendar,
     {
       attempts: 2,
       removeOnComplete: { age: 3600, count: 24 },
       removeOnFail: { age: 24 * 3600 },
     },
+  ));
+}
+
+export async function scheduleGoogleCalendarImports(): Promise<void> {
+  await upsertCronScheduler(
+    getGoogleCalendarQueue(),
+    'google-calendar-import-minute',
+    '* * * * *',
+    {
+      name: 'poll',
+      data: {},
+    },
   );
-  await upsertCronScheduler(_googleCalendarQueue, 'google-calendar-import-minute', '* * * * *', {
-    name: 'poll',
-    data: {},
-  });
 }
 
 export async function closeGoogleCalendarQueue(): Promise<void> {
@@ -1118,10 +1132,6 @@ export async function closeIntegrationSyncQueue(): Promise<void> {
   });
 }
 
-// Phase 11 — MCP health ping. Single synthetic tick fans out to every
-// enabled MCP server; the worker sweeps in one pass and updates
-// last_connected_at / last_error so the UI can show health without
-// waiting for a chat turn to surface a broken server.
 export interface McpHealthJobData {
   triggeredAt?: string;
 }
@@ -1139,11 +1149,9 @@ export function getMcpHealthQueue(): TimelineQueue<McpHealthJobData> {
   return _mcpHealthQueue;
 }
 
-export async function scheduleMcpHealthPing(): Promise<void> {
-  await upsertCronScheduler(getMcpHealthQueue(), 'mcp-health-tick-5min', '*/5 * * * *', {
-    name: 'mcp-health-tick',
-    data: {},
-  });
+// Older workers may recreate this scheduler during a rolling deployment.
+export async function retireMcpHealthSchedule(): Promise<void> {
+  await getMcpHealthQueue().removeJobScheduler('mcp-health-tick-5min');
 }
 
 export async function closeMcpHealthQueue(): Promise<void> {
@@ -1183,6 +1191,7 @@ export async function closeTeamExportQueue(): Promise<void> {
 
 export type DailyDigestJobData =
   | { kind: 'tick'; windowStart?: string; windowEnd?: string; reason?: 'scheduled' | 'catchup' }
+  | { kind: 'workspace-reschedule'; teamId: string }
   | {
       kind: 'recipient';
       teamId: string;
@@ -1192,6 +1201,16 @@ export type DailyDigestJobData =
       windowEnd: string;
     }
   | { kind: 'send'; digestId: string; email: string }
+  | { kind: 'update-send'; digestId: string; teamId: string; userId: string }
+  | { kind: 'updates-tick'; catchup?: boolean }
+  | {
+      kind: 'update';
+      teamId: string;
+      userId: string;
+      scheduleKey: string;
+      revision: string;
+      windowEnd: string;
+    }
   | {
       kind: 'workspace-send';
       teamId: string;
@@ -1212,16 +1231,44 @@ export function getDailyDigestQueue(): TimelineQueue<DailyDigestJobData> {
   return _dailyDigestQueue;
 }
 
+let scheduledUpdatesQueue: TimelineQueue<DailyDigestJobData> | undefined;
+
+export function getScheduledUpdatesQueue(): TimelineQueue<DailyDigestJobData> {
+  scheduledUpdatesQueue ??= createTimelineQueue<DailyDigestJobData>(QUEUE_NAMES.scheduledUpdates, {
+    attempts: 2,
+    backoff: { type: 'exponential', delay: 60_000 },
+    removeOnComplete: { age: 24 * 3600, count: 1000 },
+    removeOnFail: { age: 7 * 24 * 3600 },
+  });
+  return scheduledUpdatesQueue;
+}
+
+export async function closeScheduledUpdatesQueue(): Promise<void> {
+  await closeQueue(scheduledUpdatesQueue, () => {
+    scheduledUpdatesQueue = undefined;
+  });
+}
+
 export const DAILY_DIGEST_TICK_HEARTBEAT = 'timeline:daily-digest:last-scheduled-tick';
 
-export async function recordDailyDigestTick(scheduledAt: number): Promise<void> {
+export const UPDATES_TICK_HEARTBEAT = 'timeline:personal-updates:last-scheduled-tick';
+
+async function recordDigestHeartbeat(key: string, scheduledAt: number): Promise<void> {
   // A delayed retry of an older tick must not overwrite a newer heartbeat.
   await getRedisConnection().eval(
     "local last = tonumber(redis.call('GET', KEYS[1]) or '0'); if tonumber(ARGV[1]) > last then redis.call('SET', KEYS[1], ARGV[1], 'EX', 604800) end",
     1,
-    DAILY_DIGEST_TICK_HEARTBEAT,
+    key,
     scheduledAt,
   );
+}
+
+export function recordDailyDigestTick(scheduledAt: number): Promise<void> {
+  return recordDigestHeartbeat(DAILY_DIGEST_TICK_HEARTBEAT, scheduledAt);
+}
+
+export function recordScheduledUpdatesTick(scheduledAt: number): Promise<void> {
+  return recordDigestHeartbeat(UPDATES_TICK_HEARTBEAT, scheduledAt);
 }
 
 export async function scheduleDailyDigest(): Promise<void> {
@@ -1231,6 +1278,23 @@ export async function scheduleDailyDigest(): Promise<void> {
     { name: 'tick', data: { kind: 'tick', reason: 'scheduled' } },
   );
   await enqueueDailyDigestCatchupJob();
+}
+
+export async function schedulePersonalUpdates(): Promise<void> {
+  const queue = getScheduledUpdatesQueue();
+  await queue.upsertJobScheduler(
+    'personal-updates-every-five-minutes',
+    { pattern: '*/5 * * * *', tz: 'UTC' },
+    { name: 'updates-tick', data: { kind: 'updates-tick' }, opts: { priority: 1 } },
+  );
+  await queue.add(
+    'updates-tick',
+    { kind: 'updates-tick', catchup: true },
+    {
+      priority: 1,
+      jobId: bullmqCustomJobId(['updates-catchup', String(Math.floor(Date.now() / 300_000))]),
+    },
+  );
 }
 
 export async function enqueueDailyDigestCatchupJob(now: Date = new Date()): Promise<void> {
@@ -1251,10 +1315,16 @@ export async function enqueueDailyDigestCatchupJob(now: Date = new Date()): Prom
   );
 }
 
+export async function enqueueWorkspaceUpdateReschedule(teamId: string): Promise<void> {
+  await getDailyDigestQueue().add('workspace-reschedule', { kind: 'workspace-reschedule', teamId });
+}
+
 export async function enqueueDailyDigestRecipientJob(
   data: Extract<DailyDigestJobData, { kind: 'recipient' }>,
+  delayMs?: number,
 ): Promise<void> {
   await getDailyDigestQueue().add('recipient', data, {
+    ...(delayMs ? { delay: delayMs } : {}),
     jobId: bullmqCustomJobId([
       'daily-digest',
       data.teamId,
@@ -1262,6 +1332,30 @@ export async function enqueueDailyDigestRecipientJob(
       data.windowStart,
       data.windowEnd,
     ]),
+  });
+}
+
+export async function enqueueScheduledUpdateJob(
+  data: Extract<DailyDigestJobData, { kind: 'update' }>,
+): Promise<void> {
+  await getScheduledUpdatesQueue().add('update', data, {
+    priority: 10,
+    jobId: bullmqCustomJobId([
+      'personal-update',
+      data.teamId,
+      data.userId,
+      data.scheduleKey,
+      data.windowEnd,
+    ]),
+  });
+}
+
+export async function enqueueScheduledUpdateSendJob(
+  data: Extract<DailyDigestJobData, { kind: 'update-send' }>,
+): Promise<void> {
+  await getScheduledUpdatesQueue().add('update-send', data, {
+    priority: 10,
+    jobId: bullmqCustomJobId(['scheduled-update-send', data.digestId]),
   });
 }
 
@@ -1695,6 +1789,28 @@ export async function closeChatDeliveryQueue(): Promise<void> {
 export interface EmailInboundJobData {
   emailId: string;
 }
+
+export interface SlackInboundJobData {
+  eventKey: string;
+}
+let _slackInboundQueue: TimelineQueue<SlackInboundJobData> | undefined;
+export function getSlackInboundQueue(): TimelineQueue<SlackInboundJobData> {
+  return (_slackInboundQueue ??= createTimelineQueue<SlackInboundJobData>(
+    QUEUE_NAMES.slackInbound,
+    {
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 5000 },
+      // Keep receipts through Slack's delivery retry window.
+      removeOnComplete: { age: 24 * 3600 },
+      removeOnFail: { age: 24 * 3600 },
+    },
+  ));
+}
+export async function closeSlackInboundQueue(): Promise<void> {
+  await closeQueue(_slackInboundQueue, () => {
+    _slackInboundQueue = undefined;
+  });
+}
 let _emailInboundQueue: TimelineQueue<EmailInboundJobData> | undefined;
 export function getEmailInboundQueue(): TimelineQueue<EmailInboundJobData> {
   return (_emailInboundQueue ??= createTimelineQueue<EmailInboundJobData>(
@@ -1736,8 +1852,20 @@ export function getWebsiteScanQueue(): TimelineQueue<WebsiteScanJobData> {
 }
 
 export async function enqueueWebsiteScanJob(data: WebsiteScanJobData): Promise<void> {
-  await getWebsiteScanQueue().add('scan', data, {
-    jobId: `website-scan-${data.teamId}-${data.scanId}`,
+  const queue = getWebsiteScanQueue();
+  const jobId = `website-scan-${data.teamId}-${data.scanId}`;
+  const existing = await queue.getJob(jobId);
+  if (existing) {
+    const state = await existing.getState();
+    // BullMQ retry() retains deferredFailure from an exhausted stalled job. Replace
+    // terminal receipts; durable run state prevents restarting completed work.
+    if (state === 'failed' || state === 'completed') await existing.remove();
+    else if (state !== 'unknown') return;
+  }
+  await queue.add('scan', data, {
+    jobId,
+    // Completion notifications must be able to resume a previously admitted run.
+    removeOnComplete: true,
   });
 }
 

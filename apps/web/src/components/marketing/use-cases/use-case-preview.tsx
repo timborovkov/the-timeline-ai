@@ -4,42 +4,32 @@ import type { UseCaseContent } from '@/components/marketing/use-cases/content';
 import styles from '@/components/marketing/use-cases/use-case-preview.module.css';
 
 const previews = {
-  'work-record': {
-    title: 'Acme rollout',
-    label: 'One project. The work behind it.',
-    rows: [
-      ['Mon · Telegram', 'Migration handoff requested'],
-      ['Mon · Slack', 'Keep the old importer'],
-      ['Tue · Linear', 'Backfill validation remains open'],
-      ['Wed · GitHub', 'New importer implementation merged'],
-    ],
-  },
   'team-daily-log': {
     title: 'Your team’s daily update',
     label: 'What changed. What needs attention.',
     rows: [
-      ['Merged', 'New importer implementation merged'],
-      ['Decided', 'Keep the old importer'],
-      ['Open', 'Backfill validation before launch'],
+      ['Merged', 'New importer'],
+      ['Decided', 'Keep the old importer until validation passes'],
+      ['Blocked', 'backfill validation before launch'],
     ],
   },
   'communication-trail': {
     title: 'Keep the old importer.',
-    label: 'A decision, with its reason and remaining work.',
+    label: 'A decision, its reason and remaining work.',
     rows: [
       ['Slack · #acme-rollout', 'Keep it until backfill validation passes.'],
-      ['Linear · ENG-241', 'Backfill validation remains open.'],
-      ['Document · Checklist', 'Priya owns the validation check.'],
+      ['Meeting · Launch review', 'backfill is still blocking launch.'],
+      ['Document · Checklist', 'Priya owns the review.'],
     ],
   },
-  crm: {
+  'customer-context': {
     title: 'A customer, in context.',
     label: 'People, commitments and open questions.',
     rows: [
-      ['Stakeholder', 'Maya Chen · Technical evaluation'],
-      ['Interest', 'Two-region expansion option'],
-      ['Next commitment', 'Security answers before the review'],
-      ['Still unknown', 'Budget authority and purchase timing'],
+      ['Customer email', 'Field-mapping confirmation delayed'],
+      ['Team decision', 'Keep the CSV fallback'],
+      ['Linked task', 'Pilot-export validation blocked'],
+      ['Before the call', 'Confirm the new date with Elena'],
     ],
   },
   'task-board': {
@@ -47,7 +37,7 @@ const previews = {
     label: 'A conversation becomes a proposed task.',
     rows: [
       ['Owner', 'Priya Shah'],
-      ['Due', 'The 14th'],
+      ['Planned review', 'The 14th'],
       ['Source', 'Slack · #acme-rollout'],
     ],
   },
@@ -55,10 +45,10 @@ const previews = {
     title: 'The handoff starts here.',
     label: 'Acme rollout · A new owner joins.',
     rows: [
-      ['Current state', 'New importer merged; backfill validation open.'],
+      ['Current state', 'Implementation merged; backfill validation open.'],
       ['Decision', 'Keep the old importer until validation passes.'],
-      ['Next owner', 'Priya owns backfill validation.'],
-      ['Sources', 'Slack decision, Linear task and checklist.'],
+      ['Next owner', 'Priya owns the migration checklist.'],
+      ['Sources', 'Decision thread, review meeting and linked change.'],
     ],
   },
 } as const;
@@ -86,9 +76,9 @@ export function UseCasePreview({ useCase }: { useCase: UseCaseContent }) {
         ))}
       </dl>
       <div className={styles.foot}>
-        {useCase.slug === 'task-board' || useCase.slug === 'crm' ? (
+        {useCase.slug === 'task-board' || useCase.slug === 'customer-context' ? (
           <>
-            <ArrowDown size={16} aria-hidden="true" /> Proposed changes wait for your approval
+            <ArrowDown size={16} aria-hidden="true" /> Review suggested changes with their sources
           </>
         ) : (
           <>

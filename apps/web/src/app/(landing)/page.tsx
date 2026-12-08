@@ -26,10 +26,12 @@ import {
   SEE_IT_FIRST_LABEL,
   START_FREE_LABEL,
 } from '@/components/marketing/copy';
+import { WORK_VIEWS } from '@/components/marketing/features-content';
 import { CitedAnswer } from '@/components/marketing/home/cited-answer';
 import { HomeMotion } from '@/components/marketing/home/home-motion';
 import {
   HOME_ASK_SHOT,
+  HOME_BOARD_SHOT,
   HOME_CLIENT_SHOT,
   HOME_DIGEST_SHOT,
   HOME_TIMELINE_SHOT,
@@ -39,6 +41,7 @@ import {
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
 import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
 import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
+import { WORKS_WITH_PAGE_TOOLS } from '@/components/marketing/integrations/works-with-content';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
 import { TRUST_FLOW_CHIPS, TRUST_FLOW_STEPS } from '@/components/marketing/trust-flow-content';
@@ -78,24 +81,25 @@ const HOME_INTAKE_SURFACES = [
     logo: undefined,
     href: '/help/documents',
   },
-  ...CONNECTORS.filter((connector) => connector.slug !== 'slack').map((connector) => ({
-    id: connector.slug,
-    name: connector.name,
-    icon: 'file' as const,
-    logo: connector.logo,
-    href: `/integrations/${connector.slug}`,
-  })),
+  ...[...CONNECTORS, ...WORKS_WITH_PAGE_TOOLS]
+    .filter((connector) => connector.slug !== 'slack')
+    .map((connector) => ({
+      id: connector.slug,
+      name: connector.name,
+      icon: 'file' as const,
+      logo: connector.logo,
+      href: `/integrations/${connector.slug}`,
+    })),
 ];
 const HOME_DOCUMENT = getHomeDocument();
 
 export const metadata: Metadata = {
   ...metadataForPublicDocument(HOME_DOCUMENT),
   keywords: [
-    'shared work memory',
-    'team memory for AI agents',
+    'work record',
     'team daily log',
     'linked answers',
-    'internal project context',
+    'Slack and Telegram work record',
     'meeting transcript search',
     'project status AI',
   ],
@@ -107,13 +111,11 @@ function getHomeDocument() {
   return document;
 }
 
-const ACME_EVENTS = PUBLIC_DEMO_STORY.landing.events;
+const LOGIN_EVENTS = PUBLIC_DEMO_STORY.landing.events;
 
-const AUDIENCES = USE_CASES.map((useCase) => ({
-  name: useCase.cardTitle,
-  outcome: useCase.cardBody,
-  href: useCase.route,
-}));
+function loginSourceId(id: (typeof LOGIN_EVENTS)[number]['id']) {
+  return `login-source-${id}`;
+}
 
 export default function LandingPage() {
   return (
@@ -131,11 +133,12 @@ export default function LandingPage() {
       <main id="main" tabIndex={-1}>
         <ClaimScene />
         <IntakeScene />
-        <UseCaseOverview />
         <TimelineScene />
         <AnswerScene />
         <OrganisedScene />
+        <AgentScene />
         <AudienceScene />
+        <UseCaseOverview />
         <CtaScene />
       </main>
       <PublicFooter currentSection="product" />
@@ -204,10 +207,12 @@ function ClaimScene() {
             {PRODUCT_POSITIONING.headline}
           </h1>
           <div className={styles.heroSupporting}>
-            <p>{PRODUCT_POSITIONING.audience}</p>
-            <p className={styles.heroIntro}>{HERO_INTRO}</p>
-            <p className={styles.heroIntro}>{PRODUCT_POSITIONING.summary}</p>
-            <p>{PRODUCT_POSITIONING.difference}</p>
+            <div>
+              <p>{PRODUCT_POSITIONING.audience}</p>
+              <p className={styles.heroIntro}>{HERO_INTRO}</p>
+              <p className={styles.heroMechanism}>{PRODUCT_POSITIONING.summary}</p>
+              <p className={styles.heroMechanism}>{PRODUCT_POSITIONING.difference}</p>
+            </div>
             <div>
               <div className={styles.heroActions}>
                 <PublicSessionBranch
@@ -246,9 +251,8 @@ function ClaimScene() {
                   }
                   signedIn={null}
                 />
-                <GitHubSourceLink appearance="inline" className={styles.heroGithubLink} />
+                <GitHubSourceLink appearance="inline-icon" className={styles.heroGithubLink} />
               </div>
-              <AgentSetupCard compact className={styles.heroAgentSetup} />
             </div>
           </div>
         </div>
@@ -273,19 +277,21 @@ function UseCaseOverview() {
         One memory. Across people, tools and agent sessions.
       </h2>
       <p className={styles.overviewIntro}>
-        The Timeline connects selected internal discussions, documents and tool activity to
-        projects, tasks and decisions. Open their state and history, ask what changed, or give a
-        connected agent the context to continue. Each view draws on the same shared memory.
+        Recover the internal decision behind a task, follow later progress, and see what remains
+        open. Your teammates and connected agents can use the same memory and inspect its sources.
       </p>
-      <div className={styles.audienceRail} aria-label="Ways teams use The Timeline">
-        {AUDIENCES.map((audience) => (
-          <Link href={audience.href} key={audience.name}>
-            <h3>{audience.name}</h3>
-            <p>{audience.outcome}</p>
+      <div className={styles.audienceRail}>
+        {USE_CASES.map((useCase) => (
+          <Link href={useCase.route} key={useCase.route}>
+            <h3>{useCase.title}</h3>
+            <p>{useCase.cardBody}</p>
             <span aria-hidden="true">→</span>
           </Link>
         ))}
       </div>
+      <Link href="/use-cases" className={styles.textLink}>
+        Explore use cases
+      </Link>
     </section>
   );
 }
@@ -300,8 +306,8 @@ function IntakeScene() {
     >
       <SceneHeading
         id="intake-title"
-        title={<>Build memory from the work already happening.</>}
-        copy="Connect a relevant internal channel, document or tool source. You can also forward email, upload documents, or scan a public website."
+        title={<>Work happens across tools. Keeping up should be easier.</>}
+        copy="A decision in chat. An owner agreed in a call. A fix merged while you were doing something else. Choose which channels and sources to connect. Supported activity arrives automatically, and you can add notes or documents when useful."
       />
       <ul className={styles.intakeRow} aria-label="Ways to send work to Timeline">
         {HOME_INTAKE_SURFACES.map((surface) => (
@@ -355,17 +361,17 @@ function TimelineScene() {
     <section className={styles.scene} aria-labelledby="timeline-title" data-scene="03-timeline">
       <SceneHeading
         id="timeline-title"
-        title={<>Keep the history behind the current plan.</>}
-        copy="An internal decision, a changed task and a merged pull request belong to the same story. Keep their sources and chronology together."
+        title={<>Follow the work as it changes.</>}
+        copy="A backfill problem becomes a decision to retain the old importer, a validation task and a linked code change. A call is one optional source."
       />
       <div className={styles.timelineStage} data-home-panel-motion>
         <div className={styles.timelineHeader}>
-          <span>Acme rollout · Illustrative example / Last 7 days</span>
-          <span>5 items</span>
+          <span>Acme rollout · Illustrative example</span>
+          <span>{LOGIN_EVENTS.length} sources</span>
         </div>
         <ol className={styles.timelineList}>
-          {ACME_EVENTS.map((event) => (
-            <li key={event.id} id={`acme-source-${event.id}`}>
+          {LOGIN_EVENTS.map((event) => (
+            <li key={event.id} id={loginSourceId(event.id)}>
               <time dateTime={event.dateTime}>
                 <span>{event.day.slice(0, 3)}</span>
                 {event.time}
@@ -400,83 +406,64 @@ function AnswerScene() {
     >
       <SceneHeading
         id="answer-title"
-        title={<>Pick up the decision, progress and next step.</>}
-        copy="Use the connected records and their history, then inspect the sources behind the answer."
+        title={<>Ask where things stand.</>}
+        copy="Read the daily update, ask a question or open the relevant record. “What did I work on this week?” and “What changed, and what still needs following up?” both draw on captured activity you can see."
       />
       <CitedAnswer />
       <HomeProof shot={HOME_ASK_SHOT} align="copy-first" />
-      <div className={styles.threadBlock} id="chat-to-answer">
-        <h2 className={styles.threadHeading}>One memory for people and agents.</h2>
-        <p className={styles.threadLead}>
-          A teammate or connected agent can retrieve the captured decision and later progress.
-          Source links make the reasoning inspectable.
-        </p>
-        <div className={styles.threadLayout} data-chat-to-answer>
-          {(['Chat', 'Agent'] as const).map((surface) => (
-            <article
-              key={surface}
-              className={styles.slackThread}
-              aria-label={`${surface} conversation`}
-            >
-              <header className={styles.slackBar}>
-                <strong>{surface}</strong>
-                <span>{surface === 'Chat' ? 'With your team' : 'With your assistant'}</span>
-              </header>
-              <div className={styles.slackMessage}>
-                <span className={styles.slackAvatar} aria-hidden="true">
-                  Y
-                </span>
-                <div>
-                  <p className={styles.slackMeta}>
-                    <strong>You</strong>
-                  </p>
-                  <p>Why are we keeping the old importer?</p>
-                </div>
-              </div>
-              <div className={styles.slackMessage}>
-                <span className={styles.slackBotAvatar} aria-hidden="true">
-                  {surface === 'Chat' ? 'T' : 'A'}
-                </span>
-                <div>
-                  <p className={styles.slackMeta}>
-                    <strong>{surface === 'Chat' ? 'The Timeline' : 'Your agent'}</strong>
-                  </p>
-                  <p>
-                    The team agreed to keep it until backfill validation passes
-                    <ThreadCitation n={1} label="Slack decision" />. Priya’s validation task is
-                    still open
-                    <ThreadCitation n={2} label="Linear validation task" />.
-                  </p>
-                  <ol className={styles.threadSources} aria-label="Answer sources">
-                    <li>
-                      <span>[1]</span>
-                      <strong>Slack decision</strong>
-                      <small>Keep the old importer until validation passes</small>
-                    </li>
-                    <li>
-                      <span>[2]</span>
-                      <strong>Linear validation task</strong>
-                      <small>Priya owns the remaining backfill check</small>
-                    </li>
-                  </ol>
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
-      </div>
+      <HomeProof shot={HOME_DIGEST_SHOT} align="shot-first" />
     </section>
   );
 }
 
-function ThreadCitation({ n, label }: { n: number; label: string }) {
+function AgentScene() {
   return (
-    <span className={styles.superCitation}>
-      <sup aria-hidden="true">[{n}]</sup>
-      <span className="sr-only">
-        Source {n}: {label}
-      </span>
-    </span>
+    <section className={styles.scene} aria-labelledby="agent-title">
+      <div className={styles.agentLayout}>
+        <div className={styles.agentIntro}>
+          <h2 id="agent-title">Your agents continue from the same memory.</h2>
+          <p>
+            Across time zones and sessions, coding and team agents read the decisions behind a task
+            first, then leave an attributed handoff note for whoever picks up the work next.
+          </p>
+        </div>
+        <figure className={styles.agentHandoff}>
+          <figcaption>Acme rollout · Illustrative handoff</figcaption>
+          <ol>
+            <li>
+              <h3>Read the context</h3>
+              <p>
+                Priya took backfill validation in the{' '}
+                <a href={`#${loginSourceId('02')}`}>rollout review</a>. The linked{' '}
+                <a href={`#${loginSourceId('03')}`}>GitHub PR #482</a> later merged.
+              </p>
+            </li>
+            <li id="login-agent-note">
+              <h3>Report progress</h3>
+              <blockquote>
+                “The smoke check passed. I left backfill validation open for Priya.”
+              </blockquote>
+            </li>
+            <li>
+              <h3>Pick up the next check</h3>
+              <p className={styles.agentQuestion}>“Can we remove the old importer yet?”</p>
+              <p>
+                The <a href={`#${loginSourceId('01')}`}>Slack decision</a> keeps it until backfill
+                validation passes. <a href={`#${loginSourceId('03')}`}>PR #482</a> merged, but the{' '}
+                <a href="#login-agent-note">agent’s note</a> only reports a smoke check. Confirm
+                Priya’s validation result before removing it.
+              </p>
+            </li>
+          </ol>
+        </figure>
+        <div className={styles.agentSetup}>
+          <AgentSetupCard compact />
+          <Link href="/agents" className={styles.textLink}>
+            Explore agent access and setup
+          </Link>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -485,18 +472,16 @@ function OrganisedScene() {
     <section className={styles.scene} aria-labelledby="organised-title" data-scene="05-organised">
       <SceneHeading
         id="organised-title"
-        title={<>The work has state, relationships and history.</>}
-        copy="Projects, tasks and decisions keep their context connected. Open a record to see its history, related work and supporting sources."
+        title={<>Open a view when you need it.</>}
+        copy="Tasks, people and projects stay connected to the activity behind them. Open a board to see the work, or ask for the answer directly."
       />
+      <HomeProof shot={HOME_BOARD_SHOT} align="shot-first" />
       <div className={styles.recordShowcase} aria-label="Connected work records">
-        <div className={styles.recordFlow}>
-          <span>Conversations</span>
-          <span aria-hidden="true">→</span>
-          <span>Suggested changes</span>
-          <span aria-hidden="true">→</span>
-          <span>Your approval</span>
-          <span aria-hidden="true">→</span>
-          <strong>Connected records</strong>
+        <div className={styles.recordFlow} aria-label="Illustrative task update">
+          <strong>Investigate the login issue</strong>
+          <span>Slack report · Unassigned</span>
+          <span>Meeting note · Priya · Planned Friday</span>
+          <span>Linked PR merged · Verification open</span>
         </div>
         <ul className={styles.recordGrid}>
           {[
@@ -548,11 +533,16 @@ function OrganisedScene() {
           Each record keeps the evidence behind it. Related work stays connected.
         </p>
       </div>
-      <HomeProof shot={HOME_CLIENT_SHOT} align="shot-first">
-        <p className={styles.approvalLine}>
-          <strong>Suggested changes wait.</strong> A person approves each one.
-        </p>
-      </HomeProof>
+      <div className={styles.audienceRail}>
+        {WORK_VIEWS.map((view) => (
+          <Link key={view.href} href={view.href}>
+            <h3>{view.title}</h3>
+            <p>{view.body}</p>
+            <span aria-hidden="true">→</span>
+          </Link>
+        ))}
+      </div>
+      <HomeProof shot={HOME_CLIENT_SHOT} align="shot-first" />
     </section>
   );
 }
@@ -567,10 +557,9 @@ function AudienceScene() {
     >
       <SceneHeading
         id="trust-title"
-        title={<>Built for small remote teams working with agents.</>}
-        copy="Keep internal discussions, documents, tickets and code activity useful across teammates and sessions."
+        title={<>See what changed and why.</>}
+        copy="Eligible routine changes can apply automatically under your workspace policy. See what changed and why in the record history. Changes that need a decision appear in Approvals."
       />
-      <HomeProof shot={HOME_DIGEST_SHOT} align="copy-first" />
       <div
         className={styles.trustFlowPanel}
         data-home-panel-motion
@@ -631,10 +620,7 @@ function CtaScene() {
       <div className={styles.ctaInner}>
         <div className={styles.ctaCopy}>
           <h2 id="cta-title">Start with a decision your team keeps explaining.</h2>
-          <p>
-            Connect one relevant source, check that the decision is captured, then ask why it was
-            made and what changed. Review proposed updates with their sources.
-          </p>
+          <p>Connect a source and ask about the work happening there.</p>
         </div>
         <div className={styles.ctaActions}>
           <PublicSessionBranch

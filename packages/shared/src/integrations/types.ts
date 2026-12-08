@@ -2,7 +2,10 @@ import type {
   integrations as integrationsTable,
   providerConnections as providerConnectionsTable,
 } from '@timeline/db';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
+import type { NativeProviderId } from '@timeline/db/integration-providers';
 
+import type { EncryptedSecret } from '#src/crypto/secrets.js';
 import type { TimelineEventClass } from '#src/event-class.js';
 import type { DriveCaptureServices } from '#src/integrations/google-drive-context.js';
 import type {
@@ -12,10 +15,7 @@ import type {
 
 // Phase 11 — Provider adapter interface.
 //
-// Every integration (Google Drive, Linear, GitHub, Monday.com, Slack, Sentry,
-// custom MCP-backed)
-// implements this. The shared worker + API routes drive providers through
-// this surface so business logic stays out of route handlers and webhooks.
+// Native adapters implement this interface for the shared worker and API routes.
 
 export type IntegrationRow = typeof integrationsTable.$inferSelect;
 export type ProviderConnectionRow = typeof providerConnectionsTable.$inferSelect;
@@ -83,7 +83,7 @@ export interface IntegrationEvent {
   occurredAt: Date;
   actor?: { externalId?: string; name?: string; email?: string } | null;
   contentText: string;
-  visibility?: 'team' | 'private' | 'specific_users';
+  visibility?: EventVisibility;
   visibilityUserIds?: string[] | null;
   /**
    * Extra provider-specific fields merged into source_metadata. Providers should
@@ -131,6 +131,8 @@ export interface HarvestDocumentInput {
 }
 
 export interface SyncContext {
+  historySince?: string;
+  forSource?: (kind: string, externalId: string) => SyncContext;
   /**
    * Persist a batch of events. Idempotent — duplicate dedup_keys are
    * silently skipped. Returns the ids of the newly inserted raw_events
@@ -192,6 +194,7 @@ export interface SyncContext {
    * The worker writes via `adminPersistTokens` (AES-256-GCM at rest).
    */
   persistTokens: (tokens: Record<string, unknown>) => Promise<void>;
+  refreshTokens?: NonNullable<ResourceAccessContext['refreshTokens']>;
 }
 
 export interface SyncPartialFailure {
@@ -234,6 +237,7 @@ export interface SyncTarget {
 }
 
 export interface SyncSelection {
+  selectedAt?: Date;
   kind: string;
   externalId: string;
 }
@@ -244,20 +248,11 @@ export interface SyncSelectionPolicy {
   resolveTarget(selections: SyncSelection[], target: SyncTarget): SyncSelection[];
 }
 
-export type NativeProviderId = IntegrationProvider['id'];
-
-export const NATIVE_PROVIDER_IDS = [
-  'google_drive',
-  'linear',
-  'github',
-  'monday',
-  'slack',
-  'sentry',
-] as const satisfies readonly NativeProviderId[];
-
-export function isNativeProviderId(provider: string): provider is NativeProviderId {
-  return (NATIVE_PROVIDER_IDS as readonly string[]).includes(provider);
-}
+export {
+  NATIVE_PROVIDER_IDS,
+  isNativeProviderId,
+  type NativeProviderId,
+} from '@timeline/db/integration-providers';
 
 const HOUR_MS = 60 * 60_000;
 
@@ -271,6 +266,14 @@ export interface ProviderSyncPolicy {
 }
 
 export const PROVIDER_SYNC_POLICIES: Record<NativeProviderId, ProviderSyncPolicy> = {
+  granola: {
+    reconciliationIntervalMs: 24 * HOUR_MS,
+    ingestionPosture: 'webhook_wakeup',
+    budgetScopes: ['requests'],
+    supportsWebhookIngress: true,
+    supportsTargetedSync: true,
+    provisioningModel: 'provider_managed',
+  },
   google_drive: {
     reconciliationIntervalMs: 24 * HOUR_MS,
     ingestionPosture: 'webhook_first',
@@ -310,6 +313,22 @@ export const PROVIDER_SYNC_POLICIES: Record<NativeProviderId, ProviderSyncPolicy
     supportsWebhookIngress: true,
     supportsTargetedSync: false,
     provisioningModel: 'manual',
+  },
+  notion: {
+    reconciliationIntervalMs: 24 * HOUR_MS,
+    ingestionPosture: 'webhook_wakeup',
+    budgetScopes: ['requests'],
+    supportsWebhookIngress: true,
+    supportsTargetedSync: true,
+    provisioningModel: 'app_level',
+  },
+  hubspot: {
+    reconciliationIntervalMs: 6 * HOUR_MS,
+    ingestionPosture: 'webhook_wakeup',
+    budgetScopes: ['requests'],
+    supportsWebhookIngress: true,
+    supportsTargetedSync: false,
+    provisioningModel: 'app_level',
   },
   sentry: {
     reconciliationIntervalMs: 24 * HOUR_MS,
@@ -587,6 +606,7 @@ export interface WebhookDeprovisionInput {
 }
 
 export interface WebhookSubscription {
+  signingSecret?: EncryptedSecret;
   externalSubscriptionId?: string | null;
   resourceKind: string;
   externalResourceId: string;
@@ -662,22 +682,10 @@ export interface OAuthCallbackOutput {
   accessTokenExpiresAt?: Date;
 }
 
-export interface IntegrationProvider extends ProviderResourceAccess {
-  id: 'google_drive' | 'linear' | 'github' | 'monday' | 'slack' | 'sentry';
+export interface IntegrationProviderBase extends ProviderResourceAccess {
+  id: NativeProviderId;
   displayLabel: string;
   syncSelectionPolicy: SyncSelectionPolicy;
-  /**
-   * Build the OAuth authorize URL. Returns the URL only — the route
-   * handler is responsible for redirecting the browser. The `state`
-   * field must be embedded verbatim so the callback can recover it.
-   */
-  startOAuth(input: OAuthStartInput): Promise<OAuthStartOutput>;
-  /**
-   * Exchange the OAuth code for tokens and a stable account
-   * identifier. Throws on any error — the route handler converts that
-   * into a user-visible failure message and an audit row.
-   */
-  handleOAuthCallback(input: OAuthCallbackInput): Promise<OAuthCallbackOutput>;
   /**
    * Full backfill of the chosen resources. Idempotent under the
    * dedup_key index. Must paginate internally and call
@@ -723,3 +731,23 @@ export interface IntegrationProvider extends ProviderResourceAccess {
   provisionWebhooks?(input: WebhookProvisionInput): Promise<WebhookSubscription[]>;
   deprovisionWebhook?(input: WebhookDeprovisionInput): Promise<void>;
 }
+
+export interface OAuthIntegrationProvider extends IntegrationProviderBase {
+  authentication?: 'oauth';
+  /**
+   * Build the OAuth authorize URL. Returns the URL only — the route
+   * handler is responsible for redirecting the browser. The `state`
+   * field must be embedded verbatim so the callback can recover it.
+   */
+  startOAuth(input: OAuthStartInput): Promise<OAuthStartOutput>;
+  /**
+   * Exchange the OAuth code for tokens and a stable account
+   * identifier. Throws on any error — the route handler converts that
+   * into a user-visible failure message and an audit row.
+   */
+  handleOAuthCallback(input: OAuthCallbackInput): Promise<OAuthCallbackOutput>;
+}
+export interface ApiKeyIntegrationProvider extends IntegrationProviderBase {
+  authentication: 'api_key';
+}
+export type IntegrationProvider = OAuthIntegrationProvider | ApiKeyIntegrationProvider;

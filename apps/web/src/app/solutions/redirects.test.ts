@@ -1,14 +1,22 @@
-import { readFileSync } from 'node:fs';
-
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
-describe('legacy solution redirects', () => {
-  it('keeps the retired weekly and CRM solution URLs as permanent redirects', () => {
-    const source = readFileSync(new URL('./[slug]/page.tsx', import.meta.url), 'utf8');
+import nextConfig from '@/../next.config';
 
-    expect(source).toContain("'weekly-project-updates': USE_CASE_ROUTES.teamDailyLog");
-    expect(source).toContain("'crm-context-from-team-activity': USE_CASE_ROUTES.crm");
-    expect(source).toContain('permanentRedirect');
+describe('legacy solution redirects', () => {
+  it('preserves retired solution URLs and their Markdown counterparts as permanent redirects', async () => {
+    const redirects = await nextConfig.redirects?.();
+    for (const [source, destination] of [
+      ['/solutions/weekly-project-updates', '/use-cases/team-daily-log'],
+      ['/solutions/crm-context-from-team-activity', '/use-cases/customer-context'],
+      ['/solutions/client-project-handoffs', '/use-cases/onboarding-and-repeat-questions'],
+    ]) {
+      expect(redirects).toContainEqual({ source, destination, permanent: true });
+      expect(redirects).toContainEqual({
+        source: `${source}.md`,
+        destination: `${destination}.md`,
+        permanent: true,
+      });
+    }
   });
 });

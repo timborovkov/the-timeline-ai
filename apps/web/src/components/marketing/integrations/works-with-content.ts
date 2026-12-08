@@ -1,15 +1,10 @@
-export const WORKS_WITH_SLUGS = [
-  'linear',
-  'jira',
-  'notion',
-  'hubspot',
-  'attio',
-  'pipedrive',
-] as const;
+import { GRANOLA_WORKS_WITH } from '@/components/marketing/integrations/granola-content';
+
+export const WORKS_WITH_SLUGS = ['linear', 'notion', 'hubspot', 'granola'] as const;
 
 type WorksWithSlug = (typeof WORKS_WITH_SLUGS)[number];
 
-type WorksWithStatus = 'native-sync' | 'mcp-lookup' | 'coming-soon';
+type WorksWithStatus = 'native-sync';
 
 export interface WorksWithTool {
   slug: WorksWithSlug;
@@ -29,6 +24,21 @@ export interface WorksWithTool {
   gettingStarted: string;
   whenAloneBetter: string;
   nativeConnector: boolean;
+  reviewedOn?: `${number}-${number}-${number}`;
+  setupSections?: readonly {
+    id: string;
+    title: string;
+    body: string;
+    steps?: readonly string[];
+    links?: readonly { label: string; href: string }[];
+  }[];
+}
+
+export function worksWithStatusHeadings(tool: Pick<WorksWithTool, 'name' | 'status'>): {
+  today: string;
+  later: string;
+} {
+  return { today: 'What Timeline captures', later: `What stays in ${tool.name}` };
 }
 
 export const WORKS_WITH_TOOLS: readonly WorksWithTool[] = [
@@ -52,141 +62,60 @@ export const WORKS_WITH_TOOLS: readonly WorksWithTool[] = [
       'Native Linear ingest is live for selected teams. Ask what blocked a project and inspect the Linear event beside the Slack thread or call that named it. Timeline does not create, edit, assign or reprioritize Linear issues through this sync.',
     later: 'Keep using Linear for issue workflow, boards, cycles and assignees.',
     gettingStarted:
-      'If you are still proving the work record, you may not need Linear yet. Start with one Slack channel or Telegram group. Add Linear when issue movement should sit in the same chronology as the conversation.',
+      'Connect Linear, select a team, and ask an admin to activate its source. Add the project conversation to understand the context around issue changes.',
     whenAloneBetter:
       'Stay in Linear alone when issue tracking is the whole job: boards, cycles, assignees and workflow. The Timeline is the conversation and cross-tool record around that work, not a second issue tracker.',
     nativeConnector: true,
   },
-  {
-    slug: 'jira',
-    route: '/integrations/jira',
-    name: 'Jira',
-    navLabel: 'Jira · MCP lookup',
-    logo: '/connectors/jira.svg',
-    status: 'mcp-lookup',
-    statusLabel: 'MCP lookup',
-    title: 'Jira context, when you need it.',
-    summary:
-      'Jira stays the issue tracker. Enabled Atlassian MCP can look up issues, sprints and related Confluence pages live when you ask Timeline. Native Jira ingest is planned.',
-    seoTitle: 'Jira lookup in The Timeline',
-    seoDescription:
-      'Connect Atlassian MCP so Ask and agents can look up Jira issues, sprints and related Confluence pages. Native Jira ingest is planned; Timeline does not sync Jira history today.',
-    howItPlugsIn:
-      'Connect Atlassian MCP from Timeline agent tools. When you ask a question, enabled live tools can query Jira and related Confluence pages. Conversation evidence still comes from Slack, Telegram, email and calls. Jira remains the source of issues, sprints and workflows.',
-    today:
-      'Hosted Atlassian MCP lookup is available. Timeline does not ingest Jira history into the work record by default. Answers that use Jira do so through a live lookup, not a stored Jira chronology.',
-    later:
-      'Native Jira issue, sprint, comment and workflow ingestion is planned. Until then, Jira is queryable through MCP rather than captured as durable Timeline events.',
-    gettingStarted:
-      'You may not need Jira in Timeline yet. Link a Slack channel or Telegram group first. Add Atlassian MCP later if Ask should look up issues that already live in Jira.',
-    whenAloneBetter:
-      'Stay in Jira alone when Jira workflows, sprints and permissions are the system of record you need, and you do not need a conversation work record beside them.',
-    nativeConnector: false,
-  },
+
   {
     slug: 'notion',
     route: '/integrations/notion',
     name: 'Notion',
-    navLabel: 'Notion · MCP lookup',
+    navLabel: 'Notion · Native sync',
     logo: '/connectors/notion.svg',
-    status: 'mcp-lookup',
-    statusLabel: 'MCP lookup',
-    title: 'Notion context, when you need it.',
-    summary:
-      'Notion stays the wiki. Enabled Notion MCP can search pages, databases and comments live when you ask Timeline. Native page ingest is planned.',
-    seoTitle: 'Notion lookup in The Timeline',
+    status: 'native-sync',
+    statusLabel: 'Native sync',
+    title: 'See what changed in your Notion project pages.',
+    summary: 'Capture selected pages and database rows alongside the conversations about them.',
+    seoTitle: 'Notion page and database sync in The Timeline',
     seoDescription:
-      'Connect Notion MCP so Ask and agents can search pages, databases and comments. Native Notion ingest is planned; Timeline does not sync Notion history today.',
+      'Bring selected Notion pages and database rows into Timeline as cited evidence.',
     howItPlugsIn:
-      'Connect Notion MCP from Timeline agent tools. When you ask a question, enabled live tools can search pages, databases and comments. Conversation evidence still comes from Slack, Telegram, email and calls. Notion remains the source of pages and databases.',
+      'Connect Notion, share pages or database sources, and have a team admin activate capture. Ask can cite the captured text and properties.',
     today:
-      'Hosted Notion MCP lookup is available. Timeline does not ingest Notion history into the work record by default. Answers that use Notion do so through a live lookup, not a stored Notion chronology.',
+      'Timeline captures the current text of selected pages and observes later changes. An admin can link an individual project page to its Timeline project.',
     later:
-      'Native Notion page, database, comment and revision ingestion is planned. Until then, Notion is queryable through MCP rather than captured as durable Timeline events.',
+      'Keep editing page text, database properties and permissions in Notion. A linked project page can provide evidence for a proposed Timeline due-date change.',
     gettingStarted:
-      'You may not need Notion in Timeline yet. Start with the conversation record. Add Notion MCP later if Ask should search a wiki that already lives in Notion.',
+      'Start with one project page. Confirm its initial capture, make a change in Notion, and inspect the later captured version.',
     whenAloneBetter:
-      'Stay in Notion alone when pages and databases are the workspace you need, and you do not need a cited conversation record from Slack, Telegram, email and calls.',
+      'Stay in Notion alone when your team only needs to edit and organize the wiki.',
     nativeConnector: false,
   },
   {
     slug: 'hubspot',
     route: '/integrations/hubspot',
     name: 'HubSpot',
-    navLabel: 'HubSpot · Coming soon',
+    navLabel: 'HubSpot · Native sync',
     logo: '/connectors/hubspot.svg',
-    status: 'coming-soon',
-    statusLabel: 'Coming soon',
-    title: 'Keep HubSpot. Connect the context.',
-    summary:
-      'If HubSpot already holds the pipeline, keep it. The Timeline writes down what was said in Slack or Telegram, email and calls, so a promise is not only a CRM note.',
-    seoTitle: 'HubSpot and The Timeline',
-    seoDescription:
-      'Keep HubSpot as the CRM. The Timeline covers the conversation record from Slack, Telegram, email and calls. Native HubSpot ingest is coming soon and is not available today.',
+    status: 'native-sync',
+    statusLabel: 'Native sync',
+    title: 'Follow HubSpot deals on your board.',
+    summary: 'Import a selected deal pipeline and map stages to Timeline lanes.',
+    seoTitle: 'HubSpot integration for one-way deal pipeline sync',
+    seoDescription: 'Import selected deals and associated companies.',
     howItPlugsIn:
-      'Today HubSpot does not sync into The Timeline. People, company and deal records can still live in Timeline from the conversation record while HubSpot stays your CRM. Native company, contact, deal, ticket, note and pipeline-event ingest is planned.',
-    today:
-      'Send work to Timeline from Slack, Telegram, email and calls. Ask what was promised, with the source for every line. Timeline does not sync HubSpot companies, contacts, deals or tickets.',
-    later:
-      'Native HubSpot ingest is coming soon. Until it ships, there is no HubSpot MCP lookup and no HubSpot history in the work record.',
+      'Connect HubSpot and share a pipeline. A team admin can preview and confirm a board import.',
+    today: 'HubSpot pipeline changes can update a linked deal card in Timeline.',
+    later: 'Keep managing the sales pipeline in HubSpot.',
     gettingStarted:
-      'You may not need HubSpot in Timeline yet. Start with one Slack channel or Telegram group. Add a CRM connection later if pipeline objects should join that chronology.',
-    whenAloneBetter:
-      'Stay in HubSpot alone when the CRM is the whole job: pipeline, contacts and the HubSpot workflows you already run. The Timeline is the conversation record around that work, and it does not sync HubSpot today.',
-    nativeConnector: false,
+      'You may not need to import every pipeline. Start with the one your team reviews together.',
+    whenAloneBetter: 'Stay in HubSpot alone when you only need to maintain the CRM pipeline.',
+    nativeConnector: true,
   },
-  {
-    slug: 'attio',
-    route: '/integrations/attio',
-    name: 'Attio',
-    navLabel: 'Attio · Coming soon',
-    logo: '/connectors/attio.svg',
-    status: 'coming-soon',
-    statusLabel: 'Coming soon',
-    title: 'Keep Attio. Connect the context.',
-    summary:
-      'If Attio already holds people, companies and lists, keep it. The Timeline writes down what was said in Slack or Telegram, email and calls.',
-    seoTitle: 'Attio and The Timeline',
-    seoDescription:
-      'Keep Attio as the CRM. The Timeline covers the conversation record from Slack, Telegram, email and calls. Native Attio ingest is coming soon and is not available today.',
-    howItPlugsIn:
-      'Today Attio does not sync into The Timeline. Conversation evidence still lands from Slack, Telegram, email and calls. Native people, company, list, note, task and pipeline-event ingest is planned.',
-    today:
-      'Send work to Timeline from Slack, Telegram, email and calls. Timeline does not sync Attio people, companies, lists or pipeline events.',
-    later:
-      'Native Attio ingest is coming soon. Until it ships, there is no Attio MCP lookup and no Attio history in the work record.',
-    gettingStarted:
-      'You may not need Attio in Timeline yet. Start with the conversation record. Add a CRM connection later if Attio objects should join that chronology.',
-    whenAloneBetter:
-      'Stay in Attio alone when its data model is the CRM you need, and you do not need a cited conversation record beside it. The Timeline does not sync Attio today.',
-    nativeConnector: false,
-  },
-  {
-    slug: 'pipedrive',
-    route: '/integrations/pipedrive',
-    name: 'Pipedrive',
-    navLabel: 'Pipedrive · Coming soon',
-    logo: '/connectors/pipedrive.svg',
-    status: 'coming-soon',
-    statusLabel: 'Coming soon',
-    title: 'Keep Pipedrive. Connect the context.',
-    summary:
-      'If Pipedrive already holds the pipeline, keep it. The Timeline writes down what was said in Slack or Telegram, email and calls.',
-    seoTitle: 'Pipedrive and The Timeline',
-    seoDescription:
-      'Keep Pipedrive as the CRM. The Timeline covers the conversation record from Slack, Telegram, email and calls. Native Pipedrive ingest is coming soon and is not available today.',
-    howItPlugsIn:
-      'Today Pipedrive does not sync into The Timeline. Conversation evidence still lands from Slack, Telegram, email and calls. Native deal, person, organization, activity, note and pipeline-stage ingest is planned.',
-    today:
-      'Send work to Timeline from Slack, Telegram, email and calls. Timeline does not sync Pipedrive deals, people, organizations or activities.',
-    later:
-      'Native Pipedrive ingest is coming soon. Until it ships, there is no Pipedrive MCP lookup and no Pipedrive history in the work record.',
-    gettingStarted:
-      'You may not need Pipedrive in Timeline yet. Start with one Slack channel or Telegram group. Add a CRM connection later if pipeline stages should join that chronology.',
-    whenAloneBetter:
-      'Stay in Pipedrive alone when the sales pipeline is the whole job. The Timeline is the conversation record around that work, and it does not sync Pipedrive today.',
-    nativeConnector: false,
-  },
+
+  GRANOLA_WORKS_WITH,
 ];
 
 export const WORKS_WITH_PAGE_TOOLS = WORKS_WITH_TOOLS.filter((tool) => !tool.nativeConnector);

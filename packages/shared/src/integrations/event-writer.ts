@@ -4,6 +4,7 @@ import {
   type Db,
   documentVersions,
   integrations,
+  integrationSelections,
   meetingTranscriptChunks,
   mondayConversationTombstoneInvalidations,
   mondayConversationTombstones,
@@ -14,6 +15,8 @@ import {
   slackConversationBindings,
   slackWorkspaces,
 } from '@timeline/db';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
+import { isBoardImportProvider } from '@timeline/db/integration-providers';
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import {
@@ -33,6 +36,8 @@ import {
   textHasLinks,
 } from '#src/conversational/link-artifacts.js';
 import { classifyCapturedEvent, type TimelineEventClass } from '#src/event-class.js';
+import { referencedSentryIssues } from '#src/evidence-pack/work-references.js';
+import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import {
   enqueueGithubTaskProposalJob,
   capturedWorkItemFromIntegrationEvent,
@@ -43,6 +48,7 @@ import {
   integrationExtractSkipReason,
   integrationSkipsExtract,
 } from '#src/integrations/ingest-processing.js';
+import { proposeNotionProjectDate } from '#src/integrations/notion-project-dates.js';
 import { compactObjectMap, resolveSignalClassForEvent } from '#src/integrations/signal-class.js';
 import type { IntegrationEvent, IntegrationRow, ObjectMapping } from '#src/integrations/types.js';
 import { childLogger } from '#src/logger.js';
@@ -100,12 +106,12 @@ const INTEGRATION_DIRECT_WRITE_PLANNER_VERSION = 'integration-object-map-2026-06
 const INTEGRATION_OBSERVED_ASSOCIATION_RUN_VERSION = 'integration-observed-association-2026-06';
 const INTEGRATION_OBSERVED_ASSOCIATION_PLANNER_VERSION = 'integration-association-2026-06';
 const INTEGRATION_SOURCE_SNAPSHOT_VERSION = 'integration-source-snapshot-2026-06';
-const TOMBSTONE_SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
+const TOMBSTONE_SYSTEM_ACTOR_ID = NIL_UUID;
 
 interface IntegrationProjectionEvidence {
   id: string;
   sourcePayloadRef: string | null;
-  visibility: 'team' | 'private' | 'specific_users';
+  visibility: EventVisibility;
   visibilityOwnerUserId: string | null;
   visibilityUserIds: string[] | null;
 }
@@ -158,11 +164,11 @@ interface IntegrationProjectionOutputConfig {
 }
 
 function resolveEventVisibility(args: {
-  requestedVisibility: 'team' | 'private' | 'specific_users';
-  integrationDefault: 'team' | 'private' | 'specific_users';
+  requestedVisibility: EventVisibility;
+  integrationDefault: EventVisibility;
   hasSpecificUsers: boolean;
   hasVisibilityOwner: boolean;
-}): 'team' | 'private' | 'specific_users' {
+}): EventVisibility {
   if (args.requestedVisibility === 'specific_users') {
     if (args.hasSpecificUsers) return 'specific_users';
     if (args.integrationDefault === 'private' && args.hasVisibilityOwner) return 'private';
@@ -228,7 +234,15 @@ export async function writeIntegrationEvents(deps: {
   // across workers rather than merely within one in-memory batch.
   const writeResult = await deps.db.transaction(async (tx) => {
     const lockedIntegration = await tx
-      .select({ id: integrations.id })
+      .select({
+        id: integrations.id,
+        enabled: integrations.enabled,
+        captureGeneration: integrations.captureGeneration,
+        visibility: integrations.visibilityDefault,
+        users: integrations.visibilityDefaultUserIds,
+        owner: integrations.connectedByUserId,
+        connection: integrations.providerConnectionId,
+      })
       .from(integrations)
       .where(
         and(
@@ -240,6 +254,78 @@ export async function writeIntegrationEvents(deps: {
       .limit(1);
     if (!lockedIntegration[0]) {
       throw new Error('Integration is no longer available for event writing');
+    }
+
+    if (deps.integration.provider === 'granola') {
+      const current = lockedIntegration[0];
+      if (
+        !current.enabled ||
+        current.captureGeneration !== deps.integration.captureGeneration ||
+        current.visibility !== visibility ||
+        current.owner !== authorUserId ||
+        current.connection !== deps.integration.providerConnectionId ||
+        JSON.stringify(current.users) !== JSON.stringify(deps.integration.visibilityDefaultUserIds)
+      )
+        throw new Error('granola_capture_settings_changed');
+      for (const event of writableEvents) {
+        const folders = event.extra?.granola_selected_folders;
+        if (
+          !Array.isArray(folders) ||
+          !folders.length ||
+          !folders.every((id) => typeof id === 'string')
+        )
+          throw new Error('granola_capture_selection_missing');
+        const [selection] = await tx
+          .select({ id: integrationSelections.id })
+          .from(integrationSelections)
+          .where(
+            and(
+              eq(integrationSelections.integrationId, current.id),
+              eq(integrationSelections.selectionKind, 'granola.folder'),
+              inArray(integrationSelections.externalId, folders),
+            ),
+          )
+          .for('share')
+          .limit(1);
+        if (!selection) throw new Error('granola_capture_selection_removed');
+      }
+    }
+
+    if (deps.integration.provider === 'notion') {
+      const current = lockedIntegration[0];
+      if (
+        !current.enabled ||
+        current.visibility !== visibility ||
+        current.owner !== authorUserId ||
+        current.connection !== deps.integration.providerConnectionId ||
+        JSON.stringify(current.users) !==
+          JSON.stringify(deps.integration.visibilityDefaultUserIds) ||
+        (visibility === 'private' && !current.owner) ||
+        (visibility === 'specific_users' && !current.users?.length)
+      )
+        throw new Error('notion_capture_settings_changed');
+      for (const event of writableEvents) {
+        const notion = metadataRecord(event.extra?.notion);
+        const parent = typeof notion.data_source_id === 'string' ? notion.data_source_id : null;
+        const selected = parent ?? notion.page_id;
+        if (typeof selected !== 'string') throw new Error('notion_capture_selection_missing');
+        const [selection] = await tx
+          .select({ id: integrationSelections.id })
+          .from(integrationSelections)
+          .where(
+            and(
+              eq(integrationSelections.integrationId, current.id),
+              eq(
+                integrationSelections.selectionKind,
+                parent ? 'notion.data_source' : 'notion.page',
+              ),
+              eq(integrationSelections.externalId, selected),
+            ),
+          )
+          .for('share')
+          .limit(1);
+        if (!selection) throw new Error('notion_capture_selection_removed');
+      }
     }
 
     const tombstones = mondayConversationTombstonesFromEvents(deps.integration, writableEvents);
@@ -478,6 +564,37 @@ export async function writeIntegrationEvents(deps: {
     rawEventIdsByDedupKey,
   });
 
+  if (deps.integration.provider === 'notion') {
+    const scope = withTeam(deps.db, teamId, NIL_UUID, { skipMembershipCheck: true });
+    for (const event of activeWritableEvents) {
+      const change = metadataRecord(event.extra?.notion);
+      const id = rawEventIdsByDedupKey.get(event.dedupKey);
+      if (change.launch_date_changed === true && id) await proposeNotionProjectDate(scope, id);
+    }
+  }
+
+  const managedEvents = new Set<string>();
+  const { provider, externalAccountId, connectedByUserId } = deps.integration;
+  if (
+    isBoardImportProvider(provider) &&
+    externalAccountId &&
+    connectedByUserId &&
+    activeWritableEvents.length
+  ) {
+    const owners = await withTeam(
+      deps.db,
+      teamId,
+      connectedByUserId,
+    ).boardImports.authorizedWorkers(provider, externalAccountId);
+    for (const owner of owners) {
+      const handled = await withTeam(deps.db, teamId, owner).boardImports.applyEvents(
+        deps.integration.id,
+        [...rawEventIdsByDedupKey.values()],
+      );
+      for (const id of handled) managedEvents.add(id);
+    }
+  }
+
   const artifactEvents = activeWritableEvents.filter(
     (evt): evt is IntegrationEvent & { objectMap: ObjectMapping } =>
       Boolean(evt.objectMap) && integrationEventClass(evt) !== 'pulse',
@@ -521,6 +638,7 @@ export async function writeIntegrationEvents(deps: {
     const capturedWorkItems = [
       ...new Set(
         repairableArtifactEvents
+          .filter((event) => !managedEvents.has(rawEventIdsByDedupKey.get(event.dedupKey) ?? ''))
           .map((event) => capturedWorkItemFromIntegrationEvent(event)?.externalId)
           .filter((externalId): externalId is string => typeof externalId === 'string'),
       ),
@@ -1025,8 +1143,6 @@ export async function flushDeferredAcceptedSourceEnrichment(db: Db, limit = 50):
   return flushed;
 }
 
-const PARENT_EVENT_ID_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-
 function metadataRecord(metadata: unknown): Record<string, unknown> {
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return {};
   return metadata as Record<string, unknown>;
@@ -1066,7 +1182,7 @@ async function deferredEmailParentBlocksAudio(
   metadata: unknown,
 ): Promise<boolean> {
   const parentId = metadataRecord(metadata).parent_event_id;
-  if (typeof parentId !== 'string' || !PARENT_EVENT_ID_UUID.test(parentId)) return false;
+  if (typeof parentId !== 'string' || !UUID_RE.test(parentId)) return false;
   const [parent] = await db
     .select({ teamId: rawEvents.teamId, sourceMetadata: rawEvents.sourceMetadata })
     .from(rawEvents)
@@ -1364,13 +1480,11 @@ function slackBindingKeyParts(slackTeamId: string, channelId: string): string {
   return `${slackTeamId}:${channelId}`;
 }
 
-const ENTITY_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 function driveLinkedObjectId(event: IntegrationEvent): string | null {
   const drive = event.extra?.drive;
   if (!drive || typeof drive !== 'object' || Array.isArray(drive)) return null;
   const id = (drive as Record<string, unknown>).linked_object_id;
-  return typeof id === 'string' && ENTITY_ID_RE.test(id) ? id : null;
+  return typeof id === 'string' && UUID_RE.test(id) ? id : null;
 }
 
 async function loadExistingWorkspaceObjectLinks(
@@ -1448,7 +1562,12 @@ async function reconcileIntegrationArtifacts(deps: {
       role,
       strength,
       authoritative,
-      anchors: artifactAnchorsForIntegrationEvent(event),
+      anchors: artifactAnchorsForIntegrationEvent(
+        event,
+        event.provider === 'github'
+          ? await referencedSentryIssues(deps.db, deps.integration.teamId, event.contentText)
+          : [],
+      ),
       metadata: {
         provider: event.provider,
         event_type: event.eventType,
@@ -1877,7 +1996,10 @@ function driveInheritanceAnchorMetadata(
   return drive ? driveInheritanceAnchorMetadataFromSource(drive) : undefined;
 }
 
-function artifactAnchorsForIntegrationEvent(event: IntegrationEvent): ArtifactAnchorInput[] {
+function artifactAnchorsForIntegrationEvent(
+  event: IntegrationEvent,
+  incidentRefs: string[],
+): ArtifactAnchorInput[] {
   const inheritance = driveInheritanceAnchorMetadata(event);
   const anchors: ArtifactAnchorInput[] = [
     {
@@ -1946,7 +2068,7 @@ function artifactAnchorsForIntegrationEvent(event: IntegrationEvent): ArtifactAn
   const sentryShortId = metadataString(event.extra, 'sentry_short_id');
   if (sentryShortId)
     anchors.push({ type: 'sentry_short_id', value: sentryShortId, strength: 'structured' });
-  for (const shortId of sentryShortIds(event.contentText)) {
+  for (const shortId of incidentRefs) {
     anchors.push({ type: 'sentry_short_id', value: shortId, strength: 'structured' });
   }
 
@@ -1957,14 +2079,6 @@ function githubIssueRefs(text: string): string[] {
   const refs = new Set<string>();
   for (const match of text.matchAll(/(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)?\s+#(\d+)\b/gi)) {
     if (match[1]) refs.add(match[1]);
-  }
-  return [...refs];
-}
-
-function sentryShortIds(text: string): string[] {
-  const refs = new Set<string>();
-  for (const match of text.matchAll(/\b[A-Z][A-Z0-9_-]+-\d+\b/g)) {
-    if (match[0]) refs.add(match[0]);
   }
   return [...refs];
 }

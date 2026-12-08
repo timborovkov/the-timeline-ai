@@ -1,7 +1,9 @@
 'use client';
 
+import { isBoardImportProvider } from '@timeline/db/integration-providers';
+import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import type {
   DirectoryProvider,
@@ -14,8 +16,6 @@ import { TelegramSetupBody } from '@/app/app/connections/telegram-setup-panel';
 import type { IntegrationsPageModel } from '@/app/app/team/integrations/integrations-page-model';
 import { CollectionStatus } from '@/components/collections/collection-status';
 import { ConnectedIntegrations } from '@/components/integrations/connected';
-import { McpCatalog } from '@/components/integrations/mcp-catalog';
-import { McpServersUi } from '@/components/integrations/mcp-servers';
 import {
   PersonalConnectionsUi,
   TeamSourcesUi,
@@ -34,41 +34,90 @@ import {
 function ProviderPanelSection({
   id,
   title,
+  action,
   children,
 }: {
   id?: string;
   title: string;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section id={id} className="space-y-2">
-      <h3 className="text-xs font-medium text-fg-muted">{title}</h3>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-base font-semibold text-fg">{title}</h3>
+        {action}
+      </div>
       {children}
     </section>
+  );
+}
+
+function SourceDisclosure({
+  id,
+  title,
+  description,
+  children,
+  initialOpen,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  children: ReactNode;
+  initialOpen?: boolean;
+}) {
+  return (
+    <details id={id} open={initialOpen} className="group border-b border-border">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-sm py-4 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <div>
+          <h3 className="block text-base font-medium">{title}</h3>
+          <span className="mt-1 block text-sm text-fg-muted">{description}</span>
+        </div>
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 shrink-0 text-fg-muted group-open:rotate-90"
+        />
+      </summary>
+      <div className="space-y-3 pb-4">{children}</div>
+    </details>
   );
 }
 
 function ProviderAccountsSection({
   provider,
   ownedConnections,
+  onShared,
+  initialOpen,
 }: {
+  initialOpen: boolean;
+  onShared: (id: string, keys: string[]) => void;
   provider: DirectoryProvider;
   ownedConnections: IntegrationsPageModel['ownedConnections'];
 }) {
+  const connect = (
+    <NativeProviderConnectButton
+      providerId={provider.id}
+      label={ownedConnections.length ? 'Connect another' : 'Connect'}
+      disabled={!provider.available}
+    />
+  );
+  if (!ownedConnections.length)
+    return (
+      <ProviderPanelSection id={`${provider.id}-accounts`} title="Your accounts">
+        <p className="text-sm text-fg-muted">Connect an account to choose what to share.</p>
+        {connect}
+      </ProviderPanelSection>
+    );
   return (
-    <ProviderPanelSection id={`${provider.id}-accounts`} title="Accounts">
-      <PersonalConnectionsUi
-        compact
-        connections={ownedConnections}
-        connectControl={
-          <NativeProviderConnectButton
-            providerId={provider.id}
-            label={ownedConnections.length > 0 ? 'Connect another' : 'Connect'}
-            disabled={!provider.available}
-          />
-        }
-      />
-    </ProviderPanelSection>
+    <SourceDisclosure
+      id={`${provider.id}-accounts`}
+      title="Your accounts"
+      description={ownedConnections.map((account) => account.displayName).join(', ')}
+      initialOpen={initialOpen}
+    >
+      <PersonalConnectionsUi compact connections={ownedConnections} onShared={onShared} />
+      {connect}
+    </SourceDisclosure>
   );
 }
 
@@ -78,29 +127,59 @@ function ProviderTeamSyncSection({
   model,
   teamSourceRows,
   connectedRows,
+  suggestions,
+  onSaved,
 }: {
+  suggestions: Record<string, Set<string>>;
+  onSaved: (id: string) => void;
   providerId: string;
   isAdmin: boolean;
   model: IntegrationsPageModel;
   teamSourceRows: IntegrationsPageModel['teamSourceRows'];
   connectedRows: IntegrationsPageModel['connectedRows'];
 }) {
+  const activeIds = new Set(model.activeShareIds);
+  const activeCount = teamSourceRows.filter((row) => activeIds.has(row.share.id)).length;
+  const pending =
+    isAdmin &&
+    teamSourceRows.some(
+      (row) =>
+        suggestions[row.connection.id]?.has(
+          `${row.share.resourceKind}\x00${row.share.externalId}`,
+        ) && !activeIds.has(row.share.id),
+    );
   return (
-    <ProviderPanelSection id={`${providerId}-team-sources`} title="Team sync">
+    <SourceDisclosure
+      id={`${providerId}-team-sources`}
+      title="Team sync"
+      description={
+        pending
+          ? 'New sources ready to review'
+          : activeCount
+            ? `${activeCount} ${activeCount === 1 ? 'source' : 'sources'} selected for sync`
+            : 'Choose shared sources to start syncing'
+      }
+      initialOpen={pending}
+    >
+      <p className="text-sm text-fg-muted">
+        {isAdmin
+          ? 'Choose which shared sources to sync. Changes take effect when you save team sync.'
+          : 'A team admin manages which shared sources sync.'}
+      </p>
       <TeamSourcesUi
+        suggestions={suggestions}
+        onSaved={onSaved}
         compact
         rows={teamSourceRows}
         activeShareIds={model.activeShareIds}
         isAdmin={isAdmin}
       />
-      {connectedRows.length > 0 ? (
-        <ConnectedIntegrations
-          connected={connectedRows}
-          members={model.connectedMembers}
-          sourceRecoveryHref={`#${providerId}-team-sources`}
-        />
-      ) : null}
-    </ProviderPanelSection>
+      {isAdmin && connectedRows.length > 0 && isBoardImportProvider(providerId) && (
+        <Link className="text-sm underline" href={'/app/connections/import?provider=' + providerId}>
+          Import and keep in sync
+        </Link>
+      )}
+    </SourceDisclosure>
   );
 }
 
@@ -118,44 +197,11 @@ function ProviderSlackCaptureSection({ providerId }: { providerId: string }) {
   );
 }
 
-function ProviderMcpSection({
-  mcpCatalog,
-  mcpServers,
-}: {
-  mcpCatalog: IntegrationsPageModel['mcpCatalogAvailable'];
-  mcpServers: IntegrationsPageModel['mcpServerRows'];
-}) {
-  if (mcpServers.length === 0 && mcpCatalog.length === 0) return null;
-  return (
-    <ProviderPanelSection title="MCP">
-      {mcpServers.length > 0 ? <McpServersUi hideAddButton servers={mcpServers} /> : null}
-      {mcpCatalog.length > 0 ? (
-        <McpCatalog
-          localConnectionsEnabled={process.env.NODE_ENV !== 'production'}
-          entries={mcpCatalog.map((entry) => ({
-            id: entry.id,
-            label: entry.label,
-            description: entry.description,
-            logo: entry.logo,
-            category: entry.category,
-            authType: entry.mcpAuthType ?? null,
-            authHint: entry.mcpAuthHint ?? null,
-            status: entry.status,
-            ingestStatus: entry.ingestStatus,
-          }))}
-        />
-      ) : null}
-    </ProviderPanelSection>
-  );
-}
-
 function ProviderDetailsBody({
   provider,
   isAdmin,
   model,
   ownedConnections,
-  mcpCatalog,
-  mcpServers,
   inboundEmail,
   telegramSetup,
 }: {
@@ -163,11 +209,10 @@ function ProviderDetailsBody({
   isAdmin: boolean;
   model: IntegrationsPageModel;
   ownedConnections: IntegrationsPageModel['ownedConnections'];
-  mcpCatalog: IntegrationsPageModel['mcpCatalogAvailable'];
-  mcpServers: IntegrationsPageModel['mcpServerRows'];
   inboundEmail: InboundEmailSettings;
   telegramSetup: TelegramSetupSnapshot;
 }) {
+  const [suggestions, setSuggestions] = useState<Record<string, Set<string>>>({});
   const connectedRows = model.connectedRows.filter((row) => row.provider === provider.id);
   const teamSourceRows = model.teamSourceRows.filter(
     (row) => row.connection.provider === provider.id,
@@ -186,7 +231,7 @@ function ProviderDetailsBody({
         </div>
         <SheetDescription>{provider.description}</SheetDescription>
       </SheetHeader>
-      <SheetBody className="space-y-6">
+      <SheetBody className="space-y-3">
         {provider.id === 'telegram' ? (
           <TelegramSetupBody setup={telegramSetup} isAdmin={isAdmin} />
         ) : null}
@@ -195,16 +240,39 @@ function ProviderDetailsBody({
         ) : null}
         {provider.kind === 'native' ? (
           <>
-            <ProviderAccountsSection provider={provider} ownedConnections={ownedConnections} />
-            <ProviderTeamSyncSection
-              providerId={provider.id}
-              isAdmin={isAdmin}
-              model={model}
-              teamSourceRows={teamSourceRows}
-              connectedRows={connectedRows}
+            {connectedRows.length > 0 && (
+              <ConnectedIntegrations
+                inSheet
+                connected={connectedRows}
+                members={model.connectedMembers}
+                sourceRecoveryHref={`#${provider.id}-${teamSourceRows.length ? 'team-sources' : 'accounts'}`}
+              />
+            )}
+            {teamSourceRows.length > 0 && (
+              <ProviderTeamSyncSection
+                suggestions={suggestions}
+                onSaved={(id) => {
+                  setSuggestions((current) => ({ ...current, [id]: new Set<string>() }));
+                }}
+                providerId={provider.id}
+                isAdmin={isAdmin}
+                model={model}
+                teamSourceRows={teamSourceRows}
+                connectedRows={connectedRows}
+              />
+            )}
+            <ProviderAccountsSection
+              initialOpen={!teamSourceRows.length}
+              provider={provider}
+              ownedConnections={ownedConnections}
+              onShared={(id, keys) => {
+                setSuggestions((current) => ({
+                  ...current,
+                  [id]: new Set([...(current[id] ?? []), ...keys]),
+                }));
+              }}
             />
             <ProviderSlackCaptureSection providerId={provider.id} />
-            <ProviderMcpSection mcpCatalog={mcpCatalog} mcpServers={mcpServers} />
           </>
         ) : null}
       </SheetBody>
@@ -219,8 +287,6 @@ export function ProviderDetailsPanel({
   isAdmin,
   model,
   ownedConnections,
-  mcpCatalog,
-  mcpServers,
   inboundEmail,
   telegramSetup,
 }: {
@@ -230,8 +296,6 @@ export function ProviderDetailsPanel({
   isAdmin: boolean;
   model: IntegrationsPageModel;
   ownedConnections: IntegrationsPageModel['ownedConnections'];
-  mcpCatalog: IntegrationsPageModel['mcpCatalogAvailable'];
-  mcpServers: IntegrationsPageModel['mcpServerRows'];
   inboundEmail: InboundEmailSettings;
   telegramSetup: TelegramSetupSnapshot;
 }) {
@@ -240,12 +304,11 @@ export function ProviderDetailsPanel({
       <SheetContent>
         {provider ? (
           <ProviderDetailsBody
+            key={provider.id}
             provider={provider}
             isAdmin={isAdmin}
             model={model}
             ownedConnections={ownedConnections}
-            mcpCatalog={mcpCatalog}
-            mcpServers={mcpServers}
             inboundEmail={inboundEmail}
             telegramSetup={telegramSetup}
           />

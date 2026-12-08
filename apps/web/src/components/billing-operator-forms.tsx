@@ -51,11 +51,12 @@ function OperatorCompForm(props: { teamId: string; account: OperatorAccount }) {
         <input type="hidden" name="teamId" value={props.teamId} />
         <label className="block text-sm">
           <span className="text-fg-muted">Entitlements</span>
-          <select name="plan" defaultValue={props.account.planId} className={FIELD_CLASS}>
+          <select name="plan" required defaultValue={props.account.planId} className={FIELD_CLASS}>
+            <option value="" disabled>
+              Choose a plan
+            </option>
             <option value="free">Free</option>
-            <option value="payg">Pay as you go</option>
             <option value="team">Team</option>
-            <option value="business">Business</option>
             <option value="enterprise">Enterprise</option>
           </select>
         </label>
@@ -160,13 +161,13 @@ function OperatorEnterpriseForm(props: { teamId: string }) {
     <SettingsSection title="Enterprise checkout">
       <p className="text-sm text-fg-muted">
         Saves Enterprise terms, then opens a Timeline Enterprise checkout for the negotiated
-        platform fee. Metered usage and extra members invoice on that subscription. Cancel any
-        current Polar subscription first.
+        platform fee. Check the checkout currency before sharing the link. Cancel any current Polar
+        subscription first.
       </p>
       <form action={startEnterpriseCheckoutAction} className="space-y-3">
         <input type="hidden" name="teamId" value={props.teamId} />
         <label className="block text-sm">
-          <span className="text-fg-muted">Platform fee (EUR)</span>
+          <span className="text-fg-muted">Platform fee (checkout currency)</span>
           <input
             name="platformFeeEuros"
             type="number"

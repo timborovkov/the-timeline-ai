@@ -248,7 +248,7 @@ function boardItemFixture(overrides: Record<string, unknown> = {}) {
     object: {
       id: OBJECT_ID,
       type: 'deal',
-      canonicalName: 'AuditAI pilot',
+      canonicalName: 'CedarAI pilot',
       status: 'open',
       stage: null,
       priority: null,
@@ -317,7 +317,7 @@ describe('buildAgentTools — team isolation', () => {
   it('accepts every stored event source and rejects unknown sources in timeline tools', () => {
     const tools = buildAgentTools(makeFakeScope() as unknown as TeamScope);
     for (const name of ['search_timeline', 'search_timeline_moments', 'list_events']) {
-      const schema = tools[name]?.inputSchema as {
+      const schema = tools[name]?.inputSchema as unknown as {
         safeParse: (input: unknown) => { success: boolean };
       };
       for (const source of eventSource.enumValues) {
@@ -403,7 +403,7 @@ describe('buildAgentTools — team isolation', () => {
     const item = {
       pinId,
       target: { kind: 'object' as const, key: OBJECT_ID },
-      title: 'AuditAI pilot',
+      title: 'CedarAI pilot',
       href: `/app/objects/${OBJECT_ID}`,
       iconKind: 'deal',
       sortKey: '0',
@@ -425,19 +425,19 @@ describe('buildAgentTools — team isolation', () => {
     await expect(list({ kinds: ['object'], limit: 1 }, {})).resolves.toMatchObject({
       count: 1,
       next_cursor: 'next',
-      items: [{ pin_id: pinId, title: 'AuditAI pilot' }],
+      items: [{ pin_id: pinId, title: 'CedarAI pilot' }],
     });
     await expect(pin({ kind: 'object', key: OBJECT_ID }, {})).resolves.toMatchObject({
       ok: true,
-      message: 'Pinned AuditAI pilot.',
+      message: 'Pinned CedarAI pilot.',
     });
     await expect(unpin({ kind: 'object', key: OBJECT_ID }, {})).resolves.toMatchObject({
       ok: true,
-      message: 'Unpinned AuditAI pilot.',
+      message: 'Unpinned CedarAI pilot.',
     });
     await expect(move({ pinId, placement: 'top' }, {})).resolves.toMatchObject({
       ok: true,
-      message: 'Moved AuditAI pilot.',
+      message: 'Moved CedarAI pilot.',
     });
 
     expect(scope.pins.list).toHaveBeenCalledWith({ kinds: ['object'], limit: 1 });
@@ -688,7 +688,7 @@ describe('buildAgentTools — team isolation', () => {
     scope.objects.createObject.mockResolvedValue({
       id: OBJECT_ID,
       type: 'project',
-      canonicalName: 'AuditAI pilot',
+      canonicalName: 'CedarAI pilot',
       status: 'open',
       stage: 'planning',
       priority: 2,
@@ -713,7 +713,7 @@ describe('buildAgentTools — team isolation', () => {
     const result = await exec(
       {
         type: 'project',
-        canonicalName: 'AuditAI pilot',
+        canonicalName: 'CedarAI pilot',
         status: 'open',
         stage: 'planning',
         priority: 2,
@@ -725,7 +725,7 @@ describe('buildAgentTools — team isolation', () => {
 
     expect(scope.objects.createObject).toHaveBeenCalledWith({
       type: 'project',
-      canonicalName: 'AuditAI pilot',
+      canonicalName: 'CedarAI pilot',
       status: 'open',
       stage: 'planning',
       priority: 2,
@@ -743,7 +743,7 @@ describe('buildAgentTools — team isolation', () => {
       object: {
         id: OBJECT_ID,
         citation: `[ent:${OBJECT_ID}]`,
-        name: 'AuditAI pilot',
+        name: 'CedarAI pilot',
         type: 'project',
       },
     });
@@ -776,7 +776,7 @@ describe('buildAgentTools — team isolation', () => {
     scope.objects.getObject.mockResolvedValue({
       id: OBJECT_ID,
       type: 'project',
-      canonicalName: 'AuditAI pilot',
+      canonicalName: 'CedarAI pilot',
       status: 'suggested',
       stage: null,
       priority: null,
@@ -808,7 +808,7 @@ describe('buildAgentTools — team isolation', () => {
     const scope = makeFakeScope();
     scope.objects.getObject.mockResolvedValue({
       id: OBJECT_ID,
-      canonicalName: 'Otto Silventola',
+      canonicalName: 'Remy Sampleton',
       status: 'active',
       stage: null,
       priority: null,
@@ -819,7 +819,7 @@ describe('buildAgentTools — team isolation', () => {
     scope.objects.updateObject.mockResolvedValue({
       object: {
         id: OBJECT_ID,
-        canonicalName: 'Otto Silventola',
+        canonicalName: 'Remy Sampleton',
         status: 'done',
         stage: null,
         priority: null,
@@ -868,7 +868,7 @@ describe('buildAgentTools — team isolation', () => {
     const scope = makeFakeScope();
     scope.objects.getObject.mockResolvedValue({
       id: OBJECT_ID,
-      canonicalName: 'Otto Silventola',
+      canonicalName: 'Remy Sampleton',
       status: 'blocked',
       stage: null,
       priority: null,
@@ -977,21 +977,21 @@ describe('buildAgentTools — team isolation', () => {
         {
           id: OBJECT_ID,
           type: 'person',
-          canonicalName: 'Otto Silventola',
+          canonicalName: 'Remy Sampleton',
           status: 'active',
           stage: null,
-          aliases: ['Otto'],
+          aliases: ['Remy'],
         },
         {
           id: otherId,
           type: 'person',
-          canonicalName: 'Otto S.',
+          canonicalName: 'Remy S.',
           status: 'active',
           stage: null,
           aliases: [],
         },
       ],
-      aliasesToAdd: ['Otto S.'],
+      aliasesToAdd: ['Remy S.'],
       counts: { facts: 2, notes: 1, relationships: 0, openTasks: 0 },
       countsBySurvivorId: {},
       factSamplesByObjectId: {},
@@ -999,8 +999,8 @@ describe('buildAgentTools — team isolation', () => {
     scope.objects.mergeObjects.mockResolvedValue({
       survivor: {
         id: OBJECT_ID,
-        canonicalName: 'Otto Silventola',
-        aliases: ['Otto', 'Otto S.'],
+        canonicalName: 'Remy Sampleton',
+        aliases: ['Remy', 'Remy S.'],
       },
       mergedIds: [otherId],
     });
@@ -1017,7 +1017,7 @@ describe('buildAgentTools — team isolation', () => {
       {
         objectIds: [OBJECT_ID, otherId],
         survivorId: OBJECT_ID,
-        reason: 'User confirmed Otto S. is a duplicate.',
+        reason: 'User confirmed Remy S. is a duplicate.',
       },
       {},
     );
@@ -1056,7 +1056,7 @@ describe('buildAgentTools — team isolation', () => {
         {
           id: OBJECT_ID,
           type: 'person',
-          canonicalName: 'Otto Silventola',
+          canonicalName: 'Remy Sampleton',
           status: 'active',
           stage: null,
           aliases: [],
@@ -1064,7 +1064,7 @@ describe('buildAgentTools — team isolation', () => {
         {
           id: resolvedId,
           type: 'person',
-          canonicalName: 'Otto Resolved',
+          canonicalName: 'Remy Resolved',
           status: 'active',
           stage: null,
           aliases: [],
@@ -1498,7 +1498,7 @@ describe('buildAgentTools — team isolation', () => {
       {
         id: OBJECT_ID,
         type: 'task',
-        canonicalName: 'Otto Silventola',
+        canonicalName: 'Remy Sampleton',
         status: 'active',
         stage: null,
         priority: null,
@@ -1512,7 +1512,7 @@ describe('buildAgentTools — team isolation', () => {
         taskCategoryUpdatedAt: new Date('2026-06-14T08:00:00.000Z'),
         agentSuggested: false,
         archivedAt: null,
-        aliases: ['Otto'],
+        aliases: ['Remy'],
         metadata: {},
         updatedAt: new Date('2026-06-14T09:00:00.000Z'),
         createdAt: new Date('2026-06-01T09:00:00.000Z'),
@@ -1522,7 +1522,7 @@ describe('buildAgentTools — team isolation', () => {
       {
         taskId: OBJECT_ID,
         projectId: BOARD_ID,
-        projectName: 'Faba redesign',
+        projectName: 'Clover redesign',
         archivedAt: new Date('2026-06-13T09:00:00.000Z'),
       },
     ]);
@@ -1532,10 +1532,10 @@ describe('buildAgentTools — team isolation', () => {
       opts: unknown,
     ) => Promise<unknown>;
 
-    const result = await exec({ query: 'otto', type: 'task', archived: false }, {});
+    const result = await exec({ query: 'remy', type: 'task', archived: false }, {});
 
     expect(scope.objects.searchObjects).toHaveBeenCalledWith(
-      expect.objectContaining({ query: 'otto', type: 'task', archived: false, limit: 20 }),
+      expect.objectContaining({ query: 'remy', type: 'task', archived: false, limit: 20 }),
     );
     expect(result).toMatchObject({
       count: 1,
@@ -1544,14 +1544,14 @@ describe('buildAgentTools — team isolation', () => {
         expect.objectContaining({
           id: OBJECT_ID,
           citation: `[task:${OBJECT_ID}]`,
-          name: 'Otto Silventola',
+          name: 'Remy Sampleton',
           task_category: 'sales',
           task_category_mode: 'manual',
           task_category_status: 'ready',
           archived: false,
           primary_project: {
             id: BOARD_ID,
-            name: 'Faba redesign',
+            name: 'Clover redesign',
             archived: true,
           },
         }),
@@ -1620,7 +1620,7 @@ describe('buildAgentTools — team isolation', () => {
           object: {
             id: OBJECT_ID,
             type: 'deal',
-            canonicalName: 'AuditAI pilot',
+            canonicalName: 'CedarAI pilot',
             status: 'open',
             stage: null,
             priority: null,
@@ -1811,7 +1811,7 @@ describe('buildAgentTools — team isolation', () => {
         resolvedSenderObject: null,
         senderResolutionStatus: 'unresolved',
         entityIds: [],
-        snippet: 'GitHub workflow "CI" #1603 on timborovkov/audit-ai success',
+        snippet: 'GitHub workflow "CI" #1603 on example-org/cedar-ai success',
       },
       {
         eventId: eventB,
@@ -1824,7 +1824,7 @@ describe('buildAgentTools — team isolation', () => {
         resolvedSenderObject: null,
         senderResolutionStatus: 'unresolved',
         entityIds: [],
-        snippet: 'GitHub workflow "CI" #1603 on timborovkov/audit-ai success',
+        snippet: 'GitHub workflow "CI" #1603 on example-org/cedar-ai success',
       },
     ]);
     scope.timeline.getEventsByIds.mockResolvedValue([
@@ -1832,16 +1832,16 @@ describe('buildAgentTools — team isolation', () => {
         id: eventA,
         source: 'integration',
         authorUserId: null,
-        contentText: 'GitHub workflow "CI" #1603 on timborovkov/audit-ai success',
+        contentText: 'GitHub workflow "CI" #1603 on example-org/cedar-ai success',
         contentAudioUrl: null,
         occurredAt: new Date('2026-06-27T18:32:00.000Z'),
         sourceMetadata: {
           provider: 'github',
-          external_object_id: 'timborovkov/audit-ai#workflow_run:1603',
+          external_object_id: 'example-org/cedar-ai#workflow_run:1603',
           event_type: 'workflow_run.success',
           github: {
             type: 'workflow_run',
-            repo: 'timborovkov/audit-ai',
+            repo: 'example-org/cedar-ai',
             head_branch: 'main',
           },
         },
@@ -1850,16 +1850,16 @@ describe('buildAgentTools — team isolation', () => {
         id: eventB,
         source: 'integration',
         authorUserId: null,
-        contentText: 'GitHub workflow "CI" #1603 on timborovkov/audit-ai success',
+        contentText: 'GitHub workflow "CI" #1603 on example-org/cedar-ai success',
         contentAudioUrl: null,
         occurredAt: new Date('2026-06-27T18:08:00.000Z'),
         sourceMetadata: {
           provider: 'github',
-          external_object_id: 'timborovkov/audit-ai#workflow_run:1603',
+          external_object_id: 'example-org/cedar-ai#workflow_run:1603',
           event_type: 'workflow_run.success',
           github: {
             type: 'workflow_run',
-            repo: 'timborovkov/audit-ai',
+            repo: 'example-org/cedar-ai',
             head_branch: 'main',
           },
         },
@@ -1895,7 +1895,7 @@ describe('buildAgentTools — team isolation', () => {
       evidence_count: 2,
       raw_event_ids: [eventA, eventB],
     });
-    expect(result.moments[0]?.title).toContain('CI passed on timborovkov/audit-ai');
+    expect(result.moments[0]?.title).toContain('CI passed on example-org/cedar-ai');
     expect(result.moments[0]?.title).toMatch(
       /^<external_content source="timeline_moment" event_id="tm-moment_3Aworkflow-run/,
     );
@@ -1914,7 +1914,7 @@ describe('buildAgentTools — team isolation', () => {
       teamId: 'team-a',
       source: 'integration',
       authorUserId: null,
-      contentText: `GitHub workflow "CI" #${run} on timborovkov/audit-ai success`,
+      contentText: `GitHub workflow "CI" #${run} on example-org/cedar-ai success`,
       contentAudioUrl: null,
       occurredAt: new Date(occurredAt),
       createdAt: new Date(occurredAt),
@@ -1923,11 +1923,11 @@ describe('buildAgentTools — team isolation', () => {
       visibilityOwnerUserId: null,
       sourceMetadata: {
         provider: 'github',
-        external_object_id: 'timborovkov/audit-ai#workflow_run:1603',
+        external_object_id: 'example-org/cedar-ai#workflow_run:1603',
         event_type: 'workflow_run.success',
         github: {
           type: 'workflow_run',
-          repo: 'timborovkov/audit-ai',
+          repo: 'example-org/cedar-ai',
           head_branch: 'main',
         },
       },
@@ -1944,7 +1944,7 @@ describe('buildAgentTools — team isolation', () => {
         resolvedSenderObject: null,
         senderResolutionStatus: 'unresolved',
         entityIds: [],
-        snippet: 'GitHub workflow "CI" #1603 on timborovkov/audit-ai success',
+        snippet: 'GitHub workflow "CI" #1603 on example-org/cedar-ai success',
       },
     ]);
     scope.timeline.getEventsByIds.mockResolvedValue([
@@ -1975,7 +1975,7 @@ describe('buildAgentTools — team isolation', () => {
     expect(lookupPlan?.metadataPredicates).toEqual(
       expect.arrayContaining([
         { path: ['provider'], equals: 'github' },
-        { path: ['external_object_id'], equals: 'timborovkov/audit-ai#workflow_run:1603' },
+        { path: ['external_object_id'], equals: 'example-org/cedar-ai#workflow_run:1603' },
       ]),
     );
     expect(result.count).toBe(1);
@@ -2004,9 +2004,9 @@ describe('buildAgentTools — team isolation', () => {
         visibilityOwnerUserId: null,
         sourceMetadata: {
           tg_chat_id: 'chat-a',
-          tg_chat_title: 'AuditAI',
-          tg_sender_name: 'Otto',
-          tg_username: 'otto',
+          tg_chat_title: 'CedarAI',
+          tg_sender_name: 'Remy',
+          tg_username: 'remy',
         },
       },
       {
@@ -2023,7 +2023,7 @@ describe('buildAgentTools — team isolation', () => {
         visibilityOwnerUserId: null,
         sourceMetadata: {
           tg_chat_id: 'chat-a',
-          tg_chat_title: 'AuditAI',
+          tg_chat_title: 'CedarAI',
           tg_sender_name: 'Casey',
           tg_username: 'casey',
         },
@@ -2036,14 +2036,14 @@ describe('buildAgentTools — team isolation', () => {
           {
             sender: {
               source: 'telegram',
-              displayName: 'Otto',
-              handle: '@otto',
+              displayName: 'Remy',
+              handle: '@remy',
               externalId: null,
               provider: 'telegram',
             },
             resolvedSenderObject: {
               id: '00000000-0000-4000-8000-0000000000aa',
-              canonicalName: 'Otto',
+              canonicalName: 'Remy',
               aliases: [],
               linkedUserId: null,
             },
@@ -2126,7 +2126,7 @@ describe('buildAgentTools — team isolation', () => {
         teamId: 'team-a',
         source: 'integration',
         authorUserId: null,
-        contentText: 'GitHub workflow "CI" #1603 on timborovkov/audit-ai success',
+        contentText: 'GitHub workflow "CI" #1603 on example-org/cedar-ai success',
         contentAudioUrl: null,
         occurredAt: new Date('2026-06-27T18:32:00.000Z'),
         createdAt: new Date('2026-06-27T18:32:01.000Z'),
@@ -2138,7 +2138,7 @@ describe('buildAgentTools — team isolation', () => {
           event_type: 'workflow_run.success',
           github: {
             type: 'workflow_run',
-            repo: 'timborovkov/audit-ai',
+            repo: 'example-org/cedar-ai',
             head_branch: 'main',
           },
         },
@@ -2148,7 +2148,7 @@ describe('buildAgentTools — team isolation', () => {
         teamId: 'team-a',
         source: 'integration',
         authorUserId: null,
-        contentText: 'GitHub workflow "CI" #1602 on timborovkov/audit-ai success',
+        contentText: 'GitHub workflow "CI" #1602 on example-org/cedar-ai success',
         contentAudioUrl: null,
         occurredAt: new Date('2026-06-27T18:08:00.000Z'),
         createdAt: new Date('2026-06-27T18:08:01.000Z'),
@@ -2160,7 +2160,7 @@ describe('buildAgentTools — team isolation', () => {
           event_type: 'workflow_run.success',
           github: {
             type: 'workflow_run',
-            repo: 'timborovkov/audit-ai',
+            repo: 'example-org/cedar-ai',
             head_branch: 'main',
           },
         },
@@ -2174,7 +2174,7 @@ describe('buildAgentTools — team isolation', () => {
 
     const result = (await exec(
       {
-        momentId: 'moment:integration:github:workflow_run:timborovkov/audit-ai:CI:main:2026-06-27',
+        momentId: 'moment:integration:github:workflow_run:example-org/cedar-ai:CI:main:2026-06-27',
       },
       {},
     )) as {
@@ -2192,7 +2192,7 @@ describe('buildAgentTools — team isolation', () => {
         metadataPredicates: [
           { path: ['provider'], equals: 'github' },
           { path: ['github', 'type'], equals: 'workflow_run' },
-          { path: ['github', 'repo'], equals: 'timborovkov/audit-ai' },
+          { path: ['github', 'repo'], equals: 'example-org/cedar-ai' },
           { path: ['github', 'head_branch'], equals: 'main' },
         ],
       }),
@@ -2213,7 +2213,7 @@ describe('buildAgentTools — team isolation', () => {
     expect(result.moment).toMatchObject({
       raw_event_ids: [eventA],
     });
-    expect(result.moment.title).toContain('CI passed on timborovkov/audit-ai');
+    expect(result.moment.title).toContain('CI passed on example-org/cedar-ai');
     expect(result.moment.title).toMatch(/^<external_content source="timeline_moment"/);
   });
 
@@ -2470,7 +2470,7 @@ describe('buildAgentTools — team isolation', () => {
             senderName: 'Cameron',
             senderHandle: '@casey',
             senderTimelineName: 'Cameron Vale',
-            conversationName: 'AuditAI founders',
+            conversationName: 'CedarAI founders',
           },
         ],
         items: [
@@ -2550,7 +2550,7 @@ describe('buildAgentTools — team isolation', () => {
               sender_name: 'Cameron',
               sender_handle: '@casey',
               sender_timeline_name: 'Cameron Vale',
-              conversation_name: 'AuditAI founders',
+              conversation_name: 'CedarAI founders',
             },
           ],
           items: [
@@ -2884,13 +2884,13 @@ describe('buildAgentTools — team isolation', () => {
 
     await exec(
       {
-        title: 'Remember Faba work',
+        title: 'Remember Clover work',
         items: [
           {
             kind: 'create_object',
             type: 'task',
             canonicalName: 'Prepare homepage wireframes',
-            createProjectName: 'Faba website redesign',
+            createProjectName: 'Clover website redesign',
           },
         ],
       },
@@ -2901,15 +2901,15 @@ describe('buildAgentTools — team isolation', () => {
       items: { proposedPayload: Record<string, unknown> }[];
     };
     expect(input.items[0]?.proposedPayload).toMatchObject({
-      createProjectName: 'Faba website redesign',
-      projectName: 'Faba website redesign',
+      createProjectName: 'Clover website redesign',
+      projectName: 'Clover website redesign',
       taskCategory: 'design',
       taskCategoryMode: 'automatic',
     });
     expect(classifyTaskCategories).toHaveBeenCalledTimes(1);
     expect(classifyTaskCategories.mock.calls[0]?.[0]?.[0]?.key).toBe('0');
     expect(classifyTaskCategories.mock.calls[0]?.[0]?.[0]?.packet.primaryProjectName).toBe(
-      'Faba website redesign',
+      'Clover website redesign',
     );
   });
 
@@ -2972,7 +2972,7 @@ describe('buildAgentTools — team isolation', () => {
     scope.objects.getObject.mockResolvedValue({
       id: projectId,
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       archivedAt: null,
     });
     scope.suggestions.createOrMergeSuggestionBundle.mockResolvedValue({ id: 'suggestion-1' });
@@ -2993,14 +2993,14 @@ describe('buildAgentTools — team isolation', () => {
     };
     expect(suggestionInput.items[0]?.proposedPayload).toMatchObject({
       parentObjectId: projectId,
-      projectName: 'Faba website redesign',
+      projectName: 'Clover website redesign',
       taskCategory: 'design',
     });
 
     scope.objects.getObject.mockResolvedValue({
       id: projectId,
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       archivedAt: null,
     });
     await expect(
@@ -3026,7 +3026,7 @@ describe('buildAgentTools — team isolation', () => {
     await exec(
       {
         title: 'Prepare homepage wireframes',
-        createProjectName: 'Faba website redesign',
+        createProjectName: 'Clover website redesign',
       },
       {},
     );
@@ -3035,13 +3035,13 @@ describe('buildAgentTools — team isolation', () => {
       items: { proposedPayload: Record<string, unknown> }[];
     };
     expect(suggestionInput.items[0]?.proposedPayload).toMatchObject({
-      createProjectName: 'Faba website redesign',
-      projectName: 'Faba website redesign',
+      createProjectName: 'Clover website redesign',
+      projectName: 'Clover website redesign',
       taskCategory: 'design',
       taskCategoryMode: 'automatic',
     });
     expect(classifyTaskCategory).toHaveBeenCalledWith(
-      expect.objectContaining({ primaryProjectName: 'Faba website redesign' }),
+      expect.objectContaining({ primaryProjectName: 'Clover website redesign' }),
     );
   });
 
@@ -3049,7 +3049,7 @@ describe('buildAgentTools — team isolation', () => {
     const scope = makeFakeScope();
     const projectId = '44444444-4444-4444-8444-444444444444';
     scope.objects.findActiveProjectsByNameOrAlias.mockResolvedValue([
-      { id: projectId, canonicalName: 'Faba website redesign' },
+      { id: projectId, canonicalName: 'Clover website redesign' },
     ]);
     scope.suggestions.createOrMergeSuggestionBundle.mockResolvedValue({ id: 'suggestion-1' });
     const tools = buildAgentTools(scope as unknown as TeamScope, {
@@ -3065,7 +3065,7 @@ describe('buildAgentTools — team isolation', () => {
     await exec(
       {
         title: 'Prepare homepage wireframes',
-        createProjectName: 'Faba redesign',
+        createProjectName: 'Clover redesign',
       },
       {},
     );
@@ -3073,10 +3073,10 @@ describe('buildAgentTools — team isolation', () => {
     const suggestionInput = scope.suggestions.createOrMergeSuggestionBundle.mock.calls[0]?.[0] as {
       items: { proposedPayload: Record<string, unknown> }[];
     };
-    expect(scope.objects.findActiveProjectsByNameOrAlias).toHaveBeenCalledWith('Faba redesign');
+    expect(scope.objects.findActiveProjectsByNameOrAlias).toHaveBeenCalledWith('Clover redesign');
     expect(suggestionInput.items[0]?.proposedPayload).toMatchObject({
       parentObjectId: projectId,
-      projectName: 'Faba website redesign',
+      projectName: 'Clover website redesign',
       taskCategory: 'design',
     });
     expect(suggestionInput.items[0]?.proposedPayload).not.toHaveProperty('createProjectName');
@@ -3142,7 +3142,7 @@ describe('buildAgentTools — team isolation', () => {
           {
             kind: 'add_relationship',
             fromName: 'Cameron Vale',
-            toName: 'AuditAI',
+            toName: 'CedarAI',
             relationshipKind: 'related',
           },
         ],
@@ -3162,7 +3162,7 @@ describe('buildAgentTools — team isolation', () => {
       targetId: null,
       proposedPayload: {
         fromName: 'Cameron Vale',
-        toName: 'AuditAI',
+        toName: 'CedarAI',
         kind: 'related',
       },
     });

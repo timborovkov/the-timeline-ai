@@ -7,6 +7,7 @@ import {
   chatContextPrompt,
   chatContextTrailEqual,
   contextIdsFromTrail,
+  isSavedWorkViewContextHref,
   mergeChatContextTrail,
   parseChatContextRef,
   parseChatContextTrail,
@@ -42,6 +43,14 @@ describe('chat context trail', () => {
     expect(parseChatContextRef({ ...objectA, kind: 'secret' })).toBeNull();
   });
 
+  it('accepts a nil board ID in a saved view URL and omits it from chat object references', () => {
+    const nilId = '00000000-0000-0000-0000-000000000000';
+    expect(isSavedWorkViewContextHref(`/app/boards/${nilId}`)).toBe(true);
+    expect(isSavedWorkViewContextHref('/app/boards/1234')).toBe(false);
+    expect(parseChatContextRef({ ...objectA, objectId: nilId })?.objectId).toBeUndefined();
+    expect(parseChatContextRef(objectA)?.objectId).toBe(objectA.objectId);
+  });
+
   it('keeps the newest view first and does not drop earlier distinct views', () => {
     expect(mergeChatContextTrail([objectA], [documentA])).toEqual([documentA, objectA]);
     expect(chatContextKey(objectA)).toBe(`object:${objectA.objectId}`);
@@ -67,6 +76,25 @@ describe('chat context trail', () => {
     expect(merged).toHaveLength(CHAT_CONTEXT_TRAIL_MAX);
     expect(merged[0]?.label).toBe('Page 0');
     expect(merged.some((ref) => ref.href === '/app/inbox')).toBe(false);
+  });
+
+  it('carries bounded work-view URLs intact through repeated parsing and into the prompt', () => {
+    const values = { q: '東'.repeat(500), stage: '京'.repeat(500), status: 'blocked' };
+    const filters = new URLSearchParams(values);
+    const ref = {
+      kind: 'page' as const,
+      href: `/app/tasks?${filters.toString()}`,
+      label: 'Saved tasks',
+    };
+    const trail = parseChatContextTrail(parseChatContextTrail([ref]));
+    expect(trail).toEqual([ref]);
+    expect(ref.href.length).toBeGreaterThan(8192);
+    expect(chatContextPrompt(trail)).toContain('current_href: /app/tasks');
+    expect(chatContextPrompt(trail)).toContain(`current_query_params: ${JSON.stringify(values)}`);
+
+    const oversized = { ...ref, href: `/app/tasks?q=${'x'.repeat(501)}` };
+    expect(parseChatContextRef(oversized)).toBeNull();
+    expect(parseChatContextRef({ ...ref, href: `${ref.href}&status=done` })).toBeNull();
   });
 
   it('parses a stored trail and ignores junk', () => {

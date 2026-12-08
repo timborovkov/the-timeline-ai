@@ -28,10 +28,12 @@ describe('product tour route', () => {
     expect(html).toContain('/sign-up?source=telegram');
     expect(html).toContain('Or start with Telegram');
     expect(html).toContain('See pricing');
-    expect(html).toContain('Lasting record changes wait for your approval.');
+    expect(html).toContain('changes that need a decision wait in Approvals.');
+    expect(html).toContain('Northstar');
+    expect(html).toContain('blocked work');
     expect(html).not.toContain('Nothing changes until you approve it.');
     expect(html).toContain('data-first-run="compact"');
-    expect(PRODUCT_TOUR.steps).toHaveLength(8);
+    expect(PRODUCT_TOUR.steps).toHaveLength(4);
 
     for (const step of PRODUCT_TOUR.steps) {
       expect(html).toContain(`data-tour-step="${step.index}"`);
@@ -44,9 +46,9 @@ describe('product tour route', () => {
     expect(html).not.toContain('Screenshot placeholder');
   });
 
-  it('keeps mobile recap citations in a portrait frame instead of a 16×10 crop', () => {
+  it('keeps the mobile project view in a portrait frame instead of a 16×10 crop', () => {
     const html = renderToStaticMarkup(<ProductTourRoutePage />);
-    const recap = figureHtml(html, '54-ask-recap-mobile.png');
+    const recap = figureHtml(html, '56-project-northstar-mobile.png');
     const handoff = figureHtml(html, '32-ask-handoff-dark.png');
 
     expect(recap).toContain('data-screenshot-frame="portrait"');

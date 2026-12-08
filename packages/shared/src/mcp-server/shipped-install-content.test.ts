@@ -32,7 +32,7 @@ async function collectShippedFiles(root: string): Promise<string[]> {
 }
 
 describe('shipped Timeline MCP install content', () => {
-  it('does not teach previous hosted MCP tool names', async () => {
+  it('describes current Timeline tools and agent permissions', async () => {
     const files = (
       await Promise.all(
         SHIPPED_PATHS.map(async (relative) => {
@@ -48,7 +48,7 @@ describe('shipped Timeline MCP install content', () => {
     const hits: string[] = [];
     for (const file of files) {
       const contents = await readFile(file, 'utf8');
-      for (const name of COMPAT_MCP_TOOL_NAMES) {
+      for (const name of [...COMPAT_MCP_TOOL_NAMES, 'call enabled team-shared tools']) {
         if (contents.includes(name)) hits.push(`${file}:${name}`);
       }
     }

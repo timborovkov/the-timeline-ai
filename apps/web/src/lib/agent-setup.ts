@@ -61,7 +61,7 @@ You are connecting an agent to The Timeline, shared work memory for small remote
 
 Never ask for, accept or paste any key or token in chat. Sign-in is OAuth in the human's browser. Static \`tla_\` keys belong only under Advanced in Timeline, never in chat.
 
-The hosted MCP server advertises seven tools: \`timeline.search\`, \`timeline.get\`, \`timeline.subject\`, \`timeline.ask\`, \`timeline.remember\`, \`timeline.crawl\`, and \`timeline.crawl_status\`. Website scanning requires explicit permission and the separate \`websites:scan\` scope; it costs 20 source units per captured page. Default OAuth is \`read\` plus \`capture\` (the capture checkbox is on by default). \`timeline.remember\` needs the \`capture\` scope; uncheck it for a read-only grant. \`timeline.ask\` needs \`agent:ask\` (owner or admin only).
+The hosted MCP server advertises seven tools: \`timeline.search\`, \`timeline.get\`, \`timeline.subject\`, \`timeline.ask\`, \`timeline.remember\`, \`timeline.crawl\`, and \`timeline.crawl_status\`. Website scanning requires explicit permission and the separate \`websites:scan\` scope. Default OAuth is \`read\` plus \`capture\` (the capture checkbox is on by default). \`timeline.remember\` needs the \`capture\` scope; uncheck it for a read-only grant. \`timeline.ask\` needs \`agent:ask\` (owner or admin only).
 
 ## 1. Resume or establish access
 
@@ -84,11 +84,13 @@ Tell the human to add a custom MCP connector, then stop.
 
 **Grok Bot:** add a custom MCP server named "timeline" at ${TIMELINE_MCP_SERVER_URL} using Streamable HTTP and start its OAuth sign-in card. After the human approves, save the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into the bot's skill store.
 
-**Local coding agent (Claude Code, Codex, Cursor):**
+**Local coding agent (Claude Code, Codex, Cursor, Gemini CLI, VS Code / GitHub Copilot):**
 
 - Claude Code: \`claude plugin marketplace add timborovkov/the-timeline-ai\` then \`claude plugin install timeline@timeline\`. Or MCP only: \`claude mcp add --transport http timeline ${TIMELINE_MCP_SERVER_URL}\`.
 - Codex: \`codex plugin marketplace add timborovkov/the-timeline-ai --ref main --sparse .agents/plugins --sparse plugins/timeline\` then \`codex plugin add timeline@timeline\`. Or MCP only: \`codex mcp add timeline --url "${TIMELINE_MCP_SERVER_URL}"\`.
 - Cursor: add \`{"mcpServers":{"timeline":{"url":"${TIMELINE_MCP_SERVER_URL}"}}}\` to \`~/.cursor/mcp.json\`, or open ${TIMELINE_CURSOR_INSTALL_DEEPLINK}. Copy the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into \`.cursor/skills/timeline/SKILL.md\`.
+- Gemini CLI: \`gemini mcp add --transport http timeline ${TIMELINE_MCP_SERVER_URL}\`. Complete Timeline OAuth. Copy the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into the client's skill store.
+- VS Code / GitHub Copilot: Command Palette → MCP: Add Server → HTTP. URL: ${TIMELINE_MCP_SERVER_URL}. Name it timeline. Complete Timeline OAuth. Copy the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into the client's skill store.
 
 Complete the client's OAuth login. For Codex CLI, use \`codex mcp login timeline\` if authentication is still needed. If tools require a client restart or new conversation, give this continuation: "Resume Timeline setup: verify the connection, confirm my reporting preference, and help me make a first useful contribution." Resume after restart; do not claim success before a tool call succeeds.
 
@@ -142,7 +144,7 @@ Use these only when the human asks you to record something.
 - **Team email:** send, forward, CC or BCC to the team address shown on The Timeline Home → Team email. The sending address must be a team member or an allowed sender.
 - **Webhook:** POST text or JSON (1 MB or less) to this Timeline deployment's \`/api/webhooks/ingest\` with \`Authorization: Bearer $TIMELINE_INGEST_TOKEN\`. Hosted Timeline uses ${TIMELINE_INGEST_WEBHOOK_URL}. Self-hosted Timeline must use that deployment's own origin; posting to the hosted URL returns 401. Keep the token in the environment. Never print the token.
 
-Recorded items become cited evidence only. Any proposals still need human approval. Tell the human what was recorded.
+Recorded items add cited evidence. Workspace policy determines which resulting record changes apply automatically and which wait for review. Tell the human what was recorded.
 
 ## 5. Complete the handoff
 
@@ -160,7 +162,7 @@ export function buildLlmsForAgentsSection(siteUrl: string): string[] {
     `- [Agent setup](${agentPublicUrl(siteUrl, TIMELINE_AGENT_SETUP_PATH)}): connect over MCP, install the skill, push new memory`,
     `- [MCP endpoint](${agentPublicUrl(siteUrl, '/api/mcp/server')}): Streamable HTTP, OAuth (read; optional capture and agent:ask)`,
     `- [Timeline skill](${agentPublicUrl(siteUrl, TIMELINE_AGENT_SKILL_PATH)}): how to recall with citations and add notes`,
-    `- [Agents help](${agentPublicUrl(siteUrl, '/help/agents')}): human install guide for Codex, Claude Code, and other MCP clients`,
+    `- [Agents help](${agentPublicUrl(siteUrl, '/help/agents.md')}): human install guide for Codex, Claude Code, and other MCP clients`,
     '',
   ];
 }

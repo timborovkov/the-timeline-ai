@@ -95,6 +95,19 @@ export async function POST(req: Request): Promise<Response> {
     });
     return NextResponse.json({ ok: false, reason: 'bad_json' }, { status: 200 });
   }
+  // Check the signed send time, not the entity's creation/update time. Linear
+  // refreshes this timestamp on delivery; old signed bodies must not be replayed.
+  const sentAt =
+    payload && typeof payload === 'object' && 'webhookTimestamp' in payload
+      ? payload.webhookTimestamp
+      : undefined;
+  if (
+    typeof sentAt !== 'number' ||
+    !Number.isFinite(sentAt) ||
+    Math.abs(Date.now() - sentAt) > 60_000
+  ) {
+    return NextResponse.json({ ok: false, reason: 'invalid_timestamp' }, { status: 401 });
+  }
   // Linear webhooks carry `organizationId` at the top level. We OAuth as
   // an organization (externalAccountId == LinearOrg.id), so isolating by
   // that id ensures org A's webhook can't write to org B's tenant.

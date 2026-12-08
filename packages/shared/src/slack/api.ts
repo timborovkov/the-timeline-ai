@@ -177,12 +177,15 @@ export class SlackApi {
     code: string;
     redirectUri: string;
   }): Promise<SlackOAuthAccessResponse> {
-    return this.call<SlackOAuthAccessResponse>('oauth.v2.access', {
+    const grant = await this.call<SlackOAuthAccessResponse>('oauth.v2.access', {
       client_id: input.clientId,
       client_secret: input.clientSecret,
       code: input.code,
       redirect_uri: input.redirectUri,
     });
+    // Identity-only grants are consumed immediately and store no access token.
+    if (grant.access_token) assertSlackPersistentGrant(grant);
+    return grant;
   }
 
   async authTest(): Promise<{
@@ -213,16 +216,18 @@ export class SlackApi {
   async conversationsList(types = 'public_channel,private_channel'): Promise<SlackConversation[]> {
     const out: SlackConversation[] = [];
     let cursor: string | undefined;
-    for (let i = 0; i < 10; i++) {
+    const seen = new Set<string>();
+    for (;;) {
       const res = await this.call<SlackResponse & { channels?: SlackConversation[] }>(
         'conversations.list',
         { types, limit: 200, exclude_archived: true, cursor },
       );
       out.push(...(res.channels ?? []));
       cursor = res.response_metadata?.next_cursor ?? undefined;
-      if (!cursor) break;
+      if (!cursor) return out;
+      if (seen.has(cursor)) throw new Error('Slack channel pagination cursor repeated');
+      seen.add(cursor);
     }
-    return out;
   }
 
   async conversationsOpen(users: string): Promise<{ id: string }> {
@@ -319,6 +324,16 @@ export class SlackApi {
   async downloadFile(file: SlackFile, maxBytes?: number): Promise<Buffer> {
     const url = file.url_private_download ?? file.url_private;
     if (!url) throw new Error('Slack file has no private download URL');
+    const parsed = new URL(url);
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.hostname !== 'files.slack.com' ||
+      parsed.port ||
+      parsed.username ||
+      parsed.password
+    ) {
+      throw new Error('Slack file has an unsupported private download URL');
+    }
     const res = await slackFetch(
       url,
       { headers: { authorization: `Bearer ${this.token}` } },
@@ -332,11 +347,31 @@ export class SlackApi {
 export interface SlackOAuthAccessResponse extends SlackResponse {
   ok: true;
   access_token?: string;
+  refresh_token?: string;
+  expires_in?: number;
   token_type?: string;
   scope?: string;
   bot_user_id?: string;
   app_id?: string;
   team?: { id: string; name?: string };
   enterprise?: { id: string; name?: string };
-  authed_user?: { id: string; access_token?: string; scope?: string };
+  authed_user?: {
+    id: string;
+    access_token?: string;
+    scope?: string;
+    refresh_token?: string;
+    expires_in?: number;
+  };
+}
+
+/** Reject a grant we cannot keep usable instead of discarding its refresh token. */
+export function assertSlackPersistentGrant(grant: SlackOAuthAccessResponse): void {
+  if (
+    grant.refresh_token !== undefined ||
+    grant.expires_in !== undefined ||
+    grant.authed_user?.refresh_token !== undefined ||
+    grant.authed_user?.expires_in !== undefined
+  ) {
+    throw new Error('slack_token_rotation_unsupported');
+  }
 }

@@ -82,6 +82,99 @@ describe('mondayProvider', () => {
     expect(url.searchParams.get('state')).toBe('signed-state');
   });
 
+  it('requires a stable account identity instead of using a viewer or generic fallback', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL, init?: RequestInit) => {
+        if (String(input).includes('/oauth2/token'))
+          return Promise.resolve(jsonResponse({ access_token: 'token' }));
+        return Promise.resolve(
+          jsonResponse({
+            data: requestPayload(init).query.includes('account {')
+              ? { account: null }
+              : { me: { id: 'user-1', name: 'Ada' } },
+          }),
+        );
+      }),
+    );
+    await expect(
+      mondayProvider.handleOAuthCallback({
+        code: 'code',
+        redirectUri: 'https://timeline.test/callback',
+      }),
+    ).rejects.toThrow('Monday account identity unavailable');
+  });
+
+  it.each(['boards', 'docs'])('reads %s discovery through the last page', async (kind) => {
+    let pages = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: string | URL, init?: RequestInit) => {
+        const requested = requestPayload(init).query.includes('boards(') ? 'boards' : 'docs';
+        if (requested === kind) pages++;
+        return Promise.resolve(
+          jsonResponse({
+            data: {
+              [requested]:
+                requested === kind && pages <= 101
+                  ? Array.from({ length: 100 }, (_, index) => ({
+                      id: `${pages}-${index}`,
+                      name: 'Resource',
+                    }))
+                  : [],
+            },
+          }),
+        );
+      }),
+    );
+    await expect(
+      mondayProvider.browseResources({} as never, { access_token: 'token' }),
+    ).resolves.toHaveLength(10100);
+    expect(pages).toBe(102);
+  });
+
+  it.each(['http', 'graphql', 'invalid-json'])(
+    'does not expose raw %s provider errors',
+    async (kind) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() =>
+          Promise.resolve(
+            kind === 'http'
+              ? new Response('SYNTHETIC_SECRET_AND_CUSTOMER_TEXT', { status: 500 })
+              : kind === 'invalid-json'
+                ? new Response('SYNTHETIC_SECRET_AND_CUSTOMER_TEXT')
+                : jsonResponse({ errors: [{ message: 'SYNTHETIC_SECRET_AND_CUSTOMER_TEXT' }] }),
+          ),
+        ),
+      );
+      let caught: unknown;
+      try {
+        await mondayProvider.browseResources({} as never, { access_token: 'token' });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect(String(caught)).not.toContain('SYNTHETIC_SECRET_AND_CUSTOMER_TEXT');
+    },
+  );
+
+  it('propagates a WorkDoc failure instead of presenting boards as a complete resource list', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: string | URL, init?: RequestInit) =>
+        Promise.resolve(
+          requestPayload(init).query.includes('boards(')
+            ? jsonResponse({ data: { boards: [] } })
+            : new Response('private provider response', { status: 503 }),
+        ),
+      ),
+    );
+    await expect(
+      mondayProvider.browseResources({} as never, { access_token: 'token' }),
+    ).rejects.toThrow('HTTP 503');
+  });
+
   it('exchanges a monday.com OAuth code and labels the connection from the viewer', async () => {
     const fetch = vi.fn<
       (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>
@@ -102,7 +195,7 @@ describe('mondayProvider', () => {
         );
       }
 
-      expect(new Headers(init?.headers).get('api-version')).toBe('2026-04');
+      expect(new Headers(init?.headers).get('api-version')).toBe('2026-10');
       const body = requestPayload(init);
       if (body.query === 'query { account { id slug } }') {
         return Promise.resolve(
@@ -217,7 +310,7 @@ describe('mondayProvider', () => {
         code: 'oauth-code',
         redirectUri: 'https://timeline.test/api/integrations/monday/callback',
       }),
-    ).rejects.toThrow(/Query\.account/);
+    ).rejects.toThrow('monday_authorization_unavailable');
   });
 
   it('lists boards and WorkDocs as syncable resources', async () => {
@@ -352,9 +445,9 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          userId: 9603417,
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          userId: 9000051,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           columnId: 'status',
           columnType: 'color',
@@ -362,29 +455,29 @@ describe('mondayProvider', () => {
           value: { label: 'Done' },
           previousValue: { label: 'Working on it' },
           type: 'update_column_value',
-          triggerTime: '2026-06-25T09:15:03.429Z',
-          subscriptionId: 73760484,
-          triggerUuid: '645fc8d8709d35718f1ae00ceded91e9',
+          triggerTime: '2026-06-25T09:15:00.000Z',
+          subscriptionId: 90000041,
+          triggerUuid: '00000000000040008000000000000001',
         },
       },
     });
     const normalized = Array.isArray(result) ? { events: result, syncTasks: [] } : result;
 
     expect(normalized?.events[0]).toMatchObject({
-      dedupKey: 'monday:item:1771812698:1771812728:done:645fc8d8709d35718f1ae00ceded91e9',
+      dedupKey: 'monday:item:9000000101:9000000202:done:00000000000040008000000000000001',
       eventType: 'column.changed',
-      externalObjectId: '1771812728',
-      externalEventId: '645fc8d8709d35718f1ae00ceded91e9',
+      externalObjectId: '9000000202',
+      externalEventId: '00000000000040008000000000000001',
       objectMap: {
         type: 'task',
-        externalId: '1771812728',
+        externalId: '9000000202',
         status: 'done',
       },
       extra: {
-        monday_board_id: '1771812698',
-        monday_item_id: '1771812728',
-        monday_subscription_id: '73760484',
-        monday_trigger_uuid: '645fc8d8709d35718f1ae00ceded91e9',
+        monday_board_id: '9000000101',
+        monday_item_id: '9000000202',
+        monday_subscription_id: '90000041',
+        monday_trigger_uuid: '00000000000040008000000000000001',
       },
     });
     expect(normalized?.events[0]?.contentText).toContain('Column: Status');
@@ -394,7 +487,7 @@ describe('mondayProvider', () => {
         teamId: 'team-1',
         triggeredBy: 'webhook',
         resourceType: 'monday.item',
-        externalId: '1771812698:1771812728',
+        externalId: '9000000101:9000000202',
         surface: 'column.changed',
         reason: 'monday_item_webhook',
       },
@@ -406,14 +499,14 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          userId: 9603417,
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          userId: 9000051,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           updateId: 55,
           type: 'create_update',
-          triggerTime: '2026-06-25T09:15:03.429Z',
-          subscriptionId: 73760484,
+          triggerTime: '2026-06-25T09:15:00.000Z',
+          subscriptionId: 90000041,
           triggerUuid: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         },
       },
@@ -422,14 +515,14 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          userId: 9603417,
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          userId: 9000051,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           updateId: 55,
           type: 'edit_update',
-          triggerTime: '2026-06-25T09:20:03.429Z',
-          subscriptionId: 73760484,
+          triggerTime: '2026-06-25T09:20:00.000Z',
+          subscriptionId: 90000041,
           triggerUuid: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
         },
       },
@@ -437,10 +530,10 @@ describe('mondayProvider', () => {
     const createdEvents = Array.isArray(created) ? created : (created?.events ?? []);
     const editedEvents = Array.isArray(edited) ? edited : (edited?.events ?? []);
     expect(createdEvents[0]?.dedupKey).toBe(
-      'monday:update:1771812728:55:create_update:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      'monday:update:9000000202:55:create_update:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     );
     expect(editedEvents[0]?.dedupKey).toBe(
-      'monday:update:1771812728:55:edit_update:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      'monday:update:9000000202:55:edit_update:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
     );
     expect(editedEvents[0]?.dedupKey).not.toBe(createdEvents[0]?.dedupKey);
   });
@@ -450,13 +543,13 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          userId: 9603417,
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          userId: 9000051,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           type: 'item_archived',
-          triggerTime: '2026-06-25T09:15:03.429Z',
-          subscriptionId: 73760484,
+          triggerTime: '2026-06-25T09:15:00.000Z',
+          subscriptionId: 90000041,
           triggerUuid: 'cccccccccccccccccccccccccccccccc',
         },
       },
@@ -465,21 +558,21 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          userId: 9603417,
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          userId: 9000051,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           type: 'item_deleted',
-          triggerTime: '2026-06-25T09:16:03.429Z',
-          subscriptionId: 73760484,
+          triggerTime: '2026-06-25T09:16:00.000Z',
+          subscriptionId: 90000041,
           triggerUuid: 'dddddddddddddddddddddddddddddddd',
         },
       },
     });
     const archivedEvents = Array.isArray(archived) ? archived : (archived?.events ?? []);
     const deletedEvents = Array.isArray(deleted) ? deleted : (deleted?.events ?? []);
-    expect(archivedEvents[0]?.dedupKey).toBe('monday:item:1771812698:1771812728:archived');
-    expect(deletedEvents[0]?.dedupKey).toBe('monday:item:1771812698:1771812728:deleted');
+    expect(archivedEvents[0]?.dedupKey).toBe('monday:item:9000000101:9000000202:archived');
+    expect(deletedEvents[0]?.dedupKey).toBe('monday:item:9000000101:9000000202:deleted');
     expect(archivedEvents[0]?.objectMap).toMatchObject({ status: 'cancelled' });
     expect(deletedEvents[0]?.objectMap).toMatchObject({ status: 'cancelled' });
   });
@@ -489,9 +582,9 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          userId: 9603417,
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          userId: 9000051,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           columnId: 'person',
           columnType: 'multiple-person',
@@ -499,8 +592,8 @@ describe('mondayProvider', () => {
           value: { personsAndTeams: [{ id: 1, kind: 'person' }] },
           previousValue: null,
           type: 'update_column_value',
-          triggerTime: '2026-06-25T09:15:03.429Z',
-          subscriptionId: 73760484,
+          triggerTime: '2026-06-25T09:15:00.000Z',
+          subscriptionId: 90000041,
           triggerUuid: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
         },
       },
@@ -509,11 +602,11 @@ describe('mondayProvider', () => {
 
     expect(normalized?.events[0]).toMatchObject({
       dedupKey:
-        'monday:item:1771812698:1771812728:observed:update_column_value:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        'monday:item:9000000101:9000000202:observed:update_column_value:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
       eventType: 'column.changed',
       objectMap: {
         type: 'task',
-        externalId: '1771812728',
+        externalId: '9000000202',
       },
     });
     expect(normalized?.events[0]?.objectMap).not.toHaveProperty('status');
@@ -524,15 +617,15 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           columnId: 'person',
           columnType: 'multiple-person',
           columnTitle: 'Owner',
           value: { personsAndTeams: [{ id: 1, kind: 'person' }] },
           type: 'update_column_value',
-          triggerTime: '2026-06-25T09:15:03.429Z',
+          triggerTime: '2026-06-25T09:15:00.000Z',
           triggerUuid: 'owner-trigger-1',
         },
       },
@@ -541,15 +634,15 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           columnId: 'date',
           columnType: 'date',
           columnTitle: 'Due',
           value: { date: '2026-07-01' },
           type: 'update_column_value',
-          triggerTime: '2026-06-25T09:16:03.429Z',
+          triggerTime: '2026-06-25T09:16:00.000Z',
           triggerUuid: 'due-trigger-2',
         },
       },
@@ -558,15 +651,15 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           columnId: 'person',
           columnType: 'multiple-person',
           columnTitle: 'Owner',
           value: { personsAndTeams: [{ id: 1, kind: 'person' }] },
           type: 'update_column_value',
-          triggerTime: '2026-06-25T09:15:03.429Z',
+          triggerTime: '2026-06-25T09:15:00.000Z',
           triggerUuid: 'owner-trigger-1',
         },
       },
@@ -576,10 +669,10 @@ describe('mondayProvider', () => {
     const replayEvent =
       (Array.isArray(ownerReplay) ? ownerReplay[0] : ownerReplay?.events[0]) ?? null;
     expect(ownerEvent?.dedupKey).toBe(
-      'monday:item:1771812698:1771812728:observed:update_column_value:owner-trigger-1',
+      'monday:item:9000000101:9000000202:observed:update_column_value:owner-trigger-1',
     );
     expect(dueEvent?.dedupKey).toBe(
-      'monday:item:1771812698:1771812728:observed:update_column_value:due-trigger-2',
+      'monday:item:9000000101:9000000202:observed:update_column_value:due-trigger-2',
     );
     expect(dueEvent?.dedupKey).not.toBe(ownerEvent?.dedupKey);
     expect(replayEvent?.dedupKey).toBe(ownerEvent?.dedupKey);
@@ -588,9 +681,9 @@ describe('mondayProvider', () => {
   it('coalesces duplicate Monday status webhook deliveries with the same triggerUuid', async () => {
     const payload = {
       event: {
-        userId: 9603417,
-        boardId: 1771812698,
-        pulseId: 1771812728,
+        userId: 9000051,
+        boardId: 9000000101,
+        pulseId: 9000000202,
         pulseName: 'Launch checklist',
         columnId: 'status',
         columnType: 'color',
@@ -598,9 +691,9 @@ describe('mondayProvider', () => {
         value: { label: 'Done' },
         previousValue: { label: 'Working on it' },
         type: 'update_column_value',
-        triggerTime: '2026-06-25T09:15:03.429Z',
-        subscriptionId: 73760484,
-        triggerUuid: '645fc8d8709d35718f1ae00ceded91e9',
+        triggerTime: '2026-06-25T09:15:00.000Z',
+        subscriptionId: 90000041,
+        triggerUuid: '00000000000040008000000000000001',
       },
     };
     const first = await mondayProvider.handleWebhook?.({
@@ -614,7 +707,7 @@ describe('mondayProvider', () => {
     const firstEvent = (Array.isArray(first) ? first[0] : first?.events[0]) ?? null;
     const replayEvent = (Array.isArray(replay) ? replay[0] : replay?.events[0]) ?? null;
     expect(firstEvent?.dedupKey).toBe(
-      'monday:item:1771812698:1771812728:done:645fc8d8709d35718f1ae00ceded91e9',
+      'monday:item:9000000101:9000000202:done:00000000000040008000000000000001',
     );
     expect(replayEvent?.dedupKey).toBe(firstEvent?.dedupKey);
   });
@@ -624,8 +717,8 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           columnId: 'phase',
           columnType: 'color',
@@ -633,13 +726,13 @@ describe('mondayProvider', () => {
           value: { label: 'Done' },
           previousValue: { label: 'Working on it' },
           type: 'update_column_value',
-          triggerTime: '2026-06-25T09:15:03.429Z',
+          triggerTime: '2026-06-25T09:15:00.000Z',
           triggerUuid: 'phase-status-trigger',
         },
       },
     });
     const event = (Array.isArray(result) ? result[0] : result?.events[0]) ?? null;
-    expect(event?.dedupKey).toBe('monday:item:1771812698:1771812728:done:phase-status-trigger');
+    expect(event?.dedupKey).toBe('monday:item:9000000101:9000000202:done:phase-status-trigger');
     expect(event?.objectMap).toMatchObject({ status: 'done' });
   });
 
@@ -648,8 +741,8 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           columnId: 'status',
           columnType: 'color',
@@ -657,7 +750,7 @@ describe('mondayProvider', () => {
           value: { label: 'Done' },
           previousValue: { label: 'Working on it' },
           type: 'update_column_value',
-          triggerTime: '2026-06-25T09:15:03.429Z',
+          triggerTime: '2026-06-25T09:15:00.000Z',
           triggerUuid: 'to-done-1',
         },
       },
@@ -666,8 +759,8 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           columnId: 'status',
           columnType: 'color',
@@ -684,8 +777,8 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          boardId: 1771812698,
-          pulseId: 1771812728,
+          boardId: 9000000101,
+          pulseId: 9000000202,
           pulseName: 'Launch checklist',
           type: 'create_pulse',
           triggerTime: '2026-06-25T08:15:03.429Z',
@@ -696,9 +789,9 @@ describe('mondayProvider', () => {
     const doneEvent = (Array.isArray(toDone) ? toDone[0] : toDone?.events[0]) ?? null;
     const reopenEvent = (Array.isArray(reopen) ? reopen[0] : reopen?.events[0]) ?? null;
     const createEvent = (Array.isArray(firstOpen) ? firstOpen[0] : firstOpen?.events[0]) ?? null;
-    expect(createEvent?.dedupKey).toBe('monday:item:1771812698:1771812728:open');
-    expect(doneEvent?.dedupKey).toBe('monday:item:1771812698:1771812728:done:to-done-1');
-    expect(reopenEvent?.dedupKey).toBe('monday:item:1771812698:1771812728:in_progress:reopen-2');
+    expect(createEvent?.dedupKey).toBe('monday:item:9000000101:9000000202:open');
+    expect(doneEvent?.dedupKey).toBe('monday:item:9000000101:9000000202:done:to-done-1');
+    expect(reopenEvent?.dedupKey).toBe('monday:item:9000000101:9000000202:in_progress:reopen-2');
     expect(reopenEvent?.dedupKey).not.toBe(createEvent?.dedupKey);
   });
 
@@ -707,14 +800,14 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          boardId: 1772135370,
-          parentItemBoardId: 1771812698,
-          parentItemId: 1771812716,
-          pulseId: 1772139123,
+          boardId: 9000000103,
+          parentItemBoardId: 9000000101,
+          parentItemId: 9000000201,
+          pulseId: 9000000203,
           pulseName: 'sub-item',
           type: 'create_pulse',
           triggerTime: '2021-10-11T09:24:51.835Z',
-          subscriptionId: 73761697,
+          subscriptionId: 90000043,
           triggerUuid: 'subitem-trigger',
         },
       },
@@ -723,18 +816,18 @@ describe('mondayProvider', () => {
 
     expect(normalized.events[0]).toMatchObject({
       eventType: 'subitem.created',
-      externalObjectId: '1772139123',
+      externalObjectId: '9000000203',
       extra: {
-        monday_board_id: '1771812698',
-        monday_item_board_id: '1772135370',
-        monday_parent_item_id: '1771812716',
+        monday_board_id: '9000000101',
+        monday_item_board_id: '9000000103',
+        monday_parent_item_id: '9000000201',
       },
       objectMap: {
         metadata: {
           monday_record_kind: 'subitem',
-          monday_board_id: '1771812698',
-          monday_item_board_id: '1772135370',
-          monday_parent_item_id: '1771812716',
+          monday_board_id: '9000000101',
+          monday_item_board_id: '9000000103',
+          monday_parent_item_id: '9000000201',
         },
       },
     });
@@ -744,7 +837,7 @@ describe('mondayProvider', () => {
         teamId: 'team-1',
         triggeredBy: 'webhook',
         resourceType: 'monday.item',
-        externalId: '1771812698:1772139123',
+        externalId: '9000000101:9000000203',
         surface: 'subitem.created',
         reason: 'monday_item_webhook',
       },
@@ -756,18 +849,18 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          boardId: 1772135370,
-          parentItemBoardId: 1771812698,
-          parentItemId: 1771812716,
-          pulseId: 1772139123,
+          boardId: 9000000103,
+          parentItemBoardId: 9000000101,
+          parentItemId: 9000000201,
+          pulseId: 9000000203,
           pulseName: 'sub-item',
-          updateId: 1772140001,
+          updateId: 9000000204,
           replyId: null,
           body: '<p>Subitem update</p>',
           textBody: 'Subitem update',
           type: 'create_subitem_update',
           triggerTime: '2021-10-11T09:24:51.835Z',
-          subscriptionId: 73761697,
+          subscriptionId: 90000043,
           triggerUuid: 'subitem-update-trigger',
         },
       },
@@ -777,10 +870,10 @@ describe('mondayProvider', () => {
     expect(normalized.events[0]).toMatchObject({
       eventType: 'update.created',
       extra: {
-        monday_board_id: '1771812698',
-        monday_item_board_id: '1772135370',
-        monday_parent_item_id: '1771812716',
-        monday_update_id: '1772140001',
+        monday_board_id: '9000000101',
+        monday_item_board_id: '9000000103',
+        monday_parent_item_id: '9000000201',
+        monday_update_id: '9000000204',
         monday_webhook_type: 'create_subitem_update',
       },
     });
@@ -790,7 +883,7 @@ describe('mondayProvider', () => {
         teamId: 'team-1',
         triggeredBy: 'webhook',
         resourceType: 'monday.item',
-        externalId: '1771812698:1772139123:1772140001',
+        externalId: '9000000101:9000000203:9000000204',
         surface: 'update.created',
         reason: 'monday_item_webhook',
       },
@@ -803,27 +896,27 @@ describe('mondayProvider', () => {
           const body = requestPayload(init);
           expect(body.query).toContain('updates(ids: $updateIds)');
           expect(body.variables).toEqual({
-            itemIds: ['1772139123'],
-            updateIds: ['1772140001'],
+            itemIds: ['9000000203'],
+            updateIds: ['9000000204'],
           });
           return Promise.resolve(
             jsonResponse({
               data: {
                 items: [
                   {
-                    id: '1772139123',
+                    id: '9000000203',
                     name: 'sub-item',
                     updated_at: '2021-10-11T09:24:51.835Z',
-                    board: { id: '1772135370', name: 'Subitems of Pipeline', columns: [] },
+                    board: { id: '9000000103', name: 'Subitems of Pipeline', columns: [] },
                     parent_item: {
-                      id: '1771812716',
+                      id: '9000000201',
                       name: 'parent item',
-                      board: { id: '1771812698', name: 'Pipeline', columns: [] },
+                      board: { id: '9000000101', name: 'Pipeline', columns: [] },
                     },
                     column_values: [],
                     updates: [
                       {
-                        id: '1772140001',
+                        id: '9000000204',
                         body: '<p>Subitem update</p>',
                         text_body: 'Subitem update',
                         created_at: '2021-10-11T09:24:51.835Z',
@@ -853,7 +946,7 @@ describe('mondayProvider', () => {
     await mondayProvider.incrementalSync({
       integration: { id: 'integration-1' } as never,
       tokens: { access_token: 'token' },
-      selections: [{ kind: 'monday.board', externalId: '1771812698' }],
+      selections: [{ kind: 'monday.board', externalId: '9000000101' }],
       target,
       ctx,
     });
@@ -865,18 +958,18 @@ describe('mondayProvider', () => {
         }),
         expect.objectContaining({
           eventType: 'update.created',
-          externalEventId: '1772140001',
+          externalEventId: '9000000204',
         }),
       ]),
     );
     expect(events.find((event) => event.eventType === 'subitem.updated')?.extra).toMatchObject({
-      monday_board_id: '1771812698',
-      monday_item_board_id: '1772135370',
+      monday_board_id: '9000000101',
+      monday_item_board_id: '9000000103',
     });
-    expect(events.find((event) => event.externalEventId === '1772140001')?.extra).toMatchObject({
-      monday_board_id: '1771812698',
-      monday_item_board_id: '1772135370',
-      monday_update_id: '1772140001',
+    expect(events.find((event) => event.externalEventId === '9000000204')?.extra).toMatchObject({
+      monday_board_id: '9000000101',
+      monday_item_board_id: '9000000103',
+      monday_update_id: '9000000204',
       monday_conversation_operation: 'created',
     });
   });
@@ -886,14 +979,14 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          boardId: 1771812698,
-          pulseId: 1771812728,
-          updateId: 1190616585,
+          boardId: 9000000101,
+          pulseId: 9000000202,
+          updateId: 9000000301,
           body: '<p>The removed update still has a body in Monday’s payload.</p>',
           textBody: 'The removed update still has a body in Monday’s payload.',
           type: 'delete_update',
           triggerTime: '2021-10-11T09:18:57.368Z',
-          subscriptionId: 73760983,
+          subscriptionId: 90000042,
           triggerUuid: 'deleted-update-trigger',
         },
       },
@@ -905,13 +998,13 @@ describe('mondayProvider', () => {
         eventType: 'update.deleted',
         sourceTombstone: {
           kind: 'monday_conversation',
-          updateId: '1190616585',
+          updateId: '9000000301',
           reason: 'monday_update_deleted_at_source',
         },
       }),
     ]);
     expect(normalized.events[0]?.extra).toMatchObject({
-      monday_update_id: '1190616585',
+      monday_update_id: '9000000301',
       monday_reply_id: null,
       monday_webhook_type: 'delete_update',
     });
@@ -922,14 +1015,14 @@ describe('mondayProvider', () => {
       integration: { id: 'integration-1', teamId: 'team-1' } as never,
       payload: {
         event: {
-          boardId: 1771812698,
-          pulseId: 1771812728,
-          updateId: 1190616585,
-          replyId: 1190616586,
+          boardId: 9000000101,
+          pulseId: 9000000202,
+          updateId: 9000000301,
+          replyId: 9000000302,
           body: '<p>The removed reply still has a body in Monday’s payload.</p>',
           type: 'delete_update',
           triggerTime: '2021-10-11T09:19:57.368Z',
-          subscriptionId: 73760983,
+          subscriptionId: 90000042,
           triggerUuid: 'deleted-reply-trigger',
         },
       },
@@ -942,8 +1035,8 @@ describe('mondayProvider', () => {
         eventType: 'reply.deleted',
         sourceTombstone: {
           kind: 'monday_conversation',
-          updateId: '1190616585',
-          replyId: '1190616586',
+          updateId: '9000000301',
+          replyId: '9000000302',
           reason: 'monday_reply_deleted_at_source',
         },
       }),
@@ -1485,6 +1578,7 @@ describe('mondayProvider', () => {
               {
                 message:
                   "Unauthorized to load field 'Query.boards.workspace', Reason: missing required scopes.",
+                extensions: { code: 'missingRequiredPermissions' },
               },
             ],
           }),
@@ -1657,6 +1751,7 @@ describe('mondayProvider', () => {
               {
                 message:
                   "Unauthorized to load field 'Query.boards.workspace', Reason: missing required scopes.",
+                extensions: { code: 'missingRequiredPermissions' },
               },
             ],
           }),
@@ -2477,7 +2572,7 @@ describe('mondayProvider', () => {
       {
         resource: 'monday.board:board-1',
         surface: 'board',
-        error: 'Monday GraphQL errors: Board access was revoked',
+        error: 'Monday access revoked',
       },
     ]);
     const events = (ctx.writeEvents.mock.calls[0]?.[0] ?? []) as IntegrationEvent[];

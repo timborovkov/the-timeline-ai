@@ -15,7 +15,7 @@ import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 const SITE_URL = 'https://thetimeline.cc';
 
 describe('use-case and product-tour public documents', () => {
-  it('registers the hub, six use cases, and product tour for sitemap and LLM discovery', () => {
+  it('registers the hub, five use cases, and product tour for sitemap and LLM discovery', () => {
     expect(USE_CASE_PUBLIC_DOCUMENTS.documents.map((document) => document.canonicalPath)).toEqual([
       USE_CASE_HUB.route,
       ...USE_CASES.map((useCase) => useCase.route),
@@ -40,9 +40,21 @@ describe('use-case and product-tour public documents', () => {
     const full = buildLlmsFullTxt({ registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL });
 
     expect(compact).toContain('## Use cases');
-    expect(compact).toContain(`[Use cases](${SITE_URL}/use-cases)`);
-    expect(compact).toContain(`[Product tour](${SITE_URL}/product-tour)`);
-    expect(compact).toContain('shared work memory');
-    expect(full).toContain(`URL: ${SITE_URL}/use-cases/work-record`);
+    expect(compact).toContain(`[Use cases](${SITE_URL}/use-cases.md)`);
+    expect(compact).toContain(`[Product tour](${SITE_URL}/product-tour.md)`);
+    expect(compact).not.toContain(`${SITE_URL}/features.md`);
+    expect(full).toContain('Open a view when you need it');
+    expect(full).not.toContain(`URL: ${SITE_URL}/features`);
+    expect(full).toContain(`URL: ${SITE_URL}/use-cases/customer-context`);
+    for (const retiredPath of [
+      '/use-cases/work-record',
+      '/use-cases/crm',
+      '/features',
+      '/use-cases/work-history',
+      '/solutions/client-project-handoffs',
+    ]) {
+      expect(compact).not.toContain(`${SITE_URL}${retiredPath}`);
+      expect(full).not.toContain(`${SITE_URL}${retiredPath}`);
+    }
   });
 });

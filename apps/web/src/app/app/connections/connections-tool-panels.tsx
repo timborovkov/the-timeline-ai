@@ -1,12 +1,11 @@
 'use client';
 
-import { ExternalLink, KeyRound, ScrollText, Server, Webhook, Wrench } from 'lucide-react';
+import { ExternalLink, KeyRound, ScrollText, Webhook, Wrench } from 'lucide-react';
 import Link from 'next/link';
 import { type MouseEvent, type ReactNode } from 'react';
 
 import type { ConnectionsToolSheet } from '@/app/app/connections/connection-directory';
 import {
-  agentMcpAccessMatchesQuery,
   openConnectionsPanel,
   filterByDirectoryQuery,
 } from '@/app/app/connections/connection-directory';
@@ -20,9 +19,6 @@ import { CollectionRow } from '@/components/collections/collection-row';
 import { CollectionStatus } from '@/components/collections/collection-status';
 import { EmptyState } from '@/components/empty-state';
 import { IngestWebhooksUi } from '@/components/integrations/ingest-webhooks';
-import { McpCatalog } from '@/components/integrations/mcp-catalog';
-import { AddCustomMcpServerLauncher, McpServersUi } from '@/components/integrations/mcp-servers';
-import { ProviderLogo } from '@/components/provider-logo';
 import { ItemActionGroup } from '@/components/ui/item-actions';
 import {
   Sheet,
@@ -33,7 +29,6 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 
-type McpCatalogEntry = IntegrationsPageModel['mcpCatalogAvailable'][number];
 type StatusTone = 'neutral' | 'success' | 'danger';
 
 function ToolGlyph({ children }: { children: ReactNode }) {
@@ -138,79 +133,41 @@ function ToolSheetChrome({
   );
 }
 
-function agentMcpStatus(servers: IntegrationsPageModel['mcpServerRows']): {
-  label: string;
-  tone: StatusTone;
-} {
-  if (servers.some((server) => Boolean(server.lastError))) {
-    return { label: 'Needs attention', tone: 'danger' };
-  }
-  if (servers.length > 0) {
-    return { label: `${String(servers.length)} connected`, tone: 'success' };
-  }
-  return { label: 'Not connected', tone: 'neutral' };
-}
-
 export function ConnectionsAgentTools({
   isAdmin,
-  mcpServers,
-  connectable,
-  comingSoon,
   query,
   selectedId,
   onOpenSheet,
 }: {
   isAdmin: boolean;
-  mcpServers: IntegrationsPageModel['mcpServerRows'];
-  connectable: McpCatalogEntry[];
-  comingSoon: McpCatalogEntry[];
   query: string;
   selectedId: string | null;
   onOpenSheet: (sheet: ConnectionsToolSheet) => void;
 }) {
-  const mcpStatus = agentMcpStatus(mcpServers);
-  const accessRows = [
-    {
-      id: 'agent-mcp',
-      label: 'Agent MCP servers',
-      description: 'Catalog tools and custom servers the agent can call.',
-      statusLabel: mcpStatus.label,
-      statusTone: mcpStatus.tone,
-      glyph: <Server aria-hidden="true" className="size-3.5" />,
-      onOpen: () => {
-        onOpenSheet('agent-mcp');
-      },
-    },
-    ...(isAdmin
-      ? [
-          {
-            id: 'timeline-mcp',
-            label: 'Timeline MCP endpoint',
-            description: 'Let Claude, Cursor, or Codex read this team through MCP.',
-            statusLabel: 'Ready',
-            statusTone: 'neutral' as const,
-            glyph: <KeyRound aria-hidden="true" className="size-3.5" />,
-            onOpen: () => {
-              onOpenSheet('timeline-mcp');
-            },
+  const accessRows = isAdmin
+    ? [
+        {
+          id: 'timeline-mcp',
+          label: 'Timeline MCP endpoint',
+          description: 'Let Claude, Cursor, or Codex read this team through MCP.',
+          statusLabel: 'Ready',
+          statusTone: 'neutral' as const,
+          glyph: <KeyRound aria-hidden="true" className="size-3.5" />,
+          onOpen: () => {
+            onOpenSheet('timeline-mcp');
           },
-        ]
-      : []),
-  ];
-  const visibleAccess = accessRows.filter((row) => {
-    if (filterByDirectoryQuery([row], query).length > 0) return true;
-    return (
-      row.id === 'agent-mcp' &&
-      agentMcpAccessMatchesQuery({
-        query,
-        connectable,
-        servers: mcpServers,
-      })
-    );
-  });
-  const visibleComingSoon = filterByDirectoryQuery(comingSoon, query);
+        },
+      ]
+    : [];
+  const visibleAccess = filterByDirectoryQuery(accessRows, query);
+  const connectedAgents = {
+    id: 'connected-agents',
+    label: 'Connected agents',
+    description: 'Review approved AI apps and revoke their access.',
+  };
+  const showConnectedAgents = filterByDirectoryQuery([connectedAgents], query).length > 0;
 
-  if (visibleAccess.length === 0 && visibleComingSoon.length === 0) {
+  if (!showConnectedAgents && visibleAccess.length === 0) {
     return (
       <ConnectionsEmptyHint>
         {query.trim() ? 'No matching tools.' : 'No agent tools yet.'}
@@ -220,8 +177,21 @@ export function ConnectionsAgentTools({
 
   return (
     <div className="[&>section+section]:-mt-px">
-      {visibleAccess.length > 0 ? (
-        <CollectionGroup count={visibleAccess.length} title="Agent access">
+      {visibleAccess.length > 0 || showConnectedAgents ? (
+        <CollectionGroup
+          count={visibleAccess.length + Number(showConnectedAgents)}
+          title="Agent access"
+        >
+          {showConnectedAgents ? (
+            <ToolRow
+              id={connectedAgents.id}
+              title={connectedAgents.label}
+              description={connectedAgents.description}
+              actionLabel="Manage"
+              href="/app/connect-agent#connected-agents"
+              glyph={<KeyRound aria-hidden="true" className="size-3.5" />}
+            />
+          ) : null}
           {visibleAccess.map((row) => (
             <ToolRow
               key={row.id}
@@ -235,32 +205,6 @@ export function ConnectionsAgentTools({
               glyph={row.glyph}
               onOpen={row.onOpen}
             />
-          ))}
-        </CollectionGroup>
-      ) : null}
-
-      {visibleComingSoon.length > 0 ? (
-        <CollectionGroup
-          key={query.trim() ? 'search' : 'browse'}
-          count={visibleComingSoon.length}
-          title="Coming soon"
-          defaultOpen={Boolean(query.trim())}
-        >
-          {visibleComingSoon.map((entry) => (
-            <div key={entry.id} id={entry.id} className="scroll-mt-24">
-              <CollectionRow className="opacity-80">
-                <CollectionRow.Leading>
-                  <ProviderLogo src={entry.logo} />
-                </CollectionRow.Leading>
-                <CollectionRow.Title>{entry.label}</CollectionRow.Title>
-                <CollectionRow.Context title={entry.description}>
-                  {entry.description}
-                </CollectionRow.Context>
-                <CollectionRow.Metadata>
-                  <CollectionStatus value="coming_soon" label="Coming soon" tone="neutral" />
-                </CollectionRow.Metadata>
-              </CollectionRow>
-            </div>
           ))}
         </CollectionGroup>
       ) : null}
@@ -400,67 +344,16 @@ export function ConnectionsToolSheets({
   openSheet,
   onOpenChange,
   isAdmin,
-  mcpServers,
-  mcpCatalog,
   webhooks,
 }: {
   openSheet: ConnectionsToolSheet | null;
   onOpenChange: (open: boolean) => void;
   isAdmin: boolean;
-  mcpServers: IntegrationsPageModel['mcpServerRows'];
-  mcpCatalog: McpCatalogEntry[];
   webhooks: IntegrationsPageModel['ingestWebhookList'];
 }) {
   return (
     <Sheet open={openSheet !== null} onOpenChange={onOpenChange}>
       <SheetContent>
-        {openSheet === 'agent-mcp' ? (
-          <>
-            <ToolSheetChrome
-              title="Agent MCP servers"
-              description="MCP servers give the agent live tool access. Successful results from team-shared servers are captured as team-visible evidence; personal-server results stay private to the owner."
-              glyph={<Server aria-hidden="true" className="size-3.5" />}
-            />
-            <SheetBody className="space-y-6">
-              {isAdmin ? (
-                <div className="flex justify-end">
-                  <AddCustomMcpServerLauncher
-                    ownership="team"
-                    variant="outline"
-                    label="Add custom"
-                  />
-                </div>
-              ) : null}
-              {mcpServers.length > 0 ? (
-                <McpServersUi hideAddButton servers={mcpServers} />
-              ) : (
-                <p className="text-sm text-fg-muted">
-                  No custom servers connected. Choose a tool from the catalog or add your own
-                  server.
-                </p>
-              )}
-              {mcpCatalog.length > 0 ? (
-                <section className="space-y-2">
-                  <h3 className="text-xs font-medium text-fg-muted">Catalog</h3>
-                  <McpCatalog
-                    localConnectionsEnabled={false}
-                    entries={mcpCatalog.map((entry) => ({
-                      id: entry.id,
-                      label: entry.label,
-                      description: entry.description,
-                      logo: entry.logo,
-                      category: entry.category,
-                      authType: entry.mcpAuthType ?? null,
-                      authHint: entry.mcpAuthHint ?? null,
-                      status: entry.status,
-                      ingestStatus: entry.ingestStatus,
-                    }))}
-                  />
-                </section>
-              ) : null}
-            </SheetBody>
-          </>
-        ) : null}
         {openSheet === 'timeline-mcp' ? (
           <>
             <ToolSheetChrome

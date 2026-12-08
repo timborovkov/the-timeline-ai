@@ -1,13 +1,13 @@
 import styles from '@/app/(landing)/home.module.css';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
-const ACME_EVENTS = PUBLIC_DEMO_STORY.landing.events;
+const LOGIN_EVENTS = PUBLIC_DEMO_STORY.landing.events;
 export function CitedAnswer() {
   return (
     <div className={styles.answerLayout} data-home-panel-motion>
       <article className={styles.answerWindow}>
         <div className={styles.answerBar}>
           <span>/ask / Acme rollout</span>
-          <span>5 sources linked</span>
+          <span>{LOGIN_EVENTS.length} sources linked</span>
         </div>
         <div className={styles.question}>
           <span>You</span>
@@ -17,12 +17,11 @@ export function CitedAnswer() {
           <span>Timeline</span>
           <h3>The new importer merged. Backfill validation is still open.</h3>
           <p>
-            Maya requested a migration handoff <Citation id="01" label="Telegram group message" />.
-            The team agreed to keep the old importer until backfill validation passes{' '}
-            <Citation id="02" label="Slack decision" />. The new implementation merged{' '}
-            <Citation id="04" label="GitHub pull request" />, while the validation task remains open{' '}
-            <Citation id="03" label="Linear validation task" />. Priya owns that check and Friday’s
-            review <Citation id="05" label="Timeline Document Drive checklist" />.
+            The team agreed to keep the old importer until backfill validation passes
+            <Citation id="01" label="Slack decision" />. Priya planned that check for Friday
+            <Citation id="02" label="rollout review meeting" />. The new implementation merged
+            <Citation id="03" label="GitHub pull request" />. Completed validation still needs its
+            own evidence.
           </p>
         </div>
         <div className={styles.answerFooter}>
@@ -33,10 +32,10 @@ export function CitedAnswer() {
       <section className={styles.receiptLedger} aria-labelledby="receipt-ledger-title">
         <header className={styles.ledgerTitle}>
           <span id="receipt-ledger-title">Sources behind this answer</span>
-          <span>5 sources</span>
+          <span>{LOGIN_EVENTS.length} sources</span>
         </header>
         <ol>
-          {ACME_EVENTS.map((event) => (
+          {LOGIN_EVENTS.map((event) => (
             <li key={event.id}>
               <div className={styles.sourceCard}>
                 <span>[{event.id}]</span>

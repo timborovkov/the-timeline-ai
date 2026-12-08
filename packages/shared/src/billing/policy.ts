@@ -1,10 +1,22 @@
 import {
+  BILLING_EUR_PER_USD,
   FREE_ALLOWANCES,
+  FREE_MONTHLY_USAGE_CENTS,
+  OVERAGE_RATES,
   PLAN_CATALOG,
-  storageChargeCents,
   type BillingMeterId,
   type BillingPlanId,
 } from '#src/billing/catalog.js';
+
+export function freeIncludedUsageRemainingCents(meters: {
+  ai?: { nativeUnits?: number; customerChargeCents?: number } | null | undefined;
+  recall_minutes?: { nativeUnits: number } | null | undefined;
+}): number {
+  const aiCents = meters.ai?.nativeUnits ?? meters.ai?.customerChargeCents ?? 0;
+  const captureCents =
+    (meters.recall_minutes?.nativeUnits ?? 0) * OVERAGE_RATES.recallCentsPerMinute;
+  return Math.max(0, FREE_MONTHLY_USAGE_CENTS - aiCents / BILLING_EUR_PER_USD - captureCents);
+}
 
 export interface FreeAllowanceRemaining {
   aiChargeCents: number;
@@ -12,6 +24,7 @@ export interface FreeAllowanceRemaining {
   emailUnits: number;
   storageGb: number;
   acceptedSources: number;
+  includedUsageCents?: number;
 }
 
 export function freeAllowanceRemaining(meters: {
@@ -37,6 +50,18 @@ export function freeAllowanceRemaining(meters: {
   };
 }
 
+/** Keep infrastructure measurement independent of customer usage charges. */
+export function bundledInfrastructureMeter(
+  planId: BillingPlanId,
+  meterId: BillingMeterId,
+  paidPlanBundlesInfrastructure: boolean,
+): boolean {
+  return (
+    (planId === 'free' || paidPlanBundlesInfrastructure) &&
+    (meterId === 'accepted_sources' || meterId === 'storage_gb_month' || meterId === 'email_units')
+  );
+}
+
 const EXHAUSTED_FREE_ALLOWANCE_LABELS = [
   ['aiChargeCents', 'AI'],
   ['recallMinutes', 'Meeting'],
@@ -50,6 +75,9 @@ const EXHAUSTED_FREE_ALLOWANCE_LABELS = [
  * still has room. The workspace pause flag stays false until all five are gone.
  */
 export function exhaustedFreeAllowanceNotice(remaining: FreeAllowanceRemaining): string | null {
+  if (remaining.includedUsageCents !== undefined) {
+    return remaining.includedUsageCents <= 0 ? 'Included usage used up.' : null;
+  }
   const names = EXHAUSTED_FREE_ALLOWANCE_LABELS.filter(([key]) => remaining[key] <= 0).map(
     ([, label]) => label,
   );
@@ -61,6 +89,7 @@ export function exhaustedFreeAllowanceNotice(remaining: FreeAllowanceRemaining):
 
 /** True only when every Free native floor is gone — not a single exhausted meter. */
 export function allFreeAllowancesExhausted(remaining: FreeAllowanceRemaining): boolean {
+  if (remaining.includedUsageCents !== undefined) return remaining.includedUsageCents <= 0;
   return (
     remaining.aiChargeCents <= 0 &&
     remaining.recallMinutes <= 0 &&
@@ -74,26 +103,19 @@ export function allFreeAllowancesExhausted(remaining: FreeAllowanceRemaining): b
 export function billingStateAllowsReservation(billingState: string): boolean {
   return (
     billingState === 'free' ||
-    billingState === 'payg_active' ||
     billingState === 'team_active' ||
-    billingState === 'business_active' ||
     billingState === 'enterprise_active' ||
     billingState === 'grace'
   );
 }
 
-export type PaidActiveBillingState =
-  'payg_active' | 'team_active' | 'business_active' | 'enterprise_active';
+export type PaidActiveBillingState = 'team_active' | 'enterprise_active';
 
 /** Active commercial state for a paid plan. Free / unknown plans return null. */
 export function billingStateForPaidPlan(planId: BillingPlanId): PaidActiveBillingState | null {
   switch (planId) {
-    case 'payg':
-      return 'payg_active';
     case 'team':
       return 'team_active';
-    case 'business':
-      return 'business_active';
     case 'enterprise':
       return 'enterprise_active';
     default:
@@ -140,9 +162,11 @@ export function costBearingPausedFromAccount(input: {
 }): boolean {
   if (!billingStateAllowsReservation(input.billingState)) return true;
   const allFreeGone = allFreeAllowancesExhausted(input.freeRemaining);
-  if (input.planId === 'free') return allFreeGone;
+  if (input.planId === 'free')
+    return input.freeRemaining.includedUsageCents === undefined
+      ? allFreeGone
+      : input.freeRemaining.includedUsageCents <= 0;
   if (input.shadowBilling || input.billingState === 'enterprise_active') return false;
-  if (input.planId === 'payg' && !allFreeGone) return false;
   if (input.spendCapCents <= 0 || input.meteredSpendCents >= input.spendCapCents) return true;
   return false;
 }
@@ -156,7 +180,7 @@ export function freeAllowanceConsumedForMeter(
   switch (meterId) {
     case 'ai':
       return {
-        // Gross AI cents live on nativeUnits. PAYG customerChargeCents is
+        // Gross AI cents live on nativeUnits. customerChargeCents is
         // post-floor overage and would otherwise reset the Free floor every call.
         consumed: Math.max(meters.ai?.nativeUnits ?? 0, meters.ai?.customerChargeCents ?? 0),
         limit: FREE_ALLOWANCES.aiChargeCents,
@@ -189,15 +213,4 @@ export function freeAllowanceConsumedForMeter(
     case 'member_days':
       return null;
   }
-}
-
-/** Retail euro value of the monthly Free native floor (for overage display). */
-export function freeAllowanceFloorCents(): number {
-  return (
-    FREE_ALLOWANCES.aiChargeCents +
-    FREE_ALLOWANCES.recallMinutes * 3 +
-    Math.round((FREE_ALLOWANCES.emailUnits * 250) / 1000) +
-    storageChargeCents(FREE_ALLOWANCES.storageGb) +
-    Math.round((FREE_ALLOWANCES.acceptedSources * 50) / 1000)
-  );
 }

@@ -13,6 +13,7 @@ import {
   telegramUsers,
   telegramUserTeams,
 } from '@timeline/db';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { and, asc, desc, eq, inArray, isNull, ne, notExists, sql } from 'drizzle-orm';
 
 import { askAgent, TEAM_BOT_ACTOR_USER_ID, type AskAgentDeps } from '#src/agent/ask.js';
@@ -194,14 +195,31 @@ interface GroupContext extends DispatcherDeps {
   binding: { teamId: string; boundByUserId: string | null } | null;
 }
 
+class TelegramCommandOutcomeUnknown extends Error {
+  constructor(error: unknown) {
+    super('telegram_command_outcome_unknown', { cause: redactConversationError(error) });
+  }
+}
+
+async function dispatchTelegramCommand(name: string, run: () => Promise<void>): Promise<void> {
+  // Ask admission and note capture have their own durable deduplication. Other
+  // commands may already have mutated routing/history before a reply fails.
+  if (name === '/ask' || name === '/note') return run();
+  try {
+    await run();
+  } catch (error) {
+    throw new TelegramCommandOutcomeUnknown(error);
+  }
+}
+
 /**
- * Entry point: dispatch a single Telegram update. Never throws — errors are
- * logged and swallowed so Telegram does not retry the webhook indefinitely.
+ * Invalid updates are acknowledged; infrastructure failures remain retryable.
+ * Capture deduplication and the separate paid-answer claim handle redelivery.
  */
 export async function handleUpdate(
   deps: DispatcherDeps,
   rawUpdate: unknown,
-): Promise<{ ok: boolean }> {
+): Promise<{ ok: boolean; retryable?: boolean }> {
   const parsed = tgUpdateSchema.safeParse(rawUpdate);
   if (!parsed.success) return { ok: false };
   const update: TgUpdate = parsed.data;
@@ -237,7 +255,8 @@ export async function handleUpdate(
     }
   } catch (err) {
     log.error({ err: redactConversationError(err) }, 'dispatch failed');
-    return { ok: false };
+    if (err instanceof TelegramCommandOutcomeUnknown) return { ok: false };
+    return { ok: false, retryable: true };
   }
   return { ok: true };
 }
@@ -369,7 +388,7 @@ async function handleDm(ctx: DmContext, isEdit: boolean): Promise<void> {
   const text = ctx.message.text ?? ctx.message.caption ?? '';
   const command = parseCommand(text);
   if (command && !isEdit) {
-    await dispatchCommand(ctx, command);
+    await dispatchTelegramCommand(command.name, () => dispatchCommand(ctx, command));
     return;
   }
   // Explicit notes remain editable capture records. Other edited commands
@@ -1126,7 +1145,6 @@ async function runAskInner(input: RunAskInput): Promise<void> {
       },
       {
         ...input.agentDeps,
-        ...(input.trustedTeamActor ? { includeMcpTools: true } : {}),
         onToolError: input.onAgentToolError,
         onAgentError: input.onAgentError,
         sanitizeError: redactConversationError,
@@ -1470,7 +1488,7 @@ async function handleGroup(ctx: GroupContext, isEdit: boolean): Promise<void> {
   const text = ctx.message.text ?? ctx.message.caption ?? '';
   const command = parseCommand(text);
   if (command && !isEdit) {
-    await dispatchGroupCommand(ctx, command);
+    await dispatchTelegramCommand(command.name, () => dispatchGroupCommand(ctx, command));
     return;
   }
   if (isEdit && command) return;
@@ -2011,7 +2029,7 @@ async function insertEvent(
 ): Promise<{
   id: string;
   teamId: string;
-  visibility: 'private' | 'team' | 'specific_users';
+  visibility: EventVisibility;
   visibilityUserIds: string[] | null;
   visibilityOwnerUserId: string | null;
 } | null> {
@@ -2127,7 +2145,7 @@ async function insertEvent(
   async function insertRawEvent(tx: DbOrTx): Promise<{
     id: string;
     teamId: string;
-    visibility: 'private' | 'team' | 'specific_users';
+    visibility: EventVisibility;
     visibilityUserIds: string[] | null;
     visibilityOwnerUserId: string | null;
   } | null> {
@@ -2566,7 +2584,7 @@ async function ingestTelegramDocumentAttachment(
     id: string;
     teamId: string;
     authorUserId: string | null;
-    visibility: 'private' | 'team' | 'specific_users';
+    visibility: EventVisibility;
     visibilityUserIds: string[] | null;
     visibilityOwnerUserId: string | null;
   } | null,
@@ -2910,7 +2928,7 @@ async function findEventByUpdateId(
 ): Promise<{
   id: string;
   teamId: string;
-  visibility: 'private' | 'team' | 'specific_users';
+  visibility: EventVisibility;
   visibilityUserIds: string[] | null;
   visibilityOwnerUserId: string | null;
 } | null> {

@@ -108,10 +108,6 @@ function sortDirectoryProviders(providers: readonly DirectoryProvider[]): Direct
     .map((entry) => entry.provider);
 }
 
-function nativeKey(value: string): string {
-  return value.trim().toLowerCase();
-}
-
 export function providerRowStatus(input: {
   attention: boolean;
   teamSyncing: boolean;
@@ -149,56 +145,6 @@ function providerNeedsReconnect(
         (item) => item.category === 'needs_reconnect' || item.category === 'access_revoked',
       ),
   );
-}
-
-function matchingNativeProviderId(
-  name: string,
-  catalog: IntegrationsPageModel['nativeCatalog'],
-): string | null {
-  const key = nativeKey(name);
-  return (
-    catalog.find((provider) => nativeKey(provider.id) === key || nativeKey(provider.label) === key)
-      ?.id ?? null
-  );
-}
-
-export function partitionMcpCatalog<T extends { id: string; label: string }>(
-  entries: readonly T[],
-  catalog: IntegrationsPageModel['nativeCatalog'],
-): { advanced: T[]; byProviderId: Map<string, T[]> } {
-  const byProviderId = new Map<string, T[]>();
-  const advanced: T[] = [];
-  for (const entry of entries) {
-    const providerId =
-      matchingNativeProviderId(entry.id, catalog) ?? matchingNativeProviderId(entry.label, catalog);
-    if (!providerId) {
-      advanced.push(entry);
-      continue;
-    }
-    const current = byProviderId.get(providerId) ?? [];
-    current.push(entry);
-    byProviderId.set(providerId, current);
-  }
-  return { advanced, byProviderId };
-}
-
-export function partitionMcpServers<T extends { name: string }>(
-  servers: readonly T[],
-  catalog: IntegrationsPageModel['nativeCatalog'],
-): { advanced: T[]; byProviderId: Map<string, T[]> } {
-  const byProviderId = new Map<string, T[]>();
-  const advanced: T[] = [];
-  for (const server of servers) {
-    const providerId = matchingNativeProviderId(server.name, catalog);
-    if (!providerId) {
-      advanced.push(server);
-      continue;
-    }
-    const current = byProviderId.get(providerId) ?? [];
-    current.push(server);
-    byProviderId.set(providerId, current);
-  }
-  return { advanced, byProviderId };
 }
 
 function captureProviderEntry(
@@ -242,10 +188,6 @@ export function buildDirectoryProviders(input: {
 } {
   const connected: DirectoryProvider[] = [];
   const available: DirectoryProvider[] = [];
-  const mcpByProvider = partitionMcpServers(
-    input.model.mcpServerRows,
-    input.model.nativeCatalog,
-  ).byProviderId;
   for (const provider of input.model.nativeCatalog) {
     const providerRows = input.model.connectedRows.filter((row) => row.provider === provider.id);
     const owned = input.model.ownedConnections.filter((row) => row.provider === provider.id);
@@ -253,26 +195,16 @@ export function buildDirectoryProviders(input: {
       (row) => row.connection.provider === provider.id,
     );
     const slackCapture = provider.id === 'slack' && input.slackConnections > 0;
-    // Keep MCP-only providers accessible: a custom MCP server named after a
-    // native provider is routed into that provider's sheet, so the provider
-    // must count as connected even with no native account or share.
-    const matchingMcp = mcpByProvider.get(provider.id) ?? [];
-    const mcpConnected = matchingMcp.length > 0;
     const isConnected =
-      providerRows.length > 0 ||
-      owned.length > 0 ||
-      shares.length > 0 ||
-      slackCapture ||
-      mcpConnected;
+      providerRows.length > 0 || owned.length > 0 || shares.length > 0 || slackCapture;
     const attention =
       providerRows.some((row) => needsAttention(row)) ||
-      owned.some((row) => Boolean(row.lastError)) ||
-      matchingMcp.some((server) => Boolean(server.lastError));
+      owned.some((row) => Boolean(row.lastError));
     const teamSyncing = providerRows.some((row) => row.enabled && !needsAttention(row));
     const status = isConnected ? providerRowStatus({ attention, teamSyncing }) : 'connected';
     const primaryAction: DirectoryProvider['primaryAction'] = !isConnected
       ? 'connect'
-      : attention && providerNeedsReconnect(providerRows, owned)
+      : provider.id !== 'granola' && attention && providerNeedsReconnect(providerRows, owned)
         ? 'reconnect'
         : 'open';
     const entry: DirectoryProvider = {
@@ -320,11 +252,10 @@ export function directoryProviderList(directory: {
   return [directory.email, ...directory.connected, ...directory.available];
 }
 
-const CONNECTIONS_TOOL_SHEETS = ['agent-mcp', 'timeline-mcp', 'webhooks'] as const;
+const CONNECTIONS_TOOL_SHEETS = ['timeline-mcp', 'webhooks'] as const;
 export type ConnectionsToolSheet = (typeof CONNECTIONS_TOOL_SHEETS)[number];
 
 const TOOL_SHEET_TAB: Record<ConnectionsToolSheet, ConnectionsTab> = {
-  'agent-mcp': 'agent',
   'timeline-mcp': 'agent',
   webhooks: 'developer',
 };
@@ -333,22 +264,6 @@ export function isConnectionsToolSheet(
   value: string | null | undefined,
 ): value is ConnectionsToolSheet {
   return CONNECTIONS_TOOL_SHEETS.some((sheet) => sheet === value);
-}
-
-function isQuietComingSoonMcp(entry: { status?: string }): boolean {
-  return entry.status === 'coming_soon' || entry.status === 'mcp_local';
-}
-
-export function partitionAdvancedMcpCatalog<T extends { status?: string }>(
-  entries: readonly T[],
-): { connectable: T[]; comingSoon: T[] } {
-  const connectable: T[] = [];
-  const comingSoon: T[] = [];
-  for (const entry of entries) {
-    if (isQuietComingSoonMcp(entry)) comingSoon.push(entry);
-    else connectable.push(entry);
-  }
-  return { connectable, comingSoon };
 }
 
 export function filterByDirectoryQuery<
@@ -384,22 +299,6 @@ export function directoryHashOwnerId(
   return sectionOwners.reduce((longest, provider) =>
     provider.id.length >= longest.id.length ? provider : longest,
   ).id;
-}
-
-export function agentMcpAccessMatchesQuery(input: {
-  query: string;
-  connectable: readonly { id: string; label: string; description?: string }[];
-  servers: readonly { id: string; name: string; url?: string | null }[];
-}): boolean {
-  const extras = [
-    ...input.connectable,
-    ...input.servers.map((server) => ({
-      id: server.id,
-      label: server.name,
-      ...(server.url ? { description: server.url } : {}),
-    })),
-  ];
-  return filterByDirectoryQuery(extras, input.query).length > 0;
 }
 
 export function initialOpenProviderId(input: {

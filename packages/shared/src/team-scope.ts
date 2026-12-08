@@ -8,6 +8,7 @@ import {
   agentSuggestionEvidence,
   agentSuggestionItems,
   agentSuggestions,
+  boardImportLinks,
   boardItems,
   calendarEvents,
   documentChunks,
@@ -15,7 +16,6 @@ import {
   documentVersions,
   entities,
   entityType,
-  eventSource,
   factEntities,
   facts as factsTable,
   objectIdentityFacets,
@@ -27,10 +27,11 @@ import {
   teamMembers,
   teamVisibilityDefaults,
   teams,
-  teamRole,
   users,
   visibilityDefaultSource,
 } from '@timeline/db';
+import type { EventSource } from '@timeline/db/contracts/event-sources';
+import type { EventVisibility, TeamRole } from '@timeline/db/contracts/workspace-access';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 
 import { createAuditScope } from '#src/audit/scope.js';
@@ -48,25 +49,35 @@ import { createDiagnosticScope } from '#src/diagnostics/scope.js';
 import { documentPresentation } from '#src/documents/presentation.js';
 import { createDocumentScope } from '#src/documents/scope.js';
 import { createEvaluationTracingScope } from '#src/evaluation-tracing/scope.js';
+import {
+  importedWorkEvents,
+  importTargetsForEvents,
+  relatedWorkReferences,
+} from '#src/evidence-pack/work-references.js';
+import { createGuestAccessScope } from '#src/guest-access/scope.js';
 import { createHandoffScope } from '#src/handoffs.js';
+import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import {
   acceptIngestWebhookEvidence,
   type AcceptIngestWebhookEvidenceInput,
   type AcceptIngestWebhookEvidenceResult,
 } from '#src/ingest-webhooks/accept.js';
 import { createIngestWebhookScope } from '#src/ingest-webhooks/scope.js';
+import { createBoardImportScope } from '#src/integrations/board-imports.js';
+import { lockBoardImports } from '#src/integrations/import-sources.js';
 import { createIntegrationScope } from '#src/integrations/scope.js';
 import { createJobRecoveryScope } from '#src/job-recovery/index.js';
 import type { chatStructured } from '#src/llm/chat.js';
 import { embed as defaultEmbed, type EmbedResult } from '#src/llm/embed.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
-import { createMcpScope } from '#src/mcp/scope.js';
 import type { McpAuthPrincipal } from '#src/mcp-server/oauth-core.js';
 import { createMcpOAuthScope } from '#src/mcp-server/oauth-scope.js';
 import { createMcpOutboundScope } from '#src/mcp-server/outbound.js';
 import { createAgentReportingScope } from '#src/mcp-server/reporting.js';
 import { createMeetingScope } from '#src/meetings/scope.js';
+import { createUpdatePreferencesScope } from '#src/messaging/update-preferences.js';
+import { createUpdateScope } from '#src/messaging/update-scope.js';
 import { createObjectScope, normalizeIdentityFacet } from '#src/objects/index.js';
 import { invalidateObjectSummariesForRawEvent } from '#src/objects/summaries.js';
 import { createOnboardingScope } from '#src/onboarding/index.js';
@@ -122,29 +133,16 @@ import {
 import { obsoleteWebsiteEventIds } from '#src/websites/retrieval.js';
 import { createWebsiteScope } from '#src/websites/scope.js';
 
-// Note: `teamRole` value is referenced at runtime by drizzle elsewhere; keeping
-// the value import lets us derive the union type from the enum definition.
-const _roleValues = teamRole.enumValues;
-export type TeamRole = (typeof _roleValues)[number];
+export type { TeamRole };
 
-/** Re-exported so callers (e.g. agent tool schemas) and downstream types in
- *  this file share one source of truth with the Postgres enum. The
- *  intermediate const mirrors the `_roleValues` pattern above and pins the
- *  import as a runtime value (otherwise eslint's
- *  `consistent-type-imports` flags it). */
 const _entityTypeValues = entityType.enumValues;
 export type EntityType = (typeof _entityTypeValues)[number];
 
-// Source values pinned to the Drizzle enum so widening (Phase 9 added
-// 'document') only requires changing the schema. Output types use
-// `EventSource`; input types pin to the legacy narrow union because doc
-// activity goes through the documents scope, not generic createEvent().
-const _eventSourceValues = eventSource.enumValues;
-export type EventSource = (typeof _eventSourceValues)[number];
+export type { EventSource };
 export type CreatableEventSource = Exclude<EventSource, 'document'>;
 const _visibilityDefaultSourceValues = visibilityDefaultSource.enumValues;
 export type VisibilityDefaultSource = (typeof _visibilityDefaultSourceValues)[number];
-export type EventVisibility = 'private' | 'team' | 'specific_users';
+export type { EventVisibility };
 export type EmailEventVisibility = Exclude<EventVisibility, 'specific_users'>;
 
 const ROLE_RANK: Record<TeamRole, number> = { member: 0, admin: 1, owner: 2 };
@@ -285,17 +283,7 @@ export interface SearchEventsInput extends RankingInput {
   queryVector?: number[];
   from?: Date;
   to?: Date;
-  source?:
-    | 'web'
-    | 'telegram'
-    | 'email'
-    | 'system'
-    | 'integration'
-    | 'document'
-    | 'meeting'
-    | 'calendar'
-    | 'slack'
-    | 'ingest_webhook';
+  source?: EventSource;
   entityIds?: string[];
   /** Restrict semantic search to caller-authorized raw event ids. */
   eventIds?: string[];
@@ -511,6 +499,7 @@ export interface TeamScopeDeps {
   beforeSuggestionApply?: (itemId: string) => Promise<void>;
   /** Internal transaction context supplied by the suggestion acceptance unit of work. */
   suggestionAcceptanceTransaction?: SuggestionAcceptanceTransaction;
+  recordMaintenanceWorker?: true;
   /**
    * Skip the team-membership check on first query. Set only by trusted
    * callers that have already authenticated the team boundary via some
@@ -535,8 +524,6 @@ export interface TeamScopeCore {
   postCommitEffects?: (() => void | Promise<void>)[];
   postCommitDb?: Db;
 }
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Construct a query helper bound to a single (team, user) pair.
@@ -594,6 +581,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     listEvents,
     listEventsPage,
     listAllEventsInWindow,
+    listEventsArrivedInWindow,
     getEvent,
     getEventsByIds: getEventsByIdsImpl,
     listIntegrationSearchEventIds: listIntegrationSearchEventIdsImpl,
@@ -992,7 +980,17 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
       .groupBy(entities.id)
       .orderBy(asc(entities.id))
       .limit(6);
-    return { objectIds: rows.map((row) => row.id), truncated: ids.length > 20 || rows.length > 5 };
+    const related = await relatedWorkReferences(db, { teamId, userId }, ids.slice(0, 20), false);
+    const targets = await importTargetsForEvents(
+      db,
+      { teamId, userId },
+      [...ids.slice(0, 20), ...related.map(({ event }) => event.id)],
+      false,
+    );
+    const objectIds = [
+      ...new Set([...targets.map((target) => target.entityId), ...rows.map((row) => row.id)]),
+    ];
+    return { objectIds: objectIds.slice(0, 6), truncated: ids.length > 20 || objectIds.length > 5 };
   }
 
   async function listEvidencePackArtifactClusters(
@@ -1655,13 +1653,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     requireTeamMember,
   });
 
-  const mcpScope = createMcpScope({
-    db,
-    teamId,
-    userId,
-    ensureMember,
-  });
-
   const mcpOAuthScope = createMcpOAuthScope({
     db,
     teamId,
@@ -2103,6 +2094,9 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     objects: objectScope,
     boards: boardScope,
     calendar: calendarScope,
+    recordMaintenanceWorker: Boolean(
+      deps.recordMaintenanceWorker && deps.skipMembershipCheck && userId === NIL_UUID,
+    ),
     ...(deps.chatStructured ? { chatStructured: deps.chatStructured } : {}),
     ...(deps.beforeSuggestionApply ? { beforeApplyItem: deps.beforeSuggestionApply } : {}),
     acceptance:
@@ -2126,10 +2120,11 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
 
   const guardedScope = {
     ...core,
+    guests: createGuestAccessScope(db, teamId, userId, () => ensureMember('admin')),
     timeline: {
       /** Internal recovery metadata, never a user-visible event read. */
       async getEmailIngestRecoveryState(id: string) {
-        if (!deps.emailIngestRecovery || userId !== '00000000-0000-0000-0000-000000000000') {
+        if (!deps.emailIngestRecovery || userId !== NIL_UUID) {
           throw new Error('Email ingest recovery requires the system principal');
         }
         const [row] = await db
@@ -2237,6 +2232,8 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         }
 
         const updated = await db.transaction(async (tx) => {
+          const restrictImport = existing.source === 'integration' && input.visibility !== 'team';
+          if (restrictImport) await lockBoardImports(tx, teamId);
           const updatedRows = await tx
             .update(rawEvents)
             .set({
@@ -2252,6 +2249,19 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
             .returning();
           const row = updatedRows[0];
           if (!row) return null;
+
+          if (restrictImport) {
+            await tx
+              .update(boardImportLinks)
+              .set({ state: 'paused' })
+              .where(
+                and(
+                  eq(boardImportLinks.teamId, teamId),
+                  eq(boardImportLinks.sourceEventId, id),
+                  eq(boardImportLinks.state, 'active'),
+                ),
+              );
+          }
 
           await tx.insert(auditLog).values({
             teamId,
@@ -2416,6 +2426,25 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
       listArtifactClusters: listTimelineArtifactClusters,
 
       listEvidencePackArtifactClusters,
+      async importTargets(ids: string[], sharedOnly: boolean) {
+        await ensureMember();
+        return importTargetsForEvents(
+          db,
+          { teamId, userId },
+          ids.filter((id) => UUID_RE.test(id)),
+          sharedOnly,
+        );
+      },
+      async relatedWork(ids: string[], sharedOnly: boolean, objectId?: string) {
+        await ensureMember();
+        const scope = { teamId, userId };
+        const imports = objectId ? await importedWorkEvents(db, scope, objectId, sharedOnly) : [];
+        const references = await relatedWorkReferences(db, scope, [...imports, ...ids], sharedOnly);
+        return [
+          ...imports.map((id) => ({ id, reason: 'Imported source record' })),
+          ...references.map(({ event, reason }) => ({ id: event.id, reason })),
+        ];
+      },
       resolveEvidenceObjectIds,
 
       async rankEvidencePackSupportByStoredVectors(
@@ -2468,6 +2497,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
 
       listEventsPage,
       listAllEventsInWindow,
+      listEventsArrivedInWindow,
       getEvent,
 
       /**
@@ -3614,6 +3644,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     objects: objectScope,
     conversations: conversationSurfaceScope,
     boards: boardScope,
+    boardImports: createBoardImportScope(db, core),
     boardQualification: createBoardQualificationScope(
       db,
       core,
@@ -3625,7 +3656,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     engineMaintenance: createEngineMaintenanceScope(db, core),
     reconciliation: createReconciliationScope({ db, scope: core }),
     integrations: integrationScope,
-    mcp: mcpScope,
     mcpOAuth: mcpOAuthScope,
     mcpOutbound: mcpOutboundScope,
     evaluationTracing: createEvaluationTracingScope({ db, teamId, userId, ensureMember }),
@@ -3646,6 +3676,8 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     calendar: calendarScope,
     jobRecovery: jobRecoveryScope,
     handoffs: createHandoffScope(db, teamId, userId, ensureMember),
+    updates: createUpdateScope({ db, teamId, userId, ensureMember }),
+    updatePreferences: createUpdatePreferencesScope(db, teamId, userId, ensureMember),
     savedViews: createSavedWorkViewScope({
       db,
       teamId,

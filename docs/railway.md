@@ -17,8 +17,8 @@ Polar billing setup and required variables are documented in [Polar setup](setup
 | `document-extract-orchestrator` | App               | `apps/worker/railway.extract.json` (Dockerfile) | `env NODE_ENV=production WORKER_MODE=document-extract bun --bun --no-env-file apps/worker/dist/extract-main.js` |
 | `postgres`                      | Database template | —                                               | (customer-operated service)                                                                                     |
 | `redis`                         | Database template | —                                               | (customer-operated service)                                                                                     |
-| `qdrant`                        | Docker image      | `qdrant/qdrant:v1.20.0`                         | (configured in Railway)                                                                                         |
-| `rustfs`                        | Docker image      | `rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b`                          | (configured in Railway)                                                                                         |
+| `qdrant`                        | Docker image      | `qdrant/qdrant:v1.20.2`                         | (configured in Railway)                                                                                         |
+| `rustfs`                        | Docker image      | `rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a`                          | (configured in Railway)                                                                                         |
 
 Railway provisions PostgreSQL and Redis from database templates. They remain customer-operated services rather than managed databases. Qdrant and RustFS are deployed as custom services using their official Docker images. Portable app Dockerfiles live under `docker/` for local/container-platform builds; keep the repo root free of an app `Dockerfile`; each service selects its image through `railway.json`.
 
@@ -36,6 +36,8 @@ The web build sets `experimental.preloadEntriesOnStart` to `false`, trading cold
 4. Add web, worker and document-extract-orchestrator with the checked-in `railway.json` config paths. Keep repo-root Dockerfile overrides disabled; each service selects its image.
 5. Configure variables below, including the **build-time** public origin. Apply migrations using the existing advisory-locked runner. Verify health, worker readiness and a synthetic end-to-end capture before opening traffic.
 6. Configure [scheduled job reconciliation](runbooks/job-recovery.md), backups, alerts and an isolated restore rehearsal. A successful deployment is not proof of a recoverable backup.
+
+For optional native Notion capture, configure the [Notion OAuth credentials and webhook verification token](setup/notion.md).
 
 ## Dashboard overrides
 
@@ -112,8 +114,8 @@ Shared variables for `web` and `worker` (not the credential-thin `document-extra
     SENTRY_TRACES_SAMPLE_RATE=0
     SENTRY_PROFILES_SAMPLE_RATE=0
     SENTRY_AUTH_TOKEN=<sentry source map upload token>
-    SENTRY_ORG=irmin-dw
-    SENTRY_PROJECT=the-timeline-ai
+    SENTRY_ORG=<sentry organization slug>
+    SENTRY_PROJECT=<sentry project slug>
     SENTRY_RELEASE=<deployed git sha, optional>
     GOOGLE_CLIENT_ID=<google oauth client id; shared by sign-in and Drive>
     GOOGLE_CLIENT_SECRET=<google oauth client secret>
@@ -127,8 +129,8 @@ Shared variables for `web` and `worker` (not the credential-thin `document-extra
     MONDAY_CLIENT_ID=<monday oauth app client id>
     MONDAY_CLIENT_SECRET=<monday oauth app client secret>
     MONDAY_WEBHOOK_SECRET=<monday webhook URL token>
-    GITHUB_APP_CLIENT_ID=<github oauth/app client id>
-    GITHUB_APP_CLIENT_SECRET=<github oauth/app client secret>
+    GITHUB_APP_CLIENT_ID=<github app client id>
+    GITHUB_APP_CLIENT_SECRET=<github app client secret>
     GITHUB_APP_ID=<github app numeric id>
     GITHUB_APP_PRIVATE_KEY=<github app private key pem, use \n escapes for single-line secrets>
     GITHUB_WEBHOOK_SECRET=<github webhook hmac secret>
@@ -143,7 +145,7 @@ In hosted production, startup validation accepts only Recall's documented HTTPS 
 
 Keep `ANALYTICS_PSEUDONYMIZATION_KEY` secret and server-only. Leave `NEXT_PUBLIC_POSTHOG_KEY` empty until the consent-gated public-browser path and PostHog account have been reviewed, then pass it as a web Docker build arg together with `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_POSTHOG_UI_HOST`. None of the PostHog variables belong on the credential-thin `document-extract-orchestrator` service.
 
-`CROSS_SOURCE_EVIDENCE_MODE` is a worker rollout switch. Keep production at `off` until generic ingest webhook shadow gates pass. Other proposal adapters do not honor this switch yet. Changing it requires a worker restart or redeploy.
+`CROSS_SOURCE_EVIDENCE_MODE` is a worker rollout switch. Keep production at `off` until generic ingest webhook shadow gates pass. Telegram, Slack and meeting reviews have independent switches in the [evidence rollout contract](relational-memory.md#cross-source-evidence-rollout). Changing it requires a worker restart or redeploy.
 
 Copy `TELEGRAM_BOT_TOKEN` to both `web` and `worker`. The web service authenticates the webhook and keeps initial typing active until the `conversation-agent` queue worker claims the turn. The worker then refreshes typing and delivers durable Telegram answers after the request has returned. Slack worker delivery needs no plaintext bot-token variable because it decrypts the installed workspace token from Postgres with `SECRETS_ENCRYPTION_KEY`. The `chat-delivery` worker resumes encrypted, quota-delayed command responses and never replays ambiguous writes.
 
@@ -341,7 +343,7 @@ Railway charges per resource (CPU, RAM, network egress, volume size). At small s
 
 ### CPU and memory caps
 
-Set explicit limits for every service from measured startup, ingestion and search peaks. Include filesystem cache and maintenance headroom. [Historical samples](evidence/railway-capacity-2026-11.md) are not current configuration.
+Set explicit limits for every service from measured startup, ingestion and search peaks. Include filesystem cache and maintenance headroom.
 
 
 <span id="qdrant-serverless"></span>

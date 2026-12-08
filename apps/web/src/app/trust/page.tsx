@@ -73,7 +73,10 @@ const PROVIDERS = [
     'Meeting attendance and transcript generation; Timeline requests one-hour media retention',
   ],
   ['Daytona', 'Ephemeral isolated compute for document extraction'],
-  ['Firecrawl', 'Fetches public pages of a website URL submitted during first-run onboarding'],
+  [
+    'Firecrawl',
+    'Fetches public pages for requested website scans, including onboarding and configured recurring scans',
+  ],
   ['Resend', 'Transactional and inbound email'],
   ['Polar', 'Merchant of record for checkout, subscriptions, invoices and transaction taxes'],
   [
@@ -223,7 +226,7 @@ function TrustDeploymentSection() {
           />
           <DeploymentOption
             title="Managed on-premise by us"
-            body="The Timeline team can set up and maintain an on-premise or private-cloud deployment for your organisation. Data residency and outbound processor paths depend on the environment we agree; use the Enterprise enquiry form to start that conversation. This page does not invent SLA or certification terms that are not otherwise documented."
+            body="The Timeline team can set up and maintain an on-premise or private-cloud deployment for your organisation. Data residency and outbound processor paths depend on the environment we agree; use the Enterprise enquiry form to start that conversation."
           />
         </div>
 
@@ -355,8 +358,9 @@ export default function TrustPage() {
                 </dl>
                 <p className="mt-6 text-base leading-7 text-fg-muted">
                   Timeline preserves source content, checks access at retrieval, and keeps citations
-                  attached to the answer. If evidence suggests a lasting workspace change, Timeline
-                  proposes it for human review instead of applying it on its own.
+                  attached to the answer. Eligible routine changes can apply automatically under
+                  workspace policy and appear in the record history with their sources. Changes that
+                  require a decision go to authorized reviewers.
                 </p>
               </div>
             </div>
@@ -437,7 +441,8 @@ export default function TrustPage() {
                   </p>
                   <p className="mt-4 max-w-[70ch] text-base leading-7 text-fg-muted">
                     Application file transfers use team authorization and short-lived signed URLs.
-                    OAuth, API, and MCP secrets use AES-256-GCM authenticated encryption at rest.
+                    Provider credentials use AES-256-GCM encryption at rest. Timeline stores digests
+                    of its own MCP access keys and tokens.
                   </p>
                 </div>
                 <div>

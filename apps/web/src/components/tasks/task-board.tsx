@@ -13,9 +13,10 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { useQueries } from '@tanstack/react-query';
+import { nativeProviderLabel } from '@timeline/shared/integrations/provider-labels';
 import type * as objects from '@timeline/shared/objects/types';
+import { objectActivityRank } from '@timeline/shared/objects/types';
 import { TASK_CATEGORY_OPTIONS, type TaskCategory } from '@timeline/shared/task-categories/types';
-import { presentDueDate } from '@timeline/shared/time';
 import { GripVertical, ListTodo } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -46,7 +47,7 @@ import { CollectionStatus } from '@/components/collections/collection-status';
 import { priorityTone, statusTone } from '@/components/collections/collection-status-tone';
 import { EditableMetadata } from '@/components/collections/editable-metadata';
 import { CollectionBound, InfiniteScroll } from '@/components/collections/infinite-scroll';
-import { MetadataDateEditor } from '@/components/collections/metadata-date-editor';
+import { MetadataDueDateEditor } from '@/components/collections/metadata-date-editor';
 import { SelectionBar } from '@/components/collections/selection-bar';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
@@ -62,7 +63,6 @@ import { TaskProjectSelect } from '@/components/tasks/task-project-select';
 import { taskViewHref, type TaskView } from '@/components/tasks/task-view';
 import { useAppDialog } from '@/components/ui/app-dialog';
 import { ItemActionGroup } from '@/components/ui/item-actions';
-import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
 import { chatViewLabel } from '@/lib/chat-view';
 import { displayText } from '@/lib/display-dates';
 import { kanbanCollisionDetection } from '@/lib/kanban-collision';
@@ -72,7 +72,7 @@ import { objectDetailHref } from '@/lib/object-links';
 import { displayObjectTitle } from '@/lib/object-title';
 import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
-import { taskDisplayStatus } from '@/lib/task-statuses';
+import { SYNCED_STATUS_LABEL, taskDisplayStatus } from '@/lib/task-statuses';
 import { useReducedMotion } from '@/lib/use-reduced-motion';
 import type { SaveState } from '@/lib/utils';
 import { cn } from '@/lib/utils';
@@ -718,7 +718,7 @@ function useTaskBoardController({
     const status = event.over?.id ? String(event.over.id) : null;
     if (!status || activeSavingCardIds().has(id)) return;
     const row = effectiveRows.find((candidate) => candidate.id === id);
-    if (!row || taskDisplayStatus(row.status) === status) return;
+    if (!row || row.statusSource || taskDisplayStatus(row.status) === status) return;
     const previousStatusPatch = rowPatches[id]?.patch.status;
     const previousStatusBaseline = rowPatches[id]?.baseline.status;
     startTransition(async () => {
@@ -889,7 +889,7 @@ function useTaskBoardController({
           ...(Object.keys(filterParams).length > 0 ? { filters: filterParams } : {}),
         });
         if (page.error) {
-          notifyError('tasks:load-more', 'Couldn’t load older tasks');
+          notifyError('tasks:load-more', 'Couldn’t load more tasks');
           return;
         }
         dispatchBoard({
@@ -900,7 +900,7 @@ function useTaskBoardController({
         });
       } catch (error) {
         if (recoverFromStaleServerAction(error)) return;
-        notifyError('tasks:load-more', 'Couldn’t load older tasks');
+        notifyError('tasks:load-more', 'Couldn’t load more tasks');
       } finally {
         loadMoreLockRef.current = false;
       }
@@ -1378,7 +1378,7 @@ function TaskListView({
 
   const orderedStatuses = Array.from(
     new Set([...columns, ...rows.map((row) => taskDisplayStatus(row.status))]),
-  );
+  ).sort((a, b) => objectActivityRank(b) - objectActivityRank(a));
   const groupedRows = orderedStatuses.flatMap((status) => {
     const groupRows = rows.filter((row) => taskDisplayStatus(row.status) === status);
     return groupRows.length > 0 ? [{ status, rows: groupRows }] : [];
@@ -1396,6 +1396,7 @@ function TaskListView({
   return (
     <div data-task-list className="flex h-full min-h-0 flex-1 flex-col">
       <TaskBulkToolbar
+        hasSyncedStatus={rows.some((row) => row.statusSource && selectedIds.has(row.id))}
         columns={columns}
         members={members}
         selectedIds={selectedIds}
@@ -1485,6 +1486,63 @@ function TaskListView({
 }
 
 // react-doctor-disable-next-line react-doctor/no-multi-comp -- Inline row editor is tightly coupled to task board patch semantics and tested through the board.
+function TaskRowStatus({
+  row,
+  columns,
+  saving,
+  onChange,
+}: {
+  row: TaskObjectRow;
+  columns: string[];
+  saving: boolean;
+  onChange: (value: string) => void;
+}) {
+  const title = displayObjectTitle(row);
+  return row.statusSource ? (
+    <span title={syncedStatusReason(row)}>
+      {statusLabel(taskDisplayStatus(row.status))} ·{' '}
+      {row.statusSource === 'locked' ? 'Synced' : nativeProviderLabel(row.statusSource.provider)}
+    </span>
+  ) : (
+    <EditableMetadata density="compact" label={`Status for ${displayText(title)}`} pending={saving}>
+      <EditableMetadata.Value>
+        <CollectionStatus value={row.status} label={statusLabel(taskDisplayStatus(row.status))} />
+      </EditableMetadata.Value>
+      <EditableMetadata.Editor>
+        <select
+          value={taskDisplayStatus(row.status)}
+          onChange={(event) => {
+            onChange(event.currentTarget.value);
+          }}
+          className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
+          aria-label="Status"
+        >
+          {columns.map((column) => (
+            <option key={column} value={column}>
+              {statusLabel(column)}
+            </option>
+          ))}
+          {!columns.includes(taskDisplayStatus(row.status)) ? (
+            <option value={row.status}>{statusLabel(row.status)}</option>
+          ) : null}
+        </select>
+      </EditableMetadata.Editor>
+    </EditableMetadata>
+  );
+}
+function syncedStatusReason(row: TaskObjectRow) {
+  if (!row.statusSource) return undefined;
+  return row.statusSource === 'locked'
+    ? SYNCED_STATUS_LABEL
+    : 'Status synced from ' + nativeProviderLabel(row.statusSource.provider);
+}
+function taskDragState(row: TaskObjectRow, saving: boolean) {
+  return {
+    disabled: saving || Boolean(row.statusSource),
+    reason: syncedStatusReason(row),
+  };
+}
+
 function TaskListRow({
   row,
   columns,
@@ -1520,7 +1578,6 @@ function TaskListRow({
 }) {
   const [saving, setSaving] = useState<string | null>(null);
   const [, startTransition] = useTransition();
-  const timezone = useWorkspaceTimezone();
   const title = displayObjectTitle(row);
 
   function save(field: string, patch: TaskPatch): void {
@@ -1562,37 +1619,14 @@ function TaskListRow({
         </CollectionRow.Title>
         <CollectionRow.Metadata>
           <>
-            <EditableMetadata
-              density="compact"
-              label={`Status for ${displayText(title)}`}
-              pending={saving === 'status'}
-            >
-              <EditableMetadata.Value>
-                <CollectionStatus
-                  value={row.status}
-                  label={statusLabel(taskDisplayStatus(row.status))}
-                />
-              </EditableMetadata.Value>
-              <EditableMetadata.Editor>
-                <select
-                  value={taskDisplayStatus(row.status)}
-                  onChange={(event) => {
-                    save('status', { status: event.currentTarget.value });
-                  }}
-                  className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
-                  aria-label="Status"
-                >
-                  {columns.map((column) => (
-                    <option key={column} value={column}>
-                      {statusLabel(column)}
-                    </option>
-                  ))}
-                  {!columns.includes(taskDisplayStatus(row.status)) ? (
-                    <option value={row.status}>{statusLabel(row.status)}</option>
-                  ) : null}
-                </select>
-              </EditableMetadata.Editor>
-            </EditableMetadata>
+            <TaskRowStatus
+              row={row}
+              columns={columns}
+              saving={saving === 'status'}
+              onChange={(status) => {
+                save('status', { status });
+              }}
+            />
             {taskCategoriesEnabled &&
             (row.taskCategory ||
               row.taskCategoryStatus === 'pending' ||
@@ -1671,12 +1705,10 @@ function TaskListRow({
                   <DueDateDisplay workStatus={row.status} value={row.dueAt} variant="field-hint" />
                 </EditableMetadata.Value>
                 <EditableMetadata.Editor>
-                  <MetadataDateEditor
-                    defaultValue={dateInputValue(row.dueAt, timezone)}
-                    onApply={(value) => {
-                      save('due date', {
-                        dueAt: value ? new Date(`${value}T00:00:00.000Z`) : null,
-                      });
+                  <MetadataDueDateEditor
+                    value={row.dueAt}
+                    onApply={(dueAt) => {
+                      save('due date', { dueAt });
                     }}
                   />
                 </EditableMetadata.Editor>
@@ -1736,6 +1768,7 @@ function TaskListRow({
 
 // react-doctor-disable-next-line react-doctor/no-multi-comp -- Bulk controls are local to the task list view and share the same selected-id contract.
 function TaskBulkToolbar({
+  hasSyncedStatus,
   columns,
   members,
   selectedIds,
@@ -1744,6 +1777,7 @@ function TaskBulkToolbar({
   onUpdateTaskCategories,
   taskCategoriesEnabled,
 }: {
+  hasSyncedStatus: boolean;
   columns: string[];
   members: TaskMemberOption[];
   selectedIds: ReadonlySet<string>;
@@ -1836,7 +1870,9 @@ function TaskBulkToolbar({
               <option value="assignee">Assignee</option>
               <option value="due">Due date</option>
               <option value="priority">Priority</option>
-              <option value="status">Status</option>
+              <option value="status" disabled={hasSyncedStatus}>
+                {hasSyncedStatus ? 'Status (selection includes a synced task)' : 'Status'}
+              </option>
               {taskCategoriesEnabled ? <option value="category">Category</option> : null}
             </select>
             {bulk.field === 'status' ? (
@@ -1922,7 +1958,7 @@ function TaskBulkToolbar({
             ) : null}
             <button
               type="button"
-              disabled={pending}
+              disabled={pending || (bulk.field === 'status' && hasSyncedStatus)}
               onClick={() => void applyBulk()}
               className="h-8 rounded-sm border border-border bg-bg px-3 text-xs font-medium hover:bg-signal-soft disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -2093,10 +2129,11 @@ function TaskCard({
   onProjectChangeReverted: (taskId: string) => void;
   pinned: boolean;
 }) {
+  const drag = taskDragState(row, saving);
   const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, isDragging } =
     useDraggable({
       id: row.id,
-      disabled: saving,
+      disabled: drag.disabled,
     });
   const style = transform
     ? { transform: `translate3d(${String(transform.x)}px,${String(transform.y)}px,0)` }
@@ -2133,7 +2170,8 @@ function TaskCard({
           ref={setActivatorNodeRef}
           {...attributes}
           {...listeners}
-          disabled={saving}
+          disabled={drag.disabled}
+          title={drag.reason}
           className="inline-flex size-8 shrink-0 touch-none cursor-grab items-center justify-center rounded-sm text-fg-dim hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-progress"
           aria-label={`Drag ${displayText(title)}`}
         >
@@ -2221,12 +2259,10 @@ function TaskCard({
             <DueDateDisplay workStatus={row.status} value={row.dueAt} variant="compact" />
           </EditableMetadata.Value>
           <EditableMetadata.Editor>
-            <MetadataDateEditor
-              defaultValue={row.dueAt ? row.dueAt.toISOString().slice(0, 10) : ''}
-              onApply={(value) => {
-                saveMetadata({
-                  dueAt: value ? new Date(`${value}T00:00:00.000Z`) : null,
-                });
+            <MetadataDueDateEditor
+              value={row.dueAt}
+              onApply={(dueAt) => {
+                saveMetadata({ dueAt });
               }}
             />
           </EditableMetadata.Editor>
@@ -2271,8 +2307,4 @@ function TaskCard({
 function memberLabel(userId: string | null, members: TaskMemberOption[]): string {
   if (!userId) return 'Unassigned';
   return members.find((member) => member.id === userId)?.label ?? 'Assigned';
-}
-
-function dateInputValue(value: Date, timezone: string): string {
-  return presentDueDate(value, { timezone }).dateKey ?? '';
 }

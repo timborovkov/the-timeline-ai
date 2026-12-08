@@ -94,6 +94,8 @@ describe('onboarding checklist scope', () => {
       VALUES ('55555555-5555-4555-8555-555555555555', '${TEAM_ID}', '${OWNER_ID}', true);
       INSERT INTO mcp_servers (team_id, added_by_user_id, name, url, auth_type, enabled)
       VALUES ('${TEAM_ID}', '${OWNER_ID}', 'Docs MCP', 'https://mcp.example.test', 'none', true);
+      INSERT INTO integrations (team_id, provider, display_name)
+      VALUES ('${TEAM_ID}', 'mcp', 'Legacy connector');
     `);
 
     const state = await scope().getChecklistState();
@@ -105,12 +107,11 @@ describe('onboarding checklist scope', () => {
       'slack',
       'email_forwarding',
       'first_document',
-      'first_integration',
     ]);
     expect(state.connectionCounts).toMatchObject({
+      nativeIntegrations: 0,
       telegramUserTeams: 1,
       slackWorkspaceTeams: 1,
-      teamMcpServers: 1,
       activeMembers: 2,
     });
     expect(ensureMemberMock).toHaveBeenCalled();
@@ -241,7 +242,7 @@ describe('onboarding checklist scope', () => {
       VALUES ('${TEAM_ID}', 'Claude Desktop', 'abc123hash', 'tla_abc');
     `);
 
-    expect(completedKeys(await scope().getChecklistState())).toContain('first_integration');
+    expect(completedKeys(await scope().getChecklistState())).not.toContain('first_integration');
     expect(completedKeys(await scope().getChecklistState())).toContain('connect_agent');
     expect((await scope().getChecklistState()).connectionCounts.outboundMcpKeys).toBe(1);
   });
@@ -273,19 +274,19 @@ it('infers billing setup only from this team active subscription, never a manual
   expect(completedKeys(await scope().getChecklistState())).not.toContain('billing_setup');
   await pg.exec(`
     INSERT INTO team_billing_accounts (team_id, plan_id, billing_state, polar_subscription_id)
-    VALUES ('${OTHER_TEAM_ID}', 'payg', 'payg_active', 'other-sub');
+    VALUES ('${OTHER_TEAM_ID}', 'team', 'team_active', 'other-sub');
   `);
   expect(completedKeys(await scope().getChecklistState())).not.toContain('billing_setup');
   await pg.exec(`
     INSERT INTO team_billing_accounts (team_id, plan_id, billing_state)
-    VALUES ('${TEAM_ID}', 'payg', 'payg_active');
+    VALUES ('${TEAM_ID}', 'team', 'team_active');
   `);
   expect(completedKeys(await scope().getChecklistState())).not.toContain('billing_setup');
   await pg.exec(
     `UPDATE team_billing_accounts SET polar_subscription_id = 'this-sub' WHERE team_id = '${TEAM_ID}'`,
   );
   expect(completedKeys(await scope().getChecklistState())).toContain('billing_setup');
-  for (const state of ['team_active', 'business_active', 'enterprise_active']) {
+  for (const state of ['team_active', 'team_active', 'enterprise_active']) {
     await pg.exec(
       `UPDATE team_billing_accounts SET billing_state = '${state}' WHERE team_id = '${TEAM_ID}'`,
     );

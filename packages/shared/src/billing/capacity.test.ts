@@ -8,7 +8,6 @@ import { drizzle } from 'drizzle-orm/pglite';
 import {
   applyOwnedTeamFreeGrant,
   assertTeamConcurrentRecallCapacity,
-  assertTeamCustomMcpCapacity,
   assertTeamMemberSeatCapacity,
   assertTeamWriteCapacity,
   claimOwnedTeamFreeGrantsForVerifiedUser,
@@ -23,8 +22,13 @@ import {
   storageChargeCents,
 } from '#src/billing/catalog.js';
 import { BillingAdmissionError } from '#src/billing/errors.js';
+import {
+  applyConfirmedSeatQuantity,
+  fullMemberSeatsToAcquire,
+  teamSeatQuantityChange,
+  type TeamSeatTerms,
+} from '#src/billing/membership.js';
 import { createBillingScope } from '#src/billing/scope.js';
-import { createMcpScope } from '#src/mcp/scope.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 
 const TEAM_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -53,7 +57,7 @@ afterEach(async () => {
 });
 
 describe('billing capacity (not Polar meters)', () => {
-  it('enforces Free document, member, MCP, and concurrent Recall stock limits', async () => {
+  it('enforces Free document, member, and concurrent Recall stock limits', async () => {
     await pg.exec(`
       INSERT INTO documents (team_id, name)
       SELECT '${TEAM_ID}', 'doc-' || g FROM generate_series(1, ${CAPACITY_BY_PLAN.free.documents}) AS g;
@@ -114,10 +118,6 @@ describe('billing capacity (not Polar meters)', () => {
     await expect(
       assertTeamMemberSeatCapacity({ db, teamId: TEAM_ID, additionalSeats: 1 }),
     ).rejects.toBeInstanceOf(BillingAdmissionError);
-
-    await expect(assertTeamCustomMcpCapacity({ db, teamId: TEAM_ID })).rejects.toBeInstanceOf(
-      BillingAdmissionError,
-    );
 
     await pg.exec(`
       INSERT INTO meetings (team_id, platform, meeting_url, status)
@@ -321,7 +321,6 @@ describe('billing capacity (not Polar meters)', () => {
     expect(byKind.concurrent_recall_bots).toMatchObject({ used: 1, limit: 1 });
     expect(byKind.agent_turns).toMatchObject({ used: 1, limit: 50 });
     expect(byKind.active_members).toMatchObject({ used: 1, limit: 3 });
-    expect(byKind.custom_mcp_servers).toMatchObject({ used: 0, limit: 0 });
     expect(byKind.documents).toMatchObject({ used: 0, limit: CAPACITY_BY_PLAN.free.documents });
     expect(byKind.storage_gb).toMatchObject({ used: 0, limit: CAPACITY_BY_PLAN.free.storageGb });
     expect(byKind.indexed_chunks).toMatchObject({
@@ -361,12 +360,9 @@ describe('billing capacity (not Polar meters)', () => {
     });
     const dash = await billing.getDashboard({ canManageBilling: true });
     expect(dash.meters.storage_gb_month.nativeUnits).toBeCloseTo(storage?.used ?? 0, 8);
-    expect(
-      dash.presentation?.allowances.find((row) => row.meter === 'storage_gb_month')?.used,
-    ).toBe(dash.meters.storage_gb_month.nativeUnits);
   });
 
-  it('does not price live stored GiB as a full GB-month in the plan preview', async () => {
+  it('reports live stored GiB independently of invoice pricing', async () => {
     const liveGb = 25;
     const now = new Date();
     const periodYm = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -393,24 +389,6 @@ describe('billing capacity (not Polar meters)', () => {
     const dash = await billing.getDashboard({ canManageBilling: true });
     expect(dash.meters.storage_gb_month.nativeUnits).toBeCloseTo(liveGb, 8);
     expect(storageChargeCents(liveGb)).toBeGreaterThan(0);
-    expect(dash.planPreview.bills.payg.meteredAfterDiscountCents).toBe(0);
-    expect(dash.planPreview.bills.payg.totalCents).toBe(0);
-  });
-
-  it('rejects adding a custom MCP server on the Free plan', async () => {
-    const mcp = createMcpScope({
-      db,
-      teamId: TEAM_ID,
-      userId: USER_ID,
-      ensureMember: () => Promise.resolve('owner'),
-    });
-    await expect(
-      mcp.addServer({
-        name: 'Context7',
-        url: 'https://mcp.context7.com/mcp',
-        authType: 'none',
-      }),
-    ).rejects.toBeInstanceOf(BillingAdmissionError);
   });
 
   it('rejects new seats when billing is paused', async () => {
@@ -588,5 +566,56 @@ describe('billing capacity (not Polar meters)', () => {
       ensureMember: () => Promise.resolve('owner'),
     });
     expect((await remaining.getAccount()).billingState).toBe('free');
+  });
+});
+
+describe('full-member seat terms', () => {
+  it('acquires seats only for promotions into the full-member roster', () => {
+    expect(fullMemberSeatsToAcquire('guest', 'member')).toBe(1);
+    expect(fullMemberSeatsToAcquire('member', 'guest')).toBe(0);
+    expect(fullMemberSeatsToAcquire(null, 'guest')).toBe(0);
+    expect(fullMemberSeatsToAcquire('member', 'admin')).toBe(0);
+  });
+
+  it('purchases new capacity, schedules renewal decreases and cancels a drop on reassignment', () => {
+    expect(
+      teamSeatQuantityChange({ current: 2, pending: null, desired: 3, activating: true }),
+    ).toBe('invoice');
+    expect(
+      teamSeatQuantityChange({ current: 2, pending: null, desired: 1, activating: false }),
+    ).toBe('next_period');
+    expect(teamSeatQuantityChange({ current: 2, pending: 1, desired: 2, activating: true })).toBe(
+      'next_period',
+    );
+    expect(
+      teamSeatQuantityChange({ current: 2, pending: null, desired: 2, activating: true }),
+    ).toBeNull();
+    expect(
+      teamSeatQuantityChange({ current: 2, pending: 1, desired: 1, activating: false }),
+    ).toBeNull();
+  });
+
+  it('does not turn roster drift into a discretionary catch-up invoice', () => {
+    expect(
+      teamSeatQuantityChange({ current: 2, pending: null, desired: 3, activating: false }),
+    ).toBeNull();
+  });
+
+  it('prorates confirmed additions once, reuses capacity, and resets on renewal', () => {
+    const periodStart = new Date('2026-11-01T00:00:00Z');
+    const periodEnd = new Date('2026-12-01T00:00:00Z');
+    const confirmedAt = new Date('2026-11-16T00:00:00Z');
+    const apply = (prior: TeamSeatTerms | null, paidSeats: number) =>
+      applyConfirmedSeatQuantity({ periodStart, periodEnd, confirmedAt, prior, paidSeats });
+    const initial = apply(null, 1);
+    expect(initial.grantCents).toBe(1200);
+    const addition = apply(initial.terms, 2);
+    expect(addition.grantCents).toBe(600);
+    expect(apply(addition.terms, 2).grantCents).toBe(0);
+    const reduced = apply(addition.terms, 1);
+    const reused = apply(reduced.terms, 2);
+    expect(reused.grantCents).toBe(0);
+    expect(reused.terms.includedUsageCents).toBe(1800);
+    expect(apply(null, 1).terms.includedUsageCents).toBe(1200);
   });
 });

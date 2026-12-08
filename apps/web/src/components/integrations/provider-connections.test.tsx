@@ -87,7 +87,7 @@ function row(input: {
   provider?: string;
   resourceKind?: string;
   externalLabel?: string;
-  driveLink?: {
+  sourceLink?: {
     integrationId: string;
     selectionId: string;
     linkedObjectId: string | null;
@@ -109,7 +109,7 @@ function row(input: {
       ownerLabel: input.ownerLabel,
       ownerUserId: `${input.connectionId}-owner`,
     },
-    ...(input.driveLink ? { driveLink: input.driveLink } : {}),
+    ...(input.sourceLink ? { sourceLink: input.sourceLink } : {}),
   };
 }
 
@@ -421,8 +421,8 @@ describe('PersonalConnectionsUi', () => {
     });
     accountActions.focus();
     await user.keyboard('{Enter}');
-    expect(await screen.findByRole('menuitem', { name: 'Delete account' })).toBeTruthy();
-    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('menuitem', { name: 'Reconnect account' })).toBeTruthy();
+    await user.keyboard('{ArrowDown}{Enter}');
 
     expect(screen.getByRole('region', { name: 'Confirm provider account deletion' })).toBeTruthy();
 
@@ -1068,7 +1068,7 @@ describe('PersonalConnectionsUi', () => {
             resourceKind: 'drive.file',
             sourceExternalId: 'file-1',
             externalLabel: 'SOW',
-            driveLink: {
+            sourceLink: {
               integrationId: 'integration-drive',
               selectionId: 'selection-drive',
               linkedObjectId: null,
@@ -1079,7 +1079,7 @@ describe('PersonalConnectionsUi', () => {
     );
 
     await user.type(
-      screen.getByRole('textbox', { name: 'Link Drive source to a Timeline object' }),
+      screen.getByRole('textbox', { name: 'Link source to a Timeline object' }),
       'North',
     );
     expect(await screen.findByRole('button', { name: 'Northstar' })).toBeTruthy();
@@ -1101,6 +1101,38 @@ describe('PersonalConnectionsUi', () => {
     expect(screen.getByText(/Shared sources are not syncing yet/i)).toBeTruthy();
     expect(screen.getByText(/Select the sources this team should import/i)).toBeTruthy();
   });
+
+  it.each(['github', 'slack', 'linear', 'monday', 'sentry', 'hubspot', 'notion'])(
+    'lets admins request older %s history for an active source',
+    async (provider) => {
+      const user = userEvent.setup();
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(
+          new Response(JSON.stringify({ ok: true, syncRequired: true, syncQueued: true })),
+        );
+      const source = row({ id: 'repo', connectionId: 'conn', ownerLabel: 'Taylor', provider });
+      render(
+        <TeamSourcesUi isAdmin activeShareIds={['repo']} rows={[{ ...source, historyDays: 90 }]} />,
+      );
+      const days = screen.getByRole<HTMLSelectElement>('combobox', { name: /Import .*history/ });
+      expect(days.value).toBe('90');
+      await user.selectOptions(days, '730');
+      await user.click(screen.getByRole('button', { name: 'Save team sync' }));
+      await waitFor(() => {
+        expect(fetchSpy).toHaveBeenCalledWith(
+          '/api/team/integrations/activate',
+          expect.objectContaining({
+            body: JSON.stringify({
+              providerConnectionId: 'conn',
+              historyDays: 730,
+              resourceShareIds: ['repo'],
+            }),
+          }),
+        );
+      });
+    },
+  );
 
   it('confirms that an initial backfill was queued after team activation', async () => {
     const user = userEvent.setup();
@@ -1177,6 +1209,25 @@ describe('PersonalConnectionsUi', () => {
     await user.click(replacementCheckbox);
 
     expect(screen.getByRole('button', { name: 'Replace active import' })).toBeTruthy();
+  });
+
+  it('suggests a newly shared source without activating it and lets the admin deselect it', async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const rows = [row({ id: 'new', connectionId: 'account', ownerLabel: 'Taylor' })];
+    render(
+      <TeamSourcesUi
+        isAdmin
+        rows={rows}
+        activeShareIds={[]}
+        suggestions={{ account: new Set(['github.repo\x00repo-1']) }}
+      />,
+    );
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox');
+    expect(checkbox.checked).toBe(true);
+    await user.click(checkbox);
+    expect(checkbox.checked).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('updates selected sources when refreshed active shares change', () => {

@@ -10,13 +10,15 @@ import { SuggestionChangeDialog } from '@/components/approvals/suggestion-change
 import { ArtifactReferenceChip } from '@/components/artifact-reference-chip';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { EvidenceLink } from '@/components/evidence-link';
-import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
 import {
   workspaceMutationPreviews,
   type dedicatedMutationPreviews,
 } from '@/lib/chat-approval-previews';
+import { formatDisplayDate, formatDisplayDateParts } from '@/lib/display-dates';
 import { evidenceSourceContextLabel } from '@/lib/evidence-source-label';
 import { notifyAction } from '@/lib/notify';
+import type { RegionalFormat } from '@/lib/regional-format';
 import { statusLabel } from '@/lib/status-labels';
 
 interface Props {
@@ -31,7 +33,7 @@ interface Props {
 }
 
 function isMcpTool(name: string): { serverIdCompact: string; tool: string } | null {
-  // mcp__<serverIdCompact>__<toolName> (see packages/shared/src/mcp/tool-namespace.ts).
+  // mcp__<serverIdCompact>__<toolName> in historical chat transcripts.
   if (!name.startsWith('mcp__')) return null;
   const rest = name.slice('mcp__'.length);
   const sep = rest.indexOf('__');
@@ -59,38 +61,50 @@ function nestedRecord(record: Record<string, unknown>, key: string): Record<stri
     : {};
 }
 
-function shortDateTime(value: string | null): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+function shortDateTime(value: string | null, region: RegionalFormat): string | null {
+  return value
+    ? formatDisplayDateParts(value, region, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : null;
 }
 
-function calendarToolRange(record: Record<string, unknown>): string | null {
-  const start = shortDateTime(stringValue(record, 'startAt'));
-  const end = shortDateTime(stringValue(record, 'endAt'));
+function calendarToolRange(record: Record<string, unknown>, region: RegionalFormat): string | null {
+  const startValue = stringValue(record, 'startAt');
+  const endValue = stringValue(record, 'endAt');
+  if (record.allDay === true && startValue && endValue) {
+    const options = { ...region, timezone: stringValue(record, 'timezone') ?? 'UTC' };
+    const endInstant = /T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(endValue) ? Date.parse(endValue) : NaN;
+    const endDay =
+      /^\d{4}-\d{2}-\d{2}$/.test(endValue) || !Number.isFinite(endInstant)
+        ? endValue
+        : new Date(endInstant - 1);
+    const start = formatDisplayDate(startValue, options);
+    const end = formatDisplayDate(endDay, options);
+    return start === end ? start : `${start} -> ${end}`;
+  }
+  const start = shortDateTime(startValue, region);
+  const end = shortDateTime(endValue, region);
   if (!start || !end) return null;
   return `${start} -> ${end}`;
 }
 
-function calendarToolSummary(name: string, input: unknown): string | null {
+function calendarToolSummary(name: string, input: unknown, region: RegionalFormat): string | null {
   const record = inputRecord(input);
   if (name === 'execute_calendar_create') {
     const title = stringValue(record, 'title') ?? 'calendar event';
-    const range = calendarToolRange(record);
+    const range = calendarToolRange(record, region);
     return range ? `Create ${title} (${range})` : `Create ${title}`;
   }
   if (name === 'execute_calendar_update') {
     const patch = nestedRecord(record, 'patch');
     const expected = nestedRecord(record, 'expectedCurrent');
     const title = stringValue(patch, 'title') ?? stringValue(expected, 'title') ?? 'calendar event';
-    const before = calendarToolRange(expected);
-    const after = calendarToolRange({ ...expected, ...patch });
+    const before = calendarToolRange(expected, region);
+    const after = calendarToolRange({ ...expected, ...patch }, region);
     const hasMove = stringValue(patch, 'startAt') ?? stringValue(patch, 'endAt');
     if (before && after && before !== after) return `Move ${title} (from ${before}; to ${after})`;
     return `${hasMove ? 'Move' : 'Update'} ${title}`;
@@ -98,13 +112,19 @@ function calendarToolSummary(name: string, input: unknown): string | null {
   if (name === 'execute_calendar_cancel') {
     const expected = nestedRecord(record, 'expectedCurrent');
     const title = stringValue(expected, 'title') ?? 'calendar event';
-    const range = calendarToolRange(expected);
+    const range = calendarToolRange(expected, region);
     return range ? `Cancel ${title} (${range})` : `Cancel ${title}`;
   }
   return null;
 }
 
-function summarize(name: string, input: unknown, output: unknown, state: string): string {
+function summarize(
+  name: string,
+  input: unknown,
+  output: unknown,
+  state: string,
+  region: RegionalFormat,
+): string {
   const inp = (input ?? {}) as Record<string, unknown>;
   if (workspaceMutationPreviews.includes(name)) {
     const message = stringValue(inputRecord(output), 'message');
@@ -210,7 +230,7 @@ function summarize(name: string, input: unknown, output: unknown, state: string)
   }
   if (name === 'execute_calendar_create') {
     const out = output as { ok?: boolean; message?: string } | undefined;
-    const summary = calendarToolSummary(name, input);
+    const summary = calendarToolSummary(name, input, region);
     if (summary && state === 'approval-requested')
       return `Approval needed to ${summary.toLowerCase()}`;
     if (out?.message) return out.message;
@@ -220,7 +240,7 @@ function summarize(name: string, input: unknown, output: unknown, state: string)
   }
   if (name === 'execute_calendar_update') {
     const out = output as { ok?: boolean; message?: string } | undefined;
-    const summary = calendarToolSummary(name, input);
+    const summary = calendarToolSummary(name, input, region);
     if (summary && state === 'approval-requested')
       return `Approval needed to ${summary.toLowerCase()}`;
     if (out?.message) return out.message;
@@ -229,7 +249,7 @@ function summarize(name: string, input: unknown, output: unknown, state: string)
   }
   if (name === 'execute_calendar_cancel') {
     const out = output as { ok?: boolean; message?: string } | undefined;
-    const summary = calendarToolSummary(name, input);
+    const summary = calendarToolSummary(name, input, region);
     if (summary && state === 'approval-requested')
       return `Approval needed to ${summary.toLowerCase()}`;
     if (out?.message) return out.message;
@@ -499,61 +519,6 @@ function InlineApprovalCard({ suggestion }: { suggestion: SuggestionBundle }) {
   );
 }
 
-/**
- * Reconnect button rendered when an MCP tool call returns `needs_reauth`.
- * Kicks /api/mcp/oauth/start which redirects through the MCP server's
- * authorize endpoint; the callback flips the server back to enabled and
- * the cache invalidates so the next agent turn picks up fresh tokens.
- */
-function ReconnectButton({ serverId, serverName }: { serverId: string; serverName: string }) {
-  const [busy, setBusy] = useState(false);
-  // Non-admin path: /api/mcp/oauth/start requires admin; surface that
-  // inline rather than letting the user click into a generic failure
-  // toast. Re-renders the row with an "ask an admin" hint.
-  const [forbidden, setForbidden] = useState(false);
-  if (forbidden) {
-    return (
-      <p className="mt-1 text-xs text-fg-muted">
-        {serverName} needs reconnecting. Ask a team admin to visit /app/team/mcp-servers
-      </p>
-    );
-  }
-  return (
-    <button
-      type="button"
-      disabled={busy}
-      onClick={() => {
-        setBusy(true);
-        void fetch('/api/mcp/oauth/start', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ mcpServerId: serverId }),
-        })
-          .then(async (r) => {
-            if (r.status === 403) {
-              setForbidden(true);
-              setBusy(false);
-              return;
-            }
-            if (!r.ok) {
-              setBusy(false);
-              return;
-            }
-            const data = (await r.json()) as { url?: string };
-            if (data.url) window.location.href = data.url;
-            else setBusy(false);
-          })
-          .catch(() => {
-            setBusy(false);
-          });
-      }}
-      className="mt-1 rounded-sm border border-danger/40 bg-danger/10 px-2 py-1 text-xs text-danger hover:bg-danger/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg-muted focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-50"
-    >
-      {busy ? 'Opening…' : `Reconnect ${serverName}`}
-    </button>
-  );
-}
-
 function formatApprovalValue(value: unknown): string {
   if (value === null || value === undefined) return 'empty';
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
@@ -680,6 +645,7 @@ export function ToolStep({
   approval,
   onApprovalResponse,
 }: Props) {
+  const region = useRegionalFormat();
   const state =
     !isActive &&
     ['input-streaming', 'input-available', 'partial-call', 'approval-responded'].includes(rawState)
@@ -691,12 +657,10 @@ export function ToolStep({
     stateClassName,
     summary,
     toolStateLabel,
-    reauthServerId,
-    reauthServerName,
     needsApproval,
     approvalResponse,
     suggestion,
-  } = toolStepPresentation(state, output, name, input, approval, onApprovalResponse);
+  } = toolStepPresentation(state, output, name, input, approval, onApprovalResponse, region);
   return (
     <div className="rounded-md border border-border bg-surface px-3 py-2 text-xs">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
@@ -716,9 +680,6 @@ export function ToolStep({
           <span className="sr-only">{`${summary}: ${toolStateLabel}`}</span>
         </output>
       </div>
-      {reauthServerId ? (
-        <ReconnectButton serverId={reauthServerId} serverName={reauthServerName} />
-      ) : null}
       {needsApproval && approvalResponse ? (
         <ToolApprovalCard
           name={name}
@@ -754,6 +715,7 @@ function toolStepPresentation(
   approval: { id: string; approved?: boolean; reason?: string } | undefined,
   onApprovalResponse:
     ((input: { id: string; approved: boolean; reason?: string }) => void) | undefined,
+  region: RegionalFormat,
 ) {
   const isRunning =
     state === 'input-streaming' ||
@@ -761,22 +723,13 @@ function toolStepPresentation(
     state === 'partial-call' ||
     state === 'approval-responded';
   const isApprovalPending = state === 'approval-requested';
-  const out =
-    output &&
-    typeof output === 'object' &&
-    (output as Record<string, unknown>).error === 'needs_reauth'
-      ? (output as Record<string, unknown>)
-      : null;
   const isError =
     state === 'output-error' ||
     state === 'error' ||
     (typeof output === 'object' &&
       output !== null &&
       'error' in (output as Record<string, unknown>));
-  const summary = summarize(name, input, output, state);
-  const reauthServerId = out && typeof out.mcp_server_id === 'string' ? out.mcp_server_id : null;
-  const reauthServerName =
-    out && typeof out.mcp_server_name === 'string' ? out.mcp_server_name : 'MCP server';
+  const summary = summarize(name, input, output, state, region);
   const suggestion = name === 'suggest_object_memory' ? suggestionFromOutput(output) : null;
   const needsApproval =
     state === 'approval-requested' && approval && onApprovalResponse ? approval : null;
@@ -824,8 +777,6 @@ function toolStepPresentation(
     stateClassName,
     summary,
     toolStateLabel,
-    reauthServerId,
-    reauthServerName,
     needsApproval,
     approvalResponse,
     suggestion,
@@ -1027,11 +978,12 @@ function ObjectCreateApproval({ record, reason, timezone }: ApprovalDetailsProps
 }
 
 function CalendarCreateApproval({ record, reason }: ApprovalDetailsProps) {
+  const region = useRegionalFormat();
   return (
     <dl className="mt-2 grid gap-2 text-xs text-fg-muted">
       <ApprovalRow label="Title">{formatApprovalValue(record.title)}</ApprovalRow>
-      {calendarToolRange(record) ? (
-        <ApprovalRow label="When">{calendarToolRange(record)}</ApprovalRow>
+      {calendarToolRange(record, region) ? (
+        <ApprovalRow label="When">{calendarToolRange(record, region)}</ApprovalRow>
       ) : (
         <>
           <ApprovalRow label="Start">{formatApprovalValue(record.startAt)}</ApprovalRow>
@@ -1056,6 +1008,10 @@ function CalendarCreateApproval({ record, reason }: ApprovalDetailsProps) {
 }
 
 function CalendarUpdateApproval({ record, reason, calendarEventId, patch }: ApprovalDetailsProps) {
+  const region = useRegionalFormat();
+  const expected = nestedRecord(record, 'expectedCurrent');
+  const currentRange = calendarToolRange(expected, region);
+  const proposedRange = calendarToolRange({ ...expected, ...patch }, region);
   return (
     <dl className="mt-2 grid gap-2 text-xs text-fg-muted">
       {calendarEventId ? (
@@ -1065,22 +1021,8 @@ function CalendarUpdateApproval({ record, reason, calendarEventId, patch }: Appr
       ) : null}
       {patch ? (
         <>
-          {calendarToolRange(nestedRecord(record, 'expectedCurrent')) ? (
-            <ApprovalRow label="Current">
-              {calendarToolRange(nestedRecord(record, 'expectedCurrent'))}
-            </ApprovalRow>
-          ) : null}
-          {calendarToolRange({
-            ...nestedRecord(record, 'expectedCurrent'),
-            ...(patch as Record<string, unknown>),
-          }) ? (
-            <ApprovalRow label="Proposed">
-              {calendarToolRange({
-                ...nestedRecord(record, 'expectedCurrent'),
-                ...(patch as Record<string, unknown>),
-              })}
-            </ApprovalRow>
-          ) : null}
+          {currentRange ? <ApprovalRow label="Current">{currentRange}</ApprovalRow> : null}
+          {proposedRange ? <ApprovalRow label="Proposed">{proposedRange}</ApprovalRow> : null}
           <ApprovalRow label="Change">
             {Object.entries(patch)
               .map(([key, value]) => `${key}: ${formatApprovalValue(value)}`)
@@ -1094,6 +1036,7 @@ function CalendarUpdateApproval({ record, reason, calendarEventId, patch }: Appr
 }
 
 function CalendarCancelApproval({ record, reason, calendarEventId }: ApprovalDetailsProps) {
+  const region = useRegionalFormat();
   return (
     <dl className="mt-2 grid gap-2 text-xs text-fg-muted">
       {calendarEventId ? (
@@ -1101,9 +1044,9 @@ function CalendarCancelApproval({ record, reason, calendarEventId }: ApprovalDet
           <ArtifactReferenceChip refValue={{ kind: 'calendar_event', id: calendarEventId }} />
         </ApprovalRow>
       ) : null}
-      {calendarToolRange(nestedRecord(record, 'expectedCurrent')) ? (
+      {calendarToolRange(nestedRecord(record, 'expectedCurrent'), region) ? (
         <ApprovalRow label="When">
-          {calendarToolRange(nestedRecord(record, 'expectedCurrent'))}
+          {calendarToolRange(nestedRecord(record, 'expectedCurrent'), region)}
         </ApprovalRow>
       ) : null}
       {record.recurrenceEditMode !== undefined ? (

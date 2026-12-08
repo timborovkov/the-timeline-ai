@@ -4,8 +4,13 @@ import {
   type Db,
   accounts,
   auditLog,
+  boardImportLinks,
+  boardImportRules,
+  boards,
   connectionAttention,
+  connectionAttentionCategory,
   entities,
+  googleCalendarImports,
   integrationAuditLog,
   integrationProviderBudgets,
   integrationProvider,
@@ -23,10 +28,24 @@ import {
   teams,
   users,
 } from '@timeline/db';
-import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import type { EventVisibility, TeamRole } from '@timeline/db/contracts/workspace-access';
+import {
+  boardImportDefinition,
+  isBoardImportProvider,
+  type NativeProviderId,
+} from '@timeline/db/integration-providers';
+import { and, desc, eq, exists, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
 import { decryptJson, encryptJson } from '#src/crypto/secrets.js';
 import { getEnv } from '#src/env.js';
+import {
+  DEFAULT_GITHUB_HISTORY_DAYS,
+  historyResource,
+  supportsTeamHistory,
+  githubHistoryDaysSchema,
+  githubHistoryCursorSchema,
+} from '#src/integrations/github-history.js';
+import { linkSelectedSoftwareProjects } from '#src/integrations/github-projects.js';
 import {
   cleanupUncoveredDriveTrackedFiles,
   deleteDriveSnapshotsForFile as deleteDriveFileSnapshots,
@@ -57,7 +76,13 @@ import {
   isIntegrationHealthPauseKind,
   type IntegrationHealthPauseKind,
 } from '#src/integrations/health.js';
+import {
+  lockBoardImports,
+  pauseUnavailableImports,
+  readableImportSource,
+} from '#src/integrations/import-sources.js';
 import { getProvider } from '#src/integrations/registry.js';
+import type { ResourceAccessContext } from '#src/integrations/resource-access.js';
 import {
   loadIntegrationSelectionLinks,
   reconcileDriveSelectionLinkChanges,
@@ -119,12 +144,12 @@ export interface CreateIntegrationInput {
   providerConnectionId?: string | null;
   scopes?: string[];
   tokens?: Record<string, unknown>;
-  visibilityDefault?: 'team' | 'private' | 'specific_users';
+  visibilityDefault?: EventVisibility;
   visibilityDefaultUserIds?: string[] | null;
 }
 
 export interface UpsertProviderConnectionInput {
-  provider: Exclude<IntegrationProviderName, 'mcp'>;
+  provider: NativeProviderId;
   displayName: string;
   externalAccountId: string;
   scopes?: string[];
@@ -135,13 +160,7 @@ export interface ConnectionAttentionInput {
   providerConnectionId?: string | null;
   integrationId?: string | null;
   resourceShareId?: string | null;
-  category:
-    | 'needs_reconnect'
-    | 'needs_new_owner'
-    | 'access_changed'
-    | 'sync_error'
-    | 'webhook_degraded'
-    | 'access_revoked';
+  category: (typeof connectionAttentionCategory.enumValues)[number];
   summary: string;
 }
 
@@ -153,7 +172,7 @@ export interface ResolveConnectionAttentionInput {
 }
 
 export interface ProviderBudgetKey {
-  provider: Exclude<IntegrationProviderName, 'mcp'>;
+  provider: NativeProviderId;
   appKey: string;
   externalAccountId: string;
   scope: string;
@@ -167,8 +186,6 @@ export interface ResumeIntegrationHealthResult {
   firstFailedAt: Date | null;
   pausedAt: Date | null;
 }
-
-type NativeProviderName = Exclude<IntegrationProviderName, 'mcp'>;
 
 const transientSyncResourceType = 'integration.run';
 const healthResumeBackfillResourceType = 'health.resume_backfill';
@@ -220,10 +237,19 @@ async function maybeRevokeGoogleDriveGrantAfterDisconnect(
     )
     .limit(1);
 
+  // Calendar imports do not record a Google subject. Preserve the owner's
+  // potentially shared grant across all workspaces instead of breaking import.
+  const [calendar] = await database
+    .select({ id: googleCalendarImports.id })
+    .from(googleCalendarImports)
+    .where(eq(googleCalendarImports.userId, connection.ownerUserId))
+    .limit(1);
+
   const decision = decideGoogleDriveTokenRevoke({
     token,
     googleSignInLinked: Boolean(signIn),
     otherDriveConnectionsRemain: Boolean(otherDrive),
+    googleCalendarConnected: Boolean(calendar),
   });
   if (decision.action !== 'revoke') return;
 
@@ -285,14 +311,6 @@ const integrationHealthReset = {
   healthPauseKind: null,
   healthOwnerNotifiedAt: null,
 } as const;
-const connectionAttentionCategoryValues: ConnectionAttentionInput['category'][] = [
-  'needs_reconnect',
-  'needs_new_owner',
-  'access_changed',
-  'sync_error',
-  'webhook_degraded',
-  'access_revoked',
-];
 
 function webhookSubscriptionKey(subscription: {
   resourceKind: string;
@@ -351,7 +369,7 @@ export function createIntegrationScope(deps: {
   db: Db;
   teamId: string;
   userId: string;
-  ensureMember: (minRole?: 'member' | 'admin' | 'owner') => Promise<unknown>;
+  ensureMember: (minRole?: TeamRole) => Promise<unknown>;
   requireTeamMember?: (otherUserId: string) => Promise<void>;
 }) {
   const { db, teamId, userId, ensureMember } = deps;
@@ -455,12 +473,20 @@ export function createIntegrationScope(deps: {
     return previousByIntegration;
   }
 
+  function nativeIntegrationById(id: string) {
+    return and(
+      eq(integrationsTable.teamId, teamId),
+      eq(integrationsTable.id, id),
+      ne(integrationsTable.provider, 'mcp'),
+    );
+  }
+
   async function listIntegrations(): Promise<IntegrationRow[]> {
     await ensureMember();
     return db
       .select()
       .from(integrationsTable)
-      .where(eq(integrationsTable.teamId, teamId))
+      .where(and(eq(integrationsTable.teamId, teamId), ne(integrationsTable.provider, 'mcp')))
       .orderBy(desc(integrationsTable.createdAt));
   }
 
@@ -469,7 +495,7 @@ export function createIntegrationScope(deps: {
     const rows = await db
       .select()
       .from(integrationsTable)
-      .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
+      .where(nativeIntegrationById(id))
       .limit(1);
     return rows[0] ?? null;
   }
@@ -601,6 +627,9 @@ export function createIntegrationScope(deps: {
       await db
         .update(integrationsTable)
         .set({
+          ...(input.provider === 'granola'
+            ? { enabled: false, captureGeneration: sql`${integrationsTable.captureGeneration} + 1` }
+            : {}),
           displayName: input.displayName,
           externalAccountId: input.externalAccountId,
           scopes: input.scopes ?? [],
@@ -622,6 +651,87 @@ export function createIntegrationScope(deps: {
       );
       return row;
     });
+  }
+
+  async function changeGranolaConnection(
+    id: string,
+    replacement?: { tokens: Record<string, unknown>; displayName: string; scopes: string[] },
+  ): Promise<{
+    connection: ProviderConnectionRow | null;
+    deleted: boolean;
+    cleanupPending: boolean;
+  }> {
+    await ensureMember();
+    return db.transaction(async (tx) => {
+      // All Granola activation and provisioning takes this lock before integration locks.
+      const [owned] = await tx
+        .select()
+        .from(providerConnections)
+        .where(
+          and(
+            eq(providerConnections.id, id),
+            eq(providerConnections.ownerUserId, userId),
+            eq(providerConnections.provider, 'granola'),
+          ),
+        )
+        .for('update');
+      if (!owned) throw new Error('Provider connection not found');
+      const scope = createIntegrationScope({ ...deps, db: tx as unknown as Db });
+      const cleanupPending = await scope.prepareGranolaConnectionChange(id);
+      if (replacement) {
+        const connection = await scope.upsertProviderConnection({
+          ...replacement,
+          provider: 'granola',
+          externalAccountId: owned.externalAccountId,
+        });
+        return { connection, deleted: false, cleanupPending };
+      }
+      const deleted = await scope.deleteOwnedProviderConnection(id);
+      return { connection: null, deleted, cleanupPending };
+    });
+  }
+
+  async function prepareGranolaConnectionChange(id: string): Promise<boolean> {
+    await ensureMember();
+    const connection = await getOwnedProviderConnection(id);
+    if (connection?.provider !== 'granola') throw new Error('Provider connection not found');
+    // Credential owners may stop their own grants across teams, without reading team content.
+    const affected = await db.transaction(async (tx) => {
+      const [owned] = await tx
+        .select({
+          id: providerConnections.id,
+          cleanupSetting: sql<string | null>`current_setting('timeline.lifecycle_cleanup', true)`,
+        })
+        .from(providerConnections)
+        .where(and(eq(providerConnections.id, id), eq(providerConnections.ownerUserId, userId)))
+        .for('update');
+      if (!owned) throw new Error('Provider connection ownership changed');
+      await tx.execute(sql`SELECT set_config('timeline.lifecycle_cleanup', 'on', true)`);
+      const rows = await tx
+        .update(integrationsTable)
+        .set({
+          enabled: false,
+          captureGeneration: sql`${integrationsTable.captureGeneration} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(eq(integrationsTable.providerConnectionId, id))
+        .returning({ id: integrationsTable.id });
+      await tx.execute(
+        sql`SELECT set_config('timeline.lifecycle_cleanup', ${owned.cleanupSetting ?? ''}, true)`,
+      );
+      return rows;
+    });
+    let cleanupPending = false;
+    for (const integration of affected) {
+      try {
+        await db.transaction((tx) =>
+          adminDeprovisionIntegrationWebhookSubscriptions(tx as unknown as Db, integration.id),
+        );
+      } catch {
+        cleanupPending = true;
+      }
+    }
+    return cleanupPending;
   }
 
   async function deleteOwnedProviderConnection(id: string): Promise<boolean> {
@@ -646,6 +756,14 @@ export function createIntegrationScope(deps: {
         .for('update');
       if (!owned) throw new Error('Provider connection ownership changed');
       await tx.execute(sql`SELECT set_config('timeline.lifecycle_cleanup', 'on', true)`);
+      const affectedTeams = isBoardImportProvider(connection.provider)
+        ? await tx
+            .selectDistinct({ teamId: integrationsTable.teamId })
+            .from(integrationsTable)
+            .where(eq(integrationsTable.providerConnectionId, id))
+            .orderBy(integrationsTable.teamId)
+        : [];
+      for (const team of affectedTeams) await lockBoardImports(tx, team.teamId);
       const affected = await tx
         .update(integrationsTable)
         .set({
@@ -656,6 +774,13 @@ export function createIntegrationScope(deps: {
         .where(eq(integrationsTable.providerConnectionId, id))
         .returning({ teamId: integrationsTable.teamId, integrationId: integrationsTable.id });
       await tx.delete(providerConnections).where(eq(providerConnections.id, id));
+      for (const team of affectedTeams)
+        await pauseUnavailableImports(
+          tx,
+          team.teamId,
+          connection.provider,
+          connection.externalAccountId,
+        );
       const attentionRecordedAt = new Date();
       for (const row of affected) {
         const [team] = await tx
@@ -690,7 +815,7 @@ export function createIntegrationScope(deps: {
               eq(connectionAttention.teamId, row.teamId),
               inArray(
                 connectionAttention.category,
-                connectionAttentionCategoryValues.filter(
+                connectionAttentionCategory.enumValues.filter(
                   (category) => category !== 'needs_new_owner',
                 ),
               ),
@@ -873,13 +998,19 @@ export function createIntegrationScope(deps: {
   async function setIntegrationEnabled(id: string, enabled: boolean): Promise<void> {
     await ensureMember('admin');
     await db.transaction(async (tx) => {
+      await lockBoardImports(tx, teamId);
       const rows = await tx
         .update(integrationsTable)
         .set({ enabled, updatedAt: new Date() })
-        .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
-        .returning({ id: integrationsTable.id });
+        .where(nativeIntegrationById(id))
+        .returning({
+          id: integrationsTable.id,
+          provider: integrationsTable.provider,
+          externalAccountId: integrationsTable.externalAccountId,
+        });
       const row = rows[0];
       if (!row) return;
+      if (!enabled) await pauseUnavailableImports(tx, teamId, row.provider, row.externalAccountId);
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -894,7 +1025,7 @@ export function createIntegrationScope(deps: {
 
   async function setIntegrationVisibilityDefault(
     id: string,
-    visibilityDefault: 'team' | 'private' | 'specific_users',
+    visibilityDefault: EventVisibility,
     visibilityDefaultUserIds?: string[] | null,
   ): Promise<void> {
     await ensureMember('admin');
@@ -903,22 +1034,33 @@ export function createIntegrationScope(deps: {
       visibilityDefaultUserIds,
       deps.requireTeamMember,
     );
-    const rows = await db
-      .update(integrationsTable)
-      .set({
-        visibilityDefault,
-        visibilityDefaultUserIds: normalizedUserIds,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
-      .returning({ id: integrationsTable.id });
-    if (!rows[0]) throw new Error('Integration not found');
+    await db.transaction(async (tx) => {
+      await lockBoardImports(tx, teamId);
+      const rows = await tx
+        .update(integrationsTable)
+        .set({
+          visibilityDefault,
+          visibilityDefaultUserIds: normalizedUserIds,
+          updatedAt: new Date(),
+        })
+        .where(nativeIntegrationById(id))
+        .returning({
+          provider: integrationsTable.provider,
+          externalAccountId: integrationsTable.externalAccountId,
+        });
+      if (!rows[0]) throw new Error('Integration not found');
+      if (visibilityDefault !== 'team')
+        await pauseUnavailableImports(tx, teamId, rows[0].provider, rows[0].externalAccountId);
+    });
   }
 
   async function deleteIntegration(id: string): Promise<void> {
     await ensureMember('admin');
     const existingRows = await db
-      .select({ id: integrationsTable.id, provider: integrationsTable.provider })
+      .select({
+        id: integrationsTable.id,
+        provider: integrationsTable.provider,
+      })
       .from(integrationsTable)
       .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
       .limit(1);
@@ -935,8 +1077,13 @@ export function createIntegrationScope(deps: {
       });
     }
     await db.transaction(async (tx) => {
+      if (isBoardImportProvider(existing.provider)) await lockBoardImports(tx, teamId);
       const lockedRows = await tx
-        .select({ id: integrationsTable.id, provider: integrationsTable.provider })
+        .select({
+          id: integrationsTable.id,
+          provider: integrationsTable.provider,
+          externalAccountId: integrationsTable.externalAccountId,
+        })
         .from(integrationsTable)
         .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
         .limit(1);
@@ -977,6 +1124,7 @@ export function createIntegrationScope(deps: {
       await tx
         .delete(integrationsTable)
         .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)));
+      await pauseUnavailableImports(tx, teamId, locked.provider, locked.externalAccountId);
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -1042,15 +1190,46 @@ export function createIntegrationScope(deps: {
       .orderBy(desc(teamProviderResourceShares.updatedAt));
   }
 
+  async function reconcileGranolaShares(connectionId: string): Promise<void> {
+    const rows = await db
+      .select()
+      .from(integrationsTable)
+      .where(
+        and(
+          eq(integrationsTable.teamId, teamId),
+          eq(integrationsTable.providerConnectionId, connectionId),
+          eq(integrationsTable.provider, 'granola'),
+        ),
+      );
+    for (const row of rows) {
+      try {
+        if (row.enabled) await adminReconcileIntegrationWebhookSubscriptions(db, row.id);
+        else await adminDeprovisionIntegrationWebhookSubscriptions(db, row.id);
+      } catch {
+        await recordConnectionAttention({
+          providerConnectionId: connectionId,
+          integrationId: row.id,
+          category: 'webhook_degraded',
+          summary:
+            'Folder changes are saved. Granola webhook cleanup needs attention; remove obsolete Timeline endpoints in Granola if access was revoked.',
+        });
+      }
+    }
+  }
+
   async function shareProviderResources(
     providerConnectionId: string,
     resources: { kind: string; externalId: string; label?: string | null }[],
+    captureHistory?: '30_days' | 'new_only',
   ): Promise<void> {
     await ensureMember();
     const connection = await getOwnedProviderConnection(providerConnectionId);
     if (!connection) throw new Error('Provider connection not found');
+    if (connection.provider === 'granola' && !captureHistory && resources.length)
+      throw new Error('granola_capture_consent_required');
     const revokedForAttention: (typeof teamProviderResourceShares.$inferSelect)[] = [];
     await db.transaction(async (tx) => {
+      if (isBoardImportProvider(connection.provider)) await lockBoardImports(tx, teamId);
       const keepKeys = new Set(resources.map((r) => `${r.kind}\x00${r.externalId}`));
       const existing = await tx
         .select()
@@ -1086,6 +1265,7 @@ export function createIntegrationScope(deps: {
             resources.map((resource) => ({
               teamId,
               providerConnectionId,
+              captureHistory: captureHistory ?? null,
               resourceKind: resource.kind,
               externalId: resource.externalId,
               externalLabel: resource.label ?? null,
@@ -1101,12 +1281,14 @@ export function createIntegrationScope(deps: {
               teamProviderResourceShares.externalId,
             ],
             set: {
+              captureHistory: sql`excluded.capture_history`,
               externalLabel: sql`excluded.external_label`,
               revokedAt: null,
               updatedAt: new Date(),
             },
           });
       }
+      await pauseUnavailableImports(tx, teamId, connection.provider, connection.externalAccountId);
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -1117,6 +1299,7 @@ export function createIntegrationScope(deps: {
         metadata: { provider: connection.provider, resource_count: resources.length },
       });
     });
+    if (connection.provider === 'granola') await reconcileGranolaShares(providerConnectionId);
     const currentShares = await db
       .select()
       .from(teamProviderResourceShares)
@@ -1172,6 +1355,7 @@ export function createIntegrationScope(deps: {
     const row = rows[0];
     if (!row) throw new Error('Resource share not found');
     await db.transaction(async (tx) => {
+      if (isBoardImportProvider(row.connection.provider)) await lockBoardImports(tx, teamId);
       const previousByIntegration = await snapshotSelectionsForShareIds(tx as unknown as Db, [
         resourceShareId,
       ]);
@@ -1183,6 +1367,12 @@ export function createIntegrationScope(deps: {
         .delete(integrationSelections)
         .where(eq(integrationSelections.resourceShareId, resourceShareId));
       await applyDriveCleanupAfterSelectionMutation(tx as unknown as Db, previousByIntegration);
+      await pauseUnavailableImports(
+        tx,
+        teamId,
+        row.connection.provider,
+        row.connection.externalAccountId,
+      );
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -1197,6 +1387,7 @@ export function createIntegrationScope(deps: {
         },
       });
     });
+    if (row.connection.provider === 'granola') await reconcileGranolaShares(row.connection.id);
     await recordConnectionAttention({
       providerConnectionId: row.connection.id,
       resourceShareId,
@@ -1670,7 +1861,15 @@ export function createIntegrationScope(deps: {
   async function activateSharedResources(input: {
     providerConnectionId: string;
     resourceShareIds: string[];
-  }): Promise<IntegrationRow & { addedSelectionCount: number; removedSelectionCount: number }> {
+    historyDays?: number;
+    githubHistoryDays?: number;
+  }): Promise<
+    IntegrationRow & {
+      addedSelectionCount: number;
+      removedSelectionCount: number;
+      historyExpanded: boolean;
+    }
+  > {
     await ensureMember('admin');
     const connectionRows = await db
       .select()
@@ -1700,7 +1899,21 @@ export function createIntegrationScope(deps: {
     if (shares.length !== input.resourceShareIds.length) {
       throw new Error('One or more selected sources are unavailable');
     }
+    if (connection.provider === 'granola' && shares.length) {
+      const available = await getProvider('granola').validateResourceSelections(
+        { id: connection.id, externalAccountId: connection.externalAccountId },
+        decryptJson({
+          ciphertext: connection.authSecretCiphertext,
+          iv: connection.authSecretIv,
+          tag: connection.authSecretTag,
+        }),
+        shares.map((share) => ({ kind: share.resourceKind, externalId: share.externalId })),
+      );
+      if (available.length !== shares.length)
+        throw new Error('Granola selected folders are no longer accessible');
+    }
 
+    const postCommitEffects: (() => void | Promise<void>)[] = [];
     const replacedIntegrationIds = new Set<string>();
     if (shares.length > 0) {
       const sourcePathConditions = shares.map((share) =>
@@ -1730,6 +1943,47 @@ export function createIntegrationScope(deps: {
       }
     }
     const activation = await db.transaction(async (tx) => {
+      if (connection.provider === 'granola') {
+        const [current] = await tx
+          .select()
+          .from(providerConnections)
+          .where(eq(providerConnections.id, connection.id))
+          .for('share');
+        if (
+          !current ||
+          !Buffer.from(current.authSecretCiphertext).equals(
+            Buffer.from(connection.authSecretCiphertext),
+          )
+        ) {
+          throw new Error('Granola key changed; review sources and try again');
+        }
+        const currentShares = shares.length
+          ? await tx
+              .select()
+              .from(teamProviderResourceShares)
+              .where(
+                and(
+                  eq(teamProviderResourceShares.teamId, teamId),
+                  inArray(
+                    teamProviderResourceShares.id,
+                    shares.map((share) => share.id),
+                  ),
+                  isNull(teamProviderResourceShares.revokedAt),
+                ),
+              )
+              .for('share')
+          : [];
+        if (
+          currentShares.length !== shares.length ||
+          currentShares.some(
+            (current) =>
+              shares.find((share) => share.id === current.id)?.captureHistory !==
+              current.captureHistory,
+          )
+        )
+          throw new Error('Granola sharing changed; review sources and try again');
+      }
+      if (isBoardImportProvider(connection.provider)) await lockBoardImports(tx, teamId);
       const integrationRows = await tx
         .insert(integrationsTable)
         .values({
@@ -1756,6 +2010,9 @@ export function createIntegrationScope(deps: {
             displayName: connection.displayName,
             scopes: connection.scopes ?? [],
             enabled: true,
+            ...(connection.provider === 'granola'
+              ? { captureGeneration: sql`${integrationsTable.captureGeneration} + 1` }
+              : {}),
             lastError: null,
             updatedAt: new Date(),
           },
@@ -1763,28 +2020,56 @@ export function createIntegrationScope(deps: {
         .returning();
       const integration = integrationRows[0];
       if (!integration) throw new Error('Failed to activate sources');
+      let historyExpanded = false;
+      if (supportsTeamHistory(connection.provider) && shares.length > 0) {
+        const [state] = await tx
+          .select({ cursor: integrationSyncState.cursor })
+          .from(integrationSyncState)
+          .where(
+            and(
+              eq(integrationSyncState.integrationId, integration.id),
+              eq(integrationSyncState.resourceType, historyResource(connection.provider)),
+            ),
+          );
+        const prior = githubHistoryCursorSchema.safeParse(state?.cursor).data;
+        const previousDays = prior?.days ?? DEFAULT_GITHUB_HISTORY_DAYS;
+        const days = githubHistoryDaysSchema.parse(
+          input.historyDays ?? input.githubHistoryDays ?? previousDays,
+        );
+        if (!prior || days !== previousDays) {
+          const cursor = { days, since: new Date(Date.now() - days * 86_400_000).toISOString() };
+          await tx
+            .insert(integrationSyncState)
+            .values({
+              integrationId: integration.id,
+              resourceType: historyResource(connection.provider),
+              cursor,
+            })
+            .onConflictDoUpdate({
+              target: [integrationSyncState.integrationId, integrationSyncState.resourceType],
+              set: { cursor },
+            });
+          historyExpanded = days > previousDays;
+        }
+      }
+
       const existingSelections = await tx
         .select({
           selectionKind: integrationSelections.selectionKind,
           externalId: integrationSelections.externalId,
           linkedObjectId: integrationSelections.linkedObjectId,
+          createdAt: integrationSelections.createdAt,
         })
         .from(integrationSelections)
         .where(eq(integrationSelections.integrationId, integration.id));
-      const links = new Map(
-        existingSelections.map((row) => [
-          `${row.selectionKind}\x00${row.externalId}`,
-          row.linkedObjectId,
-        ]),
-      );
-      const existingSelectionKeys = new Set(
-        existingSelections.map((row) => `${row.selectionKind}\x00${row.externalId}`),
+      const priorByKey = new Map(
+        existingSelections.map((row) => [`${row.selectionKind}\x00${row.externalId}`, row]),
       );
       const selectedSelectionKeys = new Set(
         shares.map((share) => `${share.resourceKind}\x00${share.externalId}`),
       );
       const addedSelectionCount = shares.filter(
-        (share) => !existingSelectionKeys.has(`${share.resourceKind}\x00${share.externalId}`),
+        (share) => !priorByKey.has(`${share.resourceKind}\x00${share.externalId}`),
       ).length;
       const removedSelectionCount = existingSelections.filter(
         (selection) =>
@@ -1844,11 +2129,70 @@ export function createIntegrationScope(deps: {
             selectionKind: share.resourceKind,
             externalId: share.externalId,
             externalLabel: share.externalLabel,
-            linkedObjectId: links.get(`${share.resourceKind}\x00${share.externalId}`) ?? null,
+            linkedObjectId:
+              priorByKey.get(`${share.resourceKind}\x00${share.externalId}`)?.linkedObjectId ??
+              null,
+            createdAt: priorByKey.get(`${share.resourceKind}\x00${share.externalId}`)?.createdAt,
           })),
         );
       }
+      if (connection.provider === 'github' || connection.provider === 'sentry')
+        await linkSelectedSoftwareProjects(
+          tx as unknown as Db,
+          teamId,
+          userId,
+          integration.id,
+          connection.provider,
+          db,
+          postCommitEffects,
+        );
+      if (connection.provider === 'granola') {
+        const activatedAt = Date.now();
+        for (const share of shares) {
+          if (priorByKey.has(`${share.resourceKind}\x00${share.externalId}`)) continue;
+          if (!['30_days', 'new_only'].includes(share.captureHistory ?? ''))
+            throw new Error('granola_capture_consent_required');
+          await tx
+            .insert(integrationSyncState)
+            .values({
+              integrationId: integration.id,
+              resourceType: `granola.folder:${share.externalId}`,
+              cursor: {
+                createdAfter: new Date(
+                  activatedAt - (share.captureHistory === '30_days' ? 30 * 86_400_000 : 0),
+                ).toISOString(),
+              },
+            })
+            .onConflictDoUpdate({
+              target: [integrationSyncState.integrationId, integrationSyncState.resourceType],
+              set: {
+                cursor: {
+                  createdAfter: new Date(
+                    activatedAt - (share.captureHistory === '30_days' ? 30 * 86_400_000 : 0),
+                  ).toISOString(),
+                },
+              },
+            });
+        }
+      }
       await applyDriveCleanupAfterSelectionMutation(tx as unknown as Db, previousByIntegration);
+      if (duplicateIntegrationIds.size && isBoardImportProvider(connection.provider)) {
+        const replaced = await tx
+          .select({
+            provider: integrationsTable.provider,
+            account: integrationsTable.externalAccountId,
+          })
+          .from(integrationsTable)
+          .where(
+            and(
+              eq(integrationsTable.teamId, teamId),
+              inArray(integrationsTable.id, [...duplicateIntegrationIds]),
+            ),
+          );
+        for (const prior of replaced)
+          await pauseUnavailableImports(tx, teamId, prior.provider, prior.account);
+      }
+      await pauseUnavailableImports(tx, teamId, connection.provider, connection.externalAccountId);
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -1856,11 +2200,21 @@ export function createIntegrationScope(deps: {
         targetType: 'integration',
         targetId: integration.id,
         targetVisibility: 'team',
-        metadata: { field: 'active_source_paths', selection_count: shares.length },
+        metadata: {
+          field: 'active_source_paths',
+          selection_count: shares.length,
+          ...(supportsTeamHistory(connection.provider) && input.historyDays !== undefined
+            ? { history_days: input.historyDays }
+            : {}),
+          ...(connection.provider === 'github' && input.githubHistoryDays !== undefined
+            ? { github_history_days: input.githubHistoryDays }
+            : {}),
+        },
       });
-      return { integration, addedSelectionCount, removedSelectionCount };
+      return { integration, addedSelectionCount, removedSelectionCount, historyExpanded };
     });
-    const { integration, addedSelectionCount, removedSelectionCount } = activation;
+    for (const effect of postCommitEffects) await effect();
+    const { integration, addedSelectionCount, removedSelectionCount, historyExpanded } = activation;
     await adminResolveConnectionAttention(db, teamId, {
       integrationId: integration.id,
       categories: ['needs_new_owner'],
@@ -1873,7 +2227,7 @@ export function createIntegrationScope(deps: {
         }),
       ),
     );
-    return { ...integration, addedSelectionCount, removedSelectionCount };
+    return { ...integration, addedSelectionCount, removedSelectionCount, historyExpanded };
   }
 
   async function listConnectionAttention() {
@@ -1913,18 +2267,21 @@ export function createIntegrationScope(deps: {
     await ensureMember('admin');
     const integration = await getIntegration(integrationId);
     if (!integration) throw new Error('Integration not found');
+    const postCommitEffects: (() => void | Promise<void>)[] = [];
     // Replace strategy: simpler than diffing and idempotent on resync.
     await db.transaction(async (tx) => {
+      if (isBoardImportProvider(integration.provider)) await lockBoardImports(tx, teamId);
       const existing = await tx
         .select({
           selectionKind: integrationSelections.selectionKind,
           externalId: integrationSelections.externalId,
           linkedObjectId: integrationSelections.linkedObjectId,
+          createdAt: integrationSelections.createdAt,
         })
         .from(integrationSelections)
         .where(eq(integrationSelections.integrationId, integrationId));
-      const links = new Map(
-        existing.map((row) => [`${row.selectionKind}\x00${row.externalId}`, row.linkedObjectId]),
+      const priorByKey = new Map(
+        existing.map((row) => [`${row.selectionKind}\x00${row.externalId}`, row]),
       );
       const nextKeys = new Set(selections.map((s) => `${s.kind}\x00${s.externalId}`));
       const dropped = existing.filter(
@@ -1936,7 +2293,9 @@ export function createIntegrationScope(deps: {
           remainingSelections: selections.map((selection) => ({
             kind: selection.kind,
             externalId: selection.externalId,
-            linkedObjectId: links.get(`${selection.kind}\x00${selection.externalId}`) ?? null,
+            linkedObjectId:
+              priorByKey.get(`${selection.kind}\x00${selection.externalId}`)?.linkedObjectId ??
+              null,
           })),
           droppedSelections: dropped,
         });
@@ -1951,10 +2310,27 @@ export function createIntegrationScope(deps: {
             selectionKind: s.kind,
             externalId: s.externalId,
             externalLabel: s.label ?? null,
-            linkedObjectId: links.get(`${s.kind}\x00${s.externalId}`) ?? null,
+            linkedObjectId: priorByKey.get(`${s.kind}\x00${s.externalId}`)?.linkedObjectId ?? null,
+            createdAt: priorByKey.get(`${s.kind}\x00${s.externalId}`)?.createdAt,
           })),
         );
       }
+      if (integration.provider === 'github' || integration.provider === 'sentry')
+        await linkSelectedSoftwareProjects(
+          tx as unknown as Db,
+          teamId,
+          userId,
+          integrationId,
+          integration.provider,
+          db,
+          postCommitEffects,
+        );
+      await pauseUnavailableImports(
+        tx,
+        teamId,
+        integration.provider,
+        integration.externalAccountId,
+      );
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -1965,6 +2341,7 @@ export function createIntegrationScope(deps: {
         metadata: { field: 'selections', selection_count: selections.length },
       });
     });
+    for (const effect of postCommitEffects) await effect();
   }
 
   async function listTeamDriveExtractCursors(
@@ -2092,7 +2469,13 @@ export function createIntegrationScope(deps: {
       const [object] = await db
         .select({ id: entities.id })
         .from(entities)
-        .where(and(eq(entities.id, objectId), eq(entities.teamId, teamId)))
+        .where(
+          and(
+            eq(entities.id, objectId),
+            eq(entities.teamId, teamId),
+            integration.provider === 'notion' ? eq(entities.type, 'project') : undefined,
+          ),
+        )
         .limit(1);
       if (!object) throw new ObjectNotFoundError();
     }
@@ -2232,6 +2615,42 @@ export function createIntegrationScope(deps: {
         ),
       )
       .limit(1);
+    let entity = ent[0] ?? null;
+    if (!entity && isBoardImportProvider(input.provider)) {
+      // Each HubSpot deal event also carries its companies. Match the account-qualified
+      // record key so those links can never resolve a deal lookup to its company.
+      const matches = await db
+        .select()
+        .from(entities)
+        .where(
+          and(
+            eq(entities.teamId, teamId),
+            isNull(entities.mergedIntoId),
+            exists(
+              db
+                .select({ id: boardImportLinks.id })
+                .from(boardImportLinks)
+                .innerJoin(boardImportRules, eq(boardImportRules.id, boardImportLinks.ruleId))
+                .innerJoin(boards, eq(boards.id, boardImportRules.boardId))
+                .innerJoin(rawEvents, eq(rawEvents.id, boardImportLinks.sourceEventId))
+                .where(
+                  and(
+                    eq(boardImportLinks.entityId, entities.id),
+                    eq(boardImportLinks.teamId, teamId),
+                    eq(boardImportRules.provider, input.provider),
+                    inArray(boardImportLinks.state, ['active', 'paused']),
+                    readableImportSource(userId),
+                    boardImportDefinition(input.provider)?.flow === 'pipeline'
+                      ? sql`${boardImportRules.externalAccountId} || ':' || ${boardImportLinks.recordKey} = ${input.externalObjectId}`
+                      : sql`(${rawEvents.sourceMetadata} ->> 'external_object_id') = ${input.externalObjectId}`,
+                  ),
+                ),
+            ),
+          ),
+        )
+        .limit(2);
+      if (matches.length === 1) entity = matches[0] ?? null;
+    }
     const integrationVisibility = rawEventVisibleToUser(userId);
     const events = await db
       .select({
@@ -2253,8 +2672,8 @@ export function createIntegrationScope(deps: {
       )
       .orderBy(desc(rawEvents.occurredAt))
       .limit(input.historyLimit ?? 20);
-    if (ent.length === 0 && events.length === 0) return null;
-    return { entity: ent[0] ?? null, history: events };
+    if (!entity && events.length === 0) return null;
+    return { entity, history: events };
   }
 
   async function resumeIntegrationHealth(id: string): Promise<ResumeIntegrationHealthResult> {
@@ -2263,7 +2682,7 @@ export function createIntegrationScope(deps: {
       const rows = await tx
         .select()
         .from(integrationsTable)
-        .where(and(eq(integrationsTable.id, id), eq(integrationsTable.teamId, teamId)))
+        .where(nativeIntegrationById(id))
         .limit(1);
       const integration = rows[0];
       if (!integration) throw new Error('Integration not found');
@@ -2374,6 +2793,8 @@ export function createIntegrationScope(deps: {
     getOwnedProviderConnection,
     getProviderConnectionTokens,
     upsertProviderConnection,
+    prepareGranolaConnectionChange,
+    changeGranolaConnection,
     deleteOwnedProviderConnection,
     createIntegration,
     updateIntegrationTokens,
@@ -2423,9 +2844,15 @@ function configuredBudgetAppKey(value: string | undefined): string | undefined {
   return trimmed;
 }
 
-export function providerBudgetAppKey(provider: NativeProviderName): string {
+export function providerBudgetAppKey(provider: NativeProviderId): string {
   const env = getEnv();
   switch (provider) {
+    case 'granola':
+      return 'granola';
+    case 'notion':
+      return configuredBudgetAppKey(env.NOTION_CLIENT_ID) ?? 'notion';
+    case 'hubspot':
+      return configuredBudgetAppKey(env.HUBSPOT_CLIENT_ID) ?? 'hubspot';
     case 'github':
       return (
         configuredBudgetAppKey(env.GITHUB_APP_ID) ??
@@ -2538,7 +2965,11 @@ export async function adminListEnabledIntegrations(db: Db): Promise<IntegrationR
     .select()
     .from(integrationsTable)
     .where(
-      and(eq(integrationsTable.enabled, true), activeWorkspaceCondition(integrationsTable.teamId)),
+      and(
+        eq(integrationsTable.enabled, true),
+        ne(integrationsTable.provider, 'mcp'),
+        activeWorkspaceCondition(integrationsTable.teamId),
+      ),
     );
 }
 
@@ -2622,6 +3053,66 @@ export async function adminPersistProviderConnectionTokens(
       updatedAt: new Date(),
     })
     .where(eq(providerConnections.id, providerConnectionId));
+}
+
+/** Keep ordinary persistence and serialized refresh bound to the same credential owner. */
+export function adminProviderConnectionCredentialContext(
+  db: Db,
+  id: string,
+): ResourceAccessContext {
+  return {
+    persistTokens: (fresh) => adminPersistProviderConnectionTokens(db, id, fresh),
+    refreshTokens: (refresh) => adminRefreshProviderConnectionTokens(db, id, refresh),
+  };
+}
+
+export function adminIntegrationCredentialContext(db: Db, id: string): ResourceAccessContext {
+  return {
+    persistTokens: (fresh) => adminPersistTokens(db, id, fresh),
+    refreshTokens: (refresh) => adminRefreshIntegrationTokens(db, id, refresh),
+  };
+}
+
+export async function adminRefreshProviderConnectionTokens(
+  db: Db,
+  id: string,
+  refresh: (current: Record<string, unknown>) => Promise<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(providerConnections)
+      .where(eq(providerConnections.id, id))
+      .for('update');
+    if (!row) throw new Error('Provider connection deleted');
+    const fresh = await refresh(decryptProviderConnectionTokens(row));
+    await adminPersistProviderConnectionTokens(tx as unknown as Db, id, fresh);
+    return fresh;
+  });
+}
+
+export async function adminRefreshIntegrationTokens(
+  db: Db,
+  id: string,
+  refresh: (current: Record<string, unknown>) => Promise<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+  const integration = await adminLoadIntegration(db, id);
+  if (!integration) throw new Error('Integration deleted');
+  if (integration.providerConnectionId)
+    return adminRefreshProviderConnectionTokens(db, integration.providerConnectionId, refresh);
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(integrationsTable)
+      .where(eq(integrationsTable.id, id))
+      .for('update');
+    if (!row || row.providerConnectionId) throw new Error('Integration connection changed; retry');
+    const current = adminDecryptTokens(row);
+    if (!current) throw new Error('No tokens — reconnect required');
+    const fresh = await refresh(current);
+    await adminPersistTokens(tx as unknown as Db, id, fresh);
+    return fresh;
+  });
 }
 
 export async function adminVerifyTeamMember(
@@ -2729,6 +3220,7 @@ export interface IntegrationSyncCursorCheckpoint {
 
 export interface CommitIntegrationSyncCheckpointInput {
   integrationId: string;
+  expectedCaptureGeneration?: number;
   /** The final checkpoint for each resource touched during this provider run. */
   cursors: readonly IntegrationSyncCursorCheckpoint[];
   /** Every durable provider-page handoff produced by this provider run. */
@@ -3196,6 +3688,18 @@ export async function adminCommitIntegrationSyncCheckpoint(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const transactionDb = tx as unknown as Db;
+    if (input.expectedCaptureGeneration !== undefined) {
+      const [current] = await tx
+        .select({
+          enabled: integrationsTable.enabled,
+          generation: integrationsTable.captureGeneration,
+        })
+        .from(integrationsTable)
+        .where(eq(integrationsTable.id, input.integrationId))
+        .for('update');
+      if (!current?.enabled || current.generation !== input.expectedCaptureGeneration)
+        throw new Error('granola_capture_settings_changed');
+    }
     for (const checkpoint of normalizedCursorCheckpoints(input.cursors)) {
       await adminSaveCursor(
         transactionDb,
@@ -3453,7 +3957,7 @@ export async function adminRecordConnectionAttention(
   } else {
     await adminResolveConnectionAttention(db, teamId, {
       ...target,
-      categories: connectionAttentionCategoryValues.filter(
+      categories: connectionAttentionCategory.enumValues.filter(
         (category) => category !== input.category,
       ),
     });
@@ -3620,7 +4124,13 @@ export async function adminListSelections(
   db: Db,
   integrationId: string,
 ): Promise<
-  { kind: string; externalId: string; label: string | null; linkedObjectId: string | null }[]
+  {
+    kind: string;
+    externalId: string;
+    label: string | null;
+    linkedObjectId: string | null;
+    selectedAt?: Date;
+  }[]
 > {
   const rows = await db
     .select()
@@ -3631,6 +4141,7 @@ export async function adminListSelections(
     externalId: r.externalId,
     label: r.externalLabel,
     linkedObjectId: r.linkedObjectId,
+    selectedAt: r.createdAt,
   }));
 }
 
@@ -3638,6 +4149,15 @@ function rowToWebhookSubscription(
   row: typeof integrationWebhookSubscriptions.$inferSelect,
 ): WebhookSubscription {
   return {
+    ...(row.signingSecretCiphertext && row.signingSecretIv && row.signingSecretTag
+      ? {
+          signingSecret: {
+            ciphertext: row.signingSecretCiphertext,
+            iv: row.signingSecretIv,
+            tag: row.signingSecretTag,
+          },
+        }
+      : {}),
     externalSubscriptionId: row.externalSubscriptionId,
     resourceKind: row.resourceKind,
     externalResourceId: row.externalResourceId,
@@ -3659,6 +4179,9 @@ async function upsertIntegrationWebhookSubscriptions(
         integrationId: integration.id,
         providerConnectionId: integration.providerConnectionId,
         provider: integration.provider,
+        signingSecretCiphertext: subscription.signingSecret?.ciphertext ?? null,
+        signingSecretIv: subscription.signingSecret?.iv ?? null,
+        signingSecretTag: subscription.signingSecret?.tag ?? null,
         externalSubscriptionId: subscription.externalSubscriptionId ?? null,
         resourceKind: subscription.resourceKind,
         externalResourceId: subscription.externalResourceId,
@@ -3680,6 +4203,9 @@ async function upsertIntegrationWebhookSubscriptions(
       ],
       targetWhere: sql`${integrationWebhookSubscriptions.integrationId} IS NOT NULL`,
       set: {
+        signingSecretCiphertext: sql`excluded.signing_secret_ciphertext`,
+        signingSecretIv: sql`excluded.signing_secret_iv`,
+        signingSecretTag: sql`excluded.signing_secret_tag`,
         externalSubscriptionId: sql`excluded.external_subscription_id`,
         providerConnectionId: sql`excluded.provider_connection_id`,
         expiresAt: sql`excluded.expires_at`,
@@ -3696,7 +4222,37 @@ export async function adminReconcileIntegrationWebhookSubscriptions(
   integrationId: string,
 ): Promise<{ active: number; deprovisioned: number; skipped: boolean }> {
   const integration = await adminLoadIntegration(db, integrationId);
-  if (!integration || integration.provider === 'mcp') {
+  if (integration?.provider !== 'granola')
+    return reconcileWebhookSubscriptionsLocked(db, integrationId);
+  return db.transaction(async (tx) => {
+    const scopedDb = tx as unknown as Db;
+    if (!integration.providerConnectionId) return { active: 0, deprovisioned: 0, skipped: true };
+    const [connection] = await tx
+      .select({ id: providerConnections.id })
+      .from(providerConnections)
+      .where(eq(providerConnections.id, integration.providerConnectionId))
+      .for('share');
+    if (!connection) return { active: 0, deprovisioned: 0, skipped: true };
+    const [locked] = await tx
+      .select({ id: integrationsTable.id })
+      .from(integrationsTable)
+      .where(eq(integrationsTable.id, integrationId))
+      .for('update');
+    if (!locked) return { active: 0, deprovisioned: 0, skipped: true };
+    return reconcileWebhookSubscriptionsLocked(scopedDb, integrationId);
+  });
+}
+
+async function reconcileWebhookSubscriptionsLocked(
+  db: Db,
+  integrationId: string,
+): Promise<{ active: number; deprovisioned: number; skipped: boolean }> {
+  const integration = await adminLoadIntegration(db, integrationId);
+  if (
+    !integration ||
+    integration.provider === 'mcp' ||
+    (integration.provider === 'granola' && !integration.enabled)
+  ) {
     return { active: 0, deprovisioned: 0, skipped: true };
   }
   const provider = getProvider(integration.provider);
@@ -3723,7 +4279,7 @@ export async function adminReconcileIntegrationWebhookSubscriptions(
       .filter((row) => row.status === 'active')
       .map(rowToWebhookSubscription),
     ctx: {
-      persistTokens: (fresh) => adminPersistTokens(db, integration.id, fresh),
+      ...adminIntegrationCredentialContext(db, integration.id),
       persistWebhookSubscription: (subscription) =>
         upsertIntegrationWebhookSubscriptions(db, integration, [subscription]),
     },
@@ -3742,7 +4298,7 @@ export async function adminReconcileIntegrationWebhookSubscriptions(
         tokens,
         subscription,
         ctx: {
-          persistTokens: (fresh) => adminPersistTokens(db, integration.id, fresh),
+          ...adminIntegrationCredentialContext(db, integration.id),
         },
       });
     }
@@ -3800,7 +4356,7 @@ async function deprovisionWebhookSubscriptionsBeforeRepair(
           expiresAt: row.expiresAt,
         },
         ctx: {
-          persistTokens: (fresh) => adminPersistTokens(db, integration.id, fresh),
+          ...adminIntegrationCredentialContext(db, integration.id),
         },
       });
       const now = new Date();
@@ -3848,7 +4404,7 @@ export async function adminDeprovisionIntegrationWebhookSubscriptions(
       tokens,
       subscription: rowToWebhookSubscription(row),
       ctx: {
-        persistTokens: (fresh) => adminPersistTokens(db, integration.id, fresh),
+        ...adminIntegrationCredentialContext(db, integration.id),
       },
     });
     await db
@@ -3924,6 +4480,21 @@ export async function adminReconcileExpiringWebhookSubscriptions(
     byIntegration.set(integration.id, current);
   }
 
+  const missingGranola = await db
+    .select()
+    .from(integrationsTable)
+    .where(
+      and(
+        eq(integrationsTable.provider, 'granola'),
+        eq(integrationsTable.enabled, true),
+        activeWorkspaceCondition(integrationsTable.teamId),
+        sql`NOT EXISTS (SELECT 1 FROM ${integrationWebhookSubscriptions} s WHERE s.integration_id = ${integrationsTable.id} AND s.status = 'active')`,
+        sql`EXISTS (SELECT 1 FROM ${integrationSelections} s WHERE s.integration_id = ${integrationsTable.id})`,
+      ),
+    );
+  for (const integration of missingGranola)
+    byIntegration.set(integration.id, { integration, subscriptions: [] });
+
   let renewed = 0;
   for (const { integration, subscriptions } of byIntegration.values()) {
     const provider = getProvider(integration.provider);
@@ -3963,7 +4534,10 @@ export async function adminReconcileExpiringWebhookSubscriptions(
       await db
         .update(integrationWebhookSubscriptions)
         .set({
-          status: 'failed',
+          status: integration.provider === 'granola' ? 'active' : 'failed',
+          ...(integration.provider === 'granola'
+            ? { expiresAt: new Date(now.getTime() + 24 * 60 * 60_000 + 10 * 60_000) }
+            : {}),
           lastError: message.slice(0, 500),
           updatedAt: new Date(),
         })

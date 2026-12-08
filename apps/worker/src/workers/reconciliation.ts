@@ -10,6 +10,7 @@ import {
   reconciliationOutputs,
   reconciliationRuns,
 } from '@timeline/db';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { childLogger, queue, withTeam } from '@timeline/shared';
 import {
   buildAssociationDedupeKey,
@@ -82,7 +83,7 @@ interface ScopedContextEvidence {
   source: string;
   provider: string | null;
   eventType: string;
-  visibility: 'team' | 'private' | 'specific_users';
+  visibility: EventVisibility;
   visibilityOwnerUserId: string | null;
   visibilityUserIds: string[] | null;
 }
@@ -734,9 +735,18 @@ async function scopedRawEventIds(
       ...mentionedRawEventRows.map((row) => row.rawEventId),
     ]),
   ].sort();
+  if (input.viewerUserId) {
+    const scope = withTeam(db as Db, input.teamId, input.viewerUserId);
+    const references = await scope.timeline.relatedWork(
+      entityRawEventRows.map((row) => row.rawEventId),
+      true,
+      input.scope === 'object' ? (input.targetId ?? undefined) : undefined,
+    );
+    rawEventIds.push(...references.map((reference) => reference.id));
+  }
   return filterVisibleRawEventIds(db, {
     teamId: input.teamId,
-    rawEventIds,
+    rawEventIds: [...new Set(rawEventIds)],
     ...(input.viewerUserId === undefined ? {} : { viewerUserId: input.viewerUserId }),
   });
 }

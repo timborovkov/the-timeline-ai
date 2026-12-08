@@ -24,29 +24,30 @@ function makeScope() {
         {
           id: OBJECT_ID,
           type: 'person',
-          canonicalName: 'Otto Silventola',
+          canonicalName: 'Remy Sampleton',
           status: 'active',
           stage: null,
           dueAt: null,
         },
       ]),
       getObject: vi.fn().mockResolvedValue({
+        connectedWork: { timelineEvents: [] },
         updatedAt: new Date('2026-11-11'),
         provenance: { whyThisExists: [], whatChangedIt: [] },
         id: OBJECT_ID,
         type: 'person',
-        canonicalName: 'Otto Silventola',
+        canonicalName: 'Remy Sampleton',
         status: 'active',
         stage: null,
         dueAt: null,
         summary: {
           summary: {
-            overview: 'Otto is part of the AuditAI pilot plan.',
+            overview: 'Remy is part of the CedarAI pilot plan.',
             overviewSourceRefs: [{ kind: 'timeline_event', id: EVENT_ID }],
             currentState: [
               {
                 label: 'Pilot',
-                text: 'Otto is connected to AuditAI pilot planning.',
+                text: 'Remy is connected to CedarAI pilot planning.',
                 sourceRefs: [
                   { kind: 'timeline_event', id: EVENT_ID },
                   { kind: 'field', id: 'status' },
@@ -68,7 +69,7 @@ function makeScope() {
         openTasks: [
           {
             id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
-            canonicalName: 'Follow up with Otto',
+            canonicalName: 'Follow up with Remy',
             status: 'todo',
             dueAt: null,
           },
@@ -88,7 +89,7 @@ function makeScope() {
         facts: [
           {
             id: 'fact-1',
-            statement: 'Otto is connected to AuditAI pilot planning.',
+            statement: 'Remy is connected to CedarAI pilot planning.',
             confidence: 0.9,
             rawEventId: EVENT_ID,
           },
@@ -98,7 +99,7 @@ function makeScope() {
         {
           noteId: NOTE_ID,
           objectId: OBJECT_ID,
-          body: 'Otto prefers concise weekly updates.',
+          body: 'Remy prefers concise weekly updates.',
           score: 0.8,
         },
       ]),
@@ -111,7 +112,7 @@ function makeScope() {
             displayName: 'Casey',
             handle: 'U-MIKU',
             externalId: 'U-MIKU',
-            provider: 'auditai',
+            provider: 'cedarai',
           },
           resolvedSenderObject: {
             id: '12121212-1212-4121-8121-121212121212',
@@ -122,7 +123,7 @@ function makeScope() {
           senderResolutionStatus: 'resolved',
           occurredAt: '2026-06-14T09:00:00.000Z',
           score: 0.7,
-          snippet: 'Discussed Otto follow-up',
+          snippet: 'Discussed Remy follow-up',
           artifactCluster: null,
         },
       ]),
@@ -130,7 +131,7 @@ function makeScope() {
         ids.map((id) => ({
           id,
           source: 'slack',
-          contentText: 'Discussed Otto follow-up',
+          contentText: 'Discussed Remy follow-up',
           occurredAt: new Date('2026-06-14T09:00:00.000Z'),
           authorUserId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
           sourceMetadata: {
@@ -144,6 +145,7 @@ function makeScope() {
         })),
       ),
       listArtifactClusters: vi.fn().mockResolvedValue({}),
+      relatedWork: vi.fn().mockResolvedValue([]),
       listEvidencePackArtifactClusters: vi.fn().mockResolvedValue({
         clusters: {},
         truncatedCandidateCount: 0,
@@ -189,7 +191,7 @@ describe('retrieveWorkspaceContext', () => {
     );
     scope.timeline.listEventsForMomentLookup.mockResolvedValue(rows);
     const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
-      query: 'Otto',
+      query: 'Remy',
       recipe: 'document_knowledge',
     });
     expect(result.evidencePack).toMatchObject({ status: 'complete', metrics: { truncated: true } });
@@ -207,7 +209,7 @@ describe('retrieveWorkspaceContext', () => {
         sourceRawEventId: null,
         documentName: 'Attachment',
         documentDisplayTitle: 'Attachment',
-        text: 'Otto follow-up',
+        text: 'Remy follow-up',
         score: 0.8,
         createdAt: new Date('2026-11-11'),
       },
@@ -235,7 +237,7 @@ describe('retrieveWorkspaceContext', () => {
       },
     ]);
     const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
-      query: 'Otto',
+      query: 'Remy',
       includeDocuments: true,
     });
     expect(result.evidencePack?.status).toBe('complete');
@@ -289,7 +291,7 @@ describe('retrieveWorkspaceContext', () => {
     const scope = makeScope();
 
     const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
-      query: 'What do we know about Otto Silventola?',
+      query: 'What do we know about Remy Sampleton?',
       objectId: OBJECT_ID,
       limit: 5,
     });
@@ -299,7 +301,7 @@ describe('retrieveWorkspaceContext', () => {
       expect.objectContaining({ entityIds: [OBJECT_ID], limit: 5 }),
     );
     expect(scope.documents.searchDocumentChunks).toHaveBeenCalledWith(
-      expect.objectContaining({ query: 'What do we know about Otto Silventola?', limit: 5 }),
+      expect.objectContaining({ query: 'What do we know about Remy Sampleton?', limit: 5 }),
     );
     expect(result.recipe).toBe('object_profile');
     expect(result.evidencePack).toMatchObject({
@@ -310,7 +312,7 @@ describe('retrieveWorkspaceContext', () => {
           rawEventId: EVENT_ID,
           citation: `[ev:${EVENT_ID}]`,
           surface: `<external_content source="evidence-pack-surface" event_id="${EVENT_ID}">Slack</external_content>`,
-          snippet: `<external_content source="slack" event_id="${EVENT_ID}">Discussed Otto follow-up</external_content>`,
+          snippet: `<external_content source="slack" event_id="${EVENT_ID}">Discussed Remy follow-up</external_content>`,
           relationshipSignals: [
             { kind: 'anchor', strength: 'hard' },
             { kind: 'semantic_retrieval', strength: 'semantic' },
@@ -330,13 +332,13 @@ describe('retrieveWorkspaceContext', () => {
     expect(result.objects[0]).toMatchObject({
       id: OBJECT_ID,
       citation: `[ent:${OBJECT_ID}]`,
-      name: 'Otto Silventola',
+      name: 'Remy Sampleton',
       summary: {
-        overview: 'Otto is part of the AuditAI pilot plan.',
+        overview: 'Remy is part of the CedarAI pilot plan.',
         current_state: [
           {
             label: 'Pilot',
-            text: 'Otto is connected to AuditAI pilot planning.',
+            text: 'Remy is connected to CedarAI pilot planning.',
             citations: [`[ev:${EVENT_ID}]`],
           },
         ],
@@ -406,7 +408,7 @@ describe('retrieveWorkspaceContext', () => {
         'cluster-support': {
           id: 'cluster-support',
           artifactType: 'project',
-          canonicalName: 'AuditAI pilot',
+          canonicalName: 'CedarAI pilot',
           status: 'active',
           relatedEvidence: [
             {
@@ -419,7 +421,7 @@ describe('retrieveWorkspaceContext', () => {
               associationSource: 'manual',
               authoritative: false,
               occurredAt: '2026-06-14T08:00:00.000Z',
-              snippet: 'The signed pilot scope includes Otto.',
+              snippet: 'The signed pilot scope includes Remy.',
               clusterId: 'cluster-support',
             },
           ],
@@ -429,7 +431,7 @@ describe('retrieveWorkspaceContext', () => {
     });
 
     const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
-      query: 'What do we know about Otto Silventola?',
+      query: 'What do we know about Remy Sampleton?',
       limit: 5,
     });
 
@@ -505,7 +507,7 @@ describe('retrieveWorkspaceContext', () => {
     scope.documents.searchDocumentChunks = vi.fn().mockRejectedValue(new Error('provider secret'));
 
     const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
-      query: 'What do the documents and timeline say about Otto?',
+      query: 'What do the documents and timeline say about Remy?',
       includeDocuments: true,
     });
 

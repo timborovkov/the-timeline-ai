@@ -12,10 +12,11 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
+import { FULL_MEMBER_ROLES } from '#src/contracts/workspace-access.js';
 import type { AgentReportingPreference } from '#src/schema/agent-reporting.js';
 import { users } from '#src/schema/users.js';
 
-export const teamRole = pgEnum('team_role', ['owner', 'admin', 'member']);
+export const teamRole = pgEnum('team_role', FULL_MEMBER_ROLES);
 
 /** How the team mostly works — orders suggestions and the recommended go-live channel. Never team size. */
 export const teamWorkStyle = pgEnum('team_work_style', [
@@ -40,6 +41,8 @@ export const teamInviteSendStatus = pgEnum('team_invite_send_status', [
 export interface TeamLifecycleWork {
   disabledDateUnknown?: boolean;
   pendingCheckoutIds?: string[];
+  /** Exact paid subscription previously applied by a verified Polar event. */
+  appliedPolarSubscriptionId?: string;
   deletionActorUserId?: string;
   billingPending?: boolean;
   botsPending?: boolean;
@@ -65,6 +68,20 @@ export interface TeamLifecycleWork {
 
 export const teams = pgTable('teams', {
   id: uuid('id').defaultRandom().primaryKey(),
+  recordMaintenance: jsonb('record_maintenance')
+    .$type<{
+      revision: string;
+      reviewManualValues: boolean;
+      approveRemovals: boolean;
+      approveMerges: boolean;
+    }>()
+    .notNull()
+    .default({
+      revision: '0',
+      reviewManualValues: false,
+      approveRemovals: false,
+      approveMerges: false,
+    }),
   agentReporting: jsonb('agent_reporting')
     .$type<AgentReportingPreference>()
     .notNull()

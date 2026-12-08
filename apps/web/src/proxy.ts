@@ -13,6 +13,8 @@ import {
 } from '@/lib/onboarding-source-intent';
 import { platformRequestGate } from '@/lib/platform-request-gate';
 import { classifyPublicAnalyticsPath } from '@/lib/public-analytics-routes';
+import { markdownAlternateForPath } from '@/lib/public-site/markdown-alternate';
+import { publicDiscoveryRewritePath } from '@/lib/public-site/markdown-path';
 import {
   hasOversizedContentLength,
   payloadTooLargeResponse,
@@ -57,11 +59,17 @@ const authProxy = NextAuth(authConfig).auth(async (request) => {
 
 const additionalPublicPages = new Set([
   '/docs',
+  '/features',
   '/guides',
   '/guides/automate-daily-team-updates-in-slack',
   '/guides/software-project-handover-checklist-template',
   '/guides/summarize-slack-channels',
+  '/guides/telegram-summary-bot-for-work-groups',
+  '/guides/telegram-vs-slack-for-work',
   '/guides/track-action-items-meetings-slack-email',
+  '/guides/decision-log-template',
+  '/guides/what-is-a-company-brain',
+  '/guides/shared-team-memory-for-claude-code',
   '/help/contact',
   '/help/support',
   '/integrations/websites',
@@ -75,6 +83,15 @@ export function isCookieIndependentPublicRead(
   if ((request.method !== 'GET' && request.method !== 'HEAD') || request.headers.has('next-action'))
     return false;
   const path = request.nextUrl.pathname;
+  if (path === '/.well-known/llms.txt' || path === '/md' || path.startsWith('/md/')) return true;
+  if (
+    path.endsWith('.md') &&
+    !path.startsWith('/api/') &&
+    !path.startsWith('/app/') &&
+    !path.startsWith('/guest/')
+  ) {
+    return true;
+  }
   return Boolean(classifyPublicAnalyticsPath(path)) || additionalPublicPages.has(path);
 }
 
@@ -91,12 +108,19 @@ export const proxy: ProxyHandler = async (request, context) => {
   const invalidMultipart = rejectInvalidMultipartRequest(request);
   if (invalidMultipart)
     return protectSensitiveLinkResponse(invalidMultipart, request.nextUrl.pathname);
-  const response = isCookieIndependentPublicRead(request)
-    ? NextResponse.next()
-    : await authProxy(request, context);
+  const discoveryRewrite = publicDiscoveryRewritePath(request.nextUrl.pathname);
+  const response = discoveryRewrite
+    ? NextResponse.rewrite(new URL(discoveryRewrite, request.url))
+    : isCookieIndependentPublicRead(request)
+      ? NextResponse.next()
+      : await authProxy(request, context);
   if (response && !request.nextUrl.pathname.startsWith('/api/')) {
     for (const { key, value } of contentSecurityPolicyHeaders(process.env)) {
       response.headers.set(key, value);
+    }
+    const markdownTwin = markdownAlternateForPath(request.nextUrl.pathname);
+    if (markdownTwin && isCookieIndependentPublicRead(request)) {
+      response.headers.append('Link', `<${markdownTwin}>; rel="alternate"; type="text/markdown"`);
     }
   }
   schedulePersonlessSurfaceRequest(request, response, context);

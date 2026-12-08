@@ -3,6 +3,7 @@ import styles from '@/components/marketing/editorial/editorial.module.css';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { PRODUCT_TOUR } from '@/components/marketing/product-tour/content';
+import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { PRODUCT_TOUR_DOCUMENT } from '@/components/marketing/use-cases/public-documents';
 import { buildPublicStructuredData } from '@/lib/public-site';
@@ -23,6 +24,18 @@ export function ProductTourPage() {
         </MarketingContainer>
       </header>
 
+      <section id="demo" className="border-b border-border" aria-labelledby="tour-example">
+        <MarketingContainer className="py-10 sm:py-12">
+          <h2 id="tour-example" className={`${heading.h2} text-2xl`}>
+            One project, four views.
+          </h2>
+          <p className="mt-3 max-w-2xl leading-relaxed text-fg-muted">
+            The screenshots follow Northstar in our demo workspace. Start with the source, inspect
+            the connected work, then verify the handoff.
+          </p>
+        </MarketingContainer>
+      </section>
+
       <ol className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
         {PRODUCT_TOUR.steps.map((step, index) => (
           <li
@@ -34,9 +47,7 @@ export function ProductTourPage() {
               <p className="font-mono text-[0.68rem] tracking-[0.14em] text-signal uppercase">
                 Step {step.index}
               </p>
-              <h2 className="mt-4 text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">
-                {step.headline}
-              </h2>
+              <h2 className={`${heading.h2} mt-4 text-2xl sm:text-3xl`}>{step.headline}</h2>
               <p className="mt-4 text-sm leading-7 text-fg-muted sm:text-base">{step.caption}</p>
             </div>
             <div className="grid gap-4">
@@ -44,7 +55,8 @@ export function ProductTourPage() {
                 <MarketingProductScreenshot
                   file={step.file}
                   alt={step.alt}
-                  caption={step.caption}
+                  caption={step.alt}
+                  chrome="media"
                   reshoot={step.reshoot}
                   priority={index === 0}
                 />
@@ -54,7 +66,8 @@ export function ProductTourPage() {
                   <MarketingProductScreenshot
                     file={step.mobileFile}
                     alt={step.alt}
-                    caption={step.caption}
+                    caption={step.alt}
+                    chrome="media"
                     reshoot={step.reshoot}
                     frame="portrait"
                   />

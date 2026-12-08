@@ -8,60 +8,10 @@ import {
   type BillingPlanId,
 } from '#src/billing/catalog.js';
 import { billingMeterIdForPolarEvent } from '#src/billing/meters.js';
-import { freeAllowanceConsumedForMeter } from '#src/billing/policy.js';
 
 export type MeterTotals = Partial<
   Record<BillingMeterId, { nativeUnits: number; customerChargeCents: number } | undefined>
 >;
-
-/**
- * PAYG keeps the Free native floor; only overage is Polar-billable.
- * Free hard-stops separately. Team/Business use included invoice discount.
- */
-export function paygOverageNativeUnits(input: {
-  planId: BillingPlanId;
-  meterId: BillingMeterId;
-  nativeUnits: number;
-  meters: MeterTotals;
-}): number {
-  if (input.planId !== 'payg') return Math.max(0, input.nativeUnits);
-  const allowance = freeAllowanceConsumedForMeter(input.meterId, input.meters);
-  if (!allowance) return Math.max(0, input.nativeUnits);
-  const remaining = Math.max(0, allowance.limit - allowance.consumed);
-  return Math.max(0, input.nativeUnits - remaining);
-}
-
-export function paygOverageCustomerChargeCents(input: {
-  planId: BillingPlanId;
-  meterId: BillingMeterId;
-  nativeUnits: number;
-  listChargeCents: number;
-  meters: MeterTotals;
-}): number {
-  if (input.planId !== 'payg') return Math.max(0, input.listChargeCents);
-  const allowance = freeAllowanceConsumedForMeter(input.meterId, input.meters);
-  if (!allowance) return Math.max(0, input.listChargeCents);
-  const remaining = Math.max(0, allowance.limit - allowance.consumed);
-  if (remaining <= 0 && allowance.unit !== 'cents') return Math.max(0, input.listChargeCents);
-  if (allowance.unit === 'cents') {
-    // Difference of rounded cumulative totals above the allowance. Subtracting
-    // the fractional remainder from an already-rounded list delta is not an
-    // integer (199.4 → 199.6 is still inside the €2 floor).
-    const previousGross = Math.max(0, allowance.consumed);
-    const nextGross = previousGross + Math.max(0, input.nativeUnits);
-    return (
-      roundedPostAllowanceCents(nextGross, allowance.limit) -
-      roundedPostAllowanceCents(previousGross, allowance.limit)
-    );
-  }
-  const overageUnits = Math.max(0, input.nativeUnits - remaining);
-  if (overageUnits <= 0) return 0;
-  return listChargeCentsForMeter(input.meterId, overageUnits);
-}
-
-function roundedPostAllowanceCents(grossCents: number, allowanceLimitCents: number): number {
-  return Math.max(0, Math.round(grossCents) - allowanceLimitCents);
-}
 
 /** Cumulative extra-member-day charge so daily rounding still totals the member-month price. */
 export function memberDaysChargeCents(input: {
@@ -162,8 +112,7 @@ export function cumulativeChargeDeltaCents(input: {
 }
 
 /**
- * Cumulative customer charge before a percentage discount. PAYG subtracts the
- * Free floor from the running total. Member-days use the commercial price.
+ * Cumulative customer charge before a percentage discount. Member-days use the commercial price.
  * Discount the two cumulatives and settle the difference so a 1¢ delta is not
  * rounded back up to 1¢ on every call.
  */
@@ -182,15 +131,7 @@ export function cumulativeBillableChargeCents(input: {
     });
   }
   const nativeUnits = Math.max(0, input.nativeUnits);
-  if (input.planId !== 'payg') return listChargeCentsForMeter(input.meterId, nativeUnits);
-  const allowance = freeAllowanceConsumedForMeter(input.meterId, {});
-  if (!allowance) return listChargeCentsForMeter(input.meterId, nativeUnits);
-  if (allowance.unit === 'cents') {
-    return Math.max(0, listChargeCentsForMeter(input.meterId, nativeUnits) - allowance.limit);
-  }
-  const overageUnits = Math.max(0, nativeUnits - allowance.limit);
-  if (overageUnits <= 0) return 0;
-  return listChargeCentsForMeter(input.meterId, overageUnits);
+  return listChargeCentsForMeter(input.meterId, nativeUnits);
 }
 
 /** Catalog price as integer cents per `units`, so sub-cent meters do not use floats. */
@@ -347,7 +288,7 @@ export function pendingNativeUnitsInPeriod(
 /**
  * Fold in-flight reservations into one UTC month's settled meter totals.
  * A reservation from another month stays out of this month's Free allowance
- * and PAYG floor. Recall minutes contribute only the slice inside the month.
+ * and discounts. Recall minutes contribute only the slice inside the month.
  */
 export function metersPlusPendingReservations(
   meters: MeterTotals,
@@ -502,9 +443,7 @@ export const POLAR_INGEST_BLOCK_MISSING_PRICE = 'missing_subscription_price';
 
 /** Billing states that still have a subscription price Polar can invoice. */
 const POLAR_SUBSCRIPTION_PRICE_STATES = new Set([
-  'payg_active',
   'team_active',
-  'business_active',
   'enterprise_active',
   'past_due',
   'payment_retry',
@@ -514,9 +453,7 @@ const POLAR_SUBSCRIPTION_PRICE_STATES = new Set([
 export { billingMeterIdForPolarEvent } from '#src/billing/meters.js';
 
 export interface PolarPlanProductIds {
-  payg?: string;
   team?: string;
-  business?: string;
   enterprise?: string;
 }
 
@@ -525,12 +462,8 @@ function configuredPolarProductId(
   products: PolarPlanProductIds,
 ): string | undefined {
   switch (planId) {
-    case 'payg':
-      return products.payg;
     case 'team':
       return products.team;
-    case 'business':
-      return products.business;
     case 'enterprise':
       return products.enterprise;
     default:
@@ -634,6 +567,19 @@ export function currentPeriodSpendCapExceeded(input: {
   return alreadyCents + addedCents > input.spendCapCents;
 }
 
+function billedDurationEndMs(
+  startMs: number,
+  units: number,
+  unitMs: number,
+  endedAt?: Date,
+): number {
+  const roundedEndMs = startMs + units * unitMs;
+  const actualEndMs = endedAt?.getTime();
+  return actualEndMs !== undefined && actualEndMs > startMs
+    ? Math.min(actualEndMs, roundedEndMs)
+    : roundedEndMs;
+}
+
 /**
  * Split duration-based native units across UTC month boundaries so a Recall
  * meeting that crosses midnight on the 1st is not charged wholly to the new
@@ -641,6 +587,7 @@ export function currentPeriodSpendCapExceeded(input: {
  */
 export function splitDurationNativeUnitsByUtcMonth(input: {
   startedAt: Date;
+  endedAt?: Date;
   nativeUnits: number;
   unitMs: number;
 }): { periodYm: string; nativeUnits: number }[] {
@@ -652,7 +599,7 @@ export function splitDurationNativeUnitsByUtcMonth(input: {
     return [{ periodYm: periodYmUtc(input.startedAt), nativeUnits: total }];
   }
   const startMs = input.startedAt.getTime();
-  const endMs = startMs + total * input.unitMs;
+  const endMs = billedDurationEndMs(startMs, total, input.unitMs, input.endedAt);
   const segments: { periodYm: string; nativeUnits: number }[] = [];
   let cursorMs = startMs;
   let remaining = total;
@@ -661,9 +608,9 @@ export function splitDurationNativeUnitsByUtcMonth(input: {
     const ym = periodYmUtc(cursor);
     const nextMonthMs = Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1);
     const sliceEndMs = Math.min(endMs, nextMonthMs);
-    const rawUnits = Math.max(0, (sliceEndMs - cursorMs) / input.unitMs);
+    const wholeUnitsThroughBoundary = Math.floor((sliceEndMs - startMs) / input.unitMs);
     const isLast = sliceEndMs >= endMs;
-    const nativeUnits = isLast ? remaining : Math.min(remaining, Math.floor(rawUnits));
+    const nativeUnits = isLast ? remaining : wholeUnitsThroughBoundary - (total - remaining);
     if (nativeUnits > 0 || segments.length === 0) {
       const last = segments.at(-1);
       if (last?.periodYm === ym) last.nativeUnits += nativeUnits;
@@ -700,6 +647,7 @@ export interface DiscountWindowDurationSlice {
  */
 export function splitDurationNativeUnitsByDiscountWindow(input: {
   startedAt: Date;
+  endedAt?: Date;
   nativeUnits: number;
   unitMs: number;
   periodStartedAt: Date | null;
@@ -728,7 +676,7 @@ export function splitDurationNativeUnitsByDiscountWindow(input: {
   if (total === 0 || input.unitMs <= 0) return [oneSlice(input.startedAt, total)];
 
   const startMs = input.startedAt.getTime();
-  const endMs = startMs + total * input.unitMs;
+  const endMs = billedDurationEndMs(startMs, total, input.unitMs, input.endedAt);
   const slices: DiscountWindowDurationSlice[] = [];
   let cursorMs = startMs;
   let remaining = total;
@@ -739,8 +687,10 @@ export function splitDurationNativeUnitsByDiscountWindow(input: {
     const boundaryMs = Math.min(endMs, nextMonthMs, window.endsAt.getTime());
     const sliceEndMs = boundaryMs > cursorMs ? boundaryMs : endMs;
     const isLast = sliceEndMs >= endMs;
-    const rawUnits = Math.max(0, (sliceEndMs - cursorMs) / input.unitMs);
-    const nativeUnits = isLast ? remaining : Math.min(remaining, Math.floor(rawUnits));
+    // Round cumulative elapsed time so adding a renewal boundary cannot move
+    // whole minutes out of the UTC month that already earned them.
+    const wholeUnitsThroughBoundary = Math.floor((sliceEndMs - startMs) / input.unitMs);
+    const nativeUnits = isLast ? remaining : wholeUnitsThroughBoundary - (total - remaining);
     if (nativeUnits > 0) {
       slices.push({
         periodYm: periodYmUtc(cursor),
@@ -773,12 +723,12 @@ export interface RecallDiscountWindowShare {
 }
 
 /**
- * Recall customer charge for each subscription window a meeting touches.
- * Month segments stay the billing periods; their charge is shared across the
- * windows inside that month in time order.
+ * Price Recall slices in order, keeping UTC spend-cap months separate even
+ * when they share a subscription allowance window.
  */
 export function recallDiscountWindowShares(input: {
   startedAt: Date;
+  endedAt?: Date;
   nativeUnits: number;
   periodStartedAt: Date | null;
   periodEndsAt: Date | null;
@@ -786,6 +736,7 @@ export function recallDiscountWindowShares(input: {
 }): RecallDiscountWindowShare[] {
   const slices = splitDurationNativeUnitsByDiscountWindow({
     startedAt: input.startedAt,
+    ...(input.endedAt ? { endedAt: input.endedAt } : {}),
     nativeUnits: input.nativeUnits,
     unitMs: 60_000,
     periodStartedAt: input.periodStartedAt,
@@ -818,34 +769,19 @@ export function recallDiscountWindowShares(input: {
   for (const parts of byPeriod.values()) {
     for (const part of parts) priced.push({ ...part, chargeCents: 0 });
   }
-  const groups = new Map<string, RecallDiscountWindowShare>();
-  for (const slice of priced) {
-    const key = `${slice.windowStartedAt.toISOString()}|${slice.windowEndsAt.toISOString()}`;
-    const existing = groups.get(key);
-    if (existing) {
-      existing.nativeUnits += slice.nativeUnits;
-      existing.chargeCents += slice.chargeCents;
-    } else {
-      groups.set(key, {
-        usageAt: slice.usageAt,
-        windowStartedAt: slice.windowStartedAt,
-        windowEndsAt: slice.windowEndsAt,
-        nativeUnits: slice.nativeUnits,
-        chargeCents: slice.chargeCents,
-      });
-    }
-  }
-  return [...groups.values()];
+  return priced.map(({ periodYm: _periodYm, ...share }) => share);
 }
 
 export function settlementSegmentsForMeter(input: {
   meterId: BillingMeterId;
   nativeUnits: number;
   startedAt: Date;
+  endedAt?: Date;
 }): { periodYm: string; nativeUnits: number }[] {
   if (input.meterId === 'recall_minutes') {
     return splitDurationNativeUnitsByUtcMonth({
       startedAt: input.startedAt,
+      ...(input.endedAt ? { endedAt: input.endedAt } : {}),
       nativeUnits: input.nativeUnits,
       unitMs: 60_000,
     });

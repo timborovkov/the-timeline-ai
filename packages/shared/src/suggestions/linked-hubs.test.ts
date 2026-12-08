@@ -11,10 +11,10 @@ import {
 } from '#src/suggestions/linked-hubs.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 
-const faba: WorkspaceHub = {
-  id: 'company-faba',
+const clover: WorkspaceHub = {
+  id: 'company-clover',
   type: 'company',
-  name: 'Faba',
+  name: 'Clover',
   aliases: [],
   status: 'active',
 };
@@ -28,9 +28,9 @@ const acme: WorkspaceHub = {
 };
 
 const project: WorkspaceHub = {
-  id: 'project-faba',
+  id: 'project-clover',
   type: 'project',
-  name: 'Faba website',
+  name: 'Clover website',
   aliases: [],
   status: 'active',
 };
@@ -39,16 +39,16 @@ describe('mergeInheritedLinkedHubs', () => {
   it('inherits a unique calendar-linked company when mention qualify is silent', () => {
     const merged = mergeInheritedLinkedHubs({
       qualified: { mentioned: [], uniqueProject: null, uniqueCompany: null },
-      linked: [faba, project],
+      linked: [clover, project],
     });
-    expect(merged.uniqueCompany?.id).toBe('company-faba');
-    expect(merged.uniqueProject?.id).toBe('project-faba');
+    expect(merged.uniqueCompany?.id).toBe('company-clover');
+    expect(merged.uniqueProject?.id).toBe('project-clover');
   });
 
   it('refuses two linked companies of the same type', () => {
     const merged = mergeInheritedLinkedHubs({
       qualified: { mentioned: [], uniqueProject: null, uniqueCompany: null },
-      linked: [faba, acme],
+      linked: [clover, acme],
     });
     expect(merged.uniqueCompany).toBeNull();
   });
@@ -56,7 +56,7 @@ describe('mergeInheritedLinkedHubs', () => {
   it('does not override a mention-qualified hub', () => {
     const merged = mergeInheritedLinkedHubs({
       qualified: { mentioned: [acme], uniqueProject: null, uniqueCompany: acme },
-      linked: [faba],
+      linked: [clover],
     });
     expect(merged.uniqueCompany?.id).toBe('company-acme');
   });
@@ -64,7 +64,7 @@ describe('mergeInheritedLinkedHubs', () => {
 
 const TEAM_ID = '11111111-1111-4111-8111-111111111111';
 const CALENDAR_ID = '22222222-2222-4222-8222-222222222222';
-const FABA_ID = '33333333-3333-4333-8333-333333333333';
+const CLOVER_ID = '33333333-3333-4333-8333-333333333333';
 const MEETING_ID = '44444444-4444-4444-8444-444444444444';
 
 describe('loadLinkedWorkspaceHubsForRawEvent', () => {
@@ -77,10 +77,10 @@ describe('loadLinkedWorkspaceHubsForRawEvent', () => {
     db = drizzle(pg);
     await db.insert(teams).values({ id: TEAM_ID, slug: 'hubs', name: 'Hubs' });
     await db.insert(entities).values({
-      id: FABA_ID,
+      id: CLOVER_ID,
       teamId: TEAM_ID,
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       aliases: [],
       status: 'active',
     });
@@ -94,7 +94,7 @@ describe('loadLinkedWorkspaceHubsForRawEvent', () => {
     });
     await db.insert(calendarEventEntities).values({
       calendarEventId: CALENDAR_ID,
-      entityId: FABA_ID,
+      entityId: CLOVER_ID,
       teamId: TEAM_ID,
     });
   }, 30_000);
@@ -109,7 +109,7 @@ describe('loadLinkedWorkspaceHubsForRawEvent', () => {
       teamId: TEAM_ID,
       sourceMetadata: { calendar_event_id: CALENDAR_ID },
     });
-    expect(hubs.map((hub) => hub.id)).toEqual([FABA_ID]);
+    expect(hubs.map((hub) => hub.id)).toEqual([CLOVER_ID]);
   });
 
   it('loads hubs from a silent meeting linked to that calendar event', async () => {
@@ -127,6 +127,6 @@ describe('loadLinkedWorkspaceHubsForRawEvent', () => {
       teamId: TEAM_ID,
       sourceMetadata: { meeting_id: MEETING_ID },
     });
-    expect(hubs.map((hub) => hub.id)).toEqual([FABA_ID]);
+    expect(hubs.map((hub) => hub.id)).toEqual([CLOVER_ID]);
   });
 });

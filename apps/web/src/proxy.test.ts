@@ -42,6 +42,12 @@ describe('proxy matcher', () => {
     expect(source).toContain('connectionsLegacyRedirectLocation');
     expect(source).toContain('308');
   });
+
+  it('advertises markdown twins only for documents that have them', () => {
+    const source = readFileSync(join(process.cwd(), 'src/proxy.ts'), 'utf8');
+    expect(source).toContain('markdownAlternateForPath');
+    expect(source).not.toContain('htmlMarkdownAlternatePath');
+  });
 });
 
 describe('canonicalHostRedirect', () => {
@@ -101,6 +107,7 @@ describe('credential URL privacy', () => {
   for (const path of [
     '/verify-email/synthetic?email=fixture@example.test',
     '/sign-up?invite=synthetic',
+    '/guest/synthetic-workspace/invite/synthetic-token',
     '/api/calendar/feed/synthetic.ics',
     '/api/webhooks/ingest/synthetic',
     '/api/integrations/github/callback?code=synthetic',
@@ -110,7 +117,7 @@ describe('credential URL privacy', () => {
       const protectedResponse = protectSensitiveLinkResponse(response, path);
       expect(sensitiveLinkRequestLogPattern.test(path)).toBe(true);
       expect(protectedResponse?.headers.get('cache-control')).toBe('no-store');
-      expect(protectedResponse?.headers.get('referrer-policy')).toBe('no-referrer');
+      expect(protectedResponse?.headers.get('referrer-policy')).toBe('strict-origin');
       expect(protectedResponse?.headers.get('x-robots-tag')).toBe('noindex, nofollow');
       expect(protectedResponse?.headers.get('location')).toBe('https://timeline.test/sign-in');
       expect(protectedResponse?.status).toBe(302);
@@ -147,7 +154,23 @@ it('stages CSP and allows only the reviewed browser resource origins', () => {
 
 describe('public request routing', () => {
   it('bypasses auth for public reads even with a session cookie', () => {
-    for (const path of ['/', '/pricing', '/integrations/telegram', '/guides']) {
+    for (const path of [
+      '/',
+      '/features',
+      '/pricing',
+      '/pricing.md',
+      '/faq',
+      '/use-cases/work-history',
+      '/.well-known/llms.txt',
+      '/md/pricing',
+      '/integrations/telegram',
+      '/guides',
+      '/guides/telegram-summary-bot-for-work-groups',
+      '/guides/telegram-vs-slack-for-work',
+      '/guides/decision-log-template',
+      '/guides/what-is-a-company-brain',
+      '/guides/shared-team-memory-for-claude-code',
+    ]) {
       for (const method of ['GET', 'HEAD']) {
         expect(
           isCookieIndependentPublicRead(

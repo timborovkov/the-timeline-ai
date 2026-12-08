@@ -224,7 +224,7 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
     id: 'team/integrations',
     title: 'Connections',
     description:
-      'Connect Drive, Linear, GitHub, Monday.com, Slack workspace, Sentry, custom ingest webhooks, and MCP tools.',
+      'Connect Drive, Linear, GitHub, Monday.com, Slack workspace, Sentry, custom ingest webhooks.',
     href: '/app/connections/sources',
     group: 'dashboard',
     minRole: 'admin',
@@ -250,13 +250,13 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
       'ingest webhooks',
     ],
     guide:
-      'Use Connections to connect native sources, activate shared provider resources, manage ingest webhooks, and add MCP tools. Monday.com board selection captures items, updates, columns, and subitems from the parent board; choose WorkDocs separately when docs should become cited evidence. Provider connections are person-owned, admins activate shared team sources, and MCP provides live tool/context access with private evidence capture for successful tool calls.',
+      'Use Connections to connect native sources, activate shared provider resources, manage ingest webhooks. Monday.com board selection captures items, updates, columns, and subitems from the parent board; choose WorkDocs separately when docs should become cited evidence. Provider connections are person-owned, admins activate shared team sources.',
     relatedRouteIds: ['help/integrations', 'team', 'connections', 'me/connections'],
   },
   {
     id: 'connections',
     title: 'Connections',
-    description: 'Personal provider accounts, Slack, Telegram, native providers, and MCP tools.',
+    description: 'Personal provider accounts, Slack, Telegram, native providers.',
     href: '/app/connections/sources',
     group: 'dashboard',
     minRole: 'member',
@@ -269,7 +269,7 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
       'set up a source',
     ],
     guide:
-      'Use Connections to see capture sources, native providers, and linked accounts. Sources lists Timeline Email in its own Inbox section, then Telegram, Slack, and the remaining providers. Each opens a details sheet. Documents and Meetings live on their own sidebar pages. Person-owned provider logins live under Provider accounts. Admins activate shared team sources on the same Connections page. Slack chat capture has its own setup page. Agent tools holds MCP servers, the Timeline MCP endpoint, and coming-soon catalog rows. Developer holds ingest webhooks, integration audit, and job recovery. MCP servers give the agent live tools without turning every call into timeline evidence.',
+      'Use Connections to see capture sources, native providers, and linked accounts. Sources lists Timeline Email in its own Inbox section, then Telegram, Slack, and the remaining providers. Each opens a details sheet. Documents and Meetings live on their own sidebar pages. Open a provider to manage your accounts and choose shared resources. Admins activate shared team sources on the same Connections page. Slack chat capture has its own setup page. Agent tools holds the Timeline MCP endpoint and connected agents. Developer holds ingest webhooks, integration audit, and job recovery.',
     relatedRouteIds: [
       'me/connections',
       'team/integrations',
@@ -283,7 +283,7 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
     id: 'me/connections',
     title: 'Provider Accounts',
     description: 'Connect your Google, GitHub, Linear, Monday.com, or other provider login.',
-    href: '/app/me/connections',
+    href: '/app/connections/sources',
     group: 'dashboard',
     minRole: 'member',
     intents: [
@@ -295,7 +295,7 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
       'linear account',
     ],
     guide:
-      'Use Provider accounts to connect a personal login for Drive, GitHub, Linear, Monday.com, or Sentry. Connecting an account does not share it with the team until an admin activates a resource on Connections.',
+      'Open a provider in Connections → Sources to connect a personal login for Drive, GitHub, Linear, Monday.com, or Sentry. Connecting an account does not share it with the team until an admin activates a resource on Connections.',
     relatedRouteIds: ['connections', 'team/integrations', 'help/integrations'],
   },
   {
@@ -323,30 +323,6 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
     relatedRouteIds: ['connections', 'help/capture', 'chat'],
   },
   {
-    id: 'me/mcp-servers',
-    title: 'Personal MCP Servers',
-    description: 'Connect a personal MCP server so the agent can use its tools.',
-    href: '/app/me/mcp-servers',
-    group: 'dashboard',
-    minRole: 'member',
-    intents: ['personal mcp', 'add mcp server', 'connect mcp'],
-    guide:
-      'Use Personal MCP to connect a server you own. The agent can call its tools during Ask. Successful tool calls may capture a private evidence row; the live tool output is not treated as verified timeline data.',
-    relatedRouteIds: ['team/mcp-servers', 'help/integrations', 'chat'],
-  },
-  {
-    id: 'team/mcp-servers',
-    title: 'Team MCP Servers',
-    description: 'Admin-managed MCP servers shared with the team agent.',
-    href: '/app/team/mcp-servers',
-    group: 'dashboard',
-    minRole: 'admin',
-    intents: ['team mcp', 'shared mcp', 'workspace mcp'],
-    guide:
-      'Use Team MCP servers to add MCP tools the whole team can invoke from Ask. Admins control the server list and shared credentials.',
-    relatedRouteIds: ['me/mcp-servers', 'help/integrations', 'chat', 'connect-agent'],
-  },
-  {
     id: 'connect-agent',
     title: 'Connect your agent',
     description: 'Connect Claude, Codex, ChatGPT, Cursor, or another MCP client to this team.',
@@ -365,7 +341,7 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
     ],
     guide:
       'Open Connect your agent to copy a setup prompt, finish OAuth, revoke connected agents, add memory by email or webhook, and download SKILL.md. Prefer OAuth. Static tla_ keys remain a fallback and author remember as the team actor.',
-    relatedRouteIds: ['help/integrations', 'me/connections', 'team/mcp-servers'],
+    relatedRouteIds: ['help/integrations', 'me/connections'],
   },
   {
     id: 'team/integrations/monday',
@@ -491,13 +467,13 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
   {
     id: 'help/integrations',
     title: 'Integrations Guide',
-    description: 'How connected sources, capture surfaces, and MCP live tools fit together.',
+    description: 'How connected sources and capture surfaces fit together.',
     href: '/help/integrations',
     group: 'help',
     minRole: 'member',
-    intents: ['how integrations work', 'mcp tools', 'connected sources', 'oauth security'],
+    intents: ['how integrations work', 'connected sources', 'oauth security'],
     guide:
-      'First-party integrations and ingest paths can create durable evidence. MCP servers give the agent approved live tool/context access. Tokens are encrypted, source snippets are treated as external content, and admins control shared sources.',
+      'First-party integrations and ingest paths can create durable evidence. Tokens are encrypted, source snippets are treated as external content, and admins control shared sources.',
     relatedRouteIds: ['team/integrations', 'help/capture'],
   },
   {

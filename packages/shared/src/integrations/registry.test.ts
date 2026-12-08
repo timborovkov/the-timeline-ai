@@ -17,7 +17,6 @@ import {
   PROVIDER_SYNC_POLICIES,
   providerSyncPolicy,
 } from '#src/integrations/types.js';
-import { validateMcpUrl } from '#src/mcp/auth.js';
 const ENV_BACKUP = { ...process.env };
 
 function resetEnv(overrides: NodeJS.ProcessEnv = {}): void {
@@ -53,8 +52,12 @@ describe('integration registry catalog visibility', () => {
     resetEnv();
 
     expect(listAvailableProviders()).toHaveLength(listRegisteredNativeProviderIds().length);
-    expect(listAvailableProviders().every((entry) => !entry.available)).toBe(true);
-    expect(listFeaturedCatalog().filter((entry) => entry.kind === 'native')).toEqual([]);
+    expect(
+      listAvailableProviders()
+        .filter((entry) => entry.available)
+        .map((entry) => entry.id),
+    ).toEqual(['granola']);
+    expect(listFeaturedCatalog().map((entry) => entry.id)).toEqual(['granola']);
   });
 
   it('shows only native providers whose required env vars are configured', () => {
@@ -67,12 +70,8 @@ describe('integration registry catalog visibility', () => {
       listAvailableProviders()
         .filter((entry) => entry.available)
         .map((entry) => entry.id),
-    ).toEqual(['github']);
-    expect(
-      listFeaturedCatalog()
-        .filter((entry) => entry.kind === 'native')
-        .map((entry) => entry.id),
-    ).toEqual(['github']);
+    ).toEqual(['granola', 'github']);
+    expect(listFeaturedCatalog().map((entry) => entry.id)).toEqual(['granola', 'github']);
   });
 
   it('shows Slack native sync when OAuth credentials are configured without Events API signing', () => {
@@ -88,72 +87,23 @@ describe('integration registry catalog visibility', () => {
       listAvailableProviders()
         .filter((entry) => entry.available)
         .map((entry) => entry.id),
-    ).toEqual(['slack']);
+    ).toEqual(['granola', 'slack']);
   });
 
-  it('tracks the required first-party ingestion catalog', () => {
+  it('publishes only implemented providers, including Granola without a rollout env', () => {
     resetEnv();
-
-    const required = [
-      'google_drive',
-      'notion',
-      'confluence',
-      'figma',
-      'linear',
-      'jira',
-      'asana',
-      'monday',
-      'trello',
-      'basecamp',
-      'github',
-      'gitlab',
-      'bitbucket',
-      'sentry',
-      'datadog',
-      'slack',
-      'discord',
-      'salesforce',
-      'hubspot',
-      'pipedrive',
-      'attio',
-      'close',
-      'stripe',
-      'zendesk',
-      'intercom',
-    ];
-    const byId = new Map(listCatalog().map((entry) => [entry.id, entry]));
-
-    for (const id of required) {
-      const entry = byId.get(id);
-      expect(entry, `${id} should be represented in the integration catalog`).toBeDefined();
-      expect(
-        entry?.ingestStatus,
-        `${id} should be implemented or on the first-party ingestion roadmap`,
-      ).toMatch(/^(implemented|coming_soon)$/);
-    }
-
-    expect(byId.get('google_drive')?.ingestStatus).toBe('implemented');
-    expect(byId.get('linear')?.ingestStatus).toBe('implemented');
-    expect(byId.get('github')?.ingestStatus).toBe('implemented');
-    expect(byId.get('monday')?.ingestStatus).toBe('implemented');
-    expect(byId.get('slack')?.ingestStatus).toBe('implemented');
-    expect(byId.get('sentry')?.ingestStatus).toBe('implemented');
-    expect(byId.get('figma')?.status).toBe('mcp_local');
-  });
-
-  it('marks only production-connectable MCP endpoints as available', () => {
-    resetEnv({ NODE_ENV: 'production' });
-
     const catalog = listCatalog();
-    const hostedMcp = catalog.filter((entry) => entry.status === 'mcp_available');
-    for (const entry of hostedMcp) {
-      expect(entry.mcpUrl, `${entry.id} should declare its MCP endpoint`).toBeDefined();
-      expect(validateMcpUrl(entry.mcpUrl ?? ''), entry.id).toBeNull();
+    expect(catalog.map((entry) => entry.id).sort()).toEqual(listRegisteredNativeProviderIds());
+    for (const entry of catalog) {
+      expect(entry.kind).toBe('native');
+      expect(entry.ingestStatus).toBe('implemented');
+      expect(entry.connectablePath).toBe('/app/connections/sources');
     }
-
-    const figma = catalog.find((entry) => entry.id === 'figma');
-    expect(figma?.status).toBe('mcp_local');
-    expect(validateMcpUrl(figma?.mcpUrl ?? '')).toMatch(/not allowed in production/u);
+    expect(catalog.find((entry) => entry.id === 'granola')).toMatchObject({
+      status: 'native_available',
+      ingestStatus: 'implemented',
+      featured: true,
+    });
   });
 
   it('has a shared sync policy for every registered native provider', () => {

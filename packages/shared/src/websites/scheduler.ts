@@ -110,7 +110,12 @@ export async function tickWebsiteSchedules(db: Db): Promise<void> {
             await failWebsiteRun(db, run.teamId, run.id, 'processing_timeout');
             return;
           }
-          if (run.status === 'queued') {
+          if (
+            run.status === 'queued' ||
+            (!run.handoffAt &&
+              (!run.leaseUntil || run.leaseUntil.getTime() <= Date.now()) &&
+              (!run.nextProviderCheckAt || run.nextProviderCheckAt.getTime() <= Date.now()))
+          ) {
             await enqueueWebsiteScanJob({
               teamId: run.teamId,
               userId: run.requestedBy,

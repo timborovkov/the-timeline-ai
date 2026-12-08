@@ -11,7 +11,7 @@ import {
 } from '@/components/marketing/integrations/connector-public-documents';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
 describe('connector public documents', () => {
-  it('contributes the directory and six native connector routes to public discovery', () => {
+  it('contributes the directory and seven native connector routes to public discovery', () => {
     expect(CONNECTOR_PUBLIC_DOCUMENTS.documents.map((document) => document.canonicalPath)).toEqual([
       '/integrations',
       '/integrations/telegram',
@@ -20,7 +20,7 @@ describe('connector public documents', () => {
     ]);
     expect(
       CONNECTOR_PUBLIC_DOCUMENTS.documents.filter((document) => document.kind === 'connector'),
-    ).toHaveLength(6);
+    ).toHaveLength(7);
     for (const document of CONNECTOR_PUBLIC_DOCUMENTS.documents) {
       expect(PUBLIC_DOCUMENT_REGISTRY.get(document.canonicalPath)).toBe(document);
     }
@@ -34,7 +34,7 @@ describe('connector public documents', () => {
       modified: INTEGRATION_DIRECTORY_REVIEW_DATE,
       reviewed: INTEGRATION_DIRECTORY_REVIEW_DATE,
     });
-    expect(serialized).toContain('/integrations/mcp');
+    expect(serialized).not.toContain('/integrations/mcp');
     for (const surface of CAPTURE_SURFACES) {
       expect(serialized).toContain(surface.name);
     }
@@ -58,7 +58,7 @@ describe('connector public documents', () => {
         ]),
       );
       expect(document.llms && document.llms.section).toBe('integrations');
-      expect(JSON.stringify(document.llms)).toContain(connector.limitations[0]);
+      expect(JSON.stringify(document.llms)).toContain(connector.captureLimits[0]);
     }
   });
 });

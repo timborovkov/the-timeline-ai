@@ -21,7 +21,7 @@ instead of this guide.
 
 | Component | Role | Local Compose service |
 | --- | --- | --- |
-| PostgreSQL 18 | Primary application database | `postgres` |
+| PostgreSQL 19 | Primary application database | `postgres` |
 | Redis | BullMQ job queues | `redis` |
 | Qdrant | Vector search | `qdrant` |
 | RustFS (S3-compatible) | Object storage for files and audio | `rustfs` (+ `rustfs-init`) |
@@ -59,7 +59,8 @@ Copy [`.env.example`](../.env.example) to `.env` and fill at least:
   to; model ids remain code-owned
 - `FIRECRAWL_API_KEY` — required before the web app boots (instrumentation check);
   website scanning also needs it on the worker
-- `AUTH_URL` — the public origin of your deployment
+- `AUTH_URL` — the public origin of your deployment; Calendar push and Firecrawl completion require reachable HTTPS
+- `FIRECRAWL_WEBHOOK_SECRET` — the account signing secret; follow [website completion setup](websites.md#provider-completion) before enabling Cloud scans
 
 Optional connectors (Slack, Telegram, GitHub, Google Drive, Linear, Monday.com,
 Sentry, Resend, meeting bots, billing, Turnstile, and others) are configured by
@@ -74,6 +75,9 @@ in [railway.md](railway.md) and [setup/openrouter.md](setup/openrouter.md).
 
 These are the verified local commands. Adapt hosts, secrets, and persistence for
 your environment; this is not a turnkey production runbook.
+
+For an existing PostgreSQL 16 or 18 volume, follow the
+[Compose PostgreSQL upgrade](setup/postgres-upgrade.md) before startup.
 
 1. Start infrastructure: `docker compose up -d` and wait until services are healthy
    (`docker compose ps`).

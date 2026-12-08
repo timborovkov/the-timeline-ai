@@ -11,7 +11,15 @@ import {
   integrationHealthPauseAfterMs,
   isReconnectWithoutRetryFailure,
 } from '#src/integrations/health.js';
+import { ProviderAuthorizationError } from '#src/integrations/types.js';
 describe('integration health classification', () => {
+  it('requires reconnect instead of retrying unavailable provider authorization', () => {
+    for (const provider of ['linear', 'google_drive', 'hubspot', 'notion']) {
+      const { message } = new ProviderAuthorizationError(provider);
+      expect(classifyIntegrationHealthFailure(message)).toEqual({ counted: true, kind: 'auth' });
+      expect(isReconnectWithoutRetryFailure(message)).toBe(true);
+    }
+  });
   it('counts 401/403/404 and lost GitHub access as access_revoked', () => {
     expect(classifyIntegrationHealthFailure('GitHub GET /repos/acme/app: 403 forbidden')).toEqual({
       counted: true,
@@ -87,7 +95,7 @@ describe('integration health classification', () => {
     ).toEqual({ counted: true, kind: 'auth' });
     expect(
       classifyIntegrationHealthFailure(
-        'github_installation_missing: install the GitHub App for the selected repository and reconnect',
+        'github_installation_missing: install the GitHub App for the selected repository and retry sync',
       ),
     ).toEqual({ counted: true, kind: 'auth' });
     expect(isReconnectWithoutRetryFailure('invalid_grant')).toBe(true);
@@ -139,7 +147,7 @@ describe('integration health pause copy', () => {
     ).toBe("Paused: GitHub hasn't responded for 3 days.");
     expect(healthPauseAction('access_revoked')).toEqual({
       action: 'reconnect',
-      href: '/app/me/connections',
+      href: '/app/connections/sources',
       label: 'Reconnect',
     });
     expect(healthPauseAction('connectivity')).toEqual({

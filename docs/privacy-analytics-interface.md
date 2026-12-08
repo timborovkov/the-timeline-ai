@@ -5,7 +5,6 @@
 | Status | Required contract; current source implementation present, production/provider evidence pending |
 | Applies to | Public Timeline routes, authenticated product routes, web/server/worker analytics, consent UX, PostHog, personless surface streams, and Sentry boundaries |
 | Normative parent | [Security, privacy, and trust operating standard](./security-privacy-trust.md) |
-| Legal research | [GDPR, cookies, and consent audit](evidence/gdpr-cookie-consent-audit-2026-08-21.md) |
 | Runtime owner | Shared analytics helpers and web route/consent adapters |
 | Privacy owner | **TBD: product privacy** |
 
@@ -74,20 +73,20 @@ stream IDs so neither stream can be mistaken for a real person.
 
 The two exact events are `public_surface_requested` and
 `app_surface_requested`. Their only variable property is a source-controlled
-`surface` enum. Each capture must set `$process_person_profile: false` and
+`surface` enum. Each capture must set the `process_person_profile: false` option and
 disable GeoIP enrichment. Capture omits both `flags` and the deprecated
 `sendFeatureFlags` option so posthog-node does not request `/flags` or attach
 flag properties. The shared product-event helper must not be reused
 because personless events may not receive groups, feature flags, actor IDs, or
 arbitrary properties.
 
-At the provider wire boundary, PostHog's Node SDK also supplies reviewed,
-non-request metadata required to transport an event: the project key, reserved
-stream `distinct_id`, event name, server marker, SDK name/version, event UUID/timestamp,
-batch `sent_at`, and `$geoip_disable`. These fixed or SDK-generated fields are
-not product dimensions and may not be populated from the incoming request.
-Transport-level tests pin this complete schema so an SDK change fails review
-instead of silently expanding it.
+The Node SDK sends Capture V1 batches to `/i/v1/analytics/events` on the
+approved EU origin. The project key goes in the bearer authorization header.
+The body contains the batch `created_at`, the reserved stream `distinct_id`,
+event name, event UUID and timestamp, the profile opt-out option, and the
+allowlisted properties. The SDK supplies the server marker, SDK name and
+version, and `$geoip_disable`. Only the allowlisted `surface` property varies
+with the request. The transport test pins the complete wire schema.
 
 Allowed route inputs are intentionally narrow:
 
@@ -158,7 +157,7 @@ client-side feature-flag analytics are prohibited. If a public pageview is
 needed, it must be an explicit allowlisted event emitted only after consent with
 an allowlisted route group rather than the raw URL.
 
-The founder-approved Web analytics exception emits a manual `$pageview` alongside
+The Web analytics exception emits a manual `$pageview` alongside
 `public_page_viewed` after consent. Its purpose is visitors, pageviews, referring
 sites, and popular-page reporting; the runtime owner is public analytics. The
 exact additional properties are `$current_url` (HTTP(S) origin plus a reviewed
@@ -297,7 +296,7 @@ page views/page leave, heatmaps, replay, and unreviewed feature flags.
 
 ## Acquisition event contract
 
-Public pricing and billing help are explicitly allowlisted public surfaces. Pricing choices use only fixed `choose_free`, `choose_payg`, `choose_team` and `choose_business` CTA values under the existing consent gate. No plan query string, promo code, payment detail, customer identifier or visitor-to-account identity link is collected by this change.
+Public pricing and billing help are explicitly allowlisted public surfaces. Pricing choices use the fixed Free and Team CTA values under the existing consent gate. No plan query string, promo code, payment detail, customer identifier or visitor-to-account identity link is collected by this change.
 
 ## Lifecycle event contract
 
@@ -316,7 +315,7 @@ occur only after authorization and successful hydration and do not count cached
 reopenings. Private pages still load no browser analytics and forward no click events.
 Production delivery and provider settings are not verified by source tests.
 
-The optional PAYG suggestion uses a per-user/team local-storage dismissal preference.
+The optional Team upgrade suggestion uses a per-user/team local-storage dismissal preference.
 It stays on the device, is not exported to analytics, and does not hide billing
 restrictions or spend-cap warnings. Clearing browser storage resets the preference.
 

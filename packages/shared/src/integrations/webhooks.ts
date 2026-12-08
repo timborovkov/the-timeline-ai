@@ -158,7 +158,8 @@ export async function loadWebhookDeliveryWork(
       and(
         activeTargetTeam,
         eq(integrationWebhookDeliveryTargets.deliveryId, deliveryId),
-        inArray(integrationWebhookDeliveryTargets.status, ['pending', 'failed']),
+        // The stable BullMQ delivery job owns execution. Its stalled retry must resume a claimed target.
+        inArray(integrationWebhookDeliveryTargets.status, ['pending', 'failed', 'processing']),
       ),
     );
 
@@ -280,4 +281,29 @@ async function markWebhookDeliveryTargetDone(
       updatedAt: new Date(),
     })
     .where(and(eq(integrationWebhookDeliveryTargets.id, targetId), activeTargetTeam));
+}
+
+// A signed notification can cover several portals. Resolve each independently before enqueueing.
+export async function recordHubspotWakeup(db: Db, portal: string, key: string) {
+  const targets = await db
+    .select({
+      teamId: integrationsTable.teamId,
+      integrationId: integrationsTable.id,
+      providerConnectionId: integrationsTable.providerConnectionId,
+    })
+    .from(integrationsTable)
+    .where(
+      and(
+        eq(integrationsTable.provider, 'hubspot'),
+        eq(integrationsTable.externalAccountId, portal),
+        eq(integrationsTable.enabled, true),
+      ),
+    );
+  return recordWebhookDeliveryTargets(db, {
+    provider: 'hubspot',
+    externalAccountId: portal,
+    eventType: 'pipeline.refresh',
+    dedupKey: portal + ':' + key,
+    targets,
+  });
 }

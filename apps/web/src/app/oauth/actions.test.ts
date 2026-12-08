@@ -1,3 +1,4 @@
+import { PRIVACY_VERSION, TERMS_VERSION } from '@timeline/shared/legal-versions';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
@@ -142,8 +143,8 @@ beforeEach(() => {
   vi.stubEnv('AUTH_URL', 'https://timeline.example');
   fakes.auth.mockResolvedValue({ user: { id: USER_ID } });
   fakes.getUserLegalAcceptance.mockResolvedValue({
-    legalTermsVersion: '2026-06-02',
-    legalPrivacyVersion: '2026-08-26',
+    legalTermsVersion: TERMS_VERSION,
+    legalPrivacyVersion: PRIVACY_VERSION,
     legalAcceptedAt: new Date(),
   });
   fakes.hasCurrentLegalAcceptance.mockReturnValue(true);
@@ -314,7 +315,9 @@ describe('MCP OAuth consent actions', () => {
       userId: USER_ID,
       teamId: TEAM_ID,
     });
-    expect(fakes.revalidatePath).toHaveBeenCalledWith('/app/me/connections');
-    expect(fakes.redirect).toHaveBeenLastCalledWith('/app/me/connections?mcpRevoked=1');
+    expect(fakes.revalidatePath).toHaveBeenCalledWith('/app/connect-agent');
+    expect(fakes.redirect).toHaveBeenLastCalledWith(
+      '/app/connect-agent?mcpRevoked=1#connected-agents',
+    );
   });
 });

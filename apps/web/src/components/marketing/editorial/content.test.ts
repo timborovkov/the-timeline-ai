@@ -3,99 +3,61 @@ import { describe, it } from 'bun:test';
 
 import {
   EDITORIAL_CANONICAL_ROUTES,
+  EDITORIAL_CAPTURE_SURFACES,
   EDITORIAL_GUIDES,
   EDITORIAL_MACHINE_SUMMARIES,
-  EDITORIAL_PUBLICATION_NAME,
   findEditorialGuide,
-  GUIDE_ROUTES,
-  HOW_IT_WORKS_ROUTE,
-  GUIDES_ROUTE,
   NATIVE_EDITORIAL_PROVIDERS,
 } from '@/components/marketing/editorial/content';
+
+// Assert route and representation contracts, rather than minimum article length
+// or exact prose that would force every topic into the same template.
 describe('editorial content model', () => {
-  it('exports stable canonical routes and machine-readable summaries', () => {
-    expect(EDITORIAL_PUBLICATION_NAME).toBe('How Timeline works');
-    expect(EDITORIAL_CANONICAL_ROUTES).toEqual([
-      HOW_IT_WORKS_ROUTE,
-      GUIDES_ROUTE,
-      GUIDE_ROUTES.slackAndDrive,
-      GUIDE_ROUTES.weeklyEngineeringUpdates,
-      GUIDE_ROUTES.sentryReleaseIncidents,
-      GUIDE_ROUTES.dailyUpdates,
-      GUIDE_ROUTES.actionItems,
-      GUIDE_ROUTES.projectHandover,
-      GUIDE_ROUTES.slackSummaries,
-    ]);
-    expect(new Set(EDITORIAL_CANONICAL_ROUTES).size).toBe(9);
-    expect(EDITORIAL_MACHINE_SUMMARIES).toHaveLength(9);
-    expect(EDITORIAL_MACHINE_SUMMARIES.every((entry) => entry.summary.length > 80)).toBe(true);
-  });
-
-  it('publishes seven substantial walkthroughs', () => {
-    expect(EDITORIAL_GUIDES).toHaveLength(7);
-
+  it('retains discoverable routes with unique slugs and machine summaries', () => {
+    expect(EDITORIAL_GUIDES).toHaveLength(13);
+    expect(new Set(EDITORIAL_CANONICAL_ROUTES).size).toBe(EDITORIAL_CANONICAL_ROUTES.length);
+    expect(EDITORIAL_MACHINE_SUMMARIES).toHaveLength(EDITORIAL_CANONICAL_ROUTES.length);
     for (const guide of EDITORIAL_GUIDES) {
       expect(findEditorialGuide(guide.slug)).toBe(guide);
-      expect(guide.answer.checklist.length).toBeGreaterThanOrEqual(4);
-      expect(guide.workflow.length).toBeGreaterThanOrEqual(5);
-      expect(guide.diagram.sources.length).toBeGreaterThanOrEqual(3);
-      expect(guide.boundaries.length).toBeGreaterThanOrEqual(guide.nativeConnectors.length);
-      expect(guide.limitations.length).toBeGreaterThanOrEqual(4);
-      expect(guide.faqs.length).toBeGreaterThanOrEqual(3);
-      expect(guide.relatedRoutes.length).toBeGreaterThan(0);
+      expect(guide.route).toBe(`/guides/${guide.slug}`);
+      expect(guide.machineSummary).toBe(guide.summary);
+      for (const route of guide.relatedRoutes) expect(EDITORIAL_CANONICAL_ROUTES).toContain(route);
+    }
+  });
+
+  it('keeps optional examples and comparisons structurally complete', () => {
+    const providers = new Set<string>([
+      ...NATIVE_EDITORIAL_PROVIDERS,
+      ...EDITORIAL_CAPTURE_SURFACES,
+    ]);
+    for (const guide of EDITORIAL_GUIDES) {
+      for (const provider of guide.nativeConnectors) expect(providers.has(provider)).toBe(true);
+      if (guide.comparison) {
+        for (const row of guide.comparison.rows)
+          expect(row.cells).toHaveLength(guide.comparison.columns.length);
+      }
+      if (guide.exampleTable) {
+        for (const row of guide.exampleTable.rows)
+          expect(row).toHaveLength(guide.exampleTable.columns.length);
+      }
+      expect(guide.diagram.sources.length).toBeGreaterThan(0);
+      expect(guide.diagram.citations).toHaveLength(guide.diagram.sources.length);
+      expect(guide.workflow.length).toBeGreaterThan(0);
       expect(guide.cta.href).toBe('/sign-up');
     }
   });
 
-  it('keeps every claimed guide connector inside the native capability set', () => {
-    expect(NATIVE_EDITORIAL_PROVIDERS).toEqual([
-      'GitHub',
-      'Linear',
-      'Google Drive',
-      'Monday.com',
-      'Slack',
-      'Sentry',
-    ]);
-    const nativeProviders = new Set(NATIVE_EDITORIAL_PROVIDERS);
-
-    for (const guide of EDITORIAL_GUIDES) {
-      for (const connector of guide.nativeConnectors) {
-        expect(nativeProviders.has(connector)).toBe(true);
-      }
-      expect(
-        guide.boundaries
-          .filter((boundary) =>
-            NATIVE_EDITORIAL_PROVIDERS.some((provider) => provider === boundary.provider),
-          )
-          .map((boundary) => boundary.provider),
-      ).toEqual(guide.nativeConnectors);
-    }
-  });
-
-  it('uses a plain-language name for the public explanation', () => {
-    expect(EDITORIAL_PUBLICATION_NAME).toBe('How Timeline works');
-  });
-
-  it('keeps Drive guidance within captured-change coverage', () => {
-    const guide = findEditorialGuide('search-slack-and-google-drive-together');
-    const text = JSON.stringify(guide);
-    expect(text).toContain('historical files are not enumerated');
-    expect(text).toContain('baseline without writing an event');
-    expect(text).toContain('CRM-relevant');
-    expect(text).toContain('20 MB');
-    expect(text).not.toContain('Supported file snapshots');
-  });
-
-  it('states native timing and branch boundaries in the affected guides', () => {
-    const weeklyGuide = findEditorialGuide(
-      'weekly-engineering-updates-from-slack-linear-and-github',
-    );
-    const incidentGuide = findEditorialGuide(
-      'connect-sentry-incidents-to-releases-discussions-and-fixes',
-    );
-
-    expect(JSON.stringify(weeklyGuide)).toContain('default branch');
-    expect(JSON.stringify(incidentGuide)).toContain('last-seen');
-    expect(JSON.stringify(incidentGuide)).toContain('default branch');
+  it('keeps audience and history boundaries in the relevant guides', () => {
+    const telegram = JSON.stringify(findEditorialGuide('telegram-summary-bot-for-work-groups'));
+    expect(telegram).toContain('team-visible');
+    expect(telegram).toContain('workspace daily update');
+    expect(telegram).toContain('Older group history is not imported');
+    const drive = JSON.stringify(findEditorialGuide('search-slack-and-google-drive-together'));
+    expect(drive).toContain('latest extracted text');
+    expect(drive).toContain('not a complete archive');
+    const agent = JSON.stringify(findEditorialGuide('shared-team-memory-for-claude-code'));
+    expect(agent).toContain('/help/agents');
+    expect(agent).toContain('capture permission');
+    expect(agent).toContain('does not itself change');
   });
 });

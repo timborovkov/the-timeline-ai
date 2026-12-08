@@ -1,5 +1,5 @@
 import { allowsMissingFirecrawlApiKey, getEnv } from '#src/env.js';
-import { validateMcpUrl } from '#src/mcp/auth.js';
+import { validatePublicUrl } from '#src/http/public-url.js';
 import {
   crawlPublicWebsiteWithFirecrawl,
   type FirecrawlFetch,
@@ -25,6 +25,7 @@ export type WebsiteScanResult =
     }
   | { ok: false; reason: FirstRunScanFailureReason; providerCredits?: number };
 export interface WebsiteScanDeps {
+  webhook?: { url: string; events: string[] };
   crawlId?: string;
   onCrawlStarted?: (crawlId: string) => Promise<void>;
   now?: () => number;
@@ -37,7 +38,7 @@ function canonicalizePublicHref(raw: string): URL | null {
   const parsed = parsePublicWebsiteUrl(raw);
   if ('error' in parsed) return null;
   const url = new URL(parsed.href);
-  if (validateMcpUrl(url.toString())) return null;
+  if (validatePublicUrl(url.toString())) return null;
   url.hash = '';
   return url;
 }
@@ -66,6 +67,7 @@ export async function scanPublicWebsite(
 
   const firecrawl = await crawlPublicWebsiteWithFirecrawl(origin, {
     apiKey,
+    ...(deps.webhook ? { webhook: deps.webhook } : {}),
     ...(deps.crawlId ? { crawlId: deps.crawlId } : {}),
     ...(deps.onCrawlStarted ? { onCrawlStarted: deps.onCrawlStarted } : {}),
     ...(deps.firecrawlFetch ? { fetchImpl: deps.firecrawlFetch } : {}),
@@ -94,8 +96,15 @@ export async function scanPublicWebsite(
         : { providerCredits: firecrawl.providerCredits }),
     };
   }
+  if (firecrawl.kind === 'pending') throw new WebsiteCrawlPending();
   const error = new Error('Firecrawl is temporarily unavailable. Please retry the website scan.');
   if (firecrawl.retryAfterMs) Object.assign(error, { retryAfterMs: firecrawl.retryAfterMs });
   if (firecrawl.providerRejected) Object.assign(error, { providerRejected: true });
   throw error;
+}
+
+export class WebsiteCrawlPending extends Error {
+  constructor() {
+    super('Website crawl is waiting for provider completion');
+  }
 }

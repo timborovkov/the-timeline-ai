@@ -90,7 +90,7 @@ describe('task category and primary project state', () => {
     const scope = workspace.objects;
     const project = await scope.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: USER_A },
     });
     const task = await scope.createObject({
@@ -109,7 +109,7 @@ describe('task category and primary project state', () => {
     expect(relation).toMatchObject({
       taskId: task.id,
       projectId: project.id,
-      projectName: 'Faba website redesign',
+      projectName: 'Clover website redesign',
     });
     await expect(
       scope.listObjects({ type: 'task', primaryProjectId: project.id }),
@@ -864,12 +864,12 @@ describe('task category and primary project state', () => {
     const scope = withTeam(db, TEAM_A, USER_A).objects;
     const company = await scope.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: USER_A },
     });
     const project = await scope.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: USER_A },
     });
     await scope.addRelationship({
@@ -886,25 +886,25 @@ describe('task category and primary project state', () => {
     const scope = withTeam(db, TEAM_A, USER_A).objects;
     const project = await scope.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
-      aliases: ['Faba redesign'],
+      canonicalName: 'Clover website redesign',
+      aliases: ['Clover redesign'],
       actor: { kind: 'user', userId: USER_A },
     });
     await scope.createObject({
       type: 'company',
-      canonicalName: 'Faba redesign',
+      canonicalName: 'Clover redesign',
       actor: { kind: 'user', userId: USER_A },
     });
     const archivedProject = await scope.createObject({
       type: 'project',
-      canonicalName: 'Archived Faba project',
-      aliases: ['Faba redesign'],
+      canonicalName: 'Archived Clover project',
+      aliases: ['Clover redesign'],
       actor: { kind: 'user', userId: USER_A },
     });
     await scope.archiveObject(archivedProject.id, { kind: 'user', userId: USER_A });
 
-    await expect(scope.findActiveProjectsByNameOrAlias(' FABA REDESIGN ')).resolves.toEqual([
-      { id: project.id, canonicalName: 'Faba website redesign' },
+    await expect(scope.findActiveProjectsByNameOrAlias(' CLOVER REDESIGN ')).resolves.toEqual([
+      { id: project.id, canonicalName: 'Clover website redesign' },
     ]);
   });
 
@@ -947,7 +947,7 @@ describe('task category and primary project state', () => {
     });
     const company = await workspace.objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: USER_A },
     });
     const task = await workspace.objects.createObject({
@@ -999,7 +999,7 @@ describe('task category and primary project state', () => {
     const workspace = withTeam(db, TEAM_A, USER_A);
     const project = await workspace.objects.createObject({
       type: 'project',
-      canonicalName: 'Faba redesign',
+      canonicalName: 'Clover redesign',
       actor: { kind: 'user', userId: USER_A },
     });
     const company = await workspace.objects.createObject({
@@ -1076,7 +1076,7 @@ describe('task category and primary project state', () => {
     const scope = withTeam(db, TEAM_A, USER_A).objects;
     const project = await scope.createObject({
       type: 'project',
-      canonicalName: 'Faba redesign',
+      canonicalName: 'Clover redesign',
       actor: { kind: 'user', userId: USER_A },
     });
     const automatic = await scope.createObject({
@@ -1099,7 +1099,7 @@ describe('task category and primary project state', () => {
 
     await scope.updateObject(
       project.id,
-      { canonicalName: 'Faba website redesign' },
+      { canonicalName: 'Clover website redesign' },
       { kind: 'user', userId: USER_A },
     );
     const after = await scope.getTaskCategoryClassificationInput(automatic.id);
@@ -1126,7 +1126,7 @@ describe('task category and primary project state', () => {
     const scope = withTeam(db, TEAM_A, USER_A).objects;
     const candidate = await scope.createObject({
       type: 'company',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: USER_A },
     });
     const task = await scope.createObject({
@@ -1154,7 +1154,7 @@ describe('task category and primary project state', () => {
     await scope.updateObject(candidate.id, { type: 'project' }, { kind: 'user', userId: USER_A });
 
     const refreshed = await scope.getTaskCategoryClassificationInput(task.id);
-    expect(refreshed?.packet.primaryProjectName).toBe('Faba website redesign');
+    expect(refreshed?.packet.primaryProjectName).toBe('Clover website redesign');
     expect(refreshed?.requestedInputHash).not.toBe(initial?.requestedInputHash);
     await expect(scope.listObjects({ id: task.id })).resolves.toEqual([
       expect.objectContaining({
@@ -1166,7 +1166,7 @@ describe('task category and primary project state', () => {
     await expect(scope.listPrimaryProjectsForTasks([task.id])).resolves.toEqual([
       expect.objectContaining({
         projectId: candidate.id,
-        projectName: 'Faba website redesign',
+        projectName: 'Clover website redesign',
       }),
     ]);
     expect(queue.enqueueTaskCategoryJob).toHaveBeenCalledWith({
@@ -1181,7 +1181,7 @@ describe('task category and primary project state', () => {
     const scope = withTeam(db, TEAM_A, USER_A).objects;
     const project = await scope.createObject({
       type: 'project',
-      canonicalName: 'Faba redesign',
+      canonicalName: 'Clover redesign',
       actor: { kind: 'user', userId: USER_A },
     });
     const task = await scope.createObject({
@@ -1205,7 +1205,7 @@ describe('task category and primary project state', () => {
 
     await scope.updateObject(
       project.id,
-      { canonicalName: 'Faba website redesign' },
+      { canonicalName: 'Clover website redesign' },
       { kind: 'user', userId: USER_A },
     );
     expect(queue.enqueueTaskCategoryJob).not.toHaveBeenCalled();
@@ -1662,12 +1662,12 @@ describe('task category and primary project state', () => {
     const scope = withTeam(db, TEAM_A, USER_A).objects;
     const survivor = await scope.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: USER_A },
     });
     const duplicate = await scope.createObject({
       type: 'project',
-      canonicalName: 'Faba redesign duplicate',
+      canonicalName: 'Clover redesign duplicate',
       actor: { kind: 'user', userId: USER_A },
     });
     const task = await scope.createObject({
@@ -1685,7 +1685,7 @@ describe('task category and primary project state', () => {
     });
 
     await expect(scope.listPrimaryProjectsForTasks([task.id])).resolves.toEqual([
-      expect.objectContaining({ projectId: survivor.id, projectName: 'Faba website redesign' }),
+      expect.objectContaining({ projectId: survivor.id, projectName: 'Clover website redesign' }),
     ]);
     const after = await scope.getTaskCategoryClassificationInput(task.id);
     expect(after?.requestedInputHash).not.toBe(before?.requestedInputHash);

@@ -19,7 +19,7 @@
   margin: 0 0 1rem;
   max-width: 20ch;
   font-size: clamp(2.5rem, 4.8vw, 4.5rem);
-  font-weight: 500;
+  font-weight: var(--public-h1-weight);
   line-height: 1.04;
   letter-spacing: -0.03em;
   text-wrap: balance;
@@ -236,7 +236,7 @@
 .sectionIntro h2 {
   font-size: clamp(1.5rem, 3vw, 2.4rem);
   letter-spacing: -0.025em;
-  font-weight: 500;
+  font-weight: var(--public-h2-weight);
 }
 .sectionIntro p {
   color: var(--fg-muted);

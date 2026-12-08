@@ -247,6 +247,1050 @@ describe('suggestion scope', () => {
     expect(await db.select().from(entities)).toHaveLength(0);
   });
 
+  it('revalidates per-item citation audience inside manual acceptance even for its owner', async () => {
+    const sourceId = crypto.randomUUID();
+    const text = 'Start the confidential Northstar rollout.';
+    await db.insert(rawEvents).values({
+      id: sourceId,
+      teamId: TEAM_ID,
+      source: 'slack',
+      contentText: text,
+      visibility: 'team',
+      authorUserId: USER_ID,
+      visibilityOwnerUserId: USER_ID,
+      occurredAt: new Date(),
+    });
+    const human = withTeam(db as never, TEAM_ID, USER_ID);
+    const proposal = await human.suggestions.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: 'Northstar rollout',
+      dedupeKey: sourceId,
+      evidence: [{ rawEventId: sourceId, quote: text }],
+      items: [
+        {
+          operation: 'create',
+          targetKind: 'object',
+          title: 'Northstar rollout',
+          dedupeKey: `${sourceId}-project`,
+          evidenceRawEventIds: [sourceId],
+          proposedPayload: { type: 'project', canonicalName: 'Northstar rollout' },
+        },
+      ],
+    });
+    const [item] = proposal.items;
+    if (!item) throw new Error('Missing project proposal');
+    const narrowVisibility = vi.fn(async () => {
+      await db.update(rawEvents).set({ visibility: 'private' }).where(eq(rawEvents.id, sourceId));
+    });
+    const approval = withTeam(db as never, TEAM_ID, USER_ID, {
+      beforeSuggestionApply: narrowVisibility,
+    }).suggestions;
+    expect(await approval.acceptSuggestionItemWithOutcome(item.id)).toBe('superseded');
+    expect(narrowVisibility).toHaveBeenCalledTimes(1);
+    expect(await human.timeline.getEvent(sourceId)).toMatchObject({ visibility: 'private' });
+    expect(await db.select().from(entities)).toHaveLength(0);
+  });
+
+  it('automatically applies a pending team report once through the worker capability', async () => {
+    const sourceId = crypto.randomUUID();
+    const text = 'The login page is broken.';
+    await db.insert(rawEvents).values({
+      id: sourceId,
+      teamId: TEAM_ID,
+      source: 'slack',
+      contentText: text,
+      visibility: 'team',
+      occurredAt: new Date('2026-06-01T12:00:00Z'),
+    });
+    const human = withTeam(db as never, TEAM_ID, USER_ID).suggestions;
+    const proposal = await human.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: 'Broken login page',
+      dedupeKey: 'reported-login',
+      metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+      evidence: [{ rawEventId: sourceId, quote: text }],
+      items: [
+        {
+          operation: 'create',
+          targetKind: 'task',
+          title: 'Broken login page',
+          dedupeKey: 'reported-login-task',
+          proposedPayload: { canonicalName: 'Broken login page' },
+        },
+      ],
+    });
+    const [taskProposal] = proposal.items;
+    if (!taskProposal) throw new Error('Missing task proposal');
+    await db.execute(sql`UPDATE agent_suggestion_items
+      SET updated_at = TIMESTAMPTZ '2026-06-01 12:00:00.123456+00'
+      WHERE id = ${taskProposal.id}`);
+    await expect(human.applyPendingRecordMaintenance()).rejects.toThrow('worker capability');
+    const automation = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+    const attempts = await Promise.all([
+      automation.applyPendingRecordMaintenance(),
+      automation.applyPendingRecordMaintenance(),
+    ]);
+    expect(attempts.reduce((total, count) => total + count, 0)).toBe(1);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+    const [applied] = await db
+      .select()
+      .from(agentSuggestionItems)
+      .where(eq(agentSuggestionItems.id, taskProposal.id));
+    expect(applied).toMatchObject({
+      status: 'accepted',
+      resolvedByUserId: null,
+    });
+    expect(applied?.metadata).toMatchObject({
+      approval_decision: 'automatic',
+      approval_policy_revision: '0',
+    });
+    expect(await db.select().from(entities)).toContainEqual(
+      expect.objectContaining({
+        id: applied?.resultId,
+        canonicalName: 'Broken login page',
+        status: 'todo',
+        assigneeUserId: null,
+        dueAt: null,
+        plannedDate: null,
+      }),
+    );
+  });
+
+  it('applies a project and its dependent task without implicitly creating a project', async () => {
+    const sourceId = crypto.randomUUID();
+    const quote = 'Northstar is our rollout project. Fix the login page as part of Northstar.';
+    await db.insert(rawEvents).values({
+      id: sourceId,
+      teamId: TEAM_ID,
+      source: 'slack',
+      visibility: 'team',
+      contentText: quote,
+      occurredAt: new Date(),
+    });
+    const human = withTeam(db as never, TEAM_ID, USER_ID).suggestions;
+    const bundle = await human.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: 'Northstar rollout',
+      dedupeKey: sourceId,
+      metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+      evidence: [{ rawEventId: sourceId, quote }],
+      items: [
+        {
+          operation: 'create',
+          targetKind: 'task',
+          title: 'Fix login page',
+          dedupeKey: 'northstar-login',
+          evidenceRawEventIds: [sourceId],
+          proposedPayload: { canonicalName: 'Fix login page', createProjectName: 'Northstar' },
+        },
+        {
+          operation: 'create',
+          targetKind: 'object',
+          title: 'Northstar',
+          dedupeKey: 'northstar-project',
+          evidenceRawEventIds: [sourceId],
+          proposedPayload: { canonicalName: 'Northstar', type: 'project' },
+        },
+      ],
+    });
+    const task = bundle.items.find((item) => item.targetKind === 'task');
+    if (!task) throw new Error('Missing task proposal');
+    const automation = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+    expect(await automation.applyPendingRecordMaintenance([task.id])).toBe(0);
+    expect(await db.select().from(entities)).toHaveLength(0);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(2);
+    const [edge] = await db.select().from(entityRelationships);
+    const rows = await db.select().from(entities);
+    expect(rows).toHaveLength(2);
+    expect(edge).toMatchObject({
+      kind: 'child',
+      fromEntityId: rows.find((row) => row.type === 'task')?.id,
+      toEntityId: rows.find((row) => row.type === 'project')?.id,
+    });
+  });
+
+  it('automatically creates hubs with defaults or grounded optional fields', async () => {
+    const sourceId = crypto.randomUUID();
+    const quote =
+      'Cedar and Birch are our customers. Northstar is underway. Southstar is our new project.';
+    const occurredAt = new Date();
+    await db.insert(rawEvents).values({
+      id: sourceId,
+      teamId: TEAM_ID,
+      source: 'slack',
+      visibility: 'team',
+      contentText: quote,
+      occurredAt,
+    });
+    const human = withTeam(db as never, TEAM_ID, USER_ID).suggestions;
+    const bundle = await human.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: 'Customers and rollout projects',
+      dedupeKey: sourceId,
+      confidence: 'high',
+      metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+      evidence: [{ rawEventId: sourceId, quote }],
+      items: [
+        { type: 'company', canonicalName: 'Cedar' },
+        { type: 'company', canonicalName: 'Birch', assigneeUserId: USER_ID },
+        { type: 'project', canonicalName: 'Northstar', status: 'active' },
+        { type: 'project', canonicalName: 'Southstar', status: 'shipped' },
+      ].map((proposedPayload) => ({
+        operation: 'create',
+        targetKind: 'object',
+        title: proposedPayload.canonicalName,
+        dedupeKey: `${sourceId}-${proposedPayload.canonicalName}`,
+        evidenceRawEventIds: [sourceId],
+        proposedPayload,
+        ...(proposedPayload.canonicalName === 'Northstar'
+          ? {
+              taskFieldEvidence: {
+                status: {
+                  rawEventId: sourceId,
+                  assertedAt: occurredAt.toISOString(),
+                  value: 'active',
+                },
+              },
+            }
+          : {}),
+      })),
+    });
+    const automation = withTeam(db as never, TEAM_ID, PSEUDO_USER, {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+    expect(await automation.applyPendingRecordMaintenance()).toBe(2);
+    const rows = await db.select().from(entities).orderBy(asc(entities.canonicalName));
+    expect(rows.map(({ canonicalName, status }) => ({ canonicalName, status }))).toEqual([
+      { canonicalName: 'Cedar', status: 'open' },
+      { canonicalName: 'Northstar', status: 'active' },
+    ]);
+    const items = await db
+      .select()
+      .from(agentSuggestionItems)
+      .where(eq(agentSuggestionItems.suggestionId, bundle.id));
+    expect(
+      items
+        .filter((item) => item.status === 'pending')
+        .map((item) => item.title)
+        .sort(),
+    ).toEqual(['Birch', 'Southstar']);
+  });
+
+  it('requires optional task-create fields to have persisted evidence', async () => {
+    const rawEventId = crypto.randomUUID();
+    const assertedAt = new Date().toISOString();
+    const assignedTask = 'Fix account navigation';
+    const assigneeUserId = REVIEWER_ID;
+    const plannedDate = '2026-12-01';
+    const dueAt = '2026-12-02T00:00:00.000Z';
+    const quote =
+      'Reviewer will fix account navigation on December 1, due by December 2. Publish release notes. Update onboarding illustrations. Inspect backup retention. Compare hosting quotes. Review payroll permissions.';
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      source: 'slack',
+      visibility: 'team',
+      contentText: quote,
+      occurredAt: new Date(assertedAt),
+    });
+    const human = withTeam(db as never, TEAM_ID, USER_ID).suggestions;
+    const proposal = await human.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: 'Navigation rollout work',
+      dedupeKey: rawEventId,
+      confidence: 'high',
+      metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+      evidence: [{ rawEventId, quote }],
+      items: [
+        {
+          operation: 'create',
+          targetKind: 'task',
+          title: assignedTask,
+          dedupeKey: `${rawEventId}-grounded`,
+          evidenceRawEventIds: [rawEventId],
+          proposedPayload: {
+            canonicalName: assignedTask,
+            assigneeUserId,
+            plannedDate,
+            dueAt,
+            priority: 2,
+          },
+          taskFieldEvidence: {
+            assigneeUserId: { rawEventId, assertedAt, value: assigneeUserId },
+            dueAt: { rawEventId, assertedAt, value: dueAt },
+          },
+          plannedDateEvidence: { rawEventId, assertedAt, value: plannedDate },
+        },
+        ...[
+          { canonicalName: 'Publish release notes', status: 'done' },
+          { canonicalName: 'Update onboarding illustrations', assigneeUserId },
+          { canonicalName: 'Inspect backup retention', dueAt },
+          { canonicalName: 'Compare hosting quotes', plannedDate },
+          { canonicalName: 'Review payroll permissions', ownerUserId: assigneeUserId, priority: 1 },
+        ].map((proposedPayload, index) => ({
+          operation: 'create' as const,
+          targetKind: 'task' as const,
+          title: proposedPayload.canonicalName,
+          dedupeKey: `${rawEventId}-unsupported-${index}`,
+          evidenceRawEventIds: [rawEventId],
+          proposedPayload,
+        })),
+      ],
+    });
+    const automation = withTeam(db as never, TEAM_ID, PSEUDO_USER, {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+    expect(await automation.applyPendingRecordMaintenance()).toBe(1);
+    const rows = await db.select().from(entities);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      canonicalName: assignedTask,
+      status: 'todo',
+      assigneeUserId,
+      plannedDate,
+      dueAt: new Date(dueAt),
+      priority: 2,
+    });
+    const items = await db
+      .select()
+      .from(agentSuggestionItems)
+      .where(eq(agentSuggestionItems.suggestionId, proposal.id));
+    expect(items.filter((item) => item.status === 'pending')).toHaveLength(5);
+  });
+
+  it('applies grounded person, company and project updates but keeps unsupported siblings pending', async () => {
+    const human = withTeam(db as never, TEAM_ID, USER_ID);
+    const actor = { kind: 'user', userId: USER_ID } as const;
+    const person = await human.objects.createObject({
+      type: 'person',
+      canonicalName: 'Lee Example',
+      actor,
+    });
+    const company = await human.objects.createObject({
+      type: 'company',
+      canonicalName: 'Cedar',
+      actor,
+    });
+    const project = await human.objects.createObject({
+      type: 'project',
+      canonicalName: 'Northstar',
+      status: 'active',
+      actor,
+    });
+    const sourceId = crypto.randomUUID();
+    const occurredAt = new Date(Date.now() + 1000);
+    const quote =
+      'Rename Lee Example to “Lee Green”. Rename Cedar to “Cedar Labs”. Northstar is on hold.';
+    await db.insert(rawEvents).values({
+      id: sourceId,
+      teamId: TEAM_ID,
+      source: 'meeting',
+      occurredAt,
+      visibility: 'team',
+      contentText: quote,
+    });
+    const proposals = await human.suggestions.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: 'Confirmed record changes',
+      dedupeKey: sourceId,
+      confidence: 'high',
+      metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+      evidence: [{ rawEventId: sourceId, quote }],
+      items: [
+        ...(
+          [
+            [person.id, 'canonicalName', 'Lee Green'],
+            [company.id, 'canonicalName', 'Cedar Labs'],
+            [project.id, 'status', 'on_hold'],
+          ] as const
+        ).map(([targetId, field, value]) => ({
+          operation: 'update' as const,
+          targetKind: 'object' as const,
+          targetId,
+          title: value,
+          dedupeKey: targetId,
+          evidenceRawEventIds: [sourceId],
+          proposedPayload: { [field]: value },
+          taskFieldEvidence: {
+            [field]: { rawEventId: sourceId, assertedAt: occurredAt.toISOString(), value },
+          },
+        })),
+        {
+          operation: 'update',
+          targetKind: 'object',
+          targetId: person.id,
+          title: 'Unverified profile change',
+          dedupeKey: 'unverified-profile',
+          proposedPayload: { metadata: { role: 'CEO' } },
+        },
+      ],
+    });
+    const automation = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+    expect(await automation.applyPendingRecordMaintenance()).toBe(3);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+    const rows = await db.select().from(entities);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: person.id, canonicalName: 'Lee Green', metadata: {} }),
+        expect.objectContaining({ id: company.id, canonicalName: 'Cedar Labs' }),
+        expect.objectContaining({ id: project.id, status: 'on_hold' }),
+      ]),
+    );
+    const items = await db
+      .select()
+      .from(agentSuggestionItems)
+      .where(eq(agentSuggestionItems.suggestionId, proposals.id));
+    expect(items.filter((item) => item.status === 'accepted')).toHaveLength(3);
+    expect(items.find((item) => item.title === 'Unverified profile change')?.status).toBe(
+      'pending',
+    );
+    const appliedProject = items.find((item) => item.resultId === project.id);
+    expect(appliedProject?.metadata).not.toHaveProperty('task_update_undo_available');
+  });
+
+  it('creates customer, deal and follow-up records and applies grounded lifecycle fields', async () => {
+    const human = withTeam(db as never, TEAM_ID, USER_ID);
+    const automation = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+    async function propose(
+      quote: string,
+      items: (
+        sourceId: string,
+        assertedAt: string,
+      ) => Parameters<typeof human.suggestions.createOrMergeSuggestionBundle>[0]['items'],
+    ) {
+      const sourceId = crypto.randomUUID();
+      const occurredAt = new Date(Date.now() + 60_000);
+      await db.insert(rawEvents).values({
+        id: sourceId,
+        teamId: TEAM_ID,
+        source: 'slack',
+        visibility: 'team',
+        contentText: quote,
+        occurredAt,
+      });
+      return human.suggestions.createOrMergeSuggestionBundle({
+        source: 'background',
+        title: quote,
+        dedupeKey: sourceId,
+        confidence: 'high',
+        metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+        evidence: [{ rawEventId: sourceId, quote }],
+        items: items(sourceId, occurredAt.toISOString()).map((item) => ({
+          ...item,
+          evidenceRawEventIds: [sourceId],
+        })),
+      });
+    }
+    await propose(
+      'Northstar is our customer. Track the Northstar rollout deal and follow up with procurement.',
+      () => [
+        {
+          operation: 'create',
+          targetKind: 'object',
+          title: 'Northstar',
+          dedupeKey: 'northstar-customer',
+          proposedPayload: { type: 'company', canonicalName: 'Northstar' },
+        },
+        {
+          operation: 'create',
+          targetKind: 'object',
+          title: 'Northstar rollout',
+          dedupeKey: 'northstar-deal',
+          proposedPayload: { type: 'deal', canonicalName: 'Northstar rollout' },
+        },
+        {
+          operation: 'create',
+          targetKind: 'object',
+          title: 'Follow up with procurement',
+          dedupeKey: 'northstar-followup',
+          proposedPayload: { type: 'follow_up', canonicalName: 'Follow up with procurement' },
+        },
+      ],
+    );
+    expect(await automation.applyPendingRecordMaintenance()).toBe(3);
+    const rows = await db.select().from(entities);
+    expect(rows.find((row) => row.type === 'company')?.canonicalName).toBe('Northstar');
+    const deal = rows.find((row) => row.type === 'deal');
+    const followUp = rows.find((row) => row.type === 'follow_up');
+    if (!deal || !followUp) throw new Error('Expected deal and follow-up');
+    expect(deal.status).toBe('open');
+    expect(followUp.status).toBe('todo');
+
+    await propose(
+      'The offer for Northstar rollout has been sent. The stage for Northstar rollout is negotiation. Follow up with procurement is completed.',
+      (rawEventId, assertedAt) => [
+        {
+          operation: 'update',
+          targetKind: 'object',
+          targetId: deal.id,
+          title: 'Advance Northstar',
+          dedupeKey: 'northstar-advance',
+          proposedPayload: { status: 'proposal', stage: 'negotiation' },
+          taskFieldEvidence: {
+            status: { rawEventId, assertedAt, value: 'proposal' },
+            stage: { rawEventId, assertedAt, value: 'negotiation' },
+          },
+        },
+        {
+          operation: 'update',
+          targetKind: 'object',
+          targetId: followUp.id,
+          title: 'Complete follow-up',
+          dedupeKey: 'northstar-complete-followup',
+          proposedPayload: { status: 'done' },
+          taskFieldEvidence: { status: { rawEventId, assertedAt, value: 'done' } },
+        },
+      ],
+    );
+    expect(await automation.applyPendingRecordMaintenance()).toBe(2);
+    expect(await human.objects.getObject(deal.id)).toMatchObject({
+      status: 'proposal',
+      stage: 'negotiation',
+    });
+    expect(await human.objects.getObject(followUp.id)).toMatchObject({
+      status: 'done',
+      plannedDate: null,
+    });
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+  });
+
+  it('does not auto-add a grounded relationship that would remove a primary project', async () => {
+    const human = withTeam(db as never, TEAM_ID, USER_ID);
+    const actor = { kind: 'user', userId: USER_ID } as const;
+    const prior = await human.objects.createObject({
+      type: 'project',
+      canonicalName: 'Old rollout',
+      actor,
+    });
+    const next = await human.objects.createObject({
+      type: 'project',
+      canonicalName: 'New rollout',
+      actor,
+    });
+    const task = await human.objects.createObject({
+      type: 'task',
+      canonicalName: 'Fix checkout',
+      parentObjectId: prior.id,
+      actor,
+    });
+    const id = crypto.randomUUID();
+    const quote = 'Fix checkout belongs to New rollout.';
+    await db.insert(rawEvents).values({
+      id,
+      teamId: TEAM_ID,
+      source: 'slack',
+      visibility: 'team',
+      contentText: quote,
+      occurredAt: new Date(Date.now() + 1000),
+    });
+    const payload = { fromEntityId: task.id, toEntityId: next.id, kind: 'child' };
+    await human.suggestions.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: quote,
+      dedupeKey: id,
+      confidence: 'high',
+      metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+      evidence: [{ rawEventId: id, quote }],
+      items: [
+        {
+          operation: 'create',
+          targetKind: 'object_relationship',
+          title: quote,
+          dedupeKey: id,
+          proposedPayload: payload,
+          evidenceRawEventIds: [id],
+          relationshipEvidence: {
+            rawEventIds: [id],
+            fromName: task.canonicalName,
+            toName: next.canonicalName,
+            payload,
+          },
+        },
+      ],
+    });
+    const automation = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+    const [unchanged] = await db
+      .select()
+      .from(entityRelationships)
+      .where(eq(entityRelationships.fromEntityId, task.id));
+    expect(unchanged).toMatchObject({ toEntityId: prior.id });
+    const [pending] = await db.select().from(agentSuggestionItems);
+    expect(pending?.status).toBe('pending');
+  });
+
+  it('leaves a proposal pending when its evidence becomes private before automation', async () => {
+    const sourceId = crypto.randomUUID();
+    const text = 'The checkout page is broken.';
+    await db.insert(rawEvents).values({
+      id: sourceId,
+      teamId: TEAM_ID,
+      source: 'slack',
+      contentText: text,
+      visibility: 'team',
+      occurredAt: new Date(),
+    });
+    const human = withTeam(db as never, TEAM_ID, USER_ID).suggestions;
+    const pending = await human.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: text,
+      dedupeKey: sourceId,
+      metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+      evidence: [{ rawEventId: sourceId, quote: text }],
+      items: [
+        {
+          operation: 'create',
+          targetKind: 'task',
+          title: 'Broken checkout',
+          dedupeKey: sourceId,
+          proposedPayload: { canonicalName: 'Broken checkout' },
+        },
+      ],
+    });
+    const [pendingTask] = pending.items;
+    if (!pendingTask) throw new Error('Missing task proposal');
+    await db
+      .update(rawEvents)
+      .set({ visibility: 'private', visibilityOwnerUserId: USER_ID })
+      .where(eq(rawEvents.id, sourceId));
+    const automation = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+    const [item] = await db
+      .select()
+      .from(agentSuggestionItems)
+      .where(eq(agentSuggestionItems.id, pendingTask.id));
+    expect(item).toMatchObject({ status: 'pending', resultId: null });
+    expect(await db.select().from(entities)).toHaveLength(0);
+  });
+
+  for (const legacy of [false, true]) {
+    it(`does not require manual-value review for agent task defaults${legacy ? ' with legacy proof' : ''}`, async () => {
+      const human = withTeam(db as never, TEAM_ID, USER_ID);
+      const automation = withTeam(db as never, TEAM_ID, PSEUDO_USER, {
+        skipMembershipCheck: true,
+        recordMaintenanceWorker: true,
+      }).suggestions;
+      await human.suggestions.setRecordMaintenancePolicy({
+        reviewManualValues: true,
+        approveRemovals: false,
+        approveMerges: false,
+      });
+      const name = 'Check navigation rollout';
+      const now = Date.now();
+      async function propose(
+        occurredAt: Date,
+        text: string,
+        update?: { targetId: string; status: string; dueAt: string },
+      ) {
+        const rawEventId = crypto.randomUUID();
+        await db.insert(rawEvents).values({
+          id: rawEventId,
+          teamId: TEAM_ID,
+          source: 'slack',
+          contentText: text,
+          visibility: 'team',
+          occurredAt,
+        });
+        const assertedAt = occurredAt.toISOString();
+        const proposal = await human.suggestions.createOrMergeSuggestionBundle({
+          source: 'background',
+          title: text,
+          dedupeKey: rawEventId,
+          confidence: 'high',
+          metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+          evidence: [{ rawEventId, quote: text }],
+          items: [
+            {
+              operation: update ? 'update' : 'create',
+              targetKind: 'task',
+              title: name,
+              dedupeKey: rawEventId,
+              evidenceRawEventIds: [rawEventId],
+              ...(update ? { targetId: update.targetId } : {}),
+              proposedPayload: update
+                ? { status: update.status, dueAt: update.dueAt }
+                : { canonicalName: name },
+              ...(update
+                ? {
+                    taskFieldEvidence: {
+                      status: { rawEventId, assertedAt, value: update.status },
+                      dueAt: { rawEventId, assertedAt, value: update.dueAt },
+                    },
+                  }
+                : {}),
+            },
+          ],
+        });
+        const [item] = proposal.items;
+        if (!item) throw new Error('Missing task proposal');
+        return item.id;
+      }
+      const create = await propose(new Date(now - 120_000), 'Please check the navigation rollout.');
+      expect(await automation.applyPendingRecordMaintenance([create])).toBe(1);
+      const [task] = await db.select().from(entities);
+      if (!task) throw new Error('Missing task');
+      expect(task).toMatchObject({ canonicalName: name, status: 'todo', dueAt: null });
+      expect(task.recordFieldRevisions.status?.writeEventId).toEqual(expect.any(String));
+      expect(task.recordFieldRevisions.dueAt?.writeEventId).toEqual(expect.any(String));
+      if (legacy) {
+        const previousProof = { assertedAt: task.createdAt.toISOString(), rawEventId: null };
+        await db
+          .update(entities)
+          .set({
+            recordFieldRevisions: {
+              ...task.recordFieldRevisions,
+              status: { ...task.recordFieldRevisions.status, ...previousProof },
+              dueAt: { ...task.recordFieldRevisions.dueAt, ...previousProof },
+            },
+          })
+          .where(eq(entities.id, task.id));
+      }
+      const dueAt = '2026-12-08T00:00:00.000Z';
+      const first = await propose(
+        new Date(now - 60_000),
+        'Check navigation rollout is in progress, due by December 8.',
+        {
+          targetId: task.id,
+          status: 'doing',
+          dueAt,
+        },
+      );
+      expect(await automation.applyPendingRecordMaintenance([first])).toBe(1);
+      expect(await human.objects.getObject(task.id)).toMatchObject({
+        status: 'doing',
+        dueAt: new Date(dueAt),
+      });
+      const manualDueAt = new Date('2026-12-09T00:00:00.000Z');
+      await human.objects.updateObject(
+        task.id,
+        { status: 'blocked', dueAt: manualDueAt },
+        { kind: 'user', userId: USER_ID },
+      );
+      const second = await propose(
+        new Date(Date.now() + 60_000),
+        'Check navigation rollout is complete, due by December 10.',
+        {
+          targetId: task.id,
+          status: 'done',
+          dueAt: '2026-12-10T00:00:00.000Z',
+        },
+      );
+      expect(await automation.applyPendingRecordMaintenance([second])).toBe(0);
+      const [pending] = await db
+        .select()
+        .from(agentSuggestionItems)
+        .where(eq(agentSuggestionItems.id, second));
+      expect(pending?.status).toBe('pending');
+      expect(await human.objects.getObject(task.id)).toMatchObject({
+        status: 'blocked',
+        dueAt: manualDueAt,
+      });
+    });
+  }
+
+  it('reviews a manual plan when configured and only undoes the latest automatic edit', async () => {
+    const human = withTeam(db as never, TEAM_ID, USER_ID);
+    const actor = { kind: 'user', userId: USER_ID } as const;
+    const task = await human.objects.createObject({
+      type: 'task',
+      canonicalName: 'Investigate checkout error',
+      plannedDate: '2026-06-05',
+      actor,
+    });
+    const automation = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+    async function propose(
+      value: string,
+      afterMs: number,
+      includeAssignee = false,
+      replaySourceId?: string,
+      echoedName = task.canonicalName,
+    ) {
+      const sourceId = replaySourceId ?? crypto.randomUUID();
+      const dedupe = replaySourceId ? `replay:${sourceId}` : sourceId;
+      let occurredAt = new Date(Date.now() + afterMs);
+      const text = `Investigate checkout error planned date is ${value}.`;
+      const [original] = replaySourceId
+        ? await db
+            .select({ occurredAt: rawEvents.occurredAt })
+            .from(rawEvents)
+            .where(eq(rawEvents.id, replaySourceId))
+        : [];
+      if (original) occurredAt = original.occurredAt;
+      else
+        await db.insert(rawEvents).values({
+          id: sourceId,
+          teamId: TEAM_ID,
+          source: 'slack',
+          contentText: text,
+          visibility: 'team',
+          occurredAt,
+        });
+      const bundle = await human.suggestions.createOrMergeSuggestionBundle({
+        source: 'background',
+        title: 'Plan checkout investigation',
+        dedupeKey: dedupe,
+        metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+        evidence: [{ rawEventId: sourceId, quote: text }],
+        items: [
+          {
+            operation: 'update',
+            targetKind: 'task',
+            targetId: task.id,
+            title: 'Investigate checkout error',
+            dedupeKey: dedupe,
+            proposedPayload: {
+              plannedDate: value,
+              canonicalName: echoedName,
+              ...(includeAssignee ? { assigneeUserId: USER_ID } : {}),
+            },
+            ...(includeAssignee
+              ? {
+                  taskFieldEvidence: {
+                    assigneeUserId: {
+                      rawEventId: sourceId,
+                      assertedAt: occurredAt.toISOString(),
+                      value: USER_ID,
+                    },
+                  },
+                }
+              : {}),
+            plannedDateEvidence: {
+              rawEventId: sourceId,
+              assertedAt: occurredAt.toISOString(),
+              value,
+            },
+          },
+        ],
+      });
+      const item = bundle.items[0];
+      if (!item) throw new Error('Missing proposed update');
+      return item.id;
+    }
+    await human.suggestions.setRecordMaintenancePolicy({
+      reviewManualValues: true,
+      approveRemovals: false,
+      approveMerges: false,
+    });
+    await propose('2026-06-05', 30_000);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(1);
+    const first = await propose('2026-06-08', 60_000);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+    expect(await human.objects.getObject(task.id)).toMatchObject({ plannedDate: '2026-06-05' });
+    const policy = await human.suggestions.setRecordMaintenancePolicy({
+      reviewManualValues: false,
+      approveRemovals: false,
+      approveMerges: false,
+    });
+    expect(await automation.applyPendingRecordMaintenance()).toBe(1);
+    const [applied] = await db
+      .select()
+      .from(agentSuggestionItems)
+      .where(eq(agentSuggestionItems.id, first));
+    expect(applied?.metadata).toMatchObject({
+      approval_policy_revision: policy.revision,
+      task_update_undo_available: true,
+    });
+    if (!applied) throw new Error('Missing accepted approval');
+    const [originalEvidence] = await db
+      .select({ rawEventId: agentSuggestionEvidence.rawEventId })
+      .from(agentSuggestionEvidence)
+      .where(eq(agentSuggestionEvidence.suggestionId, applied.suggestionId));
+    if (!originalEvidence) throw new Error('Missing accepted evidence');
+    expect(
+      (await human.suggestions.acceptedConversationTaskEvidence([originalEvidence.rawEventId]))
+        .plans,
+    ).toEqual([{ taskId: task.id, rawEventId: originalEvidence.rawEventId }]);
+    await human.objects.updateObject(task.id, { priority: 2 }, actor);
+    expect(await human.suggestions.undoAutomaticTaskUpdate(first)).toBe(true);
+    expect(await human.suggestions.undoAutomaticTaskUpdate(first)).toBe(true);
+    expect(await human.objects.getObject(task.id)).toMatchObject({
+      plannedDate: '2026-06-05',
+      priority: 2,
+    });
+    expect(await automation.applyPendingRecordMaintenance([first])).toBe(0);
+    expect(
+      (await human.suggestions.acceptedConversationTaskEvidence([originalEvidence.rawEventId]))
+        .plans,
+    ).toEqual([]);
+    const replay = await propose('2026-06-08', 0, false, originalEvidence.rawEventId);
+    expect(await automation.applyPendingRecordMaintenance([replay])).toBe(0);
+    const [replayedItem] = await db
+      .select()
+      .from(agentSuggestionItems)
+      .where(eq(agentSuggestionItems.id, replay));
+    expect(replayedItem?.status).toBe('superseded');
+    expect(await human.objects.getObject(task.id)).toMatchObject({ plannedDate: '2026-06-05' });
+    const second = await propose('2026-06-10', 120_000);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(1);
+    await human.objects.updateObject(task.id, { plannedDate: '2026-06-11' }, actor);
+    await human.objects.updateObject(task.id, { plannedDate: '2026-06-10' }, actor);
+    await expect(human.suggestions.undoAutomaticTaskUpdate(second)).rejects.toThrow(
+      'task field changed again',
+    );
+    expect(await human.objects.getObject(task.id)).toMatchObject({ plannedDate: '2026-06-10' });
+    const compound = await propose('2026-06-15', 180_000, true);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(1);
+    expect(await human.objects.getObject(task.id)).toMatchObject({
+      plannedDate: '2026-06-15',
+      assigneeUserId: USER_ID,
+    });
+    expect(await human.suggestions.undoAutomaticTaskUpdate(compound)).toBe(true);
+    expect(await human.objects.getObject(task.id)).toMatchObject({
+      plannedDate: '2026-06-10',
+      assigneeUserId: null,
+    });
+    const rename = await propose('2026-06-16', 240_000, false, undefined, 'Unverified rename');
+    expect(await automation.applyPendingRecordMaintenance([rename])).toBe(0);
+    expect(await human.objects.getObject(task.id)).toMatchObject({
+      canonicalName: 'Investigate checkout error',
+      plannedDate: '2026-06-10',
+    });
+  });
+
+  it('requires independent opt-ins for explicit archives and exact provider merges', async () => {
+    const human = withTeam(db as never, TEAM_ID, USER_ID);
+    const actor = { kind: 'user', userId: USER_ID } as const;
+    const archivedTask = await human.objects.createObject({
+      type: 'task',
+      canonicalName: 'Obsolete runbook',
+      actor,
+    });
+    const url = 'https://linear.app/example/issue/ENG-120/checkout';
+    const left = await human.objects.createObject({
+      type: 'incident',
+      canonicalName: 'First import',
+      metadata: {
+        url,
+        integration_provider: 'linear',
+        integration_external_id: 'fixture-identity',
+      },
+      actor,
+    });
+    const right = await human.objects.createObject({
+      type: 'incident',
+      canonicalName: 'Second import',
+      metadata: { url },
+      actor,
+    });
+    const sourceId = crypto.randomUUID();
+    const quote = 'Please move Obsolete runbook to the archive.';
+    await db.insert(rawEvents).values({
+      id: sourceId,
+      teamId: TEAM_ID,
+      source: 'slack',
+      authorUserId: USER_ID,
+      contentText: quote,
+      occurredAt: new Date(),
+      visibility: 'team',
+    });
+    const archive = await human.suggestions.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: quote,
+      dedupeKey: sourceId,
+      confidence: 'high',
+      metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+      evidence: [{ rawEventId: sourceId, quote }],
+      items: [
+        {
+          operation: 'archive_or_cancel',
+          targetKind: 'task',
+          targetId: archivedTask.id,
+          title: quote,
+          dedupeKey: sourceId,
+          proposedPayload: {},
+        },
+      ],
+    });
+    const mergeSourceId = crypto.randomUUID();
+    const mergeQuote = 'Merge Second import into First import.';
+    await db.insert(rawEvents).values({
+      id: mergeSourceId,
+      teamId: TEAM_ID,
+      source: 'slack',
+      authorUserId: USER_ID,
+      contentText: mergeQuote,
+      occurredAt: new Date(),
+      visibility: 'team',
+    });
+    const merge = await human.suggestions.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: 'Exact duplicate imports',
+      dedupeKey: 'exact-duplicate-imports',
+      confidence: 'high',
+      metadata: { cleanup_kind: 'merge' },
+      evidence: [{ rawEventId: mergeSourceId, quote: mergeQuote }],
+      items: [
+        {
+          operation: 'merge',
+          targetKind: 'object_merge',
+          targetId: left.id,
+          title: 'Exact duplicate imports',
+          dedupeKey: 'exact-duplicate-imports:merge',
+          proposedPayload: { objectIds: [left.id, right.id], survivorId: left.id },
+        },
+      ],
+    });
+    const [archiveItem] = archive.items;
+    const [mergeItem] = merge.items;
+    if (!archiveItem || !mergeItem) throw new Error('Missing archive or merge proposal');
+    const automation = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+    await human.suggestions.setRecordMaintenancePolicy({
+      reviewManualValues: false,
+      approveRemovals: true,
+      approveMerges: false,
+    });
+    expect(await automation.applyPendingRecordMaintenance()).toBe(1);
+    const [archived] = await db.select().from(entities).where(eq(entities.id, archivedTask.id));
+    expect(archived?.archivedAt).toBeInstanceOf(Date);
+    const [pendingMerge] = await db
+      .select()
+      .from(agentSuggestionItems)
+      .where(eq(agentSuggestionItems.id, mergeItem.id));
+    expect(pendingMerge?.status).toBe('pending');
+    await human.suggestions.setRecordMaintenancePolicy({
+      reviewManualValues: false,
+      approveRemovals: false,
+      approveMerges: true,
+    });
+    expect(await automation.applyPendingRecordMaintenance()).toBe(1);
+    const [merged] = await db.select().from(entities).where(eq(entities.id, right.id));
+    expect(merged?.mergedIntoId).toBe(left.id);
+    for (const itemId of [archiveItem.id, mergeItem.id]) {
+      const [accepted] = await db
+        .select()
+        .from(agentSuggestionItems)
+        .where(eq(agentSuggestionItems.id, itemId));
+      expect(accepted).toMatchObject({ status: 'accepted', resolvedByUserId: null });
+    }
+  });
+
   it('supersedes dependent email identities when their proposed person is rejected', async () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
@@ -396,7 +1440,7 @@ describe('suggestion scope', () => {
         teamId: TEAM_ID,
         source: 'background',
         status: 'partially_resolved',
-        title: 'Remember Jonne Granqvist and DFK',
+        title: 'Remember Riley Example and NVP',
         dedupeKey: 'accepted-sibling-local-ref',
         visibility: 'team',
       })
@@ -411,12 +1455,12 @@ describe('suggestion scope', () => {
         targetKind: 'object',
         targetId: null,
         resultId: objectId,
-        title: 'Jonne Granqvist',
+        title: 'Riley Example',
         dedupeKey: 'accepted-sibling-local-ref:person',
         proposedPayload: {
           type: 'person',
-          canonicalName: 'Jonne Granqvist',
-          localRef: 'jonne-granqvist',
+          canonicalName: 'Riley Example',
+          localRef: 'riley-example',
         },
       },
       {
@@ -426,10 +1470,10 @@ describe('suggestion scope', () => {
         operation: 'create',
         targetKind: 'object_relationship',
         targetId: null,
-        title: 'Relate Jonne Granqvist and DFK',
+        title: 'Relate Riley Example and NVP',
         dedupeKey: 'accepted-sibling-local-ref:relationship',
         proposedPayload: {
-          fromRef: 'jonne-granqvist',
+          fromRef: 'riley-example',
           toEntityId: '66666666-6666-4666-8666-666666666666',
           kind: 'related',
         },
@@ -1686,12 +2730,12 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const first = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'AuditAI',
+      canonicalName: 'CedarAI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const second = await scope.objects.createObject({
       type: 'vendor',
-      canonicalName: 'Audit AI',
+      canonicalName: 'Cedar AI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
@@ -1737,12 +2781,12 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const first = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'Bulk AuditAI',
+      canonicalName: 'Bulk CedarAI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const second = await scope.objects.createObject({
       type: 'vendor',
-      canonicalName: 'Bulk Audit AI',
+      canonicalName: 'Bulk Cedar AI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
@@ -1895,22 +2939,22 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const first = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'AuditAI',
+      canonicalName: 'CedarAI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const second = await scope.objects.createObject({
       type: 'vendor',
-      canonicalName: 'Audit AI',
+      canonicalName: 'Cedar AI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const third = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'AuditAI Ltd',
+      canonicalName: 'CedarAI Ltd',
       actor: { kind: 'user', userId: USER_ID },
     });
     await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Merge duplicate objects: AuditAI / AuditAI Ltd',
+      title: 'Merge duplicate objects: CedarAI / CedarAI Ltd',
       dedupeKey: 'merge-first-third',
       metadata: { kind: 'object_cleanup' },
       items: [
@@ -1918,7 +2962,7 @@ describe('suggestion scope', () => {
           operation: 'merge',
           targetKind: 'object_merge',
           targetId: first.id,
-          title: 'Review merge for AuditAI',
+          title: 'Review merge for CedarAI',
           dedupeKey: 'merge-first-third:item',
           proposedPayload: {
             objectIds: [first.id, third.id],
@@ -1929,7 +2973,7 @@ describe('suggestion scope', () => {
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Merge duplicate objects: Audit AI / AuditAI Ltd',
+      title: 'Merge duplicate objects: Cedar AI / CedarAI Ltd',
       dedupeKey: 'merge-second-third',
       metadata: { kind: 'object_cleanup' },
       items: [
@@ -1937,7 +2981,7 @@ describe('suggestion scope', () => {
           operation: 'merge',
           targetKind: 'object_merge',
           targetId: second.id,
-          title: 'Review merge for Audit AI',
+          title: 'Review merge for Cedar AI',
           dedupeKey: 'merge-second-third:item',
           proposedPayload: {
             objectIds: [second.id, third.id],
@@ -1984,22 +3028,22 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const first = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'AuditAI',
+      canonicalName: 'CedarAI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const second = await scope.objects.createObject({
       type: 'vendor',
-      canonicalName: 'Audit AI',
+      canonicalName: 'Cedar AI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const third = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'AuditAI Ltd',
+      canonicalName: 'CedarAI Ltd',
       actor: { kind: 'user', userId: USER_ID },
     });
     const staleBundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Merge duplicate objects: Audit AI / AuditAI Ltd',
+      title: 'Merge duplicate objects: Cedar AI / CedarAI Ltd',
       dedupeKey: 'merge-stale-second-third',
       metadata: { kind: 'object_cleanup' },
       items: [
@@ -2007,7 +3051,7 @@ describe('suggestion scope', () => {
           operation: 'merge',
           targetKind: 'object_merge',
           targetId: second.id,
-          title: 'Review merge for Audit AI',
+          title: 'Review merge for Cedar AI',
           dedupeKey: 'merge-stale-second-third:item',
           proposedPayload: {
             objectIds: [second.id, third.id],
@@ -2018,7 +3062,7 @@ describe('suggestion scope', () => {
     });
     const currentBundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Merge duplicate objects: AuditAI / AuditAI Ltd',
+      title: 'Merge duplicate objects: CedarAI / CedarAI Ltd',
       dedupeKey: 'merge-current-first-third',
       metadata: { kind: 'object_cleanup' },
       items: [
@@ -2026,7 +3070,7 @@ describe('suggestion scope', () => {
           operation: 'merge',
           targetKind: 'object_merge',
           targetId: first.id,
-          title: 'Review merge for AuditAI',
+          title: 'Review merge for CedarAI',
           dedupeKey: 'merge-current-first-third:item',
           proposedPayload: {
             objectIds: [first.id, third.id],
@@ -3166,31 +4210,31 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, PSEUDO_USER, { skipMembershipCheck: true });
     const typed = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create AuditAI company',
+      title: 'Create CedarAI company',
       dedupeKey: 'typed-object-create',
       visibility: 'team',
       items: [
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'AuditAI',
+          title: 'CedarAI',
           dedupeKey: 'typed-object-create:item',
-          proposedPayload: { type: 'company', canonicalName: 'AuditAI' },
+          proposedPayload: { type: 'company', canonicalName: 'CedarAI' },
         },
       ],
     });
     const untyped = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create AuditAI object',
+      title: 'Create CedarAI object',
       dedupeKey: 'untyped-object-create',
       visibility: 'team',
       items: [
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'AuditAI',
+          title: 'CedarAI',
           dedupeKey: 'untyped-object-create:item',
-          proposedPayload: { canonicalName: 'AuditAI' },
+          proposedPayload: { canonicalName: 'CedarAI' },
         },
       ],
     });
@@ -3463,7 +4507,7 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const first = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create AuditAI company',
+      title: 'Create CedarAI company',
       dedupeKey: 'specific-audience-company:older',
       visibility: 'specific_users',
       visibilityOwnerUserId: USER_ID,
@@ -3472,15 +4516,15 @@ describe('suggestion scope', () => {
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'AuditAI',
+          title: 'CedarAI',
           dedupeKey: 'specific-audience-company:older:item',
-          proposedPayload: { type: 'company', canonicalName: 'AuditAI' },
+          proposedPayload: { type: 'company', canonicalName: 'CedarAI' },
         },
       ],
     });
     const duplicate = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create Audit AI company',
+      title: 'Create Cedar AI company',
       dedupeKey: 'specific-audience-company:newer',
       visibility: 'specific_users',
       visibilityOwnerUserId: USER_ID,
@@ -3489,9 +4533,9 @@ describe('suggestion scope', () => {
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'Audit AI',
+          title: 'Cedar AI',
           dedupeKey: 'specific-audience-company:newer:item',
-          proposedPayload: { type: 'company', canonicalName: 'Audit AI' },
+          proposedPayload: { type: 'company', canonicalName: 'Cedar AI' },
         },
       ],
     });
@@ -3520,31 +4564,31 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, PSEUDO_USER, { skipMembershipCheck: true });
     const company = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create AuditAI company',
-      dedupeKey: 'company-auditai:older',
+      title: 'Create CedarAI company',
+      dedupeKey: 'company-cedarai:older',
       visibility: 'team',
       items: [
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'AuditAI',
-          dedupeKey: 'company-auditai:older:item',
-          proposedPayload: { type: 'company', canonicalName: 'AuditAI' },
+          title: 'CedarAI',
+          dedupeKey: 'company-cedarai:older:item',
+          proposedPayload: { type: 'company', canonicalName: 'CedarAI' },
         },
       ],
     });
     const companyDuplicate = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create Audit AI company',
-      dedupeKey: 'company-auditai:newer',
+      title: 'Create Cedar AI company',
+      dedupeKey: 'company-cedarai:newer',
       visibility: 'team',
       items: [
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'Audit AI',
-          dedupeKey: 'company-auditai:newer:item',
-          proposedPayload: { type: 'company', canonicalName: 'Audit AI' },
+          title: 'Cedar AI',
+          dedupeKey: 'company-cedarai:newer:item',
+          proposedPayload: { type: 'company', canonicalName: 'Cedar AI' },
         },
       ],
     });
@@ -4790,12 +5834,12 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const oldTarget = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'Audit AI',
+      canonicalName: 'Cedar AI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const survivor = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'AuditAI',
+      canonicalName: 'CedarAI',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
@@ -4809,7 +5853,7 @@ describe('suggestion scope', () => {
           targetId: oldTarget.id,
           title: 'Rename stale company',
           dedupeKey: 'stale-merged-target:item',
-          proposedPayload: { canonicalName: 'AuditAI Inc' },
+          proposedPayload: { canonicalName: 'CedarAI Inc' },
         },
       ],
     });
@@ -5759,11 +6803,11 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const packet = buildTaskCategoryPacket({
       title: 'Prepare homepage wireframes',
-      primaryProjectName: 'Faba website redesign',
+      primaryProjectName: 'Clover website redesign',
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create Faba design task',
+      title: 'Create Clover design task',
       dedupeKey: 'create-task-project-category',
       items: [
         {
@@ -5773,8 +6817,8 @@ describe('suggestion scope', () => {
           dedupeKey: 'create-task-project-category:item',
           proposedPayload: {
             canonicalName: 'Prepare homepage wireframes',
-            createProjectName: 'Faba website redesign',
-            projectName: 'Faba website redesign',
+            createProjectName: 'Clover website redesign',
+            projectName: 'Clover website redesign',
             taskCategory: 'design',
             taskCategoryConfidence: 0.97,
             taskCategoryModel: 'test-category-model',
@@ -5796,7 +6840,7 @@ describe('suggestion scope', () => {
     expect(queueFakes.enqueueTaskCategoryJob).not.toHaveBeenCalled();
 
     const rows = await db.select().from(entities).where(eq(entities.teamId, TEAM_ID));
-    const project = rows.find((row) => row.canonicalName === 'Faba website redesign');
+    const project = rows.find((row) => row.canonicalName === 'Clover website redesign');
     const task = rows.find((row) => row.canonicalName === 'Prepare homepage wireframes');
     expect(project).toMatchObject({ type: 'project', status: 'planning' });
     expect(task).toMatchObject({
@@ -5819,24 +6863,24 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const project = await scope.objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
-      aliases: ['Faba'],
+      canonicalName: 'Clover website redesign',
+      aliases: ['Clover'],
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create Faba alias task',
+      title: 'Create Clover alias task',
       dedupeKey: 'create-task-project-alias-reuse',
       items: [
         {
           operation: 'create',
           targetKind: 'task',
-          title: 'Prepare Faba launch page',
+          title: 'Prepare Clover launch page',
           dedupeKey: 'create-task-project-alias-reuse:item',
           proposedPayload: {
-            canonicalName: 'Prepare Faba launch page',
-            createProjectName: 'Faba',
-            projectName: 'Faba',
+            canonicalName: 'Prepare Clover launch page',
+            createProjectName: 'Clover',
+            projectName: 'Clover',
           },
         },
       ],
@@ -5851,36 +6895,36 @@ describe('suggestion scope', () => {
     const [task] = await db
       .select({ id: entities.id })
       .from(entities)
-      .where(eq(entities.canonicalName, 'Prepare Faba launch page'));
+      .where(eq(entities.canonicalName, 'Prepare Clover launch page'));
     await expect(scope.objects.listPrimaryProjectsForTasks([task?.id ?? ''])).resolves.toEqual([
-      expect.objectContaining({ projectId: project.id, projectName: 'Faba website redesign' }),
+      expect.objectContaining({ projectId: project.id, projectName: 'Clover website redesign' }),
     ]);
   });
 
   it('rejects a proposed project name that matches multiple project aliases', async () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
-    for (const canonicalName of ['Faba website redesign', 'Faba mobile redesign']) {
+    for (const canonicalName of ['Clover website redesign', 'Clover mobile redesign']) {
       await scope.objects.createObject({
         type: 'project',
         canonicalName,
-        aliases: ['Faba'],
+        aliases: ['Clover'],
         actor: { kind: 'user', userId: USER_ID },
       });
     }
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Create ambiguous Faba task',
+      title: 'Create ambiguous Clover task',
       dedupeKey: 'create-task-project-alias-ambiguous',
       items: [
         {
           operation: 'create',
           targetKind: 'task',
-          title: 'Prepare ambiguous Faba page',
+          title: 'Prepare ambiguous Clover page',
           dedupeKey: 'create-task-project-alias-ambiguous:item',
           proposedPayload: {
-            canonicalName: 'Prepare ambiguous Faba page',
-            createProjectName: 'Faba',
-            projectName: 'Faba',
+            canonicalName: 'Prepare ambiguous Clover page',
+            createProjectName: 'Clover',
+            projectName: 'Clover',
           },
         },
       ],
@@ -5890,7 +6934,7 @@ describe('suggestion scope', () => {
       'Proposed project name is ambiguous',
     );
     await expect(
-      scope.objects.listObjects({ type: 'task', query: 'Prepare ambiguous Faba page' }),
+      scope.objects.listObjects({ type: 'task', query: 'Prepare ambiguous Clover page' }),
     ).resolves.toHaveLength(0);
   });
 
@@ -6834,7 +7878,7 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const client = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'Faba',
+      canonicalName: 'Clover',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
@@ -6845,10 +7889,10 @@ describe('suggestion scope', () => {
         {
           operation: 'create',
           targetKind: 'task',
-          title: 'Send Faba proposal',
+          title: 'Send Clover proposal',
           dedupeKey: 'legacy-related-task:item',
           proposedPayload: {
-            canonicalName: 'Send Faba proposal',
+            canonicalName: 'Send Clover proposal',
             parentObjectId: client.id,
           },
         },
@@ -6861,7 +7905,7 @@ describe('suggestion scope', () => {
     const [task] = await db
       .select({ id: entities.id })
       .from(entities)
-      .where(eq(entities.canonicalName, 'Send Faba proposal'));
+      .where(eq(entities.canonicalName, 'Send Clover proposal'));
     await expect(
       db
         .select()
@@ -6942,7 +7986,7 @@ describe('suggestion scope', () => {
       sourceMetadata: {
         tg_sender_name: 'Cameron (Casey)',
         tg_username: 'casey',
-        tg_chat_title: 'AuditAI founders',
+        tg_chat_title: 'CedarAI founders',
       },
       occurredAt: new Date('2026-07-23T07:24:00.000Z'),
       visibility: 'team',
@@ -7045,7 +8089,7 @@ describe('suggestion scope', () => {
     const prompt = chatStructured.mock.calls[0]?.[0]?.prompt ?? '';
     expect(prompt).toContain('"senderName":"Cameron (Casey)"');
     expect(prompt).toContain('"senderHandle":"@casey"');
-    expect(prompt).toContain('"conversationName":"AuditAI founders"');
+    expect(prompt).toContain('"conversationName":"CedarAI founders"');
     const [source] = await db
       .select({ contentText: rawEvents.contentText })
       .from(rawEvents)
@@ -7057,7 +8101,7 @@ describe('suggestion scope', () => {
     const chatStructured = vi.fn(() =>
       Promise.resolve({
         object: {
-          title: 'Casey owns the AuditAI relationship',
+          title: 'Casey owns the CedarAI relationship',
           description: 'Corrected the relationship wording.',
           proposedPayload: {
             fromEntityId: REVIEWER_ID,
@@ -7074,13 +8118,13 @@ describe('suggestion scope', () => {
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'chat',
-      title: 'AuditAI ownership',
+      title: 'CedarAI ownership',
       dedupeKey: 'fixed-relationship-target',
       items: [
         {
           operation: 'create',
           targetKind: 'object_relationship',
-          title: 'Taylor owns AuditAI',
+          title: 'Taylor owns CedarAI',
           dedupeKey: 'fixed-relationship-target:item',
           proposedPayload: {
             fromEntityId: USER_ID,
@@ -7099,7 +8143,7 @@ describe('suggestion scope', () => {
 
     expect(revised).toMatchObject({
       id: itemId,
-      title: 'Casey owns the AuditAI relationship',
+      title: 'Casey owns the CedarAI relationship',
       proposedPayload: {
         fromEntityId: USER_ID,
         toEntityId: REVIEWER_ID,
@@ -7316,13 +8360,13 @@ describe('suggestion scope', () => {
       }
       return {
         object: {
-          title: 'Assign Framer website edits to Otto',
-          description: 'Otto owns the Certor Framer work.',
+          title: 'Assign Framer website edits to Remy',
+          description: 'Remy owns the Certor Framer work.',
           proposedPayload: {
             canonicalName: 'Learn to use Framer to edit Certor website',
             assigneeUserId: REVIEWER_ID,
           },
-          explanation: 'Assigned the task to Otto as requested.',
+          explanation: 'Assigned the task to Remy as requested.',
         },
         model: 'test-timestamp-only-proposal-revision',
       };
@@ -7351,10 +8395,10 @@ describe('suggestion scope', () => {
     await expect(
       scope.suggestions.reviseSuggestionItem({
         itemId,
-        feedback: 'Assign this to Otto',
+        feedback: 'Assign this to Remy',
       }),
     ).resolves.toMatchObject({
-      title: 'Assign Framer website edits to Otto',
+      title: 'Assign Framer website edits to Remy',
       proposedPayload: {
         canonicalName: 'Learn to use Framer to edit Certor website',
         assigneeUserId: REVIEWER_ID,
@@ -7527,7 +8571,7 @@ describe('suggestion scope', () => {
     const reviewerScope = withTeam(db as never, TEAM_ID, REVIEWER_ID);
     const project = await ownerScope.objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await ownerScope.suggestions.createOrMergeSuggestionBundle({
@@ -7567,7 +8611,7 @@ describe('suggestion scope', () => {
       taskCategory: 'design',
       taskCategoryMode: 'manual',
       parentObjectId: project.id,
-      projectName: 'Faba website redesign',
+      projectName: 'Clover website redesign',
     });
   });
 
@@ -7673,7 +8717,7 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const project = await scope.objects.createObject({
       type: 'project',
-      canonicalName: 'Faba website redesign',
+      canonicalName: 'Clover website redesign',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
@@ -7715,7 +8759,7 @@ describe('suggestion scope', () => {
       taskCategory: 'legal_compliance',
       taskCategoryMode: 'manual',
       parentObjectId: project.id,
-      projectName: 'Faba website redesign',
+      projectName: 'Clover website redesign',
     });
     expect(revised?.payload).not.toHaveProperty('taskCategoryInputHash');
 
@@ -8110,14 +9154,14 @@ describe('suggestion scope', () => {
       teamId: TEAM_ID,
       authorUserId: USER_ID,
       source: 'web',
-      contentText: 'DFK pilot discussion needs to be scheduled.',
+      contentText: 'NVP pilot discussion needs to be scheduled.',
       occurredAt: new Date('2026-08-01T10:00:00.000Z'),
       visibility: 'team',
     });
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'DFK pilot discussion',
+      title: 'NVP pilot discussion',
       dedupeKey: 'calendar-create-missing-range',
       metadata: { evidence_pack_fingerprint: 'a'.repeat(64) },
       evidence: [{ rawEventId: TEAM_RAW_EVENT_ID }],
@@ -8125,10 +9169,10 @@ describe('suggestion scope', () => {
         {
           operation: 'create',
           targetKind: 'calendar_event',
-          title: 'DFK pilot discussion',
+          title: 'NVP pilot discussion',
           dedupeKey: 'calendar-create-missing-range:item',
           proposedPayload: {
-            description: 'Proposed pilot discussion with DFK.',
+            description: 'Proposed pilot discussion with NVP.',
           },
           evidenceRawEventIds: [TEAM_RAW_EVENT_ID],
         },
@@ -8156,7 +9200,7 @@ describe('suggestion scope', () => {
     });
 
     const eventsAfterFailure = await pg.query<{ count: string }>(
-      `SELECT count(*)::text FROM calendar_events WHERE team_id = '${TEAM_ID}' AND title = 'DFK pilot discussion'`,
+      `SELECT count(*)::text FROM calendar_events WHERE team_id = '${TEAM_ID}' AND title = 'NVP pilot discussion'`,
     );
     expect(eventsAfterFailure.rows[0]?.count).toBe('0');
 
@@ -8164,7 +9208,7 @@ describe('suggestion scope', () => {
       .update(agentSuggestionItems)
       .set({
         proposedPayload: {
-          title: 'DFK pilot discussion',
+          title: 'NVP pilot discussion',
           start: '2026-08-14T10:00:00.000Z',
           end: '2026-08-14T11:00:00.000Z',
           visibility: 'team',
@@ -8175,7 +9219,7 @@ describe('suggestion scope', () => {
 
     await expect(scope.suggestions.acceptSuggestionItem(itemId ?? '')).resolves.toBe(true);
     const eventsAfterRetry = await pg.query<{ count: string }>(
-      `SELECT count(*)::text FROM calendar_events WHERE team_id = '${TEAM_ID}' AND title = 'DFK pilot discussion'`,
+      `SELECT count(*)::text FROM calendar_events WHERE team_id = '${TEAM_ID}' AND title = 'NVP pilot discussion'`,
     );
     expect(eventsAfterRetry.rows[0]?.count).toBe('1');
   });
@@ -9605,32 +10649,32 @@ describe('suggestion scope', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const company = await scope.objects.createObject({
       type: 'company',
-      canonicalName: 'DFK',
+      canonicalName: 'NVP',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
-      title: 'Remember Jonne Granqvist and DFK',
+      title: 'Remember Riley Example and NVP',
       dedupeKey: 'mixed-local-ref-existing-relationship',
       items: [
         {
           operation: 'create',
           targetKind: 'object',
-          title: 'Jonne Granqvist',
+          title: 'Riley Example',
           dedupeKey: 'mixed-local-ref-existing-relationship:person',
           proposedPayload: {
             type: 'person',
-            canonicalName: 'Jonne Granqvist',
-            localRef: 'jonne-granqvist',
+            canonicalName: 'Riley Example',
+            localRef: 'riley-example',
           },
         },
         {
           operation: 'create',
           targetKind: 'object_relationship',
-          title: 'Relate Jonne Granqvist and DFK',
+          title: 'Relate Riley Example and NVP',
           dedupeKey: 'mixed-local-ref-existing-relationship:relationship',
           proposedPayload: {
-            fromRef: 'jonne-granqvist',
+            fromRef: 'riley-example',
             toEntityId: company.id,
             kind: 'related',
           },
@@ -9648,7 +10692,7 @@ describe('suggestion scope', () => {
     expect(detail?.relationships).toEqual([
       expect.objectContaining({
         kind: 'related',
-        otherName: 'Jonne Granqvist',
+        otherName: 'Riley Example',
         otherType: 'person',
       }),
     ]);
@@ -12198,7 +13242,7 @@ describe('suggestion scope', () => {
         teamId: TEAM_ID,
         authorUserId: USER_ID,
         source: 'web',
-        contentText: 'Daily meeting: refine the FSLI scoping process.',
+        contentText: 'Daily meeting: refine the batch sizing process.',
         occurredAt: new Date('2026-06-25T13:08:00.000Z'),
         visibility: 'team',
       },
@@ -12214,10 +13258,10 @@ describe('suggestion scope', () => {
         {
           operation: 'create',
           targetKind: 'task',
-          title: 'Scope in all over-PM FSLIs even when netting below PM',
+          title: 'Include oversized batches even when the daily total is below quota',
           dedupeKey: 'task-create-ambiguous-invalid-source-event-id:item',
           proposedPayload: {
-            canonicalName: 'Scope in all over-PM FSLIs even when netting below PM',
+            canonicalName: 'Include oversized batches even when the daily total is below quota',
             status: 'todo',
             sourceEventId: 'daily-meeting',
           },
@@ -12243,7 +13287,7 @@ describe('suggestion scope', () => {
       `SELECT id, source_event_id
        FROM entities
        WHERE team_id = '${TEAM_ID}'
-         AND canonical_name = 'Scope in all over-PM FSLIs even when netting below PM'`,
+         AND canonical_name = 'Include oversized batches even when the daily total is below quota'`,
     );
     expect(result.rows[0]?.source_event_id).toBeNull();
 
@@ -12251,7 +13295,7 @@ describe('suggestion scope', () => {
     expect(detail?.provenance.whyThisExists).toEqual([
       expect.objectContaining({
         id: itemId,
-        title: 'Scope in all over-PM FSLIs even when netting below PM',
+        title: 'Include oversized batches even when the daily total is below quota',
       }),
     ]);
     expect(detail?.provenance.whyThisExists[0]?.evidence).toEqual(
@@ -12264,7 +13308,7 @@ describe('suggestion scope', () => {
         expect.objectContaining({
           rawEventId: secondRawEventId,
           source: 'web',
-          contentText: 'Daily meeting: refine the FSLI scoping process.',
+          contentText: 'Daily meeting: refine the batch sizing process.',
         }),
       ]),
     );
@@ -12289,7 +13333,7 @@ describe('suggestion scope', () => {
         teamId: TEAM_ID,
         authorUserId: REVIEWER_ID,
         source: 'web',
-        contentText: 'Private note: refine the FSLI scoping process.',
+        contentText: 'Private note: refine the batch sizing process.',
         occurredAt: new Date('2026-06-25T13:08:00.000Z'),
         visibility: 'private',
         visibilityOwnerUserId: REVIEWER_ID,
@@ -12486,7 +13530,7 @@ describe('suggestion scope', () => {
       teamId: TEAM_ID,
       authorUserId: USER_ID,
       source: 'web',
-      contentText: 'Daily meeting: refine the FSLI scoping process.',
+      contentText: 'Daily meeting: refine the batch sizing process.',
       occurredAt: new Date('2026-06-25T13:07:00.000Z'),
       visibility: 'team',
     });
@@ -12501,10 +13545,10 @@ describe('suggestion scope', () => {
         {
           operation: 'create',
           targetKind: 'task',
-          title: 'Refine FSLI scoping process',
+          title: 'Refine batch sizing process',
           dedupeKey: 'task-create-legacy-invalid-source-event-id:item',
           proposedPayload: {
-            canonicalName: 'Refine FSLI scoping process',
+            canonicalName: 'Refine batch sizing process',
             status: 'todo',
           },
         },
@@ -12517,7 +13561,7 @@ describe('suggestion scope', () => {
       .update(agentSuggestionItems)
       .set({
         proposedPayload: {
-          canonicalName: 'Refine FSLI scoping process',
+          canonicalName: 'Refine batch sizing process',
           status: 'todo',
           sourceEventId: 'daily-meeting',
         },
@@ -12530,7 +13574,7 @@ describe('suggestion scope', () => {
       `SELECT source_event_id
        FROM entities
        WHERE team_id = '${TEAM_ID}'
-         AND canonical_name = 'Refine FSLI scoping process'`,
+         AND canonical_name = 'Refine batch sizing process'`,
     );
     expect(result.rows[0]?.source_event_id).toBeNull();
   });
