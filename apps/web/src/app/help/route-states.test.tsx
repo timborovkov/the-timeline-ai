@@ -96,7 +96,9 @@ describe('Help route states', () => {
     );
 
     const guideNav = screen.getByRole('navigation', { name: 'Help guides' });
-    const agentGuide = screen.getByRole('link', { name: 'Timeline for agents' });
+    const agentGuide = screen.getByRole('link', {
+      name: 'Connect your agent to shared work memory',
+    });
     Object.defineProperties(guideNav, {
       clientWidth: { configurable: true, value: 320 },
       scrollLeft: { configurable: true, value: 40, writable: true },
@@ -133,7 +135,9 @@ describe('Help route states', () => {
     );
 
     expect(
-      screen.getByRole('link', { name: 'Timeline for agents' }).getAttribute('aria-current'),
+      screen
+        .getByRole('link', { name: 'Connect your agent to shared work memory' })
+        .getAttribute('aria-current'),
     ).toBe('page');
     expect(guideNav.scrollLeft).toBe(420);
     expect(window.location.hash).toBe('#restored-section');
@@ -168,7 +172,9 @@ describe('Help route states', () => {
     );
 
     const guideNav = screen.getByRole('navigation', { name: 'Help guides' });
-    const agentGuide = screen.getByRole('link', { name: 'Timeline for agents' });
+    const agentGuide = screen.getByRole('link', {
+      name: 'Connect your agent to shared work memory',
+    });
     Object.defineProperties(guideNav, {
       clientWidth: { configurable: true, value: 320 },
       scrollLeft: { configurable: true, value: 0, writable: true },
@@ -208,7 +214,7 @@ describe('Help route states', () => {
   it('gives Help discovery links a visible keyboard focus treatment', async () => {
     render(<HelpIndexPage />);
 
-    for (const name of ['Document drive', 'Capture surfaces']) {
+    for (const name of ['Document drive', 'Get your first useful answer']) {
       const link = screen.getByRole('link', { name: new RegExp(name) });
       expect(link.className).toContain('focus-visible:ring-2');
       expect(link.className).toContain('focus-visible:ring-fg');
@@ -220,7 +226,11 @@ describe('Help route states', () => {
     cleanup();
     render(await HelpTopicPage({ params: Promise.resolve({ slug: 'documents' }) }));
 
-    for (const name of ['Capture surfaces', 'Work surface', 'Contact support']) {
+    for (const name of [
+      'Get your first useful answer',
+      'Find and follow the work',
+      'Contact support',
+    ]) {
       const link = screen.getByRole('link', { name });
       expect(link.className).toContain('focus-visible:ring-2');
       expect(link.className).toContain('focus-visible:ring-fg');
@@ -366,7 +376,9 @@ describe('Help route states', () => {
     await user.clear(search);
     await user.type(search, 'restart Codex');
 
-    expect(screen.getByRole('link', { name: /Timeline for agents/ })).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: /Connect your agent to shared work memory/ }),
+    ).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Boards/ })).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('1 guide found');
 

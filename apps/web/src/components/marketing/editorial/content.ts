@@ -133,12 +133,12 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
   {
     slug: 'search-slack-and-google-drive-together',
     route: GUIDE_ROUTES.slackAndDrive,
-    title: 'How to search Slack and Google Drive together',
+    title: 'Recover the decision behind a project document',
     shortTitle: 'Search Slack and Drive together',
     summary:
-      'A practical workflow for turning shared Slack conversations and captured Google Drive changes into one visibility-aware, cited answer.',
+      'Use captured Slack discussions and supported Drive changes to recover the team’s decision, its reason and what changed later.',
     machineSummary:
-      'Activate supported Slack and Drive sources, confirm the needed evidence has been captured, then ask a bounded question and inspect its citations.',
+      'Connect selected Slack and Drive sources, verify capture coverage, then retrieve an internal project decision with its supporting discussion and document changes.',
     topics: ['cross-tool search', 'Slack search', 'Google Drive search', 'cited answers'],
     nativeConnectors: ['Slack', 'Google Drive'],
     answer: {
@@ -250,8 +250,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       },
     ],
     cta: {
-      title: 'Try it on one project, not the whole company.',
-      body: 'Activate one channel and the smallest Drive source available, ask a question about newly changed material that you already know how to verify, and inspect every citation.',
+      title: 'Try it on one internal decision.',
+      body: 'Connect a relevant channel and supported Drive source. Check that the needed changes are captured; upload an existing reference directly when it is missing. Ask why the decision changed and inspect the sources.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -259,12 +259,12 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
   {
     slug: 'weekly-engineering-updates-from-slack-linear-and-github',
     route: GUIDE_ROUTES.weeklyEngineeringUpdates,
-    title: 'Engineering status update template: examples from Slack, Linear, and GitHub',
+    title: 'Write an engineering update from the work itself',
     shortTitle: 'Build engineering updates',
     summary:
-      'A source-aware method for compiling decisions, movement, shipped work, blockers, and next steps without flattening three systems into one status list.',
+      'Bring internal discussion, issue movement and implementation evidence together to explain progress, blockers and the next step.',
     machineSummary:
-      'Generate a project or engineering update by combining selected Slack discussions, Linear issue and project activity, and GitHub pull request, review, default-branch commit, release, and workflow evidence into a cited, human-reviewed brief.',
+      'Use selected Slack, Linear and GitHub activity to draft a dated engineering update, preserving the difference between plans, implementation and verified outcomes.',
     topics: ['project update', 'engineering status', 'project reporting', 'delivery evidence'],
     nativeConnectors: ['Slack', 'Linear', 'GitHub'],
     answer: {
@@ -309,7 +309,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       {
         index: '05',
         title: 'Review the exceptions',
-        body: 'Check merged work that was not released, completed Linear issues with no matching implementation evidence, and Slack commitments with no owner or due date. Use the auto-updating work record and daily update as starting points, then inspect the source evidence for the reporting window. Label proposed task or record changes as pending until accepted.',
+        body: 'Check merged work that was not released, completed Linear issues with no matching implementation evidence, and Slack commitments with no owner or due date. Use the shared work memory and daily update as starting points, then inspect the source evidence for the reporting window. Label proposed task or record changes as pending until accepted.',
         output: 'A short list of reporting risks and missing evidence.',
       },
       {
@@ -397,8 +397,8 @@ Mismatches / missing evidence: [tracker vs delivery vs discussion]
 Reviewed by: [owner]`,
       example: `Illustrative Acme engineering update
 Window: 9–13 November 2026, UTC
-Outcomes: Callback implementation merged and CI passed [PR #482]. Production release not verified.
-Decisions: Keep broad rollout on hold pending SSO validation [Slack launch review].
+Outcomes: Importer implementation merged and CI passed [PR #482]. Production release not verified.
+Decisions: Keep broad rollout on hold pending backfill validation [Slack launch review].
 Blockers: ENG-241 still requires validation [Linear].
 Next commitment: Priya to confirm the next validation run; date not agreed [Slack].
 Mismatch: A merged PR does not resolve the rollout blocker.
@@ -418,8 +418,8 @@ Review: Project owner to confirm before distribution.`,
       },
     ],
     cta: {
-      title: 'Build one update you can audit.',
-      body: 'Connect the channels, Linear scope, and repositories for one active project. Generate the update, then challenge every sentence against its citations.',
+      title: 'Ask what changed on one project.',
+      body: 'Capture the relevant internal discussion and delivery activity, ask about a specific date range, then check the sources behind the next action.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -427,12 +427,12 @@ Review: Project owner to confirm before distribution.`,
   {
     slug: 'connect-sentry-incidents-to-releases-discussions-and-fixes',
     route: GUIDE_ROUTES.sentryReleaseIncidents,
-    title: 'How to connect Sentry incidents to releases, discussions, and fixes',
+    title: 'Keep the incident, response and follow-up connected',
     shortTitle: 'Connect incidents to releases and fixes',
     summary:
-      'A chronology-first incident workflow that uses Sentry, GitHub, and Slack evidence while keeping correlation, hypothesis, and confirmed cause distinct.',
+      'Recover the internal response to an incident from selected Sentry, GitHub and Slack activity, with decisions and remaining checks tied to sources.',
     machineSummary:
-      'Use a Sentry issue or release as a time anchor, retrieve nearby GitHub implementation and delivery activity plus selected Slack discussion, and produce a cited incident chronology that labels causal confidence instead of inventing it.',
+      'Connect captured incident activity to internal response decisions and implementation evidence. Distinguish timing, likely causes and verified findings.',
     topics: ['incident timeline', 'Sentry release', 'root cause evidence', 'post-incident review'],
     nativeConnectors: ['Sentry', 'GitHub', 'Slack'],
     answer: {
@@ -550,8 +550,8 @@ Review: Project owner to confirm before distribution.`,
     ],
     relatedRoutes: [GUIDE_ROUTES.weeklyEngineeringUpdates],
     cta: {
-      title: 'Reconstruct one incident without erasing uncertainty.',
-      body: 'Connect one Sentry project, its repository, and the response channel. Start with an incident your team already understands, then compare the dossier with the original evidence.',
+      title: 'Keep the context for the next investigation.',
+      body: 'Use one captured incident and its response discussion. Ask what happened, what the team tried and what still needs checking.',
       label: 'Start free',
       href: '/sign-up',
     },

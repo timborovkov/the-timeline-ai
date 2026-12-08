@@ -15,14 +15,15 @@ export const FIRST_RUN_STEPS = [
   },
   {
     index: '02',
-    title: 'Bring something in',
+    title: 'Add one project source',
     detail:
-      'Scan a website, upload a document, forward an email, or skip. Connect Slack or Telegram later at go-live.',
+      'Add a project document or note with a decision you can check. Connect a relevant Slack channel or Telegram group at go-live.',
   },
   {
     index: '03',
-    title: 'Open the first record, or ask',
-    detail: 'Once something has landed, the source stays attached. Ask from Home or Ask.',
+    title: 'Recover the decision and its reason',
+    detail:
+      'After processing, ask what was decided and why. Open the supporting source from the answer.',
   },
 ] as const;
 
@@ -30,14 +31,14 @@ export const FIRST_RUN_NOTE =
   'A linked Slack channel or Telegram group captures the conversation. Plain-text questions in a direct chat ask the agent; explicit notes and supported media can still be captured.';
 
 export const USE_CASE_NAV_ITEMS = [
-  { href: '/use-cases/work-record', label: 'Work record' },
-  { href: '/use-cases/team-daily-log', label: 'Team daily log' },
-  { href: '/use-cases/communication-trail', label: 'Communication trail' },
-  { href: '/use-cases/crm', label: 'CRM' },
+  { href: '/use-cases/work-record', label: 'Shared work memory' },
+  { href: '/use-cases/team-daily-log', label: 'Catching up' },
+  { href: '/use-cases/communication-trail', label: 'Decisions and their history' },
+  { href: '/use-cases/crm', label: 'Customer context' },
   { href: '/use-cases/task-board', label: 'Task board' },
   {
     href: '/use-cases/onboarding-and-repeat-questions',
-    label: 'Onboarding and repeat questions',
+    label: 'Handoffs and repeat questions',
   },
   { href: '/product-tour', label: 'Product tour' },
 ] as const;
@@ -87,6 +88,6 @@ export const TIMELINE_AGENT_SETUP_COMMAND = 'Set up The Timeline - https://theti
 
 export const AGENT_SETUP_CARD = {
   kicker: 'For agents',
-  title: 'Give your agents the work record — and let them write back like teammates.',
-  body: 'They read what the team said in Slack, email, calls and docs, then add their own notes to the same cited log.',
+  title: 'Stop making every agent reconstruct the work.',
+  body: 'Connect your agent to the decisions, progress and history your team has captured. With capture permission, it can leave an attributed handoff too.',
 } as const;

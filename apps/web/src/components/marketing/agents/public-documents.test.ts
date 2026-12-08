@@ -14,13 +14,13 @@ import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 const SITE_URL = 'https://thetimeline.cc';
 
 describe('agents public documents', () => {
-  it('registers the hub for sitemap and LLM discovery with the teammates framing', () => {
+  it('registers the hub for sitemap and LLM discovery with the shared-memory framing', () => {
     expect(AGENTS_PUBLIC_DOCUMENTS.documents).toEqual([AGENTS_HUB_DOCUMENT]);
     expect(PUBLIC_DOCUMENT_REGISTRY.get(AGENTS_HUB.route)).toBe(AGENTS_HUB_DOCUMENT);
     expect(AGENTS_HUB_DOCUMENT).toMatchObject({
       title: AGENTS_HUB.seoTitle,
       description: AGENTS_HUB.seoDescription,
-      dates: { modified: '2026-11-13', reviewed: '2026-11-13' },
+      dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
       capability: { kind: 'current-product' },
     });
     expect(AGENTS_HUB_DOCUMENT.llms).toMatchObject({
@@ -43,8 +43,8 @@ describe('agents public documents', () => {
     const full = buildLlmsFullTxt({ registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL });
 
     expect(compact).toContain(`[Agents](${SITE_URL}/agents): ${AGENTS_HUB.llmsSummary}`);
-    expect(compact).toContain('Agents can contribute progress notes as cited evidence');
+    expect(compact).toContain('External agents retrieve permitted context over MCP');
     expect(full).toContain(AGENT_SETUP_CARD.title);
-    expect(full).toContain('not a dedicated Grok Bot product');
+    expect(full).toContain('validation result still needs its own evidence');
   });
 });

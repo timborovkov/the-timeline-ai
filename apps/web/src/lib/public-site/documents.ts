@@ -77,15 +77,23 @@ const AGENT_INSTALL_LLM_SECTIONS = [
 const LANDING_SECTIONS = [
   {
     title: 'What The Timeline does',
-    body: PRODUCT_POSITIONING.hero,
+    body: `${PRODUCT_POSITIONING.hero} ${PRODUCT_POSITIONING.summary}`,
   },
   {
     title: 'Best-fit teams',
-    body: 'The product is built for teams that run their day in Slack or Telegram, then spread the rest of the work across email, calls and documents. That includes consultancies, agencies, client delivery, product and operations teams, at any size.',
+    body: PRODUCT_POSITIONING.audience,
   },
   {
     title: 'Core differentiator',
-    body: 'Capture is unstructured, but output is structured. Teams keep working in their existing tools while The Timeline preserves source, time, and visibility. Cited answers remain inspectable, and suggested durable workspace changes require human approval.',
+    body: PRODUCT_POSITIONING.difference,
+  },
+  {
+    title: 'Prepared memory and question-time retrieval',
+    body: 'Captured work can contribute structured projects, tasks and decisions, relationships, change history and background object summaries. Retrieval selects relevant records, events and document passages when someone asks. Summaries can be pending or stale; accepted records, pending changes and source claims remain distinct. Inferred durable changes follow the approval rules.',
+  },
+  {
+    title: 'First useful result',
+    body: 'Choose one internal project and a source containing a decision you can verify. After capture and processing, ask why the decision was made and what remains open. Inspect the sources. Source history and timing vary by connector; connecting an account does not import everything.',
   },
   {
     title: 'Trust model',
@@ -194,7 +202,7 @@ const coreDocuments = definePublicDocuments('public-core', [
     title: PRODUCT_POSITIONING.title,
     description: PRODUCT_POSITIONING.description,
     indexability: 'index',
-    dates: { modified: '2026-11-12', reviewed: '2026-11-12' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 1 },
     structuredData: [
@@ -205,7 +213,8 @@ const coreDocuments = definePublicDocuments('public-core', [
         applicationCategory: 'BusinessApplication',
         operatingSystem: 'Web',
         features: [
-          'Connected clients, projects, tasks and decisions from selected tools and sources',
+          'Shared work memory for small remote teams and their AI agents',
+          'Connected projects, tasks and decisions with source-linked change history',
           'Deliberate Telegram, Slack, email, meeting transcript, and webhook capture',
           'Cited status, handoffs, blockers, decisions, and commitments',
           'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, and Sentry',
@@ -220,7 +229,7 @@ const coreDocuments = definePublicDocuments('public-core', [
       label: 'Landing page',
       summary: PRODUCT_POSITIONING.description,
       fullSummary:
-        'A living work record with connected objects, attached sources and approval-backed changes.',
+        'Shared work memory from selected internal conversations, documents and tool activity, with connected records, source-linked history and agent access.',
       sections: LANDING_SECTIONS,
     },
   },
@@ -231,7 +240,7 @@ const coreDocuments = definePublicDocuments('public-core', [
     description:
       'Guides to connecting sources, capturing work, managing lasting records and tracing answers to their evidence in The Timeline.',
     indexability: 'index',
-    dates: { modified: '2026-11-12', reviewed: '2026-11-12' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.8 },
     structuredData: [{ type: 'collection-page' }],
@@ -251,7 +260,7 @@ const coreDocuments = definePublicDocuments('public-core', [
     description:
       'Start free for up to 3 members, no card. Then choose Pay as you go (€0 fee), Team (€49/mo, 25 members) or Business (€199/mo, 100 members). Compare monthly estimates from the same usage. Prices in EUR, excluding VAT.',
     indexability: 'index',
-    dates: { modified: '2026-11-13', reviewed: '2026-11-13' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.9 },
     structuredData: [
@@ -449,7 +458,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     description:
       'Agent-readable Markdown that branches MCP and skill setup by ChatGPT, Claude, Claude Code, Codex, Cursor, Grok Bot, Hermes, and OpenClaw.',
     indexability: 'index',
-    dates: { modified: '2026-11-07', reviewed: '2026-11-07' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: false,
     structuredData: [],
@@ -462,7 +471,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     description:
       'The published Timeline SKILL.md, byte-identical to the repository plugin skill file.',
     indexability: 'index',
-    dates: { modified: '2026-11-07', reviewed: '2026-11-07' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: false,
     structuredData: [],
@@ -474,7 +483,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     title: 'llms-full.txt',
     description: 'Expanded Markdown summary of the public product and help content.',
     indexability: 'index',
-    dates: { modified: '2026-11-19', reviewed: '2026-11-19' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'not-applicable' },
     sitemap: false,
     structuredData: [],

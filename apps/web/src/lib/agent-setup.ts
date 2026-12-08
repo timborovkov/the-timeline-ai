@@ -57,7 +57,7 @@ function agentPublicUrl(siteUrl: string, path: `/${string}`): string {
 export function buildAgentSetupMarkdown(): string {
   return `# Set up The Timeline
 
-You are connecting your human's agent to The Timeline, their team's auto-updating work record. It is a cited history of decisions, owners and next steps from their chat, email, calls and docs. You will be able to recall it with citations and add new notes to it.
+You are connecting an agent to The Timeline, shared work memory for small remote teams and their AI agents. Retrieve decisions, progress and history extracted from selected internal discussions, documents and tool activity. Use connected records and their history before expanding the relevant sources. With capture permission, add attributed notes so the next person or agent can continue. Source coverage and processing vary; do not assume every conversation was captured or every summary is current.
 
 Never ask for, accept or paste any key or token in chat. Sign-in is OAuth in the human's browser. Static \`tla_\` keys belong only under Advanced in Timeline, never in chat.
 

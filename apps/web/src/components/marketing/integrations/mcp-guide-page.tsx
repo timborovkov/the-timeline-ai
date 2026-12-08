@@ -236,7 +236,7 @@ export function McpGuidePage() {
 
         <MarketingCtaBand
           title="Bring the right tools to the question."
-          body="Build your work record from selected sources. Add MCP tools when The Timeline Agent needs to look something up live."
+          body="Build shared memory from selected internal sources. Add MCP tools when The Timeline Agent needs a live lookup; connecting a tool does not import its history."
         />
       </main>
     </PublicShell>

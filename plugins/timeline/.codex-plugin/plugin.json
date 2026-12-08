@@ -1,7 +1,7 @@
 {
   "name": "timeline",
   "version": "0.5.0",
-  "description": "Use The Timeline as cited workspace memory through one general agent skill and its hosted MCP connection.",
+  "description": "Connect agents to shared work memory: internal decisions, progress and source history. Includes the Timeline skill and hosted MCP connection.",
   "author": {
     "name": "Nyxone OÜ",
     "url": "https://thetimeline.cc"
@@ -12,8 +12,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "The Timeline",
-    "shortDescription": "Cited workspace memory",
-    "longDescription": "Connect Codex to The Timeline's cited workspace memory. One general skill teaches agents how to choose MCP tools, expand source evidence, distinguish current state from activity, and adapt cited answers to the request. OAuth read access follows the consenting member's visibility; optional owner/admin-approved agent access may create reviewable proposals and call enabled team-shared tools.",
+    "shortDescription": "Shared work memory",
+    "longDescription": "Connect Codex to shared work memory from your team’s internal discussions, documents and tool activity. Retrieve connected records and their history, then inspect the sources behind them. One general skill teaches agents how to choose MCP tools, expand source evidence, distinguish current state from activity, and adapt cited answers to the request. OAuth read access follows the consenting member's visibility; optional owner/admin-approved agent access may create reviewable proposals and call enabled team-shared tools.",
     "developerName": "Nyxone OÜ",
     "category": "Productivity",
     "capabilities": ["Interactive", "Read", "Write"],

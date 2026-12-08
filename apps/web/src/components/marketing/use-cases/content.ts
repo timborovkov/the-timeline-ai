@@ -66,15 +66,16 @@ export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'work-record',
     route: USE_CASE_ROUTES.workRecord,
-    navLabel: 'Work record',
-    cardTitle: 'Work record',
-    cardBody: 'Every decision, promise and handoff in order, with where it was said.',
-    seoTitle: 'An auto-updating work record',
+    navLabel: 'Shared work memory',
+    cardTitle: 'Shared work memory',
+    cardBody: 'Keep internal decisions, progress and their history ready for the next task.',
+    seoTitle: 'Shared work memory for your team and AI agents',
     seoDescription:
-      'Keep decisions, promises and handoffs in one searchable work record, built from selected tools and sources with their evidence attached.',
-    eyebrow: 'Use case · Work record',
-    title: 'A work record that keeps itself current.',
-    summary: 'Find the decisions, promises and handoffs behind a project’s current state.',
+      'Turn selected internal discussions, documents and tool activity into shared memory. Retrieve connected decisions, tasks and history with their sources.',
+    eyebrow: 'Use case · Shared work memory',
+    title: 'Your team already did the thinking.',
+    summary:
+      'Keep the decision, its reason and the work that followed together, so people and agents can pick up the context.',
     howItWorks: [
       'Connect selected sources, capture an update or add a document. Each item joins the timeline with its source, time and visibility.',
       'Lasting record changes are proposed for your approval. Captured evidence stays unchanged.',
@@ -82,10 +83,10 @@ export const USE_CASES: readonly UseCaseContent[] = [
     example: {
       label: 'Example',
       lines: [
-        'Mon 08:46 Telegram · Acme launch group: “Customer update promised”.',
-        'Mon 09:14 Slack · #acme-rollout: “Onboarding copy approved”.',
-        'Tue 11:40 Meeting · launch review: “SSO named as the blocker”.',
-        'Wed 15:22 GitHub · PR #482: “Migration callback merged”.',
+        'Mon 08:46 Telegram · Acme launch group: “Migration handoff requested”.',
+        'Mon 09:14 Slack · #acme-rollout: “Keep the old importer until backfill validation passes”.',
+        'Tue 11:40 Linear · ENG-241: “Backfill validation remains open”.',
+        'Wed 15:22 GitHub · PR #482: “New importer merged”.',
       ],
     },
     needs: 'Start with one linked chat. Add documents and connected tools when you need them.',
@@ -122,14 +123,14 @@ export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'team-daily-log',
     route: USE_CASE_ROUTES.teamDailyLog,
-    navLabel: 'Team daily log',
-    cardTitle: 'Team daily log',
+    navLabel: 'Catching up',
+    cardTitle: 'Catching up',
     cardBody: 'A daily update for the workspace, written from what the team said and shipped.',
     seoTitle: 'Team daily log, written from your conversations',
     seoDescription:
       'A daily update for your workspace: who did what, what was decided and what’s blocked, written from what the team said and shipped, with the source for every line.',
     eyebrow: 'Use case · Team daily log',
-    title: 'Who did what yesterday, without a standup.',
+    title: 'Catch up on what changed while you were away.',
     summary:
       'A daily update for the workspace, written from what the team actually said and shipped, with links to each source.',
     howItWorks: [
@@ -139,9 +140,9 @@ export const USE_CASES: readonly UseCaseContent[] = [
     example: {
       label: 'Example',
       lines: [
-        'SHIPPED: Migration callback merged (GitHub · PR #482).',
-        'DECIDED: Onboarding copy approved (Slack · #acme-rollout).',
-        'BLOCKED: SSO validation before launch (Meeting · launch review).',
+        'MERGED: New importer implementation (GitHub · PR #482).',
+        'DECIDED: Keep the old importer until validation passes (Slack · #acme-rollout).',
+        'OPEN: Backfill validation still needs evidence (Linear · ENG-241).',
       ],
     },
     faqs: [
@@ -187,32 +188,35 @@ export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'communication-trail',
     route: USE_CASE_ROUTES.communicationTrail,
-    navLabel: 'Communication trail',
-    cardTitle: 'Communication trail',
-    cardBody: 'Find what was agreed, by whom and where, across chat, email and calls.',
+    navLabel: 'Decisions and their history',
+    cardTitle: 'Decisions and their history',
+    cardBody:
+      'Recover an internal decision, its reason and the later conversation that changed it.',
     seoTitle: 'A communication trail across chat, email and calls',
     seoDescription:
       'Find an agreement across chat, email and calls without retracing every conversation.',
     eyebrow: 'Use case · Communication trail',
-    title: 'Every promise, traceable.',
-    summary: 'Find an agreement across chat, email and calls without retracing every conversation.',
+    title: 'Recover the decision and what changed it.',
+    summary:
+      'Find the team’s reasoning across selected conversations and documents, with sources you can inspect.',
     howItWorks: [
       'Ask in the web app, Slack (/ask or @Timeline), or Telegram.',
       'Each answer links to the original message, email or call. Access follows the source’s visibility.',
     ],
     example: {
       label: 'Example',
-      title: 'What did we promise Acme, and where?',
+      title: 'Why are we keeping the old importer?',
       lines: [
-        'You: “What did we promise Acme, and where?”',
-        'The Timeline: “An update by the 14th [01]. SSO is still the launch blocker [03]. Priya owns the review [05].”',
-        '[01] Telegram · Acme launch group · [03] Meeting · launch review · [05] Documents · checklist',
+        'You: “Why are we keeping the old importer?”',
+        'The Timeline: “The team decided to keep it until backfill validation passes [02]. Validation remains open [03], and Priya owns the check [05].”',
+        '[02] Slack · #acme-rollout · [03] Linear · ENG-241 · [05] Documents · migration checklist',
       ],
     },
     faqs: [
       {
         question: 'What if two sources disagree?',
-        answer: 'The answer names the conflict and cites both.',
+        answer:
+          'Ask can surface disagreements in the evidence it retrieves and cite the sources. Inspect accepted state and pending changes separately; no warning does not prove every source agrees.',
       },
       {
         question: 'Does email count?',
@@ -240,14 +244,14 @@ export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'crm',
     route: USE_CASE_ROUTES.crm,
-    navLabel: 'CRM',
-    cardTitle: 'CRM',
+    navLabel: 'Customer context',
+    cardTitle: 'Customer context',
     cardBody: 'People, companies, deals and follow-ups, filled in from the conversation.',
-    seoTitle: 'CRM kept up to date from your conversations',
+    seoTitle: 'Customer context connected to the team’s work',
     seoDescription:
       'The Timeline fills in people, company, deal and follow-up records from Slack, Telegram, email and calls, with the source for every line and your approval before anything changes.',
     eyebrow: 'Use case · CRM',
-    title: 'Customer context, filled in from the conversation.',
+    title: 'Prepare for a customer conversation with the work in context.',
     summary:
       'People, companies, deals and follow-ups stay tied to the calls, emails and chats where they came up, and every update waits for your approval.',
     problemLine: 'A well-kept Pipedrive can still miss what was said on a call or in a group chat.',
@@ -316,7 +320,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
     seoDescription:
       'Owners, due dates and status changes said in chat become proposed task updates, applied once a person approves. Kanban and list views included.',
     eyebrow: 'Use case · Task board',
-    title: 'Task boards that keep up.',
+    title: 'Keep the reason and next step with the task.',
     summary:
       'Owners, due dates and status changes said in chat become proposed task updates, applied once a person approves.',
     howItWorks: [
@@ -365,26 +369,28 @@ export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'onboarding-and-repeat-questions',
     route: USE_CASE_ROUTES.onboarding,
-    navLabel: 'Onboarding and repeat questions',
-    cardTitle: 'Onboarding and repeat questions',
-    cardBody: 'Answer it once, and new people find it with its source.',
+    navLabel: 'Handoffs and repeat questions',
+    cardTitle: 'Handoffs and repeat questions',
+    cardBody:
+      'Give the next teammate or connected agent the decision, progress and remaining work.',
     seoTitle: 'Onboarding and repeat questions, answered once',
     seoDescription:
       'New teammates and frontline staff ask The Timeline and get the earlier answer back from the chat where it was given, with its source.',
     eyebrow: 'Use case · Onboarding and repeat questions',
-    title: 'Answer it once. New people find it.',
-    summary: 'Give new teammates the earlier answer, with the source where it was settled.',
+    title: 'Pick up the work with its context.',
+    summary:
+      'Help the next teammate or connected agent recover what was decided, what changed and what remains open.',
     howItWorks: [
       'Ask in Telegram, Slack or the web app.',
       'Request a handoff brief for a new owner: decisions, current state, blockers and commitments.',
     ],
     whoItsFor:
-      'Frontline staff on Telegram, client teams at agencies and consultancies, and anyone joining a project mid-flight.',
+      'Small remote teams handing work between people, time zones and connected agents. Customer handoffs are another use of the same memory.',
     example: {
       label: 'Example',
       lines: [
-        'New teammate: “How do we handle a refund request?”',
-        'The Timeline: “Use the process the team agreed in the support channel [01].”',
+        'New teammate: “Why are we keeping the old importer?”',
+        'The Timeline: “The team agreed to keep it until backfill validation passes [01]. The validation task remains open [02].”',
       ],
     },
     faqs: [
@@ -417,10 +423,10 @@ export const USE_CASE_HUB = {
   route: '/use-cases' as const satisfies PublicCanonicalPath,
   seoTitle: 'Use cases',
   seoDescription:
-    'Turn connected sources into a work record, daily updates, customer context and task boards. Explore six ways teams use The Timeline.',
-  title: 'One record. Six ways teams use it.',
+    'Use shared work memory to recover decisions, catch up, continue tasks and hand work between teammates and agents. Explore six practical jobs.',
+  title: 'Keep the context useful as work moves on.',
   summary:
-    'The Timeline turns context from your tools and sources into a connected work record. Here’s what teams do with it.',
+    'Selected internal discussions, documents and tool activity become shared work memory. Use it to recover the reasoning and continue the work.',
 } as const;
 
 export const USE_CASE_CANONICAL_ROUTES = USE_CASES.map((useCase) => useCase.route);

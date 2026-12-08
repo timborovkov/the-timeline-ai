@@ -1,41 +1,47 @@
 # Public-site design patterns
 
-The public site helps chat-run client delivery, product and operations teams
-understand the work record, choose a useful starting point, and inspect its
-boundaries. Preserve the official Timeline mark, Switzer typography, one lime
-signal, and source-backed explanations. Start free is the primary acquisition
-action; See it first links to the product tour. Warm paper and near-black are
+The public site helps small remote teams using AI agents understand shared work
+memory, why it is useful alongside direct tool connections, and how to try it on
+their internal work. The [product brief](../product-brief.md) owns the audience,
+positioning and working public copy. Preserve the official Timeline mark,
+Switzer typography, one lime signal, and source-backed explanations. Start free
+is the primary acquisition action; See it first links to the product tour.
+Warm paper and near-black are
 plain, theme-matched surfaces, without a grain overlay.
 
 ## Landing narrative
 
-The homepage leads with “Know where the work stands” and the animated source
-flow. Explain the shared work record in plain language before presenting use
-cases and capture options. Introduce the illustrative Acme rollout only in the
-chronology walkthrough, after visitors understand the product. The cited answer
-then demonstrates how that history helps answer a question. Do not place a
-standalone Acme answer panel directly after the hero; it assumes context a new
-visitor has not yet acquired.
+Use the
+[working opening and narrative](../product-brief.md#working-public-copy) from the
+product brief. Runtime copy and page composition implement this direction. Do not use an earlier headline or a customer-call
+example as a competing positioning rule.
 
-The opening claim describes a living record built from selected tools and sources,
-with connected clients, projects, tasks and decisions. Keep sources attached and
-approval boundaries explicit; asking questions is one use of the record, not its
-only outcome. Work continues through intake, the use-case chooser,
-chronology, cited answer, connected records, audience fit with trust, and Start
-free. Section headings carry the narrative without decorative numbered rails or
-repeated eyebrows. Source timestamps, citation numbers and actual process order
-remain meaningful metadata.
+Make the shared-memory category and the cost of reconstructing internal context
+clear before presenting the feature inventory. Explain the difference from
+connecting an agent directly to source tools in ordinary language near the
+opening. Show an internal decision, later progress and the remaining work through
+structured records, history and sources. Agent handoffs extend the memory; manual
+reporting is not the required source of its first value.
 
-The six-use-case overview appears once, immediately after intake. It presents
-linked job rows before the detailed walkthrough. The intake section brings
-supported capture surfaces, document uploads and native connectors together as
+Keep one coherent illustrative story and introduce it before a standalone answer
+panel. Capture options, questions, connected records, updates and handoffs
+demonstrate how people and agents use the same memory. Keep sources and approval
+boundaries explicit. Section headings carry the narrative without decorative
+numbered rails or repeated eyebrows. Source timestamps, citation numbers and
+actual process order remain meaningful metadata.
+
+The existing six-use-case overview appears once, immediately after intake. It
+presents linked job rows as uses of shared memory; lead the revised copy with
+internal work and keep customer preparation as an additional use. The intake
+section brings supported capture surfaces, document uploads and native connectors together as
 compact links. Frame the voice-note example around capturing updates, decisions
 and commitments for later retrieval and cited answers, rather than transcription
 as the primary benefit. Live MCP lookup and coming-soon connectors are not ingest options.
+The hero heading uses the available column width to keep the approved opening compact.
 The nine-source animation sits beside the hero copy, with the plain-language product
 introduction directly below. Use quiet curved paths and a slowly rotating wireframe record mesh;
 source logos and selected-source boundaries carry the meaning. The output is a
-compact record summary (“Decisions, promises & next steps” with “Sources attached”),
+compact record summary (“Decisions, progress & history” with “Sources attached”),
 not a pair of button-like feature labels.
 Keep one diagram instance, a keyboard-accessible pause control, offscreen and
 hidden-tab suspension, and a static reduced-motion alternative. Extend source
@@ -53,28 +59,34 @@ the diagram after the primary action without removing its source labels.
 AgentSetupCard is always visible beneath the hero actions in its compact variant.
 Use a short setup instruction, small official marks and the copyable command; do
 not put this signup/setup path behind a disclosure.
-The card explains agents reading the cited work record and writing notes back,
-shows official Claude, ChatGPT, Cursor, Grok, OpenClaw and Hermes marks, and keeps
+The card explains agents retrieving shared work memory and contributing
+authorized notes. Connecting the agent alone does not establish automatic
+context injection or an ongoing reporting agreement. It shows official Claude,
+ChatGPT, Cursor, Grok, OpenClaw and Hermes marks, and keeps
 the copyable `Set up The Timeline - https://thetimeline.cc/llms.txt` command.
 It uses the landing tokens in both themes. At narrow widths the command takes a
 full row and the Copy control is at least 44px tall. Clipboard errors occupy
 their own line so the command remains selectable and readable.
 
-The Acme chronology retains five cited work sources, beginning with the linked
-Telegram group. Captured work stays inspectable by source and time. The complete
-cited answer keeps its source list visible alongside it on desktop and stacked
+Existing Acme examples keep their people, source identifiers and outcomes
+coherent. The lead example follows an internal decision to retain the old importer until
+backfill validation passes, with an open task and a merged implementation. The
+product brief owns the positioning. Captured work stays inspectable by source and time. The
+complete cited answer keeps its source list visible alongside it on desktop and stacked
 on mobile; each source has its details in place. Numbered references are static
 labels matching those sources, not controls that require a modal or expansion.
 The Chat and Agent comparison uses the same question, concise answer and local
 source legend in two provider-neutral panels. Raw MCP tool calls and
 provider-specific setup belong on their dedicated pages.
 
-Connected records give Tasks, People, Projects, Companies and Deals equal
-prominence, explaining purpose and relationships before the company-record
-screenshot. The conversation → suggestion → approval → record sequence keeps
-durable changes explicitly approval-backed. This is a product explanation, not
-customer proof. Audience copy describes work spread across Slack or Telegram,
-email, calls and documents. Updates are daily, without weekly framing.
+Explain connected records through the project, task or decision in the example
+and its history. People, companies and deals remain available views; the reader
+should understand shared memory before encountering a taxonomy of records. The
+conversation → suggestion → approval → record sequence keeps durable changes
+explicitly approval-backed. This is a product explanation, not customer proof.
+Audience copy leads with internal discussions, documents, tickets, code and agent
+work. Email, calls and customer context remain supported sources and uses.
+Updates are daily, without weekly framing.
 
 Homepage screenshot captions own their supporting copy: search guidance belongs
 with the timeline capture, approval guidance with the client record. Alternate
@@ -528,14 +540,17 @@ explanation; existing article URLs remain canonical.
 
 ## Search and social previews
 
-Shared homepage positioning lives in `apps/web/src/lib/product-positioning.ts`.
-Use it for the hero, root metadata defaults, manifest and homepage registry entry.
+The [product brief](../product-brief.md) owns positioning and working public copy.
+Shared implemented homepage strings live in
+`apps/web/src/lib/product-positioning.ts`. Use that source for the hero, root
+metadata defaults, manifest and homepage registry entry. When revising the copy,
+carry the same meaning into search/social previews and machine-readable summaries.
 Specialized pages retain their own search intent and capability boundaries in the
 [public document registry](../public-site-registry.md).
 
 OG and Twitter cards share the 1200 × 630 format, the official mark, Switzer,
 near-black background, and lime emphasis. The default artwork presents the
-living record. Pricing, Product tour, and selected guides use their own
+shared work memory. Pricing, Product tour, and selected guides use their own
 headlines and show the options or steps covered on the page. Static social
 font subsets and their generation instructions live
 in `apps/web/public/fonts/switzer/SOCIAL-FONTS.md`.

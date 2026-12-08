@@ -17,8 +17,10 @@ Do not repeat requirements or append implementation histories to current contrac
 ## Direction
 
 **Human meaning first; evidence and technical detail one click away.** The
-Timeline is a calm working archive: concise enough to scan, rigorous enough to
-trust, and explicit about its evidence when a person asks for it.
+Timeline presents shared work memory: concise enough to scan, rigorous enough to
+trust, and explicit about its evidence when a person asks for it. The
+[product brief](docs/product-brief.md) owns positioning, audience and working
+public copy; this document owns how the product presents that memory.
 
 The evidence-driven identity remains structural through the timeline
 chronology, citations, inspectors, and audit disclosures. It is not expressed

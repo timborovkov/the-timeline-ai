@@ -15,7 +15,7 @@ describe('compare routes', () => {
     const html = renderToStaticMarkup(<CompareHubPage />);
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toContain('See how The Timeline sits next to other tools.');
+    expect(html).toContain('Choose how your team keeps context.');
     expect(html).toContain(
       'Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow or Achiral alternatives',
     );

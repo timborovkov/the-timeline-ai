@@ -20,6 +20,7 @@ import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-d
 import { MarketingContainer, MarketingSectionGrid } from '@/components/marketing/marketing-layout';
 import { PreservesStrip } from '@/components/marketing/preserves-strip';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
+import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
 
 export const metadata: Metadata = createHowItWorksMetadata();
 
@@ -33,14 +34,51 @@ export default function HowItWorksPage() {
         <MarketingContainer className="py-16 sm:py-24 lg:py-28">
           <div className="grid items-end gap-10 lg:grid-cols-[1.25fr_0.75fr]">
             <h1 className="max-w-[13ch] break-words text-balance text-[3rem] font-semibold leading-[0.95] tracking-[-0.05em] text-fg sm:text-[clamp(3.5rem,5vw,5.5rem)]">
-              From conversation to current record.
+              From internal work to shared memory.
             </h1>
             <p className="max-w-[44ch] text-base leading-relaxed text-fg-muted sm:text-lg">
-              Connect the chats, email and calls where work happens. The Timeline captures them in
-              order, proposes updates to your records, and you approve what changes. You don’t have
-              to replace the tools your team already uses.
+              Select the discussions, documents and tool sources behind a project. Timeline connects
+              captured activity to records and history that people and agents can retrieve. Proposed
+              durable changes remain reviewable.
             </p>
           </div>
+        </MarketingContainer>
+      </section>
+
+      <section data-prepared-memory className="border-b border-border">
+        <MarketingContainer className="py-12 sm:py-16">
+          <h2 className="max-w-3xl text-3xl font-semibold tracking-tight">
+            The memory is more than a list of search results.
+          </h2>
+          <p className="mt-4 max-w-3xl text-base leading-7 text-fg-muted">
+            {PRODUCT_POSITIONING.difference}
+          </p>
+          <dl className="mt-8 grid gap-6 md:grid-cols-3">
+            <div>
+              <dt className="font-semibold">Connected records</dt>
+              <dd className="mt-2 leading-7 text-fg-muted">
+                Projects, tasks and decisions keep structured fields and relationships.
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Source-linked history</dt>
+              <dd className="mt-2 leading-7 text-fg-muted">
+                Inspect what changed, who contributed it and the evidence behind it.
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Background summaries</dt>
+              <dd className="mt-2 leading-7 text-fg-muted">
+                Derived summaries explain state and open questions. They may be pending or stale.
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-8 max-w-3xl leading-7 text-fg-muted">
+            When you ask, retrieval selects relevant records, events and document passages within
+            your access. Accepted state, source claims and pending changes stay distinguishable.
+            Your connected agent uses the same permitted memory; MCP access alone does not
+            automatically inject context into every session.
+          </p>
         </MarketingContainer>
       </section>
 
@@ -93,7 +131,7 @@ export default function HowItWorksPage() {
                 Start with a question your team already knows how to verify.
               </h2>
               <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-fg-muted">
-                These examples show the method on three common cross-tool questions. The sources
+                These examples show the method on practical internal-work questions. The sources
                 stay distinct, and every conclusion keeps its evidence attached.
               </p>
               <div className="mt-10 border-y border-border">

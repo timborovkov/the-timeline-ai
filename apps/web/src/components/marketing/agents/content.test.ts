@@ -6,13 +6,11 @@ import { AGENT_SETUP_CARD, TIMELINE_AGENT_SETUP_COMMAND } from '@/components/mar
 import { TIMELINE_HOSTED_MCP_TOOLS } from '@/lib/agent-install-content';
 
 describe('agents marketing copy', () => {
-  it('keeps the confirmed setup-card title and body', () => {
+  it('leads with recovering captured context', () => {
     expect(AGENT_SETUP_CARD.kicker).toBe('For agents');
-    expect(AGENT_SETUP_CARD.title).toBe(
-      'Give your agents the work record — and let them write back like teammates.',
-    );
+    expect(AGENT_SETUP_CARD.title).toBe('Stop making every agent reconstruct the work.');
     expect(AGENT_SETUP_CARD.body).toBe(
-      'They read what the team said in Slack, email, calls and docs, then add their own notes to the same cited log.',
+      'Connect your agent to the decisions, progress and history your team has captured. With capture permission, it can leave an attributed handoff too.',
     );
     expect(TIMELINE_AGENT_SETUP_COMMAND).toBe(
       'Set up The Timeline - https://thetimeline.cc/llms.txt',
@@ -48,10 +46,10 @@ describe('agents marketing copy', () => {
     expect(AGENTS_HUB.setupPrerequisite.mcpHref).toBe('/integrations/mcp');
   });
 
-  it('labels the Grok Bot progress note as an illustration, not a shipped product', () => {
+  it('distinguishes an illustrative agent observation from validation evidence', () => {
     expect(AGENTS_HUB.example.label).toBe('Example');
-    expect(AGENTS_HUB.example.title).toContain('Grok Bot');
-    expect(AGENTS_HUB.example.boundary).toContain('not a dedicated Grok Bot product');
+    expect(AGENTS_HUB.example.title).toContain('remaining check');
+    expect(AGENTS_HUB.example.boundary).toContain('validation result still needs its own evidence');
     expect(AGENT_SETUP_CARD.title).not.toContain('Grok');
     expect(AGENT_SETUP_CARD.body).not.toContain('Grok');
     expect(AGENTS_HUB.title).not.toContain('Grok');

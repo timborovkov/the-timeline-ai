@@ -11,19 +11,18 @@ export function CitedAnswer() {
         </div>
         <div className={styles.question}>
           <span>You</span>
-          <p>Give me the current status, handoff, blockers, and customer commitments.</p>
+          <p>Why are we keeping the old importer, and what remains open?</p>
         </div>
         <div className={styles.answerBody}>
           <span>Timeline</span>
-          <h3>SSO blocks launch. Friday’s customer update is still due.</h3>
+          <h3>The new importer merged. Backfill validation is still open.</h3>
           <p>
-            The customer expects an update by Friday{' '}
-            <Citation id="01" label="Telegram group message" />. Onboarding copy was approved{' '}
-            <Citation id="02" label="Slack approval" /> and the migration callback merged{' '}
-            <Citation id="04" label="GitHub pull request" />. SSO remains the launch blocker{' '}
-            <Citation id="03" label="launch review meeting" />. Priya Shah owns the migration
-            checklist and its Friday review{' '}
-            <Citation id="05" label="Timeline Document Drive checklist" />.
+            Maya requested a migration handoff <Citation id="01" label="Telegram group message" />.
+            The team agreed to keep the old importer until backfill validation passes{' '}
+            <Citation id="02" label="Slack decision" />. The new implementation merged{' '}
+            <Citation id="04" label="GitHub pull request" />, while the validation task remains open{' '}
+            <Citation id="03" label="Linear validation task" />. Priya owns that check and Friday’s
+            review <Citation id="05" label="Timeline Document Drive checklist" />.
           </p>
         </div>
         <div className={styles.answerFooter}>

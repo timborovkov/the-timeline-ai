@@ -11,7 +11,7 @@ describe('use-case routes', () => {
     const html = renderToStaticMarkup(<UseCasesHubPage />);
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toContain('One record. Six ways teams use it.');
+    expect(html).toContain('Keep the context useful as work moves on.');
     expect(html).toContain('data-use-cases-hub');
     expect(html).not.toContain('data-record-jobs');
     expect(html).toContain('Understand what happened');

@@ -33,7 +33,7 @@ export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
           </div>
         </div>
         <div className="border-t border-border pt-6 lg:mt-0">
-          <h2 className="text-xl font-semibold tracking-[-0.025em]">What this cannot prove</h2>
+          <h2 className="text-xl font-semibold tracking-[-0.025em]">Coverage and limits</h2>
           <ul className="mt-6 grid gap-0">
             {guide.limitations.map((limitation, index) => (
               <li

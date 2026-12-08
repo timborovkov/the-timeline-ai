@@ -5,6 +5,6 @@
 // be declared inline; Next's metadata analyzer can't follow re-exports.
 export { default } from '@/app/opengraph-image';
 
-export const alt = 'The Timeline — Your team’s work becomes a living record.';
+export const alt = 'The Timeline — Context shouldn’t be a research project.';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';

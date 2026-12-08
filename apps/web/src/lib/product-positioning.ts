@@ -1,8 +1,14 @@
 /** Shared product positioning; route-specific metadata stays in the public registry. */
 export const PRODUCT_POSITIONING = {
-  hero: 'Your team’s work becomes a living record. Bring in context from the tools and sources you use, and turn it into connected clients, projects, tasks and decisions—with sources attached and changes you approve.',
-  title: 'Your team’s living work record',
+  headline: 'Context shouldn’t be a research project.',
+  audience: 'Shared work memory for small remote teams and their AI agents.',
+  hero: 'The decision is in Slack. The implementation is on GitHub. What changed is buried in another thread.',
+  summary:
+    'Timeline turns your team’s internal work into shared memory—keeping decisions, progress and their sources connected for people and AI agents.',
+  difference:
+    'Connectors give your agent sources to investigate. Timeline maintains the decisions, progress and history it can reuse.',
+  title: 'Shared work memory for teams and AI agents',
   description:
-    'Turn context from your tools and sources into connected clients, projects, tasks and decisions—with sources attached and changes you approve.',
-  socialAlt: 'The Timeline — Your team’s work becomes a living record.',
+    'Turn selected internal conversations, documents and tool activity into shared work memory. Recover decisions, understand changes and continue the work.',
+  socialAlt: 'The Timeline — Context shouldn’t be a research project.',
 } as const;

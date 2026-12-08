@@ -46,8 +46,8 @@ describe('compare public documents', () => {
     expect(compact).toContain(
       'Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow or Achiral alternatives',
     );
-    expect(compact).toContain('Looking for Geekbot alternatives?');
-    expect(compact).toContain('Looking for Suda alternatives?');
+    expect(compact).toContain('Geekbot alternative');
+    expect(compact).toContain('Suda alternative');
     expect(full).toContain('Geekbot alternatives: The Timeline vs Geekbot');
     expect(full).toContain('Suda alternatives: The Timeline vs Suda');
     expect(full).toContain(`URL: ${SITE_URL}/compare/the-timeline-vs-glean`);

@@ -42,10 +42,11 @@ export function IntegrationDirectory() {
         <MarketingContainer className={styles.directory}>
           <header className={styles.header}>
             <div>
-              <h1 className={styles.title}>Your tools. One work record.</h1>
+              <h1 className={styles.title}>Your team’s tools. Shared work memory.</h1>
               <p>
-                Bring selected sources into a shared work record. Connect the tools you use, send
-                work in, or give Timeline access to live tools when you need them.
+                Choose the internal channels, documents and tool sources behind one project.
+                Timeline captures their supported activity so people and agents can recover
+                decisions, understand changes and inspect the sources.
               </p>
               <PublicSessionBranch
                 signedOut={

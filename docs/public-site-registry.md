@@ -6,7 +6,12 @@ single source for canonical public paths, sitemap discovery, `llms.txt`,
 `llms-full.txt`, capability disclosure, and reusable structured-data input.
 Public route content and UI remain owned by their feature modules. The homepage
 uses shared positioning from `apps/web/src/lib/product-positioning.ts`, also used
-by root metadata defaults and the manifest. Keep specialized page descriptions
+by root metadata defaults and the manifest. The
+[product brief](product-brief.md) owns the audience, positioning and working
+public copy; this module owns the implemented runtime strings. When applying a
+copy revision, keep the hero, search/social descriptions and LLM summaries
+consistent at their sources. A brief revision alone does not update public routes
+or establish deployment. Keep specialized page descriptions
 specific to their supported capabilities; shared social artwork follows the
 [public-site design patterns](design/public.md#search-and-social-previews).
 

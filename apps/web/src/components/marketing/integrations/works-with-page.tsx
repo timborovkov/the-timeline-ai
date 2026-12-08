@@ -113,7 +113,7 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
           </MarketingContainer>
           <MarketingCtaBand
             title="Start with the sources you already use."
-            body="Build a shared work record around your team’s tools, with sources attached and lasting changes you approve."
+            body="Keep decisions, progress and source-linked history together around the tools your team already uses. Review proposed changes before they become lasting records."
           />
         </article>
       </main>

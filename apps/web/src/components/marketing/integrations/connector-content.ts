@@ -86,7 +86,7 @@ export interface ConnectorRouteSummary {
 
 // Shared default for connectors last checked together. Drive lastReviewed is
 // set per-connector when that page is re-audited against product truth.
-const LAST_REVIEWED = '2026-11-12' as const;
+const LAST_REVIEWED = '2026-12-08' as const;
 const DEMO_CONNECTORS = PUBLIC_DEMO_STORY.connectors;
 
 export const CONNECTORS: readonly ConnectorContent[] = [
@@ -96,10 +96,11 @@ export const CONNECTORS: readonly ConnectorContent[] = [
     name: 'Slack',
     eyebrow: 'Conversation becomes chronology',
     hero: 'Keep the decisions beyond the thread.',
-    intro: 'Bring selected Slack conversations into the work record alongside your other sources.',
-    seoTitle: 'Slack integration for a connected work record',
+    intro:
+      'Keep internal decisions and their later corrections connected to projects, tasks and the sources behind them. Shared files contribute file-share metadata; attachment bodies are not read by this native sync.',
+    seoTitle: 'Slack integration for shared work memory',
     seoDescription:
-      'Sync selected Slack messages, threads and file-share metadata into a shared work record. Keep decisions and commitments connected to their sources.',
+      'Capture selected Slack history so people and agents can recover internal decisions, follow changes and inspect the supporting messages.',
     logo: '/connectors/slack.svg',
     lightLogoTileInDarkMode: true,
     capability: 'Native integration',
@@ -200,7 +201,7 @@ export const CONNECTORS: readonly ConnectorContent[] = [
     eyebrow: 'Code activity becomes release history',
     hero: 'Connect what shipped to why it mattered.',
     intro:
-      'Follow work from issue through review and release, alongside the conversations behind it.',
+      'Connect implementation, review and release activity to the internal decisions and remaining work around it.',
     seoTitle: 'GitHub integration for cited release history',
     seoDescription:
       'Sync GitHub pull requests, issues, reviews, comments, commits, releases, and workflow runs into a cited chronology with The Timeline.',
@@ -405,10 +406,10 @@ export const CONNECTORS: readonly ConnectorContent[] = [
     eyebrow: 'File change becomes durable evidence',
     hero: 'Keep the context behind the document.',
     intro:
-      'Bring relevant changes from selected Google Drive files into the work record, alongside the conversations and decisions they inform.',
+      'Bring supported changes from selected project documents into shared work memory beside the discussions and decisions they inform.',
     seoTitle: 'Google Drive integration for cited document answers',
     seoDescription:
-      'Capture selected Google Drive Docs, Sheets, Slides, PDF, and Word changes in The Timeline as cited evidence, using Drive push notifications and a quiet-window debounce.',
+      'Connect supported Google Drive changes with the discussions and project decisions behind them. Check captured context, history limits and source evidence.',
     logo: '/connectors/google-drive.svg',
     lightLogoTileInDarkMode: false,
     capability: 'Native integration',
@@ -505,7 +506,7 @@ export const CONNECTORS: readonly ConnectorContent[] = [
     eyebrow: 'Board activity becomes an evidence trail',
     hero: 'See the work beyond the board.',
     intro:
-      'See how selected boards and WorkDocs changed, with the conversations behind each update.',
+      'Recover what changed on selected boards and WorkDocs, alongside the internal conversations behind the work.',
     seoTitle: 'Monday.com integration for cited board history',
     seoDescription:
       'Sync Monday.com boards, records, subitems, updates, columns, replies, and WorkDocs into The Timeline as cited operational evidence.',
@@ -605,7 +606,7 @@ export const CONNECTORS: readonly ConnectorContent[] = [
     eyebrow: 'Issue lifecycle becomes incident context',
     hero: 'Follow the incident through the fix.',
     intro:
-      'Timeline turns selected Sentry issues, alerts, and releases into incident evidence you can connect to code and team discussion.',
+      'Connect selected incident activity to the team’s response, decisions and follow-up work, with the sources preserved.',
     seoTitle: 'Sentry integration for cited incident history',
     seoDescription:
       'Sync Sentry issue lifecycle, alerts, and releases into The Timeline, with explicit project-scope and recovery limits for cited incident answers.',

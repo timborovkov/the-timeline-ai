@@ -60,7 +60,7 @@ describe('public integration routes', () => {
     const text = visibleText(html);
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(text).toContain('Your tools. One work record.');
+    expect(text).toContain('Your team’s tools. Shared work memory.');
     expect(html).toContain('Send work in. Keep the context.');
     expect(text).toContain('Bring selected tool history into Timeline');
     expect(text).toContain('Send work in');

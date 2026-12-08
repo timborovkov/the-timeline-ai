@@ -167,7 +167,7 @@ function HeroTimelineFlow({ disclosure }: { readonly disclosure?: string }) {
       id="hero-work-flow"
       className={styles.observatory}
       data-home-diagram
-      aria-label="Work events stream from nine sources into The Timeline, where the work record keeps decisions, promises and next steps connected to their sources."
+      aria-label="Work events stream from nine sources into The Timeline, where shared work memory keeps decisions, progress and history connected to their sources."
     >
       <HeroFlowControls />
 
@@ -316,9 +316,9 @@ function HeroTimelineFlow({ disclosure }: { readonly disclosure?: string }) {
 
       <div
         className={styles.heroOutcome}
-        aria-label="Decisions, promises and next steps with sources attached"
+        aria-label="Decisions, progress and history with sources attached"
       >
-        <strong>Decisions, promises &amp; next steps</strong>
+        <strong>Decisions, progress &amp; history</strong>
         <small>
           <Link2 size={12} aria-hidden="true" /> Sources attached
         </small>
@@ -502,7 +502,7 @@ function ExpandedTimelineFlow({ id }: { readonly id: string }) {
             </div>
           </div>
           <p className={styles.flowAgentContext} data-flow-agent-step="context">
-            Live CRM via MCP · {FLOW_STORY.agent.clients.join(' · ')}
+            Connected agents · {FLOW_STORY.agent.clients.join(' · ')}
           </p>
         </article>
       </div>
@@ -510,7 +510,9 @@ function ExpandedTimelineFlow({ id }: { readonly id: string }) {
       <div className={styles.flowExplainerFooter}>
         <span>Sources stay attached.</span>
         <span>Timeline record changes need approval.</span>
-        <span>Enabled MCP tools can read or update connected systems such as your CRM.</span>
+        <span>
+          Enabled MCP tools may read or update external systems; source capture is separate.
+        </span>
       </div>
     </section>
   );

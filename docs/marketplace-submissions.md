@@ -65,14 +65,15 @@ review requirements may change independently of this repository.
 
 Short description:
 
-> Cited workspace memory across events, documents, tasks, and integrations.
+> Shared work memory for small remote teams and their AI agents.
 
 Long description:
 
-> The Timeline turns selected team activity, documents, meetings, tasks,
-> calendars, and connected tools into searchable workspace memory. Ask what
-> changed, reconstruct a chronology, inspect current work, and expand material
-> claims to their source evidence. OAuth access follows the consenting member's
+> The Timeline turns selected internal conversations, documents and tool activity
+> into shared work memory. Connectors give an agent sources to investigate;
+> Timeline maintains connected records and their history for people and agents
+> to reuse. Recover why a decision was made, what changed and what remains open,
+> then inspect the supporting evidence. OAuth access follows the consenting member's
 > current team membership and visibility. The optional owner/admin-approved
 > agent scope can create proposals for human review and use enabled team-shared
 > tools, but it cannot approve or apply canonical Timeline changes directly.

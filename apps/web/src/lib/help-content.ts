@@ -83,21 +83,21 @@ export const HELP_PAGES: HelpPage[] = [
 
   {
     slug: 'capture',
-    title: 'Capture surfaces',
+    title: 'Get your first useful answer',
     description:
-      'Send raw work into Timeline from web, Slack, Telegram, email, meetings, and uploads.',
+      'Connect one internal source or add a project document, then recover a decision and check its evidence.',
     icon: Inbox,
     related: ['work', 'integrations'],
-    updatedAt: '2026-11-11',
+    updatedAt: '2026-12-08',
     sections: [
       {
         title: 'Get your first cited answer',
         body: 'Start with one source you are allowed to share. You do not need to connect every tool or invite teammates.',
         items: [
-          'Open Home and capture a short note about a real project, including a decision or next step. Alternatively, upload an existing document in Documents.',
-          'Choose who can see it before saving. Wait for processing; if a document fails, open its status and retry or use a supported file.',
-          'Open Ask and ask a specific question the source can answer, such as “What next step did we agree for this project?”',
-          'Open the answer’s citation and check that it supports the claim. If no evidence is found, check source visibility and processing before adding more connections.',
+          'Connect one project’s Slack channel or Telegram group in Integrations, or upload an existing project brief in Documents. A short note is another way to try capture.',
+          'Choose who can see the source and wait for processing. If a document fails, open its status and retry or use a supported file.',
+          'Open Ask with a question the source can answer: “Why did we choose this approach, and what remains open?”',
+          'Open the citations and verify the answer. Check visibility and processing if evidence is missing. Review proposed record changes in Approvals.',
         ],
         appLink: { href: '/app', label: 'Start on Home' },
       },
@@ -149,16 +149,16 @@ export const HELP_PAGES: HelpPage[] = [
   },
   {
     slug: 'work',
-    updatedAt: '2026-11-11',
-    title: 'Work surface',
+    updatedAt: '2026-12-08',
+    title: 'Find and follow the work',
     description:
-      'Use tasks, boards, objects, the daily update, on-demand updates and handoffs that stay current from evidence.',
+      'Open tasks, projects and their history, review proposed changes, or ask about the next step.',
     icon: ClipboardList,
     related: ['capture', 'objects', 'boards'],
     sections: [
       {
         title: 'What Work is',
-        body: 'Work is the operating surface The Timeline keeps current from captured evidence. The daily update, on-demand updates and handoffs are generated from the current work state with citations. It brings tasks, boards, objects, comments, updates and handoffs together without asking teammates to maintain a separate tracker.',
+        body: 'Open Work to find tasks, projects, boards and recent updates connected to the same shared memory. Records keep the state, relationships and history of the work. Updates and handoffs draw on captured context and link to supporting sources.',
         items: [
           'Open Work to find tasks assigned to you and work that needs attention.',
           'Open a task or object to inspect its source evidence before changing status, owner or due date.',
@@ -217,14 +217,16 @@ export const HELP_PAGES: HelpPage[] = [
   },
   {
     slug: 'boards',
+    updatedAt: '2026-12-08',
     title: 'Boards',
-    description: 'Use kanban and list views over tasks and workspace objects.',
+    description:
+      'See tasks and other records as a board or list, with links back to their context.',
     icon: KanbanSquare,
     related: ['work', 'objects'],
     sections: [
       {
         title: 'What boards show',
-        body: 'Boards are part of Work. They do not create a second task system; they organize the same people, companies, deals, projects, and tasks that appear in objects, search, and answers.',
+        body: 'Boards organize the same tasks, projects, people and other records you can open individually or retrieve in Ask. A board is a view of the work and its context.',
         items: [
           'Kanban boards group explicit board items by board-owned lanes.',
           'List views help scan responsible people, due dates, priority, and next steps in compact rows.',
@@ -246,10 +248,11 @@ export const HELP_PAGES: HelpPage[] = [
   {
     slug: 'integrations',
     title: 'Integrations',
-    description: 'Connect durable sources and live MCP tools without breaking team isolation.',
+    description:
+      'Choose which internal channels, documents and tool sources contribute to shared work memory.',
     icon: PlugZap,
     related: ['capture', 'work', 'agents'],
-    updatedAt: '2026-11-09',
+    updatedAt: '2026-12-08',
     sections: [
       {
         title: 'Connected sources',
@@ -317,13 +320,22 @@ export const HELP_PAGES: HelpPage[] = [
   },
   {
     slug: 'agents',
-    title: 'Timeline for agents',
+    title: 'Connect your agent to shared work memory',
     description:
-      'Connect Codex, Claude, ChatGPT, Cursor, Grok Bot, Hermes, OpenClaw, or another compatible agent to evidence-backed Timeline work.',
+      'Connect a compatible agent to retrieve the team’s decisions, progress and history, then contribute authorized handoff notes.',
     icon: Bot,
     related: ['integrations', 'work', 'objects'],
-    updatedAt: '2026-11-03',
+    updatedAt: '2026-12-08',
     sections: [
+      {
+        title: 'Why connect Timeline as well as source tools?',
+        body: 'Direct connectors let your agent investigate individual tools. Timeline maintains shared work memory across captured sources: connected projects, tasks, decisions, their history and supporting evidence. The agent retrieves the relevant context for its task rather than rebuilding it entirely from source searches. Background summaries can be pending or stale; source claims, accepted records and pending proposals remain distinct.',
+        items: [
+          'Start with a decision your team has already captured and ask for its reason and remaining work.',
+          'A new agent session can retrieve the same workspace memory. MCP does not guarantee that every host injects it automatically.',
+          'Agent notes add evidence when you request them or establish a scoped reporting agreement. Capture permission alone does not authorize automatic reporting.',
+        ],
+      },
       {
         title: 'Install in Codex or Claude Code',
         body: 'Give your agent https://thetimeline.cc/agents/setup.md, or use the copy-ready prompt for Codex or the repository marketplace commands for Claude Code. Both packages add the general Timeline skill and hosted Streamable HTTP MCP endpoint. The bundled connection uses browser-based OAuth instead of embedding a bearer key.',
@@ -383,15 +395,16 @@ export const HELP_PAGES: HelpPage[] = [
   },
   {
     slug: 'objects',
-    title: 'Object management',
+    updatedAt: '2026-12-08',
+    title: 'People, projects and other records',
     description:
-      'Track the people, companies, projects, deals, and tasks extracted from team activity.',
+      'Find the state, history, relationships and source context behind a person, project or task.',
     icon: Boxes,
     related: ['work', 'boards'],
     sections: [
       {
         title: 'What objects are',
-        body: 'Objects are the durable records Timeline resolves from raw activity. They collect facts, discussion comments, relationships, open tasks, and recent changes in one place.',
+        body: 'Open a record to see its structured fields, related work, discussion and source-linked history. Background summaries can explain its state and open questions. These summaries are derived and may be pending or stale; inspect the underlying records and sources when needed.',
         items: [
           'People, companies, projects, deals, and tasks share one object system.',
           'Object pages show cited timeline activity and extracted facts.',

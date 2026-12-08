@@ -9,15 +9,15 @@ import {
 import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 
-const GUIDE_REVIEW_DATE = '2026-11-14' as const;
-const HOW_IT_WORKS_REVIEW_DATE = '2026-11-11' as const;
+const GUIDE_REVIEW_DATE = '2026-12-08' as const;
+const HOW_IT_WORKS_REVIEW_DATE = '2026-12-08' as const;
 
 const howItWorksDocument = {
   canonicalPath: HOW_IT_WORKS_ROUTE,
   kind: 'guide-index',
-  title: 'How it works: from conversation to current record',
+  title: 'How it works: from internal activity to shared memory',
   description:
-    'See how The Timeline retrieves cited evidence from conversations and documents, balances relevance with freshness, and distinguishes accepted records from pending changes. Newer evidence does not automatically overwrite the record.',
+    'See how selected internal activity contributes connected records, history and summaries, then retrieve the relevant evidence for a question. Accepted state and pending changes remain distinct.',
   indexability: 'index',
   dates: { modified: HOW_IT_WORKS_REVIEW_DATE, reviewed: HOW_IT_WORKS_REVIEW_DATE },
   capability: { kind: 'current-product' },
@@ -38,7 +38,7 @@ const howItWorksDocument = {
     order: 0,
     label: EDITORIAL_PUBLICATION_NAME,
     summary:
-      'See how The Timeline retrieves cited evidence from conversations and documents, balances relevance with freshness, and distinguishes accepted records from pending changes. Newer evidence does not automatically overwrite the record.',
+      'Selected internal activity contributes shared work memory: connected records, history and summaries. Retrieval selects relevant evidence under access and context limits.',
     sections: [
       ...EVIDENCE_FRESHNESS_FAQS.map((faq) => ({ title: faq.question, body: faq.answer })),
       {
@@ -48,7 +48,7 @@ const howItWorksDocument = {
       },
       {
         title: 'Method',
-        body: 'Choose what enters, preserve source, time, and visibility, ask a bounded question, inspect the cited evidence, and require human approval for suggested durable workspace changes.',
+        body: 'Choose supported internal sources, preserve their source, time and visibility, then inspect the resulting records and history. Background summaries are derived and can be pending or stale. Ask retrieves relevant evidence; proposed durable changes require approval.',
       },
     ],
   },

@@ -42,7 +42,7 @@ describe('use-case and product-tour public documents', () => {
     expect(compact).toContain('## Use cases');
     expect(compact).toContain(`[Use cases](${SITE_URL}/use-cases)`);
     expect(compact).toContain(`[Product tour](${SITE_URL}/product-tour)`);
-    expect(compact).toContain('See it first');
+    expect(compact).toContain('shared work memory');
     expect(full).toContain(`URL: ${SITE_URL}/use-cases/work-record`);
   });
 });

@@ -33,7 +33,7 @@ describe('Connect MCP tools route', () => {
     expect(html).toContain('href="/agents"');
     expect(html).toContain('data-inbound-mcp');
     expect(html).toContain('data-claude-mcp-example');
-    expect(html).toContain('What did we promise Northstar?');
+    expect(html).toContain('Why are we keeping the old importer?');
     expect(html).not.toContain('data-agent-loop');
     expect(html).toContain('data-screenshot-file="19-agent-tools-dark.png"');
     expect(html).toContain('data-screenshot-present="true"');

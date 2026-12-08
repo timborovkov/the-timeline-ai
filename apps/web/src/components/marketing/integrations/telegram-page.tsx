@@ -70,23 +70,23 @@ export function TelegramIntegrationPage() {
                     {
                       time: '08:46',
                       label: 'Acme launch group',
-                      detail: '“We promised the customer an update on Friday.”',
+                      detail: '“What does the next engineer need to finish?”',
                     },
                     {
                       time: '11:40',
-                      label: 'Launch review',
-                      detail: 'The meeting names SSO as the launch blocker.',
+                      label: 'Linear · ENG-241',
+                      detail: 'Backfill validation remains open.',
                     },
                   ]}
                 />
                 <div className={styles.result}>
-                  <h2>The commitment stays in view.</h2>
+                  <h2>The handoff stays connected to the work.</h2>
                   <p>
-                    The message joins the project’s history alongside the call, with its sender,
+                    The message joins the project’s history alongside the task, with its sender,
                     time and source intact.
                   </p>
                 </div>
-                <figcaption>Illustrative example · Telegram and meeting evidence</figcaption>
+                <figcaption>Illustrative example · Telegram and Linear evidence</figcaption>
               </figure>
             </div>
           </MarketingContainer>

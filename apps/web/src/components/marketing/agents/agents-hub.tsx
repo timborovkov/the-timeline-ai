@@ -11,6 +11,7 @@ import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { TIMELINE_MCP_COMMAND } from '@/lib/agent-install-content';
+import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
 import { buildPublicStructuredData } from '@/lib/public-site';
 import { getSiteUrl } from '@/lib/site-url';
 
@@ -25,6 +26,7 @@ export function AgentsHubPage() {
           <div>
             <h1>{AGENTS_HUB.title}</h1>
             <p className={styles.summary}>{AGENTS_HUB.summary}</p>
+            <p>{PRODUCT_POSITIONING.difference}</p>
             <AgentSetupCard compact className={styles.setup} />
             <p className={styles.setupNote}>
               Sign in or create an account, choose your team, and approve access in the browser.
@@ -38,14 +40,15 @@ export function AgentsHubPage() {
 
         <section className={styles.proof} aria-labelledby="agent-proof-title">
           <div>
-            <h2 id="agent-proof-title">The context is already there.</h2>
+            <h2 id="agent-proof-title">Start from the captured decision and its history.</h2>
             <p>
-              Your agent can find decisions, owners and commitments in the same record your team
-              uses. The sources come with it.
+              Projects, tasks and decisions keep structured fields, relationships and change
+              history. Background summaries help explain the work; your agent can expand the
+              relevant sources when it needs detail.
             </p>
             <p>
-              This illustrative Claude exchange follows a customer commitment back to its email and
-              call transcript.
+              This illustrative exchange follows an internal decision to keep the old importer until
+              backfill validation passes.
             </p>
           </div>
           <ClaudeMcpExample />
@@ -67,9 +70,11 @@ export function AgentsHubPage() {
           <aside className={styles.note} aria-label={AGENTS_HUB.example.label}>
             <h3>{AGENTS_HUB.example.title}</h3>
             <blockquote>
-              “The migration callback is ready for review. I’ve left the checklist with Priya.”
+              “The new importer passed the smoke check. Backfill validation is still open with
+              Priya.”
             </blockquote>
             <p>{AGENTS_HUB.example.body}</p>
+            <p>Notes are saved on request or under a scoped reporting agreement chosen in setup.</p>
             <p className={styles.boundary}>{AGENTS_HUB.example.boundary}</p>
           </aside>
         </section>

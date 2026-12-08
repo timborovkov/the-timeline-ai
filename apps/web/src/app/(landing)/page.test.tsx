@@ -29,9 +29,9 @@ describe('LandingPage', () => {
     expect(html.match(/>Source on GitHub</g)).toHaveLength(1);
     expect(html).toContain('href="/cookies"');
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toContain('Know where the work stands.');
+    expect(html).toContain('Context shouldn’t be a research project.');
     expect(html).toContain(
-      'Your team’s work becomes a living record. Bring in context from the tools and sources you use, and turn it into connected clients, projects, tasks and decisions—with sources attached and changes you approve.',
+      'Timeline turns your team’s internal work into shared memory—keeping decisions, progress and their sources connected for people and AI agents.',
     );
 
     const scenes = [
@@ -52,14 +52,14 @@ describe('LandingPage', () => {
 
     expect(html).toContain('Acme rollout · Illustrative example / Last 7 days');
     expect(html).toContain(
-      'aria-label="Work events stream from nine sources into The Timeline, where the work record keeps decisions, promises and next steps connected to their sources."',
+      'aria-label="Work events stream from nine sources into The Timeline, where shared work memory keeps decisions, progress and history connected to their sources."',
     );
-    expect(html).toContain('one timeline');
+    expect(html).toContain('shared memory');
     expect(html).not.toContain('Fictional Acme example, not customer data.');
     expect(html).toContain('<details');
     expect(html).toContain('The Timeline');
-    expect(html).toContain('Work record');
-    expect(html).toContain('Decisions, promises');
+    expect(html).toContain('Shared work memory');
+    expect(html).toContain('Decisions, progress');
     expect(html).toContain('Sources attached');
     expect(html).not.toContain('How scattered work becomes useful context.');
     expect(html).not.toContain('Connected, not used in this answer');
@@ -88,8 +88,8 @@ describe('LandingPage', () => {
     expect(html).toContain('data-agent-setup');
     expect(html).toContain('llms.txt');
     expect(html).not.toContain('>AI assistants<');
-    expect(html).toContain('What did we promise Northstar?');
-    expect(html).toContain('One record for chat and agents.');
+    expect(html).toContain('Why are we keeping the old importer?');
+    expect(html).toContain('One memory for people and agents.');
     expect(html).toContain('aria-label="Chat conversation"');
     expect(html).toContain('aria-label="Agent conversation"');
     expect(html).not.toContain('timeline.retrieve_workspace_context');
@@ -100,19 +100,21 @@ describe('LandingPage', () => {
     expect(html.match(/data-use-case-overview/g)).toHaveLength(1);
     expect(html).toContain('data-chat-to-answer');
     expect(html).toContain('aria-label="Public navigation menu"');
-    expect(html).toContain('SSO blocks launch. Friday’s customer update is still due.');
+    expect(html).toContain('The new importer merged. Backfill validation is still open.');
     expect(html).toContain('Sources behind this answer');
     expect(html).not.toContain('Evidence behind this answer');
     expect(html).not.toContain('href="#acme-source-01"');
     expect(html).toContain('Source 01: Telegram group message');
-    expect(html).toContain('Built for teams that run their work through chat.');
+    expect(html).toContain('Built for small remote teams working with agents.');
     expect(html).toContain('href="/use-cases/work-record"');
     expect(html).toContain('href="/use-cases/team-daily-log"');
     expect(html).toContain('href="/use-cases/crm"');
-    expect(html).toContain('<a href="/use-cases/work-record"><h3>Work record</h3>');
-    expect(html).toContain('<a href="/use-cases/team-daily-log"><h3>Team daily log</h3>');
-    expect(html).toContain('<a href="/use-cases/crm"><h3>CRM</h3>');
-    expect(html).toContain('on one timeline, with where it was said.');
+    expect(html).toContain('<a href="/use-cases/work-record"><h3>Shared work memory</h3>');
+    expect(html).toContain('<a href="/use-cases/team-daily-log"><h3>Catching up</h3>');
+    expect(html).toContain('<a href="/use-cases/crm"><h3>Customer context</h3>');
+    expect(html).toContain(
+      'Keep internal decisions, progress and their history ready for the next task.',
+    );
     expect(html).toContain('Every answer carries its evidence chain.');
     expect(html).toContain('Suggested changes wait');
     expect(html).toContain('A person approves each one.');
@@ -130,7 +132,6 @@ describe('LandingPage', () => {
     expect(html).toContain('data-screenshot-pending');
     expect(html).toContain('Loading screenshot');
     expect(html).not.toContain('data-screenshot-callouts');
-    expect(html).not.toContain('What changed');
     expect(html).not.toContain('Who owns the next step');
     expect(html).not.toContain('Link to the source');
     expect(html).not.toContain('data-first-run="full"');
@@ -151,8 +152,8 @@ describe('LandingPage', () => {
     const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
     const application = graph['@graph'].find((node) => node['@type'] === 'SoftwareApplication');
     expect(webPage).toMatchObject({
-      dateModified: '2026-11-12',
-      lastReviewed: '2026-11-12',
+      dateModified: '2026-12-08',
+      lastReviewed: '2026-12-08',
     });
     expect(application?.featureList).toContain(
       'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, and Sentry',
@@ -161,13 +162,13 @@ describe('LandingPage', () => {
       'Human approval before inferred durable workspace changes',
     );
     expect(metadata).toMatchObject({
-      title: 'Your team’s living work record',
+      title: 'Shared work memory for teams and AI agents',
       description:
-        'Turn context from your tools and sources into connected clients, projects, tasks and decisions—with sources attached and changes you approve.',
+        'Turn selected internal conversations, documents and tool activity into shared work memory. Recover decisions, understand changes and continue the work.',
       alternates: { canonical: '/' },
       openGraph: {
         description:
-          'Turn context from your tools and sources into connected clients, projects, tasks and decisions—with sources attached and changes you approve.',
+          'Turn selected internal conversations, documents and tool activity into shared work memory. Recover decisions, understand changes and continue the work.',
       },
     });
   });
@@ -178,8 +179,10 @@ describe('LandingPage', () => {
     expect(hero?.querySelectorAll('[data-hero-flow-path="ingest"]')).toHaveLength(9);
     expect(container.querySelector('[data-hero-evidence]')).toBeNull();
     const overview = container.querySelector('[data-use-case-overview]');
-    expect(overview?.textContent).toContain('Your team’s work, in one shared record.');
-    expect(overview?.textContent).toContain('selected conversations, calls and documents');
+    expect(overview?.textContent).toContain('One memory. Across people, tools and agent sessions.');
+    expect(overview?.textContent).toContain(
+      'selected internal discussions, documents and tool activity',
+    );
     expect(overview?.querySelectorAll('a')).toHaveLength(6);
     const html = container.innerHTML;
     expect(html.indexOf('data-use-case-overview')).toBeGreaterThan(
@@ -205,9 +208,11 @@ describe('LandingPage', () => {
     const { container } = render(<LandingPage />);
     const intake = container.querySelector('[data-scene="02-intake"]');
     const answer = container.querySelector('[data-scene="04-ask"]');
-    expect(intake?.querySelector('h2')?.textContent).toBe('Bring the work in. Keep the context.');
+    expect(intake?.querySelector('h2')?.textContent).toBe(
+      'Build memory from the work already happening.',
+    );
     expect(answer?.querySelector('h2')?.textContent).toBe(
-      'Status should not require an investigation.',
+      'Pick up the decision, progress and next step.',
     );
     expect(
       intake?.querySelectorAll('ul[aria-label="Ways to send work to Timeline"] > li'),
@@ -237,10 +242,10 @@ describe('LandingPage', () => {
       expect(html).toContain(connector);
     }
 
-    expect(html).toContain('Status should not require an investigation.');
+    expect(html).toContain('Pick up the decision, progress and next step.');
     expect(html).toContain('forward email, upload documents, or scan a public website');
-    expect(html).toContain('Turn conversations into shared context.');
-    expect(html).toContain('ready to find and use in answers, with its source attached');
+    expect(html).toContain('Keep the history behind the current plan.');
+    expect(html).toContain('Keep their sources and chronology together.');
     expect(html).toContain('Telegram');
     expect(html).toContain('Email forwarding');
     expect(html).not.toContain('Connected tools');
@@ -266,26 +271,28 @@ describe('LandingPage', () => {
     const html = renderToStaticMarkup(<LandingPage />);
 
     expect(html).toContain(
-      'Your team’s work becomes a living record. Bring in context from the tools and sources you use, and turn it into connected clients, projects, tasks and decisions—with sources attached and changes you approve.',
+      'Timeline turns your team’s internal work into shared memory—keeping decisions, progress and their sources connected for people and AI agents.',
     );
-    expect(html).toContain('Link one channel. Watch the record fill in.');
-    expect(html).toContain('approve the suggested updates');
+    expect(html).toContain('Start with a decision your team keeps explaining.');
+    expect(html).toContain('Review proposed updates with their sources.');
     expect(html).toContain(
-      'Jira and Pipedrive can miss what was said in conversation. Bring those decisions and promises into the same chronology.',
+      'Connectors give your agent sources to investigate. Timeline maintains the decisions, progress and history it can reuse.',
     );
-    expect(html).toContain('Everything lands on one timeline.');
-    expect(html).toContain('Search it by person, client or source.');
-    expect(html).toContain('Get a status or handoff brief without retracing every conversation.');
+    expect(html).toContain('Keep the history behind the current plan.');
     expect(html).toContain(
-      'Give me the current status, handoff, blockers, and customer commitments.',
+      'Use the connected records and their history, then inspect the sources behind the answer.',
     );
+    expect(html).toContain(
+      'A teammate or connected agent can retrieve the captured decision and later progress.',
+    );
+    expect(html).toContain('Why are we keeping the old importer?');
     expect(html).toContain('source-available GitHub repo');
     expect(html).toContain('managed on-premise deployment');
     expect(html).toContain('href="/trust#deployment"');
     expect(html).toContain(
-      'Tasks, people, projects, companies and deals—with their history, relationships and next steps in one place.',
+      'Projects, tasks and decisions keep their context connected. Open a record to see its history, related work and supporting sources.',
     );
-    expect(html).toContain('Conversations become connected records.');
+    expect(html).toContain('The work has state, relationships and history.');
     for (const record of ['Tasks', 'People', 'Projects', 'Companies', 'Deals']) {
       expect(html).toContain(`${record}</h3>`);
     }

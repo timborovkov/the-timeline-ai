@@ -2,16 +2,16 @@ import type { PublicCanonicalPath } from '@/lib/public-site';
 
 export const PRODUCT_TOUR = {
   route: '/product-tour' as const satisfies PublicCanonicalPath,
-  seoTitle: 'See it first: a tour of The Timeline',
+  seoTitle: 'Product tour: shared work memory in practice',
   seoDescription:
-    'See The Timeline in action: connect sources, build lasting records, review proposed changes, read daily updates and ask questions with sources.',
+    'See how internal activity becomes connected records, history and cited answers your team and agents can use. Inspect the sources and review proposed changes.',
   eyebrow: 'Product tour',
-  title: 'See it first.',
+  title: 'See the work behind the next task.',
   summary:
-    'See how The Timeline brings context from your tools and sources into a living work record, with connected objects, daily updates and proposed changes to review.',
-  closingTitle: 'Link one channel. Watch the record fill in.',
+    'Follow selected internal activity into shared memory: source history, connected records, reviewed changes and answers that help the next person or agent continue.',
+  closingTitle: 'Try a decision your team keeps explaining.',
   closingBody:
-    'Scan a website, upload a document, or forward an email—or skip. Connect Slack or Telegram later at go-live. Then read the daily update, approve lasting record changes, and ask with the source for every line.',
+    'Start with a project note or document containing a decision you can verify. After processing, ask why it was made and inspect the source. Connect the relevant internal channel or tool to keep adding context.',
   steps: [
     {
       index: '01',
@@ -25,7 +25,7 @@ export const PRODUCT_TOUR = {
     },
     {
       index: '02',
-      headline: 'Everything lands on one timeline.',
+      headline: 'Keep the source history together.',
       caption:
         'Messages, notes, documents and code activity in order, each with who said it, where and when.',
       file: '11-timeline-dark.png',
@@ -45,7 +45,7 @@ export const PRODUCT_TOUR = {
     },
     {
       index: '04',
-      headline: 'The record keeps itself current.',
+      headline: 'Open the state and history of the project.',
       caption:
         'A project’s status, blocker and review date, written from the evidence and linked back to it.',
       file: '23-project-northstar-dark.png',
@@ -55,7 +55,7 @@ export const PRODUCT_TOUR = {
     },
     {
       index: '05',
-      headline: 'Clients, tasks and documents in one record.',
+      headline: 'Follow the related work.',
       caption:
         'A client record gathers its open tasks, pending approvals, documents and related evidence.',
       file: '22-client-northstar-dark.png',
@@ -85,8 +85,9 @@ export const PRODUCT_TOUR = {
     },
     {
       index: '08',
-      headline: 'Ask, and get the receipts.',
-      caption: 'Every line cites where it came from.',
+      headline: 'Retrieve the context for the next task.',
+      caption:
+        'Ask for a handoff, then inspect the sources behind the decision, progress and open questions. Connected agents can retrieve the permitted context too.',
       file: '32-ask-handoff-dark.png',
       alt: 'Ask handoff brief with every line cited to its source.',
       reshoot: undefined,

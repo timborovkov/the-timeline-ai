@@ -27,7 +27,7 @@ export const PRICING_FAQS = [
   {
     question: 'Do I need a CRM or ticket board?',
     answer:
-      'Just starting out, you may not need one. The Timeline keeps people, company, deal, task and decision records current from Slack or Telegram, email and calls. You can add a CRM or ticket board later if you want one.',
+      'Timeline organizes captured context into connected records and history. Use its tasks and boards when they help, or keep your existing workflow tools and use Timeline for the decisions, progress and context around them.',
   },
   {
     question: 'I already use HubSpot / Jira / Linear.',

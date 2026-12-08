@@ -291,11 +291,11 @@ function renderSupportRequest(input: SupportRequestMessageInput): RenderedMessag
 function renderWelcome(input: WelcomeMessageInput): RenderedMessage {
   const name = input.name?.trim() ?? 'there';
   const subject = 'Welcome to The Timeline';
-  const preview = `Start capturing what matters for ${input.teamName}.`;
+  const preview = `Recover the context behind the work in ${input.teamName}.`;
   const steps = [
-    'Capture one note, decision, or follow-up.',
-    'Connect Telegram, Slack, email ingest, or your calendar.',
-    'Review pending approvals so the timeline turns activity into durable memory.',
+    'Start with one project source: a Slack channel, Telegram group, or existing document.',
+    'Ask why a decision was made or what remains open, then check the answer’s sources.',
+    'Review proposed changes to keep shared records current for teammates and agents.',
   ];
   const textBody = [
     `Hi ${name},`,

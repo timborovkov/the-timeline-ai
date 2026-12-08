@@ -3104,7 +3104,7 @@
 }
 .heroOpening .heroTitle {
   font-size: clamp(3rem, 5.8vw, 5.5rem);
-  max-width: 12ch;
+  max-width: 16ch;
 }
 .heroOpening .heroSupporting {
   grid-template-columns: minmax(0, 1fr);

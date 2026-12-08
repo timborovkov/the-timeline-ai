@@ -27,11 +27,11 @@ const hubDocument = getHubDocument();
 const record = findUseCaseByRoute('/use-cases/work-record');
 const JOB_OUTCOMES: Record<string, string> = {
   'work-record': 'Catch up without retracing every source.',
-  'communication-trail': 'Find the promise. See where it was made.',
+  'communication-trail': 'Recover the decision and its reason.',
   crm: 'Keep the customer context together.',
   'task-board': 'Turn a commitment into a proposed task.',
   'team-daily-log': 'See what moved, and what needs attention.',
-  'onboarding-and-repeat-questions': 'Give the next person a running start.',
+  'onboarding-and-repeat-questions': 'Continue across teammates and agent sessions.',
 };
 const JOB_GROUPS = [
   { title: 'Understand what happened', slugs: ['work-record', 'communication-trail'] },
@@ -84,14 +84,14 @@ export function UseCaseHubPage() {
           </section>
         ))}
         <p className={styles.sharedRecord}>
-          One work record, with source, time and visibility attached. Lasting changes wait for your
-          approval.
+          Shared work memory, with source, time and visibility attached. Lasting changes wait for
+          your approval.
         </p>
       </MarketingContainer>
 
       <MarketingCtaBand
         title="Start with the work you want to keep."
-        body="Bring in a source, build the shared context, and review the changes that turn it into lasting work records."
+        body="Choose one internal decision, capture its source, then ask why it was made and what changed. Review proposed record changes with their evidence."
       />
     </main>
   );

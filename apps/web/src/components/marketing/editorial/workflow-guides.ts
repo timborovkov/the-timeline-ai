@@ -7,9 +7,9 @@ export const WORKFLOW_GUIDES = [
     title: 'How to automate daily team updates in Slack',
     shortTitle: 'Automate daily team updates',
     summary:
-      'Set up daily team updates from captured work, choose a Slack delivery destination, and check blockers and follow-ups without asking everyone to rewrite their day.',
+      'Catch up on internal progress, blockers and follow-ups from captured work. Configure daily delivery and add the plans or help requests the record cannot supply.',
     machineSummary:
-      'Set up daily team updates from captured work, choose a Slack delivery destination, and check blockers and follow-ups without asking everyone to rewrite their day.',
+      'Use captured internal activity for daily updates, configure the supported delivery destination and distinguish recorded progress from plans teammates still need to provide.',
     nativeConnectors: ['Slack', 'GitHub'],
     topics: ['Automate daily team updates', 'templates', 'cited work records'],
     answer: {
@@ -97,7 +97,7 @@ export const WORKFLOW_GUIDES = [
       template:
         'Team / project: [name]\nWindow and timezone: [start → end]\nChanges: [what changed + evidence]\nDecisions: [decision + who confirmed + source]\nBlockers: [impact + owner + source]\nNext steps: [action + owner + date, or unknown]\nMissing evidence / pending changes: [gaps]\nReviewed by: [name]',
       example:
-        'Illustrative project brief — Acme launch, 12 November\nChanges: Callback PR merged; production release not verified [GitHub PR].\nDecisions: Keep the rollout limited [Slack launch thread].\nBlockers: Customer still needs SSO validation [forwarded email].\nNext step: Priya to confirm validation timing; due date not recorded [Slack reply].\nReview: Do not describe the rollout as shipped.',
+        'Illustrative project brief — Acme launch, 12 November\nChanges: Importer PR merged; production release not verified [GitHub PR].\nDecisions: Keep the rollout limited [Slack launch thread].\nBlockers: The team still needs backfill validation [forwarded email].\nNext step: Priya to confirm validation timing; due date not recorded [Slack reply].\nReview: Do not describe the rollout as shipped.',
       links: [
         {
           label: 'Daily update use case',
@@ -124,12 +124,12 @@ export const WORKFLOW_GUIDES = [
         {
           provider: 'GitHub',
           stamp: '09:10',
-          signal: 'Callback PR merges.',
+          signal: 'Importer PR merges.',
         },
         {
           provider: 'Email',
           stamp: '10:00',
-          signal: 'Customer requests SSO validation.',
+          signal: 'The team requires backfill validation.',
         },
         {
           provider: 'Slack',
@@ -138,8 +138,8 @@ export const WORKFLOW_GUIDES = [
         },
       ],
       chronology: [
-        'Callback PR merges.',
-        'Customer requests SSO validation.',
+        'Importer PR merges.',
+        'The team requires backfill validation.',
         'Priya will confirm the validation window.',
       ],
       answerTitle: 'Code merged; validation is still outstanding.',
@@ -181,8 +181,8 @@ export const WORKFLOW_GUIDES = [
       '/guides/weekly-engineering-updates-from-slack-linear-and-github',
     ],
     cta: {
-      title: 'Try this with one project.',
-      body: 'Start with sources you can share and a question you can verify. Inspect the supporting evidence before distributing the result.',
+      title: 'Catch up on one project’s day.',
+      body: 'Connect a relevant internal source, confirm activity has arrived, then review the daily update and open the sources behind a blocker.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -193,9 +193,9 @@ export const WORKFLOW_GUIDES = [
     title: 'How to track action items across meetings, Slack, and email',
     shortTitle: 'Track action items across conversations',
     summary:
-      'Use an owner, due date, status and source for every action item. Reconcile later corrections across calls, Slack and email before updating your task board.',
+      'Keep the internal commitment, owner and changing plan connected to the task, with sources behind proposed updates.',
     machineSummary:
-      'Use an owner, due date, status and source for every action item. Reconcile later corrections across calls, Slack and email before updating your task board.',
+      'Capture internal commitments and later corrections, inspect the related task and review source-backed changes before applying them.',
     nativeConnectors: ['Slack'],
     topics: ['Track action items across conversations', 'templates', 'cited work records'],
     answer: {
@@ -356,8 +356,8 @@ export const WORKFLOW_GUIDES = [
       '/guides/weekly-engineering-updates-from-slack-linear-and-github',
     ],
     cta: {
-      title: 'Try this with one project.',
-      body: 'Start with sources you can share and a question you can verify. Inspect the supporting evidence before distributing the result.',
+      title: 'Recover the context behind one follow-up.',
+      body: 'Capture the original commitment and later discussion, then ask what remains open and inspect the task’s source-linked history.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -368,9 +368,9 @@ export const WORKFLOW_GUIDES = [
     title: 'Project handover checklist and template for software teams',
     shortTitle: 'Prepare a software project handover',
     summary:
-      'Hand over a software project with a copyable checklist covering delivery state, decisions, access, operational ownership, blockers and the next commitments.',
+      'Give the next teammate or connected agent the internal decisions, current state, open work and sources needed to continue a project.',
     machineSummary:
-      'Hand over a software project with a copyable checklist covering delivery state, decisions, access, operational ownership, blockers and the next commitments.',
+      'Use captured project context to prepare a handoff of decisions, implementation progress, remaining checks and ownership. Verify access and outcomes separately.',
     nativeConnectors: ['Slack', 'GitHub'],
     topics: ['Prepare a software project handover', 'templates', 'cited work records'],
     answer: {
@@ -452,7 +452,7 @@ export const WORKFLOW_GUIDES = [
       template:
         'Project / cutoff: [name + date + timezone]\nOutgoing owner → receiving owner: [names]\nScope and exclusions: [what transfers]\nDelivery: [merged / released / verified + evidence]\nKey decisions: [decision + rationale + source]\nOpen work: [action + owner + due date + status]\nCustomer commitments: [agreement + source]\nAccess checks: [repo / tracker / monitoring / runbook: verified or pending]\nOperations: [deployment, rollback and escalation owners]\nRisks / pending approvals: [items]\nNext action: [owner + action + date]\nAcceptance and support window: [acknowledgement + end date]',
       example:
-        'Illustrative handover — Acme callback, 14 November\nOutgoing owner: Maya. Receiving owner: Priya.\nDelivery: PR merged [GitHub]; broad rollout held for SSO validation [Slack].\nDecision: Keep the pilot limited until validation [review call].\nOpen work: Priya to arrange the next validation run; date not yet agreed.\nAccess: Repo confirmed by Priya; monitoring access still pending.\nAcceptance: Pending monitoring access and next-run confirmation.\nSupport window: To be agreed with Maya. No production-readiness claim yet.',
+        'Illustrative handover — Acme importer, 14 November\nOutgoing owner: Maya. Receiving owner: Priya.\nDelivery: PR merged [GitHub]; broad rollout held for backfill validation [Slack].\nDecision: Keep the pilot limited until validation [review call].\nOpen work: Priya to arrange the next validation run; date not yet agreed.\nAccess: Repo confirmed by Priya; monitoring access still pending.\nAcceptance: Pending monitoring access and next-run confirmation.\nSupport window: To be agreed with Maya. No production-readiness claim yet.',
       links: [
         {
           label: 'Onboarding and repeat questions',
@@ -470,17 +470,17 @@ export const WORKFLOW_GUIDES = [
     },
     diagram: {
       label: 'Illustrative example · fictional team',
-      query: 'What does Priya need to take over the Acme callback rollout?',
+      query: 'What does Priya need to take over the Acme importer rollout?',
       sources: [
         {
           provider: 'GitHub',
           stamp: 'Wednesday',
-          signal: 'Callback implementation merges.',
+          signal: 'Importer implementation merges.',
         },
         {
           provider: 'Slack',
           stamp: 'Thursday',
-          signal: 'SSO validation keeps rollout on hold.',
+          signal: 'backfill validation keeps rollout on hold.',
         },
         {
           provider: 'Meetings',
@@ -489,8 +489,8 @@ export const WORKFLOW_GUIDES = [
         },
       ],
       chronology: [
-        'Callback implementation merges.',
-        'SSO validation keeps rollout on hold.',
+        'Importer implementation merges.',
+        'backfill validation keeps rollout on hold.',
         'Priya takes over validation planning.',
       ],
       answerTitle: 'Ownership can transfer while rollout remains blocked.',
@@ -532,8 +532,8 @@ export const WORKFLOW_GUIDES = [
       '/guides/weekly-engineering-updates-from-slack-linear-and-github',
     ],
     cta: {
-      title: 'Try this with one project.',
-      body: 'Start with sources you can share and a question you can verify. Inspect the supporting evidence before distributing the result.',
+      title: 'Hand over one piece of ongoing work.',
+      body: 'Choose an internal project, capture its decision and progress, then ask what the next person or agent needs to know.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -544,9 +544,9 @@ export const WORKFLOW_GUIDES = [
     title: 'How to summarize Slack channels: native summaries and cross-tool updates',
     shortTitle: 'Summarize Slack channels',
     summary:
-      'Choose native Slack summaries, a manual recap or a cited cross-tool answer. Use a reusable summary prompt and check decisions, owners and unresolved questions.',
+      'Use Slack’s recap for a conversation, or retrieve captured cross-tool context when an internal decision also depends on documents, issues or code changes.',
     machineSummary:
-      'Choose native Slack summaries, a manual recap or a cited cross-tool answer. Use a reusable summary prompt and check decisions, owners and unresolved questions.',
+      'Choose a native Slack recap or a source-linked answer spanning captured internal work. Ask about the decision and next step, then inspect relevant threads and outside evidence.',
     nativeConnectors: ['Slack', 'GitHub'],
     topics: ['Summarize Slack channels', 'templates', 'cited work records'],
     answer: {
@@ -628,7 +628,7 @@ export const WORKFLOW_GUIDES = [
       template:
         'Channel / project: [name]\nWindow: [start → end + timezone]\nDecisions: [what was agreed + source]\nActions: [owner + next step + date / unknown]\nUnresolved questions: [question + who can resolve]\nDelivery evidence: [source, or not checked]\nMissing context: [uncaptured sources]\nReview: [claims checked + intended audience]',
       example:
-        'Illustrative recap — Acme launch\nDiscussion: The team proposed a Friday rollout [Slack].\nCustomer condition: SSO validation must finish first [email].\nDelivery evidence: Callback PR merged; deployment not verified [GitHub].\nConclusion: Friday is a proposal with a dependency, not a confirmed launch.\nNext question: Who will confirm validation and the final release date?',
+        'Illustrative recap — Acme launch\nDiscussion: The team proposed a Friday rollout [Slack].\nRelease condition: backfill validation must finish first [email].\nDelivery evidence: Importer PR merged; deployment not verified [GitHub].\nConclusion: Friday is a proposal with a dependency, not a confirmed launch.\nNext question: Who will confirm validation and the final release date?',
       links: [
         {
           label: 'Official Slack AI feature and summary guide',
@@ -656,18 +656,18 @@ export const WORKFLOW_GUIDES = [
         {
           provider: 'Email',
           stamp: 'Tuesday',
-          signal: 'Customer requires SSO validation first.',
+          signal: 'The team requires backfill validation first.',
         },
         {
           provider: 'GitHub',
           stamp: 'Wednesday',
-          signal: 'Callback PR merges.',
+          signal: 'Importer PR merges.',
         },
       ],
       chronology: [
         'Friday rollout is proposed.',
-        'Customer requires SSO validation first.',
-        'Callback PR merges.',
+        'The team requires backfill validation first.',
+        'Importer PR merges.',
       ],
       answerTitle: 'A proposed date is not a confirmed release.',
       answerBody:
@@ -708,8 +708,8 @@ export const WORKFLOW_GUIDES = [
       '/guides/weekly-engineering-updates-from-slack-linear-and-github',
     ],
     cta: {
-      title: 'Try this with one project.',
-      body: 'Start with sources you can share and a question you can verify. Inspect the supporting evidence before distributing the result.',
+      title: 'Ask why the internal plan changed.',
+      body: 'Capture the relevant channel and any supporting project source. Ask about a decision you can verify and open the citations behind it.',
       label: 'Start free',
       href: '/sign-up',
     },

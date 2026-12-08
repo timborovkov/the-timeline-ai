@@ -21,7 +21,7 @@ export const PUBLIC_SOCIAL_CARDS: readonly PublicSocialCard[] = [
   {
     id: 'product-tour',
     path: '/product-tour',
-    title: 'See your work become a record',
+    title: 'See internal work become shared memory',
     alt: 'The Timeline product tour preview showing capture, cited answers, and approvals.',
     label: 'Product tour',
     steps: ['Capture selected work', 'Ask with citations', 'Approve record changes'],
@@ -30,9 +30,9 @@ export const PUBLIC_SOCIAL_CARDS: readonly PublicSocialCard[] = [
   {
     id: 'slack-google-drive',
     path: '/guides/search-slack-and-google-drive-together',
-    title: 'Search Slack and Google Drive together',
+    title: 'Recover the decision behind a project document',
     alt: 'Guide preview showing Slack threads and Drive documents feeding a cited answer.',
-    label: 'Cross-tool search',
+    label: 'Decision context',
     steps: ['Slack threads', 'Drive documents', 'One cited answer'],
     markers: ['CHAT', 'DOC', 'ASK'],
   },

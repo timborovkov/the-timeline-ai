@@ -82,9 +82,9 @@ export const SOLUTIONS: readonly SolutionContent[] = [
     shortTitle: 'Client project handoffs',
     audienceLabel: 'Consulting and client delivery',
     eyebrow: 'Use case · Client handoffs',
-    title: 'Hand off the whole project, not a reconstruction.',
+    title: 'Hand over the project with its decisions and history.',
     summary:
-      'The Timeline keeps the project’s work record current from its Slack or Telegram threads, email and calls, so the next owner can see what changed, why, and the source for every line.',
+      'Use shared work memory to connect the internal delivery work with customer context. The next owner can recover decisions, progress and remaining commitments with their sources.',
     answer: {
       title: 'Build the handoff from the evidence the project already produced.',
       body: 'Choose the conversations, meetings, email, documents, tasks, and code records that belong to the engagement. Timeline preserves them as separate, time-addressable evidence and can answer a bounded handoff question with citations. A person still reviews the result before it is shared or used to change the workspace.',
@@ -97,7 +97,7 @@ export const SOLUTIONS: readonly SolutionContent[] = [
     },
     context: [
       'A project handoff usually fails in the gaps between systems. The delivery plan may live in a document, the exception in a meeting, the promise in email, and the latest implementation state in a task or pull request. A summary written from memory quietly drops those boundaries.',
-      'The Timeline is a work record built from the conversations a team sends it. It orders that work by time without pretending every source has equal authority. The handoff can therefore state what is known, show where it came from, and leave conflicts visible for the incoming owner.',
+      'The Timeline maintains shared work memory from selected discussions, documents and tool activity. Records and history help explain the current plan, while sources and pending changes remain inspectable. A client handoff is one use of that same memory.',
     ],
     workflow: [
       {

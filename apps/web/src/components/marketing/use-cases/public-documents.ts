@@ -7,8 +7,8 @@ import {
 import type { PublicDocument, PublicLlmsContentSection } from '@/lib/public-site';
 import { definePublicDocuments } from '@/lib/public-site/registry';
 
-const REVIEW_DATE = '2026-11-12' as const;
-const PRODUCT_TOUR_REVIEW_DATE = '2026-11-12' as const;
+const REVIEW_DATE = '2026-12-08' as const;
+const PRODUCT_TOUR_REVIEW_DATE = '2026-12-08' as const;
 
 function useCaseLlmsSections(useCase: UseCaseContent): readonly PublicLlmsContentSection[] {
   return [
@@ -39,7 +39,7 @@ export const USE_CASE_PUBLIC_DOCUMENTS = definePublicDocuments('use-cases', [
     title: USE_CASE_HUB.seoTitle,
     description: USE_CASE_HUB.seoDescription,
     indexability: 'index',
-    dates: { modified: '2026-11-12', reviewed: '2026-11-12' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.9 },
     structuredData: [

@@ -5,7 +5,7 @@
 <h1 align="center">The Timeline</h1>
 
 <p align="center">
-  An auto-updating work record from Slack, Telegram, email and calls, with cited answers.
+  Shared work memory for small remote teams and their AI agents.
 </p>
 
 <p align="center">
@@ -18,9 +18,13 @@
   <a href="docs/README.md">Developer docs</a>
 </p>
 
-The Timeline keeps client, deal, task and decision records up to date from Slack,
-Telegram, email and calls. Every line has its source, and suggested durable
-workspace changes wait for human approval.
+The Timeline organizes selected internal conversations, documents and tool
+activity into source-linked projects, tasks and decisions with change history.
+Teammates and connected agents can recover the reasoning behind the work, see
+what changed and pick up the next task with that context.
+
+The [product brief](docs/product-brief.md) owns the audience, positioning, working
+public copy and the distinction from connecting an agent directly to source tools.
 
 ## Features
 

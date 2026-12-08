@@ -9,14 +9,14 @@ import { findWorksWithTool } from '@/components/marketing/integrations/works-wit
 import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 
-export const INTEGRATION_DIRECTORY_REVIEW_DATE = '2026-11-19' as const;
+export const INTEGRATION_DIRECTORY_REVIEW_DATE = '2026-12-08' as const;
 
 export const INTEGRATION_DIRECTORY_DOCUMENT = {
   canonicalPath: '/integrations',
   kind: 'product',
   title: 'Integrations and capture surfaces',
   description:
-    'Connect selected sources to build your work record. Capture messages, files and tool activity with native integrations, or connect MCP for live tool access.',
+    'Build shared work memory from selected internal channels, documents and tool activity. Check each source’s history, capture limits and permissions.',
   indexability: 'index',
   dates: {
     modified: INTEGRATION_DIRECTORY_REVIEW_DATE,
@@ -113,7 +113,7 @@ export const TELEGRAM_PUBLIC_DOCUMENT = {
   title: TELEGRAM_PAGE.seoTitle,
   description: TELEGRAM_PAGE.seoDescription,
   indexability: 'index',
-  dates: { modified: '2026-11-12', reviewed: '2026-11-12' },
+  dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.8 },
   structuredData: [
