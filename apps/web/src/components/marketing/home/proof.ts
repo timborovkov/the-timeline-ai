@@ -10,10 +10,10 @@ export const HOME_VOICE_SHOT = {
 
 export const HOME_TIMELINE_SHOT = {
   file: '11-timeline-dark.png',
-  kicker: 'Work record',
+  kicker: 'Shared work memory',
   alt: 'The Timeline with messages, notes, documents and code activity in order.',
   caption: 'Find the moment that matters.',
-  body: 'Search it by person, client or source. Conversations, documents and code activity appear in time order, with the author and original source attached.',
+  body: 'Search by person, project or source. Captured discussions, documents and code activity keep their time, attribution and source links.',
 } as const satisfies MarketingScreenshotSlot & { kicker: string; body: string };
 
 export const HOME_ASK_SHOT = {
@@ -28,8 +28,8 @@ export const HOME_CLIENT_SHOT = {
   file: '22-client-northstar-dark.png',
   kicker: 'Inside a company record',
   alt: 'Client record gathering open tasks, pending approvals, documents and related messages.',
-  caption: 'Open a record. See the connected work.',
-  body: 'A company brings together its open tasks, documents, related messages and proposed changes. Follow the connections without rebuilding the context.',
+  caption: 'Open the record and its history.',
+  body: 'A record brings together structured fields, relationships, related work and proposed changes. Inspect its history and sources before continuing the task.',
 } as const satisfies MarketingScreenshotSlot & { kicker: string; body: string };
 
 export const HOME_DIGEST_SHOT = {

@@ -39,8 +39,9 @@ export default function HelpIndexPage() {
           Find the guide for the work in front of you.
         </h1>
         <p className="max-w-[62ch] text-lg leading-8 text-fg-muted">
-          Learn how to capture activity, organize work, connect sources, and trace answers back to
-          evidence. No account is required to read.
+          Start with one internal source, recover a decision, or connect your agent to shared work
+          memory. These guides explain capture, records, source evidence and access. No account is
+          required to read.
         </p>
       </header>
 

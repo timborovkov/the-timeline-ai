@@ -6,12 +6,12 @@ if (!telegram) throw new Error('Telegram capture surface content is required');
 
 export const TELEGRAM_PAGE = {
   route: '/integrations/telegram' as const satisfies PublicCanonicalPath,
-  seoTitle: 'Telegram integration: keep your work record from group chats',
+  seoTitle: 'Telegram integration: shared memory from team conversations',
   seoDescription:
-    'Link a Telegram group or DM to The Timeline. Messages, files and voice memos join your work record with their source, and you can ask questions right in Telegram.',
+    'Capture selected Telegram group activity into shared work memory. Recover team decisions and voice-note context, with sources and access rules intact.',
   title: 'Keep the work beyond the chat.',
   summary:
-    'Link a Telegram group or DM. Group messages, files, images and voice memos join your work record with their source. Ask The Timeline questions without leaving the chat.',
+    'Link a Telegram group or DM. Supported group activity adds to the team’s shared memory. Recover an internal decision or ask what changed without leaving the chat.',
   captured: telegram.captured,
   boundary: telegram.boundary,
   dailyUpdate:

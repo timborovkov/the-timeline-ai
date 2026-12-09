@@ -30,10 +30,8 @@ describe('LandingPage', () => {
     expect(html.match(/>Source on GitHub</g)).toHaveLength(1);
     expect(html).toContain('href="/cookies"');
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toContain('Know where the work stands.');
-    expect(html).toContain(
-      'Know what changed, what was agreed, and what still needs doing—without reading every conversation.',
-    );
+    expect(html).toContain('Context shouldn’t be a research project.');
+    expect(html).toContain('Shared work memory for small remote teams and their AI agents.');
 
     const scenes = [
       '01-claim',
@@ -51,7 +49,7 @@ describe('LandingPage', () => {
       previousIndex = sceneIndex;
     }
 
-    expect(html).toContain('Login issue · Illustrative example');
+    expect(html).toContain('Acme rollout · Illustrative example');
     expect(html).toContain(
       'aria-label="Work events stream from nine sources into The Timeline, where the work record keeps decisions, promises and next steps connected to their sources."',
     );
@@ -89,9 +87,9 @@ describe('LandingPage', () => {
     expect(html).toContain(TIMELINE_AGENT_SETUP_COMMAND);
     expect(html).toContain('aria-label="Copy setup command"');
     expect(html).not.toContain('>AI assistants<');
-    expect(html).toContain('Your agents work from the same record.');
-    expect(html).toContain('Login issue · Illustrative handoff');
-    expect(html).toContain('What should I check before telling the customer?');
+    expect(html).toContain('Your agents continue from the same memory.');
+    expect(html).toContain('Acme rollout · Illustrative handoff');
+    expect(html).toContain('Can we remove the old importer yet?');
     expect(html).toContain('href="#login-agent-note"');
     expect(html).toContain('id="login-agent-note"');
     for (const entry of PUBLIC_DEMO_STORY.landing.events) {
@@ -99,16 +97,16 @@ describe('LandingPage', () => {
       expect(html).toContain(`id="login-source-${entry.id}"`);
     }
     expect(html.indexOf('data-agent-setup')).toBeGreaterThan(
-      html.indexOf('Login issue · Illustrative handoff'),
+      html.indexOf('Acme rollout · Illustrative handoff'),
     );
     expect(html.indexOf('data-use-case-overview')).toBeGreaterThan(
       html.indexOf('data-scene="05-organised"'),
     );
     expect(html.match(/data-use-case-overview/g)).toHaveLength(1);
     expect(html).toContain('aria-label="Public navigation menu"');
-    expect(html).toContain('A linked change merged. The customer outcome still needs checking.');
+    expect(html).toContain('The new importer merged. Backfill validation is still open.');
     expect(html).toContain('Sources behind this answer');
-    expect(html).toContain('Source 01: Slack report');
+    expect(html).toContain('Source 01: Slack decision');
     expect(html).toContain('See what changed and why.');
     expect(html).not.toContain('href="/use-cases/work-record"');
     expect(html).not.toContain('href="/use-cases/crm"');
@@ -154,8 +152,8 @@ describe('LandingPage', () => {
     const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
     const application = graph['@graph'].find((node) => node['@type'] === 'SoftwareApplication');
     expect(webPage).toMatchObject({
-      dateModified: '2026-11-24',
-      lastReviewed: '2026-11-24',
+      dateModified: '2026-12-08',
+      lastReviewed: '2026-12-08',
     });
     expect(application?.featureList).toContain(
       'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, Sentry, Notion, HubSpot and Granola',
@@ -184,13 +182,13 @@ describe('LandingPage', () => {
       ],
     });
     expect(metadata).toMatchObject({
-      title: 'A shared work record for teams and their AI agents',
+      title: 'Shared work memory for teams and AI agents',
       description:
-        'Know what changed, what was agreed, and what still needs doing with a source-linked work record shared by people and AI agents.',
+        'Turn selected internal conversations, documents and tool activity into shared work memory. Recover decisions, understand changes and continue the work.',
       alternates: { canonical: '/' },
       openGraph: {
         description:
-          'Know what changed, what was agreed, and what still needs doing with a source-linked work record shared by people and AI agents.',
+          'Turn selected internal conversations, documents and tool activity into shared work memory. Recover decisions, understand changes and continue the work.',
       },
     });
   });
@@ -271,16 +269,14 @@ describe('LandingPage', () => {
   it('renders the product, problem, workflow, and trust contract without implying passive capture', () => {
     const html = renderToStaticMarkup(<LandingPage />);
 
-    expect(html).toContain(
-      'Know what changed, what was agreed, and what still needs doing—without reading every conversation.',
-    );
-    expect(html).toContain('Start with the tools your team already uses.');
+    expect(html).toContain('Shared work memory for small remote teams and their AI agents.');
+    expect(html).toContain('Start with a decision your team keeps explaining.');
     expect(html).toContain('Connect a source and ask about the work happening there.');
     expect(html).toContain('A call is one optional source.');
     expect(html).toContain('Follow the work as it changes.');
-    expect(html).toContain('Search it by person, client or source.');
+    expect(html).toContain('Search by person, project or source.');
     expect(html).toContain('What did I work on this week?');
-    expect(html).toContain('What changed with the login issue, and what still needs checking?');
+    expect(html).toContain('Why are we keeping the old importer, and what remains open?');
     expect(html).toContain('source-available GitHub repo');
     expect(html).toContain('managed on-premise deployment');
     expect(html).toContain('href="/trust#deployment"');

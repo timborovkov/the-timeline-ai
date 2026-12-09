@@ -1,31 +1,31 @@
 export const AGENTS_HUB = {
   route: '/agents',
   kicker: 'Agents',
-  title: 'Give agents the context to continue the work.',
+  title: 'Stop making every agent reconstruct the work.',
   summary:
-    'Connected agents carry context across sessions—recovering why a decision was made across your tools, doing their part, and leaving an attributed handoff note for the next teammate or agent.',
-  seoTitle: 'AI agents and the shared work record',
+    'Your team’s decisions, progress and history can be a shared starting point for the next task. Connect an agent to retrieve that memory and contribute an attributed handoff.',
+  seoTitle: 'Shared work memory for your AI agents',
   seoDescription:
-    'Shared work memory for remote teams and their AI agents. Connected agents recover cited decisions, owners, and history, then leave attributed handoff notes for the next teammate or agent.',
+    'Connect agents to shared memory from internal discussions, documents and tool activity. Retrieve decisions and history with sources, then add an authorized handoff.',
   llmsSummary:
-    'External agents recover permitted team context across sessions, do their work, and contribute attributed handoff notes. Connect through the shared setup command; exact permissions and configuration are in Help & setup.',
+    'Timeline maintains shared work memory from selected internal activity: connected records, history and background summaries. External agents retrieve permitted context over MCP and can add attributed notes through timeline.remember, ingest email or authenticated ingest webhooks. Reporting is on request or under an established scoped agreement; automatic context injection is not implied. One setup command supports compatible clients including Claude, ChatGPT, Cursor, Grok, OpenClaw and Hermes.',
   reportIn: {
     index: '01',
     label: 'Read and write',
-    title: 'Agents read the context, and they write updates.',
+    title: 'Leave what the next person needs to continue.',
     body: 'An agent’s note becomes attributed evidence. It does not directly change a task, project or decision. A later answer can cite what the agent reported.',
   },
   example: {
     label: 'Example',
-    title: 'An agent leaves the next step open.',
-    body: 'The agent records its check and the unresolved field mapping. Mika can retrieve that note alongside Elena’s email and the earlier fallback decision.',
+    title: 'An agent leaves the remaining check visible.',
+    body: 'Ask an authorized agent to record what changed, what it checked and what remains open. The note adds attributed evidence to the shared memory.',
     boundary:
-      'The check comes from the agent’s note. Customer confirmation and completed validation still need their own evidence.',
+      'Illustrative progress note. It records the agent’s observation; the validation result still needs its own evidence.',
   },
   readOut: {
     index: '02',
     label: 'Read out',
-    title: 'Agents read the same cited record.',
+    title: 'Connect to the memory your team has captured.',
   },
   setupPrerequisite: {
     title: 'Account and team first',
@@ -36,7 +36,7 @@ export const AGENTS_HUB = {
     label: 'Full agent install guide',
   },
   cta: {
-    title: 'Start free. Agents can read the record and add notes.',
-    body: 'Create your workspace, then connect your agent.',
+    title: 'Try a decision your agent would otherwise investigate.',
+    body: 'Capture one relevant internal source, connect your agent, then retrieve the decision and check its evidence.',
   },
 } as const;

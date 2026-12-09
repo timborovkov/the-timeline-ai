@@ -20,6 +20,7 @@ import { MarketingContainer, MarketingSectionGrid } from '@/components/marketing
 import { PreservesStrip } from '@/components/marketing/preserves-strip';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import heading from '@/components/marketing/public-heading.module.css';
+import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
 
 export const metadata: Metadata = createHowItWorksMetadata();
 
@@ -35,14 +36,51 @@ export default function HowItWorksPage() {
             <h1
               className={`${heading.h1} max-w-[13ch] break-words text-[3rem] leading-[0.95] tracking-[-0.05em] text-fg sm:text-[clamp(3.5rem,5vw,5.5rem)]`}
             >
-              From activity to a shared work record.
+              From internal work to shared memory.
             </h1>
             <p className="max-w-[44ch] text-base leading-relaxed text-fg-muted sm:text-lg">
-              Choose the channels and tools you want included. Supported activity arrives
-              automatically in connected sources. The Timeline keeps it in order so you can ask what
-              changed, check the evidence or open the related work.
+              Choose the internal discussions, documents and tool sources behind a project. Timeline
+              connects their captured activity to records and history that people and agents can
+              retrieve. Eligible routine changes follow workspace policy; exceptions go to review.
             </p>
           </div>
+        </MarketingContainer>
+      </section>
+
+      <section data-prepared-memory className="border-b border-border">
+        <MarketingContainer className="py-12 sm:py-16">
+          <h2 className="max-w-3xl text-3xl font-semibold tracking-tight">
+            The memory is more than a list of search results.
+          </h2>
+          <p className="mt-4 max-w-3xl text-base leading-7 text-fg-muted">
+            {PRODUCT_POSITIONING.difference}
+          </p>
+          <dl className="mt-8 grid gap-6 md:grid-cols-3">
+            <div>
+              <dt className="font-semibold">Connected records</dt>
+              <dd className="mt-2 leading-7 text-fg-muted">
+                Projects, tasks and decisions keep structured fields and relationships.
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Source-linked history</dt>
+              <dd className="mt-2 leading-7 text-fg-muted">
+                Inspect what changed, who contributed it and the evidence behind it.
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Background summaries</dt>
+              <dd className="mt-2 leading-7 text-fg-muted">
+                Derived summaries explain state and open questions. They may be pending or stale.
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-8 max-w-3xl leading-7 text-fg-muted">
+            When you ask, retrieval selects relevant records, events and document passages within
+            your access. Accepted state, source claims and pending changes stay distinguishable.
+            Your connected agent uses the same permitted memory; MCP access alone does not
+            automatically inject context into every session.
+          </p>
         </MarketingContainer>
       </section>
 
@@ -52,8 +90,9 @@ export default function HowItWorksPage() {
             Follow one reported problem.
           </h2>
           <p className="mb-10 max-w-2xl leading-relaxed text-fg-muted">
-            A customer reports a broken login in Slack. Priya takes the investigation in a meeting.
-            A related pull request merges on Friday. Here is how those pieces stay connected.
+            The team keeps the old importer after a failed backfill check. Priya takes validation in
+            a meeting, and a related implementation merges on Friday. The decision, progress and
+            remaining check stay connected.
           </p>
           <ol className="mb-12 grid gap-8 sm:grid-cols-3">
             {[
@@ -66,8 +105,8 @@ export default function HowItWorksPage() {
                 'The report can become a task. Later evidence adds an owner, a plan and implementation progress. Eligible changes apply under workspace policy; exceptions go to Approvals.',
               ],
               [
-                'Ask before the customer call',
-                'Ask “What changed with the login issue?” Follow the answer to its sources, or open the task to see what still needs doing.',
+                'Continue the work',
+                'Ask “Why are we keeping the old importer, and what remains open?” Follow the decision and later progress to their sources, or open the task.',
               ],
             ].map(([title, body]) => (
               <li key={title}>
@@ -98,9 +137,9 @@ export default function HowItWorksPage() {
                 The next change belongs to the same story.
               </h2>
               <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-fg-muted">
-                A merge tells you the code changed. Release and customer verification are still
-                open. When the customer reports back, that new evidence can update the work without
-                erasing the original report.
+                A merge tells you the code changed. Backfill validation is still open. When Priya
+                records the result, that new evidence can update the work without erasing the
+                original decision.
               </p>
               <ol className="mt-8 grid gap-px border border-border bg-border sm:grid-cols-2">
                 <li className="bg-bg p-6 sm:p-8">
@@ -119,8 +158,8 @@ export default function HowItWorksPage() {
                     Check the result. Keep the history.
                   </h3>
                   <p className="mt-3 leading-relaxed text-fg-muted">
-                    Capture the customer’s confirmation or the continuing problem. Review any
-                    proposed change that needs a decision, with its sources attached.
+                    Capture the validation result or the continuing problem. Review any proposed
+                    change that needs a decision, with its sources attached.
                   </p>
                 </li>
               </ol>

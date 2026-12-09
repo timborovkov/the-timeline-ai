@@ -11,11 +11,11 @@ describe('use-case routes', () => {
     const html = renderToStaticMarkup(<UseCasesHubPage />);
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toContain('Keep up with the work that matters.');
+    expect(html).toContain('Keep the context useful as work moves on.');
     expect(html).toContain('data-use-cases-hub');
     expect(html).not.toContain('data-record-jobs');
     expect(html).toContain('Understand what happened');
-    expect(html).toContain('Catch up on what changed');
+    expect(html).toContain('Decisions');
     expect(html).toContain('Keep work moving');
     expect(html).toContain('Share the context');
     expect(html).toContain('Start free');

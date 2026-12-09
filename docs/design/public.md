@@ -1,23 +1,28 @@
 # Public-site design patterns
 
-The public site explains the shared work record for teams and their AI agents.
-Preserve the official Timeline mark, Switzer typography, one lime signal, and
-source-backed explanations. Start free is the primary action. Take the tour
+The public site helps context-heavy small remote teams and their AI agents
+understand shared work memory and how to try it on internal work. The
+[product brief](../product-brief.md) owns positioning and the selected opening.
+Preserve the official Timeline mark, Switzer typography, one lime signal and
+source-backed explanations. Start free is the primary action; Take the tour
 opens the product walkthrough. Warm paper and near-black are plain,
 theme-matched surfaces.
 
 ## Landing narrative
 
-“Know where the work stands” leads the animated source flow. Support it with
-the approved promise and a plain explanation of how selected activity becomes
-a work record. Start with connected sources, then follow an illustrative login
-issue from its Slack report through an optional meeting and linked GitHub
-change. Distinguish the merge from release and customer verification. Show
-cited questions about personal and team activity, a daily update, and views for
-boards, customer context, calendar, and files. The agent handoff attributes the
-progress note to the agent. Describe applied record history and review exceptions together. Link to
-Security & privacy.
-Use-case links follow the walkthrough and precede the closing action.
+Use the selected “Context shouldn’t be a research project” opening. Explain the
+internal context problem, the shared-memory category and the difference from
+direct source connectors near the opening. Follow one failed backfill check
+through an internal decision to retain the old importer, an owner taking
+validation and a linked implementation merge. Keep the merge distinct from
+completed validation. Preserve the three-event walkthrough and current page
+structure; use-case links follow it and precede the closing action.
+
+People and agents use the same connected records, history and sources. Agent
+notes add attributed evidence on request or under a scoped reporting agreement.
+Describe applied history and review exceptions under current workspace policy.
+Customer preparation remains an additional use of the same memory. Screenshot
+captions must describe the actual captured UI, including the Northstar tour.
 
 The nine-source animation sits beside the hero copy, with the plain-language product
 introduction directly below. Use quiet curved paths and a slowly rotating wireframe record mesh;
@@ -37,7 +42,7 @@ only quiet static routes for reduced motion. Avoid continuous canvas rendering,
 blur filters and unrelated particles. Mobile stacks
 the diagram after the primary action without removing its source labels.
 
-The homepage pairs one compact agent setup card with the illustrative login
+The homepage pairs one compact agent setup card with the illustrative Acme importer
 handoff. Link to the original context, attribute the progress note to its agent,
 and give the next person or agent a concrete check with evidence. Keep the
 official client marks and the selectable setup command. The example sits beside
@@ -45,7 +50,7 @@ the introduction and setup at wide widths, then stacks before setup on phones.
 On narrow screens the command takes a full row and Copy stays at least 44px tall.
 The agents page gives the same command with an account prerequisite and a link to setup help.
 
-The login example keeps its source details visible alongside the answer on
+The importer example keeps its source details visible alongside the answer on
 desktop and stacked on mobile. Numbered references match the visible source
 list. Genuine screenshots from other sample records are framed as separate
 product views. Alternate copy and screenshots on desktop, and stack them on
@@ -63,7 +68,8 @@ below “Start free.”
 
 ## Evidence and motion
 
-The login issue is the shared illustrative example on the homepage and tour.
+The homepage uses the internal Acme importer/backfill illustration. The tour
+follows the Northstar handoff shown in the actual product screenshots.
 The Acme rollout supplies fictional context across connector and guide examples.
 Keep people, identifiers, records and outcomes coherent.
 Real captures may show a different named project; distinguish that screen from
@@ -123,8 +129,7 @@ directly to its source panel in Connections. Granola uses the [official spiral i
 Unimplemented integrations have no public listings or setup pages. The retired MCP guide and `/compare/jira` redirect to the integration directory. Retired `/compare/{hubspot,linear,notion}` URLs permanent-redirect to the matching integrations page.
 
 The old work-record route redirects to How it works and the old CRM routes
-redirect directly to Customer calls. The homepage explains an illustrative login
-issue; the tour follows the fictional Northstar handoff through real product
+redirect directly to Customer calls. The homepage explains an internal backfill problem and importer decision; the tour follows the fictional Northstar handoff through real product
 captures. The homepage hero’s
 secondary action opens the tour and provides a placement for a founder
 recording when one is available. Product
@@ -384,7 +389,7 @@ compact two-column directory that stacks on mobile. Planned support is
 subordinate and explicitly unavailable. Keep complete capture boundaries in
 native disclosures; do not use long connector introductions as directory copy.
 
-Agents follows one illustrative Northstar task from retrieved context to an
+Agents follows one illustrative Acme importer task from retrieved context to an
 attributed progress note, then offers one copyable setup command. Notes add evidence, not canonical changes. Manual commands, scopes and key details belong in `/help/agents` and machine
 setup documents. Show how external agents can read and contribute to Timeline.
 How it works follows one reported problem from capture to a linked task, a cited

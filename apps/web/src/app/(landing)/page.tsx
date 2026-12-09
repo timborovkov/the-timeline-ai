@@ -204,12 +204,14 @@ function ClaimScene() {
       <div className={styles.heroOpening}>
         <div className={styles.heroCopy}>
           <h1 id="claim-title" className={styles.heroTitle}>
-            Know where the work stands.
+            {PRODUCT_POSITIONING.headline}
           </h1>
           <div className={styles.heroSupporting}>
             <div>
-              <p className={styles.heroIntro}>{PRODUCT_POSITIONING.promise}</p>
-              <p className={styles.heroMechanism}>{HERO_INTRO}</p>
+              <p>{PRODUCT_POSITIONING.audience}</p>
+              <p className={styles.heroIntro}>{HERO_INTRO}</p>
+              <p className={styles.heroMechanism}>{PRODUCT_POSITIONING.summary}</p>
+              <p className={styles.heroMechanism}>{PRODUCT_POSITIONING.difference}</p>
             </div>
             <div>
               <div className={styles.heroActions}>
@@ -272,11 +274,11 @@ function UseCaseOverview() {
       data-use-case-overview
     >
       <h2 id="use-case-overview-title" className={styles.chooserHeading}>
-        Know what you can tell the customer.
+        One memory. Across people, tools and agent sessions.
       </h2>
       <p className={styles.overviewIntro}>
-        Before the next customer call, ask what engineering merged, what changed in scope and what
-        still needs checking. Follow the sources before you make a commitment.
+        Recover the internal decision behind a task, follow later progress, and see what remains
+        open. Your teammates and connected agents can use the same memory and inspect its sources.
       </p>
       <div className={styles.audienceRail}>
         {USE_CASES.map((useCase) => (
@@ -360,11 +362,11 @@ function TimelineScene() {
       <SceneHeading
         id="timeline-title"
         title={<>Follow the work as it changes.</>}
-        copy="One login issue goes from a report in chat to an investigation and a linked change. A call is one optional source."
+        copy="A backfill problem becomes a decision to retain the old importer, a validation task and a linked code change. A call is one optional source."
       />
       <div className={styles.timelineStage} data-home-panel-motion>
         <div className={styles.timelineHeader}>
-          <span>Login issue · Illustrative example</span>
+          <span>Acme rollout · Illustrative example</span>
           <span>{LOGIN_EVENTS.length} sources</span>
         </div>
         <ol className={styles.timelineList}>
@@ -419,19 +421,19 @@ function AgentScene() {
     <section className={styles.scene} aria-labelledby="agent-title">
       <div className={styles.agentLayout}>
         <div className={styles.agentIntro}>
-          <h2 id="agent-title">Your agents work from the same record.</h2>
+          <h2 id="agent-title">Your agents continue from the same memory.</h2>
           <p>
             Across time zones and sessions, coding and team agents read the decisions behind a task
             first, then leave an attributed handoff note for whoever picks up the work next.
           </p>
         </div>
         <figure className={styles.agentHandoff}>
-          <figcaption>Login issue · Illustrative handoff</figcaption>
+          <figcaption>Acme rollout · Illustrative handoff</figcaption>
           <ol>
             <li>
               <h3>Read the context</h3>
               <p>
-                Priya took the investigation in the{' '}
+                Priya took backfill validation in the{' '}
                 <a href={`#${loginSourceId('02')}`}>rollout review</a>. The linked{' '}
                 <a href={`#${loginSourceId('03')}`}>GitHub PR #482</a> later merged.
               </p>
@@ -439,19 +441,17 @@ function AgentScene() {
             <li id="login-agent-note">
               <h3>Report progress</h3>
               <blockquote>
-                “I signed in with a test account on staging. I left customer verification open.”
+                “The smoke check passed. I left backfill validation open for Priya.”
               </blockquote>
             </li>
             <li>
               <h3>Pick up the next check</h3>
-              <p className={styles.agentQuestion}>
-                “What should I check before telling the customer?”
-              </p>
+              <p className={styles.agentQuestion}>“Can we remove the old importer yet?”</p>
               <p>
-                Verify that <a href={`#${loginSourceId('03')}`}>PR #482</a> reached the customer’s
-                environment, then ask them to retry the login from the{' '}
-                <a href={`#${loginSourceId('01')}`}>Slack report</a>. The{' '}
-                <a href="#login-agent-note">agent’s note</a> only covers staging.
+                The <a href={`#${loginSourceId('01')}`}>Slack decision</a> keeps it until backfill
+                validation passes. <a href={`#${loginSourceId('03')}`}>PR #482</a> merged, but the{' '}
+                <a href="#login-agent-note">agent’s note</a> only reports a smoke check. Confirm
+                Priya’s validation result before removing it.
               </p>
             </li>
           </ol>
@@ -619,7 +619,7 @@ function CtaScene() {
     >
       <div className={styles.ctaInner}>
         <div className={styles.ctaCopy}>
-          <h2 id="cta-title">Start with the tools your team already uses.</h2>
+          <h2 id="cta-title">Start with a decision your team keeps explaining.</h2>
           <p>Connect a source and ask about the work happening there.</p>
         </div>
         <div className={styles.ctaActions}>

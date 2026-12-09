@@ -129,14 +129,16 @@ describe('TimelineFlowDiagram', () => {
     const timelineStamps = [...timelineStage.querySelectorAll('time')];
     expect(timelineStamps).toHaveLength(3);
     expect(timelineStamps.every((stamp) => stamp.hasAttribute('datetime'))).toBe(true);
-    expect(within(timelineStage).getByText('Login page reported broken')).toBeTruthy();
-    expect(within(timelineStage).getByText('Change linked to the login issue merges')).toBeTruthy();
+    expect(
+      within(timelineStage).getByText('Backfill check fails; keep the old importer'),
+    ).toBeTruthy();
+    expect(within(timelineStage).getByText('New importer implementation merges')).toBeTruthy();
 
     const workspaceRecords = screen.getByRole('list', {
       name: 'Example Timeline working context',
     });
     expect(within(workspaceRecords).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(workspaceRecords).getByText('Investigate the login issue')).toBeTruthy();
+    expect(within(workspaceRecords).getByText('Validate backfill')).toBeTruthy();
     expect(screen.getByText('Task boards · Customer context · Calendar · Files')).toBeTruthy();
 
     const assistantSurfaces = screen.getByRole('list', { name: 'Timeline assistant surfaces' });
@@ -146,8 +148,8 @@ describe('TimelineFlowDiagram', () => {
     expect(
       screen.getByText('Compatible agent clients · Claude · Codex · Any MCP client'),
     ).toBeTruthy();
-    expect(screen.getByText(/A linked change merged/)).toBeTruthy();
-    expect(container.querySelectorAll('[data-flow-citation]')).toHaveLength(2);
+    expect(screen.getByText(/The new implementation merged/)).toBeTruthy();
+    expect(container.querySelectorAll('[data-flow-citation]')).toHaveLength(3);
     expect(screen.getByText('Sources stay attached.')).toBeTruthy();
     expect(
       screen.getByText('History records applied changes. Exceptions go to review.'),

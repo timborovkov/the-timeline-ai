@@ -2,16 +2,16 @@ import type { PublicCanonicalPath } from '@/lib/public-site';
 
 export const PRODUCT_TOUR = {
   route: '/product-tour' as const satisfies PublicCanonicalPath,
-  seoTitle: 'Product tour: prepare a project handoff',
+  seoTitle: 'Product tour: shared work memory in practice',
   seoDescription:
     'Follow a Northstar project handoff: capture a changed plan, check the linked project and task, then ask for a brief with sources.',
   eyebrow: 'Product tour',
-  title: 'Hand over the work, with its history.',
+  title: 'Continue the work with its decisions and history.',
   summary:
-    'You’re taking over the Northstar pilot. A customer’s delay changed the plan, and the team agreed to keep a fallback. Find what the next owner needs without asking everyone to reconstruct it.',
+    'You’re taking over the Northstar pilot. Recover the team’s fallback decision, open the linked project and blocked task, then prepare a handoff from that shared context. The sources explain why the plan changed.',
   closingTitle: 'Try it with one project.',
   closingBody:
-    'Add the relevant conversations and documents, then ask what the next owner needs to know.',
+    'Start with one internal decision and its source. Ask why it was made and what remains open, then inspect the evidence. Connected agents can retrieve that same memory.',
   steps: [
     {
       index: '01',

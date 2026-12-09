@@ -72,13 +72,13 @@ export function UseCaseHubPage() {
           </section>
         ))}
         <p className={styles.sharedRecord}>
-          One work record, with source, time and visibility attached.
+          Shared work memory, with source, time and visibility attached.
         </p>
       </MarketingContainer>
 
       <MarketingCtaBand
         title="Start with the work you want to keep."
-        body="Connect a source and ask about the work happening there."
+        body="Choose one internal decision, capture its source, then ask why it was made and what remains open."
       />
     </main>
   );

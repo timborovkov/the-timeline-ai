@@ -79,8 +79,9 @@ export function ChooserScreen({
     <div>
       <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Start with one source</h1>
       <p className="mt-2 text-sm leading-6 text-fg-muted">
-        A Slack channel, Telegram group, brief, conversation, or company website. Bring in the
-        context; review the people, projects and tasks it suggests.
+        Choose a project’s Slack channel, Telegram group or existing brief. Capture a decision you
+        can verify, then ask why it was made and what remains open. You can also start with an email
+        or company website.
       </p>
       <div className="mt-8 flex flex-wrap border-b border-border" aria-label="Choose a source">
         {tabs.map((id) => {

@@ -25,9 +25,9 @@ export const PUBLIC_DEMO_STORY = {
         time: '9:14 AM',
         source: 'Slack / #acme-rollout',
         shortSource: 'Slack',
-        title: 'Login page reported broken',
+        title: 'Backfill check fails; keep the old importer',
         detail:
-          'The report can become a task with the Slack message attached. Nobody has taken ownership yet.',
+          'The team agrees to keep the old importer until backfill validation passes. The failed check can become a task; nobody has taken ownership yet.',
       },
       {
         id: '02',
@@ -36,9 +36,9 @@ export const PUBLIC_DEMO_STORY = {
         time: '11:40 AM',
         source: 'Meeting / rollout review',
         shortSource: 'Meeting',
-        title: 'Priya takes the investigation',
+        title: 'Priya takes backfill validation',
         detail:
-          'Priya says she’ll investigate Friday. That gives the task a proposed owner and a planned date.',
+          'Priya says she’ll run the remaining validation on Friday. The task now has a proposed owner and a planned date.',
       },
       {
         id: '03',
@@ -47,9 +47,9 @@ export const PUBLIC_DEMO_STORY = {
         time: '3:22 PM',
         source: 'GitHub / PR #482',
         shortSource: 'GitHub',
-        title: 'Change linked to the login issue merges',
+        title: 'New importer implementation merges',
         detail:
-          'The pull request names the login issue. Release and customer verification are still open.',
+          'PR #482 implements the new importer and links the validation work. The merge records implementation progress; completed backfill validation still needs its own evidence.',
       },
     ],
     flow: {
@@ -76,18 +76,19 @@ export const PUBLIC_DEMO_STORY = {
       workspaceRecords: [
         {
           type: 'Task',
-          title: 'Investigate the login issue',
-          detail: 'Priya Shah · Investigation planned for Friday',
-          state: 'Release and customer verification open',
+          title: 'Validate backfill',
+          detail: 'Priya Shah · Validation planned for Friday',
+          state: 'Implementation merged; validation still open',
         },
       ],
       workspaceViews: ['Task boards', 'Customer context', 'Calendar', 'Files'],
       agent: {
         surfaces: ['Web', 'Slack', 'Telegram', 'Own agent via MCP'],
         clients: ['Claude', 'Codex', 'Any MCP client'],
-        question: 'What changed with the login issue?',
-        answer: 'Priya took the investigation [02]. A linked change merged [03].',
-        conflict: 'Check release and verify the result with the customer.',
+        question: 'Why are we keeping the old importer, and what remains open?',
+        answer:
+          'Keep it until backfill validation passes [01]. Priya planned that check [02]. The new implementation merged [03].',
+        conflict: 'The merge does not complete validation. Inspect the remaining check.',
       },
     },
   },
@@ -133,18 +134,18 @@ export const PUBLIC_DEMO_STORY = {
       diagram: {
         question: 'What shipped for the Acme rollout?',
         records: [
-          { label: 'PR #482', detail: 'Migration callback approved', time: '14:08' },
+          { label: 'PR #482', detail: 'New importer approved', time: '14:08' },
           { label: 'CI #1602', detail: 'Integration suite passed', time: '14:31' },
           { label: 'v2.8.0', detail: 'GitHub release published', time: '15:06' },
         ],
         answer:
-          'GitHub release v2.8.0 published the Acme migration callback after review approval and a passing integration workflow.',
+          'GitHub release v2.8.0 published the Acme importer after review approval and a passing integration workflow.',
         citations: ['PR #482', 'Workflow #1602', 'Release v2.8.0'],
       },
       scenario: {
         title: 'A release note gains its missing middle',
         situation:
-          'The Acme migration callback begins as planned work, changes during review, passes CI, and appears in a GitHub release. The tag alone cannot explain the verification path.',
+          'The Acme importer begins as planned work, changes during review, passes CI, and appears in a GitHub release. The tag alone cannot explain the verification path.',
         chronology: [
           'Timeline records PR #482, its review summary, and its review conversation.',
           'The merge and CI #1602 show when implementation and verification happened.',
@@ -158,18 +159,18 @@ export const PUBLIC_DEMO_STORY = {
       diagram: {
         question: 'Why is the Acme rollout still waiting?',
         records: [
-          { label: 'ENG-241', detail: 'SSO validation raised to urgent', time: 'Mon' },
+          { label: 'ENG-241', detail: 'backfill validation raised to urgent', time: 'Mon' },
           { label: 'Issue comment', detail: 'Test tenant needs one more run', time: 'Tue' },
           { label: 'Project update', detail: 'Friday review remains the target', time: 'Wed' },
         ],
         answer:
-          'The Acme rollout is waiting on SSO validation: ENG-241 is urgent, and the test tenant needs another run before Friday’s review.',
+          'The Acme rollout is waiting on backfill validation: ENG-241 is urgent, and the test tenant needs another run before Friday’s review.',
         citations: ['ENG-241', 'Issue comment', 'Project update'],
       },
       scenario: {
         title: 'A status change gets a reason',
         situation:
-          'The Acme rollout date holds while an urgent SSO issue needs another validation run. The status update needs the cause, not a list of changed fields.',
+          'The Acme rollout date holds while an urgent backfill issue needs another validation run. The status update needs the cause, not a list of changed fields.',
         chronology: [
           'Timeline records ENG-241 state, priority, assignee, and comment context.',
           'The Acme rollout project update lands in the same chronology as the issue evidence.',
@@ -221,20 +222,20 @@ export const PUBLIC_DEMO_STORY = {
         question: 'Why is the Acme rollout marked at risk?',
         records: [
           { label: 'Acme launch board', detail: 'Owner changed to Priya Shah', time: '08:42' },
-          { label: 'SSO subitem', detail: 'Test-tenant validation blocked', time: '09:17' },
+          { label: 'backfill subitem', detail: 'Test-tenant validation blocked', time: '09:17' },
           { label: 'Rollout WorkDoc', detail: 'Staged-cohort fallback added', time: '12:06' },
         ],
         answer:
-          'The Acme rollout is at risk because SSO validation blocks activation; Priya Shah owns the Friday review and the WorkDoc records a staged-cohort fallback.',
-        citations: ['Launch board', 'SSO subitem', 'Rollout WorkDoc'],
+          'The Acme rollout is at risk because backfill validation blocks activation; Priya Shah owns the Friday review and the WorkDoc records a staged-cohort fallback.',
+        citations: ['Launch board', 'backfill subitem', 'Rollout WorkDoc'],
       },
       scenario: {
         title: 'A board row becomes a traceable operating story',
         situation:
-          'The Acme launch record changes owner while a nested SSO subitem describes the blocker and a WorkDoc revises the fallback. The status column alone misses the connection.',
+          'The Acme launch record changes owner while a nested backfill subitem describes the blocker and a WorkDoc revises the fallback. The status column alone misses the connection.',
         chronology: [
           'Timeline records the launch-board schema and record changes with their human labels.',
-          'The SSO subitem and its updates remain connected to the selected parent board.',
+          'The backfill subitem and its updates remain connected to the selected parent board.',
           'The rollout WorkDoc joins the evidence sequence and supports the final answer.',
         ],
         result:
@@ -305,7 +306,7 @@ export const PUBLIC_DEMO_STORY = {
         {
           provider: 'Linear',
           stamp: 'Tue / 10:20',
-          signal: 'ENG-241 moves to urgent while SSO validation continues.',
+          signal: 'ENG-241 moves to urgent while backfill validation continues.',
         },
         {
           provider: 'GitHub',
@@ -315,13 +316,13 @@ export const PUBLIC_DEMO_STORY = {
         {
           provider: 'Slack',
           stamp: 'Thu / 16:10',
-          signal: 'The broad rollout remains held for Friday’s SSO review.',
+          signal: 'The broad rollout remains held for Friday’s backfill review.',
         },
       ],
       chronology: ['Blocker escalated', 'Code merged', 'Rollout held'],
-      answerTitle: 'Implementation merged; the rollout is still waiting on SSO.',
+      answerTitle: 'Implementation merged; the rollout is still waiting on backfill.',
       answerBody:
-        'PR #482 merged with passing checks, but ENG-241 still needs another SSO validation run before Friday’s review. The evidence supports implementation completion, not broad-release readiness.',
+        'PR #482 merged with passing checks, but ENG-241 still needs another backfill validation run before Friday’s review. The evidence supports implementation completion, not broad-release readiness.',
       citations: ['01', '02', '03'],
     },
     sentryIncident: {
@@ -331,7 +332,7 @@ export const PUBLIC_DEMO_STORY = {
         {
           provider: 'GitHub',
           stamp: '14:05',
-          signal: 'Release v2.8.0 containing the migration callback is published.',
+          signal: 'Release v2.8.0 containing the new importer is published.',
         },
         {
           provider: 'Sentry',

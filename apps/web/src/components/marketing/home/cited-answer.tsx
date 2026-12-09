@@ -6,21 +6,22 @@ export function CitedAnswer() {
     <div className={styles.answerLayout} data-home-panel-motion>
       <article className={styles.answerWindow}>
         <div className={styles.answerBar}>
-          <span>/ask / Login issue</span>
+          <span>/ask / Acme rollout</span>
           <span>{LOGIN_EVENTS.length} sources linked</span>
         </div>
         <div className={styles.question}>
           <span>You</span>
-          <p>What changed with the login issue, and what still needs checking?</p>
+          <p>Why are we keeping the old importer, and what remains open?</p>
         </div>
         <div className={styles.answerBody}>
           <span>Timeline</span>
-          <h3>A linked change merged. The customer outcome still needs checking.</h3>
+          <h3>The new importer merged. Backfill validation is still open.</h3>
           <p>
-            Slack reported the login problem <Citation id="01" label="Slack report" />. Priya
-            planned to investigate Friday <Citation id="02" label="rollout review meeting" />. The
-            linked pull request merged <Citation id="03" label="GitHub pull request" />. Check
-            whether the change shipped and whether the customer can log in.
+            The team agreed to keep the old importer until backfill validation passes
+            <Citation id="01" label="Slack decision" />. Priya planned that check for Friday
+            <Citation id="02" label="rollout review meeting" />. The new implementation merged
+            <Citation id="03" label="GitHub pull request" />. Completed validation still needs its
+            own evidence.
           </p>
         </div>
         <div className={styles.answerFooter}>

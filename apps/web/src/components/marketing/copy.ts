@@ -15,9 +15,9 @@ export const FIRST_RUN_STEPS = [
   },
   {
     index: '02',
-    title: 'Bring something in',
+    title: 'Add one project source',
     detail:
-      'Start with a document, website or forwarded email. You can also connect a relevant Slack channel or Telegram group from Sources.',
+      'Start with an existing project document or connect its Slack channel or Telegram group from Sources. Choose a decision you can verify.',
   },
   {
     index: '03',
@@ -31,7 +31,6 @@ export const FIRST_RUN_NOTE =
   'A linked Slack channel or Telegram group captures the conversation. Plain-text questions in a direct chat ask the agent; explicit notes and supported media can still be captured.';
 
 export const USE_CASE_NAV_ITEMS = [
-  { href: '/use-cases/customer-context', label: 'Customer calls' },
   { href: '/use-cases/team-daily-log', label: 'Catching up' },
   { href: '/use-cases/communication-trail', label: 'Decisions' },
   { href: '/use-cases/task-board', label: 'Follow-ups' },
@@ -39,6 +38,7 @@ export const USE_CASE_NAV_ITEMS = [
     href: '/use-cases/onboarding-and-repeat-questions',
     label: 'Handoffs',
   },
+  { href: '/use-cases/customer-context', label: 'Customer context' },
 ] as const;
 
 export const COMPARE_NAV_ITEMS = [
@@ -81,6 +81,6 @@ export const TIMELINE_AGENT_SETUP_COMMAND = 'Set up The Timeline - https://theti
 
 export const AGENT_SETUP_CARD = {
   kicker: 'For agents',
-  title: 'Give your agents the context to pick up work.',
-  body: 'Agents can read permitted workspace context and record their progress as attributed notes.',
+  title: 'Stop making every agent reconstruct the work.',
+  body: 'Connect your agent to the decisions, progress and history your team has captured. With capture permission, it can leave an attributed handoff when asked.',
 } as const;

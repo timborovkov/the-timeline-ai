@@ -7,21 +7,21 @@ export function AgentLoopDiagram() {
   return (
     <MotionFigure className={styles.figure} data-agent-loop aria-labelledby="agent-loop-title">
       <h2 id="agent-loop-title">Context goes in. Progress comes back.</h2>
-      <p className={styles.subject}>Northstar pilot · Illustrative example</p>
+      <p className={styles.subject}>Acme rollout · Illustrative example</p>
       <section className={styles.read} aria-labelledby="agent-loop-read">
         <h3 id="agent-loop-read">Agents read Timeline</h3>
         <dl>
           <div>
             <dt>Decision</dt>
-            <dd>Keep the CSV fallback until field mapping is confirmed.</dd>
+            <dd>Keep the old importer until backfill validation passes.</dd>
           </div>
           <div>
             <dt>Owner</dt>
-            <dd>Mika owns pilot-export validation.</dd>
+            <dd>Priya owns backfill validation.</dd>
           </div>
           <div>
             <dt>Sources</dt>
-            <dd>Customer email, handoff call and voice memo.</dd>
+            <dd>Internal decision, validation task and linked pull request.</dd>
           </div>
         </dl>
       </section>
@@ -31,9 +31,7 @@ export function AgentLoopDiagram() {
       </div>
       <section className={styles.write} aria-labelledby="agent-loop-write">
         <h3 id="agent-loop-write">Agents write into Timeline</h3>
-        <blockquote>
-          “Checked the sample export. Field-mapping confirmation is still needed before validation.”
-        </blockquote>
+        <blockquote>“Smoke check passed. Backfill validation is still open.”</blockquote>
         <p>
           <Link2 size={16} aria-hidden="true" /> Agent progress note · Source attached
         </p>

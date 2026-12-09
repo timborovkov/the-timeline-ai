@@ -10,7 +10,7 @@ import {
   type PublicDocument,
 } from '@/lib/public-site/types';
 
-const REVIEW_DATE = '2026-11-24' as const;
+const REVIEW_DATE = '2026-12-08' as const;
 
 function worksWithCapability(tool: WorksWithTool): PublicCapabilityState {
   const provider = NATIVE_INGESTION_PROVIDERS.find((slug) => slug === tool.slug);

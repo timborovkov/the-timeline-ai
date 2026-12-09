@@ -33,7 +33,7 @@ describe('llms text files', () => {
     const text = buildLlmsTxt();
 
     expect(text).toContain('# The Timeline');
-    expect(text).toContain('> The Timeline');
+    expect(text).toContain('> Shared work memory');
     expect(text).toContain('## Start here');
     expect(text).toContain('Researching Timeline');
     expect(text).toContain('Connecting an agent to an existing account');
@@ -146,20 +146,20 @@ describe('llms text files', () => {
 
   it('tracks machine-document changes in their registry dates', () => {
     expect(PUBLIC_DOCUMENT_REGISTRY.get('/llms-full.txt')?.dates).toEqual({
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-12-08',
+      reviewed: '2026-12-08',
     });
     expect(PUBLIC_DOCUMENT_REGISTRY.get('/sitemap.xml')?.dates).toEqual({
       modified: '2026-11-03',
       reviewed: '2026-11-03',
     });
     expect(PUBLIC_DOCUMENT_REGISTRY.get('/agents/setup.md')?.dates).toEqual({
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-12-08',
+      reviewed: '2026-12-08',
     });
     expect(PUBLIC_DOCUMENT_REGISTRY.get('/agents/SKILL.md')?.dates).toEqual({
-      modified: '2026-11-07',
-      reviewed: '2026-11-07',
+      modified: '2026-12-08',
+      reviewed: '2026-12-08',
     });
   });
 
@@ -182,7 +182,7 @@ describe('llms text files', () => {
     const full = buildLlmsFullTxt({ siteUrl: 'https://thetimeline.cc' });
 
     for (const text of [compact, full]) {
-      expect(text).toContain('shared work record for teams and their AI agents');
+      expect(text).toContain('Shared work memory for small remote teams and their AI agents');
       expect(text).toContain('within each configured source’s scope');
       expect(text).toContain('read a daily update');
       expect(text).toMatch(/citation|cite the source/iu);

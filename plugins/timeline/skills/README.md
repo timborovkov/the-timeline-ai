@@ -1,6 +1,6 @@
 # Timeline agent skill
 
-The `timeline` skill teaches agents how to use Timeline's MCP tools as cited workspace memory. Installing the plugin is the easiest route because it adds the skill and hosted MCP connection together.
+The `timeline` skill teaches agents to retrieve shared work memory: internal decisions, project progress, related records and source history. Timeline maintains that context across captured sources; the agent selects what matters to its current task. Installing the plugin is the easiest route because it adds the skill and hosted MCP connection together.
 
 The bundled Codex and Claude Code connections use Timeline's OAuth flow. On first connection, a compatible host opens Timeline in the browser: sign in, choose the team to share, review the requested scopes, and approve or deny access. The default grant is `read` plus `capture`. `read` follows that member's visibility in the selected team, including private and specifically shared items the member can access. `capture` is on by default so `timeline.remember` can store cited evidence; uncheck it for a read-only grant. The optional `agent:ask` scope enables paid, proposal-only Timeline agent turns and is never implied by `read` or `capture`; only a current team owner or admin can grant it, and demotion invalidates it.
 

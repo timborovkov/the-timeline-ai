@@ -46,7 +46,7 @@ export function IntegrationDirectory() {
         <MarketingContainer className={styles.directory}>
           <header className={styles.header}>
             <div>
-              <h1 className={styles.title}>Your tools. One work record.</h1>
+              <h1 className={styles.title}>Your team’s tools. Shared work memory.</h1>
               <p>
                 Connect the channels and tools you want included. Supported activity arrives
                 automatically within each connection’s scope. Add a note or document whenever it
