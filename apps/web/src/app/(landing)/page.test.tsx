@@ -31,7 +31,6 @@ describe('LandingPage', () => {
     expect(html).toContain('href="/cookies"');
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain('Context shouldn’t be a research project.');
-    expect(html).toContain('Shared work memory for small remote teams and their AI agents.');
 
     const scenes = [
       '01-claim',
@@ -204,9 +203,7 @@ describe('LandingPage', () => {
     const { container } = render(<LandingPage />);
     const intake = container.querySelector('[data-scene="02-intake"]');
     const answer = container.querySelector('[data-scene="04-ask"]');
-    expect(intake?.querySelector('h2')?.textContent).toBe(
-      'Work happens across tools. Keeping up should be easier.',
-    );
+    expect(intake?.querySelector('h2')?.textContent).toBe('Start with the tools you use.');
     expect(answer?.querySelector('h2')?.textContent).toBe('Ask where things stand.');
     expect(
       intake?.querySelectorAll('ul[aria-label="Ways to send work to Timeline"] > li'),
@@ -243,8 +240,7 @@ describe('LandingPage', () => {
 
     expect(html).toContain('Ask where things stand.');
     expect(html).toContain('Choose which channels and sources to connect.');
-    expect(html).toContain('Turn conversations into shared context.');
-    expect(html).toContain('ready to find and use in answers, with its source attached');
+    expect(html).toContain('Keep the transcript and original audio together.');
     expect(html).toContain('Telegram');
     expect(html).toContain('Email forwarding');
     expect(html).not.toContain('Connected tools');
@@ -269,13 +265,11 @@ describe('LandingPage', () => {
   it('renders the product, problem, workflow, and trust contract without implying passive capture', () => {
     const html = renderToStaticMarkup(<LandingPage />);
 
-    expect(html).toContain('Shared work memory for small remote teams and their AI agents.');
     expect(html).toContain('Start with a decision your team keeps explaining.');
     expect(html).toContain('Connect a source and ask about the work happening there.');
-    expect(html).toContain('A call is one optional source.');
     expect(html).toContain('Follow the work as it changes.');
     expect(html).toContain('Search by person, project or source.');
-    expect(html).toContain('What did I work on this week?');
+    expect(html).toContain('Connectors give your agent sources to investigate.');
     expect(html).toContain('Why are we keeping the old importer, and what remains open?');
     expect(html).toContain('source-available GitHub repo');
     expect(html).toContain('managed on-premise deployment');
