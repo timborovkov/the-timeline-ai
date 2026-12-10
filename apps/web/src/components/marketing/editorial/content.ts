@@ -179,12 +179,12 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
   {
     slug: 'search-slack-and-google-drive-together',
     route: '/guides/search-slack-and-google-drive-together',
-    title: 'Find the decision behind a Google Doc',
+    title: 'Recover the decision behind a project document',
     shortTitle: 'Search Slack and Drive together',
     summary:
-      'Ask across captured Slack conversations and Drive changes to understand what changed in a document and why.',
+      'Use captured Slack discussions and supported Drive changes to recover the team’s decision, its reason and what changed later.',
     machineSummary:
-      'Ask across captured Slack conversations and Drive changes to understand what changed in a document and why.',
+      'Use captured Slack discussions and supported Drive changes to recover the team’s decision, its reason and what changed later.',
     topics: ['cross-tool search', 'Slack search', 'Google Drive search', 'cited answers'],
     nativeConnectors: ['Slack', 'Google Drive'],
     answer: {
@@ -274,8 +274,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       },
     ],
     cta: {
-      title: 'Start with one piece of work.',
-      body: 'Connect a source or add a note, then ask about a real project.',
+      title: 'Try it on one internal decision.',
+      body: 'Connect a relevant channel and supported Drive source. Check that the needed changes are captured; upload an existing reference directly when it is missing. Ask why the decision changed and inspect the sources.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -284,12 +284,12 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
   {
     slug: 'weekly-engineering-updates-from-slack-linear-and-github',
     route: '/guides/weekly-engineering-updates-from-slack-linear-and-github',
-    title: 'Write a weekly update from the work itself',
+    title: 'Write an engineering update from the work itself',
     shortTitle: 'Build engineering updates',
     summary:
-      'Bring the issue, pull request and team discussion together in a short account of progress, blockers and next steps.',
+      'Bring internal discussion, issue movement and implementation evidence together to explain progress, blockers and the next step.',
     machineSummary:
-      'Bring the issue, pull request and team discussion together in a short account of progress, blockers and next steps.',
+      'Bring internal discussion, issue movement and implementation evidence together to explain progress, blockers and the next step.',
     topics: ['project update', 'engineering status', 'project reporting', 'delivery evidence'],
     nativeConnectors: ['Slack', 'Linear', 'GitHub'],
     answer: {
@@ -334,7 +334,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
         {
           provider: 'Linear',
           stamp: 'Tue / 10:20',
-          signal: 'ENG-241 moves to urgent while SSO validation continues.',
+          signal: 'ENG-241 moves to urgent while backfill validation continues.',
         },
         {
           provider: 'GitHub',
@@ -344,13 +344,13 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
         {
           provider: 'Slack',
           stamp: 'Thu / 16:10',
-          signal: 'The broad rollout remains held for Friday’s SSO review.',
+          signal: 'The broad rollout remains held for Friday’s backfill review.',
         },
       ],
       chronology: ['Blocker escalated', 'Code merged', 'Rollout held'],
-      answerTitle: 'Implementation merged; the rollout is still waiting on SSO.',
+      answerTitle: 'Implementation merged; the rollout is still waiting on backfill.',
       answerBody:
-        'PR #482 merged with passing checks, but ENG-241 still needs another SSO validation run before Friday’s review. The evidence supports implementation completion, not broad-release readiness.',
+        'PR #482 merged with passing checks, but ENG-241 still needs another backfill validation run before Friday’s review. The evidence supports implementation completion, not broad-release readiness.',
       citations: ['01', '02', '03'],
     },
     boundaries: [],
@@ -380,8 +380,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       },
     ],
     cta: {
-      title: 'Start with one piece of work.',
-      body: 'Connect a source or add a note, then ask about a real project.',
+      title: 'Ask what changed on one project.',
+      body: 'Capture the relevant internal discussion and delivery activity, ask about a specific date range, then check the sources behind the next action.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -390,12 +390,12 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
   {
     slug: 'connect-sentry-incidents-to-releases-discussions-and-fixes',
     route: '/guides/connect-sentry-incidents-to-releases-discussions-and-fixes',
-    title: 'Connect an incident to the response and follow-up',
+    title: 'Keep the incident, response and follow-up connected',
     shortTitle: 'Connect incidents to releases and fixes',
     summary:
-      'Bring a Sentry issue, release activity and the response discussion into one account of what happened.',
+      'Recover the internal response to an incident from selected Sentry, GitHub and Slack activity, with decisions and remaining checks tied to sources.',
     machineSummary:
-      'Bring a Sentry issue, release activity and the response discussion into one account of what happened.',
+      'Recover the internal response to an incident from selected Sentry, GitHub and Slack activity, with decisions and remaining checks tied to sources.',
     topics: ['incident timeline', 'Sentry release', 'root cause evidence', 'post-incident review'],
     nativeConnectors: ['Sentry', 'GitHub', 'Slack'],
     answer: {
@@ -436,7 +436,7 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
         {
           provider: 'GitHub',
           stamp: '14:05',
-          signal: 'Release v2.8.0 containing the migration callback is published.',
+          signal: 'Release v2.8.0 containing the new importer is published.',
         },
         {
           provider: 'Sentry',
@@ -486,8 +486,8 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
       },
     ],
     cta: {
-      title: 'Start with one piece of work.',
-      body: 'Connect a source or add a note, then ask about a real project.',
+      title: 'Keep the context for the next investigation.',
+      body: 'Use one captured incident and its response discussion. Ask what happened, what the team tried and what still needs checking.',
       label: 'Start free',
       href: '/sign-up',
     },

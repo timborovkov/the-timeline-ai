@@ -9,7 +9,7 @@ export const FAQ_PUBLIC_DOCUMENTS = definePublicDocuments('faq', [
     title: FAQ_HUB.seoTitle,
     description: FAQ_HUB.seoDescription,
     indexability: 'index',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'monthly', priority: 0.6 },
     structuredData: [

@@ -8,7 +8,7 @@ export function ConnectorPreview({ connector }: { connector: ConnectorContent })
   return (
     <figure className={styles.preview}>
       <div className={styles.previewHeader}>
-        <p>{connector.name}, in the work record</p>
+        <p>{connector.name}, in your team’s shared memory</p>
         <GitMerge size={22} aria-hidden="true" />
       </div>
       <IntegrationSourceFeed records={connector.diagram.records} />

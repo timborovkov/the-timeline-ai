@@ -65,13 +65,13 @@ export const USE_CASES: readonly UseCaseContent[] = [
     slug: 'team-daily-log',
     route: '/use-cases/team-daily-log',
     navLabel: 'Catching up',
-    cardTitle: 'Catch up on what changed',
+    cardTitle: 'Catching up',
     cardBody: 'A daily update for the workspace, written from what the team said and shipped.',
     seoTitle: 'Team daily log, written from your conversations',
     seoDescription:
       'A daily update for your workspace: who did what, what was decided and what’s blocked, written from what the team said and shipped, with links to supporting sources.',
     eyebrow: 'Use case · Catching up',
-    title: 'Catch up on what changed.',
+    title: 'Catch up on what changed while you were away.',
     summary:
       'Read highlights and follow-ups from captured activity, then ask about a project, customer or time window.',
     howItWorks: [
@@ -89,9 +89,9 @@ export const USE_CASES: readonly UseCaseContent[] = [
     example: {
       label: 'Example',
       lines: [
-        'MERGED: Migration callback (GitHub · PR #482).',
-        'DECIDED: Onboarding copy approved (Slack · #acme-rollout).',
-        'BLOCKED: SSO validation before launch (Meeting · launch review).',
+        'MERGED: New importer (GitHub · PR #482).',
+        'DECIDED: Keep the old importer until validation passes (Slack · #acme-rollout).',
+        'BLOCKED: backfill validation before launch (Meeting · launch review).',
       ],
     },
     faqs: [
@@ -140,15 +140,17 @@ export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'communication-trail',
     route: '/use-cases/communication-trail',
-    navLabel: 'Decisions',
-    cardTitle: 'Recover a decision',
-    cardBody: 'Find what was agreed, by whom and where, across chat, email and calls.',
+    navLabel: 'Decisions and their history',
+    cardTitle: 'Decisions and their history',
+    cardBody:
+      'Recover an internal decision, its reason and the later conversation that changed it.',
     seoTitle: 'A communication trail across chat, email and calls',
     seoDescription:
       'Find an agreement across chat, email and calls without retracing every conversation.',
     eyebrow: 'Use case · Decisions',
-    title: 'Recover a decision and what changed it.',
-    summary: 'Find an agreement across chat, email and calls without retracing every conversation.',
+    title: 'Recover the decision and what changed it.',
+    summary:
+      'Find the team’s reasoning across selected conversations and documents, with sources you can inspect.',
     howItWorks: [
       'Ask in the web app, Slack or Telegram about the agreement and any later change.',
       'Open the web answer to inspect source citations. Chat replies are compact; access follows the identity and conversation where you ask.',
@@ -285,7 +287,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
     seoDescription:
       'A first report can suggest a task. Later evidence can suggest an owner, planned date or status change. Kanban and list views included.',
     eyebrow: 'Use case · Follow-ups',
-    title: 'Follow through on commitments.',
+    title: 'Keep the reason and next step with the task.',
     summary:
       'A reported problem becomes a task. Later messages can update the owner, date or status, with the source kept in its history.',
     howItWorks: [
@@ -346,22 +348,23 @@ export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'onboarding-and-repeat-questions',
     route: '/use-cases/onboarding-and-repeat-questions',
-    navLabel: 'Handoffs',
-    cardTitle: 'Hand over work',
-    cardBody: 'Get the current state, reasons and next steps when you join ongoing work.',
+    navLabel: 'Handoffs and repeat questions',
+    cardTitle: 'Handoffs and repeat questions',
+    cardBody:
+      'Give the next teammate or connected agent the decision, progress and remaining work.',
     seoTitle: 'Pick up work with its context',
     seoDescription:
       'Prepare a handover with the current project state, decisions, customer commitments and open work.',
     eyebrow: 'Use case · Handoffs',
-    title: 'Hand over work with its context.',
+    title: 'Pick up the work with its context.',
     summary:
-      'Recover the decision, open questions and next step when taking over work, with links to the original sources.',
+      'Help the next teammate or connected agent recover what was decided, what changed and what remains open.',
     howItWorks: [
       'Ask for a handoff brief for one project: decisions, current state, blockers, owners and commitments.',
       'Open the sources for consequential claims. The incoming owner can check what is settled, what changed and what still needs confirmation.',
     ],
     whoItsFor:
-      'Frontline staff on Telegram, client teams at agencies and consultancies, and anyone joining a project mid-flight.',
+      'Small remote teams handing work between people, time zones and connected agents. Customer handoffs are another use of the same memory.',
     example: {
       label: 'Project handover',
       title: 'What do I need to continue the customer pilot?',
@@ -418,10 +421,10 @@ export const USE_CASE_HUB = {
   route: '/use-cases' as const satisfies PublicCanonicalPath,
   seoTitle: 'Use cases',
   seoDescription:
-    'Turn connected sources into a work record, daily updates, customer context and task boards. See how teams keep up with work in The Timeline.',
-  title: 'Keep up with the work that matters.',
+    'Use shared work memory to recover decisions, catch up, continue tasks and hand work between teammates and agents. Explore practical jobs.',
+  title: 'Keep the context useful as work moves on.',
   summary:
-    'The Timeline turns context from your tools and sources into a connected work record. Here’s what teams do with it.',
+    'Selected internal discussions, documents and tool activity become shared work memory. Use it to recover the reasoning and continue the work.',
   directoryHeading: 'What do you need to move forward?',
   directoryBody: 'Start with the job. Each view keeps the evidence connected.',
 } as const;

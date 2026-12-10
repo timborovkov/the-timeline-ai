@@ -1,26 +1,34 @@
 import styles from '@/app/(landing)/home.module.css';
+import trace from '@/components/marketing/home/cited-answer.module.css';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
+
 const LOGIN_EVENTS = PUBLIC_DEMO_STORY.landing.events;
+type SourceId = (typeof LOGIN_EVENTS)[number]['id'];
+
+function evidenceId(id: SourceId) {
+  return `answer-evidence-${id}`;
+}
+
 export function CitedAnswer() {
   return (
-    <div className={styles.answerLayout} data-home-panel-motion>
+    <div className={`${styles.answerLayout} ${trace.example}`} data-home-panel-motion>
       <article className={styles.answerWindow}>
         <div className={styles.answerBar}>
-          <span>/ask / Login issue</span>
+          <span>/ask / Acme rollout</span>
           <span>{LOGIN_EVENTS.length} sources linked</span>
         </div>
         <div className={styles.question}>
           <span>You</span>
-          <p>What changed with the login issue, and what still needs checking?</p>
+          <p>Why are we keeping the old importer, and what remains open?</p>
         </div>
         <div className={styles.answerBody}>
           <span>Timeline</span>
-          <h3>A linked change merged. The customer outcome still needs checking.</h3>
+          <h3>The new importer merged. Backfill validation is still open.</h3>
           <p>
-            Slack reported the login problem <Citation id="01" label="Slack report" />. Priya
-            planned to investigate Friday <Citation id="02" label="rollout review meeting" />. The
-            linked pull request merged <Citation id="03" label="GitHub pull request" />. Check
-            whether the change shipped and whether the customer can log in.
+            The team agreed to keep the old importer until backfill validation passes
+            <Citation id="01" label="Slack decision" />. Priya planned that check for Friday
+            <Citation id="02" label="rollout review meeting" />. The new code merged
+            <Citation id="03" label="GitHub pull request" />.
           </p>
         </div>
         <div className={styles.answerFooter}>
@@ -35,9 +43,15 @@ export function CitedAnswer() {
         </header>
         <ol>
           {LOGIN_EVENTS.map((event) => (
-            <li key={event.id}>
+            <li
+              key={event.id}
+              id={evidenceId(event.id)}
+              data-source={event.id}
+              tabIndex={-1}
+              className={trace.evidence}
+            >
               <div className={styles.sourceCard}>
-                <span>[{event.id}]</span>
+                <span className={trace.sourceNumber}>[{event.id}]</span>
                 <strong>{event.title}</strong>
                 <small>
                   {event.shortSource} / {event.day} {event.time}
@@ -51,13 +65,14 @@ export function CitedAnswer() {
     </div>
   );
 }
-function Citation({ id, label }: { id: string; label: string }) {
+
+function Citation({ id, label }: { id: SourceId; label: string }) {
   return (
-    <span className={styles.citation}>
+    <a href={`#${evidenceId(id)}`} className={styles.citation} data-source={id}>
       <span aria-hidden="true">[{id}]</span>
       <span className="sr-only">
         Source {id}: {label}
       </span>
-    </span>
+    </a>
   );
 }

@@ -28,8 +28,8 @@ export function SlackChooserPanel({
       <div>
         <h2 className="text-sm font-semibold">Connect a Slack channel</h2>
         <p className="mt-1 text-[13px] leading-5 text-fg-muted">
-          Install Timeline in Slack, bind one channel, and send a message. The work record opens
-          when that evidence lands.
+          Install Timeline in Slack, bind one channel, and send a message. Your captured context
+          opens when that evidence lands.
         </p>
       </div>
       <Button type="button" variant="outline" disabled={pending || !onSlack} onClick={onSlack}>
@@ -55,8 +55,8 @@ export function TelegramChooserPanel({
       <div>
         <h2 className="text-sm font-semibold">Link a Telegram group</h2>
         <p className="mt-1 text-[13px] leading-5 text-fg-muted">
-          Generate a group link token, add the bot, then send a message. The work record opens when
-          that evidence lands.
+          Generate a group link token, add the bot, then send a message. Your captured context opens
+          when that evidence lands.
         </p>
       </div>
       <GenerateGroupTokenForm botUsername={telegramBotUsername} />

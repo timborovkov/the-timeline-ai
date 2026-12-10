@@ -103,19 +103,19 @@ export const HELP_PAGES: HelpPage[] = [
   },
   {
     slug: 'capture',
-    title: 'Get your first answer',
+    title: 'Get your first useful answer',
     description:
-      'Send raw work into Timeline from web, Slack, Telegram, email, meetings, and uploads.',
+      'Connect one internal source or add a project document, then recover a decision and check its evidence.',
     related: ['work', 'integrations'],
-    updatedAt: '2026-11-29',
+    updatedAt: '2026-12-08',
     sections: [
       {
         title: 'Get your first cited answer',
         body: 'Start with one source you are allowed to share. You do not need to connect every tool or invite teammates.',
         items: [
-          'Open Home and capture a short note about a real project, including a decision or next step. Alternatively, upload an existing document in Documents.',
+          'Connect one internal project source, such as a Slack channel, or upload an existing brief in Documents. A short project note is another way to try capture.',
           'Choose who can see it before saving and wait for processing. If a document fails, check the file format and ask a workspace admin to inspect Job recovery.',
-          'Open Ask and ask a specific question the source can answer, such as “What next step did we agree for this project?”',
+          'Open Ask with a question the source can answer: “Why did we choose this approach, and what remains open?”',
           'Open the answer’s citation and check that it supports the claim. If no evidence is found, check source visibility and processing before adding more connections.',
           'A note or uploaded document can provide starting context after processing. Connected sources contribute their supported history and future activity; check each source’s coverage.',
         ],
@@ -180,10 +180,10 @@ export const HELP_PAGES: HelpPage[] = [
   },
   {
     slug: 'work',
-    updatedAt: '2026-11-29',
-    title: 'Find and follow your work',
+    updatedAt: '2026-12-08',
+    title: 'Find and follow the work',
     description:
-      'Use tasks, boards, objects, the daily update, on-demand updates and handoffs that stay current from evidence.',
+      'Open tasks, projects and their history, review proposed changes, or ask about the next step.',
     related: ['capture', 'objects', 'boards'],
     sections: [
       {
@@ -293,7 +293,8 @@ export const HELP_PAGES: HelpPage[] = [
   {
     slug: 'boards',
     title: 'Boards',
-    description: 'Use kanban and list views over tasks and workspace objects.',
+    description:
+      'See tasks and other records as a board or list, with links back to their context.',
     related: ['work', 'objects'],
     sections: [
       {
@@ -326,15 +327,16 @@ export const HELP_PAGES: HelpPage[] = [
         },
       },
     ],
-    updatedAt: '2026-11-29',
+    updatedAt: '2026-12-08',
     icon: KanbanSquare,
   },
   {
     slug: 'integrations',
     title: 'Integrations',
-    description: 'Connect sources and choose which records to capture in your workspace.',
+    description:
+      'Choose which internal channels, documents and tool sources contribute to shared work memory.',
     related: ['slack', 'telegram', 'agents'],
-    updatedAt: '2026-11-29',
+    updatedAt: '2026-12-08',
     sections: [
       {
         title: 'Connected sources',
@@ -399,12 +401,21 @@ export const HELP_PAGES: HelpPage[] = [
   },
   {
     slug: 'agents',
-    title: 'Timeline for agents',
+    title: 'Connect your agent to shared work memory',
     description:
-      'Connect Codex, Claude, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok Bot, Hermes, OpenClaw, or another compatible agent to evidence-backed Timeline work.',
+      'Connect Claude Code, Codex, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot or another compatible agent to the team’s shared work memory. Retrieve decisions and history, then contribute authorized handoff notes.',
     related: ['integrations', 'work', 'objects'],
-    updatedAt: '2026-11-29',
+    updatedAt: '2026-12-08',
     sections: [
+      {
+        title: 'Why connect Timeline as well as source tools?',
+        body: 'Direct connectors give an agent sources to investigate. Timeline maintains shared work memory across captured internal activity: connected projects, tasks, decisions and their source-linked history. The agent selects the relevant context for its task. Background summaries can be pending or stale; accepted state, pending changes and source claims remain distinct.',
+        items: [
+          'Start with a captured internal decision and ask for its reason and remaining work.',
+          'A connected agent can retrieve the same workspace memory across sessions. MCP access alone does not automatically inject it into every chat.',
+          'Save agent notes when requested or under an established scoped reporting agreement. Capture permission alone is not an instruction to report automatically.',
+        ],
+      },
       {
         title: 'Install in Codex or Claude Code',
         body: 'Give your agent https://thetimeline.cc/agents/setup.md, or use the copy-ready prompt for Codex or the repository marketplace commands for Claude Code. Both packages add the general Timeline skill and hosted Streamable HTTP MCP endpoint. The bundled connection uses browser-based OAuth instead of embedding a bearer key.',
@@ -473,7 +484,8 @@ export const HELP_PAGES: HelpPage[] = [
   {
     slug: 'objects',
     title: 'People, projects and other records',
-    description: 'Find the context, relationships and current work around a person or project.',
+    description:
+      'Find the state, history, relationships and source context behind a person, project or task.',
     related: ['work', 'boards'],
     sections: [
       {
@@ -503,7 +515,7 @@ export const HELP_PAGES: HelpPage[] = [
         body: 'Edit a record when its details need correcting. Review the source history when a captured statement disagrees with it. Use the cleanup and merge controls in Work → Objects for duplicates, checking the proposed result before confirming.',
       },
     ],
-    updatedAt: '2026-11-29',
+    updatedAt: '2026-12-08',
     icon: Boxes,
   },
   {

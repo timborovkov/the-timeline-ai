@@ -50,9 +50,9 @@ describe('AgentSetupCard', () => {
     }
   });
 
-  it('keeps the visible Copy label and specific accessible name in both card variants', () => {
-    for (const compact of [false, true]) {
-      const html = renderToStaticMarkup(<AgentSetupCard compact={compact} />);
+  it('keeps the visible Copy label and specific accessible name in each card variant', () => {
+    for (const variant of ['standard', 'compact', 'hero'] as const) {
+      const html = renderToStaticMarkup(<AgentSetupCard variant={variant} />);
       const button = /<button\b[^>]*aria-label="Copy setup command"[^>]*>.*?<\/button>/.exec(
         html,
       )?.[0];

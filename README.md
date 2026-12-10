@@ -5,7 +5,7 @@
 <h1 align="center">The Timeline</h1>
 
 <p align="center">
-  A shared work record for teams and their AI agents.
+  Shared work memory for small remote teams and their AI agents.
 </p>
 
 <p align="center">
@@ -18,10 +18,13 @@
   <a href="docs/README.md">Developer docs</a>
 </p>
 
-The Timeline connects selected activity from tools like Slack, Telegram, email
-and calls into a source-linked record. Ask what changed or open the work behind
-the answer. Eligible updates apply under workspace policy, and changes that
-need a decision go to Approvals.
+The Timeline turns selected internal conversations, documents and tool activity
+into shared work memory. Teammates and connected agents can recover decisions,
+follow progress and continue the work with its source-linked history. Eligible
+updates apply under workspace policy; exceptions go to review.
+
+The [product brief](docs/product-brief.md) owns the audience, positioning and
+difference from connecting an agent directly to source tools.
 
 ## Features
 

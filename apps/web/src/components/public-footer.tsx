@@ -26,7 +26,7 @@ export function PublicFooter({
             <Link href="/" aria-label="The Timeline home">
               <Wordmark />
             </Link>
-            <p>Your team's work, connected to its sources.</p>
+            <p>Shared work memory for your team and AI agents.</p>
           </div>
           <div className={styles.utilities}>
             <GitHubSourceLink appearance="inline" label="GitHub" />

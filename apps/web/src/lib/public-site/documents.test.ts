@@ -9,10 +9,10 @@ describe('core public documents', () => {
     if (!home) throw new Error('Home public document is not registered');
 
     expect(home).toMatchObject({
-      title: 'A shared work record for teams and their AI agents',
+      title: 'Shared work memory for teams and AI agents',
       description:
-        'Know what changed, what was agreed, and what still needs doing with a source-linked work record shared by people and AI agents.',
-      dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
+        'Turn selected internal conversations, documents and tool activity into shared work memory. Recover decisions, understand changes and continue the work.',
+      dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     });
 
     const graph = buildPublicStructuredData(home, 'https://thetimeline.cc');

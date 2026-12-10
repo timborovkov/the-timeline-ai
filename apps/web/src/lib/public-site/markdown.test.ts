@@ -95,7 +95,7 @@ describe('public markdown twins', () => {
     const workHistoryCopy = findUseCase('team-daily-log');
     if (!workHistoryCopy) throw new Error('work-history copy missing');
 
-    expect(workHistoryMarkdown).toContain('# Catch up on what changed.');
+    expect(workHistoryMarkdown).toContain('# Catch up on what changed while you were away.');
     expect(workHistoryMarkdown).toContain(workHistoryCopy.summary);
     expect(workHistoryMarkdown).toContain('## Keep the team in the loop.');
     expect(workHistoryMarkdown).toContain('## What to know');

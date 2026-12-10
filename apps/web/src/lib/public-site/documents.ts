@@ -77,15 +77,15 @@ const AGENT_INSTALL_LLM_SECTIONS = [
 const LANDING_SECTIONS = [
   {
     title: 'What The Timeline does',
-    body: `${PRODUCT_POSITIONING.promise} ${PRODUCT_POSITIONING.hero}`,
+    body: `${PRODUCT_POSITIONING.hero} ${PRODUCT_POSITIONING.summary}`,
   },
   {
-    title: 'Who uses the work record',
-    body: 'Context-heavy small remote teams whose work spans conversations, code, tickets, and AI agents. Before a customer call or a new agent session, teammates and connected agents can check what engineering merged, what changed, and what still needs verification.',
+    title: 'Who uses shared work memory',
+    body: 'Context-heavy small remote teams whose internal work spans discussions, documents, code, tickets and AI agents. Recover why a decision was made, what changed and what the next teammate or agent needs to continue.',
   },
   {
     title: 'Core differentiator',
-    body: 'Keep working in your existing tools. The Timeline preserves source, time and visibility and connects that evidence to questions, daily updates and workspace records. Ask what you worked on this week, what changed for the team or what needs following up. Answers draw on captured activity you can see.',
+    body: 'Connectors give your agent sources to investigate. Timeline maintains connected projects, tasks, decisions and their source-linked history for people and agents to reuse. Background summaries can be pending or stale. Retrieval selects relevant records, events and document passages when someone asks, within their access. Accepted state, source claims and pending changes remain distinct.',
   },
   {
     title: 'Trust model',
@@ -194,7 +194,7 @@ const coreDocuments = definePublicDocuments('public-core', [
     title: PRODUCT_POSITIONING.title,
     description: PRODUCT_POSITIONING.description,
     indexability: 'index',
-    dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 1 },
     structuredData: [
@@ -240,7 +240,7 @@ const coreDocuments = definePublicDocuments('public-core', [
     description:
       'Guides to connecting sources, capturing work, managing lasting records and tracing answers to their evidence in The Timeline.',
     indexability: 'index',
-    dates: { modified: '2026-11-12', reviewed: '2026-11-12' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.8 },
     structuredData: [
@@ -463,7 +463,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     description:
       'Agent-readable Markdown that branches MCP and skill setup by ChatGPT, Claude, Claude Code, Codex, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok Bot, Hermes, and OpenClaw.',
     indexability: 'index',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: false,
     structuredData: [],
@@ -476,7 +476,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     description:
       'The published Timeline SKILL.md, byte-identical to the repository plugin skill file.',
     indexability: 'index',
-    dates: { modified: '2026-11-07', reviewed: '2026-11-07' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: false,
     structuredData: [],
@@ -488,7 +488,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     title: 'llms-full.txt',
     description: 'Expanded Markdown summary of the public product and help content.',
     indexability: 'index',
-    dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'not-applicable' },
     sitemap: false,
     structuredData: [],

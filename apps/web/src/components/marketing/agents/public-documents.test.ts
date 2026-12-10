@@ -20,7 +20,7 @@ describe('agents public documents', () => {
     expect(AGENTS_HUB_DOCUMENT).toMatchObject({
       title: AGENTS_HUB.seoTitle,
       description: AGENTS_HUB.seoDescription,
-      dates: { modified: '2026-11-30', reviewed: '2026-11-30' },
+      dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
       capability: { kind: 'current-product' },
     });
     expect(AGENTS_HUB_DOCUMENT.llms).toMatchObject({
@@ -43,10 +43,10 @@ describe('agents public documents', () => {
     const full = buildLlmsFullTxt({ registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL });
 
     expect(compact).toContain(`[Agents](${SITE_URL}/agents.md): ${AGENTS_HUB.llmsSummary}`);
-    expect(compact).toContain('Agents can contribute progress notes as cited evidence');
+    expect(compact).toContain('Agents retrieve permitted memory');
     expect(full).toContain(AGENT_SETUP_CARD.title);
     expect(full).toContain(
-      'Customer confirmation and completed validation still need their own evidence.',
+      'Illustrative progress note. It records the agent’s observation; the validation result still needs its own evidence.',
     );
   });
 });

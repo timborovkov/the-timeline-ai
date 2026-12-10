@@ -267,7 +267,7 @@ describe('connector content manifest', () => {
     const publicClaims = JSON.stringify(drive);
 
     expect(drive.slug).toBe('google-drive');
-    expect(drive.lastReviewed).toBe('2026-11-29');
+    expect(drive.lastReviewed).toBe('2026-12-08');
     expect(publicClaims).toContain('My Drive');
     expect(publicClaims).toContain('shared drives');
     expect(publicClaims).toContain('changes.watch');

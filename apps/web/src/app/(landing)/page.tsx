@@ -1,6 +1,7 @@
 import {
   Building2,
   CheckSquare,
+  ChevronDown,
   FileText,
   Folder,
   Globe,
@@ -18,6 +19,7 @@ import type { ReactNode } from 'react';
 
 import { LandingSkipLink } from '@/app/(landing)/_landing-skip-link';
 import styles from '@/app/(landing)/home.module.css';
+import { Logo } from '@/components/brand/logo';
 import { GitHubSourceLink } from '@/components/github-source-link';
 import { AgentSetupCard } from '@/components/marketing/agents/agent-setup-card';
 import {
@@ -38,14 +40,16 @@ import {
   HOME_VOICE_SHOT,
   type HomeProofShot,
 } from '@/components/marketing/home/proof';
+import { RolloutHistory } from '@/components/marketing/home/rollout-history';
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
 import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
 import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
 import { WORKS_WITH_PAGE_TOOLS } from '@/components/marketing/integrations/works-with-content';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
-import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
+import { PUBLIC_DEMO_STORY, rolloutSourceId } from '@/components/marketing/public-demo-story';
 import { TRUST_FLOW_CHIPS, TRUST_FLOW_STEPS } from '@/components/marketing/trust-flow-content';
 import { USE_CASES } from '@/components/marketing/use-cases/content';
+import { ProviderLogo } from '@/components/provider-logo';
 import { PublicAnalyticsChoice } from '@/components/public-analytics';
 import { PublicFooter } from '@/components/public-footer';
 import { PublicHeader } from '@/components/public-header';
@@ -62,7 +66,6 @@ import { DEFAULT_SUPPORT_EMAIL } from '@/lib/support-links';
 import { cn } from '@/lib/utils';
 
 const SITE_NAME = 'The Timeline';
-const HERO_INTRO = PRODUCT_POSITIONING.hero;
 const HOME_INTAKE_SURFACES = [
   ...CAPTURE_SURFACES.map((surface) => ({
     id: surface.id,
@@ -112,10 +115,6 @@ function getHomeDocument() {
 }
 
 const LOGIN_EVENTS = PUBLIC_DEMO_STORY.landing.events;
-
-function loginSourceId(id: (typeof LOGIN_EVENTS)[number]['id']) {
-  return `login-source-${id}`;
-}
 
 export default function LandingPage() {
   return (
@@ -203,55 +202,53 @@ function ClaimScene() {
     >
       <div className={styles.heroOpening}>
         <div className={styles.heroCopy}>
+          <p className={styles.heroCategory}>Shared work memory</p>
           <h1 id="claim-title" className={styles.heroTitle}>
-            Know where the work stands.
+            {PRODUCT_POSITIONING.headline}
           </h1>
-          <div className={styles.heroSupporting}>
-            <div>
-              <p className={styles.heroIntro}>{PRODUCT_POSITIONING.promise}</p>
-              <p className={styles.heroMechanism}>{HERO_INTRO}</p>
-            </div>
-            <div>
-              <div className={styles.heroActions}>
-                <PublicSessionBranch
-                  signedOut={
-                    <Link
-                      href="/sign-up"
-                      data-public-analytics-cta="start_free"
-                      className={styles.primaryCta}
-                    >
-                      {START_FREE_LABEL} <span aria-hidden>→</span>
-                    </Link>
-                  }
-                  signedIn={
-                    <Link
-                      href="/app"
-                      data-public-analytics-cta="open_dashboard"
-                      className={styles.primaryCta}
-                    >
-                      Go to dashboard <span aria-hidden>→</span>
-                    </Link>
-                  }
-                />
-                <Link href={SEE_IT_FIRST_HREF} className={styles.textLink}>
-                  {SEE_IT_FIRST_LABEL}
+          <p className={styles.heroIntro}>
+            Timeline keeps Slack decisions and GitHub changes together so your remote team and its
+            AI agents can pick up the work.
+          </p>
+          <div className={styles.heroActions}>
+            <PublicSessionBranch
+              signedOut={
+                <Link
+                  href="/sign-up"
+                  data-public-analytics-cta="start_free"
+                  className={styles.primaryCta}
+                >
+                  {START_FREE_LABEL} <span aria-hidden>→</span>
                 </Link>
-              </div>
-              <div className={styles.heroMeta}>
-                <PublicSessionBranch
-                  signedOut={
-                    <p className={styles.ctaFinePrint}>
-                      {CTA_MICROCOPY_LEAD}{' '}
-                      <Link href="/pricing" className={styles.textLink}>
-                        See pricing
-                      </Link>
-                    </p>
-                  }
-                  signedIn={null}
-                />
-                <GitHubSourceLink appearance="inline-icon" className={styles.heroGithubLink} />
-              </div>
-            </div>
+              }
+              signedIn={
+                <Link
+                  href="/app"
+                  data-public-analytics-cta="open_dashboard"
+                  className={styles.primaryCta}
+                >
+                  Go to dashboard <span aria-hidden>→</span>
+                </Link>
+              }
+            />
+            <Link href={SEE_IT_FIRST_HREF} className={styles.textLink}>
+              {SEE_IT_FIRST_LABEL}
+            </Link>
+          </div>
+          <AgentSetupCard variant="hero" className={styles.heroAgentPrompt} />
+          <div className={styles.heroMeta}>
+            <PublicSessionBranch
+              signedOut={
+                <p className={styles.ctaFinePrint}>
+                  {CTA_MICROCOPY_LEAD}{' '}
+                  <Link href="/pricing" className={styles.textLink}>
+                    See pricing
+                  </Link>
+                </p>
+              }
+              signedIn={null}
+            />
+            <GitHubSourceLink appearance="inline-icon" className={styles.heroGithubLink} />
           </div>
         </div>
 
@@ -272,12 +269,8 @@ function UseCaseOverview() {
       data-use-case-overview
     >
       <h2 id="use-case-overview-title" className={styles.chooserHeading}>
-        Know what you can tell the customer.
+        Where shared memory helps
       </h2>
-      <p className={styles.overviewIntro}>
-        Before the next customer call, ask what engineering merged, what changed in scope and what
-        still needs checking. Follow the sources before you make a commitment.
-      </p>
       <div className={styles.audienceRail}>
         {USE_CASES.map((useCase) => (
           <Link href={useCase.route} key={useCase.route}>
@@ -304,8 +297,8 @@ function IntakeScene() {
     >
       <SceneHeading
         id="intake-title"
-        title={<>Work happens across tools. Keeping up should be easier.</>}
-        copy="A decision in chat. An owner agreed in a call. A fix merged while you were doing something else. Choose which channels and sources to connect. Supported activity arrives automatically, and you can add notes or documents when useful."
+        title={<>Start with the tools you use.</>}
+        copy="Choose which channels and sources to connect. Timeline captures supported activity as it arrives. You can also add notes, upload documents or capture an occasional meeting."
       />
       <ul className={styles.intakeRow} aria-label="Ways to send work to Timeline">
         {HOME_INTAKE_SURFACES.map((surface) => (
@@ -357,19 +350,22 @@ function HomeCaptureSurfaceIcon({
 function TimelineScene() {
   return (
     <section className={styles.scene} aria-labelledby="timeline-title" data-scene="03-timeline">
-      <SceneHeading
-        id="timeline-title"
-        title={<>Follow the work as it changes.</>}
-        copy="One login issue goes from a report in chat to an investigation and a linked change. A call is one optional source."
-      />
+      <div className={styles.timelineOpening}>
+        <SceneHeading
+          id="timeline-title"
+          title={<>Follow the work as it changes.</>}
+          copy="After a failed backfill check, the team decides to keep the old importer. Follow that decision through a validation task and a merged pull request, with the sources attached."
+        />
+        <RolloutHistory />
+      </div>
       <div className={styles.timelineStage} data-home-panel-motion>
         <div className={styles.timelineHeader}>
-          <span>Login issue · Illustrative example</span>
+          <span>Acme rollout · Illustrative example</span>
           <span>{LOGIN_EVENTS.length} sources</span>
         </div>
         <ol className={styles.timelineList}>
           {LOGIN_EVENTS.map((event) => (
-            <li key={event.id} id={loginSourceId(event.id)}>
+            <li key={event.id} id={rolloutSourceId(event.id)} tabIndex={-1}>
               <time dateTime={event.dateTime}>
                 <span>{event.day.slice(0, 3)}</span>
                 {event.time}
@@ -405,7 +401,7 @@ function AnswerScene() {
       <SceneHeading
         id="answer-title"
         title={<>Ask where things stand.</>}
-        copy="Read the daily update, ask a question or open the relevant record. “What did I work on this week?” and “What changed, and what still needs following up?” both draw on captured activity you can see."
+        copy="Ask “What did I work on this week?” or “What’s still blocking the rollout?” Open the sources to check the answer."
       />
       <CitedAnswer />
       <HomeProof shot={HOME_ASK_SHOT} align="copy-first" />
@@ -414,53 +410,83 @@ function AnswerScene() {
   );
 }
 
+const AGENT_REQUESTS = [
+  {
+    prompt: 'Draft a reminder for the webinar team.',
+    reply:
+      'Avery, could you send your quote for the deck? We also need a cropped customer screenshot with the names changed.',
+    sources: [
+      {
+        logo: 'monday',
+        label: 'Monday.com · Launch board',
+        detail: 'Webinar blocked on Avery’s quote',
+      },
+      {
+        logo: 'telegram',
+        label: 'Telegram · Team chat',
+        detail: 'Crop the screenshot and change the names',
+      },
+    ],
+  },
+  {
+    prompt: 'Help me prep for Maya’s final design interview.',
+    reply:
+      'Sam is covering design craft. Ask Maya to walk through a product decision and explain why she made it.',
+    sources: [
+      {
+        logo: 'google-meet',
+        label: 'Meet · First interview',
+        detail: 'Maya flagged a gap in how she tells the story of her work',
+      },
+      { logo: 'slack', label: 'Slack · #hiring', detail: 'Sam is running the craft interview' },
+    ],
+  },
+];
+
 function AgentScene() {
   return (
     <section className={styles.scene} aria-labelledby="agent-title">
       <div className={styles.agentLayout}>
         <div className={styles.agentIntro}>
-          <h2 id="agent-title">Your agents work from the same record.</h2>
+          <h2 id="agent-title">Skip the recap in your next chat.</h2>
           <p>
-            Across time zones and sessions, coding and team agents read the decisions behind a task
-            first, then leave an attributed handoff note for whoever picks up the work next.
+            A Slack connector lets Claude search messages. Timeline keeps decisions and open tasks
+            tied to the meetings, threads and boards they came from.
           </p>
-        </div>
-        <figure className={styles.agentHandoff}>
-          <figcaption>Login issue · Illustrative handoff</figcaption>
-          <ol>
-            <li>
-              <h3>Read the context</h3>
-              <p>
-                Priya took the investigation in the{' '}
-                <a href={`#${loginSourceId('02')}`}>rollout review</a>. The linked{' '}
-                <a href={`#${loginSourceId('03')}`}>GitHub PR #482</a> later merged.
-              </p>
-            </li>
-            <li id="login-agent-note">
-              <h3>Report progress</h3>
-              <blockquote>
-                “I signed in with a test account on staging. I left customer verification open.”
-              </blockquote>
-            </li>
-            <li>
-              <h3>Pick up the next check</h3>
-              <p className={styles.agentQuestion}>
-                “What should I check before telling the customer?”
-              </p>
-              <p>
-                Verify that <a href={`#${loginSourceId('03')}`}>PR #482</a> reached the customer’s
-                environment, then ask them to retry the login from the{' '}
-                <a href={`#${loginSourceId('01')}`}>Slack report</a>. The{' '}
-                <a href="#login-agent-note">agent’s note</a> only covers staging.
-              </p>
-            </li>
-          </ol>
-        </figure>
-        <div className={styles.agentSetup}>
-          <AgentSetupCard compact />
           <Link href="/agents" className={styles.textLink}>
-            Explore agent access and setup
+            Connect your agent
           </Link>
+        </div>
+        <div className={styles.agentRequests}>
+          {AGENT_REQUESTS.map((request, index) => (
+            <details key={request.prompt} name="agent-request" open={index === 0}>
+              <summary>
+                <ProviderLogo src="/connectors/claude.svg" title="Claude" />
+                <span>{request.prompt}</span>
+                <ChevronDown aria-hidden="true" size={18} />
+              </summary>
+              <div className={styles.agentResponse}>
+                <div className={styles.agentReply}>
+                  <div>
+                    <Logo ariaHidden className="size-5" />
+                    Claude with Timeline
+                  </div>
+                  <p>{request.reply}</p>
+                </div>
+                <ul aria-label="Sources behind this response" className={styles.agentSources}>
+                  {request.sources.map((source) => (
+                    <li key={source.logo}>
+                      <div>
+                        <ProviderLogo src={`/connectors/${source.logo}.svg`} size="xs" />
+                        {source.label}
+                      </div>
+                      <p>{source.detail}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          ))}
         </div>
       </div>
     </section>
@@ -473,15 +499,15 @@ function OrganisedScene() {
       <SceneHeading
         id="organised-title"
         title={<>Open a view when you need it.</>}
-        copy="Tasks, people and projects stay connected to the activity behind them. Open a board to see the work, or ask for the answer directly."
+        copy="Tasks, people and projects stay connected to the activity behind them."
       />
       <HomeProof shot={HOME_BOARD_SHOT} align="shot-first" />
       <div className={styles.recordShowcase} aria-label="Connected work records">
         <div className={styles.recordFlow} aria-label="Illustrative task update">
-          <strong>Investigate the login issue</strong>
-          <span>Slack report · Unassigned</span>
+          <strong>Validate backfill</strong>
+          <span>Slack decision · Unassigned</span>
           <span>Meeting note · Priya · Planned Friday</span>
-          <span>Linked PR merged · Verification open</span>
+          <span>Linked PR merged · Validation open</span>
         </div>
         <ul className={styles.recordGrid}>
           {[
@@ -529,9 +555,6 @@ function OrganisedScene() {
             </li>
           ))}
         </ul>
-        <p className={styles.recordNote}>
-          Each record keeps the evidence behind it. Related work stays connected.
-        </p>
       </div>
       <div className={styles.audienceRail}>
         {WORK_VIEWS.map((view) => (
@@ -558,7 +581,7 @@ function AudienceScene() {
       <SceneHeading
         id="trust-title"
         title={<>See what changed and why.</>}
-        copy="Eligible routine changes can apply automatically under your workspace policy. See what changed and why in the record history. Changes that need a decision appear in Approvals."
+        copy="Your workspace policy can apply eligible routine changes automatically. Check the record’s history for applied changes and Approvals for changes that need review."
       />
       <div
         className={styles.trustFlowPanel}
@@ -619,7 +642,7 @@ function CtaScene() {
     >
       <div className={styles.ctaInner}>
         <div className={styles.ctaCopy}>
-          <h2 id="cta-title">Start with the tools your team already uses.</h2>
+          <h2 id="cta-title">Start with a decision your team keeps explaining.</h2>
           <p>Connect a source and ask about the work happening there.</p>
         </div>
         <div className={styles.ctaActions}>
@@ -660,26 +683,12 @@ function CtaScene() {
             signedIn={null}
           />
         </div>
-        <div className={styles.ctaProof} aria-label="Timeline trust defaults">
-          <span>Captured</span>
-          <span>Chronological</span>
-          <span>Cited</span>
-          <span>Team-scoped</span>
-        </div>
       </div>
     </section>
   );
 }
 
-function HomeProof({
-  shot,
-  align,
-  children,
-}: {
-  shot: HomeProofShot;
-  align: 'copy-first' | 'shot-first';
-  children?: ReactNode;
-}) {
+function HomeProof({ shot, align }: { shot: HomeProofShot; align: 'copy-first' | 'shot-first' }) {
   return (
     <div
       className={cn(styles.proofStage, align === 'shot-first' && styles.proofShotFirst)}
@@ -687,8 +696,11 @@ function HomeProof({
     >
       <div className={styles.proofCopy}>
         <h3 className={styles.proofCaption}>{shot.caption}</h3>
-        <p className={styles.proofBody}>{shot.body}</p>
-        {children}
+        <div className={styles.proofBody}>
+          {shot.body.map((paragraph) => (
+            <p key={paragraph}>{paragraph}</p>
+          ))}
+        </div>
       </div>
       <div className={styles.proofMedia}>
         <MarketingProductScreenshot

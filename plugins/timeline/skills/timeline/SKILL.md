@@ -5,7 +5,7 @@ description: Use a connected Timeline workspace through timeline.* MCP tools. Ap
 
 # Timeline
 
-Use Timeline as the workspace evidence layer. The hosted MCP server advertises seven tools. Choose the smallest set that can answer the user's question, expand material source records, and make consequential claims traceable.
+Use Timeline as shared work memory for the team and its agents. Retrieve the projects, tasks, decisions and source history already captured in the workspace, selecting what matters to the current task. Background summaries can be pending or stale; distinguish accepted state, pending proposals and source claims. The hosted MCP server advertises seven tools. Choose the smallest set that can answer the user's question, expand material source records, and make consequential claims traceable.
 
 ## Establish the coworker agreement
 

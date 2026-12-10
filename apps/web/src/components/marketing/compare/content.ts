@@ -58,25 +58,25 @@ export interface ComparePageContent {
   whenCompetitorBetter: string;
 }
 
-export const COMPARE_ALTERNATIVES_PHRASE = 'shared context, meeting notes and team updates';
+export const COMPARE_ALTERNATIVES_PHRASE = 'shared work memory, team updates and meeting notes';
 
 export const COMPARE_HUB = {
   route: COMPARE_HUB_ROUTE,
-  dates: { modified: '2026-11-29', reviewed: '2026-11-29' },
+  dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
   title: 'Choose how your team keeps context.',
   summary:
-    'Compare shared context, meeting notes and team updates through the work you need to do.',
+    'Compare shared work memory, team updates and meeting notes through a real internal task. Check how each product connects the decisions, progress and sources your people and agents need.',
   seoTitle: 'Compare The Timeline',
   seoDescription:
-    'Compare The Timeline with tools for shared context, meeting notes and team updates.',
+    'Compare The Timeline with tools for shared work memory, team updates and meeting notes.',
 } as const;
 
 export const COMPARE_PAGES: readonly ComparePageContent[] = [
   {
     slug: 'the-timeline-vs-day-ai',
     dates: {
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-12-08',
+      reviewed: '2026-12-08',
     },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-day-ai',
@@ -84,10 +84,10 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
     navLabel: 'The Timeline vs Day AI',
     title: 'The Timeline vs Day AI',
     summary:
-      'Day AI focuses on go-to-market agents and customer context. The Timeline connects customer conversations with delivery work across the team.',
+      'Day AI focuses on go-to-market context and named agents. Evaluate The Timeline as a Day AI alternative when internal decisions, delivery progress and handoffs need shared memory across your team and existing agents.',
     seoTitle: 'The Timeline vs Day AI',
     seoDescription:
-      'Day AI focuses on go-to-market agents and customer context. The Timeline connects customer conversations with delivery work across the team.',
+      'Compare The Timeline with Day AI alternatives for shared work memory, agent context and team workflows. Inspect the dated first-party references.',
     competitorUrl: 'https://day.ai',
     facts: [
       {
@@ -116,9 +116,9 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
+      'The Timeline maintains shared work memory from selected internal conversations, documents and tool activity. People and connected agents retrieve projects, tasks, decisions and their history with sources. Try following a customer-driven change into internal delivery work, then retrieve the reason and remaining checks from another agent session.',
     whenCompetitorBetter:
-      'Choose Day AI when you want a system centred on go-to-market agents and their responsibilities.',
+      'Choose Day AI when its go-to-market context graph and named-agent organization match the work you want to delegate. Compare that workflow with continuing an internal project through your existing agents and Timeline memory. Review the current offering on day.ai.',
     dimensions: [
       {
         label: 'Focus',
@@ -141,8 +141,8 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   {
     slug: 'the-timeline-vs-folk',
     dates: {
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-12-08',
+      reviewed: '2026-12-08',
     },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-folk',
@@ -150,10 +150,10 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
     navLabel: 'The Timeline vs Folk',
     title: 'The Timeline vs Folk',
     summary:
-      'Folk organizes the sales relationship. The Timeline connects conversations and commitments with the work needed to deliver on them.',
+      'Folk focuses on sales relationships, prospecting and outreach. Evaluate The Timeline as a Folk alternative for shared work memory around decisions, delivery progress and customer commitments across the team.',
     seoTitle: 'The Timeline vs Folk',
     seoDescription:
-      'Folk organizes the sales relationship. The Timeline connects conversations and commitments with the work needed to deliver on them.',
+      'Compare The Timeline with Folk alternatives for shared work memory, agent context and team workflows. Inspect the dated first-party references.',
     competitorUrl: 'https://www.folk.app',
     facts: [
       {
@@ -180,9 +180,9 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
+      'The Timeline connects captured customer context to internal projects, tasks, decisions and history. Its shared memory can be retrieved by people and authorized agents. Timeline has its own customer records and native HubSpot capture. Attio and Pipedrive capture are planned. Use a real commitment to check whether the linked delivery context helps your team.',
     whenCompetitorBetter:
-      'Choose Folk when your main need is a sales CRM for prospecting and relationship management.',
+      'Choose Folk when prospecting, contact enrichment, outreach and sales relationship management are the primary job. Try Timeline when you need the internal decisions and delivery history around a customer commitment. Check the sales workflows published on folk.app.',
     dimensions: [
       {
         label: 'Focus',
@@ -204,8 +204,8 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   {
     slug: 'the-timeline-vs-glean',
     dates: {
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-12-08',
+      reviewed: '2026-12-08',
     },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-glean',
@@ -213,10 +213,10 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
     navLabel: 'The Timeline vs Glean',
     title: 'The Timeline vs Glean',
     summary:
-      'Glean focuses on enterprise knowledge access. The Timeline brings selected sources into a maintained record of ongoing work.',
+      'Glean focuses on enterprise knowledge access. Evaluate The Timeline as a Glean alternative for small remote teams that want shared memory of internal decisions, project progress and the history behind ongoing work.',
     seoTitle: 'The Timeline vs Glean',
     seoDescription:
-      'Glean focuses on enterprise knowledge access. The Timeline brings selected sources into a maintained record of ongoing work.',
+      'Compare The Timeline with Glean alternatives for shared work memory, agent context and team workflows. Inspect the dated first-party references.',
     competitorUrl: 'https://www.glean.com',
     facts: [
       {
@@ -228,9 +228,9 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
+      'The Timeline captures selected sources and maintains connected projects, tasks, decisions and source-linked history. People and authorized agents can retrieve that work memory. Compare a changed project decision and its next step, while checking each product’s source coverage and administrative controls for your team.',
     whenCompetitorBetter:
-      'Choose Glean when enterprise-wide knowledge retrieval and its administrative controls are your primary requirements.',
+      'Choose Glean when enterprise-wide knowledge retrieval, its connector catalogue and enterprise controls are your primary requirements. Test the same internal project question in both products and inspect the sources and remaining work. Review Glean’s published capabilities on glean.com.',
     dimensions: [
       {
         label: 'Focus',
@@ -253,8 +253,8 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   {
     slug: 'the-timeline-vs-geekbot',
     dates: {
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-12-08',
+      reviewed: '2026-12-08',
     },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-geekbot',
@@ -262,10 +262,10 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
     navLabel: 'The Timeline vs Geekbot',
     title: 'The Timeline vs Geekbot',
     summary:
-      'Ask people for a fresh check-in, or catch up on work already captured. Both are useful; they answer different questions.',
+      'Geekbot collects async standup responses, polls and surveys. Evaluate The Timeline as a Geekbot alternative when you want updates drawn from captured internal work and a shared history people and agents can ask about.',
     seoTitle: 'The Timeline vs Geekbot',
     seoDescription:
-      'Ask people for a fresh check-in, or catch up on work already captured. Both are useful; they answer different questions.',
+      'Compare The Timeline with Geekbot alternatives for shared work memory, agent context and team workflows. Inspect the dated first-party references.',
     competitorUrl: 'https://geekbot.com',
     facts: [
       {
@@ -286,9 +286,9 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
+      'The Timeline generates updates from selected captured activity and keeps that activity connected to projects, tasks, decisions and their history. Teammates and agents can ask why something changed. People still supply plans, confidence and help requests the captured record cannot establish. Timeline does not run standup questionnaires.',
     whenCompetitorBetter:
-      'Choose Geekbot when you need people to report plans, confidence or help requests that are not already in the work record.',
+      'Choose Geekbot when you need scheduled questions that collect fresh plans, blockers, polls or survey responses in Slack or Microsoft Teams. Try Timeline for a briefing drawn from work already captured and follow-up questions about its history. Review the check-in workflow on geekbot.com.',
     dimensions: [
       {
         label: 'Starting point',
@@ -310,8 +310,8 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   {
     slug: 'the-timeline-vs-suda',
     dates: {
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-12-08',
+      reviewed: '2026-12-08',
     },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-suda',
@@ -319,10 +319,10 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
     navLabel: 'The Timeline vs Suda',
     title: 'The Timeline vs Suda',
     summary:
-      'Both products connect context across tools for people and agents. Compare the day-to-day workflow you want around that context.',
+      'Both products provide connected context for people and agents. Evaluate The Timeline as a Suda alternative by recovering an internal decision, inspecting its changes and following the related project or task.',
     seoTitle: 'The Timeline vs Suda',
     seoDescription:
-      'Both products connect context across tools for people and agents. Compare the day-to-day workflow you want around that context.',
+      'Compare The Timeline with Suda alternatives for shared work memory, agent context and team workflows. Inspect the dated first-party references.',
     competitorUrl: 'https://suda.so',
     facts: [
       {
@@ -351,13 +351,13 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
+      'The Timeline maintains shared work memory from selected internal activity: connected records, relationships, change history and background summaries. Agents retrieve permitted context over MCP and can contribute attributed notes with capture permission. Test a decision that changed and inspect the accepted record, supporting sources and pending updates.',
     more: {
       href: '/guides/what-is-a-company-brain',
       label: 'What is a company brain',
     },
     whenCompetitorBetter:
-      'Choose Suda when its connected context graph and supported sources fit your team’s retrieval workflow. Test the same real question in both products.',
+      'Choose Suda when its connected-source coverage and permissioned context graph fit your team’s workflow. Compare the same decision and later changes in both products, including how much interpretation and maintenance your team still needs. Review Suda’s published offering on suda.so.',
     dimensions: [
       {
         label: 'Shared context',
@@ -383,8 +383,8 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   {
     slug: 'the-timeline-vs-memorycrow',
     dates: {
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-12-08',
+      reviewed: '2026-12-08',
     },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-memorycrow',
@@ -392,10 +392,10 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
     navLabel: 'The Timeline vs MemoryCrow',
     title: 'The Timeline vs MemoryCrow',
     summary:
-      'Both give agents shared context. The decision is how much of your ongoing work you want to inspect and manage alongside that memory.',
+      'Both products give agents shared context. Evaluate The Timeline as a MemoryCrow alternative when you also want to inspect ongoing projects, tasks, decisions and their history alongside agent retrieval.',
     seoTitle: 'The Timeline vs MemoryCrow',
     seoDescription:
-      'Both give agents shared context. The decision is how much of your ongoing work you want to inspect and manage alongside that memory.',
+      'Compare The Timeline with MemoryCrow alternatives for shared work memory, agent context and team workflows. Inspect the dated first-party references.',
     competitorUrl: 'https://memorycrow.com',
     facts: [
       {
@@ -424,9 +424,9 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
+      'The Timeline combines agent access with connected work records, source-linked history, background summaries, daily updates and reviewable changes. People and authorized agents use the same captured memory. Test retrieving a decision, adding an authorized progress note and continuing from another session, then inspect the related work in the workspace.',
     whenCompetitorBetter:
-      'Choose MemoryCrow when your main workflow is shared recall inside the AI tools your team already uses. Try Timeline when you also need to inspect and follow the work in one workspace.',
+      'Choose MemoryCrow when its shared-recall workflow inside your AI clients fits the job. Compare the same scoped handoff and later decision change in both products, and check whether Timeline’s work views and history help your team continue. Review current plans and behavior on memorycrow.com.',
     dimensions: [
       {
         label: 'Shared context',
@@ -449,8 +449,8 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   {
     slug: 'the-timeline-vs-achiral',
     dates: {
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-12-08',
+      reviewed: '2026-12-08',
     },
     factsReviewedOn: '2026-11-06',
     route: '/compare/the-timeline-vs-achiral',
@@ -458,10 +458,10 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
     navLabel: 'The Timeline vs Achiral',
     title: 'The Timeline vs Achiral',
     summary:
-      'Both connect team knowledge with agents. Achiral emphasizes shared and personal assistants; The Timeline emphasizes the ongoing work record.',
+      'Achiral emphasizes organizational memory with shared and personal assistants. Evaluate The Timeline as an Achiral alternative for shared internal-work memory used by your team and the agents you already work with.',
     seoTitle: 'The Timeline vs Achiral',
     seoDescription:
-      'Both connect team knowledge with agents. Achiral emphasizes shared and personal assistants; The Timeline emphasizes the ongoing work record.',
+      'Compare The Timeline with Achiral alternatives for shared work memory, agent context and team workflows. Inspect the dated first-party references.',
     competitorUrl: 'https://achiral.ai',
     facts: [
       {
@@ -490,9 +490,9 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
+      'The Timeline connects selected internal discussions, documents and tool activity to projects, tasks, decisions and their history. People and authorized agents retrieve the captured context and can add attributed handoffs. Compare a real internal decision and follow-up task, including the review and correction work each product needs.',
     whenCompetitorBetter:
-      'Choose Achiral when you want its shared and personal assistant workflows. Evaluate Timeline around a project or customer where history, current state and follow-up need to stay together.',
+      'Choose Achiral when its shared Chiro and personal-assistant workflows match your needs. Compare how your existing agents continue a project with Timeline’s shared memory, and verify the connected sources and controls you require. Review the assistant and memory model published on achiral.ai.',
     dimensions: [
       {
         label: 'Capture',
@@ -516,8 +516,8 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   {
     slug: 'the-timeline-vs-gbrain',
     dates: {
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-12-08',
+      reviewed: '2026-12-08',
     },
     factsReviewedOn: '2026-11-29',
     route: '/compare/the-timeline-vs-gbrain',
@@ -525,10 +525,10 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
     navLabel: 'The Timeline vs GBrain',
     title: 'The Timeline vs GBrain',
     summary:
-      'Shared company context, with different ways to keep it useful. GBrain centres files and retrieval; The Timeline connects captured activity to ongoing work.',
+      'GBrain centres files and agent retrieval. Timeline maintains shared work memory around internal projects, tasks, decisions and their source-linked history.',
     seoTitle: 'The Timeline vs GBrain',
     seoDescription:
-      'Shared company context, with different ways to keep it useful. GBrain centres files and retrieval; The Timeline connects captured activity to ongoing work.',
+      'GBrain centres files and agent retrieval. Timeline maintains shared work memory around internal projects, tasks, decisions and their source-linked history.',
     competitorUrl: 'https://github.com/garrytan/gbrain',
     citationHosts: ['gbrain.io'],
     facts: [
@@ -543,7 +543,7 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'Choose The Timeline when a customer call, project handoff or follow-up needs the conversations and delivery history together. People and agents use the same record, within their access.',
+      'Choose Timeline when an internal decision, project handoff or next task needs the team’s reasoning and progress together. People and agents retrieve the same connected records and source-linked history, within their access.',
     more: {
       href: '/guides/what-is-a-company-brain',
       label: 'What is a company brain',
@@ -576,8 +576,8 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
   {
     slug: 'the-timeline-vs-granola',
     dates: {
-      modified: '2026-11-29',
-      reviewed: '2026-11-29',
+      modified: '2026-12-08',
+      reviewed: '2026-12-08',
     },
     factsReviewedOn: '2026-11-29',
     route: '/compare/the-timeline-vs-granola',
@@ -616,7 +616,7 @@ export const COMPARE_PAGES: readonly ComparePageContent[] = [
       },
     ],
     timelineSide:
-      'Connect Granola with an API key and choose folders to capture summaries and available transcripts. Keep taking notes in Granola. Use that meeting context alongside customer conversations, project history and delivery updates to prepare for the next call or follow through on commitments. People and agents use the same record, within their access.',
+      'Connect Granola with an API key and select folders for summaries and available transcripts. Timeline connects those meeting decisions to internal discussions, project history and implementation progress. People and agents can retrieve that shared memory to continue the work, within their access.',
     more: [
       { href: '/integrations/granola', label: 'Granola setup and capture limits' },
       {

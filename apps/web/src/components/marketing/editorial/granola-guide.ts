@@ -6,9 +6,9 @@ export const GRANOLA_GUIDE: EditorialGuide = {
   title: 'Use Granola meeting notes alongside Slack, email and project updates',
   shortTitle: 'Connect Granola notes to the team’s work',
   summary:
-    'Bring selected meeting context into your team’s work record, so a promise made on a call stays connected to later discussion, changed plans and delivery progress.',
+    'Connect selected meeting decisions to shared work memory, alongside the team’s internal discussions, changed plans and implementation progress.',
   machineSummary:
-    'Bring selected meeting context into your team’s work record, so a promise made on a call stays connected to later discussion, changed plans and delivery progress.',
+    'Connect selected meeting decisions to shared work memory, alongside the team’s internal discussions, changed plans and implementation progress.',
   nativeConnectors: ['Granola', 'Slack', 'GitHub'],
   topics: ['Granola team context', 'customer call preparation', 'meeting follow-ups'],
   answer: {

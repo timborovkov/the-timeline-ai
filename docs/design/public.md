@@ -1,27 +1,33 @@
 # Public-site design patterns
 
-The public site explains the shared work record for teams and their AI agents.
-Preserve the official Timeline mark, Switzer typography, one lime signal, and
-source-backed explanations. Start free is the primary action. Take the tour
+The public site helps context-heavy small remote teams and their AI agents
+understand shared work memory and how to try it on internal work. The
+[product brief](../product-brief.md) owns positioning and the selected opening.
+Preserve the official Timeline mark, Switzer typography, one lime signal and
+source-backed explanations. Start free is the primary action; Take the tour
 opens the product walkthrough. Warm paper and near-black are plain,
 theme-matched surfaces.
 
 ## Landing narrative
 
-“Know where the work stands” leads the animated source flow. Support it with
-the approved promise and a plain explanation of how selected activity becomes
-a work record. Start with connected sources, then follow an illustrative login
-issue from its Slack report through an optional meeting and linked GitHub
-change. Distinguish the merge from release and customer verification. Show
-cited questions about personal and team activity, a daily update, and views for
-boards, customer context, calendar, and files. The agent handoff attributes the
-progress note to the agent. Describe applied record history and review exceptions together. Link to
-Security & privacy.
-Use-case links follow the walkthrough and precede the closing action.
+Use “Context shouldn’t be a research project” with the shared work memory label,
+one short product explanation and the primary actions. Scale the heading so the
+explanation and actions fit together on the first screen. Explain the difference
+from direct source connectors next to the agent handoff example. Follow one
+failed backfill check through the decision to retain the old importer, the
+assignment of the validation task and a linked implementation merge. Keep the merge distinct from
+completed validation. Preserve the three-event walkthrough and current page
+structure; use-case links follow it and precede the closing action.
 
-The nine-source animation sits beside the hero copy, with the plain-language product
-introduction directly below. Use quiet curved paths and a slowly rotating wireframe record mesh;
-source logos and selected-source boundaries carry the meaning. The output is a
+People and agents use the same connected records, history and sources. Agent
+notes add attributed evidence on request or under a scoped reporting agreement.
+Describe applied history and review exceptions under current workspace policy.
+Customer preparation remains an additional use of the same memory. Screenshot
+captions must describe the actual captured UI, including the Northstar tour.
+
+The nine-source animation sits beside the hero copy on desktop and follows the
+actions on smaller screens. Use quiet curved paths and a slowly rotating
+wireframe record mesh. Source logos and capture boundaries carry the meaning. The output is a
 compact record summary (“What changed & what’s next” with “Sources attached”),
 not a pair of button-like feature labels.
 Keep one diagram instance, a keyboard-accessible pause control, offscreen and
@@ -37,15 +43,20 @@ only quiet static routes for reduced motion. Avoid continuous canvas rendering,
 blur filters and unrelated particles. Mobile stacks
 the diagram after the primary action without removing its source labels.
 
-The homepage pairs one compact agent setup card with the illustrative login
-handoff. Link to the original context, attribute the progress note to its agent,
-and give the next person or agent a concrete check with evidence. Keep the
-official client marks and the selectable setup command. The example sits beside
-the introduction and setup at wide widths, then stacks before setup on phones.
-On narrow screens the command takes a full row and Copy stays at least 44px tall.
-The agents page gives the same command with an account prerequisite and a link to setup help.
+In the hero, keep the copyable agent setup prompt below the primary actions.
+Keep the official client marks, selectable command and a Copy target at least
+44px tall. The agents page gives the same command with its account prerequisite.
+Use the teammate’s request as the control for each agent example. A webinar
+reminder and interview prep brief show how a connected assistant uses decisions
+and open work from earlier conversations. Show the response and the two demo
+workspace sources that support it together, including on phones.
 
-The login example keeps its source details visible alongside the answer on
+The rollout chart follows the same source dates as the event list. Link each
+outcome to its evidence and distinguish the pending data check from the code
+merge. In the answer, each citation takes keyboard focus to the corresponding
+source and highlights the pair.
+
+The importer example keeps its source details visible alongside the answer on
 desktop and stacked on mobile. Numbered references match the visible source
 list. Genuine screenshots from other sample records are framed as separate
 product views. Alternate copy and screenshots on desktop, and stack them on
@@ -63,7 +74,8 @@ below “Start free.”
 
 ## Evidence and motion
 
-The login issue is the shared illustrative example on the homepage and tour.
+The homepage uses the internal Acme importer/backfill illustration. The tour
+follows the Northstar handoff shown in the actual product screenshots.
 The Acme rollout supplies fictional context across connector and guide examples.
 Keep people, identifiers, records and outcomes coherent.
 Real captures may show a different named project; distinguish that screen from
@@ -123,8 +135,7 @@ directly to its source panel in Connections. Granola uses the [official spiral i
 Unimplemented integrations have no public listings or setup pages. The retired MCP guide and `/compare/jira` redirect to the integration directory. Retired `/compare/{hubspot,linear,notion}` URLs permanent-redirect to the matching integrations page.
 
 The old work-record route redirects to How it works and the old CRM routes
-redirect directly to Customer calls. The homepage explains an illustrative login
-issue; the tour follows the fictional Northstar handoff through real product
+redirect directly to Customer calls. The homepage explains an internal backfill problem and importer decision; the tour follows the fictional Northstar handoff through real product
 captures. The homepage hero’s
 secondary action opens the tour and provides a placement for a founder
 recording when one is available. Product
@@ -143,10 +154,10 @@ Approvals, and Ask (`53`–`57` mobile stems) below the `md` breakpoint, keeping
 desktop landscape frames on larger viewports. Landscape slots use a 16×10 top
 crop; mobile portrait slots keep the full capture so Ask citations stay in
 frame. The
-homepage shows proof shots in alternating split rows (screenshot beside the
-copy, stacked on small screens): voice notes, work record, stored cited Ask
-answer, client record, and daily update. On small screens those landscape
-frames retain the same 16×10 aspect ratio. `/agents` pairs the Agent tools screen with an example of an external agent reading and contributing. The use-case hub groups catch-up and decisions, follow-through, and
+homepage shows proof shots in split rows, with copy and screenshot stacked on
+small screens. Each row pairs a short heading with two brief paragraphs that
+explain what the screenshot shows and what someone can do next. On small
+screens the landscape frames retain the same 16×10 aspect ratio. `/agents` pairs the Agent tools screen with an example of an external agent reading and contributing. The use-case hub groups catch-up and decisions, follow-through, and
 picking up work. Referenced screenshot files are
 inventory-tested so a missing asset fails CI instead of shipping as a silent
 placeholder. Public screenshot URLs carry a hash of the committed PNG bytes so recaptures invalidate optimized variants. Ask
@@ -170,10 +181,11 @@ separate page jobs without repeating the authenticated application's density. Mo
 hierarchy, use transforms and opacity, and opt in only under
 `prefers-reduced-motion: no-preference`; the default HTML is a complete static
 narrative. Public pages still use one lime signal, hairline structure, and no
-decorative AI gradients. Connector references cover implemented integrations and state any remaining availability limits. Links to explanatory pages must not suggest that the connection itself can be enabled. The landing claim owns the largest display
-scale. Integration directory and connector-detail titles use a subordinate,
-capped display scale so long provider headlines preserve the first viewport's
-explanation and evidence.
+decorative AI gradients. Connector references cover implemented integrations and
+state any remaining availability limits. Links to explanatory pages must not
+suggest that the connection itself can be enabled. Cap display sizes so the first
+viewport keeps the explanation and main actions visible on landing and connector
+pages.
 Review dates, implementation labels and indexing state belong in metadata and
 the typed content manifest. Visible capability labels explain the available
 connection and its capture scope. The directory links to capture and native sync. Telegram
@@ -333,9 +345,9 @@ columns stack on small screens. Explain shared Included usage and the default
 processing pause near the plans. Link to billing help for methodology and
 fair-use limits. Keep the FAQ focused on purchase and account questions.
 
-The homepage hero disclosure, `/agents` page, agent help page, and authenticated Connect
+The homepage hero, `/agents` page, agent help page, and authenticated Connect
 your agent screen share AgentSetupCard and its generic llms.txt setup command. The card
-shows Claude, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok, OpenClaw, and
+shows Claude, ChatGPT and Codex under the OpenAI mark, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok, OpenClaw, and
 Hermes marks. Client-specific setup starts
 closed. Long agent instructions remain copyable payloads, never a visible Codex
 text wall; advanced setup and access explanations are optional disclosures.
@@ -384,7 +396,7 @@ compact two-column directory that stacks on mobile. Planned support is
 subordinate and explicitly unavailable. Keep complete capture boundaries in
 native disclosures; do not use long connector introductions as directory copy.
 
-Agents follows one illustrative Northstar task from retrieved context to an
+Agents follows one illustrative Acme importer task from retrieved context to an
 attributed progress note, then offers one copyable setup command. Notes add evidence, not canonical changes. Manual commands, scopes and key details belong in `/help/agents` and machine
 setup documents. Show how external agents can read and contribute to Timeline.
 How it works follows one reported problem from capture to a linked task, a cited

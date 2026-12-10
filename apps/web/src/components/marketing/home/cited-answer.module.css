@@ -1,0 +1,57 @@
+.example [data-source='01'] {
+  --trace-color: var(--trace-01, transparent);
+}
+
+.example [data-source='02'] {
+  --trace-color: var(--trace-02, transparent);
+}
+
+.example [data-source='03'] {
+  --trace-color: var(--trace-03, transparent);
+}
+
+.example:has([data-source='01']:is(:hover, :focus-visible, :target)) {
+  --trace-01: var(--home-signal);
+}
+
+.example:has([data-source='02']:is(:hover, :focus-visible, :target)) {
+  --trace-02: var(--home-signal);
+}
+
+.example:has([data-source='03']:is(:hover, :focus-visible, :target)) {
+  --trace-03: var(--home-signal);
+}
+
+.evidence {
+  position: relative;
+  scroll-margin-block: 5rem 1rem;
+}
+
+.evidence::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--trace-color);
+  content: '';
+}
+
+.evidence:focus-visible {
+  outline: 2px solid var(--home-signal);
+  outline-offset: -2px;
+}
+
+.sourceNumber {
+  display: grid;
+  min-width: 1.7rem;
+  min-height: 1.55rem;
+  place-items: center;
+  place-self: start;
+  border: 1px solid var(--home-line-strong);
+  border-radius: 2px;
+  background: var(--home-signal-soft);
+}
+
+.example a[data-source],
+.sourceNumber {
+  box-shadow: inset 0 0 0 1px var(--trace-color);
+}
