@@ -8,17 +8,17 @@ const previews = {
     title: 'Your team’s daily update',
     label: 'What changed. What needs attention.',
     rows: [
-      ['Merged', 'Migration callback'],
-      ['Decided', 'Onboarding copy approved'],
-      ['Blocked', 'SSO validation before launch'],
+      ['Merged', 'New importer'],
+      ['Decided', 'Keep the old importer until validation passes'],
+      ['Blocked', 'backfill validation before launch'],
     ],
   },
   'communication-trail': {
-    title: 'An update by the 14th.',
-    label: 'A promise, with its history attached.',
+    title: 'Keep the old importer.',
+    label: 'A decision, its reason and remaining work.',
     rows: [
-      ['Telegram · Launch group', 'The customer update was promised.'],
-      ['Meeting · Launch review', 'SSO is still blocking launch.'],
+      ['Slack · #acme-rollout', 'Keep it until backfill validation passes.'],
+      ['Meeting · Launch review', 'backfill is still blocking launch.'],
       ['Document · Checklist', 'Priya owns the review.'],
     ],
   },
@@ -45,10 +45,10 @@ const previews = {
     title: 'The handoff starts here.',
     label: 'Acme rollout · A new owner joins.',
     rows: [
-      ['Current state', 'Launch waiting on SSO validation.'],
-      ['Commitment', 'A customer update is still due.'],
+      ['Current state', 'Implementation merged; backfill validation open.'],
+      ['Decision', 'Keep the old importer until validation passes.'],
       ['Next owner', 'Priya owns the migration checklist.'],
-      ['Sources', 'Launch group, review meeting and checklist.'],
+      ['Sources', 'Decision thread, review meeting and linked change.'],
     ],
   },
 } as const;

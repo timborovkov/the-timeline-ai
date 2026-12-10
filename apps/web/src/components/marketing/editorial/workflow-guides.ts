@@ -8,9 +8,9 @@ export const WORKFLOW_GUIDES = [
     seoTitle: 'Async standup in Slack: daily updates from captured work',
     shortTitle: 'Automate daily team updates',
     summary:
-      'Read the highlights, blockers and follow-ups from captured activity without asking everyone to rewrite their day.',
+      'Catch up on internal progress, blockers and follow-ups from captured work. Configure daily delivery and add the plans or help requests the record cannot supply.',
     machineSummary:
-      'Read the highlights, blockers and follow-ups from captured activity without asking everyone to rewrite their day.',
+      'Catch up on internal progress, blockers and follow-ups from captured work. Configure daily delivery and add the plans or help requests the record cannot supply.',
     nativeConnectors: ['Slack', 'GitHub'],
     topics: ['Automate daily team updates', 'cited work records'],
     answer: {
@@ -57,12 +57,12 @@ export const WORKFLOW_GUIDES = [
         {
           provider: 'GitHub',
           stamp: '09:10',
-          signal: 'Callback PR merges.',
+          signal: 'Importer PR merges.',
         },
         {
           provider: 'Email',
           stamp: '10:00',
-          signal: 'Customer requests SSO validation.',
+          signal: 'Customer requests backfill validation.',
         },
         {
           provider: 'Slack',
@@ -71,8 +71,8 @@ export const WORKFLOW_GUIDES = [
         },
       ],
       chronology: [
-        'Callback PR merges.',
-        'Customer requests SSO validation.',
+        'Importer PR merges.',
+        'Customer requests backfill validation.',
         'Priya will confirm the validation window.',
       ],
       answerTitle: 'Code merged; validation is still outstanding.',
@@ -106,8 +106,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'Start with one piece of work.',
-      body: 'Connect a source or add a note, then ask about a real project.',
+      title: 'Catch up on one project’s day.',
+      body: 'Connect a relevant internal source, confirm activity has arrived, then review the daily update and open the sources behind a blocker.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -119,9 +119,9 @@ export const WORKFLOW_GUIDES = [
     title: 'Keep follow-ups current as the conversation changes',
     shortTitle: 'Track action items across conversations',
     summary:
-      'A promise in a meeting becomes a task. A later email changes the date. Keep both with the work, so the next follow-up uses the current plan.',
+      'Keep the internal commitment, owner and changing plan connected to the task, with sources behind proposed updates.',
     machineSummary:
-      'A promise in a meeting becomes a task. A later email changes the date. Keep both with the work, so the next follow-up uses the current plan.',
+      'Keep the internal commitment, owner and changing plan connected to the task, with sources behind proposed updates.',
     nativeConnectors: ['Slack'],
     topics: ['Track action items across conversations', 'cited work records'],
     answer: {
@@ -212,8 +212,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'Start with one piece of work.',
-      body: 'Connect a source or add a note, then ask about a real project.',
+      title: 'Recover the context behind one follow-up.',
+      body: 'Capture the original commitment and later discussion, then ask what remains open and inspect the task’s source-linked history.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -225,9 +225,9 @@ export const WORKFLOW_GUIDES = [
     title: 'Hand over a project without losing the reasons',
     shortTitle: 'Prepare a software project handover',
     summary:
-      'Give the next owner the current plan, the decisions behind it, the open work and the access they need to continue.',
+      'Give the next teammate or connected agent the internal decisions, current state, open work and sources needed to continue a project.',
     machineSummary:
-      'Give the next owner the current plan, the decisions behind it, the open work and the access they need to continue.',
+      'Give the next teammate or connected agent the internal decisions, current state, open work and sources needed to continue a project.',
     nativeConnectors: ['Slack', 'GitHub'],
     topics: ['Prepare a software project handover', 'cited work records'],
     answer: {
@@ -264,17 +264,17 @@ export const WORKFLOW_GUIDES = [
     boundaries: [],
     diagram: {
       label: 'Sources to the answer',
-      query: 'What does Priya need to take over the Acme callback rollout?',
+      query: 'What does Priya need to take over the Acme importer rollout?',
       sources: [
         {
           provider: 'GitHub',
           stamp: 'Wednesday',
-          signal: 'Callback implementation merges.',
+          signal: 'Importer implementation merges.',
         },
         {
           provider: 'Slack',
           stamp: 'Thursday',
-          signal: 'SSO validation keeps rollout on hold.',
+          signal: 'backfill validation keeps rollout on hold.',
         },
         {
           provider: 'Meetings',
@@ -283,8 +283,8 @@ export const WORKFLOW_GUIDES = [
         },
       ],
       chronology: [
-        'Callback implementation merges.',
-        'SSO validation keeps rollout on hold.',
+        'Importer implementation merges.',
+        'backfill validation keeps rollout on hold.',
         'Priya takes over validation planning.',
       ],
       answerTitle: 'Ownership can transfer while rollout remains blocked.',
@@ -320,8 +320,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'Start with one piece of work.',
-      body: 'Connect a source or add a note, then ask about a real project.',
+      title: 'Hand over one piece of ongoing work.',
+      body: 'Choose an internal project, capture its decision and progress, then ask what the next person or agent needs to know.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -347,9 +347,9 @@ export const WORKFLOW_GUIDES = [
     seoTitle: 'Slack AI summaries, Slack recaps and cross-tool updates',
     shortTitle: 'Summarize Slack channels',
     summary:
-      'Use a Slack recap for the conversation. Connect captured work when your question also depends on a customer email, issue or release.',
+      'Use Slack’s recap for a conversation, or retrieve captured cross-tool context when an internal decision also depends on documents, issues or code changes.',
     machineSummary:
-      'Use a Slack recap for the conversation. Connect captured work when your question also depends on a customer email, issue or release.',
+      'Use Slack’s recap for a conversation, or retrieve captured cross-tool context when an internal decision also depends on documents, issues or code changes.',
     nativeConnectors: ['Slack', 'GitHub'],
     topics: ['Summarize Slack channels', 'cited work records'],
     answer: {
@@ -397,18 +397,18 @@ export const WORKFLOW_GUIDES = [
         {
           provider: 'Email',
           stamp: 'Tuesday',
-          signal: 'Customer requires SSO validation first.',
+          signal: 'Customer requires backfill validation first.',
         },
         {
           provider: 'GitHub',
           stamp: 'Wednesday',
-          signal: 'Callback PR merges.',
+          signal: 'Importer PR merges.',
         },
       ],
       chronology: [
         'Friday rollout is proposed.',
-        'Customer requires SSO validation first.',
-        'Callback PR merges.',
+        'Customer requires backfill validation first.',
+        'Importer PR merges.',
       ],
       answerTitle: 'A proposed date is not a confirmed release.',
       answerBody:
@@ -441,8 +441,8 @@ export const WORKFLOW_GUIDES = [
       },
     ],
     cta: {
-      title: 'Start with one piece of work.',
-      body: 'Connect a source or add a note, then ask about a real project.',
+      title: 'Ask why the internal plan changed.',
+      body: 'Capture the relevant channel and any supporting project source. Ask about a decision you can verify and open the citations behind it.',
       label: 'Start free',
       href: '/sign-up',
     },
@@ -514,7 +514,7 @@ export const WORKFLOW_GUIDES = [
         {
           provider: 'Telegram',
           stamp: 'Tuesday',
-          signal: 'Voice note: SSO is still the blocker.',
+          signal: 'Voice note: backfill is still the blocker.',
         },
         {
           provider: 'Telegram',
@@ -524,12 +524,12 @@ export const WORKFLOW_GUIDES = [
       ],
       chronology: [
         'Friday customer update is promised.',
-        'Voice note: SSO is still the blocker.',
+        'Voice note: backfill is still the blocker.',
         'Hold the send until validation is confirmed.',
       ],
       answerTitle: 'A promised update still has a blocker.',
       answerBody:
-        'The group committed to Friday, then recorded SSO as a dependency. The later message qualifies the earlier promise.',
+        'The group committed to Friday, then recorded backfill as a dependency. The later message qualifies the earlier promise.',
       citations: ['01', '02', '03'],
     },
     limitations: [],
@@ -571,7 +571,7 @@ export const WORKFLOW_GUIDES = [
         {
           from: 'The Timeline',
           role: 'bot',
-          text: 'Hold the send until SSO validation. Avery recorded that in Tuesday’s voice note. Open the web app for the source.',
+          text: 'Hold the send until backfill validation. Avery recorded that in Tuesday’s voice note. Open the web app for the source.',
         },
       ],
     },
@@ -668,7 +668,7 @@ export const WORKFLOW_GUIDES = [
         {
           provider: 'Telegram',
           stamp: '09:15',
-          signal: 'Voice note: SSO is still blocking.',
+          signal: 'Voice note: backfill is still blocking.',
         },
         {
           provider: 'Slack',
@@ -678,7 +678,7 @@ export const WORKFLOW_GUIDES = [
       ],
       chronology: [
         'Friday update promised to the customer.',
-        'Voice note: SSO is still blocking.',
+        'Voice note: backfill is still blocking.',
         'Launch thread holds the rollout pending validation.',
       ],
       answerTitle: 'The promise and the hold are both on the record.',

@@ -11,18 +11,18 @@ import { FEATURE_GROUPS } from '@/components/marketing/features-content';
 import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 
-const GUIDE_REVIEW_DATE = '2026-11-29' as const;
-const HOW_IT_WORKS_REVIEW_DATE = '2026-11-30' as const;
-const GUIDES_INDEX_REVIEW_DATE = '2026-11-30' as const;
+const GUIDE_REVIEW_DATE = '2026-12-08' as const;
+const HOW_IT_WORKS_REVIEW_DATE = '2026-12-08' as const;
+const GUIDES_INDEX_REVIEW_DATE = '2026-12-08' as const;
 
 const GUIDE_DATES = { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE } as const;
 
 const howItWorksDocument = {
   canonicalPath: HOW_IT_WORKS_ROUTE,
   kind: 'guide-index',
-  title: 'How it works: from activity to a shared work record',
+  title: 'How it works: from internal activity to shared memory',
   description:
-    'See how The Timeline captures selected activity, answers with evidence, and records automatic changes and review exceptions under your workspace policy.',
+    'See how selected internal activity contributes connected records, source-linked history and background summaries. Retrieve relevant evidence and inspect changes under workspace policy.',
   indexability: 'index',
   dates: { modified: HOW_IT_WORKS_REVIEW_DATE, reviewed: HOW_IT_WORKS_REVIEW_DATE },
   capability: { kind: 'current-product' },
@@ -43,7 +43,7 @@ const howItWorksDocument = {
     order: 0,
     label: EDITORIAL_PUBLICATION_NAME,
     summary:
-      'See how The Timeline captures selected activity, answers with evidence, and records automatic changes and review exceptions under your workspace policy.',
+      'See how selected internal activity contributes connected records, source-linked history and background summaries. Retrieve relevant evidence and inspect changes under workspace policy.',
     sections: [
       {
         title: 'Capture the work',
@@ -55,7 +55,7 @@ const howItWorksDocument = {
       },
       {
         title: 'Ask or explore',
-        body: 'Ask what you can tell a customer before the next call. Follow the answer to its sources, open the linked work or read an update. Connected agents can use the same permitted context and leave progress notes.',
+        body: 'Ask why an internal decision was made, what changed and what remains open. Follow the answer to its sources, open the linked work or read an update. Connected agents retrieve the same permitted memory and can leave authorized notes.',
       },
       ...FEATURE_GROUPS.map((group) => ({
         title: group.title,
@@ -72,11 +72,7 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
   title: guide.title,
   description: guide.summary,
   indexability: 'index',
-  dates: [
-    'decision-log-template',
-    'telegram-vs-slack-for-work',
-    'granola-meeting-notes-with-slack-email-and-project-updates',
-  ].includes(guide.slug)
+  dates: ['decision-log-template', 'telegram-vs-slack-for-work'].includes(guide.slug)
     ? { modified: '2026-11-30', reviewed: '2026-11-30' }
     : GUIDE_DATES,
   capability: { kind: 'current-product' },

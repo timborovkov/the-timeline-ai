@@ -48,7 +48,7 @@ describe('AuthShell', () => {
       </AuthShell>,
     );
 
-    expect(html).toContain('Secure access · Your work record');
+    expect(html).toContain('Secure access · Shared work memory');
     expect(html).toContain('Welcome back');
     expect(html).toContain('href="/sign-up"');
     expect(html).toContain('Create one');

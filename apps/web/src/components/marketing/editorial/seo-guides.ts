@@ -247,9 +247,9 @@ export const SEO_GUIDES = [
     title: 'Give Claude Code the context behind the work',
     shortTitle: 'Claude Code team memory',
     summary:
-      'A customer decision happens outside the repository. Claude retrieves it, works on the change, and leaves a progress note the next teammate can use.',
+      'An internal decision happens outside the repository. Claude retrieves its history from shared work memory, works on the change, and leaves an authorized note the next teammate or agent can use.',
     machineSummary:
-      'A customer decision happens outside the repository. Claude retrieves it, works on the change, and leaves a progress note the next teammate can use.',
+      'An internal decision happens outside the repository. Claude retrieves its history from shared work memory, works on the change, and leaves an authorized note the next teammate or agent can use.',
     nativeConnectors: ['Slack'],
     topics: ['claude code shared memory', 'claude code team memory'],
     answer: {
@@ -259,7 +259,7 @@ export const SEO_GUIDES = [
     },
     context: [
       'Repository instructions explain how to work in the codebase. Shared work context explains why a change matters, who owns it and what happened since the last session.',
-      'Keep coding conventions in the repository. Connect Claude Code to the same Timeline workspace your team uses for customer conversations, tasks and decisions.',
+      'Keep coding conventions in the repository. Connect Claude Code to the same Timeline workspace your team uses for internal discussions, tasks and decisions.',
     ],
     contextHeading: 'From a decision to the next agent',
     workflowHeading: 'Try it with your team',
@@ -278,7 +278,7 @@ export const SEO_GUIDES = [
       {
         index: '02',
         title: 'Retrieve the decision',
-        body: 'Ask Claude to find why the customer export must support screen readers. It can search Timeline and inspect the source before changing the implementation.',
+        body: 'Ask Claude why the team required screen-reader support for the export. Retrieve the decision and its history, then inspect the supporting discussion before changing the implementation.',
         output: '',
       },
       {
@@ -297,12 +297,12 @@ export const SEO_GUIDES = [
     boundaries: [],
     diagram: {
       label: 'Agent handoff',
-      query: 'What should the next engineer know about the customer export?',
+      query: 'What should the next engineer know about export accessibility?',
       sources: [
         {
-          provider: 'Email',
-          stamp: 'Customer',
-          signal: 'The export must support screen readers before the pilot.',
+          provider: 'Slack',
+          stamp: 'Team decision',
+          signal: 'The team requires screen-reader support before the pilot.',
         },
         {
           provider: 'GitHub',
@@ -318,13 +318,18 @@ export const SEO_GUIDES = [
       chronology: ['Recover the requirement', 'Do the work', 'Record progress'],
       answerTitle: 'The change is ready for accessibility testing',
       answerBody:
-        'The customer requirement explains the change. The pull request contains the implementation. The progress note identifies the remaining screen-reader check for the next engineer.',
+        'The team’s accessibility decision explains the change. The pull request contains the implementation. The progress note identifies the remaining screen-reader check for the next engineer.',
       citations: ['[1]', '[2]', '[3]'],
     },
     limitations: [
       'Agents can only retrieve records visible to their authorized workspace identity.',
     ],
     faqs: [
+      {
+        question: 'Why not connect Claude directly to Slack and GitHub?',
+        answer:
+          'Direct connectors give Claude sources to investigate. Timeline maintains connected projects, tasks, decisions and source-linked history for the team and its agents to reuse. Claude selects the relevant memory for its task and can expand the sources. MCP access alone does not inject context automatically into every session.',
+      },
       {
         question: 'Should I put this in CLAUDE.md?',
         answer:

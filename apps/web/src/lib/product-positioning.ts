@@ -1,10 +1,15 @@
 /** Shared product positioning; route-specific metadata stays in the public registry. */
 export const PRODUCT_POSITIONING = {
-  promise:
-    'Know what changed, what was agreed, and what still needs doing—without reading every conversation.',
-  hero: 'The Timeline turns selected conversations, repos, tickets, and calls into shared work memory with sources attached. Remote teammates and their AI agents can pick up the same context, ask what changed, and leave attributed handoff notes.',
-  title: 'A shared work record for teams and their AI agents',
+  headline: 'Context shouldn’t be a research project.',
+  promise: 'Shared work memory for small remote teams and their AI agents.',
+  audience: 'Shared work memory for small remote teams and their AI agents.',
+  hero: 'The decision is in Slack. The implementation is on GitHub. What changed is buried in another thread.',
+  summary:
+    'Timeline turns your team’s internal work into shared memory—keeping decisions, progress and their sources connected for people and AI agents.',
+  difference:
+    'Connectors give your agent sources to investigate. Timeline maintains the decisions, progress and history it can reuse.',
+  title: 'Shared work memory for teams and AI agents',
   description:
-    'Know what changed, what was agreed, and what still needs doing with a source-linked work record shared by people and AI agents.',
-  socialAlt: 'The Timeline · Know where the work stands.',
+    'Turn selected internal conversations, documents and tool activity into shared work memory. Recover decisions, understand changes and continue the work.',
+  socialAlt: 'The Timeline — Context shouldn’t be a research project.',
 } as const;

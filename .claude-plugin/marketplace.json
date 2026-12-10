@@ -10,7 +10,7 @@
       "name": "timeline",
       "displayName": "The Timeline",
       "source": "./plugins/timeline",
-      "description": "Use The Timeline as cited workspace memory through one general skill and its hosted MCP connection.",
+      "description": "Connect agents to shared work memory: internal decisions, progress and source history. Includes the Timeline skill and hosted MCP connection.",
       "category": "Productivity",
       "tags": ["workspace-memory", "search", "citations", "mcp"]
     }

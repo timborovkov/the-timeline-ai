@@ -7,9 +7,9 @@ import { AGENT_SETUP_CARD, TIMELINE_AGENT_SETUP_COMMAND } from '@/components/mar
 describe('agents marketing copy', () => {
   it('keeps the confirmed setup-card title and body', () => {
     expect(AGENT_SETUP_CARD.kicker).toBe('For agents');
-    expect(AGENT_SETUP_CARD.title).toBe('Give your agents the context to pick up work.');
+    expect(AGENT_SETUP_CARD.title).toBe('Stop making every agent reconstruct the work.');
     expect(AGENT_SETUP_CARD.body).toBe(
-      'Agents can read permitted workspace context and record their progress as attributed notes.',
+      'Connect your agent to the decisions, progress and history your team has captured. With capture permission, it can leave an attributed handoff when asked.',
     );
     expect(TIMELINE_AGENT_SETUP_COMMAND).toBe(
       'Set up The Timeline - https://thetimeline.cc/llms.txt',
@@ -35,7 +35,7 @@ describe('agents marketing copy', () => {
   it('keeps an agent’s check separate from customer confirmation', () => {
     expect(AGENTS_HUB.example.label).toBe('Example');
     expect(AGENTS_HUB.example.title).toContain('An agent');
-    expect(AGENTS_HUB.example.boundary).toContain('still need their own evidence');
+    expect(AGENTS_HUB.example.boundary).toContain('still needs its own evidence');
     expect(AGENT_SETUP_CARD.title).not.toContain('Grok');
     expect(AGENT_SETUP_CARD.body).not.toContain('Grok');
     expect(AGENTS_HUB.title).not.toContain('Grok');

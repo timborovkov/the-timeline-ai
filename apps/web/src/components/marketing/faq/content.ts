@@ -6,7 +6,7 @@ export const FAQ_HUB = {
   seoDescription:
     'What Timeline captures, who can see it, how records stay current and how pricing works.',
   title: 'Common questions.',
-  summary: 'What to expect when you bring your team’s work into one record.',
+  summary: 'How shared work memory helps your team and agents continue internal work.',
 } as const;
 
 export const FAQ_GROUPS = [
@@ -17,12 +17,17 @@ export const FAQ_GROUPS = [
       {
         question: 'What does The Timeline do?',
         answer:
-          'It connects selected conversations, notes, meetings, documents and provider activity into a shared work record. People and agents can ask what changed, recover a decision and follow up with the supporting sources.',
+          'Timeline turns selected internal discussions, documents and tool activity into shared work memory: connected projects, tasks, decisions and their source-linked history. People and agents can recover the reasoning, understand progress and continue the work.',
       },
       {
         question: 'Who is it for?',
         answer:
-          'Teams whose work crosses conversations and tools: preparing for a customer call, following a commitment, handing over a project or giving an agent the context to continue.',
+          'Context-heavy small remote teams using AI agents, with work spread across internal discussions, documents, tickets and code. Use the same memory to recover decisions, catch up and hand work between people and agents. Customer preparation is another use.',
+      },
+      {
+        question: 'Why not connect Claude directly to Slack and GitHub?',
+        answer:
+          'Direct connectors give an agent sources to investigate. Timeline maintains connected records and their history so the next person or agent can reuse the team’s context. Retrieval selects relevant records and evidence for the task. Background summaries can be pending or stale; MCP access does not automatically inject context into every session.',
       },
       {
         question: 'What should I add first?',

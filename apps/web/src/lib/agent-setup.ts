@@ -57,7 +57,7 @@ function agentPublicUrl(siteUrl: string, path: `/${string}`): string {
 export function buildAgentSetupMarkdown(): string {
   return `# Set up The Timeline
 
-You are connecting an agent to The Timeline, a shared work record for teams and their AI agents. Use it to recover decisions, owners and next steps from permitted evidence. Leave attributed progress notes so the next person or agent can continue.
+You are connecting an agent to The Timeline, shared work memory for small remote teams and their AI agents. Retrieve decisions, progress and history extracted from selected internal discussions, documents and tool activity. Use connected records and their history before expanding the relevant sources. With capture permission, add attributed notes so the next person or agent can continue. Source coverage and processing vary; do not assume every conversation was captured or every summary is current.
 
 Never ask for, accept or paste any key or token in chat. Sign-in is OAuth in the human's browser. Static \`tla_\` keys belong only under Advanced in Timeline, never in chat.
 
