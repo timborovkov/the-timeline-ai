@@ -149,10 +149,10 @@ Approvals, and Ask (`53`–`57` mobile stems) below the `md` breakpoint, keeping
 desktop landscape frames on larger viewports. Landscape slots use a 16×10 top
 crop; mobile portrait slots keep the full capture so Ask citations stay in
 frame. The
-homepage shows proof shots in alternating split rows (screenshot beside the
-copy, stacked on small screens): voice notes, work record, stored cited Ask
-answer, client record, and daily update. On small screens those landscape
-frames retain the same 16×10 aspect ratio. `/agents` pairs the Agent tools screen with an example of an external agent reading and contributing. The use-case hub groups catch-up and decisions, follow-through, and
+homepage shows proof shots in split rows, with copy and screenshot stacked on
+small screens. Each row pairs a short heading with two brief paragraphs that
+explain what the screenshot shows and what someone can do next. On small
+screens the landscape frames retain the same 16×10 aspect ratio. `/agents` pairs the Agent tools screen with an example of an external agent reading and contributing. The use-case hub groups catch-up and decisions, follow-through, and
 picking up work. Referenced screenshot files are
 inventory-tested so a missing asset fails CI instead of shipping as a silent
 placeholder. Public screenshot URLs carry a hash of the committed PNG bytes so recaptures invalidate optimized variants. Ask
