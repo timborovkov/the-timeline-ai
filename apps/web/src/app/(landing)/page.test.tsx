@@ -81,23 +81,15 @@ describe('LandingPage', () => {
     expect(html).toContain('href="/how-it-works"');
     expect(html).toContain('href="/compare"');
     expect(html).toContain('href="/agents"');
-    expect(html.match(/data-agent-setup/g)).toHaveLength(1);
-    expect(html).toContain('Get started with your agent');
-    expect(html).toContain(TIMELINE_AGENT_SETUP_COMMAND);
-    expect(html).toContain('aria-label="Copy setup command"');
     expect(html).not.toContain('>AI assistants<');
-    expect(html).toContain('Your agents continue from the same memory.');
-    expect(html).toContain('Acme rollout · Illustrative handoff');
-    expect(html).toContain('Can we remove the old importer yet?');
-    expect(html).toContain('href="#login-agent-note"');
-    expect(html).toContain('id="login-agent-note"');
+    expect(html).toContain('Skip the recap in your next chat.');
+    expect(html).toContain('Draft a reminder for the webinar team.');
+    expect(html).toContain('Webinar blocked on Avery’s quote');
+    expect(html).toContain('Help me prep for Maya’s final design interview.');
+    expect(html).toContain('Sam is running the craft interview');
     for (const entry of PUBLIC_DEMO_STORY.landing.events) {
-      expect(html).toContain(`href="#login-source-${entry.id}"`);
       expect(html).toContain(`id="login-source-${entry.id}"`);
     }
-    expect(html.indexOf('data-agent-setup')).toBeGreaterThan(
-      html.indexOf('Acme rollout · Illustrative handoff'),
-    );
     expect(html.indexOf('data-use-case-overview')).toBeGreaterThan(
       html.indexOf('data-scene="05-organised"'),
     );
@@ -192,9 +184,15 @@ describe('LandingPage', () => {
     });
   });
 
-  it('links the hero’s secondary action to the screenshot tour', () => {
+  it('keeps the animated source graphic, agent setup prompt and tour together in the hero', () => {
     const { container } = render(<LandingPage />);
     const hero = container.querySelector('[data-scene="01-claim"]');
+    const prompts = container.querySelectorAll('[data-agent-setup]');
+    expect(prompts).toHaveLength(1);
+    expect(hero?.querySelector('[data-agent-setup]')).toBe(prompts[0]);
+    expect(prompts[0]?.querySelector('code')?.textContent).toBe(TIMELINE_AGENT_SETUP_COMMAND);
+    expect(prompts[0]?.querySelector('button[aria-label="Copy setup command"]')).toBeTruthy();
+    expect(prompts[0]?.querySelectorAll('li')).toHaveLength(8);
     expect(hero?.querySelector('a[href="/product-tour"]')?.textContent).toBe('Take the tour');
     expect(hero?.querySelectorAll('[data-hero-flow-path="ingest"]')).toHaveLength(9);
   });
@@ -269,7 +267,7 @@ describe('LandingPage', () => {
     expect(html).toContain('Connect a source and ask about the work happening there.');
     expect(html).toContain('Follow the work as it changes.');
     expect(html).toContain('Search by person, project or source.');
-    expect(html).toContain('Connectors give your agent sources to investigate.');
+    expect(html).toContain('A Slack connector lets Claude search messages.');
     expect(html).toContain('Why are we keeping the old importer, and what remains open?');
     expect(html).toContain('source-available GitHub repo');
     expect(html).toContain('managed on-premise deployment');
@@ -346,7 +344,7 @@ describe('LandingPage', () => {
     expect(skipLink.className).toContain('focus:z-[90]');
   });
 
-  it('shows every source detail inline without dialogs, disclosures or navigation', () => {
+  it('links each rollout outcome and answer citation to its corresponding inline evidence', () => {
     const { container } = render(<LandingPage />);
     const block = container.querySelector('[data-scene="04-ask"]');
     const ledger = screen.getByRole('region', { name: 'Sources behind this answer' });
@@ -354,7 +352,14 @@ describe('LandingPage', () => {
     expect(block?.querySelector('dialog')).toBeNull();
     expect(ledger.querySelector('button, a, details')).toBeNull();
     expect(block?.querySelector('a[href^="#login-source-"]')).toBeNull();
+    const chart = screen.getByRole('figure', { name: 'The rollout by Friday' });
     for (const event of PUBLIC_DEMO_STORY.landing.events) {
+      expect(chart.querySelector(`a[href="#login-source-${event.id}"]`)).toBeTruthy();
+      expect(document.getElementById(`login-source-${event.id}`)?.tabIndex).toBe(-1);
+      expect(block?.querySelector(`a[href="#answer-evidence-${event.id}"]`)).toBeTruthy();
+      expect(document.getElementById(`answer-evidence-${event.id}`)?.textContent).toContain(
+        event.detail,
+      );
       expect(ledger.textContent).toContain(event.detail);
     }
   });

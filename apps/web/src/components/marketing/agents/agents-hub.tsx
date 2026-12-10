@@ -72,7 +72,7 @@ export function AgentsHubPage() {
               <p>{AGENTS_HUB.setupPrerequisite.body}</p>
             </div>
           </div>
-          <AgentSetupCard compact className={styles.setup} />
+          <AgentSetupCard variant="compact" className={styles.setup} />
           <p className={styles.setupNote}>
             Sign in or create an account, choose your team, and approve access in the browser.
           </p>

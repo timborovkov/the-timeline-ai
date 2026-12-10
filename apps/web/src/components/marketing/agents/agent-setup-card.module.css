@@ -103,3 +103,50 @@
     flex-basis: min(100%, 15rem);
   }
 }
+
+.hero {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.hero .title {
+  color: var(--home-muted, var(--fg-muted));
+  text-wrap: wrap;
+}
+
+.hero .commandRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  border: 1px solid var(--home-line-strong, var(--border));
+  background: var(--home-panel, var(--surface));
+}
+
+@media (max-width: 30rem) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 22rem) {
+  .hero {
+    gap: 0.375rem;
+  }
+
+  .hero .commandRow {
+    gap: 0.25rem;
+    padding-inline: 0.375rem 0.25rem;
+  }
+
+  .hero .copyButton {
+    min-width: 2.75rem;
+    padding-inline: 0;
+  }
+
+  .hero .copyButton svg {
+    display: none;
+  }
+}
