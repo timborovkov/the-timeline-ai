@@ -240,7 +240,7 @@ describe('LandingPage', () => {
 
     expect(html).toContain('Ask where things stand.');
     expect(html).toContain('Choose which channels and sources to connect.');
-    expect(html).toContain('Keep the transcript and original audio together.');
+    expect(html).toContain('Timeline keeps the transcript beside the original audio.');
     expect(html).toContain('Telegram');
     expect(html).toContain('Email forwarding');
     expect(html).not.toContain('Connected tools');

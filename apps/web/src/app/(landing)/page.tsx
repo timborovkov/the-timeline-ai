@@ -297,7 +297,7 @@ function IntakeScene() {
       <SceneHeading
         id="intake-title"
         title={<>Start with the tools you use.</>}
-        copy="Choose which channels and sources to connect. Timeline captures supported activity as it arrives."
+        copy="Choose which channels and sources to connect. Timeline captures supported activity as it arrives. You can also add notes, upload documents or capture an occasional meeting."
       />
       <ul className={styles.intakeRow} aria-label="Ways to send work to Timeline">
         {HOME_INTAKE_SURFACES.map((surface) => (
@@ -352,7 +352,7 @@ function TimelineScene() {
       <SceneHeading
         id="timeline-title"
         title={<>Follow the work as it changes.</>}
-        copy="One decision, one owner and one merged change, linked to their sources."
+        copy="After a failed backfill check, the team decides to keep the old importer. Follow that decision through a validation task and a merged pull request, with the sources attached."
       />
       <div className={styles.timelineStage} data-home-panel-motion>
         <div className={styles.timelineHeader}>
@@ -397,7 +397,7 @@ function AnswerScene() {
       <SceneHeading
         id="answer-title"
         title={<>Ask where things stand.</>}
-        copy="Ask what changed and open the sources behind the answer."
+        copy="Ask “What did I work on this week?” or “What’s still blocking the rollout?” Open the sources to check the answer."
       />
       <CitedAnswer />
       <HomeProof shot={HOME_ASK_SHOT} align="copy-first" />
@@ -413,6 +413,10 @@ function AgentScene() {
         <div className={styles.agentIntro}>
           <h2 id="agent-title">Your agents continue from the same memory.</h2>
           <p>{PRODUCT_POSITIONING.difference}</p>
+          <p>
+            When asked, an agent with capture permission can leave an attributed note for the next
+            teammate or agent.
+          </p>
         </div>
         <figure className={styles.agentHandoff}>
           <figcaption>Acme rollout · Illustrative handoff</figcaption>
@@ -420,8 +424,9 @@ function AgentScene() {
             <li>
               <h3>Read the context</h3>
               <p>
-                The <a href={`#${loginSourceId('02')}`}>rollout review</a> names Priya as the owner.{' '}
-                <a href={`#${loginSourceId('03')}`}>GitHub PR #482</a> has merged.
+                At the <a href={`#${loginSourceId('02')}`}>rollout review</a>, Priya said she’d run
+                validation on Friday. <a href={`#${loginSourceId('03')}`}>GitHub PR #482</a> has
+                since merged.
               </p>
             </li>
             <li id="login-agent-note">
@@ -434,9 +439,9 @@ function AgentScene() {
               <h3>Pick up the next check</h3>
               <p className={styles.agentQuestion}>“Can we remove the old importer yet?”</p>
               <p>
-                Keep it until Priya confirms validation, per the{' '}
-                <a href={`#${loginSourceId('01')}`}>Slack decision</a>. The{' '}
-                <a href="#login-agent-note">agent’s note</a> covers the smoke check.
+                The <a href={`#${loginSourceId('01')}`}>Slack decision</a> still holds. The{' '}
+                <a href="#login-agent-note">agent’s note</a> reports a smoke check. Confirm that
+                Priya’s backfill check passed before removing the old importer.
               </p>
             </li>
           </ol>
@@ -540,7 +545,7 @@ function AudienceScene() {
       <SceneHeading
         id="trust-title"
         title={<>See what changed and why.</>}
-        copy="Your workspace policy governs automatic updates. Open History for applied changes and Approvals for decisions."
+        copy="Your workspace policy can apply eligible routine changes automatically. Check the record’s history for applied changes and Approvals for changes that need review."
       />
       <div
         className={styles.trustFlowPanel}
@@ -647,15 +652,7 @@ function CtaScene() {
   );
 }
 
-function HomeProof({
-  shot,
-  align,
-  children,
-}: {
-  shot: HomeProofShot;
-  align: 'copy-first' | 'shot-first';
-  children?: ReactNode;
-}) {
+function HomeProof({ shot, align }: { shot: HomeProofShot; align: 'copy-first' | 'shot-first' }) {
   return (
     <div
       className={cn(styles.proofStage, align === 'shot-first' && styles.proofShotFirst)}
@@ -663,8 +660,11 @@ function HomeProof({
     >
       <div className={styles.proofCopy}>
         <h3 className={styles.proofCaption}>{shot.caption}</h3>
-        <p className={styles.proofBody}>{shot.body}</p>
-        {children}
+        <div className={styles.proofBody}>
+          {shot.body.map((paragraph) => (
+            <p key={paragraph}>{paragraph}</p>
+          ))}
+        </div>
       </div>
       <div className={styles.proofMedia}>
         <MarketingProductScreenshot
