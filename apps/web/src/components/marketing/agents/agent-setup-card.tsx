@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils';
  *
  * Sources (same files as CONNECT_AGENT_GUIDES):
  * - Claude: Simple Icons Anthropic starburst (`/connectors/claude.svg`)
- * - ChatGPT: Simple Icons OpenAI blossom (`/connectors/openai.svg`)
+ * - ChatGPT and Codex: Simple Icons OpenAI blossom (`/connectors/openai.svg`)
  * - Cursor: Simple Icons cube mirroring cursor.com (`/connectors/cursor.svg`)
  * - Grok: Wikimedia Commons XAI-Logo.svg (`/connectors/xai.svg`)
  * - OpenClaw: official pixel-lobster.svg (`/connectors/openclaw.svg`)
@@ -24,7 +24,7 @@ import { cn } from '@/lib/utils';
  */
 const COMPATIBLE_AGENTS = [
   { name: 'Claude', src: '/connectors/claude.svg' },
-  { name: 'ChatGPT', src: '/connectors/openai.svg' },
+  { name: 'ChatGPT and Codex', src: '/connectors/openai.svg' },
   { name: 'Cursor', src: '/connectors/cursor.svg' },
   { name: 'Gemini CLI', src: '/connectors/gemini.svg' },
   { name: 'VS Code / GitHub Copilot', src: '/connectors/vscode.svg' },
@@ -35,25 +35,34 @@ const COMPATIBLE_AGENTS = [
 
 export function AgentSetupCard({
   className,
-  compact = false,
+  variant = 'standard',
 }: {
   className?: string;
-  compact?: boolean;
+  variant?: 'standard' | 'compact' | 'hero';
 }) {
   const titleId = useId();
+  const compact = variant !== 'standard';
+  const hero = variant === 'hero';
+  const title = hero
+    ? 'Paste into your agent'
+    : compact
+      ? 'Get started with your agent'
+      : AGENT_SETUP_CARD.title;
   return (
     <section
       aria-labelledby={titleId}
-      className={cn(styles.card, compact && styles.compact, className)}
+      className={cn(styles.card, compact && styles.compact, hero && styles.hero, className)}
       data-agent-setup
     >
       <div className={styles.copy}>
         <p id={titleId} className={styles.title}>
-          {compact ? 'Get started with your agent' : AGENT_SETUP_CARD.title}
+          {title}
         </p>
-        <p className={styles.lede}>
-          {compact ? 'Paste this into your agent to set up The Timeline.' : AGENT_SETUP_CARD.body}
-        </p>
+        {hero ? null : (
+          <p className={styles.lede}>
+            {compact ? 'Paste this into your agent to set up The Timeline.' : AGENT_SETUP_CARD.body}
+          </p>
+        )}
       </div>
       <ul className={styles.marks} aria-label="Compatible agents">
         {COMPATIBLE_AGENTS.map((agent) => (

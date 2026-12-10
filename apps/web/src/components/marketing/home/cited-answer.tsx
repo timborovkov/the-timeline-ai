@@ -1,9 +1,17 @@
 import styles from '@/app/(landing)/home.module.css';
+import trace from '@/components/marketing/home/cited-answer.module.css';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
+
 const LOGIN_EVENTS = PUBLIC_DEMO_STORY.landing.events;
+type SourceId = (typeof LOGIN_EVENTS)[number]['id'];
+
+function evidenceId(id: SourceId) {
+  return `answer-evidence-${id}`;
+}
+
 export function CitedAnswer() {
   return (
-    <div className={styles.answerLayout} data-home-panel-motion>
+    <div className={`${styles.answerLayout} ${trace.example}`} data-home-panel-motion>
       <article className={styles.answerWindow}>
         <div className={styles.answerBar}>
           <span>/ask / Acme rollout</span>
@@ -35,9 +43,15 @@ export function CitedAnswer() {
         </header>
         <ol>
           {LOGIN_EVENTS.map((event) => (
-            <li key={event.id}>
+            <li
+              key={event.id}
+              id={evidenceId(event.id)}
+              data-source={event.id}
+              tabIndex={-1}
+              className={trace.evidence}
+            >
               <div className={styles.sourceCard}>
-                <span>[{event.id}]</span>
+                <span className={trace.sourceNumber}>[{event.id}]</span>
                 <strong>{event.title}</strong>
                 <small>
                   {event.shortSource} / {event.day} {event.time}
@@ -51,13 +65,14 @@ export function CitedAnswer() {
     </div>
   );
 }
-function Citation({ id, label }: { id: string; label: string }) {
+
+function Citation({ id, label }: { id: SourceId; label: string }) {
   return (
-    <span className={styles.citation}>
+    <a href={`#${evidenceId(id)}`} className={styles.citation} data-source={id}>
       <span aria-hidden="true">[{id}]</span>
       <span className="sr-only">
         Source {id}: {label}
       </span>
-    </span>
+    </a>
   );
 }

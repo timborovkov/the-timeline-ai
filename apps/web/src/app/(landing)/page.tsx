@@ -1,6 +1,7 @@
 import {
   Building2,
   CheckSquare,
+  ChevronDown,
   FileText,
   Folder,
   Globe,
@@ -18,6 +19,7 @@ import type { ReactNode } from 'react';
 
 import { LandingSkipLink } from '@/app/(landing)/_landing-skip-link';
 import styles from '@/app/(landing)/home.module.css';
+import { Logo } from '@/components/brand/logo';
 import { GitHubSourceLink } from '@/components/github-source-link';
 import { AgentSetupCard } from '@/components/marketing/agents/agent-setup-card';
 import {
@@ -38,14 +40,16 @@ import {
   HOME_VOICE_SHOT,
   type HomeProofShot,
 } from '@/components/marketing/home/proof';
+import { RolloutHistory } from '@/components/marketing/home/rollout-history';
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
 import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
 import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
 import { WORKS_WITH_PAGE_TOOLS } from '@/components/marketing/integrations/works-with-content';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
-import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
+import { PUBLIC_DEMO_STORY, rolloutSourceId } from '@/components/marketing/public-demo-story';
 import { TRUST_FLOW_CHIPS, TRUST_FLOW_STEPS } from '@/components/marketing/trust-flow-content';
 import { USE_CASES } from '@/components/marketing/use-cases/content';
+import { ProviderLogo } from '@/components/provider-logo';
 import { PublicAnalyticsChoice } from '@/components/public-analytics';
 import { PublicFooter } from '@/components/public-footer';
 import { PublicHeader } from '@/components/public-header';
@@ -111,10 +115,6 @@ function getHomeDocument() {
 }
 
 const LOGIN_EVENTS = PUBLIC_DEMO_STORY.landing.events;
-
-function loginSourceId(id: (typeof LOGIN_EVENTS)[number]['id']) {
-  return `login-source-${id}`;
-}
 
 export default function LandingPage() {
   return (
@@ -235,6 +235,7 @@ function ClaimScene() {
               {SEE_IT_FIRST_LABEL}
             </Link>
           </div>
+          <AgentSetupCard variant="hero" className={styles.heroAgentPrompt} />
           <div className={styles.heroMeta}>
             <PublicSessionBranch
               signedOut={
@@ -349,11 +350,14 @@ function HomeCaptureSurfaceIcon({
 function TimelineScene() {
   return (
     <section className={styles.scene} aria-labelledby="timeline-title" data-scene="03-timeline">
-      <SceneHeading
-        id="timeline-title"
-        title={<>Follow the work as it changes.</>}
-        copy="After a failed backfill check, the team decides to keep the old importer. Follow that decision through a validation task and a merged pull request, with the sources attached."
-      />
+      <div className={styles.timelineOpening}>
+        <SceneHeading
+          id="timeline-title"
+          title={<>Follow the work as it changes.</>}
+          copy="After a failed backfill check, the team decides to keep the old importer. Follow that decision through a validation task and a merged pull request, with the sources attached."
+        />
+        <RolloutHistory />
+      </div>
       <div className={styles.timelineStage} data-home-panel-motion>
         <div className={styles.timelineHeader}>
           <span>Acme rollout · Illustrative example</span>
@@ -361,7 +365,7 @@ function TimelineScene() {
         </div>
         <ol className={styles.timelineList}>
           {LOGIN_EVENTS.map((event) => (
-            <li key={event.id} id={loginSourceId(event.id)}>
+            <li key={event.id} id={rolloutSourceId(event.id)} tabIndex={-1}>
               <time dateTime={event.dateTime}>
                 <span>{event.day.slice(0, 3)}</span>
                 {event.time}
@@ -406,51 +410,83 @@ function AnswerScene() {
   );
 }
 
+const AGENT_REQUESTS = [
+  {
+    prompt: 'Draft a reminder for the webinar team.',
+    reply:
+      'Avery, could you send your quote for the deck? We also need a cropped customer screenshot with the names changed.',
+    sources: [
+      {
+        logo: 'monday',
+        label: 'Monday.com · Launch board',
+        detail: 'Webinar blocked on Avery’s quote',
+      },
+      {
+        logo: 'telegram',
+        label: 'Telegram · Team chat',
+        detail: 'Crop the screenshot and change the names',
+      },
+    ],
+  },
+  {
+    prompt: 'Help me prep for Maya’s final design interview.',
+    reply:
+      'Sam is covering design craft. Ask Maya to walk through a product decision and explain why she made it.',
+    sources: [
+      {
+        logo: 'google-meet',
+        label: 'Meet · First interview',
+        detail: 'Maya flagged a gap in how she tells the story of her work',
+      },
+      { logo: 'slack', label: 'Slack · #hiring', detail: 'Sam is running the craft interview' },
+    ],
+  },
+];
+
 function AgentScene() {
   return (
     <section className={styles.scene} aria-labelledby="agent-title">
       <div className={styles.agentLayout}>
         <div className={styles.agentIntro}>
-          <h2 id="agent-title">Your agents continue from the same memory.</h2>
-          <p>{PRODUCT_POSITIONING.difference}</p>
+          <h2 id="agent-title">Skip the recap in your next chat.</h2>
           <p>
-            When asked, an agent with capture permission can leave an attributed note for the next
-            teammate or agent.
+            A Slack connector lets Claude search messages. Timeline keeps decisions and open tasks
+            tied to the meetings, threads and boards they came from.
           </p>
-        </div>
-        <figure className={styles.agentHandoff}>
-          <figcaption>Acme rollout · Illustrative handoff</figcaption>
-          <ol>
-            <li>
-              <h3>Read the context</h3>
-              <p>
-                At the <a href={`#${loginSourceId('02')}`}>rollout review</a>, Priya said she’d run
-                validation on Friday. <a href={`#${loginSourceId('03')}`}>GitHub PR #482</a> has
-                since merged.
-              </p>
-            </li>
-            <li id="login-agent-note">
-              <h3>Report progress</h3>
-              <blockquote>
-                “The smoke check passed. I left backfill validation open for Priya.”
-              </blockquote>
-            </li>
-            <li>
-              <h3>Pick up the next check</h3>
-              <p className={styles.agentQuestion}>“Can we remove the old importer yet?”</p>
-              <p>
-                The <a href={`#${loginSourceId('01')}`}>Slack decision</a> still holds. The{' '}
-                <a href="#login-agent-note">agent’s note</a> reports a smoke check. Confirm that
-                Priya’s backfill check passed before removing the old importer.
-              </p>
-            </li>
-          </ol>
-        </figure>
-        <div className={styles.agentSetup}>
-          <AgentSetupCard compact />
           <Link href="/agents" className={styles.textLink}>
-            Explore agent access and setup
+            Connect your agent
           </Link>
+        </div>
+        <div className={styles.agentRequests}>
+          {AGENT_REQUESTS.map((request, index) => (
+            <details key={request.prompt} name="agent-request" open={index === 0}>
+              <summary>
+                <ProviderLogo src="/connectors/claude.svg" title="Claude" />
+                <span>{request.prompt}</span>
+                <ChevronDown aria-hidden="true" size={18} />
+              </summary>
+              <div className={styles.agentResponse}>
+                <div className={styles.agentReply}>
+                  <div>
+                    <Logo ariaHidden className="size-5" />
+                    Claude with Timeline
+                  </div>
+                  <p>{request.reply}</p>
+                </div>
+                <ul aria-label="Sources behind this response" className={styles.agentSources}>
+                  {request.sources.map((source) => (
+                    <li key={source.logo}>
+                      <div>
+                        <ProviderLogo src={`/connectors/${source.logo}.svg`} size="xs" />
+                        {source.label}
+                      </div>
+                      <p>{source.detail}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          ))}
         </div>
       </div>
     </section>

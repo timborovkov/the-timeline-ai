@@ -43,13 +43,18 @@ only quiet static routes for reduced motion. Avoid continuous canvas rendering,
 blur filters and unrelated particles. Mobile stacks
 the diagram after the primary action without removing its source labels.
 
-The homepage pairs one compact agent setup card with the illustrative Acme importer
-handoff. Link to the original context, attribute the progress note to its agent,
-and give the next person or agent a concrete check with evidence. Keep the
-official client marks and the selectable setup command. The example sits beside
-the introduction and setup at wide widths, then stacks before setup on phones.
-On narrow screens the command takes a full row and Copy stays at least 44px tall.
-The agents page gives the same command with an account prerequisite and a link to setup help.
+In the hero, keep the copyable agent setup prompt below the primary actions.
+Keep the official client marks, selectable command and a Copy target at least
+44px tall. The agents page gives the same command with its account prerequisite.
+Use the teammate’s request as the control for each agent example. A webinar
+reminder and interview prep brief show how a connected assistant uses decisions
+and open work from earlier conversations. Show the response and the two demo
+workspace sources that support it together, including on phones.
+
+The rollout chart follows the same source dates as the event list. Link each
+outcome to its evidence and distinguish the pending data check from the code
+merge. In the answer, each citation takes keyboard focus to the corresponding
+source and highlights the pair.
 
 The importer example keeps its source details visible alongside the answer on
 desktop and stacked on mobile. Numbered references match the visible source
@@ -340,9 +345,9 @@ columns stack on small screens. Explain shared Included usage and the default
 processing pause near the plans. Link to billing help for methodology and
 fair-use limits. Keep the FAQ focused on purchase and account questions.
 
-The homepage hero disclosure, `/agents` page, agent help page, and authenticated Connect
+The homepage hero, `/agents` page, agent help page, and authenticated Connect
 your agent screen share AgentSetupCard and its generic llms.txt setup command. The card
-shows Claude, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok, OpenClaw, and
+shows Claude, ChatGPT and Codex under the OpenAI mark, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok, OpenClaw, and
 Hermes marks. Client-specific setup starts
 closed. Long agent instructions remain copyable payloads, never a visible Codex
 text wall; advanced setup and access explanations are optional disclosures.
