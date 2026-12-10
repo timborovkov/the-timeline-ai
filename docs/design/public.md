@@ -10,11 +10,12 @@ theme-matched surfaces.
 
 ## Landing narrative
 
-Use the selected “Context shouldn’t be a research project” opening. Explain the
-internal context problem, the shared-memory category and the difference from
-direct source connectors near the opening. Follow one failed backfill check
-through an internal decision to retain the old importer, an owner taking
-validation and a linked implementation merge. Keep the merge distinct from
+Use “Context shouldn’t be a research project” with the shared work memory label,
+one short product explanation and the primary actions. Scale the heading so the
+explanation and actions fit together on the first screen. Explain the difference
+from direct source connectors next to the agent handoff example. Follow one
+failed backfill check through the decision to retain the old importer, the
+assignment of the validation task and a linked implementation merge. Keep the merge distinct from
 completed validation. Preserve the three-event walkthrough and current page
 structure; use-case links follow it and precede the closing action.
 
@@ -24,9 +25,9 @@ Describe applied history and review exceptions under current workspace policy.
 Customer preparation remains an additional use of the same memory. Screenshot
 captions must describe the actual captured UI, including the Northstar tour.
 
-The nine-source animation sits beside the hero copy, with the plain-language product
-introduction directly below. Use quiet curved paths and a slowly rotating wireframe record mesh;
-source logos and selected-source boundaries carry the meaning. The output is a
+The nine-source animation sits beside the hero copy on desktop and follows the
+actions on smaller screens. Use quiet curved paths and a slowly rotating
+wireframe record mesh. Source logos and capture boundaries carry the meaning. The output is a
 compact record summary (“What changed & what’s next” with “Sources attached”),
 not a pair of button-like feature labels.
 Keep one diagram instance, a keyboard-accessible pause control, offscreen and
@@ -175,10 +176,11 @@ separate page jobs without repeating the authenticated application's density. Mo
 hierarchy, use transforms and opacity, and opt in only under
 `prefers-reduced-motion: no-preference`; the default HTML is a complete static
 narrative. Public pages still use one lime signal, hairline structure, and no
-decorative AI gradients. Connector references cover implemented integrations and state any remaining availability limits. Links to explanatory pages must not suggest that the connection itself can be enabled. The landing claim owns the largest display
-scale. Integration directory and connector-detail titles use a subordinate,
-capped display scale so long provider headlines preserve the first viewport's
-explanation and evidence.
+decorative AI gradients. Connector references cover implemented integrations and
+state any remaining availability limits. Links to explanatory pages must not
+suggest that the connection itself can be enabled. Cap display sizes so the first
+viewport keeps the explanation and main actions visible on landing and connector
+pages.
 Review dates, implementation labels and indexing state belong in metadata and
 the typed content manifest. Visible capability labels explain the available
 connection and its capture scope. The directory links to capture and native sync. Telegram

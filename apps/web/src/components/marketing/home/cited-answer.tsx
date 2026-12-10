@@ -17,11 +17,10 @@ export function CitedAnswer() {
           <span>Timeline</span>
           <h3>The new importer merged. Backfill validation is still open.</h3>
           <p>
-            The team agreed to keep the old importer until backfill validation passes
+            Keep the old importer until backfill validation passes
             <Citation id="01" label="Slack decision" />. Priya planned that check for Friday
-            <Citation id="02" label="rollout review meeting" />. The new implementation merged
-            <Citation id="03" label="GitHub pull request" />. Completed validation still needs its
-            own evidence.
+            <Citation id="02" label="rollout review meeting" />. The new code merged
+            <Citation id="03" label="GitHub pull request" />.
           </p>
         </div>
         <div className={styles.answerFooter}>
