@@ -90,9 +90,9 @@ export default function HowItWorksPage() {
             Follow one reported problem.
           </h2>
           <p className="mb-10 max-w-2xl leading-relaxed text-fg-muted">
-            The team keeps the old importer after a failed backfill check. Priya takes validation in
-            a meeting, and a related implementation merges on Friday. The decision, progress and
-            remaining check stay connected.
+            After a failed backfill check, the team holds the release and keeps the old importer.
+            Priya takes validation in a meeting, and a related implementation merges on Friday. The
+            decision, progress and remaining check stay connected.
           </p>
           <ol className="mb-12 grid gap-8 sm:grid-cols-3">
             {[
@@ -106,7 +106,7 @@ export default function HowItWorksPage() {
               ],
               [
                 'Continue the work',
-                'Ask “Why are we keeping the old importer, and what remains open?” Follow the decision and later progress to their sources, or open the task.',
+                'Ask “Why did we delay the release, and what still needs to happen?” Follow the decision and later progress to their sources, or open the task.',
               ],
             ].map(([title, body]) => (
               <li key={title}>

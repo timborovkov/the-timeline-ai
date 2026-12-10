@@ -19,17 +19,44 @@ export function CitedAnswer() {
         </div>
         <div className={styles.question}>
           <span>You</span>
-          <p>Why are we keeping the old importer, and what remains open?</p>
+          <p>Why did we delay the release, and what still needs to happen?</p>
         </div>
         <div className={styles.answerBody}>
           <span>Timeline</span>
-          <h3>The new importer merged. Backfill validation is still open.</h3>
+          <h3>The release waits for backfill validation. That check is still open.</h3>
           <p>
-            The team agreed to keep the old importer until backfill validation passes
-            <Citation id="01" label="Slack decision" />. Priya planned that check for Friday
-            <Citation id="02" label="rollout review meeting" />. The new code merged
+            After a failed backfill check, the team agreed to hold v2.8.0 and keep the old importer
+            until validation passes
+            <Citation id="01" label="Slack decision" />. Priya said she would run that check on
+            Friday
+            <Citation id="02" label="rollout review meeting" />. The new importer has since merged,
+            but the merge doesn’t complete validation
             <Citation id="03" label="GitHub pull request" />.
           </p>
+          <dl className={styles.answerStates} aria-label="How each part of the answer is supported">
+            <div>
+              <dt>Accepted</dt>
+              <dd>
+                Hold the release until validation passes <SourceRef id="01" />
+              </dd>
+            </div>
+            <div>
+              <dt>Pending review</dt>
+              <dd>
+                Priya owns validation, planned for Friday <SourceRef id="02" />
+              </dd>
+            </div>
+            <div>
+              <dt>From the source</dt>
+              <dd>
+                PR #482 merged and links the validation work <SourceRef id="03" />
+              </dd>
+            </div>
+            <div>
+              <dt>Still to do</dt>
+              <dd>Run backfill validation. The release can ship once it passes.</dd>
+            </div>
+          </dl>
         </div>
         <div className={styles.answerFooter}>
           <span>Each numbered reference matches a source shown here.</span>
@@ -75,4 +102,8 @@ function Citation({ id, label }: { id: SourceId; label: string }) {
       </span>
     </a>
   );
+}
+
+function SourceRef({ id }: { id: SourceId }) {
+  return <span className={styles.answerStateSource}>[{id}]</span>;
 }

@@ -10,14 +10,24 @@ theme-matched surfaces.
 
 ## Landing narrative
 
-Use “Context shouldn’t be a research project” with the shared work memory label,
-one short product explanation and the primary actions. Scale the heading so the
-explanation and actions fit together on the first screen. Explain the difference
-from direct source connectors next to the agent handoff example. Follow one
-failed backfill check through the decision to retain the old importer, the
-assignment of the validation task and a linked implementation merge. Keep the merge distinct from
-completed validation. Preserve the three-event walkthrough and current page
-structure; use-case links follow it and precede the closing action.
+Open with the chosen opening from the product brief, verbatim: the heading, the
+Slack/GitHub line and the shared-memory sentence, plus the primary actions.
+Scale the heading so the opening and actions fit together on the first screen.
+Then follow the brief's sequence: one worked example, the direct-connector
+comparison, a short explanation of maintained memory, and ways to use it.
+
+The worked example answers “Why did we delay the release, and what still needs
+to happen?” through three events: a failed backfill check that holds the release
+and keeps the old importer, the validation task taken in a meeting, and a linked
+implementation merge. Keep the merge distinct from completed validation. The
+answer labels accepted state, pending review, source claims and remaining work
+separately. The comparison states “Connectors give your agent sources to
+investigate. Timeline maintains the decisions, progress and history it can
+reuse.” before any protocol detail. The memory section starts from the sources
+the team already uses. Use cases are framed as actions (understand why the plan
+changed, check a decision's sources, get background for the next task) before
+projects, tasks and boards appear as ways to organise the memory. Use-case links
+follow and precede the closing action.
 
 People and agents use the same connected records, history and sources. Agent
 notes add attributed evidence on request or under a scoped reporting agreement.

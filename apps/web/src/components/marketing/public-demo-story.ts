@@ -25,9 +25,9 @@ export const PUBLIC_DEMO_STORY = {
         time: '9:14 AM',
         source: 'Slack / #acme-rollout',
         shortSource: 'Slack',
-        title: 'Backfill check fails; keep the old importer',
+        title: 'Backfill check fails; hold the release',
         detail:
-          'The team agrees to keep the old importer until backfill validation passes. The failed check can become a task; nobody has taken ownership yet.',
+          'The team agrees to hold v2.8.0 and keep the old importer until backfill validation passes. The failed check can become a task; nobody has taken ownership yet.',
       },
       {
         id: '02',
@@ -38,7 +38,7 @@ export const PUBLIC_DEMO_STORY = {
         shortSource: 'Meeting',
         title: 'Priya takes backfill validation',
         detail:
-          'Priya says she’ll run the remaining validation on Friday. The task now has a proposed owner and a planned date.',
+          'Priya says she’ll run the remaining validation on Friday. The task now has a proposed owner and a planned date, waiting for review.',
       },
       {
         id: '03',
@@ -85,9 +85,9 @@ export const PUBLIC_DEMO_STORY = {
       agent: {
         surfaces: ['Web', 'Slack', 'Telegram', 'Own agent via MCP'],
         clients: ['Claude', 'Codex', 'Any MCP client'],
-        question: 'Why are we keeping the old importer, and what remains open?',
+        question: 'Why did we delay the release, and what still needs to happen?',
         answer:
-          'Keep it until backfill validation passes [01]. Priya planned that check [02]. The new implementation merged [03].',
+          'It waits for backfill validation [01]. Priya planned that check [02]. The new importer merged [03].',
         conflict: 'The merge does not complete validation. Inspect the remaining check.',
       },
     },

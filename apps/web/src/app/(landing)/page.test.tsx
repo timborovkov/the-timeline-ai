@@ -19,7 +19,7 @@ describe('LandingPage', () => {
     resetPublicSessionCache();
   });
 
-  it('server-renders the seven-section homepage in order', () => {
+  it('server-renders the eight-section homepage in order', () => {
     const html = renderToStaticMarkup(<LandingPage />);
 
     expect(html.match(/<footer\b/g)).toHaveLength(1);
@@ -34,12 +34,13 @@ describe('LandingPage', () => {
 
     const scenes = [
       '01-claim',
-      '02-intake',
-      '03-timeline',
-      '04-ask',
-      '05-organised',
-      '06-audience',
-      '07-start',
+      '02-example',
+      '03-connectors',
+      '04-memory',
+      '05-use',
+      '06-organised',
+      '07-trust',
+      '08-start',
     ];
     let previousIndex = -1;
     for (const scene of scenes) {
@@ -50,9 +51,15 @@ describe('LandingPage', () => {
 
     expect(html).toContain('Acme rollout · Illustrative example');
     expect(html).toContain(
+      'The decision is in Slack. The implementation is on GitHub. What changed is buried in another thread.',
+    );
+    expect(html).toContain(
+      'Timeline turns your team’s internal work into shared memory—keeping decisions, progress and their sources connected for people and AI agents.',
+    );
+    expect(html).toContain(
       'aria-label="Work events stream from nine sources into The Timeline, where the work record keeps decisions, promises and next steps connected to their sources."',
     );
-    expect(html).toContain('Follow the work as it changes.');
+    expect(html).toContain('“Why did we delay the release, and what still needs to happen?”');
     expect(html).not.toContain('Fictional Acme example, not customer data.');
     expect(html).toContain('<details');
     expect(html).toContain('The Timeline');
@@ -91,11 +98,14 @@ describe('LandingPage', () => {
       expect(html).toContain(`id="login-source-${entry.id}"`);
     }
     expect(html.indexOf('data-use-case-overview')).toBeGreaterThan(
-      html.indexOf('data-scene="05-organised"'),
+      html.indexOf('data-scene="06-organised"'),
     );
     expect(html.match(/data-use-case-overview/g)).toHaveLength(1);
     expect(html).toContain('aria-label="Public navigation menu"');
-    expect(html).toContain('The new importer merged. Backfill validation is still open.');
+    expect(html).toContain('The release waits for backfill validation. That check is still open.');
+    for (const state of ['Accepted', 'Pending review', 'From the source', 'Still to do']) {
+      expect(html).toContain(`<dt>${state}</dt>`);
+    }
     expect(html).toContain('Sources behind this answer');
     expect(html).toContain('Source 01: Slack decision');
     expect(html).toContain('See what changed and why.');
@@ -199,10 +209,12 @@ describe('LandingPage', () => {
 
   it('pairs ingest and answers with the right headings and removes screenshot interactions', () => {
     const { container } = render(<LandingPage />);
-    const intake = container.querySelector('[data-scene="02-intake"]');
-    const answer = container.querySelector('[data-scene="04-ask"]');
-    expect(intake?.querySelector('h2')?.textContent).toBe('Start with the tools you use.');
-    expect(answer?.querySelector('h2')?.textContent).toBe('Ask where things stand.');
+    const intake = container.querySelector('[data-scene="04-memory"]');
+    const example = container.querySelector('[data-scene="02-example"]');
+    expect(intake?.querySelector('h2')?.textContent).toBe('Built from work already happening.');
+    expect(example?.querySelector('h2')?.textContent).toBe(
+      '“Why did we delay the release, and what still needs to happen?”',
+    );
     expect(
       intake?.querySelectorAll('ul[aria-label="Ways to send work to Timeline"] > li'),
     ).toHaveLength(15);
@@ -236,8 +248,8 @@ describe('LandingPage', () => {
       expect(html).toContain(connector);
     }
 
-    expect(html).toContain('Ask where things stand.');
-    expect(html).toContain('Choose which channels and sources to connect.');
+    expect(html).toContain('Built from work already happening.');
+    expect(html).toContain('Choose the channels and tools to connect.');
     expect(html).toContain('Timeline keeps the transcript beside the original audio.');
     expect(html).toContain('Telegram');
     expect(html).toContain('Email forwarding');
@@ -265,17 +277,25 @@ describe('LandingPage', () => {
 
     expect(html).toContain('Start with a decision your team keeps explaining.');
     expect(html).toContain('Connect a source and ask about the work happening there.');
-    expect(html).toContain('Follow the work as it changes.');
+    expect(html).toContain('Connectors give your agent sources to investigate.');
+    expect(html).toContain('Timeline maintains the decisions, progress and history it can reuse.');
     expect(html).toContain('Search by person, project or source.');
-    expect(html).toContain('A Slack connector lets Claude search messages.');
-    expect(html).toContain('Why are we keeping the old importer, and what remains open?');
+    expect(html).toContain('The agent starts from maintained memory.');
+    expect(html).toContain('Why did we delay the release, and what still needs to happen?');
+    for (const action of [
+      'Understand why the plan changed',
+      'Check a decision’s sources',
+      'Get background for the next task',
+    ]) {
+      expect(html).toContain(`${action}</h3>`);
+    }
+    expect(html).not.toMatch(/automatically (?:injects?|loads?|adds?) context/iu);
+    expect(html).not.toMatch(/\d+% (?:less|faster|fewer)/u);
     expect(html).toContain('source-available GitHub repo');
     expect(html).toContain('managed on-premise deployment');
     expect(html).toContain('href="/trust#deployment"');
-    expect(html).toContain(
-      'Tasks, people and projects stay connected to the activity behind them.',
-    );
-    expect(html).toContain('Open a view when you need it.');
+    expect(html).toContain('Projects, tasks, people and boards are ways to use the same memory.');
+    expect(html).toContain('Organise the memory around your work.');
     for (const record of ['Tasks', 'People', 'Projects', 'Companies', 'Deals']) {
       expect(html).toContain(`${record}</h3>`);
     }
@@ -346,7 +366,7 @@ describe('LandingPage', () => {
 
   it('links each rollout outcome and answer citation to its corresponding inline evidence', () => {
     const { container } = render(<LandingPage />);
-    const block = container.querySelector('[data-scene="04-ask"]');
+    const block = container.querySelector('#answer');
     const ledger = screen.getByRole('region', { name: 'Sources behind this answer' });
     expect(screen.getByRole('main').querySelector('aside')).toBeNull();
     expect(block?.querySelector('dialog')).toBeNull();
