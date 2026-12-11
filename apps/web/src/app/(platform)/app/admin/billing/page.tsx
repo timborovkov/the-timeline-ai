@@ -1,13 +1,13 @@
 import { users } from '@timeline/db';
-import { isPlatformAdminEmail, polarCheckoutUrl } from '@timeline/shared/billing/operator';
+import { polarCheckoutUrl } from '@timeline/shared/billing/operator';
 import {
   findOperatorTeams,
   listBillingOperatorAudit,
   listOpenUnbilledAlerts,
   readOperatorBillingAccount,
 } from '@timeline/shared/billing/operator-store';
-import { getEnv } from '@timeline/shared/env';
 import { directoryPage, type DirectoryOptions } from '@timeline/shared/platform-admin';
+import { isPlatformAdminEmail } from '@timeline/shared/platform-admin/identity';
 import { eq } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 
@@ -153,7 +153,7 @@ async function loadBillingOperatorPage(
     .limit(1);
   if (!operatorUser?.emailVerified || !operatorUser.email) notFound();
   if (operatorUser.email.toLowerCase() !== session.user.email.toLowerCase()) notFound();
-  if (!isPlatformAdminEmail(operatorUser.email, getEnv().PLATFORM_ADMIN_EMAILS)) notFound();
+  if (!isPlatformAdminEmail(operatorUser.email)) notFound();
 
   const query = await searchParams;
   const teamQuery = query.team?.trim() ?? '';

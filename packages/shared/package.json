@@ -604,6 +604,12 @@
       "import": "./dist/platform-admin/index.js",
       "default": "./dist/platform-admin/index.js"
     },
+    "./platform-admin/identity": {
+      "types": "./src/platform-admin/identity.ts",
+      "development": "./src/platform-admin/identity.ts",
+      "import": "./dist/platform-admin/identity.js",
+      "default": "./dist/platform-admin/identity.js"
+    },
     "./platform-admin/runtime": {
       "types": "./src/platform-admin/runtime.ts",
       "development": "./src/platform-admin/runtime.ts",

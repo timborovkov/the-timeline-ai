@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
+import { BillingOperatorError, requirePlatformAdmin } from '#src/billing/operator-store.js';
 import { resetEnvForTests } from '#src/env.js';
 import { OPERATOR_CAPABILITIES } from '#src/platform-admin/capabilities.js';
 import {
@@ -26,7 +27,9 @@ import {
   resolveImpersonation,
   setPlatformSuspension,
   startImpersonation,
+  PlatformAccessError,
 } from '#src/platform-admin/index.js';
+import { checkPlatformAdmin } from '#src/platform-admin/identity.js';
 import {
   placePlatformRetentionHold,
   releasePlatformRetentionHold,
@@ -177,6 +180,36 @@ describe('platform administrator boundary', () => {
     process.env.PLATFORM_ADMIN_EMAILS = '';
     resetEnvForTests();
     await expect(requirePlatformActor(db, actor)).rejects.toThrow();
+  });
+  it('shares one identity check between platform and billing operator surfaces', async () => {
+    const BillingOperatorErrorMessage = async (candidate: typeof actor) =>
+      requirePlatformAdmin(db, candidate).then(
+        () => null,
+        (error: unknown) => (error instanceof BillingOperatorError ? error.message : 'other'),
+      );
+    expect(await checkPlatformAdmin(db, actor)).toMatchObject({ ok: true });
+    expect(await BillingOperatorErrorMessage(actor)).toBeNull();
+
+    expect(await checkPlatformAdmin(db, { ...actor, email: 'another@example.test' })).toEqual({
+      ok: false,
+      reason: 'identity_mismatch',
+    });
+    expect(await checkPlatformAdmin(db, { userId: MEMBER, email: 'member@example.test' })).toEqual({
+      ok: false,
+      reason: 'not_allowlisted',
+    });
+    expect(
+      await BillingOperatorErrorMessage({ userId: MEMBER, email: 'member@example.test' }),
+    ).toBe('Only platform admins can change billing overrides.');
+
+    await db.update(users).set({ emailVerified: null }).where(eq(users.id, ADMIN));
+    expect(await checkPlatformAdmin(db, actor)).toEqual({ ok: false, reason: 'unverified' });
+    expect(await BillingOperatorErrorMessage(actor)).toBe('Platform admin email must be verified.');
+
+    await db.update(users).set({ suspendedAt: new Date() }).where(eq(users.id, ADMIN));
+    expect(await checkPlatformAdmin(db, actor)).toEqual({ ok: false, reason: 'suspended' });
+    expect(await BillingOperatorErrorMessage(actor)).toBe('Platform admin account is suspended.');
+    await expect(requirePlatformActor(db, actor)).rejects.toBeInstanceOf(PlatformAccessError);
   });
   it('searches literal wildcard characters and clamps invalid pages', async () => {
     expect(directoryPage('-1')).toBe(1);

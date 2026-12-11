@@ -13,42 +13,26 @@ import {
 import { and, count, eq, ilike, isNull, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { isPlatformAdminEmail } from '#src/billing/operator.js';
-import { getEnv } from '#src/env.js';
 import {
   directoryOrder,
   directoryDates,
   type DirectoryOptions,
 } from '#src/platform-admin/directory.js';
+import {
+  isPlatformAdminEmail,
+  PlatformAccessError,
+  requirePlatformActor,
+  type PlatformActor,
+} from '#src/platform-admin/identity.js';
 
 export type { DirectoryOptions } from '#src/platform-admin/directory.js';
+export {
+  PlatformAccessError,
+  requirePlatformActor,
+  type PlatformActor,
+} from '#src/platform-admin/identity.js';
 
 export const IMPERSONATION_COOKIE = 'tl_platform_impersonation';
-export interface PlatformActor {
-  userId: string;
-  email: string;
-}
-export class PlatformAccessError extends Error {}
-export async function requirePlatformActor(db: Db, actor: PlatformActor) {
-  const [user] = await db
-    .select({
-      id: users.id,
-      email: users.email,
-      emailVerified: users.emailVerified,
-      suspendedAt: users.suspendedAt,
-    })
-    .from(users)
-    .where(eq(users.id, actor.userId));
-  if (
-    !user?.emailVerified ||
-    user.suspendedAt ||
-    user.email.toLowerCase() !== actor.email.trim().toLowerCase() ||
-    !isPlatformAdminEmail(user.email, getEnv().PLATFORM_ADMIN_EMAILS)
-  ) {
-    throw new PlatformAccessError('Platform administrator access required');
-  }
-  return user;
-}
 export async function recordPlatformAudit(db: Db, event: typeof platformAdminAudit.$inferInsert) {
   await db.insert(platformAdminAudit).values(event);
 }
@@ -253,8 +237,7 @@ export async function readPlatformUser(
     ? {
         ...user,
         memberships,
-        canSuspend:
-          id !== actor.userId && !isPlatformAdminEmail(user.email, getEnv().PLATFORM_ADMIN_EMAILS),
+        canSuspend: id !== actor.userId && !isPlatformAdminEmail(user.email),
       }
     : null;
 }
@@ -426,10 +409,7 @@ export async function setPlatformSuspension(
         .where(eq(users.id, id))
         .for('update');
       if (!target) throw new PlatformAccessError('User not found');
-      if (
-        suspended &&
-        (id === actor.userId || isPlatformAdminEmail(target.email, getEnv().PLATFORM_ADMIN_EMAILS))
-      )
+      if (suspended && (id === actor.userId || isPlatformAdminEmail(target.email)))
         throw new PlatformAccessError('Platform administrators cannot be suspended here');
       await tx
         .update(users)

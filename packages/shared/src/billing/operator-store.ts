@@ -31,7 +31,6 @@ import {
   billingOperatorSnapshot,
   billingStateForComp,
   isBillingPlanId,
-  isPlatformAdminEmail,
   polarCheckoutUrl,
   readPendingEnterpriseTerms,
   type BillingOperatorSnapshot,
@@ -44,6 +43,7 @@ import { createPolarBillingProvider, polarProductIdForPlan } from '#src/billing/
 import type { BillingProvider, ExpireCheckoutResult } from '#src/billing/provider.js';
 import { getEnv } from '#src/env.js';
 import { UUID_RE } from '#src/identifiers.js';
+import { checkPlatformAdmin, type PlatformAdminDenial } from '#src/platform-admin/identity.js';
 import {
   directoryOrder,
   directoryDates,
@@ -91,27 +91,16 @@ export interface BillingOperatorActor {
   email: string;
 }
 
+const PLATFORM_ADMIN_DENIAL_MESSAGES: Record<PlatformAdminDenial, string> = {
+  suspended: 'Platform admin account is suspended.',
+  identity_mismatch: 'Operator identity does not match a Timeline user.',
+  unverified: 'Platform admin email must be verified.',
+  not_allowlisted: 'Only platform admins can change billing overrides.',
+};
+
 export async function requirePlatformAdmin(db: Db, actor: BillingOperatorActor): Promise<void> {
-  const [user] = await db
-    .select({
-      email: users.email,
-      emailVerified: users.emailVerified,
-      suspendedAt: users.suspendedAt,
-    })
-    .from(users)
-    .where(eq(users.id, actor.userId))
-    .limit(1);
-  if (user?.suspendedAt) throw new BillingOperatorError('Platform admin account is suspended.');
-  const email = user?.email ?? '';
-  if (email.toLowerCase() !== actor.email.trim().toLowerCase()) {
-    throw new BillingOperatorError('Operator identity does not match a Timeline user.');
-  }
-  if (!user?.emailVerified) {
-    throw new BillingOperatorError('Platform admin email must be verified.');
-  }
-  if (!isPlatformAdminEmail(email, getEnv().PLATFORM_ADMIN_EMAILS)) {
-    throw new BillingOperatorError('Only platform admins can change billing overrides.');
-  }
+  const result = await checkPlatformAdmin(db, actor);
+  if (!result.ok) throw new BillingOperatorError(PLATFORM_ADMIN_DENIAL_MESSAGES[result.reason]);
 }
 
 function billingStateAfterOperatorCapRaise(

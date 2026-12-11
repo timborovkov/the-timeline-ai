@@ -2620,5 +2620,8 @@
   },
   "packages/shared/src/agent/read-serialization.test.ts": {
     "group": "unit"
+  },
+  "packages/shared/src/platform-admin/identity.test.ts": {
+    "group": "unit"
   }
 }

@@ -11,11 +11,11 @@ import {
   activePolarDiscountId,
   effectiveBillingPlanId,
   resolveTeamCommercialTerms,
-  isPlatformAdminEmail,
   isPolarBillingConfigured,
   PLAN_CATALOG,
 } from '@timeline/shared/billing';
 import { getEnv } from '@timeline/shared/env';
+import { isPlatformAdminEmail } from '@timeline/shared/platform-admin/identity';
 import { listTeamDigestDestinations } from '@timeline/shared/messaging';
 import type { TeamDigestDestination } from '@timeline/shared/messaging';
 import type { TeamWorkStyle } from '@timeline/shared/onboarding';
@@ -750,7 +750,7 @@ async function loadTeamSettingsPage({
   const currentSettingsUser = userMap.get(session.user.id);
   const showOperatorLink =
     Boolean(currentSettingsUser?.emailVerified) &&
-    isPlatformAdminEmail(currentSettingsUser?.email ?? '', getEnv().PLATFORM_ADMIN_EMAILS);
+    isPlatformAdminEmail(currentSettingsUser?.email ?? '');
   const selectedPlan = paidSignupPlan(query.plan) ?? (await readSignupPlanIntent());
 
   return {
