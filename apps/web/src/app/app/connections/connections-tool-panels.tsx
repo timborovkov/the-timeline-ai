@@ -149,7 +149,9 @@ export function ConnectionsAgentTools({
         {
           id: 'timeline-mcp',
           label: 'Timeline MCP endpoint',
-          description: 'Let Claude, Cursor, or Codex read this team through MCP.',
+          description: 'Let Claude, Grok Build, or Codex read this team through MCP.',
+          // Grok Build was previously called Cursor; keep the old name searchable.
+          searchAliases: ['Cursor'],
           statusLabel: 'Ready',
           statusTone: 'neutral' as const,
           glyph: <KeyRound aria-hidden="true" className="size-3.5" />,
@@ -279,7 +281,7 @@ function TimelineMcpDestinations() {
     {
       href: '/help/agents',
       label: 'Agent install guide',
-      description: 'Connect Claude, Cursor, or Codex to this team.',
+      description: 'Connect Claude, Grok Build, or Codex to this team.',
       external: false,
     },
     {

@@ -43,7 +43,7 @@ describe('agent markdown routes', () => {
       'Grok Bot',
       'Claude Code',
       'Codex',
-      'Cursor',
+      'Grok Build',
       'Gemini CLI',
       'VS Code / GitHub Copilot',
       'Hermes',

@@ -267,7 +267,7 @@ export function isConnectionsToolSheet(
 }
 
 export function filterByDirectoryQuery<
-  T extends { id: string; label: string; description?: string },
+  T extends { id: string; label: string; description?: string; searchAliases?: readonly string[] },
 >(items: readonly T[], query: string): T[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [...items];
@@ -275,7 +275,8 @@ export function filterByDirectoryQuery<
     (item) =>
       item.label.toLowerCase().includes(needle) ||
       item.id.toLowerCase().includes(needle) ||
-      (item.description?.toLowerCase().includes(needle) ?? false),
+      (item.description?.toLowerCase().includes(needle) ?? false) ||
+      (item.searchAliases?.some((alias) => alias.toLowerCase().includes(needle)) ?? false),
   );
 }
 

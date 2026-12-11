@@ -9,28 +9,19 @@ import { ProviderLogo } from '@/components/provider-logo';
 import { cn } from '@/lib/utils';
 
 /**
- * Official agent marks on white tiles. Reuses the Connect-your-agent connector
- * assets rather than a second copy under /agents/. Never substitute letter discs.
+ * Official marks for the best-known agents only, on white tiles. Reuses the
+ * Connect-your-agent connector assets. Never substitute letter discs, and only
+ * add a mark a visitor would recognise at tile size as an agent.
  *
  * Sources (same files as CONNECT_AGENT_GUIDES):
  * - Claude: Simple Icons Anthropic starburst (`/connectors/claude.svg`)
  * - ChatGPT and Codex: Simple Icons OpenAI blossom (`/connectors/openai.svg`)
- * - Cursor: Simple Icons cube mirroring cursor.com (`/connectors/cursor.svg`)
- * - Grok: Wikimedia Commons XAI-Logo.svg (`/connectors/xai.svg`)
- * - OpenClaw: official pixel-lobster.svg (`/connectors/openclaw.svg`)
- * - Hermes: official Nous Hermes Agent icon (`/connectors/hermes.png`)
- * - Gemini CLI: Simple Icons Google Gemini (`/connectors/gemini.svg`)
- * - VS Code / GitHub Copilot: Simple Icons Visual Studio Code (`/connectors/vscode.svg`)
+ * - Grok Build (formerly Cursor): Wikimedia Commons XAI-Logo.svg (`/connectors/xai.svg`)
  */
 const COMPATIBLE_AGENTS = [
   { name: 'Claude', src: '/connectors/claude.svg' },
   { name: 'ChatGPT and Codex', src: '/connectors/openai.svg' },
-  { name: 'Cursor', src: '/connectors/cursor.svg' },
-  { name: 'Gemini CLI', src: '/connectors/gemini.svg' },
-  { name: 'VS Code / GitHub Copilot', src: '/connectors/vscode.svg' },
-  { name: 'Grok', src: '/connectors/xai.svg' },
-  { name: 'OpenClaw', src: '/connectors/openclaw.svg' },
-  { name: 'Hermes', src: '/connectors/hermes.png' },
+  { name: 'Grok Build', src: '/connectors/xai.svg' },
 ] as const;
 
 export function AgentSetupCard({

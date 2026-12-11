@@ -81,7 +81,7 @@ export interface ConnectAgentGuide {
   /**
    * Official vendor mark on a white tile, or null for a text-only row.
    * Claude / Claude Code: Simple Icons (Anthropic). ChatGPT / Codex: Simple Icons
-   * OpenAI blossom. Cursor: Simple Icons Cursor from cursor.com/brand. Grok Bot:
+   * OpenAI blossom. Grok Build (formerly Cursor) and Grok Bot:
    * Wikimedia Commons XAI-Logo.svg. Hermes: official PNG from
    * hermes-agent.nousresearch.com. OpenClaw: official pixel lobster.
    */
@@ -150,17 +150,17 @@ export const CONNECT_AGENT_GUIDES: readonly ConnectAgentGuide[] = [
   },
   {
     id: 'cursor',
-    label: 'Cursor',
-    logo: '/connectors/cursor.svg',
-    summary: 'Install with the Cursor deeplink, then complete OAuth.',
+    label: 'Grok Build',
+    logo: '/connectors/xai.svg',
+    summary: 'Install with the Grok Build deeplink, then complete OAuth.',
     steps: [
-      'Click Add to Cursor, or open Settings → MCP and add a new server.',
-      'Cursor opens the hosted Timeline MCP URL over Streamable HTTP.',
+      'Click Add to Grok Build, or open Settings → MCP and add a new server.',
+      'Grok Build opens the hosted Timeline MCP URL over Streamable HTTP.',
       'Sign in, choose this team, and approve. Capture is on by default for timeline.remember.',
       'Start a new agent chat and call timeline.search.',
     ],
     copy: { label: 'Copy MCP URL', value: (mcpUrl) => mcpUrl },
-    deeplink: { label: 'Add to Cursor', href: (mcpUrl) => cursorMcpInstallUrl(mcpUrl) },
+    deeplink: { label: 'Add to Grok Build', href: (mcpUrl) => cursorMcpInstallUrl(mcpUrl) },
   },
   {
     id: 'grok',

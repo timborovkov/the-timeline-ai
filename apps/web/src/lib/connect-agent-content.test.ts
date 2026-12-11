@@ -86,7 +86,7 @@ describe('connect-agent content', () => {
       { id: 'codex', logo: '/connectors/openai.svg' },
       { id: 'chatgpt', logo: '/connectors/openai.svg' },
       { id: 'claude', logo: '/connectors/claude.svg' },
-      { id: 'cursor', logo: '/connectors/cursor.svg' },
+      { id: 'cursor', logo: '/connectors/xai.svg' },
       { id: 'grok', logo: '/connectors/xai.svg' },
       { id: 'hermes', logo: '/connectors/hermes.png' },
       { id: 'openclaw', logo: '/connectors/openclaw.svg' },

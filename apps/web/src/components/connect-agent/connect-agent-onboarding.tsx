@@ -51,8 +51,8 @@ export function ConnectAgentOnboardingCard({
             Connect your agent
           </h2>
           <p className="text-sm leading-6 text-fg-muted">
-            Point Claude, Codex, ChatGPT, Cursor, or another MCP client at this team. Answers appear
-            once work is captured. Remember works now.
+            Point Claude, Codex, ChatGPT, Grok Build, or another MCP client at this team. Answers
+            appear once work is captured. Remember works now.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

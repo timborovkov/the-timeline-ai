@@ -3,7 +3,7 @@ export const PRODUCT_POSITIONING = {
   headline: 'Context shouldn’t be a research project.',
   promise: 'Shared work memory for small remote teams and their AI agents.',
   audience: 'Shared work memory for small remote teams and their AI agents.',
-  hero: 'The decision is in Slack. The implementation is on GitHub. What changed is buried in another thread.',
+  hero: 'The decision was made on a call. The update is in Slack. What changed is buried in an email thread.',
   summary:
     'Timeline turns your team’s internal work into shared memory—keeping decisions, progress and their sources connected for people and AI agents.',
   difference:

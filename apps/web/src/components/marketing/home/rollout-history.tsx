@@ -8,7 +8,7 @@ export function RolloutHistory() {
   const events = PUBLIC_DEMO_STORY.landing.events;
   return (
     <figure className={styles.figure} aria-labelledby="rollout-plot-title">
-      <figcaption id="rollout-plot-title">The rollout by Friday</figcaption>
+      <figcaption id="rollout-plot-title">The pilot by Friday</figcaption>
       <div className={styles.chart}>
         <div className={styles.dates}>
           {events.map((event) => (
@@ -54,21 +54,21 @@ export function RolloutHistory() {
               <circle cx="226" cy="125" r="4" />
             </g>
           </svg>
-          <span className={styles.planned}>Check planned</span>
+          <span className={styles.planned}>Owner proposed</span>
         </div>
 
-        <ul className={styles.states} aria-label="Rollout status and supporting sources">
+        <ul className={styles.states} aria-label="Pilot status and supporting sources">
           <li>
             <a href={`#${rolloutSourceId('01')}`}>
-              <span>Old importer</span>
+              <span>CSV import</span>
               <strong>
-                Keep running <ArrowDownRight aria-hidden="true" />
+                Still in use <ArrowDownRight aria-hidden="true" />
               </strong>
             </a>
           </li>
           <li>
             <a href={`#${rolloutSourceId('02')}`}>
-              <span>Data check</span>
+              <span>Mapping check</span>
               <strong>
                 Still open <ArrowDownRight aria-hidden="true" />
               </strong>
@@ -76,9 +76,9 @@ export function RolloutHistory() {
           </li>
           <li>
             <a href={`#${rolloutSourceId('03')}`}>
-              <span>Replacement code</span>
+              <span>Revised mapping</span>
               <strong>
-                Merged <ArrowDownRight aria-hidden="true" />
+                Received <ArrowDownRight aria-hidden="true" />
               </strong>
             </a>
           </li>

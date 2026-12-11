@@ -14,22 +14,48 @@ export function CitedAnswer() {
     <div className={`${styles.answerLayout} ${trace.example}`} data-home-panel-motion>
       <article className={styles.answerWindow}>
         <div className={styles.answerBar}>
-          <span>/ask / Acme rollout</span>
+          <span>/ask / Pilot</span>
           <span>{LOGIN_EVENTS.length} sources linked</span>
         </div>
         <div className={styles.question}>
           <span>You</span>
-          <p>Why are we keeping the old importer, and what remains open?</p>
+          <p>Where does the pilot stand, and what still needs to happen?</p>
         </div>
         <div className={styles.answerBody}>
           <span>Timeline</span>
-          <h3>The new importer merged. Backfill validation is still open.</h3>
+          <h3>The pilot is still on CSV import. The field mapping needs checking.</h3>
           <p>
-            The team agreed to keep the old importer until backfill validation passes
-            <Citation id="01" label="Slack decision" />. Priya planned that check for Friday
-            <Citation id="02" label="rollout review meeting" />. The new code merged
-            <Citation id="03" label="GitHub pull request" />.
+            On Monday’s call, the team agreed to keep the pilot on CSV import until the customer’s
+            field mapping is confirmed
+            <Citation id="01" label="pilot call" />. Avery offered to take the follow-up, due Friday
+            <Citation id="02" label="Slack thread" />. The customer has since sent a revised
+            mapping, but nobody has checked it yet
+            <Citation id="03" label="email from the customer" />.
           </p>
+          <dl className={styles.answerStates} aria-label="How each part of the answer is supported">
+            <div>
+              <dt>Accepted</dt>
+              <dd>
+                Stay on CSV import until the mapping is confirmed <SourceRef id="01" />
+              </dd>
+            </div>
+            <div>
+              <dt>Pending review</dt>
+              <dd>
+                Avery as owner of the mapping follow-up, due Friday <SourceRef id="02" />
+              </dd>
+            </div>
+            <div>
+              <dt>From the source</dt>
+              <dd>
+                The customer says the revised mapping should work <SourceRef id="03" />
+              </dd>
+            </div>
+            <div>
+              <dt>Still to do</dt>
+              <dd>Check the mapping against a test import, then plan the switch.</dd>
+            </div>
+          </dl>
         </div>
         <div className={styles.answerFooter}>
           <span>Each numbered reference matches a source shown here.</span>
@@ -75,4 +101,8 @@ function Citation({ id, label }: { id: SourceId; label: string }) {
       </span>
     </a>
   );
+}
+
+function SourceRef({ id }: { id: SourceId }) {
+  return <span className={styles.answerStateSource}>[{id}]</span>;
 }

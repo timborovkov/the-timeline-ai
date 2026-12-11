@@ -325,7 +325,7 @@ export const APP_GUIDE_ROUTES: readonly AppGuideRoute[] = [
   {
     id: 'connect-agent',
     title: 'Connect your agent',
-    description: 'Connect Claude, Codex, ChatGPT, Cursor, or another MCP client to this team.',
+    description: 'Connect Claude, Codex, ChatGPT, Grok Build, or another MCP client to this team.',
     href: '/app/connect-agent',
     group: 'dashboard',
     minRole: 'member',

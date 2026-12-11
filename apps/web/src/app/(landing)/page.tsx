@@ -131,11 +131,11 @@ export default function LandingPage() {
       <PublicAnalyticsChoice />
       <main id="main" tabIndex={-1}>
         <ClaimScene />
-        <IntakeScene />
-        <TimelineScene />
-        <AnswerScene />
+        <ExampleScene />
+        <ComparisonScene />
+        <MemoryScene />
+        <UseScene />
         <OrganisedScene />
-        <AgentScene />
         <AudienceScene />
         <UseCaseOverview />
         <CtaScene />
@@ -202,14 +202,11 @@ function ClaimScene() {
     >
       <div className={styles.heroOpening}>
         <div className={styles.heroCopy}>
-          <p className={styles.heroCategory}>Shared work memory</p>
+          <p className={styles.heroCategory}>Your team moves faster than its ticket board.</p>
           <h1 id="claim-title" className={styles.heroTitle}>
             {PRODUCT_POSITIONING.headline}
           </h1>
-          <p className={styles.heroIntro}>
-            Timeline keeps Slack decisions and GitHub changes together so your remote team and its
-            AI agents can pick up the work.
-          </p>
+          <p className={styles.heroIntro}>{PRODUCT_POSITIONING.hero}</p>
           <div className={styles.heroActions}>
             <PublicSessionBranch
               signedOut={
@@ -252,10 +249,7 @@ function ClaimScene() {
           </div>
         </div>
 
-        <TimelineFlowDiagram
-          variant="hero"
-          disclosure="Illustrative flow · Only sources your team selects or sends enter."
-        />
+        <TimelineFlowDiagram variant="hero" />
       </div>
     </section>
   );
@@ -287,18 +281,37 @@ function UseCaseOverview() {
   );
 }
 
-function IntakeScene() {
+const MAINTAINED_MEMORY = [
+  {
+    title: 'Maintained as work arrives',
+    items: [
+      'Project, task and decision records, with their relationships',
+      'Change history, attribution and links to the supporting sources',
+      'Background summaries of current state, open questions and conflicts',
+    ],
+  },
+  {
+    title: 'Selected when someone asks',
+    items: [
+      'The records relevant to the question or task',
+      'The events and document passages that support them',
+      'Only what that person or agent is allowed to see',
+    ],
+  },
+] as const;
+
+function MemoryScene() {
   return (
     <section
       id="sources"
       className={styles.scene}
-      aria-labelledby="intake-title"
-      data-scene="02-intake"
+      aria-labelledby="memory-title"
+      data-scene="04-memory"
     >
       <SceneHeading
-        id="intake-title"
-        title={<>Start with the tools you use.</>}
-        copy="Choose which channels and sources to connect. Timeline captures supported activity as it arrives. You can also add notes, upload documents or capture an occasional meeting."
+        id="memory-title"
+        title={<>Built from work already happening.</>}
+        copy={`${PRODUCT_POSITIONING.summary} Choose the channels and tools to connect; notes and agent handoffs add to the same memory.`}
       />
       <ul className={styles.intakeRow} aria-label="Ways to send work to Timeline">
         {HOME_INTAKE_SURFACES.map((surface) => (
@@ -310,6 +323,22 @@ function IntakeScene() {
           </li>
         ))}
       </ul>
+      <div className={styles.memoryGrid}>
+        {MAINTAINED_MEMORY.map((column) => (
+          <div key={column.title}>
+            <h3>{column.title}</h3>
+            <ul>
+              {column.items.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <p className={styles.memoryNote}>
+        Accepted state, pending changes and claims made in a source stay distinct, so a proposal is
+        never presented as a decision.
+      </p>
 
       <HomeProof shot={HOME_VOICE_SHOT} align="copy-first" />
     </section>
@@ -347,20 +376,25 @@ function HomeCaptureSurfaceIcon({
   );
 }
 
-function TimelineScene() {
+function ExampleScene() {
   return (
-    <section className={styles.scene} aria-labelledby="timeline-title" data-scene="03-timeline">
+    <section
+      id="example"
+      className={styles.scene}
+      aria-labelledby="example-title"
+      data-scene="02-example"
+    >
       <div className={styles.timelineOpening}>
         <SceneHeading
-          id="timeline-title"
-          title={<>Follow the work as it changes.</>}
-          copy="After a failed backfill check, the team decides to keep the old importer. Follow that decision through a validation task and a merged pull request, with the sources attached."
+          id="example-title"
+          title={<>“Where does the pilot stand, and what still needs to happen?”</>}
+          copy="The answer is spread across a customer call, a Slack thread and an email. Timeline follows them as they happen, so the decision, later changes and the open check are ready when someone asks."
         />
         <RolloutHistory />
       </div>
       <div className={styles.timelineStage} data-home-panel-motion>
         <div className={styles.timelineHeader}>
-          <span>Acme rollout · Illustrative example</span>
+          <span>Pilot · Illustrative example</span>
           <span>{LOGIN_EVENTS.length} sources</span>
         </div>
         <ol className={styles.timelineList}>
@@ -385,26 +419,114 @@ function TimelineScene() {
           ))}
         </ol>
       </div>
-      <HomeProof shot={HOME_TIMELINE_SHOT} align="shot-first" />
+      <div id="answer" className={styles.exampleAnswer}>
+        <CitedAnswer />
+      </div>
     </section>
   );
 }
 
-function AnswerScene() {
+const CONNECTOR_PATHS = [
+  {
+    id: 'connectors',
+    label: 'With direct connectors',
+    title: 'The agent investigates the sources.',
+    steps: [
+      'Find the call where the import plan changed',
+      'Search Slack for who took the follow-up',
+      'Dig the latest email out of the customer thread',
+      'Work out which plan holds and what changed since',
+    ],
+  },
+  {
+    id: 'timeline',
+    label: 'With Timeline',
+    title: 'The agent starts from maintained memory.',
+    steps: [
+      'Retrieve the pilot record: the decision, its owner and the open check',
+      'See what changed since, with accepted and pending changes kept apart',
+      'Open a source when something needs checking',
+    ],
+  },
+] as const;
+
+function ComparisonScene() {
   return (
     <section
-      id="answer"
+      id="connectors"
       className={styles.scene}
-      aria-labelledby="answer-title"
-      data-scene="04-ask"
+      aria-labelledby="comparison-title"
+      data-scene="03-connectors"
     >
       <SceneHeading
-        id="answer-title"
-        title={<>Ask where things stand.</>}
-        copy="Ask “What did I work on this week?” or “What’s still blocking the rollout?” Open the sources to check the answer."
+        id="comparison-title"
+        title={<>Connectors give your agent sources to investigate.</>}
+        copy="Timeline maintains the decisions, progress and history it can reuse. Reading a source may be cheap; finding the right ones, reading them and reconciling what changed is the work that delays the task."
       />
-      <CitedAnswer />
+      <div className={styles.comparison}>
+        {CONNECTOR_PATHS.map((path) => (
+          <section
+            key={path.id}
+            aria-labelledby={`comparison-${path.id}`}
+            data-comparison={path.id}
+          >
+            <span className={styles.comparisonLabel}>{path.label}</span>
+            <h3 id={`comparison-${path.id}`}>{path.title}</h3>
+            <ol>
+              {path.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+            <p>Then it starts the task.</p>
+          </section>
+        ))}
+      </div>
+      <p className={styles.comparisonNote}>
+        The same goes for people: instead of asking around three tools, ask Timeline. Agents reach
+        it over MCP, alongside the connectors you already use. The difference is whether each
+        session reconstructs the background or reuses it.{' '}
+        <Link href="/agents" className={styles.textLink}>
+          Connect your agent
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+const USE_ACTIONS = [
+  {
+    title: 'Understand why the plan changed',
+    body: 'Follow a decision through the discussions, meetings and code activity that came after it, in order.',
+  },
+  {
+    title: 'Check a decision’s sources',
+    body: 'Answers cite the messages, transcripts and changes behind them. Open one to see what it actually says.',
+  },
+  {
+    title: 'Get background for the next task',
+    body: 'Before you start, ask for the decisions, owners and open work around it, yourself or through a connected agent.',
+  },
+] as const;
+
+function UseScene() {
+  return (
+    <section id="use" className={styles.scene} aria-labelledby="use-title" data-scene="05-use">
+      <SceneHeading
+        id="use-title"
+        title={<>Start the next task with the background in hand.</>}
+        copy="People ask in Timeline, Slack or Telegram. Agents retrieve the same memory over MCP."
+      />
+      <ul className={styles.useActions}>
+        {USE_ACTIONS.map((action) => (
+          <li key={action.title}>
+            <h3>{action.title}</h3>
+            <p>{action.body}</p>
+          </li>
+        ))}
+      </ul>
+      <HomeProof shot={HOME_TIMELINE_SHOT} align="shot-first" />
       <HomeProof shot={HOME_ASK_SHOT} align="copy-first" />
+      <AgentRequests />
       <HomeProof shot={HOME_DIGEST_SHOT} align="shot-first" />
     </section>
   );
@@ -443,15 +565,15 @@ const AGENT_REQUESTS = [
   },
 ];
 
-function AgentScene() {
+function AgentRequests() {
   return (
-    <section className={styles.scene} aria-labelledby="agent-title">
+    <section className={styles.agentBlock} aria-labelledby="agent-title">
       <div className={styles.agentLayout}>
         <div className={styles.agentIntro}>
-          <h2 id="agent-title">Skip the recap in your next chat.</h2>
+          <h3 id="agent-title">Skip the recap in your next chat.</h3>
           <p>
-            A Slack connector lets Claude search messages. Timeline keeps decisions and open tasks
-            tied to the meetings, threads and boards they came from.
+            Ask a connected agent for help and it can retrieve the decisions and open work behind
+            the request, with the meetings, threads and boards they came from.
           </p>
           <Link href="/agents" className={styles.textLink}>
             Connect your agent
@@ -495,11 +617,11 @@ function AgentScene() {
 
 function OrganisedScene() {
   return (
-    <section className={styles.scene} aria-labelledby="organised-title" data-scene="05-organised">
+    <section className={styles.scene} aria-labelledby="organised-title" data-scene="06-organised">
       <SceneHeading
         id="organised-title"
-        title={<>Open a view when you need it.</>}
-        copy="Tasks, people and projects stay connected to the activity behind them."
+        title={<>Organise the memory around your work.</>}
+        copy="Projects, tasks, people and boards are ways to use the same memory. Each stays connected to the activity behind it."
       />
       <HomeProof shot={HOME_BOARD_SHOT} align="shot-first" />
       <div className={styles.recordShowcase} aria-label="Connected work records">
@@ -576,7 +698,7 @@ function AudienceScene() {
       id="trust"
       className={styles.scene}
       aria-labelledby="trust-title"
-      data-scene="06-audience"
+      data-scene="07-trust"
     >
       <SceneHeading
         id="trust-title"
@@ -638,7 +760,7 @@ function CtaScene() {
     <section
       className={cn(styles.scene, styles.ctaScene)}
       aria-labelledby="cta-title"
-      data-scene="07-start"
+      data-scene="08-start"
     >
       <div className={styles.ctaInner}>
         <div className={styles.ctaCopy}>

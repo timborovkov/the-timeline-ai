@@ -461,7 +461,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     kind: 'machine',
     title: 'Agent setup',
     description:
-      'Agent-readable Markdown that branches MCP and skill setup by ChatGPT, Claude, Claude Code, Codex, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok Bot, Hermes, and OpenClaw.',
+      'Agent-readable Markdown that branches MCP and skill setup by ChatGPT, Claude, Claude Code, Codex, Grok Build, Gemini CLI, VS Code / GitHub Copilot, Grok Bot, Hermes, and OpenClaw.',
     indexability: 'index',
     dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },

@@ -30,11 +30,11 @@ Tell the human to add a custom MCP connector, then stop.
 
 **Grok Bot:** add a custom MCP server named "timeline" at https://thetimeline.cc/api/mcp/server using Streamable HTTP and start its OAuth sign-in card. After the human approves, save the skill from https://thetimeline.cc/agents/SKILL.md into the bot's skill store.
 
-**Local coding agent (Claude Code, Codex, Cursor, Gemini CLI, VS Code / GitHub Copilot):**
+**Local coding agent (Claude Code, Codex, Grok Build, Gemini CLI, VS Code / GitHub Copilot):**
 
 - Claude Code: \`claude plugin marketplace add timborovkov/the-timeline-ai\` then \`claude plugin install timeline@timeline\`. Or MCP only: \`claude mcp add --transport http timeline https://thetimeline.cc/api/mcp/server\`.
 - Codex: \`codex plugin marketplace add timborovkov/the-timeline-ai --ref main --sparse .agents/plugins --sparse plugins/timeline\` then \`codex plugin add timeline@timeline\`. Or MCP only: \`codex mcp add timeline --url "https://thetimeline.cc/api/mcp/server"\`.
-- Cursor: add \`{"mcpServers":{"timeline":{"url":"https://thetimeline.cc/api/mcp/server"}}}\` to \`~/.cursor/mcp.json\`, or open cursor://anysphere.cursor-deeplink/mcp/install?name=timeline&config=eyJ1cmwiOiJodHRwczovL3RoZXRpbWVsaW5lLmNjL2FwaS9tY3Avc2VydmVyIn0=. Copy the skill from https://thetimeline.cc/agents/SKILL.md into \`.cursor/skills/timeline/SKILL.md\`.
+- Grok Build (formerly Cursor): add \`{"mcpServers":{"timeline":{"url":"https://thetimeline.cc/api/mcp/server"}}}\` to \`~/.cursor/mcp.json\`, or open cursor://anysphere.cursor-deeplink/mcp/install?name=timeline&config=eyJ1cmwiOiJodHRwczovL3RoZXRpbWVsaW5lLmNjL2FwaS9tY3Avc2VydmVyIn0=. Copy the skill from https://thetimeline.cc/agents/SKILL.md into \`.cursor/skills/timeline/SKILL.md\`.
 - Gemini CLI: \`gemini mcp add --transport http timeline https://thetimeline.cc/api/mcp/server\`. Complete Timeline OAuth. Copy the skill from https://thetimeline.cc/agents/SKILL.md into the client's skill store.
 - VS Code / GitHub Copilot: Command Palette → MCP: Add Server → HTTP. URL: https://thetimeline.cc/api/mcp/server. Name it timeline. Complete Timeline OAuth. Copy the skill from https://thetimeline.cc/agents/SKILL.md into the client's skill store.
 

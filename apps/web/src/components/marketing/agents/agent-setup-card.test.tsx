@@ -22,28 +22,19 @@ describe('AgentSetupCard', () => {
     expect(html).not.toContain('>C<');
     expect(html).toContain('/connectors/claude.svg');
     expect(html).toContain('/connectors/openai.svg');
-    expect(html).toContain('/connectors/cursor.svg');
     expect(html).toContain('/connectors/xai.svg');
-    expect(html).toContain('/connectors/openclaw.svg');
-    expect(html).toContain('/connectors/hermes.png');
-    expect(html).toContain('/connectors/gemini.svg');
-    expect(html).toContain('/connectors/vscode.svg');
+
+    expect(html).not.toContain('/connectors/openclaw.svg');
+    expect(html).not.toContain('/connectors/hermes.png');
+    expect(html).not.toContain('/connectors/gemini.svg');
+    expect(html).not.toContain('/connectors/vscode.svg');
     expect(html).toContain('bg-white');
     expect(html).toContain('rounded-sm');
     expect(html).toContain('border-border');
     expect(html).toContain(TIMELINE_AGENT_SETUP_COMMAND);
-    expect(html.match(/bg-white/g)?.length).toBe(8);
+    expect(html.match(/bg-white/g)?.length).toBe(3);
 
-    for (const file of [
-      'claude.svg',
-      'openai.svg',
-      'cursor.svg',
-      'gemini.svg',
-      'vscode.svg',
-      'xai.svg',
-      'openclaw.svg',
-      'hermes.png',
-    ]) {
+    for (const file of ['claude.svg', 'openai.svg', 'xai.svg']) {
       expect(existsSync(new URL(`../../../../public/connectors/${file}`, import.meta.url))).toBe(
         true,
       );

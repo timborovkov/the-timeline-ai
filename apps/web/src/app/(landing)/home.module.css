@@ -1048,7 +1048,8 @@
   gap: clamp(1.5rem, 5vw, 5rem);
 }
 
-.agentIntro h2 {
+.agentIntro h2,
+.agentIntro h3 {
   max-width: 18ch;
   margin: 0;
   font-size: clamp(1.875rem, 3vw, 3rem);
@@ -3518,4 +3519,189 @@
   stroke-width: 2.8;
   stroke-linecap: round;
   opacity: 0.7;
+}
+
+.exampleAnswer {
+  margin-top: clamp(1.5rem, 3vw, 2.5rem);
+  scroll-margin-top: 5rem;
+}
+
+.answerStates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  max-width: 50rem;
+  margin: 1.5rem 0 0;
+  border: 1px solid var(--home-line);
+  background: var(--home-line);
+}
+
+.answerStates > div {
+  padding: 0.85rem 1rem;
+  background: var(--home-ink);
+}
+
+.answerStates dt {
+  color: var(--home-dim);
+  font-family: var(--font-mono);
+  font-size: var(--home-meta-size);
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.answerStates dd {
+  margin: 0.35rem 0 0;
+  color: var(--home-paper);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.answerStateSource {
+  color: var(--home-signal);
+  font-family: var(--font-mono);
+  font-size: var(--home-meta-size);
+  white-space: nowrap;
+}
+
+.comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--home-line);
+  background: var(--home-line);
+}
+
+.comparison > section {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  padding: clamp(1.25rem, 3vw, 2.25rem);
+  background: var(--home-panel);
+}
+
+.comparison > section[data-comparison='timeline'] {
+  background: var(--home-ink);
+  box-shadow: inset 0 3px 0 var(--home-signal);
+}
+
+.comparisonLabel {
+  color: var(--home-dim);
+  font-family: var(--font-mono);
+  font-size: var(--home-meta-size);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.comparison > section[data-comparison='timeline'] .comparisonLabel {
+  color: var(--home-signal);
+}
+
+.comparison h3 {
+  font-size: clamp(1.25rem, 1.8vw, 1.6rem);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.comparison ol {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  color: var(--home-muted);
+  line-height: 1.55;
+  list-style: decimal;
+}
+
+.comparison > section > p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.comparisonNote,
+.memoryNote {
+  max-width: 48rem;
+  margin: 1.25rem 0 0;
+  color: var(--home-muted);
+  line-height: 1.65;
+}
+
+.comparisonNote .textLink {
+  min-height: auto;
+  font-size: inherit;
+}
+
+.memoryGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin-top: clamp(1.5rem, 3vw, 2.5rem);
+  border: 1px solid var(--home-line);
+  background: var(--home-line);
+}
+
+.memoryGrid > div {
+  padding: clamp(1.25rem, 3vw, 2rem);
+  background: var(--home-panel);
+}
+
+.memoryGrid h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.memoryGrid ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.85rem 0 0;
+  padding-inline-start: 1.1rem;
+  color: var(--home-muted);
+  line-height: 1.55;
+  list-style: disc;
+}
+
+.useActions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 0 clamp(1.5rem, 3vw, 2.5rem);
+  padding: 0;
+  border: 1px solid var(--home-line);
+  background: var(--home-line);
+  list-style: none;
+}
+
+.useActions li {
+  padding: clamp(1.1rem, 2.5vw, 1.75rem);
+  background: var(--home-panel);
+}
+
+.useActions h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.useActions p {
+  margin-top: 0.5rem;
+  color: var(--home-muted);
+  line-height: 1.6;
+}
+
+.agentBlock {
+  padding-block: clamp(1.5rem, 3vw, 2.5rem);
+}
+
+@media (max-width: 52rem) {
+  .comparison,
+  .memoryGrid,
+  .useActions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 34rem) {
+  .answerStates {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
