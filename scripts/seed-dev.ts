@@ -78,6 +78,7 @@ import {
   DEMO_LOGIN_PASSWORD,
   DEMO_LEGAL_ACCEPTED_AT,
   DEMO_SOURCE_REFS,
+  DEMO_TEAM_SLUG,
   DEMO_TIMES,
   EMPTY_DEMO_LOGIN,
   demoBillingPeriod,
@@ -166,7 +167,7 @@ async function assertReservedSeedRowsAreCompatible(db: ReturnType<typeof getDb>)
         .where(
           or(
             eq(teams.id, IDS.team),
-            eq(teams.slug, 'acme-labs'),
+            eq(teams.slug, DEMO_TEAM_SLUG),
             eq(teams.id, DEMO_IDS.emptyTeam),
             eq(teams.slug, EMPTY_DEMO_LOGIN.teamSlug),
           ),
@@ -237,12 +238,12 @@ async function assertReservedSeedRowsAreCompatible(db: ReturnType<typeof getDb>)
   }
 
   for (const row of reservedTeams) {
-    if (row.slug === 'acme-labs' && row.id !== IDS.team) {
+    if (row.slug === DEMO_TEAM_SLUG && row.id !== IDS.team) {
       throw new Error(
         `Cannot seed: acme-labs already exists with id ${row.id}. Run bun run dev:wipe or remove the conflicting dev row first.`,
       );
     }
-    if (row.id === IDS.team && row.slug !== 'acme-labs') {
+    if (row.id === IDS.team && row.slug !== DEMO_TEAM_SLUG) {
       throw new Error(`Cannot seed: reserved team id ${IDS.team} already belongs to ${row.slug}.`);
     }
     if (row.slug === EMPTY_DEMO_LOGIN.teamSlug && row.id !== DEMO_IDS.emptyTeam) {
@@ -435,7 +436,7 @@ async function main(): Promise<void> {
         .insert(teams)
         .values({
           id: IDS.team,
-          slug: 'acme-labs',
+          slug: DEMO_TEAM_SLUG,
           name: 'Acme Labs',
           inboundEmail: 'acme-labs@inbound.timeline.dev',
           inboundSenderWhitelistEnabled: true,
