@@ -1,3 +1,4 @@
+import type { FetchRequest } from '#src/http/fetch.js';
 import {
   timelineModelEntries,
   type TimelineModelConfig,
@@ -76,7 +77,7 @@ export interface OpenRouterZdrCanaryOutcome {
 
 export interface RunOpenRouterZdrCanariesInput {
   apiKey: string;
-  fetch?: (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>;
+  fetch?: FetchRequest;
   signal?: AbortSignal;
   now?: () => number;
 }
