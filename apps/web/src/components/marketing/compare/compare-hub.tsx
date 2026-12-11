@@ -1,18 +1,22 @@
 import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
-import { COMPARE_HUB, COMPARE_PAGES } from '@/components/marketing/compare/content';
-import { findCompareHubDocument } from '@/components/marketing/compare/public-documents';
+import {
+  COMPARE_HUB,
+  COMPARE_HUB_ROUTE,
+  COMPARE_PAGES,
+} from '@/components/marketing/compare/content';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
-import { buildPublicStructuredData } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
-const hubDocument = findCompareHubDocument();
+const hubDocument = PUBLIC_DOCUMENT_REGISTRY.require(COMPARE_HUB_ROUTE);
 
 export function CompareHubPage() {
   return (

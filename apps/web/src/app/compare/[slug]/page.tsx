@@ -8,8 +8,8 @@ import {
   findComparePage,
   isLegacyCompareSlug,
 } from '@/components/marketing/compare/content';
-import { findComparePublicDocument } from '@/components/marketing/compare/public-documents';
-import { metadataForPublicDocument } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 
 interface CompareRoutePageProps {
   params: Promise<{ slug: string }>;
@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: CompareRoutePageProps): Promi
   const page = findComparePage(slug);
   if (!page) return {};
 
-  return metadataForPublicDocument(findComparePublicDocument(page));
+  return metadataForPublicDocument(PUBLIC_DOCUMENT_REGISTRY.require(page.route));
 }
 
 export default async function CompareToolRoutePage({ params }: CompareRoutePageProps) {

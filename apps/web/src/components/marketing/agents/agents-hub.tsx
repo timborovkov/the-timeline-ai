@@ -10,7 +10,7 @@ import { EditorialStructuredData } from '@/components/marketing/editorial/editor
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
-import { buildPublicStructuredData } from '@/lib/public-site';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
 export function AgentsHubPage() {

@@ -5,11 +5,9 @@ import Link from 'next/link';
 import { HelpGuideDirectory } from '@/components/help/help-guide-directory';
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { SupportMailto } from '@/components/support-email-provider';
-import {
-  PUBLIC_DOCUMENT_REGISTRY,
-  buildPublicStructuredData,
-  metadataForPublicDocument,
-} from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 import {
   GITHUB_BUG_REPORT_URL,
@@ -20,13 +18,7 @@ import {
 const supportLinkClass =
   'rounded-sm text-fg transition-colors hover:text-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
 
-function findHelpIndexDocument() {
-  const document = PUBLIC_DOCUMENT_REGISTRY.get('/help');
-  if (!document) throw new Error('The public document registry is missing the help index');
-  return document;
-}
-
-const helpDocument = findHelpIndexDocument();
+const helpDocument = PUBLIC_DOCUMENT_REGISTRY.require('/help');
 
 export const metadata: Metadata = metadataForPublicDocument(helpDocument);
 

@@ -65,6 +65,11 @@ export function createPublicDocumentRegistry(
   return Object.freeze({
     all: () => all,
     get: (canonicalPath: PublicCanonicalPath) => byPath.get(canonicalPath),
+    require: (canonicalPath: PublicCanonicalPath) => {
+      const document = byPath.get(canonicalPath);
+      if (!document) throw new Error(`Missing public document: ${canonicalPath}`);
+      return document;
+    },
     forSitemap: () => sitemap,
     forLlms: (section: PublicLlmsSection) => llms.get(section) ?? [],
   });

@@ -3,7 +3,8 @@ import { HOW_IT_WORKS_ROUTE } from '@/components/marketing/editorial/content';
 import { USE_CASE_ROUTES } from '@/components/marketing/use-cases/content';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
 import { llmsUrlReferences } from '@/lib/llms-url-references';
-import { buildPublicSitemap, PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 
 const LEGACY_REDIRECTS = {
   '/docs': '/help',

@@ -2,13 +2,13 @@ import Link from 'next/link';
 
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { FAQ_GROUPS, FAQ_HUB } from '@/components/marketing/faq/content';
-import { findFaqPublicDocument } from '@/components/marketing/faq/public-documents';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { PublicShell } from '@/components/public-shell';
-import { buildPublicStructuredData } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
-const faqDocument = findFaqPublicDocument();
+const faqDocument = PUBLIC_DOCUMENT_REGISTRY.require(FAQ_HUB.route);
 
 export function FaqHubPage() {
   return (

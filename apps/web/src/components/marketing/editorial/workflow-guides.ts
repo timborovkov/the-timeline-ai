@@ -7,6 +7,14 @@ export const WORKFLOW_GUIDES = [
     title: 'Daily Slack updates for your async standup',
     seoTitle: 'Async standup in Slack: daily updates from captured work',
     shortTitle: 'Automate daily team updates',
+    socialCard: {
+      id: 'daily-slack-updates',
+      label: 'Daily team updates',
+      title: 'Automate daily team updates in Slack',
+      alt: 'Guide preview showing how selected work becomes a daily Slack update with sources.',
+      steps: ['Select the sources', 'Summarize changes', 'Send the update'],
+      markers: ['IN', 'LOG', 'OUT'],
+    },
     summary:
       'Catch up on internal progress, blockers and follow-ups from captured work. Configure daily delivery and add the plans or help requests the record cannot supply.',
     machineSummary:
@@ -118,6 +126,14 @@ export const WORKFLOW_GUIDES = [
     route: '/guides/track-action-items-meetings-slack-email',
     title: 'Keep follow-ups current as the conversation changes',
     shortTitle: 'Track action items across conversations',
+    socialCard: {
+      id: 'meeting-action-items',
+      label: 'Action items',
+      title: 'Track action items across conversations',
+      alt: 'Guide preview showing how to capture commitments, confirm owners, and track follow-up.',
+      steps: ['Capture commitments', 'Confirm owners', 'Track follow-up'],
+      markers: ['LOG', 'OWN', 'DO'],
+    },
     summary:
       'Keep the internal commitment, owner and changing plan connected to the task, with sources behind proposed updates.',
     machineSummary:
@@ -588,6 +604,7 @@ export const WORKFLOW_GUIDES = [
     route: '/guides/telegram-vs-slack-for-work',
     title: 'Telegram vs Slack for work: which fits your team?',
     shortTitle: 'Telegram vs Slack for work',
+    dates: { modified: '2026-11-30', reviewed: '2026-11-30' },
     summary:
       'Telegram fits mobile conversations with customers and distributed groups. Slack fits organized internal work with channels, threads and workplace integrations.',
     machineSummary:

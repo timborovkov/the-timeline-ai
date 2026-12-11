@@ -1,5 +1,5 @@
 import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
-import type { PublicCanonicalPath } from '@/lib/public-site';
+import type { PublicCanonicalPath } from '@/lib/public-site/types';
 
 const telegram = CAPTURE_SURFACES.find((surface) => surface.id === 'telegram');
 if (!telegram) throw new Error('Telegram capture surface content is required');

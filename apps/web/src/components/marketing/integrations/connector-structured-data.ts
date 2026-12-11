@@ -2,12 +2,13 @@ import {
   CONNECTORS,
   type ConnectorContent,
 } from '@/components/marketing/integrations/connector-content';
-import {
-  findConnectorPublicDocument,
-  INTEGRATION_DIRECTORY_DOCUMENT,
-} from '@/components/marketing/integrations/connector-public-documents';
+import { INTEGRATION_DIRECTORY_DOCUMENT } from '@/components/marketing/integrations/connector-public-documents';
 import { WORKS_WITH_PAGE_TOOLS } from '@/components/marketing/integrations/works-with-content';
-import { buildPublicStructuredData, stringifyJsonLdForHtml } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import {
+  buildPublicStructuredData,
+  stringifyJsonLdForHtml,
+} from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
 export function stringifyStructuredData(value: unknown): string {
@@ -15,7 +16,10 @@ export function stringifyStructuredData(value: unknown): string {
 }
 
 export function connectorStructuredData(connector: ConnectorContent, siteUrl = getSiteUrl()) {
-  return buildPublicStructuredData(findConnectorPublicDocument(connector), siteUrl);
+  return buildPublicStructuredData(
+    PUBLIC_DOCUMENT_REGISTRY.require(`/integrations/${connector.slug}`),
+    siteUrl,
+  );
 }
 
 export function directoryStructuredData(siteUrl = getSiteUrl()) {

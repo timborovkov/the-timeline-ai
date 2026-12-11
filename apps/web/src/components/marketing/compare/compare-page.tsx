@@ -5,7 +5,6 @@ import {
   COMPARE_PAGES,
   type ComparePageContent,
 } from '@/components/marketing/compare/content';
-import { findComparePublicDocument } from '@/components/marketing/compare/public-documents';
 import { EditorialBreadcrumb } from '@/components/marketing/editorial/editorial-breadcrumb';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
@@ -13,7 +12,8 @@ import styles from '@/components/marketing/editorial/editorial.module.css';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
-import { buildPublicStructuredData } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
 const reviewDateFormat = new Intl.DateTimeFormat('en-US', {
@@ -34,7 +34,7 @@ export function ComparePage({ page }: { page: ComparePageContent }) {
   return (
     <main id="main" tabIndex={-1} data-compare-route={page.route}>
       <EditorialStructuredData
-        data={buildPublicStructuredData(findComparePublicDocument(page), getSiteUrl())}
+        data={buildPublicStructuredData(PUBLIC_DOCUMENT_REGISTRY.require(page.route), getSiteUrl())}
       />
       <article>
         <header className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">

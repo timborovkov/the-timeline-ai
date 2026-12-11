@@ -10,8 +10,8 @@ import {
   buildGuidesStructuredData,
   createGuidesMetadata,
 } from '@/components/marketing/editorial/metadata';
-import { findEditorialPublicDocument } from '@/components/marketing/editorial/public-documents';
 import heading from '@/components/marketing/public-heading.module.css';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 
 export const metadata = createGuidesMetadata();
 
@@ -23,7 +23,7 @@ const reviewDateFormat = new Intl.DateTimeFormat('en-GB', {
 });
 
 export default function GuidesPage() {
-  const document = findEditorialPublicDocument(GUIDES_ROUTE);
+  const document = PUBLIC_DOCUMENT_REGISTRY.require(GUIDES_ROUTE);
   return (
     <>
       <EditorialStructuredData data={buildGuidesStructuredData()} />
@@ -88,7 +88,7 @@ export default function GuidesPage() {
               {group.slugs
                 .flatMap((slug) => EDITORIAL_GUIDES.filter((guide) => guide.slug === slug))
                 .map((guide) => {
-                  const reviewed = findEditorialPublicDocument(guide.route).dates.reviewed;
+                  const reviewed = PUBLIC_DOCUMENT_REGISTRY.require(guide.route).dates.reviewed;
                   return (
                     <article key={guide.route} className="rounded-md border border-border p-6">
                       <h3 className={`${heading.cardTitle} text-xl`}>

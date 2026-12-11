@@ -133,6 +133,7 @@ describe('public structured data', () => {
 
 function document(overrides: Partial<PublicDocument> = {}): PublicDocument {
   return {
+    socialCard: false,
     canonicalPath: '/help/capture',
     kind: 'guide',
     title: 'Capture',

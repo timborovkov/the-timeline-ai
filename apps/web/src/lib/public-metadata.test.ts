@@ -2,7 +2,11 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import { publicMetadata } from '@/lib/public-metadata';
-import { findPublicSocialCardByPath } from '@/lib/public-social-cards';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { socialCardForDocument } from '@/lib/public-social-cards';
+
+const cardFor = (path: '/' | '/pricing' | '/privacy') =>
+  socialCardForDocument(PUBLIC_DOCUMENT_REGISTRY.require(path));
 
 describe('publicMetadata', () => {
   it('sets page-specific canonical, OpenGraph, and Twitter metadata', () => {
@@ -10,6 +14,7 @@ describe('publicMetadata', () => {
       title: 'Privacy Policy',
       description: 'Privacy details for The Timeline.',
       path: '/privacy',
+      socialCard: cardFor('/privacy'),
     });
 
     expect(metadata).toMatchObject({
@@ -51,6 +56,7 @@ describe('publicMetadata', () => {
       title: 'Home',
       description: 'A shared work record.',
       path: '/',
+      socialCard: cardFor('/'),
     });
     const image = { url: '/social/home' };
     expect(metadata.openGraph).toMatchObject({ images: [image] });
@@ -62,12 +68,13 @@ describe('publicMetadata', () => {
       title: 'Pricing',
       description: 'Pricing for The Timeline.',
       path: '/pricing',
+      socialCard: cardFor('/pricing'),
     });
     const image = { url: '/social/pricing' };
 
     expect(metadata.openGraph).toMatchObject({ images: [image] });
     expect(metadata.twitter).toMatchObject({ images: [image] });
-    expect(findPublicSocialCardByPath('/pricing')).toMatchObject({
+    expect(cardFor('/pricing')).toMatchObject({
       steps: ['Free, no card required', 'Team seat / month', 'Custom Enterprise'],
       markers: ['$0', '$10', 'QUOTE'],
     });

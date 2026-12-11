@@ -8,8 +8,9 @@ import { MarketingDisclosure } from '@/components/marketing/marketing-disclosure
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { PublicShell } from '@/components/public-shell';
 import { SupportMailto } from '@/components/support-email-provider';
-import { buildPublicStructuredData, metadataForPublicDocument } from '@/lib/public-site';
 import { TRUST_DOCUMENT } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 import {
   PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS,

@@ -8,20 +8,13 @@ import { PricingFaq } from '@/components/marketing/pricing-faq';
 import styles from '@/components/marketing/pricing-page.module.css';
 import { PricingPlanGrid } from '@/components/marketing/pricing-plan-grid';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
-import {
-  PUBLIC_DOCUMENT_REGISTRY,
-  buildPublicStructuredData,
-  metadataForPublicDocument,
-} from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
-const PRICING_DOCUMENT = getPricingDocument();
+const PRICING_DOCUMENT = PUBLIC_DOCUMENT_REGISTRY.require('/pricing');
 export const metadata: Metadata = metadataForPublicDocument(PRICING_DOCUMENT);
-function getPricingDocument() {
-  const document = PUBLIC_DOCUMENT_REGISTRY.get('/pricing');
-  if (!document) throw new Error('The public document registry is missing the pricing page');
-  return document;
-}
 
 export default function PricingPage() {
   return (

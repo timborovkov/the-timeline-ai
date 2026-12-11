@@ -8,7 +8,7 @@ import {
 } from '@/components/marketing/agents/public-documents';
 import { AGENT_SETUP_CARD, TIMELINE_AGENT_SETUP_COMMAND } from '@/components/marketing/copy';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
-import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 
 const SITE_URL = 'https://thetimeline.cc';

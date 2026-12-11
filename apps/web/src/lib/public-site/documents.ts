@@ -8,10 +8,8 @@ import { FAQ_PUBLIC_DOCUMENTS } from '@/components/marketing/faq/public-document
 import { CONNECTOR_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/connector-public-documents';
 import { WORKS_WITH_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/works-with-public-documents';
 import { PRICING_FAQS } from '@/components/marketing/pricing-faq-content';
-import {
-  PRODUCT_TOUR_DOCUMENT,
-  USE_CASE_PUBLIC_DOCUMENTS,
-} from '@/components/marketing/use-cases/public-documents';
+import { PRODUCT_TOUR_PUBLIC_DOCUMENTS } from '@/components/marketing/product-tour/public-documents';
+import { USE_CASE_PUBLIC_DOCUMENTS } from '@/components/marketing/use-cases/public-documents';
 import {
   TIMELINE_AGENT_ACCESS_FAQS,
   TIMELINE_AGENT_INSTALL_STEPS,
@@ -36,6 +34,8 @@ const termsDate = TERMS_VERSION.slice(0, 10) as PublicIsoDate;
 const privacyDate = PRIVACY_VERSION.slice(0, 10) as PublicIsoDate;
 
 const LAST_REVIEWED = '2026-08-12' as const;
+
+const teamSeatPrice = `$${TEAM_MONTHLY_SEAT_CENTS / 100}`;
 
 const AGENT_INSTALL_LLM_SECTIONS = [
   {
@@ -175,6 +175,7 @@ export const TRUST_DOCUMENT = {
   dates: { modified: '2026-11-19', reviewed: '2026-11-19' },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
+  socialCard: { label: 'Trust' },
   structuredData: [{ type: 'web-page' }],
   llms: {
     section: 'primary',
@@ -197,6 +198,7 @@ const coreDocuments = definePublicDocuments('public-core', [
     dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 1 },
+    socialCard: { label: 'Home' },
     structuredData: [
       { type: 'web-page' },
       {
@@ -243,6 +245,7 @@ const coreDocuments = definePublicDocuments('public-core', [
     dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.8 },
+    socialCard: { label: 'Help' },
     structuredData: [
       { type: 'collection-page' },
       {
@@ -272,6 +275,14 @@ const coreDocuments = definePublicDocuments('public-core', [
     dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.9 },
+    socialCard: {
+      id: 'pricing',
+      label: 'Pricing options',
+      title: 'Pricing that starts free',
+      alt: `Free without a card, Team at ${teamSeatPrice} per member per month, and custom Enterprise pricing.`,
+      steps: ['Free, no card required', 'Team seat / month', 'Custom Enterprise'],
+      markers: ['$0', teamSeatPrice, 'QUOTE'],
+    },
     structuredData: [
       { type: 'web-page' },
       {
@@ -320,6 +331,7 @@ const helpDocuments = definePublicDocuments(
     },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'monthly', priority: 0.7 },
+    socialCard: { label: 'Help' },
     structuredData: [
       { type: 'tech-article' },
       {
@@ -359,6 +371,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     dates: { modified: '2026-08-21', reviewed: '2026-08-21' },
     capability: { kind: 'not-applicable' },
     sitemap: { changeFrequency: 'monthly', priority: 0.5 },
+    socialCard: { label: 'Help' },
     structuredData: [{ type: 'web-page' }],
     llms: {
       section: 'primary',
@@ -377,6 +390,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     dates: { modified: '2026-11-19', reviewed: '2026-11-19' },
     capability: { kind: 'not-applicable' },
     sitemap: { changeFrequency: 'monthly', priority: 0.4 },
+    socialCard: { label: 'Contact' },
     structuredData: [{ type: 'web-page' }],
     llms: {
       section: 'primary',
@@ -396,6 +410,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     dates: { modified: termsDate, reviewed: termsDate },
     capability: { kind: 'not-applicable' },
     sitemap: { changeFrequency: 'monthly', priority: 0.4 },
+    socialCard: { label: 'Legal' },
     structuredData: [{ type: 'web-page' }],
     llms: {
       section: 'primary',
@@ -414,6 +429,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     dates: { modified: privacyDate, reviewed: privacyDate },
     capability: { kind: 'not-applicable' },
     sitemap: { changeFrequency: 'monthly', priority: 0.4 },
+    socialCard: { label: 'Legal' },
     structuredData: [{ type: 'web-page' }],
     llms: {
       section: 'primary',
@@ -433,6 +449,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
     capability: { kind: 'not-applicable' },
     sitemap: { changeFrequency: 'monthly', priority: 0.4 },
+    socialCard: { label: 'Legal' },
     structuredData: [{ type: 'web-page' }],
     llms: {
       section: 'primary',
@@ -453,6 +470,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     dates: { modified: '2026-11-06', reviewed: '2026-11-06' },
     capability: { kind: 'current-product' },
     sitemap: false,
+    socialCard: false,
     structuredData: [],
     llms: false,
   },
@@ -466,6 +484,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: false,
+    socialCard: false,
     structuredData: [],
     llms: false,
   },
@@ -479,6 +498,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: false,
+    socialCard: false,
     structuredData: [],
     llms: false,
   },
@@ -491,6 +511,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'not-applicable' },
     sitemap: false,
+    socialCard: false,
     structuredData: [],
     llms: {
       section: 'companion',
@@ -507,6 +528,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     dates: { modified: '2026-11-03', reviewed: '2026-11-03' },
     capability: { kind: 'not-applicable' },
     sitemap: false,
+    socialCard: false,
     structuredData: [],
     llms: {
       section: 'companion',
@@ -516,8 +538,6 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     },
   },
 ] satisfies readonly PublicDocument[]);
-
-const productTourDocuments = definePublicDocuments('product-tour', [PRODUCT_TOUR_DOCUMENT]);
 
 export const PUBLIC_DOCUMENT_REGISTRY = createPublicDocumentRegistry(
   coreDocuments,
@@ -530,5 +550,5 @@ export const PUBLIC_DOCUMENT_REGISTRY = createPublicDocumentRegistry(
   COMPARE_PUBLIC_DOCUMENTS,
   AGENTS_PUBLIC_DOCUMENTS,
   FAQ_PUBLIC_DOCUMENTS,
-  productTourDocuments,
+  PRODUCT_TOUR_PUBLIC_DOCUMENTS,
 );

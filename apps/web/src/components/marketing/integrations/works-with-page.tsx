@@ -8,7 +8,6 @@ import {
   worksWithStatusHeadings,
   type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
-import { findWorksWithPublicDocument } from '@/components/marketing/integrations/works-with-public-documents';
 import {
   WorksWithGuidance,
   WorksWithSetup,
@@ -17,7 +16,8 @@ import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PublicShell } from '@/components/public-shell';
-import { buildPublicStructuredData } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
 export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
@@ -26,7 +26,7 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
   return (
     <PublicShell footerLabel={`${tool.name} and The Timeline`} currentSection="integrations">
       <EditorialStructuredData
-        data={buildPublicStructuredData(findWorksWithPublicDocument(tool), getSiteUrl())}
+        data={buildPublicStructuredData(PUBLIC_DOCUMENT_REGISTRY.require(tool.route), getSiteUrl())}
       />
       <main id="main" tabIndex={-1} data-works-with-route={tool.route}>
         <article>

@@ -11,17 +11,11 @@ import {
   HOW_IT_WORKS_ROUTE,
   guideHasSourceCards,
 } from '@/components/marketing/editorial/content';
-import {
-  EDITORIAL_PUBLIC_DOCUMENTS,
-  findEditorialPublicDocument,
-} from '@/components/marketing/editorial/public-documents';
+import { EDITORIAL_PUBLIC_DOCUMENTS } from '@/components/marketing/editorial/public-documents';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
-import {
-  documentHasMarkdownTwin,
-  markdownTwinPath,
-  PUBLIC_DOCUMENT_REGISTRY,
-  renderPublicDocumentMarkdown,
-} from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { documentHasMarkdownTwin, renderPublicDocumentMarkdown } from '@/lib/public-site/markdown';
+import { markdownTwinPath } from '@/lib/public-site/markdown-path';
 import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 const SITE_URL = 'https://thetimeline.cc';
 
@@ -30,10 +24,6 @@ describe('editorial public documents', () => {
     expect(EDITORIAL_PUBLIC_DOCUMENTS.documents.map((document) => document.canonicalPath)).toEqual(
       EDITORIAL_CANONICAL_ROUTES,
     );
-
-    for (const route of EDITORIAL_CANONICAL_ROUTES) {
-      expect(PUBLIC_DOCUMENT_REGISTRY.get(route)).toBe(findEditorialPublicDocument(route));
-    }
   });
 
   it('publishes the how-it-works overview and guides through sitemap discovery', () => {
@@ -49,7 +39,7 @@ describe('editorial public documents', () => {
   it('uses one guides-index sentence for description and llms summary', () => {
     const expected =
       'Catch up on work, recover a decision, hand over a project, or give your agent the context to continue.';
-    const document = findEditorialPublicDocument(GUIDES_ROUTE);
+    const document = PUBLIC_DOCUMENT_REGISTRY.require(GUIDES_ROUTE);
     expect(document.description).toBe(expected);
     expect(document.llms).not.toBe(false);
     if (document.llms === false) throw new Error('guides index must publish llms content');
@@ -57,12 +47,12 @@ describe('editorial public documents', () => {
   });
 
   it('dates the reviewed overview and guides', () => {
-    expect(findEditorialPublicDocument(HOW_IT_WORKS_ROUTE).dates).toEqual({
+    expect(PUBLIC_DOCUMENT_REGISTRY.require(HOW_IT_WORKS_ROUTE).dates).toEqual({
       modified: '2026-12-08',
       reviewed: '2026-12-08',
     });
     for (const guide of EDITORIAL_GUIDES) {
-      expect(findEditorialPublicDocument(guide.route).dates).toEqual({
+      expect(PUBLIC_DOCUMENT_REGISTRY.require(guide.route).dates).toEqual({
         modified: ['decision-log-template', 'telegram-vs-slack-for-work'].includes(guide.slug)
           ? '2026-11-30'
           : '2026-12-08',
@@ -71,7 +61,7 @@ describe('editorial public documents', () => {
           : '2026-12-08',
       });
     }
-    expect(findEditorialPublicDocument(GUIDES_ROUTE).dates).toEqual({
+    expect(PUBLIC_DOCUMENT_REGISTRY.require(GUIDES_ROUTE).dates).toEqual({
       modified: '2026-12-08',
       reviewed: '2026-12-08',
     });
@@ -95,7 +85,10 @@ describe('editorial public documents', () => {
       expect(full).toContain(guide.contextHeading);
       expect(full).toContain(guide.cta.title);
       expect(full).toContain(guide.cta.body);
-      const twin = renderPublicDocumentMarkdown(findEditorialPublicDocument(guide.route), SITE_URL);
+      const twin = renderPublicDocumentMarkdown(
+        PUBLIC_DOCUMENT_REGISTRY.require(guide.route),
+        SITE_URL,
+      );
       expect(twin).toContain(guide.cta.title);
       expect(twin).toContain(guide.cta.body);
       if (guideHasSourceCards(guide)) {
@@ -119,7 +112,7 @@ describe('editorial public documents', () => {
   });
 
   it('keeps Granola sharing and history instructions in its Markdown representation', () => {
-    const document = findEditorialPublicDocument(
+    const document = PUBLIC_DOCUMENT_REGISTRY.require(
       '/guides/granola-meeting-notes-with-slack-email-and-project-updates',
     );
     const markdown = renderPublicDocumentMarkdown(document, SITE_URL);
@@ -131,7 +124,7 @@ describe('editorial public documents', () => {
 
   it('keeps Article, breadcrumb, and FAQ inputs next to each guide summary', () => {
     for (const guide of EDITORIAL_GUIDES) {
-      const document = findEditorialPublicDocument(guide.route);
+      const document = PUBLIC_DOCUMENT_REGISTRY.require(guide.route);
 
       expect(document.structuredData.map((input) => input.type)).toEqual([
         'tech-article',

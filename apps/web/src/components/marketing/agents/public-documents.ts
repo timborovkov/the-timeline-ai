@@ -1,7 +1,7 @@
 import { AGENTS_HUB } from '@/components/marketing/agents/content';
 import { AGENT_SETUP_CARD, TIMELINE_AGENT_SETUP_COMMAND } from '@/components/marketing/copy';
-import type { PublicDocument } from '@/lib/public-site';
 import { definePublicDocuments } from '@/lib/public-site/registry';
+import type { PublicDocument } from '@/lib/public-site/types';
 
 const REVIEW_DATE = '2026-12-08' as const;
 
@@ -14,6 +14,7 @@ export const AGENTS_HUB_DOCUMENT = {
   dates: { modified: REVIEW_DATE, reviewed: REVIEW_DATE },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'weekly', priority: 0.8 },
+  socialCard: { label: 'Agents' },
   structuredData: [
     { type: 'web-page' },
     {

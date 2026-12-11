@@ -7,7 +7,7 @@ import { IntegrationSourceFeed } from '@/components/marketing/integrations/integ
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { PublicShell } from '@/components/public-shell';
 import { Button } from '@/components/ui/button';
-import { metadataForPublicDocument } from '@/lib/public-site';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 
 export const metadata = metadataForPublicDocument(WEBSITES_PUBLIC_DOCUMENT);
 

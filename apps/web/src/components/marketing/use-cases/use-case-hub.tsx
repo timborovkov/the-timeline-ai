@@ -11,21 +11,13 @@ import {
   USE_CASE_JOB_GROUPS,
   USE_CASE_ROUTES,
 } from '@/components/marketing/use-cases/content';
-import { USE_CASE_PUBLIC_DOCUMENTS } from '@/components/marketing/use-cases/public-documents';
 import styles from '@/components/marketing/use-cases/use-case-hub.module.css';
 import { UseCasePreview } from '@/components/marketing/use-cases/use-case-preview';
-import { buildPublicStructuredData } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
-function getHubDocument() {
-  const document = USE_CASE_PUBLIC_DOCUMENTS.documents.find(
-    (candidate) => candidate.canonicalPath === USE_CASE_HUB.route,
-  );
-  if (!document) throw new Error('The public document registry is missing the use-cases hub');
-  return document;
-}
-
-const hubDocument = getHubDocument();
+const hubDocument = PUBLIC_DOCUMENT_REGISTRY.require(USE_CASE_HUB.route);
 const record = findUseCaseByRoute(USE_CASE_ROUTES.communicationTrail);
 
 export function UseCaseHubPage() {

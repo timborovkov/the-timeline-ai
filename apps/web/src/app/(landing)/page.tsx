@@ -55,12 +55,12 @@ import { PublicFooter } from '@/components/public-footer';
 import { PublicHeader } from '@/components/public-header';
 import { PublicSessionBranch } from '@/components/public-session-branch';
 import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 import {
-  PUBLIC_DOCUMENT_REGISTRY,
   buildPublicStructuredData,
-  metadataForPublicDocument,
   stringifyJsonLdForHtml,
-} from '@/lib/public-site';
+} from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 import { DEFAULT_SUPPORT_EMAIL } from '@/lib/support-links';
 import { cn } from '@/lib/utils';
@@ -94,7 +94,7 @@ const HOME_INTAKE_SURFACES = [
       href: `/integrations/${connector.slug}`,
     })),
 ];
-const HOME_DOCUMENT = getHomeDocument();
+const HOME_DOCUMENT = PUBLIC_DOCUMENT_REGISTRY.require('/');
 
 export const metadata: Metadata = {
   ...metadataForPublicDocument(HOME_DOCUMENT),
@@ -107,12 +107,6 @@ export const metadata: Metadata = {
     'project status AI',
   ],
 };
-
-function getHomeDocument() {
-  const document = PUBLIC_DOCUMENT_REGISTRY.get('/');
-  if (!document) throw new Error('The public document registry is missing the landing page');
-  return document;
-}
 
 const LOGIN_EVENTS = PUBLIC_DEMO_STORY.landing.events;
 

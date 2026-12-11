@@ -1,9 +1,9 @@
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import {
   documentHasMarkdownTwin,
-  PUBLIC_DOCUMENT_REGISTRY,
   PUBLIC_MARKDOWN_HEADERS,
   renderPublicDocumentMarkdown,
-} from '@/lib/public-site';
+} from '@/lib/public-site/markdown';
 import { PUBLIC_PAGE_REDIRECTS } from '@/lib/public-site/redirects';
 import type { PublicCanonicalPath } from '@/lib/public-site/types';
 import { getSiteUrl } from '@/lib/site-url';

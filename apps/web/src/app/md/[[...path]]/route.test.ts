@@ -2,7 +2,8 @@ import { expect } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 
 import { GET } from '@/app/md/[[...path]]/route';
-import { PUBLIC_DOCUMENT_REGISTRY, PUBLIC_MARKDOWN_HEADERS } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { PUBLIC_MARKDOWN_HEADERS } from '@/lib/public-site/markdown';
 
 const ENV_BACKUP = { ...process.env };
 

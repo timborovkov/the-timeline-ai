@@ -5,14 +5,16 @@ import { TIMELINE_HOSTED_MCP_TOOLS_LIST } from '@/lib/agent-install-content';
 import { buildLlmsAgentSetupPointer, buildLlmsForAgentsSection } from '@/lib/agent-setup';
 import { withLlmsOrigin } from '@/lib/llms-url-references';
 import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
-import type { PublicDocument, PublicDocumentRegistry } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import {
-  PUBLIC_DOCUMENT_REGISTRY,
-  canonicalPublicUrl,
+  escapeHeading,
+  escapeInline,
+  escapeLinkText,
   publicDocumentMarkdownUrl,
   renderPublicLlmsSections,
-} from '@/lib/public-site';
-import { escapeHeading, escapeInline, escapeLinkText } from '@/lib/public-site/markdown';
+} from '@/lib/public-site/markdown';
+import { canonicalPublicUrl } from '@/lib/public-site/registry';
+import type { PublicDocument, PublicDocumentRegistry } from '@/lib/public-site/types';
 import { getSiteUrl } from '@/lib/site-url';
 
 interface LlmsTextOptions {
@@ -140,8 +142,8 @@ export function buildLlmsTxt(options: LlmsTextOptions = {}): string {
 export function buildLlmsFullTxt(options: LlmsTextOptions = {}): string {
   const registry = options.registry ?? PUBLIC_DOCUMENT_REGISTRY;
   const siteUrl = options.siteUrl ?? getSiteUrl();
-  const landing = requiredDocument(registry, '/');
-  const helpIndex = requiredDocument(registry, '/help');
+  const landing = registry.require('/');
+  const helpIndex = registry.require('/help');
   const guides = registry.forLlms('product-guides');
   const supportAndLegal = registry
     .forLlms('primary')
@@ -165,10 +167,10 @@ export function buildLlmsFullTxt(options: LlmsTextOptions = {}): string {
     link(landing, llmsContent(landing).fullSummary ?? llmsContent(landing).summary, siteUrl),
     link(helpIndex, llmsContent(helpIndex).fullSummary ?? llmsContent(helpIndex).summary, siteUrl),
     link(
-      requiredDocument(registry, '/sitemap.xml'),
+      registry.require('/sitemap.xml'),
       'Public indexable URLs.',
       siteUrl,
-      llmsContent(requiredDocument(registry, '/sitemap.xml')).fullLabel,
+      llmsContent(registry.require('/sitemap.xml')).fullLabel,
     ),
     '',
     '## Product positioning',
@@ -265,15 +267,6 @@ function renderFullDocumentSection(
     ]),
     '',
   ];
-}
-
-function requiredDocument(
-  registry: PublicDocumentRegistry,
-  path: Parameters<PublicDocumentRegistry['get']>[0],
-): PublicDocument {
-  const document = registry.get(path);
-  if (!document) throw new Error(`Missing required public document: ${path}`);
-  return document;
 }
 
 function llmsContent(document: PublicDocument): Exclude<PublicDocument['llms'], false> {

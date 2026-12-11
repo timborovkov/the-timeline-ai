@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
-import { findPublicSocialCardByPath } from '@/lib/public-social-cards';
+import type { PublicSocialCard } from '@/lib/public-social-cards';
 
 const SITE_NAME = 'The Timeline';
 const DEFAULT_IMAGE = {
@@ -24,6 +24,7 @@ interface PublicMetadataInput {
   path: string;
   markdownAlternate?: string;
   robots?: Metadata['robots'];
+  socialCard?: Pick<PublicSocialCard, 'id' | 'alt'> | null;
 }
 
 export function publicMetadata({
@@ -32,8 +33,8 @@ export function publicMetadata({
   path,
   markdownAlternate,
   robots,
+  socialCard,
 }: PublicMetadataInput): Metadata {
-  const socialCard = findPublicSocialCardByPath(path);
   const image = socialCard
     ? { ...DEFAULT_IMAGE, url: `/social/${socialCard.id}`, alt: socialCard.alt }
     : DEFAULT_IMAGE;

@@ -12,7 +12,7 @@ import { MarketingProductScreenshot } from '@/components/marketing/product-scree
 import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
 import { PublicSessionBranch } from '@/components/public-session-branch';
 import { PublicShell } from '@/components/public-shell';
-import { buildPublicStructuredData } from '@/lib/public-site';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
 export function TelegramIntegrationPage() {

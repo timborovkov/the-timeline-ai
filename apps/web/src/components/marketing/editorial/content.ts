@@ -3,6 +3,7 @@ import { SEO_GUIDES } from '@/components/marketing/editorial/seo-guides';
 import { WORKFLOW_GUIDES } from '@/components/marketing/editorial/workflow-guides';
 import type { MarketingMore } from '@/components/marketing/editorial-more';
 import type { MarketingScreenshotSlot } from '@/components/marketing/screenshot-slot';
+import type { PublicDocumentDates, PublicSocialCardContent } from '@/lib/public-site/types';
 
 export const EDITORIAL_PUBLICATION_NAME = 'How Timeline works';
 
@@ -124,6 +125,10 @@ export interface EditorialGuide {
   /** Search <title> when it should keep a query phrase the on-page H1 does not repeat. */
   seoTitle?: string;
   shortTitle: string;
+  /** Overrides the shared guide review dates when a guide was last reviewed separately. */
+  dates?: PublicDocumentDates;
+  /** Featured artwork for the guide's Open Graph card. */
+  socialCard?: PublicSocialCardContent;
   summary: string;
   machineSummary: string;
   topics: readonly string[];
@@ -181,6 +186,13 @@ export const EDITORIAL_GUIDES: readonly EditorialGuide[] = [
     route: '/guides/search-slack-and-google-drive-together',
     title: 'Recover the decision behind a project document',
     shortTitle: 'Search Slack and Drive together',
+    socialCard: {
+      id: 'slack-google-drive',
+      label: 'Decision context',
+      alt: 'Guide preview showing Slack threads and Drive documents feeding a cited answer.',
+      steps: ['Slack threads', 'Drive documents', 'One cited answer'],
+      markers: ['CHAT', 'DOC', 'ASK'],
+    },
     summary:
       'Use captured Slack discussions and supported Drive changes to recover the team’s decision, its reason and what changed later.',
     machineSummary:

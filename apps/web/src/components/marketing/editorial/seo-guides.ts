@@ -6,6 +6,7 @@ export const SEO_GUIDES = [
     route: '/guides/decision-log-template',
     title: 'Why keep a decision log, and how to keep it current',
     shortTitle: 'Decision log',
+    dates: { modified: '2026-11-30', reviewed: '2026-11-30' },
     summary:
       'A decision log records what was decided, why, who agreed and what changed later. Use it to recover the reasoning and check whether a choice still holds.',
     machineSummary:

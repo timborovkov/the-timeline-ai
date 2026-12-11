@@ -28,8 +28,8 @@ import {
   guideHasSourceCards,
 } from '@/components/marketing/editorial/content';
 import { EditorialShell } from '@/components/marketing/editorial/editorial-shell';
-import { findEditorialPublicDocument } from '@/components/marketing/editorial/public-documents';
 import { moreList } from '@/components/marketing/editorial-more';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 const route = { pathname: '/how-it-works' };
 await vi.mock(
   import.meta.resolve('next/navigation'),
@@ -147,7 +147,7 @@ describe('how-it-works and guide routes', () => {
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html.match(/<article\b/g)).toHaveLength(EDITORIAL_GUIDES.length);
     for (const guide of EDITORIAL_GUIDES) {
-      const reviewed = findEditorialPublicDocument(guide.route).dates.reviewed;
+      const reviewed = PUBLIC_DOCUMENT_REGISTRY.require(guide.route).dates.reviewed;
       expect(html).toContain(`dateTime="${reviewed}"`);
     }
     expect(html).not.toContain('type="search"');

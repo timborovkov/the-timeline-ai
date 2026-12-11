@@ -14,10 +14,10 @@ import {
   USE_CASE_PROCESS_HEADINGS,
   type UseCaseContent,
 } from '@/components/marketing/use-cases/content';
-import { findUseCasePublicDocument } from '@/components/marketing/use-cases/public-documents';
 import styles from '@/components/marketing/use-cases/use-case-page.module.css';
 import { UseCasePreview } from '@/components/marketing/use-cases/use-case-preview';
-import { buildPublicStructuredData } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
 export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
@@ -51,7 +51,10 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
   return (
     <main id="main" tabIndex={-1} data-use-case-route={useCase.route} className={styles.page}>
       <EditorialStructuredData
-        data={buildPublicStructuredData(findUseCasePublicDocument(useCase), getSiteUrl())}
+        data={buildPublicStructuredData(
+          PUBLIC_DOCUMENT_REGISTRY.require(useCase.route),
+          getSiteUrl(),
+        )}
       />
       <article>
         <header>

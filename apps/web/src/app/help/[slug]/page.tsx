@@ -9,11 +9,9 @@ import { EditorialStructuredData } from '@/components/marketing/editorial/editor
 import { SupportMailto } from '@/components/support-email-provider';
 import { Button } from '@/components/ui/button';
 import { findHelpPage, HELP_PAGES } from '@/lib/help-content';
-import {
-  PUBLIC_DOCUMENT_REGISTRY,
-  buildPublicStructuredData,
-  metadataForPublicDocument,
-} from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 import {
   GITHUB_BUG_REPORT_URL,
@@ -36,8 +34,7 @@ export async function generateMetadata({ params }: HelpPageProps): Promise<Metad
   const { slug } = await params;
   const page = findHelpPage(slug);
   if (!page) return {};
-  const document = PUBLIC_DOCUMENT_REGISTRY.get(`/help/${page.slug}`);
-  return document ? metadataForPublicDocument(document) : {};
+  return metadataForPublicDocument(PUBLIC_DOCUMENT_REGISTRY.require(`/help/${page.slug}`));
 }
 
 export default async function HelpTopicPage({ params }: HelpPageProps) {
@@ -45,10 +42,10 @@ export default async function HelpTopicPage({ params }: HelpPageProps) {
   const page = findHelpPage(slug);
   if (!page) notFound();
 
-  const document = PUBLIC_DOCUMENT_REGISTRY.get(`/help/${page.slug}`);
-  const structuredData = document ? (
+  const document = PUBLIC_DOCUMENT_REGISTRY.require(`/help/${page.slug}`);
+  const structuredData = (
     <EditorialStructuredData data={buildPublicStructuredData(document, getSiteUrl())} />
-  ) : null;
+  );
 
   if (page.slug === 'agents') {
     return (

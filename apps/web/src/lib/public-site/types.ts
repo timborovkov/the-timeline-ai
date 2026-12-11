@@ -100,6 +100,19 @@ export interface PublicSitemapSettings {
   priority: number;
 }
 
+/**
+ * The Open Graph card for an HTML document. Unset fields derive from the
+ * document: id from its path, title from its title, alt from label and title.
+ */
+export interface PublicSocialCardContent {
+  label: string;
+  id?: string;
+  title?: string;
+  alt?: string;
+  steps?: readonly [string, string, string];
+  markers?: readonly [string, string, string];
+}
+
 export interface PublicDocument {
   canonicalPath: PublicCanonicalPath;
   kind: PublicDocumentKind;
@@ -111,6 +124,7 @@ export interface PublicDocument {
   sitemap: false | PublicSitemapSettings;
   structuredData: readonly PublicStructuredDataInput[];
   llms: false | PublicLlmsContent;
+  socialCard: false | PublicSocialCardContent;
 }
 
 export interface PublicDocumentSource {
@@ -121,6 +135,7 @@ export interface PublicDocumentSource {
 export interface PublicDocumentRegistry {
   all(): readonly PublicDocument[];
   get(canonicalPath: PublicCanonicalPath): PublicDocument | undefined;
+  require(canonicalPath: PublicCanonicalPath): PublicDocument;
   forSitemap(): readonly PublicDocument[];
   forLlms(section: PublicLlmsSection): readonly PublicDocument[];
 }

@@ -1,4 +1,4 @@
-import type { PublicCanonicalPath } from '@/lib/public-site';
+import type { PublicCanonicalPath } from '@/lib/public-site/types';
 
 export const FAQ_HUB = {
   route: '/faq' as const satisfies PublicCanonicalPath,
