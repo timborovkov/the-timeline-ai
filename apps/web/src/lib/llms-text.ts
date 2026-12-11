@@ -34,7 +34,7 @@ const AGENT_SETUP_SECTION = [
   '',
   `${AGENT_SETUP_CARD.title} ${AGENT_SETUP_CARD.body}`,
   '',
-  'Paste this command into Claude, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok, OpenClaw, Hermes, or another compatible agent:',
+  'Paste this command into Claude, ChatGPT, Grok Build, Gemini CLI, VS Code / GitHub Copilot, Grok Bot, OpenClaw, Hermes, or another compatible agent:',
   '',
   TIMELINE_AGENT_SETUP_COMMAND,
   '',

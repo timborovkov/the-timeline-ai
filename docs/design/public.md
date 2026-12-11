@@ -19,7 +19,7 @@ screen. Then follow the brief's sequence: one worked example, the
 direct-connector comparison, a short explanation of maintained memory, and ways
 to use it.
 
-The worked example answers “Where does the Northstar pilot stand, and what still
+The worked example answers “Where does the pilot stand, and what still
 needs to happen?” through three events: a customer call that keeps the pilot on
 CSV import until the field mapping is confirmed, the follow-up taken in Slack,
 and a revised mapping sent by email. Keep the customer's revised mapping
@@ -69,7 +69,7 @@ outcome to its evidence and distinguish the pending mapping check from the
 revised mapping. In the answer, each citation takes keyboard focus to the corresponding
 source and highlights the pair.
 
-The Northstar pilot example keeps its source details visible alongside the answer on
+The pilot example keeps its source details visible alongside the answer on
 desktop and stacked on mobile. Numbered references match the visible source
 list. Genuine screenshots from other sample records are framed as separate
 product views. Alternate copy and screenshots on desktop, and stack them on
@@ -87,8 +87,9 @@ below “Start free.”
 
 ## Evidence and motion
 
-The homepage uses an illustrative Northstar pilot status question, consistent
-with the Northstar handoff shown in the actual product screenshots and the tour.
+The homepage uses an illustrative, unnamed customer pilot status question. Do
+not name the fictional customer there; the tour follows the Northstar handoff
+shown in the actual product screenshots.
 The Acme rollout supplies fictional context across connector and guide examples.
 Keep people, identifiers, records and outcomes coherent.
 Real captures may show a different named project; distinguish that screen from
@@ -148,7 +149,7 @@ directly to its source panel in Connections. Granola uses the [official spiral i
 Unimplemented integrations have no public listings or setup pages. The retired MCP guide and `/compare/jira` redirect to the integration directory. Retired `/compare/{hubspot,linear,notion}` URLs permanent-redirect to the matching integrations page.
 
 The old work-record route redirects to How it works and the old CRM routes
-redirect directly to Customer calls. The homepage explains the Northstar pilot's status across a call, Slack and email; the tour follows the fictional Northstar handoff through real product
+redirect directly to Customer calls. The homepage explains a customer pilot's status across a call, Slack and email; the tour follows the fictional Northstar handoff through real product
 captures. The homepage hero’s
 secondary action opens the tour and provides a placement for a founder
 recording when one is available. Product
@@ -360,8 +361,8 @@ fair-use limits. Keep the FAQ focused on purchase and account questions.
 
 The homepage hero, `/agents` page, agent help page, and authenticated Connect
 your agent screen share AgentSetupCard and its generic llms.txt setup command. The card
-shows Claude, ChatGPT and Codex under the OpenAI mark, Cursor, Gemini CLI, VS Code / GitHub Copilot, Grok, OpenClaw, and
-Hermes marks. Client-specific setup starts
+shows Claude, ChatGPT and Codex under the OpenAI mark, and Grok Build under the xAI mark.
+Only marks a visitor recognises at tile size as an agent belong in the row. Client-specific setup starts
 closed. Long agent instructions remain copyable payloads, never a visible Codex
 text wall; advanced setup and access explanations are optional disclosures.
 

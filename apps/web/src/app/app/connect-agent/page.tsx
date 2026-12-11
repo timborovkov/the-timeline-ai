@@ -14,7 +14,7 @@ import { appUrl, getSiteUrl } from '@/lib/site-url';
 
 export const metadata: Metadata = {
   title: 'Connect your agent',
-  description: 'Connect Claude, Codex, ChatGPT, Cursor, and other MCP clients to this team.',
+  description: 'Connect Claude, Codex, ChatGPT, Grok Build, and other MCP clients to this team.',
 };
 
 export const dynamic = 'force-dynamic';

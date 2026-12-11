@@ -403,7 +403,7 @@ export const HELP_PAGES: HelpPage[] = [
     slug: 'agents',
     title: 'Connect your agent to shared work memory',
     description:
-      'Connect Claude Code, Codex, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot or another compatible agent to the team’s shared work memory. Retrieve decisions and history, then contribute authorized handoff notes.',
+      'Connect Claude Code, Codex, ChatGPT, Grok Build, Gemini CLI, VS Code / GitHub Copilot or another compatible agent to the team’s shared work memory. Retrieve decisions and history, then contribute authorized handoff notes.',
     related: ['integrations', 'work', 'objects'],
     updatedAt: '2026-12-08',
     sections: [

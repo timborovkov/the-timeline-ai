@@ -22,8 +22,8 @@ describe('AgentSetupCard', () => {
     expect(html).not.toContain('>C<');
     expect(html).toContain('/connectors/claude.svg');
     expect(html).toContain('/connectors/openai.svg');
-    expect(html).toContain('/connectors/cursor.svg');
-    expect(html).not.toContain('/connectors/xai.svg');
+    expect(html).toContain('/connectors/xai.svg');
+
     expect(html).not.toContain('/connectors/openclaw.svg');
     expect(html).not.toContain('/connectors/hermes.png');
     expect(html).not.toContain('/connectors/gemini.svg');
@@ -34,7 +34,7 @@ describe('AgentSetupCard', () => {
     expect(html).toContain(TIMELINE_AGENT_SETUP_COMMAND);
     expect(html.match(/bg-white/g)?.length).toBe(3);
 
-    for (const file of ['claude.svg', 'openai.svg', 'cursor.svg']) {
+    for (const file of ['claude.svg', 'openai.svg', 'xai.svg']) {
       expect(existsSync(new URL(`../../../../public/connectors/${file}`, import.meta.url))).toBe(
         true,
       );

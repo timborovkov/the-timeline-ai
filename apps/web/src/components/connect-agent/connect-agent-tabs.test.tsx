@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 describe('ConnectAgentTabs', () => {
-  it('renders a client picker with official logos, copy actions, and the Cursor deeplink', () => {
+  it('renders a client picker with official logos, copy actions, and the Grok Build deeplink', () => {
     render(<ConnectAgentTabs mcpUrl={MCP_URL} teamEmail={null} />);
 
     expect(screen.getByRole('heading', { name: 'Choose a client' })).toBeTruthy();
@@ -55,15 +55,15 @@ describe('ConnectAgentTabs', () => {
     expect(setupText.closest('details')?.open).toBe(true);
     expect(setupText.closest('details')?.textContent).toContain(MCP_URL);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cursor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Grok Build' }));
     expect(
       screen
-        .getByRole('button', { name: 'Cursor' })
+        .getByRole('button', { name: 'Grok Build' })
         .closest('li')
         ?.querySelector('img')
         ?.getAttribute('src'),
-    ).toBe('/connectors/cursor.svg');
-    const deeplink = screen.getByRole('link', { name: 'Add to Cursor' });
+    ).toBe('/connectors/xai.svg');
+    const deeplink = screen.getByRole('link', { name: 'Add to Grok Build' });
     expect(deeplink.getAttribute('href') ?? '').toContain(
       'cursor://anysphere.cursor-deeplink/mcp/install',
     );

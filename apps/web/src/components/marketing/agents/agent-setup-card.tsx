@@ -16,12 +16,12 @@ import { cn } from '@/lib/utils';
  * Sources (same files as CONNECT_AGENT_GUIDES):
  * - Claude: Simple Icons Anthropic starburst (`/connectors/claude.svg`)
  * - ChatGPT and Codex: Simple Icons OpenAI blossom (`/connectors/openai.svg`)
- * - Cursor: Simple Icons cube mirroring cursor.com (`/connectors/cursor.svg`)
+ * - Grok Build (formerly Cursor): Wikimedia Commons XAI-Logo.svg (`/connectors/xai.svg`)
  */
 const COMPATIBLE_AGENTS = [
   { name: 'Claude', src: '/connectors/claude.svg' },
   { name: 'ChatGPT and Codex', src: '/connectors/openai.svg' },
-  { name: 'Cursor', src: '/connectors/cursor.svg' },
+  { name: 'Grok Build', src: '/connectors/xai.svg' },
 ] as const;
 
 export function AgentSetupCard({
