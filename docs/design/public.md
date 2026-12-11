@@ -121,8 +121,10 @@ narrow layouts stack stages. One-shot source-to-answer and external-agent diagra
 ## Navigation and destinations
 
 The public header has Product, Use cases, Integrations, Pricing, and Resources.
-Product opens How it works, Product tour, and AI agents. Use cases leads to
-Customer calls, Catching up, Decisions, Follow-ups, and Handoffs. Resources opens
+Product opens How it works, Product tour, and AI agents. Use cases groups its
+links under By role (Founders, Consultancies and agencies, Product and team
+leads) and then By feature (Catching up, Decisions, Follow-ups, Handoffs, and
+Customer context). Resources opens
 Guides, Help & setup, Compare, FAQ, and Security & privacy. Help links directly to `/help`. Integrations and Pricing link
 directly to their hubs. Desktop and mobile share this hierarchy. Escape closes
 the focused disclosure and returns focus to its summary. The mobile disclosure
