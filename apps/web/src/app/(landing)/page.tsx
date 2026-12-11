@@ -202,7 +202,7 @@ function ClaimScene() {
     >
       <div className={styles.heroOpening}>
         <div className={styles.heroCopy}>
-          <p className={styles.heroCategory}>Shared work memory</p>
+          <p className={styles.heroCategory}>Your team moves faster than its ticket board.</p>
           <h1 id="claim-title" className={styles.heroTitle}>
             {PRODUCT_POSITIONING.headline}
           </h1>
@@ -391,14 +391,14 @@ function ExampleScene() {
       <div className={styles.timelineOpening}>
         <SceneHeading
           id="example-title"
-          title={<>“Why did we delay the release, and what still needs to happen?”</>}
-          copy="The answer is spread across a Slack decision, a meeting and a pull request. Timeline follows them as they happen, so the decision, later changes and the open check are ready when someone asks."
+          title={<>“Where does the Northstar pilot stand, and what still needs to happen?”</>}
+          copy="The answer is spread across a customer call, a Slack thread and an email. Timeline follows them as they happen, so the decision, later changes and the open check are ready when someone asks."
         />
         <RolloutHistory />
       </div>
       <div className={styles.timelineStage} data-home-panel-motion>
         <div className={styles.timelineHeader}>
-          <span>Acme rollout · Illustrative example</span>
+          <span>Northstar pilot · Illustrative example</span>
           <span>{LOGIN_EVENTS.length} sources</span>
         </div>
         <ol className={styles.timelineList}>
@@ -436,10 +436,10 @@ const CONNECTOR_PATHS = [
     label: 'With direct connectors',
     title: 'The agent investigates the sources.',
     steps: [
-      'Search Slack for the release discussion',
-      'Find the meeting where validation came up',
-      'Open the pull request and its linked work',
-      'Work out which decision holds and what changed since',
+      'Find the call where the import plan changed',
+      'Search Slack for who took the follow-up',
+      'Dig the latest email out of the customer thread',
+      'Work out which plan holds and what changed since',
     ],
   },
   {
@@ -447,7 +447,7 @@ const CONNECTOR_PATHS = [
     label: 'With Timeline',
     title: 'The agent starts from maintained memory.',
     steps: [
-      'Retrieve the release record: the decision, its owner and the open check',
+      'Retrieve the pilot record: the decision, its owner and the open check',
       'See what changed since, with accepted and pending changes kept apart',
       'Open a source when something needs checking',
     ],
@@ -486,9 +486,9 @@ function ComparisonScene() {
         ))}
       </div>
       <p className={styles.comparisonNote}>
-        Timeline itself is available to agents over MCP, and it works alongside the connectors you
-        already use. The difference is whether each session reconstructs the background or reuses
-        it.{' '}
+        The same goes for people: instead of asking around three tools, ask Timeline. Agents reach
+        it over MCP, alongside the connectors you already use. The difference is whether each
+        session reconstructs the background or reuses it.{' '}
         <Link href="/agents" className={styles.textLink}>
           Connect your agent
         </Link>

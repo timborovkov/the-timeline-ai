@@ -10,18 +10,21 @@ theme-matched surfaces.
 
 ## Landing narrative
 
-Open with the chosen opening from the product brief, verbatim: the heading, the
-Slack/GitHub line and the shared-memory sentence, plus the primary actions.
-Scale the heading so the opening and actions fit together on the first screen.
-Then follow the brief's sequence: one worked example, the direct-connector
-comparison, a short explanation of maintained memory, and ways to use it.
+Open with “Your team moves faster than its ticket board.” as the small label
+above the heading “Context shouldn’t be a research project.” The second line is
+“The decision was made on a call. The update is in Slack. What changed is buried
+in an email thread.”, followed by the shared-memory sentence and the primary
+actions. Scale the heading so the opening and actions fit together on the first
+screen. Then follow the brief's sequence: one worked example, the
+direct-connector comparison, a short explanation of maintained memory, and ways
+to use it.
 
-The worked example answers “Why did we delay the release, and what still needs
-to happen?” through three events: a failed backfill check that holds the release
-and keeps the old importer, the validation task taken in a meeting, and a linked
-implementation merge. Keep the merge distinct from completed validation. The
-answer labels accepted state, pending review, source claims and remaining work
-separately. The comparison states “Connectors give your agent sources to
+The worked example answers “Where does the Northstar pilot stand, and what still
+needs to happen?” through three events: a customer call that keeps the pilot on
+CSV import until the field mapping is confirmed, the follow-up taken in Slack,
+and a revised mapping sent by email. Keep the customer's revised mapping
+distinct from a confirmed one. The answer labels accepted state, pending review,
+source claims and remaining work separately. The comparison states “Connectors give your agent sources to
 investigate. Timeline maintains the decisions, progress and history it can
 reuse.” before any protocol detail. The memory section starts from the sources
 the team already uses. Use cases are framed as actions (understand why the plan
@@ -61,12 +64,12 @@ reminder and interview prep brief show how a connected assistant uses decisions
 and open work from earlier conversations. Show the response and the two demo
 workspace sources that support it together, including on phones.
 
-The rollout chart follows the same source dates as the event list. Link each
-outcome to its evidence and distinguish the pending data check from the code
-merge. In the answer, each citation takes keyboard focus to the corresponding
+The pilot chart follows the same source dates as the event list. Link each
+outcome to its evidence and distinguish the pending mapping check from the
+revised mapping. In the answer, each citation takes keyboard focus to the corresponding
 source and highlights the pair.
 
-The importer example keeps its source details visible alongside the answer on
+The Northstar pilot example keeps its source details visible alongside the answer on
 desktop and stacked on mobile. Numbered references match the visible source
 list. Genuine screenshots from other sample records are framed as separate
 product views. Alternate copy and screenshots on desktop, and stack them on
@@ -84,8 +87,8 @@ below “Start free.”
 
 ## Evidence and motion
 
-The homepage uses the internal Acme importer/backfill illustration. The tour
-follows the Northstar handoff shown in the actual product screenshots.
+The homepage uses an illustrative Northstar pilot status question, consistent
+with the Northstar handoff shown in the actual product screenshots and the tour.
 The Acme rollout supplies fictional context across connector and guide examples.
 Keep people, identifiers, records and outcomes coherent.
 Real captures may show a different named project; distinguish that screen from
@@ -145,7 +148,7 @@ directly to its source panel in Connections. Granola uses the [official spiral i
 Unimplemented integrations have no public listings or setup pages. The retired MCP guide and `/compare/jira` redirect to the integration directory. Retired `/compare/{hubspot,linear,notion}` URLs permanent-redirect to the matching integrations page.
 
 The old work-record route redirects to How it works and the old CRM routes
-redirect directly to Customer calls. The homepage explains an internal backfill problem and importer decision; the tour follows the fictional Northstar handoff through real product
+redirect directly to Customer calls. The homepage explains the Northstar pilot's status across a call, Slack and email; the tour follows the fictional Northstar handoff through real product
 captures. The homepage hero’s
 secondary action opens the tour and provides a placement for a founder
 recording when one is available. Product

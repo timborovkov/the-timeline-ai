@@ -49,9 +49,10 @@ describe('LandingPage', () => {
       previousIndex = sceneIndex;
     }
 
-    expect(html).toContain('Acme rollout · Illustrative example');
+    expect(html).toContain('Northstar pilot · Illustrative example');
+    expect(html).toContain('Your team moves faster than its ticket board.');
     expect(html).toContain(
-      'The decision is in Slack. The implementation is on GitHub. What changed is buried in another thread.',
+      'The decision was made on a call. The update is in Slack. What changed is buried in an email thread.',
     );
     expect(html).toContain(
       'Timeline turns your team’s internal work into shared memory—keeping decisions, progress and their sources connected for people and AI agents.',
@@ -59,7 +60,9 @@ describe('LandingPage', () => {
     expect(html).toContain(
       'aria-label="Work events stream from nine sources into The Timeline, where the work record keeps decisions, promises and next steps connected to their sources."',
     );
-    expect(html).toContain('“Why did we delay the release, and what still needs to happen?”');
+    expect(html).toContain(
+      '“Where does the Northstar pilot stand, and what still needs to happen?”',
+    );
     expect(html).not.toContain('Fictional Acme example, not customer data.');
     expect(html).toContain('<details');
     expect(html).toContain('The Timeline');
@@ -102,12 +105,12 @@ describe('LandingPage', () => {
     );
     expect(html.match(/data-use-case-overview/g)).toHaveLength(1);
     expect(html).toContain('aria-label="Public navigation menu"');
-    expect(html).toContain('The release waits for backfill validation. That check is still open.');
+    expect(html).toContain('The pilot is still on CSV import. The field mapping needs checking.');
     for (const state of ['Accepted', 'Pending review', 'From the source', 'Still to do']) {
       expect(html).toContain(`<dt>${state}</dt>`);
     }
     expect(html).toContain('Sources behind this answer');
-    expect(html).toContain('Source 01: Slack decision');
+    expect(html).toContain('Source 01: Northstar pilot call');
     expect(html).toContain('See what changed and why.');
     expect(html).not.toContain('href="/use-cases/work-record"');
     expect(html).not.toContain('href="/use-cases/crm"');
@@ -213,7 +216,7 @@ describe('LandingPage', () => {
     const example = container.querySelector('[data-scene="02-example"]');
     expect(intake?.querySelector('h2')?.textContent).toBe('Built from work already happening.');
     expect(example?.querySelector('h2')?.textContent).toBe(
-      '“Why did we delay the release, and what still needs to happen?”',
+      '“Where does the Northstar pilot stand, and what still needs to happen?”',
     );
     expect(
       intake?.querySelectorAll('ul[aria-label="Ways to send work to Timeline"] > li'),
@@ -281,7 +284,7 @@ describe('LandingPage', () => {
     expect(html).toContain('Timeline maintains the decisions, progress and history it can reuse.');
     expect(html).toContain('Search by person, project or source.');
     expect(html).toContain('The agent starts from maintained memory.');
-    expect(html).toContain('Why did we delay the release, and what still needs to happen?');
+    expect(html).toContain('Where does the Northstar pilot stand, and what still needs to happen?');
     for (const action of [
       'Understand why the plan changed',
       'Check a decision’s sources',
@@ -372,7 +375,7 @@ describe('LandingPage', () => {
     expect(block?.querySelector('dialog')).toBeNull();
     expect(ledger.querySelector('button, a, details')).toBeNull();
     expect(block?.querySelector('a[href^="#login-source-"]')).toBeNull();
-    const chart = screen.getByRole('figure', { name: 'The rollout by Friday' });
+    const chart = screen.getByRole('figure', { name: 'The pilot by Friday' });
     for (const event of PUBLIC_DEMO_STORY.landing.events) {
       expect(chart.querySelector(`a[href="#login-source-${event.id}"]`)).toBeTruthy();
       expect(document.getElementById(`login-source-${event.id}`)?.tabIndex).toBe(-1);

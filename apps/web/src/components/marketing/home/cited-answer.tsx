@@ -14,47 +14,46 @@ export function CitedAnswer() {
     <div className={`${styles.answerLayout} ${trace.example}`} data-home-panel-motion>
       <article className={styles.answerWindow}>
         <div className={styles.answerBar}>
-          <span>/ask / Acme rollout</span>
+          <span>/ask / Northstar pilot</span>
           <span>{LOGIN_EVENTS.length} sources linked</span>
         </div>
         <div className={styles.question}>
           <span>You</span>
-          <p>Why did we delay the release, and what still needs to happen?</p>
+          <p>Where does the Northstar pilot stand, and what still needs to happen?</p>
         </div>
         <div className={styles.answerBody}>
           <span>Timeline</span>
-          <h3>The release waits for backfill validation. That check is still open.</h3>
+          <h3>The pilot is still on CSV import. The field mapping needs checking.</h3>
           <p>
-            After a failed backfill check, the team agreed to hold v2.8.0 and keep the old importer
-            until validation passes
-            <Citation id="01" label="Slack decision" />. Priya said she would run that check on
-            Friday
-            <Citation id="02" label="rollout review meeting" />. The new importer has since merged,
-            but the merge doesn’t complete validation
-            <Citation id="03" label="GitHub pull request" />.
+            On Monday’s call, the team agreed to keep Northstar on CSV import until its field
+            mapping is confirmed
+            <Citation id="01" label="Northstar pilot call" />. Avery took the follow-up, due Friday
+            <Citation id="02" label="Slack thread" />. Elena has since sent a revised mapping, but
+            nobody has checked it yet
+            <Citation id="03" label="email from Northstar" />.
           </p>
           <dl className={styles.answerStates} aria-label="How each part of the answer is supported">
             <div>
               <dt>Accepted</dt>
               <dd>
-                Hold the release until validation passes <SourceRef id="01" />
+                Stay on CSV import until the mapping is confirmed <SourceRef id="01" />
               </dd>
             </div>
             <div>
               <dt>Pending review</dt>
               <dd>
-                Priya owns validation, planned for Friday <SourceRef id="02" />
+                Avery owns the mapping follow-up, due Friday <SourceRef id="02" />
               </dd>
             </div>
             <div>
               <dt>From the source</dt>
               <dd>
-                PR #482 merged and links the validation work <SourceRef id="03" />
+                Elena says the revised mapping should work <SourceRef id="03" />
               </dd>
             </div>
             <div>
               <dt>Still to do</dt>
-              <dd>Run backfill validation. The release can ship once it passes.</dd>
+              <dd>Check the mapping against a test import, then plan the switch.</dd>
             </div>
           </dl>
         </div>
