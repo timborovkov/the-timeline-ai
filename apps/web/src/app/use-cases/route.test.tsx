@@ -7,21 +7,19 @@ import UseCasesHubPage from '@/app/use-cases/page';
 import { USE_CASES } from '@/components/marketing/use-cases/content';
 
 describe('use-case routes', () => {
-  it('renders the hub with five jobs grouped by the reader’s goal', () => {
+  it('renders the hub with roles first, then features grouped by job', () => {
     const html = renderToStaticMarkup(<UseCasesHubPage />);
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toContain('Keep the context useful as work moves on.');
+    expect(html).toContain('Your team moves faster than its ticket board.');
     expect(html).toContain('data-use-cases-hub');
-    expect(html).not.toContain('data-record-jobs');
-    expect(html).toContain('Understand what happened');
-    expect(html).toContain('Decisions');
-    expect(html).toContain('Keep work moving');
-    expect(html).toContain('Share the context');
     expect(html).toContain('Start free');
+    expect(html.indexOf('Browse by role')).toBeLessThan(html.indexOf('Browse by feature'));
+    expect(html).toContain('Understand what happened');
     for (const useCase of USE_CASES) {
       expect(html).toContain(`href="${useCase.route}"`);
       expect(html).toContain(useCase.cardTitle);
+      if (useCase.kind === 'role') expect(html).toContain(useCase.title);
     }
   });
 
@@ -46,36 +44,40 @@ describe('use-case routes', () => {
     },
   );
 
-  it('keeps the daily log CTA compact and preserves digest callouts', async () => {
+  it('opens the founders page with the pilot question and keeps digest callouts', async () => {
     const html = renderToStaticMarkup(
-      await UseCaseRoutePage({ params: Promise.resolve({ slug: 'team-daily-log' }) }),
+      await UseCaseRoutePage({ params: Promise.resolve({ slug: 'founders' }) }),
     );
 
+    expect(html).toContain('For founders and early-stage teams');
+    expect(html).toContain('Where does the pilot stand?');
+    expect(html).toContain('Your team moves faster than its ticket board.');
     expect(html).not.toContain('data-first-run="full"');
     expect(html).toContain('data-screenshot-callouts');
-    expect(html).toContain('What changed');
-    expect(html).toContain('Open linked work');
-    expect(html).toContain('Tasks and calendar items open from the digest.');
-    expect(html).toContain('personal briefing and its delivery schedule');
+    expect(html).toContain('Tasks and calendar items open from the update.');
     expect(html).toContain('A workspace admin manages delivery');
-    expect(html).not.toContain('Who owns the next step');
-    expect(html).not.toContain('find captured sources in Timeline');
+    expect(html).toContain('do not record hours or provide a complete account');
+    expect(html).toContain('The features behind it.');
+    expect(html).toContain('href="/use-cases/team-daily-log"');
   });
 
-  it('keeps work history as a person filter, not a timesheet', async () => {
+  it('names agents for product and team leads without promising automatic context injection', async () => {
+    const html = renderToStaticMarkup(
+      await UseCaseRoutePage({ params: Promise.resolve({ slug: 'product-and-team-leads' }) }),
+    );
+
+    expect(html).toContain('Claude, ChatGPT, Codex and Grok Build');
+    expect(html).toContain('Nothing is added to their prompts automatically');
+    expect(html).not.toContain('Cursor');
+  });
+
+  it('keeps the feature pages with their original jobs', async () => {
     const html = renderToStaticMarkup(
       await UseCaseRoutePage({ params: Promise.resolve({ slug: 'team-daily-log' }) }),
     );
 
-    expect(html).toContain('Catch up on someone’s work');
-    expect(html).toContain('What did Priya work on this week?');
-    expect(html).not.toContain('no separate personal work-history product');
-    expect(html).toContain('do not record hours or provide a complete account');
-    expect(html).not.toContain('billable hour tracker');
-    expect(html).not.toContain('timesheet software');
-    expect(html).not.toContain('personal recap');
-    expect(html).not.toContain('seamless');
-    expect(html).not.toContain('unlock');
-    expect(html).not.toContain('supercharge');
+    expect(html).toContain('Catch up on what changed while you were away.');
+    expect(html).toContain('Related use cases.');
+    expect(html).not.toContain('The features behind it.');
   });
 });

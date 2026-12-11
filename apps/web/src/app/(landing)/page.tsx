@@ -49,7 +49,7 @@ import { WORKS_WITH_PAGE_TOOLS } from '@/components/marketing/integrations/works
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { PUBLIC_DEMO_STORY, rolloutSourceId } from '@/components/marketing/public-demo-story';
 import { TRUST_FLOW_CHIPS, TRUST_FLOW_STEPS } from '@/components/marketing/trust-flow-content';
-import { USE_CASES } from '@/components/marketing/use-cases/content';
+import { USE_CASE_ROLES } from '@/components/marketing/use-cases/content';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PublicAnalyticsChoice } from '@/components/public-analytics';
 import { PublicFooter } from '@/components/public-footer';
@@ -264,19 +264,19 @@ function UseCaseOverview() {
       data-use-case-overview
     >
       <h2 id="use-case-overview-title" className={styles.chooserHeading}>
-        Where shared memory helps
+        Browse by role
       </h2>
       <div className={styles.audienceRail}>
-        {USE_CASES.map((useCase) => (
+        {USE_CASE_ROLES.map((useCase) => (
           <Link href={useCase.route} key={useCase.route}>
-            <h3>{useCase.title}</h3>
-            <p>{useCase.cardBody}</p>
+            <h3>{useCase.cardTitle}</h3>
+            <p>{useCase.title}</p>
             <span aria-hidden="true">→</span>
           </Link>
         ))}
       </div>
       <Link href="/use-cases" className={styles.textLink}>
-        Explore use cases
+        See every role
       </Link>
     </section>
   );

@@ -33,6 +33,7 @@ describe('sitemap', () => {
         ...HELP_PAGES.map((page) => `https://thetimeline.cc/help/${page.slug}`),
         'https://thetimeline.cc/use-cases',
         'https://thetimeline.cc/use-cases/team-daily-log',
+        'https://thetimeline.cc/use-cases/founders',
         'https://thetimeline.cc/faq',
         'https://thetimeline.cc/use-cases/customer-context',
         'https://thetimeline.cc/product-tour',

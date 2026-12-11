@@ -15,6 +15,12 @@
 .heroMedia {
   min-width: 0;
 }
+.eyebrow {
+  margin: 0 0 1rem;
+  color: var(--signal);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
 .title {
   margin: 0 0 1rem;
   max-width: 20ch;

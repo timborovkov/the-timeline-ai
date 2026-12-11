@@ -75,9 +75,9 @@ pages, and integration pages give a one-line summary and a link instead of
 repeating the procedure. `/how-it-works` owns capture, Ask, and Approvals.
 `/integrations/*` own connector setup. Guides own their search intent.
 The FAQ hub at `/faq` reuses pricing, how-it-works, and use-case answers; it
-does not invent a second FAQ list. Work history is a use-case document beside
-the team daily log; it describes filtering the record or Ask by person, not a
-dedicated personal recap product. Guide pages under `/guides` are generated from
+does not invent a second FAQ list. Work history is part of the team daily log;
+it describes filtering the record or Ask by person, not a dedicated personal
+recap product. Guide pages under `/guides` are generated from
 `EDITORIAL_GUIDES` in
 [`components/marketing/editorial`](../apps/web/src/components/marketing/editorial).
 Adding a walkthrough there (a dedicated module is fine) is enough for the hub,
@@ -102,9 +102,9 @@ capture destinations, including native HubSpot pipeline sync and Notion page
 and database capture. Slack and Telegram retain dedicated pages. Notion covers selected pages and database sources. Unimplemented integrations have no public pages or directory listings. Granola is a native integration with a Connect action, canonical metadata, a social card and a Markdown twin. It appears in the sitemap and LLM document lists. The capability overview belongs to How it works; `/features` redirects there. The integration directory's capability table and both LLM files share the same answers for
 native sync, deliberate capture, historical coverage, and
 permissions. The agents hub and product-tour documents
-are registered with the core public pages. Outcome-led documents live under
+are registered with the core public pages. Role and feature use-case documents live under
 [`components/marketing/use-cases`](../apps/web/src/components/marketing/use-cases).
-The former solution handoff and work-history URLs redirect to their consolidated
+The former solution, work-history and CRM URLs redirect to their consolidated
 use cases; they are absent from the registry and sitemap. Do not create title-swapped or orphaned
 search variants.
 

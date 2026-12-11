@@ -44,10 +44,11 @@ describe('public analytics route registry', () => {
     expect(classifyPublicAnalyticsPath('/agents')).toBe('agents');
     expect(classifyPublicAnalyticsPath('/use-cases/work-history')).toBe('use_case_work_history');
     expect(classifyPublicAnalyticsPath('/faq')).toBe('faq');
+    expect(classifyPublicAnalyticsPath('/use-cases/founders')).toBe('use_case_founders');
     expect(classifyPublicAnalyticsPath('/use-cases/customer-context')).toBe('use_case_crm');
     expect(classifyPublicAnalyticsPath('/product-tour')).toBe('product_tour');
     expect(classifyPublicAnalyticsPath('/integrations/telegram')).toBe('integration_telegram');
-    expect(Object.keys(PUBLIC_ANALYTICS_ROUTES)).toHaveLength(53);
+    expect(Object.keys(PUBLIC_ANALYTICS_ROUTES)).toHaveLength(56);
   });
 
   it.each([

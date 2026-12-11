@@ -68,6 +68,13 @@ export const USE_CASE_PUBLIC_DOCUMENTS = definePublicDocuments('use-cases', [
           title: USE_CASE_HUB.directoryHeading,
           body: USE_CASE_HUB.directoryBody,
         },
+        ...USE_CASES.filter((useCase) => useCase.kind === 'role').map((useCase) => ({
+          title: useCase.cardTitle,
+          body: useCase.title,
+          items: [useCase.cardBody],
+          links: [{ label: useCase.navLabel, href: useCase.route }],
+        })),
+        { title: USE_CASE_HUB.featureHeading, body: USE_CASE_HUB.featureBody },
         ...USE_CASE_JOB_GROUPS.map((group) => ({
           title: group.title,
           body: '',

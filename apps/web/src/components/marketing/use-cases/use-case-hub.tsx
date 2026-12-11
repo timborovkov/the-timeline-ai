@@ -5,10 +5,11 @@ import { EditorialStructuredData } from '@/components/marketing/editorial/editor
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
 import {
-  findUseCase,
   findUseCaseByRoute,
   USE_CASE_HUB,
+  findUseCase,
   USE_CASE_JOB_GROUPS,
+  USE_CASE_ROLES,
   USE_CASE_ROUTES,
 } from '@/components/marketing/use-cases/content';
 import { USE_CASE_PUBLIC_DOCUMENTS } from '@/components/marketing/use-cases/public-documents';
@@ -26,7 +27,7 @@ function getHubDocument() {
 }
 
 const hubDocument = getHubDocument();
-const record = findUseCaseByRoute(USE_CASE_ROUTES.communicationTrail);
+const record = findUseCaseByRoute(USE_CASE_ROUTES.founders);
 
 export function UseCaseHubPage() {
   return (
@@ -39,8 +40,8 @@ export function UseCaseHubPage() {
             <p className={styles.summary}>{USE_CASE_HUB.summary}</p>
             <div className={styles.actions}>
               <StartFreeLink className={styles.primary} />
-              <a href="#choose-your-job" className={styles.textLink}>
-                Find your use case
+              <a href="#browse-by-role" className={styles.textLink}>
+                Find your role
               </a>
             </div>
           </div>
@@ -49,9 +50,26 @@ export function UseCaseHubPage() {
       </header>
 
       <MarketingContainer className={styles.directory}>
-        <div id="choose-your-job" className={styles.directoryHeading}>
+        <div id="browse-by-role" className={styles.directoryHeading}>
           <h2>{USE_CASE_HUB.directoryHeading}</h2>
           <p>{USE_CASE_HUB.directoryBody}</p>
+        </div>
+        {USE_CASE_ROLES.map((useCase) => (
+          <section key={useCase.route} className={styles.group} aria-label={useCase.cardTitle}>
+            <h3>{useCase.cardTitle}</h3>
+            <Link href={useCase.route} className={styles.job}>
+              <h4>{useCase.title}</h4>
+              <p>{useCase.cardBody}</p>
+              <ArrowRight aria-hidden="true" className="size-5" />
+            </Link>
+          </section>
+        ))}
+        <div
+          id="browse-by-feature"
+          className={`${styles.directoryHeading} ${styles.featureHeading}`}
+        >
+          <h2>{USE_CASE_HUB.featureHeading}</h2>
+          <p>{USE_CASE_HUB.featureBody}</p>
         </div>
         {USE_CASE_JOB_GROUPS.map((group) => (
           <section key={group.title} className={styles.group} aria-label={group.title}>
@@ -78,7 +96,7 @@ export function UseCaseHubPage() {
 
       <MarketingCtaBand
         title="Start with the work you want to keep."
-        body="Choose one internal decision, capture its source, then ask why it was made and what remains open."
+        body="Connect one place the work already happens, then ask where it stands."
       />
     </main>
   );
