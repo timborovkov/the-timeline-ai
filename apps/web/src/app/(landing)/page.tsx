@@ -567,7 +567,7 @@ const AGENT_REQUESTS = [
 
 function AgentRequests() {
   return (
-    <div className={styles.agentBlock} aria-labelledby="agent-title">
+    <section className={styles.agentBlock} aria-labelledby="agent-title">
       <div className={styles.agentLayout}>
         <div className={styles.agentIntro}>
           <h3 id="agent-title">Skip the recap in your next chat.</h3>
@@ -611,7 +611,7 @@ function AgentRequests() {
           ))}
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 

@@ -57,7 +57,7 @@ export function RolloutHistory() {
           <span className={styles.planned}>Follow-up owned</span>
         </div>
 
-        <ul className={styles.states} aria-label="Rollout status and supporting sources">
+        <ul className={styles.states} aria-label="Pilot status and supporting sources">
           <li>
             <a href={`#${rolloutSourceId('01')}`}>
               <span>CSV import</span>
