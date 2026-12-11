@@ -9,7 +9,7 @@ The Timeline is shared work memory for small remote teams and their AI agents. R
 
 You are connecting one hosted MCP server: https://thetimeline.cc/api/mcp/server (Streamable HTTP, OAuth). Nothing else needs installing; the skill below is optional guidance.
 
-Never ask for, accept or paste any key or token in chat. Sign-in is OAuth in the human's browser. Static \`tla_\` keys belong only under Advanced in Timeline, never in chat. The human does not need an account first: the sign-in page lets them create one and returns to connection approval. Do not send them to sign up as a separate step.
+Never ask for, accept or paste any key or token in chat. Sign-in is OAuth in the human's browser. Static \`tla_\` keys belong only under Advanced in Timeline, never in chat. The human does not need an account first: the sign-in page lets them create one and returns to connection approval. Do not send them to sign up as a separate step. If the page expires after signup instead of returning to approval, start the sign-in again from the client (rerun the login command, or click Connect again) with the account they just made; do not create another account or verify before that sign-in completes.
 
 The hosted MCP server advertises seven tools: \`timeline.search\`, \`timeline.get\`, \`timeline.subject\`, \`timeline.ask\`, \`timeline.remember\`, \`timeline.crawl\`, and \`timeline.crawl_status\`. Website scanning requires explicit permission and the separate \`websites:scan\` scope. Default OAuth is \`read\` plus \`capture\` (the capture checkbox is on by default). \`timeline.remember\` needs the \`capture\` scope; uncheck it for a read-only grant. \`timeline.ask\` needs \`agent:ask\` (owner or admin only).
 

@@ -67,6 +67,7 @@ describe('agent markdown routes', () => {
     expect(setup).toContain('do the setup yourself');
     expect(setup).toContain('Do not answer with a list of steps for the human');
     expect(setup).toContain('Do not send them to sign up as a separate step');
+    expect(setup).toContain('do not create another account');
     for (const command of [
       'claude mcp login <name>',
       'codex mcp login timeline',
