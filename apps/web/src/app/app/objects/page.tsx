@@ -1,11 +1,9 @@
 import { users } from '@timeline/db';
 import { getEnv } from '@timeline/shared/env';
-import { withTeam } from '@timeline/shared/team-scope';
 import { inArray } from 'drizzle-orm';
 import { Plus, Shapes } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { EmptyState } from '@/components/empty-state';
@@ -17,8 +15,7 @@ import { PageHeader } from '@/components/page-header';
 import { SaveViewButton } from '@/components/saved-views/save-view-button';
 import { TaskCategoryFilterRefresh } from '@/components/tasks/task-category-filter-refresh';
 import { WorkFilterBar } from '@/components/work-filter-bar';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
 import { loadObjectRowsPage, objectIndexFilterFromWorkFilters } from '@/lib/object-page';
@@ -211,12 +208,7 @@ async function loadObjectsIndexPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { session, active, scope } = await requirePageScope();
   const now = new Date();
   const calendarSettings = await scope.calendar.getCalendarSettings();
   const filterTime = { now, timezone: calendarSettings.defaultTimezone };

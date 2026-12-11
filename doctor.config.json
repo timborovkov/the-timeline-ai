@@ -48,7 +48,7 @@
         "rules": ["react-doctor/async-defer-await"]
       },
       {
-        "files": ["src/lib/use-paginated-queries.ts"],
+        "files": ["src/hooks/use-paginated-queries.ts"],
         "rules": ["react-doctor/query-no-usequery-for-mutation"]
       },
       {

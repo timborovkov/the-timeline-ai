@@ -9,8 +9,7 @@ import { useAppDialog } from '@/components/ui/app-dialog';
 import { boardViewHref, type BoardLayout } from '@/lib/board-links';
 import { displayText } from '@/lib/display-dates';
 import { notifyAction } from '@/lib/notify';
-
-const EMPTY_FILTER_PARAMS: Record<string, string> = {};
+import { EMPTY_FILTER_PARAMS } from '@/lib/work-href';
 
 export function RemoveBoardItemButton({
   boardId,

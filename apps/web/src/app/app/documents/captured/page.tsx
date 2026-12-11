@@ -1,16 +1,13 @@
 import { users } from '@timeline/db';
-import { VISION_BUDGET_DEFERRED } from '@timeline/shared/billing';
-import { withTeam } from '@timeline/shared/team-scope';
 import { inArray } from 'drizzle-orm';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 
 import { CapturedFilesList } from '@/components/captured-files/captured-files-list';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
+import { CAPTURED_FILES_PAGE_SIZE, toCapturedFileDto } from '@/lib/captured-file-dto';
 import { capturedFileFilters } from '@/lib/captured-file-filters';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
@@ -31,17 +28,12 @@ export default async function CapturedFilesPage({
 }: {
   searchParams: Promise<{ source?: string; sender?: string }>;
 }) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { scope } = await requirePageScope();
   const params = await searchParams;
   const filters = capturedFileFilters(params.source, params.sender);
   const role = await scope.requireMembership();
   const [page, folders, members] = await Promise.all([
-    scope.documents.listCapturedFilesPage({ limit: 50, ...filters }),
+    scope.documents.listCapturedFilesPage({ limit: CAPTURED_FILES_PAGE_SIZE, ...filters }),
     scope.documents.listFolders({ parentFolderId: null }),
     scope.timeline.listMembers(),
   ]);
@@ -92,39 +84,9 @@ export default async function CapturedFilesPage({
         files={page.items.map((file) => {
           const owner = file.ownerUserId ? ownerMap.get(file.ownerUserId) : null;
           return {
-            id: file.id,
-            name: file.name,
-            metadata: file.metadata,
-            visibility: file.visibility,
-            visibilityUserIds: file.visibilityUserIds,
-            updatedAt: file.updatedAt.toISOString(),
+            ...toCapturedFileDto(file),
             pinned: pinState[`document:${file.id}`] ?? false,
-            ownerUserId: file.ownerUserId,
             ownerLabel: owner?.name ?? owner?.email ?? null,
-            sourceRawEventId: file.sourceRawEventId,
-            currentVersion: file.currentVersion
-              ? {
-                  id: file.currentVersion.id,
-                  version: file.currentVersion.version,
-                  contentType: file.currentVersion.contentType,
-                  byteSize: file.currentVersion.byteSize,
-                  processingStatus: file.currentVersion.processingStatus,
-                  processingError:
-                    file.currentVersion.processingError === VISION_BUDGET_DEFERRED
-                      ? VISION_BUDGET_DEFERRED
-                      : null,
-                  createdAt: file.currentVersion.createdAt.toISOString(),
-                }
-              : null,
-            provenance: {
-              source: file.provenance.source,
-              sender: file.provenance.sender ?? null,
-              parentEventId: file.provenance.parentEventId,
-              occurredAt: file.provenance.occurredAt?.toISOString() ?? null,
-              summary: file.provenance.summary,
-            },
-            description: file.description,
-            presentation: file.presentation,
           };
         })}
         nextCursor={page.nextCursor}

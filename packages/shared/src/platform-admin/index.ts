@@ -79,6 +79,7 @@ const teamFields = {
   billingState: teamBillingAccounts.billingState,
   planId: teamBillingAccounts.planId,
 };
+export const PLATFORM_DIRECTORY_PAGE_SIZE = 50;
 export function directoryPage(value: unknown): number {
   const n = Number(value);
   return Number.isSafeInteger(n) && n > 0 ? Math.min(n, 100000) : 1;
@@ -135,8 +136,8 @@ export async function listPlatformUsers(
         ),
         users.id,
       )
-      .limit(50)
-      .offset((directoryPage(page) - 1) * 50),
+      .limit(PLATFORM_DIRECTORY_PAGE_SIZE)
+      .offset((directoryPage(page) - 1) * PLATFORM_DIRECTORY_PAGE_SIZE),
     db.select({ value: count() }).from(users).where(filter),
   ]);
   return { rows, total: total[0]?.value ?? 0 };
@@ -194,8 +195,8 @@ export async function listPlatformTeams(
         ),
         teams.id,
       )
-      .limit(50)
-      .offset((directoryPage(page) - 1) * 50),
+      .limit(PLATFORM_DIRECTORY_PAGE_SIZE)
+      .offset((directoryPage(page) - 1) * PLATFORM_DIRECTORY_PAGE_SIZE),
     db
       .select({ value: count() })
       .from(teams)
@@ -247,8 +248,8 @@ export async function readPlatformUser(
       ),
       teams.id,
     )
-    .limit(51)
-    .offset((directoryPage(options.page) - 1) * 50);
+    .limit(PLATFORM_DIRECTORY_PAGE_SIZE + 1)
+    .offset((directoryPage(options.page) - 1) * PLATFORM_DIRECTORY_PAGE_SIZE);
   return user
     ? {
         ...user,
@@ -310,8 +311,8 @@ export async function readPlatformTeam(
       ),
       users.id,
     )
-    .limit(51)
-    .offset((directoryPage(options.page) - 1) * 50);
+    .limit(PLATFORM_DIRECTORY_PAGE_SIZE + 1)
+    .offset((directoryPage(options.page) - 1) * PLATFORM_DIRECTORY_PAGE_SIZE);
   return team ? { ...team, members, integrationCount: integrationRows[0]?.total ?? 0 } : null;
 }
 export async function listPlatformAudit(
@@ -363,8 +364,8 @@ export async function listPlatformAudit(
       ),
       platformAdminAudit.id,
     )
-    .limit(51)
-    .offset((directoryPage(page) - 1) * 50);
+    .limit(PLATFORM_DIRECTORY_PAGE_SIZE + 1)
+    .offset((directoryPage(page) - 1) * PLATFORM_DIRECTORY_PAGE_SIZE);
 }
 export async function renamePlatformEntity(
   db: Db,

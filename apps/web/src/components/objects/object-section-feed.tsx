@@ -1,7 +1,6 @@
 'use client';
 
 import type { UseInfiniteQueryResult, InfiniteData } from '@tanstack/react-query';
-import { presentDueDate } from '@timeline/shared/time';
 import { ExternalLink } from 'lucide-react';
 
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
@@ -16,11 +15,10 @@ import {
   OBJECT_SECTION_CLASS,
 } from '@/components/objects/object-detail-type';
 import { ShowMoreList } from '@/components/ui/show-more-list';
-import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import { useObjectSectionQuery } from '@/hooks/use-paginated-queries';
 import { displayText, formatDisplayDateTime } from '@/lib/display-dates';
-import { formatTaskCategoryChangeValue } from '@/lib/object-change-format';
-import type { RegionalFormat } from '@/lib/regional-format';
+import { changeFieldLabel, formatChangeValue } from '@/lib/object-change-format';
 import { statusLabel } from '@/lib/status-labels';
 import { cn } from '@/lib/utils';
 
@@ -101,7 +99,6 @@ function ObjectSectionItems({
 }
 function ObjectSectionItem({ section, item }: { section: Props['section']; item: unknown }) {
   const region = useRegionalFormat();
-  const workspaceTimezone = useWorkspaceTimezone();
   const row = item as Record<string, unknown>;
   if (section === 'tasks') {
     return (
@@ -196,7 +193,6 @@ function ObjectSectionItem({ section, item }: { section: Props['section']; item:
       </div>
     );
   }
-  const dueRegion = { timezone: workspaceTimezone, locale: region.locale };
   return (
     <div className="min-w-0">
       <div className="flex min-w-0 items-start justify-between gap-3">
@@ -208,8 +204,8 @@ function ObjectSectionItem({ section, item }: { section: Props['section']; item:
         </span>
       </div>
       <p className={cn(OBJECT_ROW_META_CLASS, 'mt-1 line-clamp-2 break-words')}>
-        {formatChangeValue(text(row.field), row.previousValue, dueRegion)} →{' '}
-        {formatChangeValue(text(row.field), row.newValue, dueRegion)}
+        {formatChangeValue(row.previousValue, text(row.field), region)} →{' '}
+        {formatChangeValue(row.newValue, text(row.field), region)}
       </p>
     </div>
   );
@@ -232,61 +228,6 @@ function rawText(value: unknown, fallback = ''): string {
   if (value instanceof Date) return value.toISOString();
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   return fallback;
-}
-
-function changeFieldLabel(field: string): string {
-  const labels: Record<string, string> = {
-    __merge__: 'Merge',
-    __merged_from__: 'Merged from',
-    canonicalName: 'Name',
-    aliases: 'Aliases',
-    dueAt: 'Due date',
-    taskCategory: 'Category',
-    ownerUserId: 'Owner',
-    assigneeUserId: 'Assignee',
-  };
-  return labels[field] ?? field.replace(/([a-z])([A-Z])/g, '$1 $2');
-}
-
-function formatChangeValue(field: string, value: unknown, dueRegion: RegionalFormat): string {
-  const category = formatTaskCategoryChangeValue(field, value);
-  if (category !== null) return category;
-  if (field === 'dueAt') {
-    const due = presentDueDate(value as Date | string | null | undefined, dueRegion);
-    if (due.status === 'invalid') return due.compactText;
-    return due.dateLabel ? `${due.label} · ${due.dateLabel}` : due.compactText;
-  }
-  if (value === null || value === undefined || value === '') return 'empty';
-  if (Array.isArray(value)) {
-    return (
-      value
-        .flatMap((item) => {
-          const formatted = formatChangeValue('', item, dueRegion);
-          return formatted ? [formatted] : [];
-        })
-        .join(', ') || 'empty'
-    );
-  }
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-    return displayText(String(value));
-  }
-  if (typeof value === 'object') {
-    const row = value as Record<string, unknown>;
-    const canonicalName = text(row.canonicalName);
-    const type = text(row.type);
-    if (canonicalName && type) return `${canonicalName} (${type})`;
-    if (canonicalName) return canonicalName;
-    const aliases = Array.isArray(row.aliases)
-      ? row.aliases.flatMap((alias) => (typeof alias === 'string' ? [displayText(alias)] : []))
-      : [];
-    const mergedCount = Array.isArray(row.merged_entity_ids) ? row.merged_entity_ids.length : 0;
-    const parts = [
-      aliases.length > 0 ? `aliases: ${aliases.join(', ')}` : '',
-      mergedCount > 0 ? `${mergedCount} merged object${mergedCount === 1 ? '' : 's'}` : '',
-    ].filter(Boolean);
-    return parts.join(' · ') || 'updated details';
-  }
-  return 'updated';
 }
 
 interface SharedFactObject {

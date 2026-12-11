@@ -170,7 +170,7 @@ describe('CapturedFilesList', () => {
       'title="AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg"',
     );
     expect(html).toContain('Telegram');
-    expect(html).toContain('Ready for search');
+    expect(html).toContain('Awaiting indexing');
     expect(html).toContain('Team visibility');
     expect(html).toContain('>1<');
     expect(html).not.toContain('Showing 1 captured file');
@@ -384,8 +384,8 @@ describe('CapturedFilesList', () => {
 
     await openFilters(user);
     await user.click(screen.getByRole('button', { name: 'Status' }));
-    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Ready for search' }));
-    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Ready' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Awaiting indexing' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Searchable' }));
     await user.keyboard('{Escape}');
 
     expect(screen.queryByText('Whiteboard planning photo')).not.toBeNull();

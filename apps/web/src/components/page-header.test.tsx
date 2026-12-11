@@ -66,14 +66,11 @@ describe('PageHeader', () => {
 
   it('renders leading navigation before the title and trailing actions after', () => {
     const { container } = render(
-      <PageHeader title="Calendar">
-        <PageHeader.Leading>
-          <a href="/app/work">Back to Work</a>
-        </PageHeader.Leading>
-        <PageHeader.Trailing>
-          <button type="button">New event</button>
-        </PageHeader.Trailing>
-      </PageHeader>,
+      <PageHeader
+        title="Calendar"
+        leading={<a href="/app/work">Back to Work</a>}
+        trailing={<button type="button">New event</button>}
+      />,
     );
     const header = container.querySelector('header');
     const headerText = header?.textContent ?? '';

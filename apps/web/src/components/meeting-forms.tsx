@@ -386,6 +386,9 @@ function FormError({
   message: string | null;
   id?: string;
 }) {
+  useEffect(() => {
+    if (message) errorRef.current?.focus();
+  }, [message, errorRef]);
   return (
     <p
       ref={errorRef}
@@ -398,12 +401,6 @@ function FormError({
       {message ?? ''}
     </p>
   );
-}
-
-function focusFormError(errorRef: React.RefObject<HTMLParagraphElement | null>) {
-  setTimeout(() => {
-    errorRef.current?.focus();
-  });
 }
 
 function VisibilityField({
@@ -718,7 +715,6 @@ export function SavedMeetingForm({
 
   function showError(message: string) {
     dispatch({ type: 'error', error: message });
-    focusFormError(errorRef);
   }
 
   async function onSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
@@ -928,7 +924,6 @@ export function EditSavedMeetingForm({
 
   function showError(message: string) {
     dispatch({ type: 'error', error: message });
-    focusFormError(errorRef);
   }
 
   async function onSubmit(e: React.SyntheticEvent<HTMLFormElement>) {

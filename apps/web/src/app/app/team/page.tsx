@@ -20,14 +20,12 @@ import { listTeamDigestDestinations } from '@timeline/shared/messaging';
 import type { TeamDigestDestination } from '@timeline/shared/messaging';
 import type { TeamWorkStyle } from '@timeline/shared/onboarding';
 import { hasSlackInstallForTeam, listSlackConversationsForTeam } from '@timeline/shared/slack';
-import { withTeam } from '@timeline/shared/team-scope';
 import { and, desc, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import type { ComponentProps } from 'react';
 
-import { BillingSettingsPanel } from '@/components/billing-settings-panel';
+import { BillingSettingsPanel } from '@/components/billing/billing-settings-panel';
 import { CopyableTextField } from '@/components/copyable-text-field';
 import {
   DigestDestinationsForm,
@@ -38,19 +36,18 @@ import { WorkStylePreference } from '@/components/onboarding/work-style-preferen
 import { PageHeader } from '@/components/page-header';
 import { SettingsSection } from '@/components/section-heading';
 import { SettingsNav } from '@/components/settings-nav';
-import { TeamDeletionForm } from '@/components/team-deletion-form';
+import { TeamDeletionForm } from '@/components/team/team-deletion-form';
 import {
   InboundEmailPlaceholderNotice,
   InboundEmailWhitelistForm,
   RenameTeamForm,
   TeamTimezoneForm,
   TeamExportPanel,
-} from '@/components/team-forms';
-import { TeamMembersSettings } from '@/components/team-members-settings';
-import { TeamSupportMetadata } from '@/components/team-support-metadata';
+} from '@/components/team/team-forms';
+import { TeamMembersSettings } from '@/components/team/team-members-settings';
+import { TeamSupportMetadata } from '@/components/team/team-support-metadata';
 import { VisibilityDefaultSettings } from '@/components/visibility-default-settings';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
 import { displayInboundEmail, shouldWarnPlaceholderInboundEmail } from '@/lib/hub-status';
@@ -593,12 +590,7 @@ async function loadTeamSettingsPage({
     plan?: string;
   }>;
 }) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { session, active, scope } = await requirePageScope();
   const role = await scope.requireMembership();
   const isAdmin = role === 'owner' || role === 'admin';
   const isOwner = role === 'owner';

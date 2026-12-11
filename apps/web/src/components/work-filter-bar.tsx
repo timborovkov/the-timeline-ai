@@ -15,6 +15,7 @@ import { useObjectSearch } from '@/hooks/use-object-search';
 import { formatCollectionCount } from '@/lib/collection-count';
 import { displayText } from '@/lib/display-dates';
 import { cn } from '@/lib/utils';
+import { hrefWithParams } from '@/lib/work-href';
 
 interface Props {
   mode: 'tasks' | 'board' | 'objects';
@@ -648,11 +649,6 @@ function FilterInput({
       />
     </label>
   );
-}
-
-function hrefWithParams(basePath: string, params: Record<string, string>): string {
-  const qs = new URLSearchParams(params).toString();
-  return qs ? `${basePath}?${qs}` : basePath;
 }
 
 function omitParam(params: Record<string, string>, key: string): Record<string, string> {

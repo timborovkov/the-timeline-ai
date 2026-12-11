@@ -447,8 +447,14 @@ export async function signInAction(_prev: SignInState, formData: FormData): Prom
   );
 }
 
+export type OAuthSignInProvider = 'github' | 'google';
+
+function oauthSignInProvider(value: FormDataEntryValue | null): OAuthSignInProvider | null {
+  return value === 'github' || value === 'google' ? value : null;
+}
+
 async function signInWithOAuthProvider(
-  provider: 'github' | 'google',
+  provider: OAuthSignInProvider,
   formData: FormData,
 ): Promise<void> {
   const callbackUrl = safeCallbackUrl(
@@ -473,7 +479,8 @@ async function signInWithOAuthProvider(
   await signIn(provider, { redirectTo: callbackUrl });
 }
 
-export async function signInWithGitHubAction(formData: FormData): Promise<void> {
+// Each provider keeps a literal operation name so impersonation blocking stays visible at the call site.
+function signInWithGitHub(formData: FormData): Promise<void> {
   return runSentryServerAction(
     'sign_in_with_git_hub',
     async () => {
@@ -483,7 +490,7 @@ export async function signInWithGitHubAction(formData: FormData): Promise<void> 
   );
 }
 
-export async function signInWithGoogleAction(formData: FormData): Promise<void> {
+function signInWithGoogle(formData: FormData): Promise<void> {
   return runSentryServerAction(
     'sign_in_with_google',
     async () => {
@@ -491,6 +498,12 @@ export async function signInWithGoogleAction(formData: FormData): Promise<void> 
     },
     { blockDuringImpersonation: true },
   );
+}
+
+export async function signInWithOAuthProviderAction(formData: FormData): Promise<void> {
+  const provider = oauthSignInProvider(formData.get('provider'));
+  if (!provider) throw new Error('Unsupported sign-in provider');
+  return provider === 'github' ? signInWithGitHub(formData) : signInWithGoogle(formData);
 }
 
 export async function resendEmailVerificationAction(

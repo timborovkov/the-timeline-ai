@@ -1,15 +1,13 @@
 import { users } from '@timeline/db';
 import { getEnv } from '@timeline/shared/env';
 import type { ObjectRow } from '@timeline/shared/objects';
-import { withTeam } from '@timeline/shared/team-scope';
 import { inArray } from 'drizzle-orm';
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 
 import { BoardDetailClient } from '@/components/boards/board-detail-client';
 import { TaskCategoryFilterRefresh } from '@/components/tasks/task-category-filter-refresh';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { loadBoardAddItemCandidates } from '@/lib/board-add-item-candidates';
 import { boardViewHref, normalizeBoardView, type BoardLayout } from '@/lib/board-links';
 import { db } from '@/lib/db';
@@ -142,16 +140,15 @@ async function loadBoardDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [session, { id }, query] = await Promise.all([auth(), params, searchParams]);
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const [{ session, scope }, { id }, query] = await Promise.all([
+    requirePageScope(),
+    params,
+    searchParams,
+  ]);
   const rawView = Array.isArray(query.view) ? query.view[0] : query.view;
   if (rawView === 'table') {
     redirect(boardViewHref(id, 'list', itemParam(query.item), legacyTableQueryParams(query)));
   }
-
-  const scope = withTeam(db, active.teamId, session.user.id);
   const now = new Date();
   const calendarSettings = await scope.calendar.getCalendarSettings();
   const filterTime = { now, timezone: calendarSettings.defaultTimezone };

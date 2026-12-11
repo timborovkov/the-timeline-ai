@@ -1,22 +1,15 @@
-import { withTeam } from '@timeline/shared/team-scope';
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 
 import { updateOcrBudget } from '@/app/actions/file-extraction';
 import { PageHeader } from '@/components/page-header';
 import { RegionalNumber } from '@/components/regional-number';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
 
 export default async function OcrBudgetPage() {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { scope } = await requirePageScope();
   if ((await scope.requireMembership()) !== 'owner') notFound();
   const budget = await scope.billing.getVisionBudget();
   return (

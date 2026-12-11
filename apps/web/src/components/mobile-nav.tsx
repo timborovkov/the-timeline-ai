@@ -14,8 +14,8 @@ import {
   visibleNavGroups,
 } from '@/components/nav-items';
 import { SidebarBillingUsage } from '@/components/sidebar-billing-usage';
-import type { RecipientInvite } from '@/components/team-switcher';
-import { TeamSwitcher } from '@/components/team-switcher';
+import type { RecipientInvite } from '@/components/team/team-switcher';
+import { TeamSwitcher } from '@/components/team/team-switcher';
 import type { TeamMembership } from '@/lib/active-team';
 import { cn } from '@/lib/utils';
 

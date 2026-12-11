@@ -14,7 +14,7 @@ import {
   type FirstRunState,
 } from '@timeline/shared/onboarding/first-run';
 import { getAudioBucket, getS3PresignClient, getSignedGetObjectUrl } from '@timeline/shared/s3';
-import { withTeam, type TeamScope } from '@timeline/shared/team-scope';
+import { type TeamScope } from '@timeline/shared/team-scope';
 import { eq, inArray } from 'drizzle-orm';
 import { Boxes, CircleAlert, CircleCheckBig, ListTodo } from 'lucide-react';
 import type { Metadata } from 'next';
@@ -22,8 +22,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 
-import { BillingRestrictionNotice } from '@/components/billing-restriction-notice';
-import { BillingUpgradeNudge } from '@/components/billing-upgrade-nudge';
+import { BillingRestrictionNotice } from '@/components/billing/billing-restriction-notice';
+import { BillingUpgradeNudge } from '@/components/billing/billing-upgrade-nudge';
 import { CaptureForm } from '@/components/capture-form';
 import { ConnectAgentOnboardingCard } from '@/components/connect-agent/connect-agent-onboarding';
 import { CaptureDialog } from '@/components/home/capture-dialog';
@@ -35,10 +35,10 @@ import { WorkspaceBrief } from '@/components/home/workspace-brief';
 import { FirstRunHomeCapture } from '@/components/onboarding/first-run-home-capture';
 import { OnboardingChecklist } from '@/components/onboarding-checklist';
 import { PinnedWorkspacePreview } from '@/components/pins/pinned-workspace-preview';
-import { TeamValueNudge } from '@/components/team-value-nudge';
+import { TeamValueNudge } from '@/components/team/team-value-nudge';
 import { TimelineFeed } from '@/components/timeline-feed';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth, getRequestIdentity } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
+import { getRequestIdentity } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
 import {
@@ -547,12 +547,11 @@ async function HomeChecklist({ data, agent }: { data: HomeChecklistData; agent?:
 }
 
 export default async function HomeDashboardPage() {
-  const [session, { impersonation }] = await Promise.all([auth(), getRequestIdentity()]);
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const [{ session, active, scope }, { impersonation }] = await Promise.all([
+    requirePageScope(),
+    getRequestIdentity(),
+  ]);
 
-  const scope = withTeam(db, active.teamId, session.user.id);
   const [role, webDefault, firstRun] = await Promise.all([
     scope.requireMembership(),
     scope.timeline.resolveVisibilityDefault('web'),

@@ -16,8 +16,7 @@ import { TimelineFeed } from '@/components/timeline-feed';
 import { TimelineSearchField } from '@/components/timeline-search-field';
 import { TimelineSourceFilterControls } from '@/components/timeline-source-filter-controls';
 import { TimelineToolbarFrame } from '@/components/timeline-toolbar-frame';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
 import { requireRedisQueue } from '@/lib/queue';
@@ -567,11 +566,7 @@ function TimelineDateField({
 }
 
 async function loadTimelinePage({ searchParams }: Props) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const { session, active } = await requirePageScope();
 
   const sp = await searchParams;
   if (sp.q?.trim()) {

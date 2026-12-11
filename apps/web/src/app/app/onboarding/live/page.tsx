@@ -1,14 +1,13 @@
 import { getDigestPreference } from '@timeline/shared/messaging';
 import { DEFAULT_UPDATE_KEY } from '@timeline/shared/messaging/format';
-import { withTeam } from '@timeline/shared/team-scope';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
 import { GoLiveScreen } from '@/components/onboarding/go-live-screen';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { loadFirstRunStatus } from '@/lib/first-run-status';
+import { advanceFirstRunOnVisit } from '@/lib/first-run-visit';
 
 export const metadata: Metadata = {
   title: 'Go live',
@@ -18,10 +17,7 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic';
 
 export default async function GoLivePage() {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const { session, active, scope } = await requirePageScope();
 
   const status = await loadFirstRunStatus({
     db,
@@ -38,10 +34,7 @@ export default async function GoLivePage() {
     redirect('/app');
   }
 
-  const scope = withTeam(db, active.teamId, session.user.id);
-  if (firstRun.phase !== 'live') {
-    await scope.onboarding.setFirstRunPhase('live');
-  }
+  await advanceFirstRunOnVisit(scope, firstRun, 'live');
   const { schedule } = await scope.updates.current(DEFAULT_UPDATE_KEY);
   const enabled =
     schedule?.settings.enabled ??

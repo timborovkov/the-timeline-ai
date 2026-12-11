@@ -1,9 +1,7 @@
 import { getEnv } from '@timeline/shared/env';
-import { pageWindow } from '@timeline/shared/pagination';
-import { withTeam } from '@timeline/shared/team-scope';
+import type { withTeam } from '@timeline/shared/team-scope';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { ApprovalsClient } from '@/components/approvals/approvals-client';
@@ -14,24 +12,26 @@ import { PageHeader } from '@/components/page-header';
 import { SaveViewButton } from '@/components/saved-views/save-view-button';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { SUGGESTIONS_PAGE_SIZE } from '@/lib/collection-page-sizes';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
+import {
+  APPROVAL_STATUS_FILTERS,
+  type ApprovalStatusFilter,
+  loadApprovalsPage,
+} from '@/lib/collection-page-loaders';
+import {
+  advanceFirstRunOnVisit,
+  isGuidedFirstRunPhase,
+  readFirstRunOnVisit,
+} from '@/lib/first-run-visit';
 import { guidedApprovalItemIds } from '@/lib/guided-approval-items';
-import { isActionableSuggestionStatus } from '@/lib/suggestion-status';
-import { serializeSuggestionBundle } from '@/lib/suggestions';
 
 export const metadata: Metadata = {
   title: 'Approvals',
   description: 'Review pending agent suggestions and approvals.',
 };
 
-const STATUS_FILTERS = ['pending', 'failed', 'resolved', 'all'] as const;
-type ApprovalFilter = (typeof STATUS_FILTERS)[number];
-
 const EMPTY_STATES: Record<
-  ApprovalFilter,
+  ApprovalStatusFilter,
   { title: string; body: string; href?: string; action?: string }
 > = {
   pending: {
@@ -60,14 +60,10 @@ interface PageProps {
   searchParams: Promise<{ status?: string; boardId?: string; project?: string; decision?: string }>;
 }
 
-const GUIDED_APPROVAL_PHASES = new Set(['ask', 'approve', 'record']);
-
 async function loadGuidedApprovals(scope: ReturnType<typeof withTeam>): Promise<boolean> {
-  const firstRun = await scope.onboarding.getFirstRun().catch(() => null);
-  if (firstRun && (firstRun.phase === 'ask' || firstRun.phase === 'record')) {
-    await scope.onboarding.setFirstRunPhase('approve');
-  }
-  return Boolean(firstRun && GUIDED_APPROVAL_PHASES.has(firstRun.phase));
+  const firstRun = await readFirstRunOnVisit(scope, 'approve');
+  await advanceFirstRunOnVisit(scope, firstRun, 'approve');
+  return Boolean(firstRun && isGuidedFirstRunPhase(firstRun.phase));
 }
 
 function approvalsSubtitle(guided: boolean): string {
@@ -100,7 +96,7 @@ function ApprovalFiltersToolbar({
   counts,
   showCounts,
 }: {
-  status: ApprovalFilter;
+  status: ApprovalStatusFilter;
   filters: Record<string, string>;
   projects: { id: string; canonicalName: string }[];
   counts: { pending: number; failed: number };
@@ -110,7 +106,7 @@ function ApprovalFiltersToolbar({
     <CollectionToolbar>
       <CollectionToolbar.Search>
         <nav className="flex flex-wrap gap-1" aria-label="Approval status filters">
-          {STATUS_FILTERS.map((filter) => (
+          {APPROVAL_STATUS_FILTERS.map((filter) => (
             <Link
               key={filter}
               href={`/app/approvals?${new URLSearchParams({ ...filters, status: filter }).toString()}`}
@@ -161,8 +157,8 @@ function ApprovalFiltersToolbar({
 }
 
 function getApprovalFilters(params: Awaited<PageProps['searchParams']>) {
-  const status = STATUS_FILTERS.includes(params.status as ApprovalFilter)
-    ? (params.status as ApprovalFilter)
+  const status = APPROVAL_STATUS_FILTERS.includes(params.status as ApprovalStatusFilter)
+    ? (params.status as ApprovalStatusFilter)
     : 'pending';
   const projectId = z.uuid().safeParse(params.project).data;
   const decisionOnly = params.decision === '1';
@@ -181,56 +177,27 @@ function getApprovalFilters(params: Awaited<PageProps['searchParams']>) {
   };
 }
 
-function visibleApprovalBundles(
-  rows: Parameters<typeof serializeSuggestionBundle>[0][],
-  status: ApprovalFilter,
-  boardId?: string,
-) {
-  return rows.flatMap((bundle) => {
-    const items = bundle.items.filter((item) => {
-      if (boardId && item.proposedPayload.boardId !== boardId) return false;
-      if (status === 'pending') return item.status === 'pending';
-      if (status === 'failed') return item.status === 'failed';
-      if (status === 'resolved') return !isActionableSuggestionStatus(item.status);
-      return item.status !== 'failed';
-    });
-    return items.length > 0 ? [serializeSuggestionBundle({ ...bundle, items })] : [];
-  });
-}
-
 export default async function ApprovalsPage({ searchParams }: PageProps) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { scope } = await requirePageScope();
   const guidedApprovals = await loadGuidedApprovals(scope);
   const itemIds = guidedApprovals ? await guidedApprovalItemIds(scope) : undefined;
   const params = await searchParams;
   const { status, projectId, decisionOnly, approvalFilters, showCounts } =
     getApprovalFilters(params);
-  const [suggestionRows, calendarSettings, approvalCounts, projects] = await Promise.all([
-    scope.suggestions.withCalendarResolutionHints(
-      await scope.suggestions.listSuggestions({
-        status,
-        boardId: params.boardId,
-        projectId,
-        decisionOnly,
-        itemIds,
-        limit: SUGGESTIONS_PAGE_SIZE + 1,
-        cursor: null,
-      }),
-    ),
+  const [page, calendarSettings, approvalCounts, projects] = await Promise.all([
+    loadApprovalsPage(scope, {
+      status,
+      cursor: null,
+      boardId: params.boardId,
+      projectId,
+      decisionOnly,
+      itemIds,
+    }),
     scope.calendar.getCalendarSettings(),
     scope.suggestions.getApprovalItemCounts({ itemIds }),
     scope.objects.listObjects({ type: 'project', archived: false, limit: 100 }),
   ]);
-  const page = pageWindow(suggestionRows, SUGGESTIONS_PAGE_SIZE, (row) => ({
-    at: row.createdAt.toISOString(),
-    id: row.id,
-  }));
-  const visibleSuggestions = visibleApprovalBundles(page.items, status, params.boardId);
+  const visibleSuggestions = page.suggestions;
   const inventoryCount =
     showCounts && (status === 'pending' || status === 'failed') ? approvalCounts[status] : null;
 

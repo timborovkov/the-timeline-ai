@@ -18,7 +18,7 @@ import { ConnectionsWorkspace } from '@/app/app/connections/connections-workspac
 import {
   loadIntegrationsPageModel,
   type IntegrationsPageModel,
-} from '@/app/app/team/integrations/integrations-page-model';
+} from '@/app/app/connections/integrations-page-model';
 import { PageHeader } from '@/components/page-header';
 import { RedirectActionToast } from '@/components/redirect-action-toast';
 import { Button } from '@/components/ui/button';

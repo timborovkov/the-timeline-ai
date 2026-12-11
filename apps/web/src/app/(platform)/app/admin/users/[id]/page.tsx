@@ -1,5 +1,9 @@
 import { readPlatformUser } from '@timeline/shared/platform-admin';
-import { directoryPage, type DirectoryOptions } from '@timeline/shared/platform-admin';
+import {
+  directoryPage,
+  PLATFORM_DIRECTORY_PAGE_SIZE,
+  type DirectoryOptions,
+} from '@timeline/shared/platform-admin';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
@@ -47,7 +51,7 @@ export default async function AdminUserPage({
         <h2 className="font-semibold">Team memberships</h2>
         <AdminMembershipFilters options={options} />
         {user.memberships.length === 0 && <p className="text-sm text-fg-muted">No memberships.</p>}
-        {user.memberships.slice(0, 50).map((m) => (
+        {user.memberships.slice(0, PLATFORM_DIRECTORY_PAGE_SIZE).map((m) => (
           <div key={m.teamId} className="space-y-3 rounded-md border border-border p-4">
             <Link className="font-medium hover:underline" href={`/app/admin/teams/${m.teamId}`}>
               {m.name}
@@ -63,7 +67,7 @@ export default async function AdminUserPage({
         ))}
         <AdminPagination
           page={directoryPage(options.page)}
-          hasNext={user.memberships.length > 50}
+          hasNext={user.memberships.length > PLATFORM_DIRECTORY_PAGE_SIZE}
           options={options}
         />
       </section>

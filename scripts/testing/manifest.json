@@ -386,6 +386,9 @@
   "apps/web/src/app/app/connect-agent/skill/route.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/app/app/connections/connection-attention.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/app/connections/connection-directory.test.ts": {
     "group": "unit"
   },
@@ -495,7 +498,7 @@
     "group": "dom"
   },
   "apps/web/src/app/app/team/integrations/page.test.tsx": {
-    "group": "dom"
+    "group": "unit"
   },
   "apps/web/src/app/app/team/integrations/route-states.test.tsx": {
     "group": "dom"
@@ -659,19 +662,19 @@
   "apps/web/src/components/auth-shell.test.tsx": {
     "group": "unit"
   },
-  "apps/web/src/components/billing-benefits-summary.test.tsx": {
+  "apps/web/src/components/billing/billing-benefits-summary.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/billing-checkout-status.test.tsx": {
+  "apps/web/src/components/billing/billing-checkout-status.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/billing-comp-notice.test.tsx": {
+  "apps/web/src/components/billing/billing-comp-notice.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/billing-settings-panel.test.tsx": {
+  "apps/web/src/components/billing/billing-settings-panel.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/billing-usage-summary.test.tsx": {
+  "apps/web/src/components/billing/billing-usage-summary.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/boards/board-add-item-form.test.tsx": {
@@ -690,12 +693,6 @@
     "group": "dom"
   },
   "apps/web/src/components/boards/curated-kanban-board.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/boards/curated-kanban-state.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/components/boards/object-text-filter.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/breadcrumb.test.tsx": {
@@ -732,9 +729,6 @@
     "group": "dom"
   },
   "apps/web/src/components/chat/tool-step.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/coachmark.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/collections/collections.test.tsx": {
@@ -815,9 +809,6 @@
   "apps/web/src/components/global-search-palette.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/google-button.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/components/help/support-form.test.tsx": {
     "group": "dom"
   },
@@ -873,9 +864,6 @@
     "group": "dom"
   },
   "apps/web/src/components/integrations/connected.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/integrations/mcp-share.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/integrations/provider-connections.test.tsx": {
@@ -992,6 +980,9 @@
   "apps/web/src/components/nav-items.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/components/oauth-buttons.test.tsx": {
+    "group": "dom"
+  },
   "apps/web/src/components/oauth-consent-form.test.tsx": {
     "group": "dom"
   },
@@ -1052,7 +1043,7 @@
   "apps/web/src/components/password-recovery-form.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-value-nudge.test.tsx": {
+  "apps/web/src/components/team/team-value-nudge.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/plan-intent-prompt.test.tsx": {
@@ -1130,22 +1121,22 @@
   "apps/web/src/components/tasks/task-view-toggle.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-forms.test.tsx": {
+  "apps/web/src/components/team/team-forms.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-member-actions.test.tsx": {
+  "apps/web/src/components/team/team-member-actions.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-members-settings.test.tsx": {
+  "apps/web/src/components/team/team-members-settings.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-setup-checklist-chip.test.tsx": {
+  "apps/web/src/components/team/team-setup-checklist-chip.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-support-metadata.test.tsx": {
+  "apps/web/src/components/team/team-support-metadata.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-switcher.test.tsx": {
+  "apps/web/src/components/team/team-switcher.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/technical-details.test.tsx": {
@@ -1294,6 +1285,12 @@
     "group": "dom"
   },
   "apps/web/src/lib/first-run-status.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/first-run-visit.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/offset-page.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/onboarding-connectors.test.ts": {

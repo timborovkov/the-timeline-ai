@@ -2,12 +2,11 @@ import { VISION_BUDGET_DEFERRED } from '@timeline/shared/billing';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import { withTeam } from '@timeline/shared/team-scope';
 import type { Metadata } from 'next';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 
 import { FileExtractionAction } from '@/components/captured-files/file-extraction-action';
 import { DocumentDetail } from '@/components/documents/document-detail';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { documentDetailProvenance } from '@/lib/document-detail-provenance';
 
@@ -34,10 +33,7 @@ function selectDocumentVersion<T extends { id: string; version: number }>(
 }
 
 export default async function DocumentDetailPage({ params, searchParams }: Props) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const { session, active } = await requirePageScope();
 
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();

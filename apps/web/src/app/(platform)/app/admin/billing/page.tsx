@@ -11,7 +11,7 @@ import { directoryPage, type DirectoryOptions } from '@timeline/shared/platform-
 import { eq } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 
-import { BillingOperatorTeamPanel } from '@/components/billing-operator-forms';
+import { BillingOperatorTeamPanel } from '@/components/billing/billing-operator-forms';
 import { PageHeader } from '@/components/page-header';
 import { AdminPagination } from '@/components/platform-admin-directory';
 import { SettingsSection } from '@/components/section-heading';

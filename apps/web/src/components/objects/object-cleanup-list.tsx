@@ -43,16 +43,9 @@ import { MAX_OBJECT_MERGE_SELECTION, objectMergeHref } from '@/lib/object-merge'
 import { displayStatusForType, statusOptionsForType } from '@/lib/object-status-options';
 import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
+import { EMPTY_FILTER_PARAMS, filterParamsKey } from '@/lib/work-href';
 
 type PinnableObjectRow = objects.ObjectRow & { pinned?: boolean };
-const EMPTY_FILTER_PARAMS: Record<string, string> = {};
-
-function objectFilterKey(filterParams: Record<string, string>): string {
-  return Object.entries(filterParams)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, value]) => `${key}=${value}`)
-    .join('&');
-}
 
 interface Props {
   rows: PinnableObjectRow[];
@@ -145,7 +138,7 @@ export function ObjectCleanupList({
   const timezone = useWorkspaceTimezone();
   const router = useRouter();
   const dialog = useAppDialog();
-  const paginationKey = objectFilterKey(filterParams);
+  const paginationKey = filterParamsKey(filterParams);
   const [
     { selecting, selected, archivedIds, appendedRows, cursor, paginationKey: loadedKey, loadError },
     dispatchCleanupList,
