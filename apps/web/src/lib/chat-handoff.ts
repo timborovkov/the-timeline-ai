@@ -101,11 +101,3 @@ export function consumeChatHandoffEntry(
     return null;
   }
 }
-
-export function consumeChatHandoff(
-  storage: StorageLike,
-  teamId: string,
-  now = Date.now(),
-): string | null {
-  return consumeChatHandoffEntry(storage, teamId, now)?.prompt ?? null;
-}

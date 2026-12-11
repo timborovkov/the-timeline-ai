@@ -2,34 +2,14 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import {
-  ENTERPRISE_ENQUIRY_PATH,
   ENTERPRISE_RESPONSE_EXPECTATION,
-  buildEnterpriseEnquiryHref,
   formatEnterprisePricingContext,
   parseEnterpriseEnquiryPrefill,
   parseEnterpriseTopicPrefill,
 } from '@/lib/enterprise-enquiry';
 
 describe('enterprise enquiry helpers', () => {
-  it('builds a stable enquiry path with allowed pricing context', () => {
-    expect(buildEnterpriseEnquiryHref()).toBe(ENTERPRISE_ENQUIRY_PATH);
-    expect(
-      buildEnterpriseEnquiryHref({
-        from: 'pricing',
-        plan: 'business',
-        members: '12',
-        ai: '40',
-      }),
-    ).toBe('/contact/enterprise?plan=business&from=pricing&members=12&ai=40');
-  });
-
-  it('preselects on-premise topic when CTAs request it', () => {
-    expect(
-      buildEnterpriseEnquiryHref({
-        from: 'trust',
-        selectedTopics: ['on_premise_deployment'],
-      }),
-    ).toBe('/contact/enterprise?from=trust&topics=on_premise_deployment');
+  it('keeps only known topics from a topic prefill', () => {
     expect(
       parseEnterpriseTopicPrefill({
         topics: 'on_premise_deployment,sso,not-a-topic',

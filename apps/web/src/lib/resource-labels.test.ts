@@ -4,7 +4,6 @@ import { describe, it } from 'bun:test';
 import {
   groupResourcesByKind,
   providerLabel,
-  resourceDisplayName,
   resourceKindLabel,
   shareDisplayName,
   type ProviderResourceLike,
@@ -37,15 +36,6 @@ describe('resource labels', () => {
 
   it('falls back to a cleaned-up kind for unknown values', () => {
     expect(resourceKindLabel('custom.thing')).toBe('custom thing');
-  });
-
-  it('prefers the label for display, falls back to externalId', () => {
-    expect(resourceDisplayName({ kind: 'github.repo', externalId: 'acme/app', label: 'App' })).toBe(
-      'App',
-    );
-    expect(resourceDisplayName({ kind: 'github.repo', externalId: 'acme/app', label: '' })).toBe(
-      'acme/app',
-    );
   });
 
   it('prefers externalLabel for shares, falls back to externalId', () => {

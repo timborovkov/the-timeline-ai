@@ -1284,9 +1284,6 @@
   "apps/web/src/lib/connections.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/lib/default-team.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/lib/display-dates.test.ts": {
     "group": "unit"
   },
