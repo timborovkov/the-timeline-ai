@@ -249,10 +249,7 @@ function ClaimScene() {
           </div>
         </div>
 
-        <TimelineFlowDiagram
-          variant="hero"
-          disclosure="Illustrative flow · Only sources your team selects or sends enter."
-        />
+        <TimelineFlowDiagram variant="hero" />
       </div>
     </section>
   );
