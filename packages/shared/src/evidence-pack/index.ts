@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { fenceExternalContent } from '#src/agent/external-content.js';
+import { recordFromUnknown } from '#src/objects/row.js';
 import type { SourceRef, VisibilityEnvelope } from '#src/reconciliation/core.js';
 import { suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';
 import type { SearchEventArtifactClusterEvidence, TeamScope } from '#src/team-scope.js';
@@ -117,27 +118,21 @@ export class EvidencePackError extends Error {
   }
 }
 
-function metadataObject(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 function metadataString(value: unknown, key: string): string | null {
-  const field = metadataObject(value)[key];
+  const field = recordFromUnknown(value)[key];
   return typeof field === 'string' && field.trim() ? field.trim() : null;
 }
 
 function metadataPerson(value: unknown): { name: string | null; email: string | null } {
-  const record = metadataObject(value);
+  const record = recordFromUnknown(value);
   const name = typeof record.name === 'string' ? record.name.trim() || null : null;
   const email = typeof record.email === 'string' ? record.email.trim() || null : null;
   return { name, email };
 }
 
 export function emailEvidenceSender(sourceMetadata: unknown) {
-  const metadata = metadataObject(sourceMetadata);
-  const forwarded = metadataObject(metadata.forwarded_from);
+  const metadata = recordFromUnknown(sourceMetadata);
+  const forwarded = recordFromUnknown(metadata.forwarded_from);
   const original = metadataPerson(forwarded.from ?? metadata.forwarded_from);
   const direct = metadataPerson(metadata.from);
   const envelopeEmail =
@@ -165,7 +160,7 @@ export function evidenceSourceContextForPrompt(
   members: readonly { userId: string; name: string | null; email: string | null }[],
   eventId: string,
 ): string {
-  const metadata = metadataObject(sourceMetadata);
+  const metadata = recordFromUnknown(sourceMetadata);
   let senderName: string | null = null;
   let senderHandle: string | null = null;
   let conversationName: string | null = null;
@@ -188,8 +183,8 @@ export function evidenceSourceContextForPrompt(
     senderHandle = sender.email;
     conversationName = metadataString(metadata, 'subject');
   } else if (source === 'integration') {
-    const actor = metadataObject(metadata.actor);
-    const github = metadataObject(metadata.github);
+    const actor = recordFromUnknown(metadata.actor);
+    const github = recordFromUnknown(metadata.github);
     senderName =
       metadataString(actor, 'name') ??
       metadataString(actor, 'externalId') ??

@@ -1,3 +1,4 @@
+import { recordFromUnknown } from '#src/objects/row.js';
 import { stableSha256Digest } from '#src/reconciliation/stable-digest.js';
 
 export interface InlineSourceSnapshotMetadataInput {
@@ -38,12 +39,6 @@ export function payloadDigestFromMetadata(metadata: unknown): string | null {
     record.source_payload_digest,
     record.raw_payload_digest,
   );
-}
-
-function recordFromUnknown(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }
 
 function firstString(...values: unknown[]): string | null {

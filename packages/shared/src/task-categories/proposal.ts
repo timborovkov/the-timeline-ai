@@ -14,6 +14,7 @@ import {
   taskCategorySchema,
   type TaskCategory,
 } from '#src/task-categories/types.js';
+import { recordFromUnknown } from '#src/objects/row.js';
 
 export type TaskProposalClassifier = (
   packet: TaskCategoryPacket,
@@ -22,12 +23,6 @@ export type TaskProposalClassifier = (
 export type TaskProposalBatchClassifier = (
   items: readonly TaskCategoryBatchItem[],
 ) => Promise<readonly TaskCategoryBatchPrediction[]>;
-
-function recordFromUnknown(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
 
 function stampTaskProposal(
   payload: Record<string, unknown>,

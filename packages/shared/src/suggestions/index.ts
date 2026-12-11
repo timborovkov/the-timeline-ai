@@ -94,6 +94,7 @@ import {
   type ObjectScope,
   type ObjectType,
 } from '#src/objects/index.js';
+import { recordFromUnknown } from '#src/objects/row.js';
 import { suggestedProjectIsUnusedCondition } from '#src/objects/suggested-projects.js';
 import {
   MAINTAINED_RECORD_FIELDS,
@@ -1262,12 +1263,6 @@ function memberRefKeys(value: string | null): string[] {
     if (token.length >= 2) keys.push(token);
   }
   return [...new Set(keys.filter(Boolean))];
-}
-
-function recordFromUnknown(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }
 
 type ProposalRevisionSnapshot = Pick<
