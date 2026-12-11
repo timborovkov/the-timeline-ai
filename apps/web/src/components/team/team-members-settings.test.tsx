@@ -23,22 +23,22 @@ await vi.mock(
 );
 
 await vi.mock(
-  import.meta.resolve('@/components/team-forms'),
+  import.meta.resolve('@/components/team/team-forms'),
   () => ({
     InviteMemberForm: ({ canInviteAdmin }: { canInviteAdmin: boolean }) => (
       <p>Invite form: {canInviteAdmin ? 'owner' : 'admin'}</p>
     ),
   }),
-  () => import('@/components/team-forms'),
+  () => import('@/components/team/team-forms'),
 );
 
 const { cleanup, fireEvent, render, screen, within, waitFor } =
   await import('@testing-library/react');
-const { TeamMembersSettings } = await import('@/components/team-members-settings');
-const { TeamListPagination } = await import('@/components/team-list-pagination');
+const { TeamMembersSettings } = await import('@/components/team/team-members-settings');
+const { TeamListPagination } = await import('@/components/team/team-list-pagination');
 const { WorkspaceTimezoneProvider } = await import('@/components/workspace-timezone-context');
-const { PendingInvitesCard } = await import('@/components/pending-invites-card');
-const { RemovedMembersCard } = await import('@/components/removed-members-card');
+const { PendingInvitesCard } = await import('@/components/team/pending-invites-card');
+const { RemovedMembersCard } = await import('@/components/team/removed-members-card');
 
 afterEach(() => {
   cleanup();

@@ -9,7 +9,7 @@ await vi.mock(
   async () => ({ ...(await import('next/navigation')), useRouter: () => router }),
   () => import('next/navigation'),
 );
-const { BillingCheckoutStatus } = await import('@/components/billing-checkout-status');
+const { BillingCheckoutStatus } = await import('@/components/billing/billing-checkout-status');
 
 afterEach(() => {
   cleanup();

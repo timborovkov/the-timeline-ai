@@ -6,7 +6,7 @@ import { useFormStatus } from 'react-dom';
 
 import { acceptRecipientInviteAction, declineInviteAction } from '@/app/actions/invites';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
-import { CreateTeamForm } from '@/components/team-forms';
+import { CreateTeamForm } from '@/components/team/team-forms';
 import {
   Dialog,
   DialogContent,

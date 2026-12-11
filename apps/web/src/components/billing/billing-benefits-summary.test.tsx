@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {
   BillingBenefitsSummary,
   BillingUsageOverview,
-} from '@/components/billing-benefits-summary';
+} from '@/components/billing/billing-benefits-summary';
 import { WorkspaceTimezoneProvider } from '@/components/workspace-timezone-context';
 
 function fixture(planId: 'free' | 'team' | 'enterprise' = 'team', comped = false) {

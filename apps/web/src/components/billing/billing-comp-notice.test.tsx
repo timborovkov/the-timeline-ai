@@ -2,7 +2,7 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { BillingCompNotice } from '@/components/billing-comp-notice';
+import { BillingCompNotice } from '@/components/billing/billing-comp-notice';
 
 describe('BillingCompNotice', () => {
   it('states that a comp has no charge', () => {

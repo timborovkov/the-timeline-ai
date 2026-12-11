@@ -3,7 +3,7 @@ import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 
-import { TeamSupportMetadata } from '@/components/team-support-metadata';
+import { TeamSupportMetadata } from '@/components/team/team-support-metadata';
 // Test environment: happy-dom
 
 describe('TeamSupportMetadata', () => {

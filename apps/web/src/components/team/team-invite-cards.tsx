@@ -1,12 +1,12 @@
-import { PendingInvitesCard } from '@/components/pending-invites-card';
-import { RemovedMembersCard } from '@/components/removed-members-card';
 import { SettingsSection } from '@/components/section-heading';
-import { InviteMemberForm } from '@/components/team-forms';
+import { PendingInvitesCard } from '@/components/team/pending-invites-card';
+import { RemovedMembersCard } from '@/components/team/removed-members-card';
+import { InviteMemberForm } from '@/components/team/team-forms';
 import type {
   RemovedTeamMemberRow,
   TeamInviteRow,
   TeamMemberMap,
-} from '@/components/team-member-types';
+} from '@/components/team/team-member-types';
 
 export function TeamInviteCards({
   isOwner,

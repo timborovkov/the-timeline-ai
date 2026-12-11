@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useActionState } from 'react';
 
 import { resendEmailVerificationAction, type EmailVerificationState } from '@/app/actions/auth';
-import { BillingStateBanner } from '@/components/billing-state-banner';
+import { BillingStateBanner } from '@/components/billing/billing-state-banner';
 
 export type BillingRestrictionReason =
   'email_unverified' | 'free_grant_elsewhere' | 'contact_owner';

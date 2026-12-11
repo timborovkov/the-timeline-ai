@@ -1,4 +1,4 @@
-import { BillingStateBanner } from '@/components/billing-state-banner';
+import { BillingStateBanner } from '@/components/billing/billing-state-banner';
 
 export function BillingCompNotice(props: {
   planName: string;

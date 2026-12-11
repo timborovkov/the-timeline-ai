@@ -4,9 +4,9 @@ import { Users } from 'lucide-react';
 
 import { EmptyState } from '@/components/empty-state';
 import { SectionHeading } from '@/components/section-heading';
-import { TeamListPagination, useTeamListPage } from '@/components/team-list-pagination';
-import { TeamMemberListItem } from '@/components/team-member-list-item';
-import type { TeamMemberMap, TeamMemberRow } from '@/components/team-member-types';
+import { TeamListPagination, useTeamListPage } from '@/components/team/team-list-pagination';
+import { TeamMemberListItem } from '@/components/team/team-member-list-item';
+import type { TeamMemberMap, TeamMemberRow } from '@/components/team/team-member-types';
 
 export function MembersCard({
   members,

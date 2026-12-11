@@ -1,18 +1,18 @@
-import { TeamInviteCards } from '@/components/team-invite-cards';
+import { TeamInviteCards } from '@/components/team/team-invite-cards';
 import type {
   RemovedTeamMemberRow,
   TeamInviteRow,
   TeamMemberMap,
   TeamMemberRow,
-} from '@/components/team-member-types';
-import { MembersCard } from '@/components/team-members-card';
+} from '@/components/team/team-member-types';
+import { MembersCard } from '@/components/team/team-members-card';
 
 export type {
   RemovedTeamMemberRow,
   TeamInviteRow,
   TeamMemberMap,
   TeamMemberRow,
-} from '@/components/team-member-types';
+} from '@/components/team/team-member-types';
 
 export function TeamMembersSettings({
   members,

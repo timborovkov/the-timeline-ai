@@ -5,8 +5,8 @@ import { expect, vi } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { customerBillingState } from '@/components/billing-customer-state';
-import type { BillingSettingsPanelProps } from '@/components/billing-settings-panel';
+import { customerBillingState } from '@/components/billing/billing-customer-state';
+import type { BillingSettingsPanelProps } from '@/components/billing/billing-settings-panel';
 
 await vi.mock(
   import.meta.resolve('@/app/actions/auth'),
@@ -33,7 +33,7 @@ await vi.mock(
   () => import('@/app/actions/billing'),
 );
 
-const { BillingSettingsPanel } = await import('@/components/billing-settings-panel');
+const { BillingSettingsPanel } = await import('@/components/billing/billing-settings-panel');
 const { startBillingCheckout } = await import('@/app/actions/billing');
 afterEach(cleanup);
 

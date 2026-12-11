@@ -39,7 +39,7 @@ const { cleanup, render, screen, waitFor } = await import('@testing-library/reac
 const { default: userEvent } = await import('@testing-library/user-event');
 
 const { MemberRoleForm, PendingInviteActions, RemoveMemberForm } =
-  await import('./team-member-actions.js');
+  await import('../team/team-member-actions.js');
 
 beforeEach(() => {
   vi.clearAllMocks();

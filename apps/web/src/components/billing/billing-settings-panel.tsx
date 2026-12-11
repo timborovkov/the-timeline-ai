@@ -19,15 +19,18 @@ import {
   startBillingPortal,
   updateBillingSpendCap,
 } from '@/app/actions/billing';
-import { BillingBenefitsSummary } from '@/components/billing-benefits-summary';
-import { BillingCheckoutStatus } from '@/components/billing-checkout-status';
-import { BillingCompNotice } from '@/components/billing-comp-notice';
-import { BILLING_NOTICE_TITLE, customerBillingState } from '@/components/billing-customer-state';
+import { BillingBenefitsSummary } from '@/components/billing/billing-benefits-summary';
+import { BillingCheckoutStatus } from '@/components/billing/billing-checkout-status';
+import { BillingCompNotice } from '@/components/billing/billing-comp-notice';
+import {
+  BILLING_NOTICE_TITLE,
+  customerBillingState,
+} from '@/components/billing/billing-customer-state';
 import {
   BillingRestrictionNotice,
   type BillingRestrictionReason,
-} from '@/components/billing-restriction-notice';
-import { BillingStateBanner } from '@/components/billing-state-banner';
+} from '@/components/billing/billing-restriction-notice';
+import { BillingStateBanner } from '@/components/billing/billing-state-banner';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import { formatDisplayCurrency, formatDisplayPercent } from '@/lib/regional-format';
 

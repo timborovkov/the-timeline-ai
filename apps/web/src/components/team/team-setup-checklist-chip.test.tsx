@@ -28,7 +28,7 @@ await vi.mock(
 const { cleanup, render, screen } = await import('@testing-library/react');
 const { renderToStaticMarkup } = await import('react-dom/server');
 
-const { TeamSetupChecklistChip } = await import('./team-setup-checklist-chip.js');
+const { TeamSetupChecklistChip } = await import('../team/team-setup-checklist-chip.js');
 
 beforeEach(() => {
   vi.clearAllMocks();

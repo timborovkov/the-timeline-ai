@@ -80,7 +80,7 @@ await vi.mock(
 const { cleanup, render, screen, within } = await import('@testing-library/react');
 
 const { InboundEmailWhitelistForm, InviteMemberForm, TeamExportPanel, TeamTimezoneForm } =
-  await import('./team-forms.js');
+  await import('../team/team-forms.js');
 
 beforeEach(() => {
   cleanup();

@@ -6,11 +6,14 @@ import {
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { BillingUsageOverview } from '@/components/billing-benefits-summary';
-import { BILLING_NOTICE_TITLE, customerBillingState } from '@/components/billing-customer-state';
-import { BillingRestrictionNotice } from '@/components/billing-restriction-notice';
-import { BillingStateBanner } from '@/components/billing-state-banner';
-import { BillingUsageSummary } from '@/components/billing-usage-summary';
+import { BillingUsageOverview } from '@/components/billing/billing-benefits-summary';
+import {
+  BILLING_NOTICE_TITLE,
+  customerBillingState,
+} from '@/components/billing/billing-customer-state';
+import { BillingRestrictionNotice } from '@/components/billing/billing-restriction-notice';
+import { BillingStateBanner } from '@/components/billing/billing-state-banner';
+import { BillingUsageSummary } from '@/components/billing/billing-usage-summary';
 import { PageHeader } from '@/components/page-header';
 import { RegionalDate } from '@/components/regional-date';
 import { Button } from '@/components/ui/button';

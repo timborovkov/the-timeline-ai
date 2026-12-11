@@ -25,7 +25,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ComponentProps } from 'react';
 
-import { BillingSettingsPanel } from '@/components/billing-settings-panel';
+import { BillingSettingsPanel } from '@/components/billing/billing-settings-panel';
 import { CopyableTextField } from '@/components/copyable-text-field';
 import {
   DigestDestinationsForm,
@@ -36,16 +36,16 @@ import { WorkStylePreference } from '@/components/onboarding/work-style-preferen
 import { PageHeader } from '@/components/page-header';
 import { SettingsSection } from '@/components/section-heading';
 import { SettingsNav } from '@/components/settings-nav';
-import { TeamDeletionForm } from '@/components/team-deletion-form';
+import { TeamDeletionForm } from '@/components/team/team-deletion-form';
 import {
   InboundEmailPlaceholderNotice,
   InboundEmailWhitelistForm,
   RenameTeamForm,
   TeamTimezoneForm,
   TeamExportPanel,
-} from '@/components/team-forms';
-import { TeamMembersSettings } from '@/components/team-members-settings';
-import { TeamSupportMetadata } from '@/components/team-support-metadata';
+} from '@/components/team/team-forms';
+import { TeamMembersSettings } from '@/components/team/team-members-settings';
+import { TeamSupportMetadata } from '@/components/team/team-support-metadata';
 import { VisibilityDefaultSettings } from '@/components/visibility-default-settings';
 import { requirePageScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';

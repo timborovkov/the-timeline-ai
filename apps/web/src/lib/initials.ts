@@ -1,7 +1,7 @@
 /**
  * Compute up-to-two-letter initials for an avatar monogram.
  *
- * Single source of truth for [team-switcher.tsx](../components/team-switcher.tsx)
+ * Single source of truth for [team-switcher.tsx](../components/team/team-switcher.tsx)
  * and [timeline-list.tsx](../components/timeline-list.tsx) so the two surfaces
  * can't drift on edge cases.
  *

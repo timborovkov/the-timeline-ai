@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { expect } from '@timeline/test-support';
 import { afterEach, it } from 'bun:test';
 
-import { TeamValueNudge } from '@/components/team-value-nudge';
+import { TeamValueNudge } from '@/components/team/team-value-nudge';
 
 afterEach(() => {
   cleanup();

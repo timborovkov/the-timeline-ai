@@ -4,7 +4,7 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { BillingUsageSummary } from '@/components/billing-usage-summary';
+import { BillingUsageSummary } from '@/components/billing/billing-usage-summary';
 
 const capacityUsage: PlanCapacityUsageRow[] = [
   { kind: 'agent_turns', label: 'Ask turns', used: 12, limit: 100 },

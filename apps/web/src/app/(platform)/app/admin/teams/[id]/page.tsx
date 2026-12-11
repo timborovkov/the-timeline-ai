@@ -25,7 +25,7 @@ import {
   AdminMembershipForm,
 } from '@/components/platform-admin-forms';
 import { PlatformWorkspaceSharing } from '@/components/platform-workspace-sharing';
-import { TeamDeletionForm } from '@/components/team-deletion-form';
+import { TeamDeletionForm } from '@/components/team/team-deletion-form';
 import { db } from '@/lib/db';
 import { requireAdmin } from '@/lib/platform-admin';
 export default async function AdminTeamPage({

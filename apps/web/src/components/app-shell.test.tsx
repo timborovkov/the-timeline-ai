@@ -100,11 +100,11 @@ await vi.mock(
 );
 
 await vi.mock(
-  import.meta.resolve('@/components/team-setup-checklist-chip'),
+  import.meta.resolve('@/components/team/team-setup-checklist-chip'),
   () => ({
     TeamSetupChecklistChip: () => null,
   }),
-  () => import('@/components/team-setup-checklist-chip'),
+  () => import('@/components/team/team-setup-checklist-chip'),
 );
 
 await vi.mock(

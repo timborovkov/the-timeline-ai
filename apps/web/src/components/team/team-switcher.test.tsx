@@ -19,16 +19,16 @@ await vi.mock(
   () => import('@/lib/notify'),
 );
 await vi.mock(
-  import.meta.resolve('@/components/team-forms'),
+  import.meta.resolve('@/components/team/team-forms'),
   () => ({
     CreateTeamForm: () => <div>Create team form</div>,
   }),
-  () => import('@/components/team-forms'),
+  () => import('@/components/team/team-forms'),
 );
 
 const { cleanup, render, screen, waitFor } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
-const { TeamSwitcher } = await import('@/components/team-switcher');
+const { TeamSwitcher } = await import('@/components/team/team-switcher');
 
 afterEach(() => {
   cleanup();

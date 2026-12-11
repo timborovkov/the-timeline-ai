@@ -55,15 +55,15 @@ const fakes = vi.hoisted(() => ({
 }));
 
 await vi.mock(
-  import.meta.resolve('@/components/team-value-nudge'),
+  import.meta.resolve('@/components/team/team-value-nudge'),
   () => ({ TeamValueNudge: () => <p>Optional Team suggestion</p> }),
-  () => import('@/components/team-value-nudge'),
+  () => import('@/components/team/team-value-nudge'),
 );
 
 await vi.mock(
-  import.meta.resolve('@/components/billing-restriction-notice'),
+  import.meta.resolve('@/components/billing/billing-restriction-notice'),
   () => ({ BillingRestrictionNotice: ({ reason }: { reason: string }) => <p>{reason}</p> }),
-  () => import('@/components/billing-restriction-notice'),
+  () => import('@/components/billing/billing-restriction-notice'),
 );
 await vi.mock(
   import.meta.resolve('next/navigation'),
