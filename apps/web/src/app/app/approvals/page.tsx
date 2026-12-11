@@ -15,6 +15,11 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { requirePageScope } from '@/lib/action-scope';
 import { SUGGESTIONS_PAGE_SIZE } from '@/lib/collection-page-sizes';
+import {
+  advanceFirstRunOnVisit,
+  isGuidedFirstRunPhase,
+  readFirstRunOnVisit,
+} from '@/lib/first-run-visit';
 import { guidedApprovalItemIds } from '@/lib/guided-approval-items';
 import { isActionableSuggestionStatus } from '@/lib/suggestion-status';
 import { serializeSuggestionBundle } from '@/lib/suggestions';
@@ -57,14 +62,10 @@ interface PageProps {
   searchParams: Promise<{ status?: string; boardId?: string; project?: string; decision?: string }>;
 }
 
-const GUIDED_APPROVAL_PHASES = new Set(['ask', 'approve', 'record']);
-
 async function loadGuidedApprovals(scope: ReturnType<typeof withTeam>): Promise<boolean> {
-  const firstRun = await scope.onboarding.getFirstRun().catch(() => null);
-  if (firstRun && (firstRun.phase === 'ask' || firstRun.phase === 'record')) {
-    await scope.onboarding.setFirstRunPhase('approve');
-  }
-  return Boolean(firstRun && GUIDED_APPROVAL_PHASES.has(firstRun.phase));
+  const firstRun = await readFirstRunOnVisit(scope, 'approve');
+  await advanceFirstRunOnVisit(scope, firstRun, 'approve');
+  return Boolean(firstRun && isGuidedFirstRunPhase(firstRun.phase));
 }
 
 function approvalsSubtitle(guided: boolean): string {

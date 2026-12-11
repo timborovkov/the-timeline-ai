@@ -33,6 +33,11 @@ import { chatSessionLabel } from '@/lib/chat-session-list';
 import { CHAT_SESSIONS_PAGE_SIZE } from '@/lib/collection-page-sizes';
 import { db } from '@/lib/db';
 import { displayObjectLabel } from '@/lib/display-labels';
+import {
+  advanceFirstRunOnVisit,
+  isGuidedFirstRunPhase,
+  readFirstRunOnVisit,
+} from '@/lib/first-run-visit';
 
 export const metadata: Metadata = {
   title: 'Chat',
@@ -283,14 +288,14 @@ function starterContextTrail(sources: FirstRunSource[]): ChatContextRef[] {
 }
 
 async function loadGuidedAsk(scope: ReturnType<typeof withTeam>) {
-  const firstRun = await scope.onboarding.getFirstRun().catch(() => null);
-  if (!firstRun || !['record', 'ask', 'approve'].includes(firstRun.phase)) return null;
+  const firstRun = await readFirstRunOnVisit(scope, 'ask');
+  if (!firstRun || !isGuidedFirstRunPhase(firstRun.phase)) return null;
   // The record reader filters sources by item visibility; persisted capture IDs alone
   // are not authorization to attach a document or event to chat.
   const record = await scope.onboarding.getFirstRunRecord();
   const contextTrail = starterContextTrail(record?.sources ?? []);
   if (contextTrail.length === 0) return null;
-  if (firstRun.phase === 'record') await scope.onboarding.setFirstRunPhase('ask');
+  await advanceFirstRunOnVisit(scope, firstRun, 'ask');
   return {
     path: firstRun.starterPath,
     question: prefilledAskQuestion({

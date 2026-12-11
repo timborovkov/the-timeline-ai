@@ -1302,6 +1302,9 @@
   "apps/web/src/lib/first-run-status.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/first-run-visit.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/offset-page.test.ts": {
     "group": "unit"
   },
