@@ -10,7 +10,7 @@ import {
 } from '@timeline/shared/citation';
 import { truncateFilenameMiddle } from '@timeline/shared/documents/presentation';
 import type * as objects from '@timeline/shared/objects/types';
-import { dateOnlyDueDateKey, localDateFromInstant, presentDueDate } from '@timeline/shared/time';
+import { localDateFromInstant, presentDueDate } from '@timeline/shared/time';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -95,19 +95,19 @@ import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions'
 import { ShowMoreList } from '@/components/ui/show-more-list';
 import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
 import { readJson } from '@/lib/api-response';
-import {
-  displayText,
-  formatDisplayDate,
-  formatDisplayDateTime,
-  parseDisplayDate,
-} from '@/lib/display-dates';
+import { displayText, formatDisplayDate } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
 import { notifyAction } from '@/lib/notify';
-import { formatTaskCategoryChangeValue } from '@/lib/object-change-format';
+import {
+  changeFieldLabel,
+  formatChangeValue,
+  normalizeAliases,
+  parseAliases,
+} from '@/lib/object-change-format';
 import { statusOptionsForType } from '@/lib/object-status-options';
 import { displayObjectTitle } from '@/lib/object-title';
 import { queryKeys } from '@/lib/query-keys';
-import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
+import { formatDisplayNumber } from '@/lib/regional-format';
 import { relationshipDisplayLabel } from '@/lib/relationship-display-label';
 import { statusLabel } from '@/lib/status-labels';
 import { TASK_STATUS_COLUMNS, taskDisplayStatus } from '@/lib/task-statuses';
@@ -2923,8 +2923,8 @@ function ObjectRecentChangeItem({
         </span>
       </div>
       <div className={`mt-0.5 break-words ${DETAIL_META_CLASS}`}>
-        {formatValue(change.previousValue, change.field, region)} →{' '}
-        {formatValue(change.newValue, change.field, region)}
+        {formatChangeValue(change.previousValue, change.field, region)} →{' '}
+        {formatChangeValue(change.newValue, change.field, region)}
       </div>
       <div className={`mt-0.5 flex items-center justify-between ${DETAIL_META_CLASS}`}>
         <span>
@@ -3008,78 +3008,4 @@ function toDateOrNull(value: unknown): Date | null {
 function toLocalInputValue(value: unknown, timezone: string): string {
   const d = toDateOrNull(value);
   return d ? (presentDueDate(d, { timezone }).dateKey ?? '') : '';
-}
-
-function formatValue(value: unknown, field: string, region: RegionalFormat): string {
-  const category = formatTaskCategoryChangeValue(field, value);
-  if (category !== null) return category;
-  if (value === null || value === undefined) return '∅';
-  if (field === 'dueAt' && (typeof value === 'string' || value instanceof Date)) {
-    const source = typeof value === 'string' ? value : parseDisplayDate(value)?.toISOString();
-    const day = source && dateOnlyDueDateKey(source);
-    return day ? formatDisplayDate(day, region) : formatDisplayDateTime(value, region);
-  }
-  if (typeof value === 'string') {
-    return field === 'plannedDate' ? formatDisplayDate(value, region) : displayText(value, region);
-  }
-  if (Array.isArray(value)) return value.map((item) => formatValue(item, field, region)).join(', ');
-  if (value instanceof Date) return formatDisplayDateTime(value, region);
-  if (typeof value === 'object') return summarizeObjectValue(value as Record<string, unknown>);
-  if (typeof value === 'number')
-    return formatDisplayNumber(value, region.locale, { maximumSignificantDigits: 21 });
-  if (typeof value === 'boolean' || typeof value === 'bigint') return String(value);
-  return 'updated';
-}
-
-function changeFieldLabel(field: string): string {
-  const labels: Record<string, string> = {
-    __create__: 'Created',
-    __archive__: 'Archived',
-    __merge__: 'Merge',
-    __merged_from__: 'Merged from',
-    canonicalName: 'Name',
-    aliases: 'Aliases',
-    dueAt: 'Due date',
-    plannedDate: 'Planned date',
-    taskCategory: 'Category',
-    ownerUserId: 'Owner',
-    assigneeUserId: 'Assignee',
-  };
-  return labels[field] ?? field.replace(/([a-z])([A-Z])/g, '$1 $2');
-}
-
-function parseAliases(value: string, canonicalName: string): string[] {
-  const seen = new Set<string>();
-  const canonical = canonicalName.trim().toLocaleLowerCase();
-  return value
-    .split(/[,\n]/)
-    .map((alias) => alias.trim())
-    .filter((alias) => {
-      if (!alias || alias.toLocaleLowerCase() === canonical) return false;
-      const key = alias.toLocaleLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-}
-
-function normalizeAliases(value: unknown): string[] {
-  if (Array.isArray(value)) {
-    return value.flatMap((item) => (typeof item === 'string' && item.trim() ? [item.trim()] : []));
-  }
-  if (typeof value === 'string') return parseAliases(value, '');
-  return [];
-}
-
-function summarizeObjectValue(value: Record<string, unknown>): string {
-  const name = typeof value.canonicalName === 'string' ? value.canonicalName : null;
-  const type = typeof value.type === 'string' ? value.type : null;
-  if (name && type) return `${displayText(name)} (${displayText(type)})`;
-  if (name) return displayText(name);
-  const aliases = normalizeAliases(value.aliases);
-  if (aliases.length > 0)
-    return `aliases: ${aliases.map((alias) => displayText(alias)).join(', ')}`;
-  const mergedIds = Array.isArray(value.merged_entity_ids) ? value.merged_entity_ids.length : 0;
-  if (mergedIds > 0) return `${mergedIds} merged object${mergedIds === 1 ? '' : 's'}`;
-  return 'updated details';
 }

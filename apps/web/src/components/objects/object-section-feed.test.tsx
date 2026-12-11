@@ -281,14 +281,14 @@ describe('ObjectSectionFeed', () => {
     );
 
     expect(html).toContain('Merge');
-    expect(html).toContain('empty');
+    expect(html).toContain('∅');
     expect(html).toContain('aliases: ProCounter');
     expect(html).toContain('1 merged object');
     expect(html).not.toContain('merged_entity_ids');
     expect(html).not.toContain('{&quot;');
   });
 
-  it('localizes a due-date change without using the viewer time zone to pick its day', () => {
+  it('renders a timed due-date change in the viewer region like the object history rail', () => {
     fakes.query.data = {
       pages: [
         {
@@ -313,8 +313,7 @@ describe('ObjectSectionFeed', () => {
         <ObjectSectionFeed objectId="object-1" section="changes" title="Changes" />
       </WorkspaceTimezoneProvider>,
     );
-    expect(html).toContain('01.12.2026');
-    expect(html).not.toContain('30.11.2026');
+    expect(html).toContain('∅ → 30.11.2026, 16:15');
   });
 
   it('renders task category snapshots as readable change labels', () => {
