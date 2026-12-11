@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 
 import { DiagnosticReportForm, DeleteDiagnosticReport } from '@/components/diagnostic-report-form';
+import { OffsetPageNav } from '@/components/offset-pagination';
 import { PageHeader } from '@/components/page-header';
 import { RegionalDate } from '@/components/regional-date';
 import { resolveScope } from '@/lib/action-scope';
@@ -82,18 +83,14 @@ export default async function DiagnosticReportsPage({
             </li>
           ))}
         </ul>
-        <nav aria-label="Report pages" className="flex gap-4 text-sm">
-          {page > 1 && (
-            <Link className="underline" href={`/app/diagnostics?page=${page - 1}`}>
-              Newer reports
-            </Link>
-          )}
-          {reports.length > DIAGNOSTIC_PAGE_SIZE && (
-            <Link className="underline" href={`/app/diagnostics?page=${page + 1}`}>
-              Older reports
-            </Link>
-          )}
-        </nav>
+        <OffsetPageNav
+          label="Report pages"
+          page={page}
+          hasNext={reports.length > DIAGNOSTIC_PAGE_SIZE}
+          href={(target) => `/app/diagnostics?page=${target}`}
+          previousLabel="Newer reports"
+          nextLabel="Older reports"
+        />
       </section>
     </div>
   );

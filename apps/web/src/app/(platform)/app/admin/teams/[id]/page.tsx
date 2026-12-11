@@ -4,7 +4,11 @@ import {
   listPlatformAudit,
   type PlatformActor,
 } from '@timeline/shared/platform-admin';
-import { directoryPage, type DirectoryOptions } from '@timeline/shared/platform-admin';
+import {
+  directoryPage,
+  PLATFORM_DIRECTORY_PAGE_SIZE,
+  type DirectoryOptions,
+} from '@timeline/shared/platform-admin';
 import { listTeamRetentionHolds } from '@timeline/shared/team-lifecycle';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -232,27 +236,29 @@ function TeamMembers({
       <p className="text-sm">Connected sources: {team.integrationCount}</p>
       {!team.deletionStartedAt && <AdminMembershipFilters options={options} />}
       {team.members.length === 0 && <p className="text-sm text-fg-muted">No members.</p>}
-      {(team.deletionStartedAt ? [] : team.members).slice(0, 50).map((m) => (
-        <div key={m.id} className="space-y-3 rounded-md border border-border p-4">
-          <Link className="font-medium hover:underline" href={`/app/admin/users/${m.id}`}>
-            {m.name ?? m.email}
-          </Link>
-          <p className="text-sm text-fg-muted">
-            {m.email} · {m.role} ·{' '}
-            {m.removedAt ? 'Removed' : m.suspendedAt ? 'Suspended' : 'Active'}
-          </p>
-          <CopyableTextField id={`member-${m.id}`} label="User ID" value={m.id} />
-          {!m.removedAt && m.id !== actor.userId && (
-            <AdminImpersonateForm teamId={id} userId={m.id} />
-          )}{' '}
-          {!m.removedAt && m.role !== 'owner' && (
-            <AdminMembershipForm teamId={id} userId={m.id} role={m.role} />
-          )}
-        </div>
-      ))}
+      {(team.deletionStartedAt ? [] : team.members)
+        .slice(0, PLATFORM_DIRECTORY_PAGE_SIZE)
+        .map((m) => (
+          <div key={m.id} className="space-y-3 rounded-md border border-border p-4">
+            <Link className="font-medium hover:underline" href={`/app/admin/users/${m.id}`}>
+              {m.name ?? m.email}
+            </Link>
+            <p className="text-sm text-fg-muted">
+              {m.email} · {m.role} ·{' '}
+              {m.removedAt ? 'Removed' : m.suspendedAt ? 'Suspended' : 'Active'}
+            </p>
+            <CopyableTextField id={`member-${m.id}`} label="User ID" value={m.id} />
+            {!m.removedAt && m.id !== actor.userId && (
+              <AdminImpersonateForm teamId={id} userId={m.id} />
+            )}{' '}
+            {!m.removedAt && m.role !== 'owner' && (
+              <AdminMembershipForm teamId={id} userId={m.id} role={m.role} />
+            )}
+          </div>
+        ))}
       <AdminPagination
         page={directoryPage(options.page)}
-        hasNext={team.members.length > 50}
+        hasNext={team.members.length > PLATFORM_DIRECTORY_PAGE_SIZE}
         options={options}
       />
     </section>
