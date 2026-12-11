@@ -17,11 +17,11 @@ import {
 } from '@/components/objects/object-detail-type';
 import { ShowMoreList } from '@/components/ui/show-more-list';
 import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useObjectSectionQuery } from '@/hooks/use-paginated-queries';
 import { displayText, formatDisplayDateTime } from '@/lib/display-dates';
 import { formatTaskCategoryChangeValue } from '@/lib/object-change-format';
 import type { RegionalFormat } from '@/lib/regional-format';
 import { statusLabel } from '@/lib/status-labels';
-import { useObjectSectionQuery } from '@/lib/use-paginated-queries';
 import { cn } from '@/lib/utils';
 
 const SECTION_PREVIEW_COUNT = 3;

@@ -1,12 +1,10 @@
 import * as integrationsLib from '@timeline/shared/integrations';
-import { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { publicApiErrorResponse } from '@/lib/public-error';
+import { withRouteScope } from '@/lib/route-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,12 +20,6 @@ const resourcesSchema = z.object({
     }),
   ),
 });
-
-async function resolveScope(userId: string) {
-  const { active } = await resolveActiveTeam(userId);
-  if (!active) return null;
-  return { active, scope: withTeam(db, active.teamId, userId) };
-}
 
 function serializeConnection(connection: {
   id: string;
@@ -59,11 +51,10 @@ export async function GET(
   req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const [{ id }, resolved] = await Promise.all([ctx.params, resolveScope(session.user.id)]);
-  if (!resolved) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-  const { scope } = resolved;
+  const { id } = await ctx.params;
+  const got = await withRouteScope();
+  if (got instanceof Response) return got;
+  const { scope } = got;
   const connection = await scope.integrations.getOwnedProviderConnection(id);
   if (!connection) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   const tokens = await scope.integrations.getProviderConnectionTokens(id);
@@ -117,11 +108,10 @@ export async function PUT(
   req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const [{ id }, resolved] = await Promise.all([ctx.params, resolveScope(session.user.id)]);
-  if (!resolved) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-  const { scope } = resolved;
+  const { id } = await ctx.params;
+  const got = await withRouteScope();
+  if (got instanceof Response) return got;
+  const { scope } = got;
   const connection = await scope.integrations.getOwnedProviderConnection(id);
   if (!connection) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   const parsed = resourcesSchema.safeParse(await req.json());

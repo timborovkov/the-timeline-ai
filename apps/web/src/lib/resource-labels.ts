@@ -32,10 +32,6 @@ export function resourceKindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind.replace(/[._]/g, ' ');
 }
 
-export function resourceDisplayName(resource: ProviderResourceLike): string {
-  return resource.label || resource.externalId;
-}
-
 export function shareDisplayName(share: ResourceShareLike): string {
   return share.externalLabel ?? share.externalId;
 }

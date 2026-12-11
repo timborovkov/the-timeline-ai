@@ -1,7 +1,5 @@
 /** Dedicated Enterprise enquiry form — separate from general `/help/support`. */
 
-export const ENTERPRISE_ENQUIRY_PATH = '/contact/enterprise';
-
 export const ENTERPRISE_TEAM_SIZES = [
   { value: '1_10', label: '1–10' },
   { value: '11_50', label: '11–50' },
@@ -57,10 +55,6 @@ export interface EnterpriseEnquiryPrefill {
   manualScans?: string;
   /** Comma-separated topic values from the referring CTA. */
   topics?: string;
-}
-
-export interface BuildEnterpriseEnquiryHrefInput extends EnterpriseEnquiryPrefill {
-  selectedTopics?: readonly EnterpriseTopic[];
 }
 
 function boundedParam(value: string | null | undefined, max = 64): string | undefined {
@@ -124,22 +118,6 @@ export function formatEnterprisePricingContext(prefill: EnterpriseEnquiryPrefill
   }
   if (prefill.topics) parts.push(`topics=${prefill.topics}`);
   return parts.length > 0 ? parts.join(', ') : null;
-}
-
-export function buildEnterpriseEnquiryHref(input: BuildEnterpriseEnquiryHrefInput = {}): string {
-  const { selectedTopics, ...prefill } = input;
-  const params = new URLSearchParams();
-  for (const key of PRICING_CONTEXT_KEYS) {
-    const value = prefill[key]?.trim();
-    if (value) params.set(key, value);
-  }
-  const topics =
-    selectedTopics && selectedTopics.length > 0
-      ? selectedTopics
-      : parseEnterpriseTopicPrefill(prefill);
-  if (topics.length > 0) params.set('topics', topics.join(','));
-  const query = params.toString();
-  return query ? `${ENTERPRISE_ENQUIRY_PATH}?${query}` : ENTERPRISE_ENQUIRY_PATH;
 }
 
 export function enterpriseTeamSizeLabel(value: EnterpriseTeamSize): string {

@@ -1,14 +1,12 @@
 import { conversationReviews, rawEvents } from '@timeline/db';
 import * as conversationReview from '@timeline/shared/conversation-review';
-import { withTeam } from '@timeline/shared/team-scope';
 import { and, desc, eq, isNotNull, lt, or, type SQL, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { requireRedisQueue } from '@/lib/queue';
+import { withRouteScope } from '@/lib/route-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -239,16 +237,9 @@ async function collectCandidates(args: {
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-  const scope = withTeam(db, active.teamId, session.user.id);
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
+  const got = await withRouteScope({ role: 'admin' });
+  if (got instanceof Response) return got;
+  const { teamId } = got;
 
   let body: unknown = {};
   const text = await req.text();
@@ -266,7 +257,7 @@ export async function POST(req: Request): Promise<Response> {
   const since = new Date(Date.now() - parsed.data.windowDays * 24 * 60 * 60 * 1000);
   const requestedAt = new Date();
   const { scanned, conversations } = await collectCandidates({
-    teamId: active.teamId,
+    teamId,
     since,
     source: parsed.data.source,
   });

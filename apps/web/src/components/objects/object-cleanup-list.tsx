@@ -36,10 +36,11 @@ import { ItemActionGroup } from '@/components/ui/item-actions';
 import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
 import { displayText } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
+import { capitalizeLabel } from '@/lib/humanize';
 import { toDateOrNull } from '@/lib/iso-timestamp';
 import { notifyAction } from '@/lib/notify';
 import { MAX_OBJECT_MERGE_SELECTION, objectMergeHref } from '@/lib/object-merge';
-import { statusOptionsForType } from '@/lib/object-status-options';
+import { displayStatusForType, statusOptionsForType } from '@/lib/object-status-options';
 import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
 
@@ -404,10 +405,6 @@ function objectFieldLabel(key: ObjectEditableKey): string {
   return key;
 }
 
-function capitalizeLabel(value: string): string {
-  return value.slice(0, 1).toUpperCase() + value.slice(1);
-}
-
 function sameObjectFieldValue(left: ObjectEditableValue, right: ObjectEditableValue): boolean {
   if (left instanceof Date || right instanceof Date) {
     return (
@@ -450,7 +447,7 @@ function ObjectCollectionItem({
       : serverValue;
   }
 
-  const status = String(effectiveValue('status'));
+  const status = displayStatusForType(object.type, String(effectiveValue('status')));
   const priority = effectiveValue('priority') as number | null;
   const dueAt = effectiveValue('dueAt') as Date | null;
 

@@ -21,7 +21,7 @@ await vi.mock(
   () => import('next/navigation'),
 );
 await vi.mock(
-  import.meta.resolve('@/lib/use-paginated-queries'),
+  import.meta.resolve('@/hooks/use-paginated-queries'),
   () => ({
     useFinishedJobsInfiniteQuery: () => ({
       data: undefined,
@@ -42,7 +42,7 @@ await vi.mock(
       refetch: vi.fn(),
     }),
   }),
-  () => import('@/lib/use-paginated-queries'),
+  () => import('@/hooks/use-paginated-queries'),
 );
 await vi.mock(
   import.meta.resolve('@timeline/shared/team-scope'),

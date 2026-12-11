@@ -4,37 +4,39 @@ import { useCallback, useEffect, useReducer } from 'react';
 
 import { searchObjectsAction } from '@/app/actions/objects';
 
-export interface CompanyOption {
+export interface ObjectSearchOption {
   id: string;
   label: string;
 }
 
-export type CompanySearchStatus = 'idle' | 'loading' | 'success' | 'error';
+export type ObjectSearchStatus = 'idle' | 'loading' | 'success' | 'error';
 
-interface CompanySearchState {
+type SearchableObjectType = 'company' | 'project';
+
+interface ObjectSearchState {
   query: string;
-  companies: CompanyOption[];
+  options: ObjectSearchOption[];
   requestId: number;
-  status: CompanySearchStatus;
+  status: ObjectSearchStatus;
 }
 
-type CompanySearchAction =
+type ObjectSearchAction =
   | { type: 'queryChanged'; query: string }
   | { type: 'retry' }
-  | { type: 'requestSucceeded'; requestId: number; companies: CompanyOption[] }
+  | { type: 'requestSucceeded'; requestId: number; options: ObjectSearchOption[] }
   | { type: 'requestFailed'; requestId: number };
 
-const initialState: CompanySearchState = {
+const initialState: ObjectSearchState = {
   query: '',
-  companies: [],
+  options: [],
   requestId: 0,
   status: 'idle',
 };
 
-function companySearchReducer(
-  state: CompanySearchState,
-  action: CompanySearchAction,
-): CompanySearchState {
+function objectSearchReducer(
+  state: ObjectSearchState,
+  action: ObjectSearchAction,
+): ObjectSearchState {
   switch (action.type) {
     case 'queryChanged':
       return beginSearch(state, action.query);
@@ -42,32 +44,33 @@ function companySearchReducer(
       return beginSearch(state, state.query);
     case 'requestSucceeded':
       return action.requestId === state.requestId
-        ? { ...state, companies: action.companies, status: 'success' }
+        ? { ...state, options: action.options, status: 'success' }
         : state;
     case 'requestFailed':
       return action.requestId === state.requestId
-        ? { ...state, companies: [], status: 'error' }
+        ? { ...state, options: [], status: 'error' }
         : state;
   }
 }
 
-function beginSearch(state: CompanySearchState, query: string): CompanySearchState {
+function beginSearch(state: ObjectSearchState, query: string): ObjectSearchState {
   return {
     query,
-    companies: [],
+    options: [],
     requestId: state.requestId + 1,
     status: query.trim().length < 2 ? 'idle' : 'loading',
   };
 }
 
-export function useCompanySearch(): {
+/** Debounced workspace search for one object type; responses to superseded queries are ignored. */
+export function useObjectSearch(type: SearchableObjectType): {
   query: string;
   setQuery: (query: string) => void;
-  companies: CompanyOption[];
-  status: CompanySearchStatus;
+  options: ObjectSearchOption[];
+  status: ObjectSearchStatus;
   retry: () => void;
 } {
-  const [state, dispatch] = useReducer(companySearchReducer, initialState);
+  const [state, dispatch] = useReducer(objectSearchReducer, initialState);
 
   const setQuery = useCallback((query: string) => {
     dispatch({ type: 'queryChanged', query });
@@ -84,14 +87,14 @@ export function useCompanySearch(): {
     const requestId = state.requestId;
     let active = true;
     const timer = setTimeout(() => {
-      void searchObjectsAction({ query: normalized, type: 'company' })
+      void searchObjectsAction({ query: normalized, type })
         .then((result) => {
           if (!active) return;
           dispatch({
             type: 'requestSucceeded',
             requestId,
-            companies: result.results.flatMap((row) =>
-              row.type === 'company' ? [{ id: row.id, label: row.canonicalName }] : [],
+            options: result.results.flatMap((row) =>
+              row.type === type ? [{ id: row.id, label: row.canonicalName }] : [],
             ),
           });
         })
@@ -104,12 +107,12 @@ export function useCompanySearch(): {
       active = false;
       clearTimeout(timer);
     };
-  }, [state.query, state.requestId, state.status]);
+  }, [state.query, state.requestId, state.status, type]);
 
   return {
     query: state.query,
     setQuery,
-    companies: state.companies,
+    options: state.options,
     status: state.status,
     retry,
   };

@@ -1,11 +1,8 @@
-import { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
 import { publicApiErrorResponse } from '@/lib/public-error';
+import { withRouteScope } from '@/lib/route-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,23 +11,13 @@ const bodySchema = z.object({
   linkedObjectId: z.uuid().nullable(),
 });
 
-async function resolveScope(userId: string) {
-  const { active } = await resolveActiveTeam(userId);
-  if (!active) return null;
-  return { scope: withTeam(db, active.teamId, userId) };
-}
-
 export async function PATCH(
   req: Request,
   ctx: { params: Promise<{ id: string; selectionId: string }> },
 ): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const [{ id, selectionId }, resolved] = await Promise.all([
-    ctx.params,
-    resolveScope(session.user.id),
-  ]);
-  if (!resolved) return NextResponse.json({ error: 'no_team' }, { status: 400 });
+  const { id, selectionId } = await ctx.params;
+  const got = await withRouteScope();
+  if (got instanceof Response) return got;
   const parsed = bodySchema.safeParse(await req.json());
   if (!parsed.success) {
     return NextResponse.json(
@@ -39,7 +26,7 @@ export async function PATCH(
     );
   }
   try {
-    await resolved.scope.integrations.setSelectionLinkedObject(
+    await got.scope.integrations.setSelectionLinkedObject(
       id,
       selectionId,
       parsed.data.linkedObjectId,

@@ -1202,9 +1202,6 @@
   "apps/web/src/components/work/work-queue-row.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/hooks/use-project-search.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/lib/active-team-cookie-migration.test.ts": {
     "group": "unit"
   },
@@ -1260,9 +1257,6 @@
   "apps/web/src/lib/chat-session-list.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/lib/chat-tool-selection.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/lib/chat-view.test.ts": {
     "group": "unit"
   },
@@ -1279,9 +1273,6 @@
     "group": "unit"
   },
   "apps/web/src/lib/connections.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/lib/default-team.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/display-dates.test.ts": {
@@ -1321,9 +1312,6 @@
     "group": "unit"
   },
   "apps/web/src/lib/google-drive-limited-use.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/lib/handoff-provenance.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/help-content.test.ts": {
@@ -1404,9 +1392,6 @@
   "apps/web/src/lib/plan-intent-prompt.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/lib/processing-health.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/lib/project-filter-options.test.ts": {
     "group": "unit"
   },
@@ -1471,9 +1456,6 @@
   "apps/web/src/lib/pwa-splash.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/lib/reconcile-jobs.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/lib/request-body.test.ts": {
     "group": "unit"
   },
@@ -1534,9 +1516,6 @@
   "apps/web/src/lib/team-rename.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/lib/telegram-bot-provision.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/lib/timeline-controls.test.ts": {
     "group": "unit"
   },
@@ -1551,12 +1530,6 @@
   },
   "apps/web/src/lib/turnstile.test.ts": {
     "group": "unit"
-  },
-  "apps/web/src/lib/use-hydrated.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/lib/use-onboarding-checklist-query.test.tsx": {
-    "group": "dom"
   },
   "apps/web/src/lib/ux-errors.test.ts": {
     "group": "unit"
@@ -2638,5 +2611,32 @@
   },
   "apps/web/src/app/api/webhooks/google-calendar/route.test.ts": {
     "group": "integration"
+  },
+  "apps/web/src/lib/object-status-options.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/hooks/use-object-search.test.tsx": {
+    "group": "dom"
+  },
+  "apps/web/src/hooks/use-hydrated.test.tsx": {
+    "group": "dom"
+  },
+  "apps/web/src/hooks/use-onboarding-checklist-query.test.tsx": {
+    "group": "dom"
+  },
+  "apps/web/scripts/telegram-bot-provision.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/app/api/chat/chat-tool-selection.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/app/api/chat/handoff-provenance.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/app/api/health/operations/processing-health.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/app/api/cron/reconcile/reconcile-jobs.test.ts": {
+    "group": "unit"
   }
 }

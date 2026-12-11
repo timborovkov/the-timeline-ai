@@ -9,9 +9,9 @@ const fakes = vi.hoisted(() => ({
 }));
 
 await vi.mock(
-  import.meta.resolve('@/lib/reconcile-jobs'),
+  import.meta.resolve('@/app/api/cron/reconcile/reconcile-jobs'),
   () => ({ reconcileOrphanedJobs: fakes.reconcile }),
-  () => import('@/lib/reconcile-jobs'),
+  () => import('@/app/api/cron/reconcile/reconcile-jobs'),
 );
 await vi.mock(
   import.meta.resolve('@timeline/shared/logger'),

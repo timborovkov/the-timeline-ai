@@ -7,8 +7,8 @@ import { useId, useRef, useState } from 'react';
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { InlineError } from '@/components/inline-error';
+import { useDocumentSearchQuery } from '@/hooks/use-paginated-queries';
 import { ApiResponseError } from '@/lib/api-response';
-import { useDocumentSearchQuery } from '@/lib/use-paginated-queries';
 import { searchErrorMessage } from '@/lib/ux-errors';
 
 export function DocumentSearch() {

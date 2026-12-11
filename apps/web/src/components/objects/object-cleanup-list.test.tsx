@@ -265,8 +265,9 @@ describe('ObjectCleanupList', () => {
     render(<ObjectCleanupList rows={[object()]} typeLabels={{ task: 'Task' }} />);
 
     expect(screen.getByRole('link', { name: 'Legacy suggested cleanup row' })).toBeTruthy();
-    expect(screen.getByText('Suggested')).toBeTruthy();
-    expect(screen.queryByText('Suggested', { selector: '.text-signal' })).toBeNull();
+    // Legacy `suggested` tasks show under the board's Backlog column.
+    expect(screen.getByText('Backlog')).toBeTruthy();
+    expect(screen.queryByText('Suggested')).toBeNull();
   });
 
   it('shows missing due state only for schedulable objects', () => {

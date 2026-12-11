@@ -1,23 +1,13 @@
 'use server';
 
-import { withTeam } from '@timeline/shared/team-scope';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { activeScope } from '@/lib/action-scope';
 import { runSentryServerAction } from '@/lib/sentry-action';
 
 const collection = z.enum(['approvals', 'tasks', 'objects', 'boards']);
 const title = z.string().trim().min(1).max(100);
-
-async function activeScope() {
-  const session = await auth();
-  if (!session?.user) return null;
-  const { active } = await resolveActiveTeam(session.user.id);
-  return active ? withTeam(db, active.teamId, session.user.id) : null;
-}
 
 export async function createSavedWorkView(input: unknown) {
   return runSentryServerAction('create_saved_work_view', async () => {

@@ -65,14 +65,6 @@ export function stashOnboardingSourceIntentCookie(
   response.cookies.set(COOKIE_NAME, value, cookieOptions());
 }
 
-/** Server Action / Route Handler only — not safe from RSC render. */
-export async function setOnboardingSourceIntent(intent: OnboardingSourceIntent): Promise<void> {
-  const value = sign({ intent, exp: Date.now() + TTL_MS });
-  if (!value) return;
-  const jar = await cookies();
-  jar.set(COOKIE_NAME, value, cookieOptions());
-}
-
 export async function readOnboardingSourceIntent(): Promise<OnboardingSourceIntent | null> {
   const jar = await cookies();
   const raw = jar.get(COOKIE_NAME)?.value;

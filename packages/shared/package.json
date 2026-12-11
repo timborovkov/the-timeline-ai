@@ -472,6 +472,12 @@
       "import": "./dist/suggestions/index.js",
       "default": "./dist/suggestions/index.js"
     },
+    "./suggestions/status": {
+      "types": "./src/suggestions/status.ts",
+      "development": "./src/suggestions/status.ts",
+      "import": "./dist/suggestions/status.js",
+      "default": "./dist/suggestions/status.js"
+    },
     "./suggestions/rejection": {
       "types": "./src/suggestions/rejection.ts",
       "development": "./src/suggestions/rejection.ts",

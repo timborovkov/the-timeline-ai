@@ -1,17 +1,11 @@
 'use server';
 
-import { createHash, createHmac } from 'node:crypto';
-
 import { supportRequests } from '@timeline/db';
 import { getEnv } from '@timeline/shared/env';
 import { sendMessage } from '@timeline/shared/messaging';
-import * as rateLimit from '@timeline/shared/rate-limit';
 import { eq } from 'drizzle-orm';
-import { headers } from 'next/headers';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import {
   ENTERPRISE_TEAM_SIZES,
@@ -21,9 +15,8 @@ import {
   type EnterpriseTeamSize,
   type EnterpriseTopic,
 } from '@/lib/enterprise-enquiry';
-import { clientIpFromHeaders } from '@/lib/request-ip';
+import { boundedDiagnostic, gatePublicFormSubmission } from '@/lib/public-form-gate';
 import { runSentryServerAction } from '@/lib/sentry-action';
-import { turnstileHostnameFromHeaders, verifyTurnstileToken } from '@/lib/turnstile';
 
 export interface EnterpriseEnquiryState {
   ok?: boolean;
@@ -60,21 +53,6 @@ const enterpriseSchema = z.object({
   /** Honeypot — must stay empty. */
   company: z.string().trim().max(0),
 });
-
-function boundedDiagnostic(value: string | null | undefined, maxLength: number): string | null {
-  const normalized = value?.trim();
-  return normalized ? normalized.slice(0, maxLength) : null;
-}
-
-function enterpriseRateLimitDigest(kind: 'identity' | 'ip', value: string): string {
-  const input = `${kind}\0${value}`;
-  const secret = [process.env.AUTH_SECRET, process.env.NEXTAUTH_SECRET]
-    .map((candidate) => candidate?.trim())
-    .find((candidate) => candidate !== undefined && candidate.length > 0);
-  return secret
-    ? createHmac('sha256', secret).update(input).digest('base64url')
-    : createHash('sha256').update(`timeline-enterprise-rate-limit\0${input}`).digest('base64url');
-}
 
 function readTopics(formData: FormData): string[] {
   return formData
@@ -120,44 +98,13 @@ export async function submitEnterpriseEnquiryAction(
       return { error: parsed.error.issues[0]?.message ?? 'Check the form and try again.' };
     }
 
-    const h = await headers();
-    const ip = clientIpFromHeaders(h);
-    const ipKey = ip ?? 'unknown';
-    const ipLimited = await rateLimit.checkRateLimit({
-      key: rateLimit.rateLimitKey('enterprise', 'ip', enterpriseRateLimitDigest('ip', ipKey)),
-      ...rateLimit.RATE_LIMITS.supportForm,
+    const gate = await gatePublicFormSubmission({
+      form: 'enterprise',
+      formData,
+      email: parsed.data.email,
     });
-    if (!ipLimited.ok) {
-      return {
-        error: `Too many requests. Try again in ${Math.ceil(ipLimited.retryAfterMs / 1000)}s.`,
-      };
-    }
-
-    const turnstileOk = await verifyTurnstileToken({
-      token: formData.get('cf-turnstile-response'),
-      remoteIp: ip,
-      expectedAction: 'support',
-      expectedHostname: turnstileHostnameFromHeaders(h),
-    });
-    if (!turnstileOk) return { error: 'Verification failed. Refresh and try again.' };
-
-    const session = await auth();
-    const userId = session ? session.user.id : null;
-    const active = userId ? (await resolveActiveTeam(userId)).active : null;
-    const identity = userId ?? parsed.data.email;
-    const identityLimited = await rateLimit.checkRateLimit({
-      key: rateLimit.rateLimitKey(
-        'enterprise',
-        'identity',
-        enterpriseRateLimitDigest('identity', identity),
-      ),
-      ...rateLimit.RATE_LIMITS.supportForm,
-    });
-    if (!identityLimited.ok) {
-      return {
-        error: `Too many requests. Try again in ${Math.ceil(identityLimited.retryAfterMs / 1000)}s.`,
-      };
-    }
+    if (!gate.ok) return { error: gate.error };
+    const { headers: h, userId, active } = gate;
 
     const trimmedPricingContext = parsed.data.pricingContext?.trim();
     const pricingContext =

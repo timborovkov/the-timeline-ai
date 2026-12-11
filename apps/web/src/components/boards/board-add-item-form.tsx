@@ -2,6 +2,7 @@
 
 import type * as boards from '@timeline/shared/boards';
 import type * as objects from '@timeline/shared/objects/types';
+import { OBJECT_TYPES } from '@timeline/shared/objects/types';
 import { Check, Plus, Search, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useReducer, useState, useTransition } from 'react';
 import type { Dispatch } from 'react';
@@ -14,7 +15,6 @@ import { displayText } from '@/lib/display-dates';
 import { displayObjectLabel, isInternalIdentifier } from '@/lib/display-labels';
 import { notifyAction } from '@/lib/notify';
 import { filterObjectsByText } from '@/lib/object-filter';
-import { OBJECT_TYPES } from '@/lib/object-types';
 import { cn } from '@/lib/utils';
 
 interface Props {

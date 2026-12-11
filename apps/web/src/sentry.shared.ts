@@ -1,12 +1,10 @@
-import type { Breadcrumb, ErrorEvent, EventHint } from '@sentry/nextjs';
+import type { ErrorEvent, init } from '@sentry/nextjs';
 import {
-  sanitizeRequestUrl,
+  RESTRICTED_SENTRY_DATA_COLLECTION,
   scrubSentryBreadcrumb,
   scrubSentryRequestEvent,
   scrubSentrySpan,
 } from '@timeline/shared/monitoring/sentry-scrub';
-
-export { sanitizeRequestUrl };
 
 const BROWSER_EXTENSION_FRAME_PREFIXES = [
   'app:///scripts/',
@@ -55,26 +53,32 @@ export function parseSentrySampleRate(raw: string | number | undefined): number 
   return Number.isFinite(value) && value >= 0 && value <= 1 ? value : 0;
 }
 
-export function scrubSentryEvent(event: ErrorEvent, hint?: EventHint): ErrorEvent | null {
+export function scrubSentryEvent(event: ErrorEvent): ErrorEvent | null {
   if (shouldDropBrowserExtensionEvent(event)) return null;
-  if (shouldDropMalformedMultipartFormDataEvent(event, hint)) return null;
+  if (shouldDropMalformedMultipartFormDataEvent(event)) return null;
   return scrubSentryRequestEvent(event);
 }
 
-export function scrubSentryTransactionEvent<
-  Event extends Parameters<typeof scrubSentryRequestEvent>[0],
->(event: Event): Event {
-  return scrubSentryRequestEvent(event);
-}
-
-export function scrubSentrySpanEvent<Span extends Parameters<typeof scrubSentrySpan>[0]>(
-  span: Span,
-): Span {
-  return scrubSentrySpan(span);
-}
-
-export function scrubSentryBreadcrumbEvent(breadcrumb: Breadcrumb): Breadcrumb {
-  return scrubSentryBreadcrumb(breadcrumb);
+/** Init options shared by the browser, Node and Edge Sentry clients; every event passes the same scrubbers. */
+export function sentryInitOptions(input: {
+  dsn: string;
+  tracesSampleRate: number;
+  environment?: string;
+  tunnel?: string;
+  /** Runs on events that survive scrubbing. */
+  annotate?: (event: ErrorEvent) => ErrorEvent;
+}): NonNullable<Parameters<typeof init>[0]> {
+  const { annotate, ...options } = input;
+  return {
+    ...options,
+    dataCollection: RESTRICTED_SENTRY_DATA_COLLECTION,
+    beforeSend(event) {
+      const scrubbed = scrubSentryEvent(event);
+      return scrubbed && annotate ? annotate(scrubbed) : scrubbed;
+    },
+    beforeSendSpan: scrubSentrySpan,
+    beforeBreadcrumb: scrubSentryBreadcrumb,
+  };
 }
 
 export function shouldDropBrowserExtensionEvent(event: ErrorEvent): boolean {
@@ -114,10 +118,7 @@ export function shouldDropBrowserExtensionEvent(event: ErrorEvent): boolean {
  * routes — those can still indicate broken uploads or Server Action skew,
  * even when undici reports the same boundary-related cause text.
  */
-export function shouldDropMalformedMultipartFormDataEvent(
-  event: ErrorEvent,
-  _hint?: EventHint,
-): boolean {
+export function shouldDropMalformedMultipartFormDataEvent(event: ErrorEvent): boolean {
   const parsed = event as ErrorEventWithExceptions;
   const exceptionValues = parsed.exception?.values ?? [];
   const messages = [

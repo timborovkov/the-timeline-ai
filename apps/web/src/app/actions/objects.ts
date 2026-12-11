@@ -7,25 +7,25 @@ import { enqueueSuggestionJob } from '@timeline/shared/queue';
 import * as rateLimit from '@timeline/shared/rate-limit';
 import { taskCategorySchema } from '@timeline/shared/task-categories/types';
 import { withTeam } from '@timeline/shared/team-scope';
-import { z } from 'zod';
-
-import { resolveScope, uuidSchema } from '@/lib/action-scope';
-import { trackProductEventBestEffort } from '@/lib/analytics';
-import { db } from '@/lib/db';
-import type { ObjectActionState } from '@/lib/object-action-result';
-import { loadObjectRowsPage, objectIndexFilterFromWorkFilters } from '@/lib/object-page';
-import { publicActionError } from '@/lib/public-error';
-import { refreshMutation } from '@/lib/refresh-mutation';
-import { runSentryServerAction } from '@/lib/sentry-action';
-import { reportCaughtError } from '@/lib/sentry-report';
-import { loadTaskRowsPage } from '@/lib/task-page';
 import {
   boardItemFilterFromWorkFilters,
   objectListFilterFromWorkFilters,
   parseWorkFilters,
   taskCategoryFilterKeys,
   taskObjectFilterFromWorkFilters,
-} from '@/lib/work-filters';
+} from '@timeline/shared/work-filters';
+import { z } from 'zod';
+
+import type { ActionState } from '@/lib/action-result';
+import { resolveScope, uuidSchema } from '@/lib/action-scope';
+import { trackProductEventBestEffort } from '@/lib/analytics';
+import { db } from '@/lib/db';
+import { loadObjectRowsPage, objectIndexFilterFromWorkFilters } from '@/lib/object-page';
+import { publicActionError } from '@/lib/public-error';
+import { refreshMutation } from '@/lib/refresh-mutation';
+import { runSentryServerAction } from '@/lib/sentry-action';
+import { reportCaughtError } from '@/lib/sentry-report';
+import { loadTaskRowsPage } from '@/lib/task-page';
 
 // Derived from the Postgres enum so adding a new object type doesn't
 // require synchronizing this schema with the drizzle enum by hand.
@@ -139,6 +139,10 @@ async function checkUserSearchRateLimit(userId: string): Promise<boolean> {
     ...rateLimit.RATE_LIMITS.search,
   });
   return rl.ok;
+}
+
+interface ObjectActionState extends ActionState {
+  undoChangeId?: string;
 }
 
 export async function searchObjectsAction(input: unknown): Promise<{

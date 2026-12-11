@@ -40,9 +40,8 @@ import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 
 import type { TeamMutationResult } from '@/app/actions/teams';
-import { resolveActiveTeam } from '@/lib/active-team';
+import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { runSentryServerAction } from '@/lib/sentry-action';
 import { reportCaughtError } from '@/lib/sentry-report';
@@ -52,6 +51,22 @@ interface PlatformMembershipContext {
   teamId: string;
   reason: string;
 }
+async function membershipScope(
+  platform: PlatformMembershipContext | undefined,
+): Promise<
+  | { ok: false; error: string }
+  | { ok: true; scope: ReturnType<typeof withTeam>; teamId: string; userId: string }
+> {
+  if (!platform) return resolveScope();
+  await requirePlatformActor(db, platform.actor);
+  return {
+    ok: true,
+    scope: withTeam(db, platform.teamId, platform.actor.userId),
+    teamId: platform.teamId,
+    userId: platform.actor.userId,
+  };
+}
+
 export async function managePlatformMembership(
   input: PlatformMembershipContext & { userId: string; role: 'member' | 'admin' | 'removed' },
 ): Promise<TeamMutationResult> {
@@ -66,13 +81,9 @@ export async function changeMemberRole(
   platform?: PlatformMembershipContext,
 ): Promise<TeamMutationResult> {
   return runSentryServerAction('change_member_role', async () => {
-    const session = platform ? { user: { id: platform.actor.userId } } : await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const active = platform
-      ? { teamId: platform.teamId }
-      : (await resolveActiveTeam(session.user.id)).active;
-    if (platform) await requirePlatformActor(db, platform.actor);
-    if (!active) return { error: 'No active team' };
+    const got = await membershipScope(platform);
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
     const memberUserId = formData.get('userId');
     const role = formData.get('role');
     if (typeof memberUserId !== 'string') return { error: 'Choose a team member' };
@@ -80,7 +91,6 @@ export async function changeMemberRole(
       return { error: 'Choose a valid role' };
     }
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     try {
       if (!platform) await scope.requireMembership('owner');
     } catch (err) {
@@ -91,8 +101,8 @@ export async function changeMemberRole(
     try {
       await preparePolarMembershipChange({
         db,
-        teamId: active.teamId,
-        actorUserId: session.user.id,
+        teamId,
+        actorUserId: userId,
         userId: memberUserId,
         targetRole: role,
         provider: createPolarBillingProvider(),
@@ -100,14 +110,14 @@ export async function changeMemberRole(
       });
       const outcome = await db.transaction(
         async (tx): Promise<TeamMutationResult & { changed?: boolean }> => {
-          await lockTeamBillingIdentity(tx as unknown as Db, active.teamId);
+          await lockTeamBillingIdentity(tx as unknown as Db, teamId);
           if (platform) await requirePlatformActor(tx as unknown as Db, platform.actor);
           const targetRows = await tx
             .select({ role: teamMembers.role })
             .from(teamMembers)
             .where(
               and(
-                eq(teamMembers.teamId, active.teamId),
+                eq(teamMembers.teamId, teamId),
                 eq(teamMembers.userId, memberUserId),
                 isNull(teamMembers.removedAt),
               ),
@@ -120,42 +130,35 @@ export async function changeMemberRole(
             return { error: 'Owner roles cannot be changed here' };
           if (target.role === role) return { ok: true, changed: false };
           if (target.role === 'owner' && role !== 'owner') {
-            await assertNotLastOwner(tx, active.teamId, memberUserId);
+            await assertNotLastOwner(tx, teamId, memberUserId);
           }
-          await completePolarMembershipChange(
-            tx as unknown as Db,
-            active.teamId,
-            memberUserId,
-            role,
-          );
+          await completePolarMembershipChange(tx as unknown as Db, teamId, memberUserId, role);
           await tx
             .update(teamMembers)
             .set({ role, authorizationEpoch: crypto.randomUUID() })
-            .where(
-              and(eq(teamMembers.teamId, active.teamId), eq(teamMembers.userId, memberUserId)),
-            );
+            .where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, memberUserId)));
           if (target.role === 'owner' && role !== 'owner') {
             await releaseFreeGrantIfOwnerLeaves({
               db: tx,
-              teamId: active.teamId,
+              teamId,
               userId: memberUserId,
             });
           }
           if (platform)
             await recordPlatformAudit(tx as unknown as Db, {
               actorUserId: platform.actor.userId,
-              teamId: active.teamId,
+              teamId,
               targetId: memberUserId,
               action: 'membership.change',
               reason: platform.reason,
               metadata: { role: formData.get('role') ?? 'removed' },
             });
           await tx.insert(auditLog).values({
-            teamId: active.teamId,
-            actorUserId: session.user.id,
+            teamId,
+            actorUserId: userId,
             action: 'settings.change',
             targetType: 'team',
-            targetId: active.teamId,
+            targetId: teamId,
             targetVisibility: 'team',
             metadata: {
               setting: 'team.member_role',
@@ -191,7 +194,7 @@ export async function changeMemberRole(
       throw e;
     }
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'team_management_action_completed',
       { action: 'member_role_change' },
     );
@@ -205,18 +208,13 @@ export async function removeMember(
   platform?: PlatformMembershipContext,
 ): Promise<TeamMutationResult> {
   return runSentryServerAction('remove_member', async () => {
-    const session = platform ? { user: { id: platform.actor.userId } } : await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const active = platform
-      ? { teamId: platform.teamId }
-      : (await resolveActiveTeam(session.user.id)).active;
-    if (platform) await requirePlatformActor(db, platform.actor);
-    if (!active) return { error: 'No active team' };
+    const got = await membershipScope(platform);
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
     const memberUserId = formData.get('userId');
     if (typeof memberUserId !== 'string') return { error: 'Choose a team member' };
-    if (memberUserId === session.user.id) return { error: 'You can’t remove yourself' };
+    if (memberUserId === userId) return { error: 'You can’t remove yourself' };
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     const callerRole = platform ? 'owner' : await scope.requireMembership('admin');
     const ownerLeftAttention: {
       providerConnectionId: string | null;
@@ -226,22 +224,22 @@ export async function removeMember(
     try {
       await preparePolarMembershipChange({
         db,
-        teamId: active.teamId,
-        actorUserId: session.user.id,
+        teamId,
+        actorUserId: userId,
         userId: memberUserId,
         targetRole: 'removed',
         provider: createPolarBillingProvider(),
         ...(platform ? { platformActor: platform.actor } : {}),
       });
       const outcome = await db.transaction(async (tx): Promise<TeamMutationResult> => {
-        await lockTeamBillingIdentity(tx as unknown as Db, active.teamId);
+        await lockTeamBillingIdentity(tx as unknown as Db, teamId);
         if (platform) await requirePlatformActor(tx as unknown as Db, platform.actor);
         const targetRows = await tx
           .select({ role: teamMembers.role })
           .from(teamMembers)
           .where(
             and(
-              eq(teamMembers.teamId, active.teamId),
+              eq(teamMembers.teamId, teamId),
               eq(teamMembers.userId, memberUserId),
               isNull(teamMembers.removedAt),
             ),
@@ -261,43 +259,38 @@ export async function removeMember(
         // SELECT FOR UPDATE on the team's owner rows so a concurrent removal
         // of a different owner cannot also pass this check.
         if (targetRole === 'owner') {
-          await assertNotLastOwner(tx, active.teamId, memberUserId);
+          await assertNotLastOwner(tx, teamId, memberUserId);
         }
-        await completePolarMembershipChange(
-          tx as unknown as Db,
-          active.teamId,
-          memberUserId,
-          'removed',
-        );
+        await completePolarMembershipChange(tx as unknown as Db, teamId, memberUserId, 'removed');
         await resetSurfaceSessionsForTeamUserInTransaction(tx, {
-          teamId: active.teamId,
+          teamId,
           userId: memberUserId,
         });
         await tx
           .update(teamMembers)
           .set({
             removedAt: new Date(),
-            removedByUserId: session.user.id,
+            removedByUserId: userId,
             authorizationEpoch: crypto.randomUUID(),
           })
-          .where(and(eq(teamMembers.teamId, active.teamId), eq(teamMembers.userId, memberUserId)));
+          .where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, memberUserId)));
         if (targetRole === 'owner') {
           await releaseFreeGrantIfOwnerLeaves({
             db: tx,
-            teamId: active.teamId,
+            teamId,
             userId: memberUserId,
           });
         }
         // Serialize against the import worker before retiring the connection
         // and its busy blocks when the importer leaves the workspace.
         await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`calendar-import:${active.teamId}:${memberUserId}`}, 0))`,
+          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`calendar-import:${teamId}:${memberUserId}`}, 0))`,
         );
         const [calendarImport] = await tx
           .delete(googleCalendarImports)
           .where(
             and(
-              eq(googleCalendarImports.teamId, active.teamId),
+              eq(googleCalendarImports.teamId, teamId),
               eq(googleCalendarImports.userId, memberUserId),
             ),
           )
@@ -308,7 +301,7 @@ export async function removeMember(
             .set({ deletedAt: new Date(), updatedAt: new Date() })
             .where(
               and(
-                eq(calendarEvents.teamId, active.teamId),
+                eq(calendarEvents.teamId, teamId),
                 eq(calendarEvents.externalCalendarId, calendarImport.id),
                 eq(calendarEvents.source, 'google'),
                 isNull(calendarEvents.deletedAt),
@@ -319,7 +312,7 @@ export async function removeMember(
           .delete(calendarReminderPreferences)
           .where(
             and(
-              eq(calendarReminderPreferences.teamId, active.teamId),
+              eq(calendarReminderPreferences.teamId, teamId),
               eq(calendarReminderPreferences.userId, memberUserId),
             ),
           );
@@ -327,7 +320,7 @@ export async function removeMember(
           .delete(teamCalendarSubscriptions)
           .where(
             and(
-              eq(teamCalendarSubscriptions.teamId, active.teamId),
+              eq(teamCalendarSubscriptions.teamId, teamId),
               eq(teamCalendarSubscriptions.userId, memberUserId),
             ),
           );
@@ -337,22 +330,22 @@ export async function removeMember(
             sourceOwnerUserId: null,
             visibility: 'team',
             visibilityUserIds: null,
-            updatedByUserId: session.user.id,
+            updatedByUserId: userId,
             updatedAt: new Date(),
           })
           .where(
             and(
-              eq(teamVisibilityDefaults.teamId, active.teamId),
+              eq(teamVisibilityDefaults.teamId, teamId),
               eq(teamVisibilityDefaults.sourceOwnerUserId, memberUserId),
               eq(teamVisibilityDefaults.visibility, 'private'),
             ),
           );
         await tx
           .update(teamVisibilityDefaults)
-          .set({ sourceOwnerUserId: null, updatedByUserId: session.user.id, updatedAt: new Date() })
+          .set({ sourceOwnerUserId: null, updatedByUserId: userId, updatedAt: new Date() })
           .where(
             and(
-              eq(teamVisibilityDefaults.teamId, active.teamId),
+              eq(teamVisibilityDefaults.teamId, teamId),
               eq(teamVisibilityDefaults.sourceOwnerUserId, memberUserId),
             ),
           );
@@ -365,7 +358,7 @@ export async function removeMember(
           .from(teamVisibilityDefaults)
           .where(
             and(
-              eq(teamVisibilityDefaults.teamId, active.teamId),
+              eq(teamVisibilityDefaults.teamId, teamId),
               sql`${memberUserId}::uuid = ANY(${teamVisibilityDefaults.visibilityUserIds})`,
             ),
           );
@@ -381,12 +374,12 @@ export async function removeMember(
               .set({
                 visibility: nextVisibility,
                 visibilityUserIds: nextUserIds.length > 0 ? nextUserIds : null,
-                updatedByUserId: session.user.id,
+                updatedByUserId: userId,
                 updatedAt: new Date(),
               })
               .where(
                 and(
-                  eq(teamVisibilityDefaults.teamId, active.teamId),
+                  eq(teamVisibilityDefaults.teamId, teamId),
                   eq(teamVisibilityDefaults.source, row.source),
                 ),
               );
@@ -403,7 +396,7 @@ export async function removeMember(
           .from(integrations)
           .where(
             and(
-              eq(integrations.teamId, active.teamId),
+              eq(integrations.teamId, teamId),
               or(
                 eq(integrations.connectedByUserId, memberUserId),
                 sql`${memberUserId}::uuid = ANY(${integrations.visibilityDefaultUserIds})`,
@@ -453,7 +446,7 @@ export async function removeMember(
           .from(ingestWebhooks)
           .where(
             and(
-              eq(ingestWebhooks.teamId, active.teamId),
+              eq(ingestWebhooks.teamId, teamId),
               eq(ingestWebhooks.ownerUserId, memberUserId),
               isNull(ingestWebhooks.disabledAt),
             ),
@@ -476,7 +469,7 @@ export async function removeMember(
               .set({ revokedAt: disabledAt, updatedAt: disabledAt })
               .where(
                 and(
-                  eq(ingestWebhookCredentials.teamId, active.teamId),
+                  eq(ingestWebhookCredentials.teamId, teamId),
                   eq(ingestWebhookCredentials.webhookId, row.id),
                   isNull(ingestWebhookCredentials.revokedAt),
                 ),
@@ -490,7 +483,7 @@ export async function removeMember(
               })
               .where(
                 and(
-                  eq(rawEvents.teamId, active.teamId),
+                  eq(rawEvents.teamId, teamId),
                   eq(rawEvents.source, 'ingest_webhook'),
                   eq(rawEvents.visibility, 'private'),
                   eq(rawEvents.visibilityOwnerUserId, memberUserId),
@@ -526,7 +519,7 @@ export async function removeMember(
           .from(telegramUserTeams)
           .where(
             and(
-              eq(telegramUserTeams.teamId, active.teamId),
+              eq(telegramUserTeams.teamId, teamId),
               eq(telegramUserTeams.isActive, true),
               or(
                 ownedIds.length > 0
@@ -545,7 +538,7 @@ export async function removeMember(
             .delete(telegramUserTeams)
             .where(
               and(
-                eq(telegramUserTeams.teamId, active.teamId),
+                eq(telegramUserTeams.teamId, teamId),
                 inArray(telegramUserTeams.telegramUserId, ownedIds),
               ),
             );
@@ -554,7 +547,7 @@ export async function removeMember(
           .delete(telegramUserTeams)
           .where(
             and(
-              eq(telegramUserTeams.teamId, active.teamId),
+              eq(telegramUserTeams.teamId, teamId),
               eq(telegramUserTeams.linkedByUserId, memberUserId),
             ),
           );
@@ -562,7 +555,7 @@ export async function removeMember(
           .delete(telegramChatBindings)
           .where(
             and(
-              eq(telegramChatBindings.teamId, active.teamId),
+              eq(telegramChatBindings.teamId, teamId),
               eq(telegramChatBindings.boundByUserId, memberUserId),
             ),
           );
@@ -593,7 +586,7 @@ export async function removeMember(
           .from(slackUserTeams)
           .where(
             and(
-              eq(slackUserTeams.teamId, active.teamId),
+              eq(slackUserTeams.teamId, teamId),
               eq(slackUserTeams.isActive, true),
               or(
                 eq(slackUserTeams.userId, memberUserId),
@@ -607,7 +600,7 @@ export async function removeMember(
           .delete(slackUserTeams)
           .where(
             and(
-              eq(slackUserTeams.teamId, active.teamId),
+              eq(slackUserTeams.teamId, teamId),
               or(
                 eq(slackUserTeams.userId, memberUserId),
                 eq(slackUserTeams.linkedByUserId, memberUserId),
@@ -619,7 +612,7 @@ export async function removeMember(
           .set({ enabled: false, updatedAt: new Date() })
           .where(
             and(
-              eq(slackConversationBindings.teamId, active.teamId),
+              eq(slackConversationBindings.teamId, teamId),
               eq(slackConversationBindings.boundByUserId, memberUserId),
             ),
           );
@@ -643,18 +636,18 @@ export async function removeMember(
         if (platform)
           await recordPlatformAudit(tx as unknown as Db, {
             actorUserId: platform.actor.userId,
-            teamId: active.teamId,
+            teamId,
             targetId: memberUserId,
             action: 'membership.change',
             reason: platform.reason,
             metadata: { role: formData.get('role') ?? 'removed' },
           });
         await tx.insert(auditLog).values({
-          teamId: active.teamId,
-          actorUserId: session.user.id,
+          teamId,
+          actorUserId: userId,
           action: 'settings.change',
           targetType: 'team',
-          targetId: active.teamId,
+          targetId: teamId,
           targetVisibility: 'team',
           metadata: { setting: 'team.member_removed', memberUserId, role: targetRole },
         });
@@ -672,7 +665,7 @@ export async function removeMember(
     const billingProvider = createPolarBillingProvider();
     if (billingProvider) {
       try {
-        await reconcileTeamPaidSeats({ db, teamId: active.teamId, provider: billingProvider });
+        await reconcileTeamPaidSeats({ db, teamId, provider: billingProvider });
       } catch (error) {
         // Membership and visibility are already committed. Billing maintenance retries.
         reportCaughtError(error, {
@@ -684,7 +677,7 @@ export async function removeMember(
     await Promise.all(
       ownerLeftAttention.map(async (item) => {
         try {
-          await integrationsLib.adminRecordConnectionAttention(db, active.teamId, {
+          await integrationsLib.adminRecordConnectionAttention(db, teamId, {
             providerConnectionId: item.providerConnectionId,
             integrationId: item.integrationId,
             category: 'needs_new_owner',
@@ -699,7 +692,7 @@ export async function removeMember(
       }),
     );
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'team_management_action_completed',
       { action: 'member_remove' },
     );

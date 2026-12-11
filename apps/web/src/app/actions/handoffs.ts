@@ -2,16 +2,14 @@
 
 import { users } from '@timeline/db';
 import { displayObjectTitle } from '@timeline/shared/objects';
-import { withTeam } from '@timeline/shared/team-scope';
+import { TASK_OPEN_STATUSES_EXCLUDED } from '@timeline/shared/task-statuses';
 import { inArray } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { resolveScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { handoffBodySchema, resolveHandoffSources } from '@/lib/handoff-snapshot';
 import { runSentryServerAction } from '@/lib/sentry-action';
-import { TASK_OPEN_STATUSES_EXCLUDED } from '@/lib/task-board-config';
 
 export async function saveProjectHandoff(sessionId: string, messageId: string) {
   return runSentryServerAction('save_project_handoff', async () => {
@@ -22,11 +20,9 @@ export async function saveProjectHandoff(sessionId: string, messageId: string) {
     };
     if (!z.uuid().safeParse(sessionId).success || !z.uuid().safeParse(messageId).success)
       return unavailable;
-    const session = await auth();
-    if (!session?.user) return unavailable;
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return unavailable;
-    const scope = withTeam(db, active.teamId, session.user.id);
+    const got = await resolveScope();
+    if (!got.ok) return unavailable;
+    const { scope } = got;
     const chat = await scope.objects.getChatSession(sessionId);
     const projectId = chat?.session.pinnedEntityId;
     if (!projectId) return unavailable;

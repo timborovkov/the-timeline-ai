@@ -127,6 +127,7 @@ import {
   suggestionRejectionReason,
   type SuggestionRejectionReason,
 } from '#src/suggestions/rejection.js';
+import { ACTIONABLE_ITEM_STATUSES, type SuggestionItemStatus } from '#src/suggestions/status.js';
 import {
   TASK_CATEGORY_TAXONOMY_VERSION,
   taskCategorySchema,
@@ -170,7 +171,7 @@ export {
 
 type Visibility = EventVisibility;
 type SuggestionStatus = 'pending' | 'partially_resolved' | 'accepted' | 'rejected' | 'superseded';
-type ItemStatus = 'pending' | 'accepted' | 'rejected' | 'failed' | 'superseded';
+type ItemStatus = SuggestionItemStatus;
 type Operation = 'create' | 'update' | 'archive_or_cancel' | 'merge';
 type TargetKind =
   | 'object'
@@ -935,7 +936,6 @@ function normalizeCalendarPayload(
   return normalized;
 }
 
-const ACTIONABLE_ITEM_STATUSES: ItemStatus[] = ['pending', 'failed'];
 const MAX_CALENDAR_DEDUPE_AI_ADJUDICATIONS = 25;
 const MAX_CALENDAR_ADJUDICATION_EVIDENCE_CHARS = 1200;
 

@@ -31,54 +31,58 @@ export async function acceptLegalAction(
   _prev: AcceptLegalState,
   formData: FormData,
 ): Promise<AcceptLegalState> {
-  return runSentryServerAction('accept_legal', async () => {
-    if (!isLegalPublicationReady()) {
-      return {
-        error: 'Legal acceptance is unavailable until publication is enabled.',
-      };
-    }
-    const session = await auth();
-    if (!session?.user) redirect('/sign-in?callbackUrl=/legal/accept');
+  return runSentryServerAction(
+    'accept_legal',
+    async () => {
+      if (!isLegalPublicationReady()) {
+        return {
+          error: 'Legal acceptance is unavailable until publication is enabled.',
+        };
+      }
+      const session = await auth();
+      if (!session?.user) redirect('/sign-in?callbackUrl=/legal/accept');
 
-    const submittedTermsVersion = formData.get('termsVersion');
-    const submittedPrivacyVersion = formData.get('privacyVersion');
-    const { termsContentHash, privacyContentHash } = legalDocumentHashes();
-    if (
-      submittedTermsVersion !== TERMS_VERSION ||
-      submittedPrivacyVersion !== PRIVACY_VERSION ||
-      formData.get('termsContentHash') !== termsContentHash ||
-      formData.get('privacyContentHash') !== privacyContentHash
-    ) {
-      return { error: LEGAL_VERSION_CHANGED_ERROR };
-    }
+      const submittedTermsVersion = formData.get('termsVersion');
+      const submittedPrivacyVersion = formData.get('privacyVersion');
+      const { termsContentHash, privacyContentHash } = legalDocumentHashes();
+      if (
+        submittedTermsVersion !== TERMS_VERSION ||
+        submittedPrivacyVersion !== PRIVACY_VERSION ||
+        formData.get('termsContentHash') !== termsContentHash ||
+        formData.get('privacyContentHash') !== privacyContentHash
+      ) {
+        return { error: LEGAL_VERSION_CHANGED_ERROR };
+      }
 
-    const parsed = acceptLegalSchema.safeParse({
-      accepted: formData.get('accepted'),
-      returnTo: formData.get('returnTo') ?? undefined,
-      termsVersion: submittedTermsVersion,
-      privacyVersion: submittedPrivacyVersion,
-    });
-    if (!parsed.success) {
-      return { error: 'You must agree before continuing.' };
-    }
+      const parsed = acceptLegalSchema.safeParse({
+        accepted: formData.get('accepted'),
+        returnTo: formData.get('returnTo') ?? undefined,
+        termsVersion: submittedTermsVersion,
+        privacyVersion: submittedPrivacyVersion,
+      });
+      if (!parsed.success) {
+        return { error: 'You must agree before continuing.' };
+      }
 
-    const requestMetadata = legalAcceptanceRequestMetadata(await headers());
-    await db.transaction((tx) =>
-      recordCurrentLegalAcceptance(tx, {
-        userId: session.user.id,
-        source: 'legal_gate',
-        ...requestMetadata,
-      }),
-    );
+      const requestMetadata = legalAcceptanceRequestMetadata(await headers());
+      await db.transaction((tx) =>
+        recordCurrentLegalAcceptance(tx, {
+          userId: session.user.id,
+          source: 'legal_gate',
+          ...requestMetadata,
+        }),
+      );
 
-    // Trigger Auth.js' server-side update path. The JWT callback deliberately
-    // ignores client/session fields and re-reads the committed DB snapshot.
-    await updateSession({});
+      // Trigger Auth.js' server-side update path. The JWT callback deliberately
+      // ignores client/session fields and re-reads the committed DB snapshot.
+      await updateSession({});
 
-    redirect(
-      safeSameOriginPath(parsed.data.returnTo, '/app', {
-        blockedPaths: ['/legal/accept', '/sign-in', '/sign-up'],
-      }),
-    );
-  });
+      redirect(
+        safeSameOriginPath(parsed.data.returnTo, '/app', {
+          blockedPaths: ['/legal/accept', '/sign-in', '/sign-up'],
+        }),
+      );
+    },
+    { blockDuringImpersonation: true },
+  );
 }

@@ -17,6 +17,7 @@ import { nativeProviderLabel } from '@timeline/shared/integrations/provider-labe
 import type * as objects from '@timeline/shared/objects/types';
 import { objectActivityRank } from '@timeline/shared/objects/types';
 import { TASK_CATEGORY_OPTIONS, type TaskCategory } from '@timeline/shared/task-categories/types';
+import { taskDisplayStatus } from '@timeline/shared/task-statuses';
 import { GripVertical, ListTodo } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -63,8 +64,10 @@ import { TaskProjectSelect } from '@/components/tasks/task-project-select';
 import { taskViewHref, type TaskView } from '@/components/tasks/task-view';
 import { useAppDialog } from '@/components/ui/app-dialog';
 import { ItemActionGroup } from '@/components/ui/item-actions';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { chatViewLabel } from '@/lib/chat-view';
 import { displayText } from '@/lib/display-dates';
+import { capitalizeLabel } from '@/lib/humanize';
 import { kanbanCollisionDetection } from '@/lib/kanban-collision';
 import { kanbanKeyboardCoordinates } from '@/lib/kanban-keyboard';
 import { notifyAction, notifyError } from '@/lib/notify';
@@ -72,8 +75,7 @@ import { objectDetailHref } from '@/lib/object-links';
 import { displayObjectTitle } from '@/lib/object-title';
 import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
-import { SYNCED_STATUS_LABEL, taskDisplayStatus } from '@/lib/task-statuses';
-import { useReducedMotion } from '@/lib/use-reduced-motion';
+import { SYNCED_STATUS_LABEL } from '@/lib/task-statuses';
 import type { SaveState } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 
@@ -119,10 +121,6 @@ function taskPatchLabel(patch: TaskPatch): string {
   if (patch.dueAt !== undefined) return 'due date';
   if (patch.priority !== undefined) return 'priority';
   return 'task';
-}
-
-function capitalizeLabel(value: string): string {
-  return value.slice(0, 1).toUpperCase() + value.slice(1);
 }
 
 function previousTaskPatch(row: objects.ObjectRow, patch: TaskPatch): TaskPatch {

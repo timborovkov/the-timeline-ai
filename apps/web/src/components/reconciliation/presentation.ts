@@ -1,4 +1,5 @@
 import { displaySourceLabel } from '@/lib/display-labels';
+import { humanizeToken } from '@/lib/humanize';
 
 const ARTIFACT_CLUSTER_KIND_LABELS: Record<string, string> = {
   customer_project: 'Customer project',
@@ -192,12 +193,4 @@ export function eventSourceLabel(value: string): string {
 
 export function diagnosticLabel(value: string): string {
   return humanizeToken(value);
-}
-
-function humanizeToken(value: string): string {
-  const words = value
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[_-]+/g, ' ')
-    .trim();
-  return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : value;
 }

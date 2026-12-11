@@ -6,6 +6,7 @@ import {
   formatDisplayDateTime,
   parseDisplayDate,
 } from '@/lib/display-dates';
+import { humanizeToken } from '@/lib/humanize';
 import { formatDisplayNumber } from '@/lib/regional-format';
 export function automaticApprovalOutcome(metadata: Record<string, unknown> | undefined): string {
   const applied = Array.isArray(metadata?.applied_task_fields)
@@ -156,14 +157,6 @@ const TOKEN_FIELDS = new Set([
   'visibility',
   'taskCategory',
 ]);
-
-function humanizeToken(value: string): string {
-  const words = value
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[_-]+/g, ' ')
-    .trim();
-  return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : value;
-}
 
 function previewFieldLabel(key: string): string {
   return FIELD_LABELS[key] ?? humanizeToken(key);

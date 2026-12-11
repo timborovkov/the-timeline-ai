@@ -102,15 +102,15 @@ import {
   parseDisplayDate,
 } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
+import { capitalizeLabel } from '@/lib/humanize';
 import { notifyAction } from '@/lib/notify';
 import { formatTaskCategoryChangeValue } from '@/lib/object-change-format';
-import { statusOptionsForType } from '@/lib/object-status-options';
+import { displayStatusForType, statusOptionsForType } from '@/lib/object-status-options';
 import { displayObjectTitle } from '@/lib/object-title';
 import { queryKeys } from '@/lib/query-keys';
 import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
 import { relationshipDisplayLabel } from '@/lib/relationship-display-label';
 import { statusLabel } from '@/lib/status-labels';
-import { TASK_STATUS_COLUMNS, taskDisplayStatus } from '@/lib/task-statuses';
 import type { SaveState } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 
@@ -222,10 +222,6 @@ function objectFieldLabel(field: EditableField): string {
   if (field === 'dueAt') return 'due date';
   if (field === 'plannedDate') return 'planned date';
   return field;
-}
-
-function capitalizeLabel(value: string): string {
-  return value.slice(0, 1).toUpperCase() + value.slice(1);
 }
 
 function serializeEditableValue(value: EditableValue): string | number | readonly string[] | null {
@@ -2231,11 +2227,8 @@ function ConnectedTaskRow({
   const [overlays, setOverlays] = useState<ConnectedTaskRowOverlays>({});
   const [saving, setSaving] = useState<keyof ConnectedTaskRowOverlays | null>(null);
   const status = overlays.status ?? task.status;
-  const displayStatus = task.type === 'task' ? taskDisplayStatus(status) : status;
-  const statusOptions =
-    task.type === 'task'
-      ? uniqueConnectedStatuses([...TASK_STATUS_COLUMNS, displayStatus])
-      : statusOptionsForType(task.type, status);
+  const displayStatus = displayStatusForType(task.type, status);
+  const statusOptions = statusOptionsForType(task.type, status);
   const assigneeUserId =
     overlays.assigneeUserId === undefined ? (task.assigneeUserId ?? null) : overlays.assigneeUserId;
   const assignee = members.find((member) => member.id === assigneeUserId);
@@ -2473,10 +2466,6 @@ function ConnectedTaskComposer({
   );
 }
 
-function uniqueConnectedStatuses(values: readonly string[]): string[] {
-  return Array.from(new Set(values.filter(Boolean)));
-}
-
 function sameConnectedValue(left: string | Date | null, right: string | Date | null): boolean {
   if (left instanceof Date || right instanceof Date) {
     return toDateOrNull(left)?.getTime() === toDateOrNull(right)?.getTime();
@@ -2575,7 +2564,6 @@ function ConnectedObjectList({
                       kind: relationship.kind,
                       sourceType,
                       otherType: object.type,
-                      direction: relationship.direction,
                     })}`
                   : ''}
               </span>
@@ -2832,7 +2820,6 @@ function ObjectRelationshipsSection({
                     kind: relationship.kind,
                     sourceType,
                     otherType: relationship.otherType,
-                    direction: relationship.direction,
                   })}{' '}
                   · {statusLabel(relationship.otherType)}
                 </span>

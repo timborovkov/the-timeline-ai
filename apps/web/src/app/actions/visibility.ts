@@ -1,14 +1,11 @@
 'use server';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import { childLogger } from '@timeline/shared/logger';
-import { withTeam } from '@timeline/shared/team-scope';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { resolveScope } from '@/lib/action-scope';
 import { CONNECTIONS_HREF, CONNECTIONS_LEGACY_HREF } from '@/lib/connections';
-import { db } from '@/lib/db';
 import { publicActionError } from '@/lib/public-error';
 import { runSentryServerAction } from '@/lib/sentry-action';
 import { visibilitySchema } from '@/lib/visibility';
@@ -29,14 +26,6 @@ const sourceSchema = z.enum([
 export interface VisibilityActionState {
   ok?: boolean;
   error?: string;
-}
-
-async function scopeOrError() {
-  const session = await auth();
-  if (!session?.user) return { error: 'Not signed in' as const };
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return { error: 'No active team' as const };
-  return { scope: withTeam(db, active.teamId, session.user.id), teamId: active.teamId };
 }
 
 function idsFromForm(formData: FormData, name: string): string[] {
@@ -65,8 +54,8 @@ export async function setVisibilityDefaultAction(
         sourceOwnerUserId: optionalUuidFromForm(formData, 'sourceOwnerUserId'),
       });
     if (!parsed.success) return { error: 'Invalid visibility default' };
-    const got = await scopeOrError();
-    if ('error' in got) return { error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
     try {
       await got.scope.requireMembership('admin');
       await got.scope.timeline.setVisibilityDefault({
@@ -102,8 +91,8 @@ export async function setEventVisibilityAction(
         visibility: formData.get('visibility'),
       });
     if (!parsed.success) return { error: 'Invalid visibility' };
-    const got = await scopeOrError();
-    if ('error' in got) return { error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
     try {
       const updated = await got.scope.timeline.setEventVisibility(parsed.data.id, {
         visibility: parsed.data.visibility,
@@ -128,30 +117,34 @@ export async function setIntegrationVisibilityDefaultAction(
   _prev: VisibilityActionState,
   formData: FormData,
 ): Promise<VisibilityActionState> {
-  return runSentryServerAction('set_integration_visibility_default', async () => {
-    const parsed = z
-      .object({ id: z.string().regex(UUID_RE), visibility: visibilitySchema })
-      .safeParse({ id: formData.get('id'), visibility: formData.get('visibility') });
-    if (!parsed.success) return { error: 'Invalid integration visibility default' };
-    const got = await scopeOrError();
-    if ('error' in got) return { error: got.error };
-    try {
-      await got.scope.integrations.setIntegrationVisibilityDefault(
-        parsed.data.id,
-        parsed.data.visibility,
-        idsFromForm(formData, 'visibilityUserIds'),
-      );
-      revalidatePath(CONNECTIONS_HREF, 'layout');
-      revalidatePath(CONNECTIONS_LEGACY_HREF);
-      return { ok: true };
-    } catch (err) {
-      log.error({ err }, 'integration_visibility_default_update_failed');
-      return {
-        error: publicActionError(err, {
-          operation: 'integration_visibility_default_update',
-          fallback: 'Failed to update integration visibility default.',
-        }),
-      };
-    }
-  });
+  return runSentryServerAction(
+    'set_integration_visibility_default',
+    async () => {
+      const parsed = z
+        .object({ id: z.string().regex(UUID_RE), visibility: visibilitySchema })
+        .safeParse({ id: formData.get('id'), visibility: formData.get('visibility') });
+      if (!parsed.success) return { error: 'Invalid integration visibility default' };
+      const got = await resolveScope();
+      if (!got.ok) return { error: got.error };
+      try {
+        await got.scope.integrations.setIntegrationVisibilityDefault(
+          parsed.data.id,
+          parsed.data.visibility,
+          idsFromForm(formData, 'visibilityUserIds'),
+        );
+        revalidatePath(CONNECTIONS_HREF, 'layout');
+        revalidatePath(CONNECTIONS_LEGACY_HREF);
+        return { ok: true };
+      } catch (err) {
+        log.error({ err }, 'integration_visibility_default_update_failed');
+        return {
+          error: publicActionError(err, {
+            operation: 'integration_visibility_default_update',
+            fallback: 'Failed to update integration visibility default.',
+          }),
+        };
+      }
+    },
+    { blockDuringImpersonation: true },
+  );
 }

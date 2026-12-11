@@ -32,6 +32,7 @@ import { MetadataDueDateEditor } from '@/components/collections/metadata-date-ed
 import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { LiveTaskCategoryBadge } from '@/components/tasks/task-category-badge';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { boardViewHref } from '@/lib/board-links';
 import { displayText } from '@/lib/display-dates';
 import { kanbanCollisionDetection } from '@/lib/kanban-collision';
@@ -39,7 +40,6 @@ import { kanbanKeyboardCoordinates } from '@/lib/kanban-keyboard';
 import { notifyAction } from '@/lib/notify';
 import { displayObjectTitle } from '@/lib/object-title';
 import { statusLabel } from '@/lib/status-labels';
-import { useReducedMotion } from '@/lib/use-reduced-motion';
 import { cn } from '@/lib/utils';
 
 interface Props {

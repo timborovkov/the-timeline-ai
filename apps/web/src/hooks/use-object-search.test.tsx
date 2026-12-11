@@ -13,7 +13,7 @@ await vi.mock(
 
 const { act, cleanup, fireEvent, render, screen } = await import('@testing-library/react');
 
-const { useProjectSearch } = await import('./use-project-search.js');
+const { useObjectSearch } = await import('./use-object-search.js');
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -24,7 +24,7 @@ function deferred<T>() {
 }
 
 function Harness() {
-  const { query, setQuery, projects } = useProjectSearch();
+  const { query, setQuery, options: projects } = useObjectSearch('project');
   return (
     <>
       <input
@@ -39,7 +39,7 @@ function Harness() {
   );
 }
 
-describe('useProjectSearch', () => {
+describe('useObjectSearch', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     fakes.searchObjectsAction.mockReset();

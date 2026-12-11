@@ -2,6 +2,7 @@
 
 import type * as boards from '@timeline/shared/boards';
 import type * as objects from '@timeline/shared/objects/types';
+import type { WorkFilterState } from '@timeline/shared/work-filters';
 import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 
@@ -26,7 +27,6 @@ import type { BoardLayout } from '@/lib/board-links';
 import { boardViewHref } from '@/lib/board-links';
 import type { BoardQualificationDraft } from '@/lib/board-qualification';
 import { displayObjectTitle } from '@/lib/object-title';
-import type { WorkFilterState } from '@/lib/work-filters';
 
 export interface BoardMemberOption {
   id: string;

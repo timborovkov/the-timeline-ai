@@ -6,7 +6,6 @@ import {
   createOAuthRegistrationAttempt,
   decideOAuthSignIn,
   googleSignInAuthorizationParams,
-  googleSignInRequestsDriveAccess,
   googleSignInScopeList,
   GOOGLE_SIGN_IN_SCOPES,
   isGitHubEmailVerified,
@@ -45,7 +44,9 @@ describe('Google sign-in scopes', () => {
     const params = googleSignInAuthorizationParams();
     expect(params.scope.split(' ')).toEqual([...GOOGLE_SIGN_IN_SCOPES]);
     expect(googleSignInScopeList(params.scope).sort()).toEqual(['email', 'openid', 'profile']);
-    expect(googleSignInRequestsDriveAccess(params.scope)).toBe(false);
+    expect(
+      googleSignInScopeList(params.scope).some((scope) => scope.toLowerCase().includes('drive')),
+    ).toBe(false);
     expect(params.include_granted_scopes).toBe('false');
     expect(params).not.toHaveProperty('access_type');
     expect(params).not.toHaveProperty('prompt');
@@ -53,14 +54,6 @@ describe('Google sign-in scopes', () => {
     expect(GOOGLE_SIGN_IN_SCOPES).not.toContain(
       'https://www.googleapis.com/auth/drive.metadata.readonly',
     );
-  });
-
-  it('detects Drive scopes if they are mixed into an authorize URL', () => {
-    expect(
-      googleSignInRequestsDriveAccess(
-        'openid email profile https://www.googleapis.com/auth/drive.readonly',
-      ),
-    ).toBe(true);
   });
 });
 
