@@ -12,7 +12,15 @@ const PROGRESS = new Set([
   'stuck',
   'retrying',
 ]);
-const REVIEW = new Set(['proposed', 'pending', 'review', 'in_review', 'in review', 'suggested']);
+const REVIEW = new Set([
+  'proposed',
+  'pending',
+  'review',
+  'in_review',
+  'in review',
+  'suggested',
+  'needs_attention',
+]);
 const SUCCESS = new Set(['done', 'shipped', 'complete', 'completed', 'accepted', 'ready']);
 const DANGER = new Set(['blocked', 'failed', 'overdue', 'rejected']);
 

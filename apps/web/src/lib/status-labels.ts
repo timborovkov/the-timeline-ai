@@ -1,7 +1,9 @@
 const LABELS: Record<string, string> = {
   active: 'Active',
   chunked: 'Awaiting indexing',
+  deferred: 'Processing deferred',
   embedded: 'Searchable',
+  extracting: 'Extracting text',
   uploading: 'Uploading',
   blocked: 'Blocked',
   cancelled: 'Cancelled',
