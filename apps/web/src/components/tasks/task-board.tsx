@@ -74,6 +74,7 @@ import { statusLabel } from '@/lib/status-labels';
 import { SYNCED_STATUS_LABEL, taskDisplayStatus } from '@/lib/task-statuses';
 import { useReducedMotion } from '@/lib/use-reduced-motion';
 import { cn } from '@/lib/utils';
+import { EMPTY_FILTER_PARAMS, filterParamsKey, hrefWithParams } from '@/lib/work-href';
 
 interface TaskMemberOption {
   id: string;
@@ -243,7 +244,6 @@ const INITIAL_TASK_BOARD_STATE: TaskBoardState = {
   selectedIds: new Set(),
   rowPatches: {},
 };
-const EMPTY_FILTER_PARAMS: Record<string, string> = {};
 const EMPTY_PRIMARY_PROJECTS: objects.TaskPrimaryProjectRow[] = [];
 const EMPTY_TASK_ROWS: TaskObjectRow[] = [];
 const EMPTY_SELECTED_IDS: ReadonlySet<string> = new Set();
@@ -327,17 +327,6 @@ function closeHref(view: TaskView, extraParams: Record<string, string> = {}): st
   return view === 'kanban'
     ? hrefWithParams('/app/tasks', extraParams)
     : taskViewHref(view, null, extraParams);
-}
-
-function hrefWithParams(basePath: string, params: Record<string, string>): string {
-  const qs = new URLSearchParams(params).toString();
-  return qs ? `${basePath}?${qs}` : basePath;
-}
-
-function filterParamsKey(params: Record<string, string>): string {
-  return new URLSearchParams(
-    Object.entries(params).sort(([left], [right]) => left.localeCompare(right)),
-  ).toString();
 }
 
 function pendingTaskCategoryPollingInput(rows: objects.ObjectRow[]): {

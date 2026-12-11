@@ -27,6 +27,7 @@ import { boardViewHref } from '@/lib/board-links';
 import type { BoardQualificationDraft } from '@/lib/board-qualification';
 import { displayObjectTitle } from '@/lib/object-title';
 import type { WorkFilterState } from '@/lib/work-filters';
+import { EMPTY_FILTER_PARAMS } from '@/lib/work-href';
 
 export interface BoardMemberOption {
   id: string;
@@ -94,7 +95,6 @@ const EMPTY_FILTERS: WorkFilterState = {
   updatedFrom: '',
   updatedTo: '',
 };
-const EMPTY_FILTER_PARAMS: Record<string, string> = {};
 const EMPTY_TYPE_LABELS: Record<string, string> = {};
 const EMPTY_OBJECT_NOTES: objects.ObjectDetail['notes'] = [];
 const EMPTY_OBJECT_RECENT_CHANGES: objects.ObjectDetail['recentChanges'] = [];

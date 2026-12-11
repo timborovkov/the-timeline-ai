@@ -15,6 +15,7 @@ import { displayText } from '@/lib/display-dates';
 import { cn } from '@/lib/utils';
 import type { MemberFilterOption, WorkFilterState } from '@/lib/work-filters';
 import { NONE_FILTER_VALUE, UNASSIGNED_FILTER_VALUE } from '@/lib/work-filters';
+import { hrefWithParams } from '@/lib/work-href';
 
 interface Props {
   mode: 'tasks' | 'board' | 'objects';
@@ -648,11 +649,6 @@ function FilterInput({
       />
     </label>
   );
-}
-
-function hrefWithParams(basePath: string, params: Record<string, string>): string {
-  const qs = new URLSearchParams(params).toString();
-  return qs ? `${basePath}?${qs}` : basePath;
 }
 
 function omitParam(params: Record<string, string>, key: string): Record<string, string> {
