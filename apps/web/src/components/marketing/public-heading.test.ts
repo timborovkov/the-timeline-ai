@@ -40,6 +40,7 @@ function headingClassNames(source: string, tag: 'h1' | 'h2' | 'h3'): string[] {
 describe('public heading scale', () => {
   it('pins one H1 / H2 / card-heading weight on shared tokens', () => {
     expect(globalsCss).toContain('--public-h1-weight: 600;');
+    expect(globalsCss).toContain('--public-display-weight: 520;');
     expect(globalsCss).toContain('--public-h2-weight: 500;');
     expect(globalsCss).toContain('--public-card-heading-weight: 500;');
     expect(headingCss).toContain('font-weight: var(--public-h1-weight);');
@@ -47,8 +48,8 @@ describe('public heading scale', () => {
     expect(headingCss).toContain('font-weight: var(--public-card-heading-weight);');
   });
 
-  it('applies the H1 token on homepage, guide, compare, and public container titles', () => {
-    expect(homeCss).toContain('font-weight: var(--public-h1-weight);');
+  it('applies the H1 tokens on homepage, guide, compare, and public container titles', () => {
+    expect(homeCss).toMatch(/\.heroTitle\s*\{[^}]*font-weight:\s*var\(--public-display-weight\)/);
     expect(editorialCss).toContain('font-weight: var(--public-h1-weight);');
     expect(publicPageCss).toMatch(
       /\.container h1\s*\{[^}]*font-weight:\s*var\(--public-h1-weight\)/,
