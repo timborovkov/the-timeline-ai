@@ -71,7 +71,9 @@ Do not write:
   trust claims, pricing, public over-claim guards), and say why in the title.
 - **Restated constants and config.** A constant equal to its literal, a
   manifest, `railway.json`, `package.json` script or compose value repeated in
-  a test, or a type identity the compiler already enforces.
+  a test, or a type identity the compiler already enforces. The exception is a
+  deploy contract no behavioral test can reach, such as a start command's
+  worker mode and entrypoint; name the contract in the title.
 - **Mock echoes.** Mocking a dependency to return X and asserting X, or
   asserting `toHaveBeenCalled` choreography that is not itself the contract.
   A schema "accepting" the fixture it was written from is the same thing.

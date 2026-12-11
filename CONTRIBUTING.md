@@ -45,7 +45,8 @@ exploit.
   and trust operating standard.
 - Add focused tests for behavior changes and negative tests for permission or
   privacy boundaries. Follow [what a test must prove](docs/testing/README.md#what-a-test-must-prove):
-  tests that pin source text, styling, copy, constants or mocks are rejected.
+  tests that pin source text, styling, copy, constants or mocks are rejected
+  unless they fall under one of its stated exceptions.
 - Update affected documentation and public claims in the same change.
 
 ## Branches

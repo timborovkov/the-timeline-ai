@@ -1,5 +1,5 @@
 import { expect, vi } from '@timeline/test-support';
-import * as ai from 'ai';
+import type * as ai from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 
