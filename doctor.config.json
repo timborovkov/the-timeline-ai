@@ -29,7 +29,7 @@
         "rules": ["react-doctor/async-parallel", "react-doctor/server-sequential-independent-await"]
       },
       {
-        "files": ["src/app/actions/teams.ts", "src/lib/reconcile-jobs.ts"],
+        "files": ["src/app/actions/teams.ts", "src/app/api/cron/reconcile/reconcile-jobs.ts"],
         "rules": ["react-doctor/async-await-in-loop"]
       },
       {

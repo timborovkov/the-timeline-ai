@@ -8,7 +8,7 @@ import {
   omittedNativeToolGroups,
   selectAgentToolGroups,
   selectedNativeToolNames,
-} from '@/lib/chat-tool-selection';
+} from '@/app/api/chat/chat-tool-selection';
 const BOARD_ID = '66666666-6666-4666-8666-666666666666';
 const BOARD_ITEM_ID = '77777777-7777-4777-8777-777777777777';
 

@@ -3,7 +3,7 @@ import { expect } from '@timeline/test-support';
 import type { UIMessage } from 'ai';
 import { it } from 'bun:test';
 
-import { handoffProvenance } from '@/lib/handoff-provenance';
+import { handoffProvenance } from '@/app/api/chat/handoff-provenance';
 
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const citation = `[ev:${id}]`;

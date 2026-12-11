@@ -1,11 +1,11 @@
 import { getEnv } from '@timeline/shared/env';
 
+import { processingHealth } from '@/app/api/health/operations/processing-health';
 import {
   authorizeOperatorProbe,
   operatorProbeHeaders,
   probeUnavailable,
 } from '@/lib/operator-probe';
-import { processingHealth } from '@/lib/processing-health';
 
 export const dynamic = 'force-dynamic';
 

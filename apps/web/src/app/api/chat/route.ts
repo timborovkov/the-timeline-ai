@@ -38,21 +38,21 @@ import {
 } from 'ai';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
-import { modelChatMessages } from '@/lib/chat-session';
 import {
   filterToolSet,
   hasExplicitPinMutationIntent,
   omittedNativeToolGroups,
   selectAgentToolGroups,
   selectedNativeToolNames,
-} from '@/lib/chat-tool-selection';
+} from '@/app/api/chat/chat-tool-selection';
+import { handoffProvenance } from '@/app/api/chat/handoff-provenance';
+import { resolveActiveTeam } from '@/lib/active-team';
+import { trackProductEventBestEffort } from '@/lib/analytics';
+import { auth } from '@/lib/auth';
+import { modelChatMessages } from '@/lib/chat-session';
 import { saveChatTurn, type ChatSaveResult } from '@/lib/chat-turn-save';
 import { dashboardContextSchema } from '@/lib/dashboard-chat-context';
 import { db } from '@/lib/db';
-import { handoffProvenance } from '@/lib/handoff-provenance';
 import {
   payloadTooLargeResponse,
   readCappedTextBody,
