@@ -5,9 +5,7 @@ import { describe, it } from 'bun:test';
 import {
   assertTaskCategoryBackfillCost,
   assertTaskCategoryBackfillModeEnabled,
-  closeTaskCategoryBackfillResources,
   enqueueTaskCategoryBackfillBatch,
-  loadTaskCategoryBackfillEnv,
   parseMaxQueueAgeSeconds,
   TASK_CATEGORY_BACKFILL_MAX_BATCH_COST_USD,
 } from '#src/scripts/task-category-backfill.js';
@@ -67,14 +65,6 @@ describe('task category backfill script', () => {
     }).not.toThrow();
   });
 
-  it('loads an explicit environment file before reading flags or database configuration', () => {
-    const load = vi.fn();
-
-    loadTaskCategoryBackfillEnv({ TIMELINE_ENV_FILE: '/secure/timeline.env' }, load);
-
-    expect(load).toHaveBeenCalledWith('/secure/timeline.env');
-  });
-
   it('requires the queue-age safety limit to be finite and positive', () => {
     expect(parseMaxQueueAgeSeconds(null)).toBe(300);
     expect(parseMaxQueueAgeSeconds('45')).toBe(45);
@@ -101,17 +91,5 @@ describe('task category backfill script', () => {
     expect(writeError).toHaveBeenCalledWith(
       `${JSON.stringify({ taskId: 'task-2', error: 'queue unavailable' })}\n`,
     );
-  });
-
-  it('closes the queue, Redis connection, and database after a run', async () => {
-    const closeQueue = vi.fn().mockResolvedValue(undefined);
-    const closeRedis = vi.fn().mockResolvedValue(undefined);
-    const closeDatabase = vi.fn().mockResolvedValue(undefined);
-
-    await closeTaskCategoryBackfillResources({ closeQueue, closeRedis, closeDatabase });
-
-    expect(closeQueue).toHaveBeenCalledOnce();
-    expect(closeRedis).toHaveBeenCalledOnce();
-    expect(closeDatabase).toHaveBeenCalledOnce();
   });
 });

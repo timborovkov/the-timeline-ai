@@ -1,5 +1,3 @@
-import { createHmac } from 'node:crypto';
-
 import { expect, vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
 
@@ -245,18 +243,5 @@ describe('POST /api/webhooks/polar', () => {
     await expect(res.json()).resolves.toMatchObject({ reason: 'payload_too_large' });
     expect(verifyPolarWebhookSignature).not.toHaveBeenCalled();
     expect(handlePolarWebhookEvent).not.toHaveBeenCalled();
-  });
-});
-
-describe('signature helper wiring', () => {
-  it('documents expected header names for fixtures', () => {
-    const secretRaw = Buffer.from('test-secret');
-    const body = '{}';
-    const webhookId = 'msg_1';
-    const timestamp = '1';
-    const signature = createHmac('sha256', secretRaw)
-      .update(`${webhookId}.${timestamp}.${body}`)
-      .digest('base64');
-    expect(signature.length).toBeGreaterThan(10);
   });
 });

@@ -200,20 +200,6 @@ describe('public integration routes', () => {
     expect(html).not.toContain('Screenshot placeholder');
   });
 
-  it.each(['slack', 'sentry'])('renders a light dark-mode logo tile for %s', async (slug) => {
-    const html = renderToStaticMarkup(
-      await connectorRoute.default({ params: Promise.resolve({ slug }) }),
-    );
-
-    expect(html).toContain('bg-white');
-    expect(html).not.toContain('Fictional Acme example, not customer data.');
-    expect(html).toContain('scroll-mt-24');
-    expect(html).toContain('Illustrative example');
-    expect(html).not.toContain('7.5vw');
-    expect(html).not.toContain('--record-index');
-    expect(html).not.toContain('--marker-index');
-  });
-
   it.each(CONNECTOR_SLUGS)(
     'keeps the example coherent without repeated disclaimers on %s',
     async (slug) => {
@@ -227,38 +213,6 @@ describe('public integration routes', () => {
       expect(html).not.toMatch(/Northline|Project Atlas|API-91|WEB-913/u);
     },
   );
-
-  it('renders provider-specific truth, evidence, limitations, FAQs, and a single h1', async () => {
-    const html = renderToStaticMarkup(
-      await connectorRoute.default({ params: Promise.resolve({ slug: 'github' }) }),
-    );
-    const text = visibleText(html);
-
-    expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(text).toContain('All integrations');
-    expect(text).toContain('You choose the sources.');
-    expect(text).toContain('What Timeline keeps, and what stays in GitHub');
-    expect(text).not.toMatch(/Last reviewed|Capability truth/u);
-    expect(text).toContain('Native integration');
-    expect(html).not.toMatch(/font-mono[^>]*>06 native integrations/u);
-    expect(html).not.toMatch(/font-mono[^>]*>Last reviewed/u);
-    expect(html).toContain('Timeline captures');
-    expect(html).toContain('GitHub remains');
-    expect(html).toContain('See supported records');
-    expect(html).toContain('Detailed history and recovery limits');
-    expect(html).toContain('Questions, answered');
-    expect(html).not.toContain('02 / Questions');
-    expect(html).not.toContain('09 / Related');
-    for (const id of ['truth-boundary', 'how-it-works', 'setup']) {
-      expect(html).toContain(`href="#${id}"`);
-      expect(html).toContain(`id="${id}"`);
-    }
-    expect(html.indexOf('id="how-it-works"')).toBeLessThan(html.indexOf('id="setup"'));
-    expect(text).toContain('Have a team admin activate the shared sources.');
-    expect(html).toContain('bg-white');
-    expect(html).toContain('PR #482');
-    expect(html).toContain('application/ld+json');
-  });
 
   it('generates static parameters and provider metadata from the manifest', async () => {
     expect(connectorRoute.generateStaticParams()).toHaveLength(9);

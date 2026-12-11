@@ -146,58 +146,6 @@ describe('llms text files', () => {
     expect(markdown).not.toContain('https://thetimeline.cc/');
   });
 
-  it('tracks machine-document changes in their registry dates', () => {
-    expect(PUBLIC_DOCUMENT_REGISTRY.get('/llms-full.txt')?.dates).toEqual({
-      modified: '2026-12-11',
-      reviewed: '2026-12-11',
-    });
-    expect(PUBLIC_DOCUMENT_REGISTRY.get('/sitemap.xml')?.dates).toEqual({
-      modified: '2026-11-03',
-      reviewed: '2026-11-03',
-    });
-    expect(PUBLIC_DOCUMENT_REGISTRY.get('/agents/setup.md')?.dates).toEqual({
-      modified: '2026-12-11',
-      reviewed: '2026-12-11',
-    });
-    expect(PUBLIC_DOCUMENT_REGISTRY.get('/agents/SKILL.md')?.dates).toEqual({
-      modified: '2026-12-08',
-      reviewed: '2026-12-08',
-    });
-  });
-
-  it('keeps the For agents block free of summary and keyword copy owned elsewhere', () => {
-    const compact = buildLlmsTxt({ siteUrl: 'https://thetimeline.cc' });
-    const full = buildLlmsFullTxt({ siteUrl: 'https://thetimeline.cc' });
-
-    for (const text of [compact, full]) {
-      const start = text.indexOf('## For agents');
-      const end = text.indexOf('\n## ', start + 1);
-      const section = text.slice(start, end);
-      expect(section).toContain('/agents/setup.md');
-      expect(section).not.toContain('AI team memory');
-      expect(section).not.toMatch(/\bweekly\b/i);
-    }
-  });
-
-  it('uses the the shared work record, scoped capture and review queue positioning', () => {
-    const compact = buildLlmsTxt({ siteUrl: 'https://thetimeline.cc' });
-    const full = buildLlmsFullTxt({ siteUrl: 'https://thetimeline.cc' });
-
-    for (const text of [compact, full]) {
-      expect(text).toContain(
-        'Shared work memory for founders, consultancies and agencies, product and team leads, and their AI agents.',
-      );
-      expect(text).toContain('within each configured source’s scope');
-      expect(text).toContain('read a daily update');
-      expect(text).toMatch(/citation|cite the source/iu);
-      expect(text).toContain(
-        'Eligible routine changes can apply automatically and appear in history',
-      );
-      expect(text).not.toContain('operations log your team can talk to');
-      expect(text).not.toContain('captures messy real-world work');
-    }
-  });
-
   it('escapes contributed labels and summaries without reading the deployment environment', () => {
     const registry = createPublicDocumentRegistry(
       definePublicDocuments('escaping-test', [

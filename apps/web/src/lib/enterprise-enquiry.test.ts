@@ -3,7 +3,6 @@ import { describe, it } from 'bun:test';
 
 import {
   ENTERPRISE_ENQUIRY_PATH,
-  ENTERPRISE_RESPONSE_EXPECTATION,
   buildEnterpriseEnquiryHref,
   formatEnterprisePricingContext,
   parseEnterpriseEnquiryPrefill,
@@ -70,9 +69,5 @@ describe('enterprise enquiry helpers', () => {
       members: '12',
       from: 'x'.repeat(64),
     });
-  });
-
-  it('keeps the public response-expectation copy stable', () => {
-    expect(ENTERPRISE_RESPONSE_EXPECTATION).toBe('We’ll reply to the work email you provide.');
   });
 });

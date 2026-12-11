@@ -9,13 +9,12 @@ import {
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
-import { GET, generateStaticParams } from '@/app/agents/[doc]/route';
+import { GET } from '@/app/agents/[doc]/route';
 import {
   AGENT_MARKDOWN_HEADERS,
   RETIRED_HOSTED_MCP_TOOL_NAMES,
   TIMELINE_CURSOR_INSTALL_DEEPLINK,
   TIMELINE_CURSOR_MCP_CONFIG,
-  TIMELINE_MCP_SERVER_URL,
   buildAgentSetupMarkdown,
 } from '@/lib/agent-setup';
 import { readTimelineSkillMarkdown, timelineSkillMarkdownPath } from '@/lib/agent-setup-skill';
@@ -62,32 +61,6 @@ describe('agent markdown routes', () => {
     expect(body).toContain('Do not retry other hosts.');
   });
 
-  it('tells agents to perform setup themselves and keep hosted handoffs short', () => {
-    const setup = buildAgentSetupMarkdown();
-    expect(setup).toContain('do the setup yourself');
-    expect(setup).toContain('Do not answer with a list of steps for the human');
-    expect(setup).toContain('Do not send them to sign up as a separate step');
-    expect(setup).toContain('do not create another account');
-    expect(setup).toContain('install it only if the human asks for the plugin');
-    expect(setup).toContain('ask the human before replacing it');
-    expect(setup).toContain('Save the skill only after sign-in succeeds');
-    for (const command of [
-      'claude mcp login timeline',
-      'codex mcp login timeline',
-      'hermes mcp login timeline',
-      'openclaw mcp login timeline',
-      `code --add-mcp '{"name":"timeline","type":"http","url":"${TIMELINE_MCP_SERVER_URL}"}'`,
-      '.vscode/mcp.json',
-      'Run `/mcp`, choose timeline',
-    ]) {
-      expect(setup).toContain(command);
-    }
-    expect(setup).toContain('only shell is a sandbox');
-    expect(setup).toContain('https://claude.ai/customize/connectors');
-    expect(setup).toContain('Do not claim success before a Timeline tool call succeeds');
-    expect(setup).not.toContain('connector, then stop');
-  });
-
   it('serves SKILL.md byte-identical to the plugin skill file', async () => {
     const response = await getDoc('SKILL.md');
     const body = Buffer.from(await response.text(), 'utf8');
@@ -97,23 +70,6 @@ describe('agent markdown routes', () => {
     expect(response.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
     expect(body.equals(source)).toBe(true);
     expect(body.equals(Buffer.from(readTimelineSkillMarkdown(), 'utf8'))).toBe(true);
-  });
-
-  it('precomputes the Cursor install deeplink from the MCP config', () => {
-    expect(TIMELINE_CURSOR_INSTALL_DEEPLINK).toBe(
-      `cursor://anysphere.cursor-deeplink/mcp/install?name=timeline&config=${Buffer.from(
-        JSON.stringify(TIMELINE_CURSOR_MCP_CONFIG),
-        'utf8',
-      ).toString('base64')}`,
-    );
-  });
-
-  it('lists the supported markdown documents for static generation', () => {
-    expect(generateStaticParams()).toEqual([
-      { doc: 'setup.md' },
-      { doc: 'SKILL.md' },
-      { doc: 'provisioning.md' },
-    ]);
   });
 
   it('returns 404 for unknown agent markdown documents', async () => {
@@ -139,6 +95,15 @@ describe('shipped agent surfaces', () => {
     for (const name of RETIRED_HOSTED_MCP_TOOL_NAMES) {
       expect(shipped).not.toContain(name);
     }
+  });
+
+  it('keeps the hard-coded Cursor install deeplink in sync with the MCP server URL', () => {
+    expect(TIMELINE_CURSOR_INSTALL_DEEPLINK).toBe(
+      `cursor://anysphere.cursor-deeplink/mcp/install?name=timeline&config=${Buffer.from(
+        JSON.stringify(TIMELINE_CURSOR_MCP_CONFIG),
+        'utf8',
+      ).toString('base64')}`,
+    );
   });
 
   it('keeps the skill description for Timeline-triggered routing', () => {

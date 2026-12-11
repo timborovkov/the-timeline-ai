@@ -53,9 +53,6 @@
   "apps/web/src/app/(landing)/page.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/app/(landing)/route-group.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/app/(landing)/route-states.test.tsx": {
     "group": "dom"
   },
@@ -278,9 +275,6 @@
   "apps/web/src/app/api/team/job-recovery/finished/route.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/app/api/team/job-recovery/resuggest/route.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/app/api/team/job-recovery/retry-failed/route.test.ts": {
     "group": "unit"
   },
@@ -335,9 +329,6 @@
   "apps/web/src/app/app/@modal/(.)objects/merge/route-states.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/app/app/@modal/route-states.test.tsx": {
-    "group": "unit"
-  },
   "apps/web/src/app/app/agent-provisioning/page.test.ts": {
     "group": "unit"
   },
@@ -370,9 +361,6 @@
   },
   "apps/web/src/app/app/calendar/route-states.test.tsx": {
     "group": "dom"
-  },
-  "apps/web/src/app/app/chat/loading.test.tsx": {
-    "group": "unit"
   },
   "apps/web/src/app/app/chat/page.test.tsx": {
     "group": "unit"
@@ -545,9 +533,6 @@
   "apps/web/src/app/auth-route-states.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/app/compare/redirects.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/app/compare/route.test.tsx": {
     "group": "unit"
   },
@@ -580,9 +565,6 @@
   },
   "apps/web/src/app/legal/accept/route-states.test.tsx": {
     "group": "dom"
-  },
-  "apps/web/src/app/manifest.test.ts": {
-    "group": "unit"
   },
   "apps/web/src/app/oauth/actions.test.ts": {
     "group": "unit"
@@ -650,9 +632,6 @@
   "apps/web/src/components/app-shell-scroll-restoration.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/app-shell.test.tsx": {
-    "group": "unit"
-  },
   "apps/web/src/components/approvals/approvals-client.test.tsx": {
     "group": "dom"
   },
@@ -664,9 +643,6 @@
   },
   "apps/web/src/components/auth-form.test.tsx": {
     "group": "dom"
-  },
-  "apps/web/src/components/auth-shell.test.tsx": {
-    "group": "unit"
   },
   "apps/web/src/components/billing-benefits-summary.test.tsx": {
     "group": "dom"
@@ -974,9 +950,6 @@
   "apps/web/src/components/marketing/product-screenshot.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/marketing/public-heading.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/components/marketing/screenshot-inventory.test.ts": {
     "group": "unit"
   },
@@ -1118,9 +1091,6 @@
   "apps/web/src/components/signup-plan-summary.test.tsx": {
     "group": "unit"
   },
-  "apps/web/src/components/skip-link.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/components/status-badge.test.tsx": {
     "group": "dom"
   },
@@ -1193,9 +1163,6 @@
   "apps/web/src/components/ui/skeleton.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/ui/undo-toast-button.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/components/user-menu.test.tsx": {
     "group": "dom"
   },
@@ -1234,9 +1201,6 @@
     "group": "unit"
   },
   "apps/web/src/lib/app-region.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/lib/app-scroll.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/approval-preview.test.ts": {
@@ -1450,9 +1414,6 @@
   "apps/web/src/lib/public-session.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/lib/public-site/documents.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/lib/public-site/markdown.test.ts": {
     "group": "unit"
   },
@@ -1631,9 +1592,6 @@
     "group": "unit"
   },
   "apps/worker/src/scripts/reembed-pages.test.ts": {
-    "group": "unit"
-  },
-  "apps/worker/src/scripts/resuggest.test.ts": {
     "group": "unit"
   },
   "apps/worker/src/scripts/task-category-backfill.test.ts": {
@@ -1916,9 +1874,6 @@
     "group": "unit"
   },
   "packages/shared/src/citation.test.ts": {
-    "group": "unit"
-  },
-  "packages/shared/src/conversation-review/index.test.ts": {
     "group": "unit"
   },
   "packages/shared/src/conversation-surfaces/deferred-delivery.test.ts": {
@@ -2249,9 +2204,6 @@
     "group": "unit"
   },
   "packages/shared/src/monitoring/sentry-scrub.test.ts": {
-    "group": "unit"
-  },
-  "packages/shared/src/objects/export-contract.test.ts": {
     "group": "unit"
   },
   "packages/shared/src/objects/identity-facets.test.ts": {

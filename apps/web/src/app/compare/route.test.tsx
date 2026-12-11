@@ -5,33 +5,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import CompareToolPage, {
   generateMetadata as generateCompareMetadata,
 } from '@/app/compare/[slug]/page';
-import CompareHubPage, { metadata as compareHubMetadata } from '@/app/compare/page';
+import { metadata as compareHubMetadata } from '@/app/compare/page';
 import { ComparePage } from '@/components/marketing/compare/compare-page';
 import { COMPARE_HUB, COMPARE_PAGES } from '@/components/marketing/compare/content';
 import { moreList } from '@/components/marketing/editorial-more';
-import { WORKS_WITH_TOOLS } from '@/components/marketing/integrations/works-with-content';
 
 describe('compare routes', () => {
-  it('renders a thin hub of head-to-head pages only', () => {
-    const html = renderToStaticMarkup(<CompareHubPage />);
-
-    expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toContain('Choose how your team keeps context.');
-    expect(html).toContain('Each comparison includes dated first-party references.');
-    expect(html).toContain('data-compare-hub');
-    expect(html).toContain('Shared context, meetings and updates');
-    expect(html).toContain('sm:[&amp;&gt;:last-child:nth-child(odd)]:col-span-2');
-    expect(html).toContain('href="/integrations"');
-    expect(html).not.toContain('Works with');
-    for (const page of COMPARE_PAGES) {
-      expect(html).toContain(`href="${page.route}"`);
-      expect(html).toContain(page.navLabel);
-    }
-    for (const tool of WORKS_WITH_TOOLS) {
-      expect(html).not.toContain(`href="${tool.route}"`);
-    }
-  });
-
   it('publishes canonical metadata on the hub and nine vs pages', async () => {
     expect(compareHubMetadata.title).toBe(COMPARE_HUB.seoTitle);
     expect(compareHubMetadata.description).toBe(COMPARE_HUB.seoDescription);

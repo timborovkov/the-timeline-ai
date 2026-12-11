@@ -14,7 +14,9 @@ Read root `AGENTS.md` and path-scoped instructions first. Their Bun-only command
 validation gates, operational exemptions, privacy rules, and authorization scope
 override generic examples below. Load this skill by reading its file if the client
 has no Skill tool. Never assume local-machine tools, credentials, or global skills
-exist in a cloud checkout.
+exist in a cloud checkout. [What a test must prove](../../../docs/testing/README.md#what-a-test-must-prove)
+is the repository's rejection list for low-value tests; apply it to new and
+reviewed tests.
 
 
 # Test Strategy

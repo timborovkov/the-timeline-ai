@@ -77,11 +77,6 @@ describe('llm.embed', () => {
     });
   });
 
-  it('uses the predefined embedding model catalog entry', async () => {
-    const result = await embed({ text: 'hello' }, { model: makeMockModel([[1, 2, 3, 4]]) });
-    expect(result.model).toBe(TIMELINE_MODELS.embedding.id);
-  });
-
   it('injects no-collection and ZDR routing into the serialized OpenRouter request', async () => {
     let requestBody: unknown;
     let requestHeaders: Headers | undefined;

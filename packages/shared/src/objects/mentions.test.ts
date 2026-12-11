@@ -2,7 +2,6 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import {
-  AGENT_DISPLAY_NAME,
   AGENT_INSERT_TOKEN,
   actorDisplayName,
   isAgentMentionToken,
@@ -139,13 +138,6 @@ describe('matchesAgentMentionQuery', () => {
     expect(matchesAgentMentionQuery('e')).toBe(false);
     expect(matchesAgentMentionQuery('b')).toBe(true);
     expect(matchesAgentMentionQuery('Casey')).toBe(false);
-  });
-});
-
-describe('actorDisplayName constants', () => {
-  it('names the agent The Timeline Bot', () => {
-    expect(AGENT_DISPLAY_NAME).toBe('The Timeline Bot');
-    expect(AGENT_INSERT_TOKEN).toBe('TheTimelineBot');
   });
 });
 

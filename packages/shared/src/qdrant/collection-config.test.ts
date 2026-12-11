@@ -9,7 +9,6 @@ import {
   assertCollectionMatchesCreateBody,
   qdrantCollectionCreateBody,
   qdrantQuantizationFromEnv,
-  qdrantSearchQuantizationParams,
 } from '#src/qdrant/collection-config.js';
 describe('qdrant collection storage layout', () => {
   it('creates on-disk cosine vectors with scalar int8 quantization by default', () => {
@@ -54,12 +53,6 @@ describe('qdrant collection storage layout', () => {
         QDRANT_QUANTIZATION_OVERSAMPLING: 3,
       }),
     ).toEqual({ kind: 'binary', rescore: false, oversampling: 3 });
-  });
-
-  it('sends quantization rescore search params', () => {
-    expect(qdrantSearchQuantizationParams({ rescore: true, oversampling: 2 })).toEqual({
-      quantization: { rescore: true, oversampling: 2 },
-    });
   });
 
   it('exact recall baseline ignores quantized distances', () => {

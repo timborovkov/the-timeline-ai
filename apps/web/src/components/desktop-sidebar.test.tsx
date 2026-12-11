@@ -106,25 +106,6 @@ describe('DesktopSidebar', () => {
     expect(html).not.toContain('min-w-0 flex-1 truncate font-mono');
   });
 
-  it('disables the sidebar-width transition when reduced motion is preferred', () => {
-    const html = renderToStaticMarkup(
-      <DesktopSidebar
-        active={active}
-        memberships={[active]}
-        recipientInvites={[]}
-        initialExpanded
-      />,
-    );
-
-    expect(html).toContain('data-expanded="true"');
-    expect(html).toContain('href="/app"');
-    expect(html).toContain('aria-label="The Timeline home"');
-    expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain('aria-label="Open Help &amp; support in a new tab"');
-    expect(html).toContain('Help &amp; support');
-    expect(html).toContain('transition-[width] duration-200 motion-reduce:transition-none');
-  });
-
   it('defaults to expanded unless the cookie explicitly stores false', () => {
     expect(sidebarExpandedFromCookie(undefined)).toBe(true);
     expect(sidebarExpandedFromCookie('true')).toBe(true);

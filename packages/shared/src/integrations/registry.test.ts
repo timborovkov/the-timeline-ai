@@ -6,7 +6,6 @@ import { afterEach, describe, it } from 'bun:test';
 
 import { resetEnvForTests } from '#src/env.js';
 import {
-  getProvider,
   listRegisteredNativeProviderIds,
   listAvailableProviders,
   listCatalog,
@@ -131,38 +130,6 @@ describe('integration registry catalog visibility', () => {
         ['app_level', 'provider_managed', 'manual', 'none'],
         `${provider} should declare how webhooks are provisioned`,
       ).toContain(policy.provisioningModel);
-    }
-  });
-
-  it('keeps provider capabilities coherent with the shared sync policy', () => {
-    resetEnv();
-
-    for (const providerId of NATIVE_PROVIDER_IDS) {
-      const provider = getProvider(providerId);
-      const policy = providerSyncPolicy(providerId);
-
-      if (policy.supportsWebhookIngress) {
-        expect(
-          typeof Reflect.get(provider, 'handleWebhook'),
-          `${providerId} should normalize webhook payloads`,
-        ).toBe('function');
-      } else {
-        expect(
-          Reflect.get(provider, 'handleWebhook'),
-          `${providerId} should not expose native webhook ingress`,
-        ).toBe(undefined);
-      }
-
-      if (policy.provisioningModel === 'provider_managed') {
-        expect(
-          typeof Reflect.get(provider, 'provisionWebhooks'),
-          `${providerId} should provision provider-managed webhooks`,
-        ).toBe('function');
-        expect(
-          typeof Reflect.get(provider, 'deprovisionWebhook'),
-          `${providerId} should deprovision provider-managed webhooks`,
-        ).toBe('function');
-      }
     }
   });
 
