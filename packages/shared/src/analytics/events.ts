@@ -4,6 +4,7 @@ import { NATIVE_PROVIDER_IDS } from '@timeline/db/integration-providers';
 import { z } from 'zod';
 
 import { OBJECT_TYPES } from '#src/objects/types.js';
+import { GO_LIVE_CHANNELS } from '#src/onboarding/first-run.js';
 import { TASK_CATEGORIES } from '#src/task-categories/types.js';
 
 const connectedProviderSchema = z.enum([...NATIVE_PROVIDER_IDS, 'telegram', 'mcp']);
@@ -368,7 +369,7 @@ const PRODUCT_EVENT_SCHEMAS = {
     .strict(),
   agent_deployed_on_channel: z
     .object({
-      channel: z.enum(['slack', 'telegram', 'email', 'digest', 'meeting']),
+      channel: z.enum(GO_LIVE_CHANNELS),
     })
     .strict(),
   team_export_requested: z.object({}).strict(),

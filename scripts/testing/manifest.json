@@ -1993,9 +1993,6 @@
   "packages/shared/src/extract/prompt.test.ts": {
     "group": "unit"
   },
-  "packages/shared/src/extract/resolve.test.ts": {
-    "group": "integration"
-  },
   "packages/shared/src/extract/schema.test.ts": {
     "group": "unit"
   },

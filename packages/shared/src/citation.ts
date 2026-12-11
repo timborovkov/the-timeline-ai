@@ -283,8 +283,6 @@ export function artifactRefCitation(ref: ArtifactRef): string {
   }
 }
 
-const SUPERSCRIPT_DIGITS = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'] as const;
-
 export function citationQuote(text: string | null | undefined, max = 140): string | null {
   const line = text?.replace(/\s+/g, ' ').trim();
   if (!line) return null;
@@ -293,14 +291,6 @@ export function citationQuote(text: string | null | undefined, max = 140): strin
   const lastSpace = clipped.lastIndexOf(' ');
   const base = (lastSpace > max / 2 ? clipped.slice(0, lastSpace) : clipped).trimEnd();
   return `${base}…`;
-}
-
-export function citationSuperscript(n: number): string {
-  if (!Number.isInteger(n) || n < 1) return '';
-  return String(n)
-    .split('')
-    .map((digit) => SUPERSCRIPT_DIGITS[Number(digit)] ?? digit)
-    .join('');
 }
 
 export function numberArtifactRefs(refs: Iterable<ArtifactRef>): Map<string, number> {

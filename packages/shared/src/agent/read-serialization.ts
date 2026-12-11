@@ -45,7 +45,7 @@ function dateInRange(value: Date | null | undefined, from?: string, to?: string)
   return true;
 }
 
-export function fenceTimelineMomentText(
+function fenceTimelineMomentText(
   text: string | null | undefined,
   moment: TimelineMoment,
 ): string | null {

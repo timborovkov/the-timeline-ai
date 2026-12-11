@@ -2099,10 +2099,6 @@ export async function isValidatedCurrentTimelineToolCall(
   );
 }
 
-export async function isValidatedCurrentTimelineAgentCall(request: Request): Promise<boolean> {
-  return isValidatedCurrentTimelineToolCall(request, ASK_TOOL_NAME);
-}
-
 function timelineAuthExtra(authInfo: AuthInfo | undefined): ValidatedTimelineAuth {
   const value = authInfo?.extra as Partial<TimelineAuthExtra> | undefined;
   if (!authInfo?.resource || !value?.principal) {

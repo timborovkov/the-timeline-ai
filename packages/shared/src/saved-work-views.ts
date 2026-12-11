@@ -23,8 +23,7 @@ import {
   taskObjectFilterFromWorkFilters,
 } from '#src/work-filters.js';
 
-export const SAVED_WORK_COLLECTIONS = ['approvals', 'tasks', 'objects', 'boards'] as const;
-type Collection = (typeof SAVED_WORK_COLLECTIONS)[number];
+type Collection = 'approvals' | 'tasks' | 'objects' | 'boards';
 type SavedView = typeof savedWorkViews.$inferSelect;
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const PAGE_SIZE = 150;
@@ -37,7 +36,7 @@ export function savedWorkViewHref(view: Pick<SavedView, 'collection' | 'targetId
   return query ? `${path}?${query}` : path;
 }
 
-export function savedApprovalStatus(status: string | undefined): SuggestionListStatus {
+function savedApprovalStatus(status: string | undefined): SuggestionListStatus {
   return status === 'failed' || status === 'resolved' || status === 'all' ? status : 'pending';
 }
 

@@ -59,7 +59,6 @@ const {
   buildTimelineMcpAuthInfo,
   createTimelineMcpHttpHandler,
   handleMcpRequest: handleTimelineMcpRequest,
-  isValidatedCurrentTimelineAgentCall,
   isValidatedCurrentTimelineToolCall,
   validateTimelineMcpRequestHeaders,
 } = await import('#src/mcp-server/handler.js');
@@ -894,28 +893,31 @@ describe('handleMcpRequest', () => {
         'timeline.remember',
       ),
     ).resolves.toBe(true);
-    await expect(isValidatedCurrentTimelineAgentCall(currentRequest('timeline.ask'))).resolves.toBe(
-      true,
-    );
     await expect(
-      isValidatedCurrentTimelineAgentCall(
+      isValidatedCurrentTimelineToolCall(currentRequest('timeline.ask'), 'timeline.ask'),
+    ).resolves.toBe(true);
+    await expect(
+      isValidatedCurrentTimelineToolCall(
         currentRequest(`=?base64?${Buffer.from('timeline.ask').toString('base64')}?=`),
+        'timeline.ask',
       ),
     ).resolves.toBe(true);
     await expect(
-      isValidatedCurrentTimelineAgentCall(
+      isValidatedCurrentTimelineToolCall(
         currentRequest('timeline.ask', {
           ...body,
           params: { ...body.params, name: 'timeline.search' },
         }),
+        'timeline.ask',
       ),
     ).resolves.toBe(false);
     await expect(
-      isValidatedCurrentTimelineAgentCall(
+      isValidatedCurrentTimelineToolCall(
         currentRequest('timeline.ask', {
           ...body,
           params: { name: 'timeline.ask', arguments: { question: 'What changed?' } },
         }),
+        'timeline.ask',
       ),
     ).resolves.toBe(false);
   });

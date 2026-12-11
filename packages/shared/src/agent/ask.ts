@@ -123,10 +123,6 @@ export interface AskAgentDeps extends ChatDeps {
   abortSignal?: AbortSignal | undefined;
 }
 
-export function formatBotPlainTextAnswer(text: string): string {
-  return formatAgentAnswerForPresentation(text, 'external_chat').text;
-}
-
 /**
  * Non-streaming wrapper around the same agent pipeline `/api/chat` uses.
  * It collects the full text and applies the presentation policy for the current
