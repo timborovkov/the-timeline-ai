@@ -18,7 +18,6 @@ import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { documentProposalEvidenceIsCurrent } from '#src/documents/visibility.js';
-import { NIL_UUID } from '#src/identifiers.js';
 import { GITHUB_TASK_PROPOSAL_COALESCE_MS } from '#src/integrations/ingest-processing.js';
 import {
   isSignalClass,
@@ -30,11 +29,13 @@ import { childLogger } from '#src/logger.js';
 import { enqueueSuggestionJob } from '#src/queue/queues.js';
 import { suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';
 import { qualifyWorkspaceHubs } from '#src/suggestions/hub-context.js';
-import { withTeam } from '#src/team-scope.js';
+import type { TeamScope } from '#src/team-scope.js';
 import { rawEventIsActive } from '#src/visibility.js';
 
 const log = childLogger('integrations:github-task-proposals');
-const PSEUDO_USER = NIL_UUID;
+/** Proposals are written by the system principal (NIL_UUID with `skipMembershipCheck`), so
+ * they only read team-visible objects and evidence. */
+export type GithubProposalScope = Pick<TeamScope, 'boardImports' | 'objects' | 'suggestions'>;
 const OPEN_TASK_STATUSES_EXCLUDED = ['done', 'cancelled', 'canceled', 'shipped'] as const;
 const GITHUB_DISPLAY_NAME_LOGIN = /^GitHub\s+[—–-]\s+(\S+)$/u;
 const GITHUB_PULL_REQUEST_EVENT_TYPES = new Set([
@@ -453,6 +454,7 @@ export async function verifyNativeTrackerCompletion(
 }
 
 export async function proposeGithubTaskUpdatesFromRawEvent(input: {
+  systemScope: GithubProposalScope;
   db: Db;
   teamId: string;
   rawEvent: {
@@ -471,6 +473,7 @@ export async function proposeGithubTaskUpdatesFromRawEvent(input: {
   );
   if (!workItem) return 0;
   return proposeGithubTaskUpdates({
+    systemScope: input.systemScope,
     db: input.db,
     teamId: input.teamId,
     sources: [
@@ -500,6 +503,7 @@ export async function enqueueGithubTaskProposalJob(input: {
 }
 
 export async function proposeGithubTaskUpdatesForExternalObject(input: {
+  systemScope: GithubProposalScope;
   integrationId: string;
   db: Db;
   teamId: string;
@@ -523,6 +527,7 @@ export async function proposeGithubTaskUpdatesForExternalObject(input: {
     .limit(1);
   if (!row) return 0;
   return proposeGithubTaskUpdatesFromRawEvent({
+    systemScope: input.systemScope,
     db: input.db,
     teamId: input.teamId,
     rawEvent: row,
@@ -530,6 +535,7 @@ export async function proposeGithubTaskUpdatesForExternalObject(input: {
 }
 
 export async function proposeGithubTaskUpdatesForTeam(input: {
+  systemScope: GithubProposalScope;
   db: Db;
   teamId: string;
   restrictToObjectId?: string;
@@ -619,6 +625,7 @@ export async function proposeGithubTaskUpdatesForTeam(input: {
       });
     }
     created += await proposeGithubTaskUpdates({
+      systemScope: input.systemScope,
       db: input.db,
       teamId: input.teamId,
       sources,
@@ -629,13 +636,14 @@ export async function proposeGithubTaskUpdatesForTeam(input: {
 }
 
 async function proposeGithubTaskUpdates(input: {
+  systemScope: GithubProposalScope;
   db: Db;
   teamId: string;
   sources: GithubProposalSource[];
   restrictToObjectId?: string;
 }): Promise<number> {
   if (input.sources.length === 0) return 0;
-  const scope = withTeam(input.db, input.teamId, PSEUDO_USER, { skipMembershipCheck: true });
+  const scope = input.systemScope;
   const handled = new Set(
     await scope.boardImports.handledEvents(
       input.sources.filter((s) => s.workItem.provider === 'github').map((s) => s.rawEventId),
@@ -763,7 +771,7 @@ async function proposeGithubTaskUpdates(input: {
 async function completedGithubTaskPayload(
   db: Db,
   teamId: string,
-  scope: ReturnType<typeof withTeam>,
+  scope: { objects: Pick<TeamScope['objects'], 'getObject' | 'listObjects'> },
   source: GithubProposalSource,
   assigneeUserId: string | null,
   requireExactProject = false,
@@ -917,7 +925,7 @@ async function completedGithubTaskPayload(
 async function proposeCompletedGithubTask(
   db: Db,
   teamId: string,
-  scope: ReturnType<typeof withTeam>,
+  scope: GithubProposalScope,
   source: GithubProposalSource,
   assigneeUserId: string | null,
 ): Promise<boolean> {
@@ -964,6 +972,7 @@ async function proposeCompletedGithubTask(
 export async function verifyCompletedGithubTaskCreate(
   db: Db,
   teamId: string,
+  systemObjects: { objects: Pick<TeamScope['objects'], 'getObject' | 'listObjects'> },
   source: { id: string; text: string | null; metadata: unknown },
   payload: Record<string, unknown>,
   externalId: unknown,
@@ -972,11 +981,10 @@ export async function verifyCompletedGithubTaskCreate(
   if (!work || !isMergedPullRequest(work) || work.externalId !== externalId) return false;
   // The merge proves completion. Assignment inferred from an actor or display
   // name needs a separate human decision.
-  const scope = withTeam(db, teamId, PSEUDO_USER, { skipMembershipCheck: true });
   const expected = await completedGithubTaskPayload(
     db,
     teamId,
-    scope,
+    systemObjects,
     {
       workItem: work,
       rawEventId: source.id,
@@ -989,7 +997,7 @@ export async function verifyCompletedGithubTaskCreate(
 }
 
 async function writeGithubTaskProposal(input: {
-  scope: ReturnType<typeof withTeam>;
+  scope: GithubProposalScope;
   db: Db;
   teamId: string;
   source: GithubProposalSource;
@@ -1102,7 +1110,7 @@ function planPendingCreateRefresh(input: {
 }
 
 async function refreshPendingTaskCreate(input: {
-  scope: ReturnType<typeof withTeam>;
+  scope: GithubProposalScope;
   source: GithubProposalSource;
   pending: PendingTaskCreate;
   plan: GithubTaskProposalPlan;

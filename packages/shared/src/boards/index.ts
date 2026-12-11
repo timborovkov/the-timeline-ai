@@ -75,7 +75,7 @@ import {
   type TaskCategoryFilterRefreshState,
 } from '#src/task-categories/filter-refresh.js';
 import type { TaskCategoryFilterKey } from '#src/task-categories/types.js';
-import type { TeamScopeCore } from '#src/team-scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
 import { type DueDateRangeFilter, workspaceDueDateBoundaries } from '#src/time/index.js';
 import { rawEventVisibleToUser } from '#src/visibility.js';
 

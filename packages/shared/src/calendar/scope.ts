@@ -44,12 +44,10 @@ import {
   refreshLinkArtifactsForRawEvent,
   reconcileLinkArtifactsForRawEvent,
 } from '#src/conversational/link-artifacts.js';
-import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
 import { displayObjectTitle } from '#src/objects/types.js';
 import { principalIsActive } from '#src/platform-admin/runtime.js';
-import { getQdrantClient } from '#src/qdrant/client.js';
-import { buildPointId } from '#src/qdrant/point-id.js';
+import { deleteSourcePoints } from '#src/qdrant/source-points.js';
 import { enqueueCalendarEventEmbedJob } from '#src/queue/queues.js';
 import { assertValidTimezone } from '#src/time/index.js';
 import { validateVisibilityUserIds } from '#src/visibility.js';
@@ -365,18 +363,7 @@ function mergeMetadata(
 
 async function deleteCalendarEventPoints(teamId: string, eventId: string): Promise<void> {
   try {
-    const client = getQdrantClient();
-    const activeModel = TIMELINE_MODELS.embedding.id;
-    const models = uniqueIds([activeModel, 'openai/text-embedding-3-small']);
-    for (const model of models) {
-      await client.deletePointsForSource({
-        teamId,
-        scope: 'calendar_event',
-        sourceId: eventId,
-        model,
-      });
-    }
-    await client.deletePoints(models.map((m) => buildPointId('calendar_event', eventId, m)));
+    await deleteSourcePoints(teamId, [{ scope: 'calendar_event', sourceId: eventId }]);
   } catch {
     // Calendar deletion should not fail just because semantic search cleanup
     // is temporarily unavailable. The embed coverage/reembed scripts can

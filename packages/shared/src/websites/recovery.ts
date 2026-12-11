@@ -8,10 +8,9 @@ import {
 import { and, eq, sql } from 'drizzle-orm';
 
 import { listChargeCentsForMeter } from '#src/billing/charge.js';
-import { BILLING_SYSTEM_USER_ID } from '#src/billing/context.js';
+import { systemBillingScope } from '#src/billing/system-scope.js';
 import { getEnv, isFirecrawlConfigured } from '#src/env.js';
 import { cancelWebsiteCrawl } from '#src/onboarding/firecrawl-website-scan.js';
-import { withTeam } from '#src/team-scope.js';
 import { websiteSourceUnits } from '#src/websites/usage.js';
 
 /** Settle only already-persisted, validated outcomes, even after actor revocation.
@@ -32,9 +31,7 @@ export async function settleCapturedWebsiteRun(
   if (!saved?.snapshot.pages || (saved.run.billingPolicy === 'legacy' && saved.run.finishedAt))
     return;
   const sourceUnits = websiteSourceUnits(saved.snapshot.pages.length, saved.run.unitsPerPage);
-  const billing = withTeam(db, teamId, BILLING_SYSTEM_USER_ID, {
-    skipMembershipCheck: true,
-  }).billing;
+  const billing = systemBillingScope(db, teamId);
   await billing.settle({
     operationId: `website-scan:${runId}`,
     meterId: 'accepted_sources',

@@ -10,14 +10,16 @@ import {
   teams,
   users,
 } from '@timeline/db';
+import type { TeamRole } from '@timeline/db/contracts/workspace-access';
 import { and, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { captureConfiguredProductEvent } from '#src/analytics/posthog-node.js';
+import { ensureTeamBillingAccount } from '#src/billing/account.js';
 import type { BillingReservationInput } from '#src/billing/admission.js';
 import { notifyBillingUsageAlerts } from '#src/billing/alerts.js';
+import { getTeamCapacityUsage } from '#src/billing/capacity-usage.js';
 import {
-  BILLING_ENTITLEMENTS_VERSION,
   type BillingMeterId,
   type BillingPlanId,
   CAPACITY_BY_PLAN,
@@ -72,7 +74,6 @@ import {
   historicalEnterpriseStorageBundledOnDay,
   historicalTeamSeatPricingOnDay,
   includedDiscountCentsBeforeCurrentWindow,
-  recordBillingPlan,
   rollIncludedDiscountIfElapsed,
 } from '#src/billing/plan-history.js';
 import {
@@ -106,7 +107,6 @@ import {
 } from '#src/billing/vision-budget.js';
 import { getEnv } from '#src/env.js';
 import { childLogger } from '#src/logger.js';
-import type { TeamRole } from '#src/team-scope.js';
 
 export type EnsureMember = (minRole?: TeamRole) => Promise<TeamRole>;
 
@@ -183,10 +183,6 @@ function polarPlanProductsFromEnv(): PolarPlanProductIds {
 
 function periodYm(date = new Date()): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
-}
-
-function defaultSpendCapForPlan(planId: BillingPlanId): number {
-  return PLAN_CATALOG[planId].defaultSpendCapCents;
 }
 
 function polarIngestEventFromMetadata(
@@ -570,38 +566,7 @@ export function createBillingScope(deps: BillingScopeDeps) {
   const { db, teamId, userId, ensureMember, provider } = deps;
   const log = childLogger('billing:scope');
 
-  async function ensureAccount() {
-    const existing = await db
-      .select()
-      .from(teamBillingAccounts)
-      .where(eq(teamBillingAccounts.teamId, teamId))
-      .limit(1);
-    if (existing[0]) return existing[0];
-    const [created] = await db
-      .insert(teamBillingAccounts)
-      .values({
-        teamId,
-        planId: 'free',
-        billingState: 'free',
-        securityState: 'normal',
-        entitlementsVersion: BILLING_ENTITLEMENTS_VERSION,
-        spendCapCents: defaultSpendCapForPlan('free'),
-        shadowBilling: true,
-      })
-      .onConflictDoNothing()
-      .returning();
-    if (created) {
-      await recordBillingPlan(db, teamId, 'free', created.createdAt);
-      return created;
-    }
-    const again = await db
-      .select()
-      .from(teamBillingAccounts)
-      .where(eq(teamBillingAccounts.teamId, teamId))
-      .limit(1);
-    if (!again[0]) throw new Error('Failed to ensure team billing account');
-    return again[0];
-  }
+  const ensureAccount = () => ensureTeamBillingAccount(db, teamId);
 
   return {
     async isExistingTeam() {
@@ -622,7 +587,6 @@ export function createBillingScope(deps: BillingScopeDeps) {
     async getCapacityUsage() {
       await ensureMember();
       const account = await ensureAccount();
-      const { getTeamCapacityUsage } = await import('#src/billing/capacity.js');
       return getTeamCapacityUsage({
         db,
         teamId,

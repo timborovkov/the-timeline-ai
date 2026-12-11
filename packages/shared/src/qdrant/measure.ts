@@ -1,6 +1,7 @@
 import type { QdrantClient, SearchHit } from '#src/qdrant/client.js';
 import { QDRANT_EXACT_SEARCH_PARAMS } from '#src/qdrant/collection-config.js';
 import { denseVectorFromUnknown } from '#src/qdrant/copy-points.js';
+import { teamVisibilityFilter } from '#src/qdrant/visibility-filter.js';
 
 const DEFAULT_RECALL_SAMPLE = 32;
 const DEFAULT_RECALL_K = 10;
@@ -200,30 +201,7 @@ export function recallAtK(baselineIds: string[], candidateIds: string[], k: numb
 export function teamScopedScrollFilter(teamId: string, userId: string): Record<string, unknown> {
   if (!teamId) throw new Error('Qdrant recall sample requires teamId');
   if (!userId) throw new Error('Qdrant recall sample requires userId');
-  return {
-    must: [{ key: 'team_id', match: { value: teamId } }],
-    should: [
-      { key: 'visibility', match: { value: 'team' } },
-      {
-        must: [
-          { key: 'visibility', match: { value: 'private' } },
-          { key: 'author_user_id', match: { value: userId } },
-        ],
-      },
-      {
-        must: [
-          { key: 'visibility', match: { value: 'private' } },
-          { key: 'visibility_owner_user_id', match: { value: userId } },
-        ],
-      },
-      {
-        must: [
-          { key: 'visibility', match: { value: 'specific_users' } },
-          { key: 'visibility_user_ids', match: { any: [userId] } },
-        ],
-      },
-    ],
-  };
+  return teamVisibilityFilter(teamId, userId);
 }
 
 /**

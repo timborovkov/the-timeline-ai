@@ -19,7 +19,6 @@ import type { EventVisibility as Visibility } from '@timeline/db/contracts/works
 import { type SQL, and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { assertTeamWriteCapacity } from '#src/billing/capacity.js';
-import { getBillingContext, runWithBillingContext } from '#src/billing/context.js';
 import { isBillingAdmissionError } from '#src/billing/errors.js';
 import { VISION_BUDGET_DEFERRED } from '#src/billing/vision-budget.js';
 import { chunkText } from '#src/chunk.js';
@@ -29,12 +28,13 @@ import { buildDocumentObjectKey, sanitiseFilename } from '#src/documents/object-
 import { documentPresentation } from '#src/documents/presentation.js';
 import { documentVisibleToUser } from '#src/documents/visibility.js';
 import { UUID_RE } from '#src/identifiers.js';
-import { embed as defaultEmbed, type EmbedResult } from '#src/llm/embed.js';
+import type { EmbedResult } from '#src/llm/embed.js';
 import { childLogger } from '#src/logger.js';
 import { decodeCursor, pageWindow } from '#src/pagination.js';
 import { operatorContext, recordScopedReadAudit } from '#src/platform-admin/runtime.js';
-import { getQdrantClient, type SearchHit, type SearchOpts } from '#src/qdrant/client.js';
+import type { SearchHit, SearchOpts } from '#src/qdrant/client.js';
 import type { QdrantOperationContext } from '#src/qdrant/operation.js';
+import { createSemanticSearch, type QdrantSearchFn } from '#src/qdrant/search.js';
 import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
 import {
   payloadDigestFromMetadata,
@@ -93,12 +93,7 @@ export interface DocumentScopeDeps {
   ensureMember: () => Promise<unknown>;
   requireTeamMember: (otherUserId: string) => Promise<void>;
   embed?: (input: { text: string }) => Promise<EmbedResult>;
-  qdrantSearch?: (
-    teamId: string,
-    userId: string,
-    vector: number[],
-    opts: SearchOpts,
-  ) => Promise<SearchHit[]>;
+  qdrantSearch?: QdrantSearchFn;
 }
 
 export type DocumentAction =
@@ -893,19 +888,7 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     return typeof value === 'string' && value.length > 0 ? value : null;
   }
 
-  async function withSearchEmbeddingBilling<T>(fn: () => Promise<T>): Promise<T> {
-    if (getBillingContext()) return fn();
-    return runWithBillingContext(
-      {
-        db,
-        teamId,
-        userId,
-        operationClass: 'embedding',
-        source: 'search',
-      },
-      fn,
-    );
-  }
+  const semanticSearch = createSemanticSearch({ db, teamId, userId }, deps);
 
   function escapeSqlLike(value: string): string {
     return value.replace(/[\\%_]/g, (match) => `\\${match}`);
@@ -995,13 +978,7 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     input: SearchDocumentChunksInput,
   ): Promise<DocumentChunkSearchPage> {
     await ensureMember();
-    const embedFn = deps.embed ?? defaultEmbed;
-    const searchFn =
-      deps.qdrantSearch ??
-      (async (tId, uId, vector, opts) => {
-        const client = getQdrantClient();
-        return client.search(tId, uId, vector, opts);
-      });
+    const searchFn = semanticSearch.search;
 
     async function searchNamedDocumentChunks(
       ids: string[],
@@ -1030,7 +1007,7 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     const offset = input.offset ?? 0;
     const namedIds = input.name ? await matchingDocumentIds(input) : null;
     if (namedIds?.length === 0) return { items: [], nextOffset: null };
-    const { vector } = await withSearchEmbeddingBilling(() => embedFn({ text: input.query }));
+    const vector = await semanticSearch.embedQuery(input.query);
     const searchOpts: SearchOpts = {
       operation: input.operation ?? {},
       limit: balanced ? FRESHNESS_CANDIDATE_LIMIT : offset + limit + 1,

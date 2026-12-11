@@ -33,7 +33,7 @@ import {
 import { githubClosingIssueKeys } from '#src/integrations/providers/github.js';
 import { adminDecryptIntegrationTokens } from '#src/integrations/scope.js';
 import { createObjectScope } from '#src/objects/index.js';
-import type { TeamScopeCore } from '#src/team-scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
 import { rawEventIsActive } from '#src/visibility.js';
 
 export const boardImportConfig = z.object({
