@@ -1,5 +1,13 @@
 import type { ArtifactKind } from '@timeline/shared/citation';
+import { isNativeProviderId } from '@timeline/db/integration-providers';
+import { NATIVE_PROVIDER_DESCRIPTORS } from '@timeline/shared/integrations/provider-descriptors';
+import {
+  EVENT_SOURCE_LABELS,
+  EXTERNAL_PROVIDER_LABELS,
+  NATIVE_PROVIDER_LABELS,
+} from '@timeline/shared/integrations/provider-labels';
 
+// Native provider logos come from their descriptors.
 const CONNECTOR_ASSETS = new Set([
   'asana',
   'attio',
@@ -11,22 +19,14 @@ const CONNECTOR_ASSETS = new Set([
   'discord',
   'email',
   'figma',
-  'github',
   'gitlab',
   'gmail',
-  'google-drive',
   'google-meet',
-  'hubspot',
   'intercom',
   'jira',
-  'linear',
   'microsoft-teams',
-  'monday',
-  'notion',
   'pipedrive',
   'salesforce',
-  'sentry',
-  'slack',
   'stripe',
   'telegram',
   'trello',
@@ -44,43 +44,13 @@ const MEETING_LOGO: Record<string, string> = {
   'microsoft-teams': 'microsoft-teams',
 };
 
-const PROVIDER_LABEL: Record<string, string> = {
-  asana: 'Asana',
-  attio: 'Attio',
-  basecamp: 'Basecamp',
-  bitbucket: 'Bitbucket',
-  close: 'Close',
-  confluence: 'Confluence',
-  datadog: 'Datadog',
-  discord: 'Discord',
-  email: 'Email',
-  figma: 'Figma',
-  github: 'GitHub',
-  gitlab: 'GitLab',
-  gmail: 'Gmail',
-  'google-drive': 'Google Drive',
-  google_drive: 'Google Drive',
-  'google-meet': 'Google Meet',
-  google_meet: 'Google Meet',
-  hubspot: 'HubSpot',
-  intercom: 'Intercom',
-  jira: 'Jira',
-  linear: 'Linear',
-  'microsoft-teams': 'Microsoft Teams',
-  microsoft_teams: 'Microsoft Teams',
-  monday: 'Monday.com',
-  monday_com: 'Monday.com',
-  notion: 'Notion',
-  pipedrive: 'Pipedrive',
-  salesforce: 'Salesforce',
-  sentry: 'Sentry',
-  slack: 'Slack',
-  stripe: 'Stripe',
-  telegram: 'Telegram',
-  trello: 'Trello',
-  zendesk: 'Zendesk',
-  zoom: 'Zoom',
-};
+const PROVIDER_LABEL: Record<string, string> = withHyphenAliases({
+  ...EXTERNAL_PROVIDER_LABELS,
+  ...NATIVE_PROVIDER_LABELS,
+  email: EVENT_SOURCE_LABELS.email,
+  telegram: EVENT_SOURCE_LABELS.telegram,
+  monday_com: NATIVE_PROVIDER_LABELS.monday,
+});
 
 const SOURCE_LABEL: Record<string, string> = {
   calendar: 'Calendar',
@@ -94,6 +64,15 @@ const SOURCE_LABEL: Record<string, string> = {
   telegram: 'Telegram',
   web: 'Note',
 };
+
+function withHyphenAliases(labels: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(labels).flatMap(([id, label]) => [
+      [id, label],
+      [id.replaceAll('_', '-'), label],
+    ]),
+  );
+}
 
 function normalize(value: string | null | undefined): string | null {
   const text = value?.trim().toLowerCase();
@@ -131,6 +110,8 @@ function providerId(metadata: Record<string, unknown>, source?: string | null): 
 
 function connectorSrc(id: string | null | undefined): string | null {
   if (!id) return null;
+  const nativeId = id.replaceAll('-', '_');
+  if (isNativeProviderId(nativeId)) return NATIVE_PROVIDER_DESCRIPTORS[nativeId].logo;
   const file = id.replaceAll('_', '-');
   return CONNECTOR_ASSETS.has(file) ? `/connectors/${file}.svg` : null;
 }

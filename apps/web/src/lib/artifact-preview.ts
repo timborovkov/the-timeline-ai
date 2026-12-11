@@ -19,6 +19,7 @@ import {
   type ArtifactPreviewSection,
   type ArtifactRef,
 } from '@timeline/shared/citation';
+import { EVENT_SOURCE_LABELS } from '@timeline/shared/integrations/provider-labels';
 import { getAudioBucket, getS3PresignClient, getSignedGetObjectUrl } from '@timeline/shared/s3';
 import type { TeamScope } from '@timeline/shared/team-scope';
 import { localDateFromInstant, presentDueDate } from '@timeline/shared/time';
@@ -181,15 +182,11 @@ function externalHref(metadata: Record<string, unknown>): string | null {
   return url && /^https?:\/\//i.test(url) ? url : null;
 }
 
+const SOURCE_LABELS: Record<string, string> = { ...EVENT_SOURCE_LABELS, ingest_webhook: 'Webhook' };
+
 function sourceLabel(source: string): string {
-  const labels: Record<string, string> = {
-    email: 'Email',
-    ingest_webhook: 'Webhook',
-    slack: 'Slack',
-    telegram: 'Telegram',
-  };
   return (
-    labels[source] ??
+    SOURCE_LABELS[source] ??
     source
       .split('_')
       .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
