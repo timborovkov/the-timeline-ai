@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, use, useEffect, useState, type ReactNode } from 'react';
+import { createContext, use, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import trace from '@/components/marketing/home/cited-answer.module.css';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
@@ -52,20 +52,23 @@ export function RolloutReplay({ children }: { children: ReactNode }) {
     };
   }, [replaying, step]);
 
-  const state: RolloutReplayState = {
-    step,
-    replaying,
-    select: (next) => {
-      setTouched(true);
-      setReplaying(false);
-      setStep(next);
-    },
-    replay: () => {
-      setTouched(true);
-      setStep(0);
-      setReplaying(true);
-    },
-  };
+  const state = useMemo<RolloutReplayState>(
+    () => ({
+      step,
+      replaying,
+      select: (next) => {
+        setTouched(true);
+        setReplaying(false);
+        setStep(next);
+      },
+      replay: () => {
+        setTouched(true);
+        setStep(0);
+        setReplaying(true);
+      },
+    }),
+    [step, replaying],
+  );
 
   return (
     <RolloutReplayContext value={state}>
