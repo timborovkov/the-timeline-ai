@@ -1,6 +1,6 @@
-import type { EditorialGuide } from '@/components/marketing/editorial/content';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import styles from '@/components/marketing/editorial/editorial.module.css';
+import type { EditorialGuide } from '@/components/marketing/editorial/guide-types';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import heading from '@/components/marketing/public-heading.module.css';
 

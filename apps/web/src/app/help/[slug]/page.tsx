@@ -5,15 +5,13 @@ import { notFound } from 'next/navigation';
 
 import { AgentInstallGuide } from '@/components/help/agent-install-guide';
 import { HelpAppLink } from '@/components/help/app-link';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { SupportMailto } from '@/components/support-email-provider';
 import { Button } from '@/components/ui/button';
 import { findHelpPage, HELP_PAGES } from '@/lib/help-content';
-import {
-  PUBLIC_DOCUMENT_REGISTRY,
-  buildPublicStructuredData,
-  metadataForPublicDocument,
-} from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 import {
   GITHUB_BUG_REPORT_URL,
@@ -36,8 +34,7 @@ export async function generateMetadata({ params }: HelpPageProps): Promise<Metad
   const { slug } = await params;
   const page = findHelpPage(slug);
   if (!page) return {};
-  const document = PUBLIC_DOCUMENT_REGISTRY.get(`/help/${page.slug}`);
-  return document ? metadataForPublicDocument(document) : {};
+  return metadataForPublicDocument(PUBLIC_DOCUMENT_REGISTRY.require(`/help/${page.slug}`));
 }
 
 export default async function HelpTopicPage({ params }: HelpPageProps) {
@@ -45,12 +42,12 @@ export default async function HelpTopicPage({ params }: HelpPageProps) {
   const page = findHelpPage(slug);
   if (!page) notFound();
 
-  const document = PUBLIC_DOCUMENT_REGISTRY.get(`/help/${page.slug}`);
-  const structuredData = document ? (
-    <EditorialStructuredData data={buildPublicStructuredData(document, getSiteUrl())} />
-  ) : null;
+  const document = PUBLIC_DOCUMENT_REGISTRY.require(`/help/${page.slug}`);
+  const structuredData = (
+    <StructuredDataScript data={buildPublicStructuredData(document, getSiteUrl())} />
+  );
 
-  if (page.slug === 'agents') {
+  if (page.agentInstallGuide) {
     return (
       <article className="space-y-8">
         {structuredData}

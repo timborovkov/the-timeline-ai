@@ -545,9 +545,6 @@
   "apps/web/src/app/auth-route-states.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/app/compare/redirects.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/app/compare/route.test.tsx": {
     "group": "unit"
   },
@@ -562,9 +559,6 @@
   },
   "apps/web/src/app/help/support/page.test.tsx": {
     "group": "unit"
-  },
-  "apps/web/src/app/integrations/mcp/route.test.tsx": {
-    "group": "dom"
   },
   "apps/web/src/app/integrations/route.test.tsx": {
     "group": "dom"
@@ -624,9 +618,6 @@
     "group": "dom"
   },
   "apps/web/src/app/sitemap.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/app/solutions/redirects.test.ts": {
     "group": "unit"
   },
   "apps/web/src/app/terms/page.test.tsx": {
@@ -962,7 +953,7 @@
   "apps/web/src/components/marketing/integrations/connector-public-documents.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/components/marketing/integrations/connector-seo.test.ts": {
+  "apps/web/src/components/marketing/integrations/connector-structured-data.test.ts": {
     "group": "unit"
   },
   "apps/web/src/components/marketing/integrations/works-with-content.test.ts": {
@@ -1441,6 +1432,9 @@
   "apps/web/src/lib/public-metadata.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/public-pricing.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/public-social-cards.test.ts": {
     "group": "unit"
   },
@@ -1453,6 +1447,9 @@
   "apps/web/src/lib/public-site/documents.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/public-site/markdown-twin-paths.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/public-site/markdown.test.ts": {
     "group": "unit"
   },
@@ -1460,6 +1457,9 @@
     "group": "unit"
   },
   "apps/web/src/lib/public-site/registry.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/public-site/redirects.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/public-site/structured-data.test.ts": {
@@ -2489,6 +2489,9 @@
     "group": "script"
   },
   "scripts/e2e-env.test.ts": {
+    "group": "script"
+  },
+  "scripts/env-file.test.ts": {
     "group": "script"
   },
   "scripts/performance/bun-pin.test.ts": {

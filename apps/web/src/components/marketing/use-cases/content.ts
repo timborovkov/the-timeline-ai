@@ -1,6 +1,6 @@
 import type { MarketingMoreLink } from '@/components/marketing/editorial-more';
 import type { MarketingScreenshotCallout } from '@/components/marketing/screenshot-slot';
-import type { PublicCanonicalPath } from '@/lib/public-site';
+import type { PublicCanonicalPath } from '@/lib/public-site/types';
 
 export const USE_CASE_ROUTES = {
   founders: '/use-cases/founders',

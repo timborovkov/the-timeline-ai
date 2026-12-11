@@ -1,3 +1,4 @@
+import { PUBLIC_SITE_NAME } from '@/lib/product-positioning';
 import { canonicalPublicUrl } from '@/lib/public-site/registry';
 import type { PublicDocument, PublicStructuredDataInput } from '@/lib/public-site/types';
 
@@ -18,6 +19,15 @@ export function buildPublicStructuredData(
     '@graph': document.structuredData.map((input) =>
       structuredDataNode(input, document, siteUrl, canonicalUrl),
     ),
+  };
+}
+
+export function organizationNode(siteUrl: string) {
+  return {
+    '@type': 'Organization',
+    '@id': `${siteUrl}/#organization`,
+    name: PUBLIC_SITE_NAME,
+    url: siteUrl,
   };
 }
 

@@ -1,10 +1,10 @@
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import {
   documentHasMarkdownTwin,
-  PUBLIC_DOCUMENT_REGISTRY,
   PUBLIC_MARKDOWN_HEADERS,
   renderPublicDocumentMarkdown,
-} from '@/lib/public-site';
-import { PUBLIC_PAGE_REDIRECTS } from '@/lib/public-site/redirects';
+} from '@/lib/public-site/markdown';
+import { RETIRED_PAGES_WITH_MARKDOWN } from '@/lib/public-site/redirects';
 import type { PublicCanonicalPath } from '@/lib/public-site/types';
 import { getSiteUrl } from '@/lib/site-url';
 
@@ -21,7 +21,7 @@ function htmlPathFromSegments(path: string[] | undefined): PublicCanonicalPath |
 export async function GET(_request: Request, context: MarkdownTwinContext) {
   const { path } = await context.params;
   const htmlPath = htmlPathFromSegments(path);
-  const destination = htmlPath ? PUBLIC_PAGE_REDIRECTS[htmlPath] : undefined;
+  const destination = htmlPath ? RETIRED_PAGES_WITH_MARKDOWN[htmlPath] : undefined;
   if (destination) {
     return new Response(null, { status: 308, headers: { location: `${destination}.md` } });
   }

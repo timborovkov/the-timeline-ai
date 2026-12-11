@@ -46,7 +46,6 @@ describe('proxy matcher', () => {
   it('advertises markdown twins only for documents that have them', () => {
     const source = readFileSync(join(process.cwd(), 'src/proxy.ts'), 'utf8');
     expect(source).toContain('markdownAlternateForPath');
-    expect(source).not.toContain('htmlMarkdownAlternatePath');
   });
 });
 

@@ -4,7 +4,8 @@ import { describe, it } from 'bun:test';
 import { checkPublicOrigin } from './check-public-origin';
 
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
-import { buildPublicSitemap, PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 
 const origin = 'https://preview.example.test';
 const alias = 'https://alias.example.test';

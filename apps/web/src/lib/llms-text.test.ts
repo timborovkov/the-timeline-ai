@@ -11,12 +11,9 @@ import {
 } from '@/lib/agent-install-content';
 import { HELP_PAGES } from '@/lib/help-content';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
-import type { PublicDocument } from '@/lib/public-site';
-import {
-  createPublicDocumentRegistry,
-  definePublicDocuments,
-  PUBLIC_DOCUMENT_REGISTRY,
-} from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { createPublicDocumentRegistry, definePublicDocuments } from '@/lib/public-site/registry';
+import type { PublicDocument } from '@/lib/public-site/types';
 import { TRUST_AI_ROUTES } from '@/lib/trust-claims';
 const ENV_BACKUP = { ...process.env };
 
@@ -330,6 +327,7 @@ function markdownLinkDestinations(text: string): string[] {
 
 function testDocument(overrides: Partial<PublicDocument>): PublicDocument {
   return {
+    socialCard: false,
     canonicalPath: '/test',
     kind: 'guide',
     title: 'Test',

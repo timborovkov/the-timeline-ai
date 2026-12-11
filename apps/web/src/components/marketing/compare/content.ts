@@ -17,15 +17,6 @@ export const COMPARE_SLUGS = [
 
 type CompareSlug = (typeof COMPARE_SLUGS)[number];
 
-export const LEGACY_COMPARE_REDIRECTS = {
-  hubspot: '/integrations/hubspot',
-  jira: '/integrations',
-  linear: '/integrations/linear',
-  notion: '/integrations/notion',
-} as const;
-
-type LegacyCompareSlug = keyof typeof LEGACY_COMPARE_REDIRECTS;
-
 interface CompareCitation {
   href: `https://${string}`;
   label: string;
@@ -655,8 +646,4 @@ export function findComparePage(slug: string): ComparePageContent | undefined {
 
 export function findComparePageByRoute(route: string): ComparePageContent | undefined {
   return COMPARE_PAGES.find((page) => page.route === route);
-}
-
-export function isLegacyCompareSlug(slug: string): slug is LegacyCompareSlug {
-  return Object.hasOwn(LEGACY_COMPARE_REDIRECTS, slug);
 }

@@ -3,16 +3,14 @@ import { describe, it } from 'bun:test';
 
 import { FAQ_HUB } from '@/components/marketing/faq/content';
 import { USE_CASE_HUB, findUseCase } from '@/components/marketing/use-cases/content';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { documentHasMarkdownTwin, renderPublicDocumentMarkdown } from '@/lib/public-site/markdown';
+import { markdownAlternateForPath } from '@/lib/public-site/markdown-alternate';
 import {
-  documentHasMarkdownTwin,
-  htmlMarkdownAlternatePath,
   htmlPathFromMarkdownPath,
-  markdownAlternateForPath,
   markdownTwinPath,
   publicDiscoveryRewritePath,
-  PUBLIC_DOCUMENT_REGISTRY,
-  renderPublicDocumentMarkdown,
-} from '@/lib/public-site';
+} from '@/lib/public-site/markdown-path';
 
 describe('public markdown twins', () => {
   it('maps HTML public pages to .md twins and rewrites them onto /md', () => {
@@ -29,8 +27,6 @@ describe('public markdown twins', () => {
     );
     expect(publicDiscoveryRewritePath('/.well-known/llms.txt')).toBe('/llms.txt');
     expect(publicDiscoveryRewritePath('/agents/setup.md')).toBeNull();
-    expect(htmlMarkdownAlternatePath('/pricing')).toBe('/pricing.md');
-    expect(htmlMarkdownAlternatePath('/')).toBeNull();
     expect(markdownAlternateForPath('/pricing')).toBe('/pricing.md');
     expect(markdownAlternateForPath('/use-cases/work-history')).toBeNull();
     expect(markdownTwinPath('/guides/telegram-summary-bot-for-work-groups')).toBe(

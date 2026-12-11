@@ -5,14 +5,12 @@ import { LegalPage } from '@/components/legal-page';
 import { CookieSettingsButton } from '@/components/public-analytics';
 import { SupportMailto } from '@/components/support-email-provider';
 import { COOKIES_REVIEW_DATE } from '@/lib/legal-versions';
-import { publicMetadata } from '@/lib/public-metadata';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 
-export const metadata: Metadata = publicMetadata({
-  title: 'Cookies and similar technologies',
-  description:
-    'The cookies, browser storage, analytics, and related technologies used by The Timeline.',
-  path: '/cookies',
-});
+export const metadata: Metadata = metadataForPublicDocument(
+  PUBLIC_DOCUMENT_REGISTRY.require('/cookies'),
+);
 
 function CurrentBrowserStorage() {
   return (

@@ -1,24 +1,11 @@
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
-import {
-  CONNECTOR_SLUGS,
-  CONNECTORS,
-  findConnector,
-  INDEXABLE_CONNECTOR_ROUTES,
-} from '@/components/marketing/integrations/connector-content';
+import { CONNECTORS, findConnector } from '@/components/marketing/integrations/connector-content';
 import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
 describe('connector content manifest', () => {
-  it('exports exactly the seven implemented native connector routes for public indexing', () => {
-    expect(CONNECTORS.map((connector) => connector.slug)).toEqual(CONNECTOR_SLUGS);
-    expect(INDEXABLE_CONNECTOR_ROUTES).toHaveLength(7);
-    expect(new Set(INDEXABLE_CONNECTOR_ROUTES.map((route) => route.indexable))).toEqual(
-      new Set([true]),
-    );
-    expect(new Set(INDEXABLE_CONNECTOR_ROUTES.map((route) => route.capability))).toEqual(
-      new Set(['native']),
-    );
-    expect(INDEXABLE_CONNECTOR_ROUTES.map((route) => route.path)).toEqual([
+  it('lists exactly the seven implemented native connectors', () => {
+    expect(CONNECTORS.map((connector) => `/integrations/${connector.slug}`)).toEqual([
       '/integrations/slack',
       '/integrations/github',
       '/integrations/linear',
@@ -27,12 +14,6 @@ describe('connector content manifest', () => {
       '/integrations/sentry',
       '/integrations/hubspot',
     ]);
-  });
-
-  it('keeps planned integrations out of the canonical connector route export', () => {
-    const serializedRoutes = JSON.stringify(INDEXABLE_CONNECTOR_ROUTES);
-    expect(serializedRoutes).not.toContain('notion');
-    expect(serializedRoutes).not.toContain('jira');
   });
 
   it('uses one explicitly fictional Acme corpus across every provider example', () => {

@@ -8,7 +8,6 @@ import {
   type ConnectorContent,
 } from '@/components/marketing/integrations/connector-content';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
-import { findWorksWithTool } from '@/components/marketing/integrations/works-with-content';
 import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 import { CANONICAL_PUBLIC_ORIGIN } from '@/lib/site-url';
@@ -28,6 +27,7 @@ export const INTEGRATION_DIRECTORY_DOCUMENT = {
   },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'weekly', priority: 0.9 },
+  socialCard: { label: 'Integrations' },
   structuredData: [{ type: 'collection-page' }, { type: 'faq', entries: [MEETING_CAPTURE_FAQ] }],
   llms: {
     section: 'integrations',
@@ -66,6 +66,7 @@ const connectorDocuments = CONNECTORS.map((connector, index): PublicDocument => 
   dates: { modified: connector.lastReviewed, reviewed: connector.lastReviewed },
   capability: { kind: 'native-ingestion', provider: connector.slug },
   sitemap: { changeFrequency: 'monthly', priority: 0.8 },
+  socialCard: { label: 'Integrations' },
   structuredData: [
     { type: 'web-page' },
     {
@@ -116,7 +117,7 @@ const connectorDocuments = CONNECTORS.map((connector, index): PublicDocument => 
           },
         ],
       },
-      ...worksWithLlmsSections(connector.slug),
+      ...guidanceLlmsSections(connector),
     ],
   },
 }));
@@ -130,6 +131,7 @@ export const TELEGRAM_PUBLIC_DOCUMENT = {
   dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.8 },
+  socialCard: { label: 'Integrations' },
   structuredData: [
     { type: 'web-page' },
     {
@@ -160,6 +162,7 @@ export const WEBSITES_PUBLIC_DOCUMENT = {
   title: 'Website sources',
   description:
     'Capture public website pages as cited evidence, preserve version history, and refresh them manually or on a schedule.',
+  socialCard: { label: 'Integrations' },
   structuredData: [],
   indexability: 'index',
   dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
@@ -190,21 +193,10 @@ export const CONNECTOR_PUBLIC_DOCUMENTS = definePublicDocuments('native-connecto
   ...connectorDocuments,
 ]);
 
-function worksWithLlmsSections(slug: string) {
-  const tool = findWorksWithTool(slug);
-  if (!tool) return [];
+function guidanceLlmsSections({ name, guidance }: ConnectorContent) {
+  if (!guidance) return [];
   return [
-    { title: 'Just getting started', body: tool.gettingStarted },
-    { title: `When ${tool.name} alone is the better pick`, body: tool.whenAloneBetter },
+    { title: 'Just getting started', body: guidance.gettingStarted },
+    { title: `When ${name} alone is the better pick`, body: guidance.whenAloneBetter },
   ];
-}
-
-export function findConnectorPublicDocument(
-  connector: Pick<ConnectorContent, 'slug'>,
-): PublicDocument {
-  const document = CONNECTOR_PUBLIC_DOCUMENTS.documents.find(
-    (candidate) => candidate.canonicalPath === `/integrations/${connector.slug}`,
-  );
-  if (!document) throw new Error(`Missing public document for connector ${connector.slug}`);
-  return document;
 }

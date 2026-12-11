@@ -1,5 +1,4 @@
 /* eslint-disable no-console -- operational CLI output */
-import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { migrateDatabase } from '@timeline/db/migrate';
@@ -17,7 +16,9 @@ import {
 } from '@timeline/shared/env-reset';
 import { getS3Client } from '@timeline/shared/s3/client';
 
-loadDotEnv(resolve(process.cwd(), '.env'));
+import { loadScriptEnvFile } from './env-file.js';
+
+loadScriptEnvFile(resolve(process.cwd(), '.env'), { required: false, overwrite: false });
 
 async function main(): Promise<void> {
   const nodeEnv = assertResetNodeEnv(process.env.NODE_ENV);
@@ -70,31 +71,6 @@ async function main(): Promise<void> {
   await migrateDatabase({ withAdvisoryLock: true });
 
   console.log('[env-reset] complete');
-}
-
-function loadDotEnv(path: string): void {
-  if (!existsSync(path)) return;
-  const body = readFileSync(path, 'utf8');
-  for (const line of body.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(trimmed);
-    if (!match) continue;
-    const [, key, rawValue] = match;
-    if (!key || process.env[key] !== undefined) continue;
-    process.env[key] = parseDotEnvValue(rawValue ?? '');
-  }
-}
-
-function parseDotEnvValue(value: string): string {
-  const trimmed = value.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
 }
 
 main().catch((err: unknown) => {

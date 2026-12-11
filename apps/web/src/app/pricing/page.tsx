@@ -2,38 +2,31 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { SEE_IT_FIRST_HREF, SEE_IT_FIRST_LABEL } from '@/components/marketing/copy';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { PricingFaq } from '@/components/marketing/pricing-faq';
 import styles from '@/components/marketing/pricing-page.module.css';
 import { PricingPlanGrid } from '@/components/marketing/pricing-plan-grid';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
-import {
-  PUBLIC_DOCUMENT_REGISTRY,
-  buildPublicStructuredData,
-  metadataForPublicDocument,
-} from '@/lib/public-site';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
+import { PUBLIC_PRICING } from '@/lib/public-pricing';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
-const PRICING_DOCUMENT = getPricingDocument();
+const PRICING_DOCUMENT = PUBLIC_DOCUMENT_REGISTRY.require('/pricing');
 export const metadata: Metadata = metadataForPublicDocument(PRICING_DOCUMENT);
-function getPricingDocument() {
-  const document = PUBLIC_DOCUMENT_REGISTRY.get('/pricing');
-  if (!document) throw new Error('The public document registry is missing the pricing page');
-  return document;
-}
 
 export default function PricingPage() {
   return (
     <main id="main" tabIndex={-1} className={styles.page}>
-      <EditorialStructuredData data={buildPublicStructuredData(PRICING_DOCUMENT, getSiteUrl())} />
+      <StructuredDataScript data={buildPublicStructuredData(PRICING_DOCUMENT, getSiteUrl())} />
       <MarketingContainer>
         <header className={styles.hero}>
           <h1>Start free. No card required.</h1>
           <div>
             <p>
-              Bring your team’s work together in one record. Start with up to three members and
-              upgrade to Team whenever you need it.
+              {`Bring your team’s work together in one record. Start with up to ${PUBLIC_PRICING.freeMembersWord} members and upgrade to Team whenever you need it.`}
             </p>
             <nav className={styles.actions} aria-label="Pricing options">
               <Link href={SEE_IT_FIRST_HREF} className={styles.textLink}>
@@ -53,17 +46,14 @@ export default function PricingPage() {
           <h2 id="billing-title">Understand the usage allowance.</h2>
           <ul>
             <li>
-              Free includes $4 per month at internal rates. Each paid Team seat adds $12 to the
-              shared monthly pool. These are usage allowances, not cash credits.
+              {`Free includes ${PUBLIC_PRICING.freeIncludedUsage} per month at internal rates. Each paid Team seat adds ${PUBLIC_PRICING.teamIncludedUsagePerSeat} to the shared monthly pool. These are usage allowances, not cash credits.`}
             </li>
             <li>
               AI answers, source analysis, background record maintenance, and Timeline’s meeting bot
               draw from the same monthly allowance.
             </li>
             <li>
-              AI processing consumes four times reported model cost. Timeline’s meeting bot consumes
-              $0.03 per minute, including joining and waiting. A 30-minute capture therefore
-              consumes $0.90 before any separate AI processing.
+              {`AI processing consumes ${PUBLIC_PRICING.aiCostMultiplierWord} reported model cost. Timeline’s meeting bot consumes ${PUBLIC_PRICING.meetingBotPerMinute} per minute, including joining and waiting. A ${PUBLIC_PRICING.sampleCaptureMinutes}-minute capture therefore consumes ${PUBLIC_PRICING.sampleCaptureCost} before any separate AI processing.`}
             </li>
             <li>
               Importing Granola notes has no meeting-bot per-minute charge. Ordinary ingestion and
@@ -89,7 +79,7 @@ export default function PricingPage() {
       </MarketingContainer>
       <MarketingCtaBand
         title="Try it with your first source."
-        body="Invite up to three members to your Free workspace."
+        body={`Invite up to ${PUBLIC_PRICING.freeMembersWord} members to your Free workspace.`}
       />
     </main>
   );

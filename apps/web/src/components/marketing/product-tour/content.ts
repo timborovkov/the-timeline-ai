@@ -1,4 +1,4 @@
-import type { PublicCanonicalPath } from '@/lib/public-site';
+import type { PublicCanonicalPath } from '@/lib/public-site/types';
 
 export const PRODUCT_TOUR = {
   route: '/product-tour' as const satisfies PublicCanonicalPath,

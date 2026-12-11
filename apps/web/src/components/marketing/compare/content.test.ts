@@ -6,15 +6,13 @@ import {
   COMPARE_HUB,
   COMPARE_PAGES,
   COMPARE_SLUGS,
-  LEGACY_COMPARE_REDIRECTS,
   findComparePage,
   findComparePageByRoute,
-  isLegacyCompareSlug,
 } from '@/components/marketing/compare/content';
 import { COMPARE_NAV_ITEMS } from '@/components/marketing/copy';
 
 describe('compare content', () => {
-  it('publishes a hub, nine cited head-to-head pages, and legacy works-with redirects', () => {
+  it('publishes a hub and nine cited head-to-head pages', () => {
     expect(COMPARE_HUB.route).toBe('/compare');
     expect(COMPARE_PAGES).toHaveLength(9);
     expect(COMPARE_PAGES.map((page) => page.slug)).toEqual([...COMPARE_SLUGS]);
@@ -26,15 +24,10 @@ describe('compare content', () => {
       '/compare/the-timeline-vs-gbrain',
       '/compare/the-timeline-vs-granola',
     ]);
+    for (const item of COMPARE_NAV_ITEMS) {
+      expect(COMPARE_PAGES.find((page) => page.route === item.href)?.navLabel).toBe(item.label);
+    }
 
-    expect(LEGACY_COMPARE_REDIRECTS).toEqual({
-      hubspot: '/integrations/hubspot',
-      jira: '/integrations',
-      linear: '/integrations/linear',
-      notion: '/integrations/notion',
-    });
-    expect(isLegacyCompareSlug('hubspot')).toBe(true);
-    expect(isLegacyCompareSlug('the-timeline-vs-day-ai')).toBe(false);
     expect(COMPARE_SLUGS).not.toContain('the-timeline-vs-notion');
     expect(COMPARE_SLUGS).not.toContain('the-timeline-vs-mem0');
 

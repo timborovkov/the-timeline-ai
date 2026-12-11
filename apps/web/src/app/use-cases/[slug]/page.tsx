@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import { findUseCase, USE_CASES } from '@/components/marketing/use-cases/content';
-import { findUseCasePublicDocument } from '@/components/marketing/use-cases/public-documents';
 import { UseCasePage } from '@/components/marketing/use-cases/use-case-page';
-import { metadataForPublicDocument } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 
 interface UseCaseRoutePageProps {
   params: Promise<{ slug: string }>;
@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: UseCaseRoutePageProps): Promi
   const useCase = findUseCase(slug);
   if (!useCase) return {};
 
-  return metadataForPublicDocument(findUseCasePublicDocument(useCase));
+  return metadataForPublicDocument(PUBLIC_DOCUMENT_REGISTRY.require(useCase.route));
 }
 
 export default async function UseCaseRoutePage({ params }: UseCaseRoutePageProps) {

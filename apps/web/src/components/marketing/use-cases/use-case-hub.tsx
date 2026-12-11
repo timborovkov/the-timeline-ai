@@ -1,9 +1,9 @@
 import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import {
   findUseCaseByRoute,
   USE_CASE_HUB,
@@ -12,27 +12,19 @@ import {
   USE_CASE_ROLES,
   USE_CASE_ROUTES,
 } from '@/components/marketing/use-cases/content';
-import { USE_CASE_PUBLIC_DOCUMENTS } from '@/components/marketing/use-cases/public-documents';
 import styles from '@/components/marketing/use-cases/use-case-hub.module.css';
 import { UseCasePreview } from '@/components/marketing/use-cases/use-case-preview';
-import { buildPublicStructuredData } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
-function getHubDocument() {
-  const document = USE_CASE_PUBLIC_DOCUMENTS.documents.find(
-    (candidate) => candidate.canonicalPath === USE_CASE_HUB.route,
-  );
-  if (!document) throw new Error('The public document registry is missing the use-cases hub');
-  return document;
-}
-
-const hubDocument = getHubDocument();
+const hubDocument = PUBLIC_DOCUMENT_REGISTRY.require(USE_CASE_HUB.route);
 const record = findUseCaseByRoute(USE_CASE_ROUTES.founders);
 
 export function UseCaseHubPage() {
   return (
     <main id="main" tabIndex={-1} data-use-cases-hub>
-      <EditorialStructuredData data={buildPublicStructuredData(hubDocument, getSiteUrl())} />
+      <StructuredDataScript data={buildPublicStructuredData(hubDocument, getSiteUrl())} />
       <header>
         <MarketingContainer className={styles.intro}>
           <div>

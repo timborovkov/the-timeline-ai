@@ -1,4 +1,4 @@
-import type { EditorialGuide } from '@/components/marketing/editorial/content';
+import type { EditorialGuide } from '@/components/marketing/editorial/guide-types';
 
 type TelegramGroupIllustrationContent = Extract<
   EditorialGuide['illustration'],

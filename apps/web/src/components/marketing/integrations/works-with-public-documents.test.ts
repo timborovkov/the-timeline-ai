@@ -4,18 +4,16 @@ import { describe, it } from 'bun:test';
 import { findComparePage } from '@/components/marketing/compare/content';
 import { moreList } from '@/components/marketing/editorial-more';
 import {
-  WORKS_WITH_PAGE_TOOLS,
+  WORKS_WITH_TOOLS,
   worksWithStatusHeadings,
 } from '@/components/marketing/integrations/works-with-content';
-import {
-  WORKS_WITH_PUBLIC_DOCUMENTS,
-  findWorksWithPublicDocument,
-} from '@/components/marketing/integrations/works-with-public-documents';
+import { WORKS_WITH_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/works-with-public-documents';
 import { HELP_PAGES } from '@/lib/help-content';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
-import { metadataForPublicDocument, PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 import { buildPublicSitemap } from '@/lib/public-site/sitemap';
-import { findPublicSocialCardByPath } from '@/lib/public-social-cards';
+import { socialCardForDocument } from '@/lib/public-social-cards';
 
 const SITE_URL = 'https://thetimeline.cc';
 
@@ -27,7 +25,9 @@ describe('works-with public documents', () => {
     expect(JSON.stringify(HELP_PAGES.find((guide) => guide.slug === 'integrations'))).toContain(
       '/integrations/granola',
     );
-    expect(findPublicSocialCardByPath('/integrations/granola')).toMatchObject({
+    expect(
+      socialCardForDocument(PUBLIC_DOCUMENT_REGISTRY.require('/integrations/granola')),
+    ).toMatchObject({
       id: 'integrations-granola',
       title: 'Granola integration: setup, sharing and capture limits',
     });
@@ -40,7 +40,6 @@ describe('works-with public documents', () => {
     for (const slug of ['jira', 'attio', 'pipedrive', 'stripe']) {
       const route = `/integrations/${slug}` as const;
       expect(PUBLIC_DOCUMENT_REGISTRY.get(route)).toBeUndefined();
-      expect(findPublicSocialCardByPath(route)).toBeUndefined();
       expect(sitemapUrls).not.toContain(`${SITE_URL}${route}`);
       expect(buildLlmsTxt(options)).not.toContain(route);
       expect(buildLlmsFullTxt(options)).not.toContain(route);
@@ -49,7 +48,7 @@ describe('works-with public documents', () => {
 
   it('publishes native integrations in search and LLM discovery', () => {
     expect(WORKS_WITH_PUBLIC_DOCUMENTS.documents.map((document) => document.canonicalPath)).toEqual(
-      WORKS_WITH_PAGE_TOOLS.map((tool) => tool.route),
+      WORKS_WITH_TOOLS.map((tool) => tool.route),
     );
 
     const sitemapUrls = buildPublicSitemap(PUBLIC_DOCUMENT_REGISTRY, SITE_URL).map(
@@ -58,8 +57,8 @@ describe('works-with public documents', () => {
     const options = { registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL };
     const compact = buildLlmsTxt(options);
     const full = buildLlmsFullTxt(options);
-    for (const tool of WORKS_WITH_PAGE_TOOLS) {
-      const document = findWorksWithPublicDocument(tool);
+    for (const tool of WORKS_WITH_TOOLS) {
+      const document = PUBLIC_DOCUMENT_REGISTRY.require(tool.route);
       const url = `${SITE_URL}${tool.route}`;
       expect(PUBLIC_DOCUMENT_REGISTRY.get(tool.route)).toBe(document);
       expect(metadataForPublicDocument(document).alternates).toMatchObject({

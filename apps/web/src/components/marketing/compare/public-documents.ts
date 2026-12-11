@@ -5,8 +5,8 @@ import {
   type ComparePageContent,
 } from '@/components/marketing/compare/content';
 import { moreLinkText } from '@/components/marketing/editorial-more';
-import type { PublicDocument } from '@/lib/public-site';
 import { definePublicDocuments, validatePublicDate } from '@/lib/public-site/registry';
+import type { PublicDocument } from '@/lib/public-site/types';
 
 function uniqueCitations(sources: readonly ComparePageContent['facts'][number]['source'][]) {
   const seen = new Set<string>();
@@ -35,6 +35,7 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
     dates: COMPARE_HUB.dates,
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.8 },
+    socialCard: { label: 'Compare' },
     structuredData: [
       { type: 'collection-page' },
       {
@@ -67,6 +68,7 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
     dates: page.dates,
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'monthly', priority: 0.7 },
+    socialCard: { label: 'Compare' },
     structuredData: [
       { type: 'web-page' },
       {
@@ -106,23 +108,3 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
     },
   })),
 ]);
-
-export function findComparePublicDocument(page: ComparePageContent): PublicDocument {
-  const document = COMPARE_PUBLIC_DOCUMENTS.documents.find(
-    (candidate) => candidate.canonicalPath === page.route,
-  );
-  if (!document) {
-    throw new Error(`The public document registry is missing ${page.route}`);
-  }
-  return document;
-}
-
-export function findCompareHubDocument(): PublicDocument {
-  const document = COMPARE_PUBLIC_DOCUMENTS.documents.find(
-    (candidate) => candidate.canonicalPath === COMPARE_HUB_ROUTE,
-  );
-  if (!document) {
-    throw new Error('The public document registry is missing the compare hub');
-  }
-  return document;
-}

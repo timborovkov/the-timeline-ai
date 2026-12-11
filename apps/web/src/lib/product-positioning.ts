@@ -1,7 +1,8 @@
+export const PUBLIC_SITE_NAME = 'The Timeline';
+
 /** Shared product positioning; route-specific metadata stays in the public registry. */
 export const PRODUCT_POSITIONING = {
   headline: 'Context shouldn’t be a research project.',
-  promise: 'Shared work memory for small remote teams and their AI agents.',
   audience: 'Shared work memory for small remote teams and their AI agents.',
   hero: 'The decision was made on a call. The update is in Slack. What changed is buried in an email thread.',
   summary:

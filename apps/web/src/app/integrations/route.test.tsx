@@ -15,11 +15,10 @@ function visibleText(html: string): string {
 
 const { cleanup, render, screen } = await import('@testing-library/react');
 const { renderToStaticMarkup } = await import('react-dom/server');
-const { CONNECTOR_SLUGS, findConnector } =
+const { CONNECTORS, findConnector } =
   await import('@/components/marketing/integrations/connector-content');
 const { ConnectorPage } = await import('@/components/marketing/integrations/connector-page');
-const { WORKS_WITH_PAGE_TOOLS, findWorksWithTool } =
-  await import('@/components/marketing/integrations/works-with-content');
+const { WORKS_WITH_TOOLS } = await import('@/components/marketing/integrations/works-with-content');
 const { resetPublicSessionCache, setPublicSessionCache } = await import('@/lib/public-session');
 const { buildLlmsFullTxt, buildLlmsTxt } = await import('@/lib/llms-text');
 
@@ -214,7 +213,7 @@ describe('public integration routes', () => {
     expect(html).not.toContain('--marker-index');
   });
 
-  it.each(CONNECTOR_SLUGS)(
+  it.each(CONNECTORS.map((connector) => connector.slug))(
     'keeps the example coherent without repeated disclaimers on %s',
     async (slug) => {
       const html = renderToStaticMarkup(
@@ -325,7 +324,7 @@ describe('public integration routes', () => {
     expect(meta.twitter).toBeDefined();
   });
 
-  it.each(WORKS_WITH_PAGE_TOOLS)('renders $route with honest status and guidance', async (tool) => {
+  it.each(WORKS_WITH_TOOLS)('renders $route with honest status and guidance', async (tool) => {
     const html = renderToStaticMarkup(
       await connectorRoute.default({ params: Promise.resolve({ slug: tool.slug }) }),
     );
@@ -367,8 +366,8 @@ describe('public integration routes', () => {
   });
 
   it('extends the native Linear page with works-with guidance', async () => {
-    const linear = findWorksWithTool('linear');
-    if (!linear) throw new Error('Linear works-with content is required');
+    const linear = findConnector('linear')?.guidance;
+    if (!linear) throw new Error('Linear guidance is required');
 
     const html = renderToStaticMarkup(
       await connectorRoute.default({ params: Promise.resolve({ slug: 'linear' }) }),
