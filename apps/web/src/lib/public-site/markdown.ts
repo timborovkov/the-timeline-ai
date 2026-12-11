@@ -3,11 +3,7 @@ import { markdownTwinPath } from '@/lib/public-site/markdown-path';
 import { canonicalPublicUrl } from '@/lib/public-site/registry';
 import type { PublicDocument, PublicLlmsContentSection } from '@/lib/public-site/types';
 
-export {
-  htmlPathFromMarkdownPath,
-  markdownTwinPath,
-  publicDiscoveryRewritePath,
-} from '@/lib/public-site/markdown-path';
+export { markdownTwinPath } from '@/lib/public-site/markdown-path';
 
 export const PUBLIC_MARKDOWN_HEADERS = {
   'content-type': 'text/markdown; charset=utf-8',

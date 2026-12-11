@@ -33,12 +33,12 @@ export const PUBLIC_LLM_SECTIONS = [
   'companion',
 ] as const;
 
-export type PublicDocumentKind = (typeof PUBLIC_DOCUMENT_KINDS)[number];
+type PublicDocumentKind = (typeof PUBLIC_DOCUMENT_KINDS)[number];
 export type NativeIngestionProvider = (typeof NATIVE_INGESTION_PROVIDERS)[number];
 export type PublicLlmsSection = (typeof PUBLIC_LLM_SECTIONS)[number];
 export type PublicCanonicalPath = '/' | `/${string}`;
 export type PublicIsoDate = `${number}-${number}-${number}`;
-export type PublicIndexability = 'index' | 'noindex';
+type PublicIndexability = 'index' | 'noindex';
 
 export type PublicCapabilityState =
   | { kind: 'current-product' }
@@ -59,7 +59,7 @@ export interface PublicLlmsContentSection {
   codeBlock?: { content: string; language?: string };
 }
 
-export interface PublicLlmsContent {
+interface PublicLlmsContent {
   section: PublicLlmsSection;
   order: number;
   label?: string;
@@ -99,7 +99,7 @@ export type PublicStructuredDataInput =
       }[];
     };
 
-export interface PublicSitemapSettings {
+interface PublicSitemapSettings {
   changeFrequency: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never';
   priority: number;
 }
