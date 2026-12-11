@@ -27,6 +27,7 @@ import {
   type ReactNode,
   type RefObject,
   type SetStateAction,
+  useEffect,
   useId,
   useState,
   useMemo,
@@ -258,6 +259,15 @@ function useDocumentDriveFileActions({
   router: ReturnType<typeof useRouter>;
   dispatchDriveUi: Dispatch<DriveUiAction>;
 }) {
+  const failedUploadTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = failedUploadTimers.current;
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+
   function updateUpload(id: string, patch: Partial<UploadState>): void {
     dispatchDriveUi({ type: 'update-upload', id, patch });
   }
@@ -268,9 +278,11 @@ function useDocumentDriveFileActions({
 
   function failUpload(id: string, message: string): void {
     updateUpload(id, { phase: 'failed', error: message });
-    window.setTimeout(() => {
+    const timer = setTimeout(() => {
+      failedUploadTimers.current.delete(timer);
       clearUpload(id);
     }, 8000);
+    failedUploadTimers.current.add(timer);
   }
 
   function addOptimisticDocument(document: DocumentItem): void {

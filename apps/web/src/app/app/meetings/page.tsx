@@ -142,8 +142,7 @@ export default async function MeetingsPage({
           { label: 'This month', value: `${String(usedMinutes)} minutes`, mono: true },
           ...(cap !== null ? [{ label: 'Cap', value: `${String(cap)} minutes`, mono: true }] : []),
         ]}
-      >
-        <PageHeader.Trailing>
+        trailing={
           <MeetingCreateDialog
             key={tab}
             kind={tab}
@@ -153,8 +152,8 @@ export default async function MeetingsPage({
             timezones={timezones}
             members={memberOptions}
           />
-        </PageHeader.Trailing>
-      </PageHeader>
+        }
+      />
 
       <MeetingsViewNavigation tab={tab} />
 

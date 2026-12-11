@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, type ReactNode } from 'react';
 
-import { installJobsPreviewMocks } from '@/components/job-recovery/jobs-preview-mocks';
+import { installJobsPreviewMocks } from '@/app/dev/jobs-preview/jobs-preview-mocks';
 
 export function JobsPreviewShell({
   children,

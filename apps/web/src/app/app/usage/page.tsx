@@ -93,13 +93,12 @@ export default async function UsagePage() {
             value: <RegionalDate value={`${dashboard.periodYm}-01`} variant="month" />,
           },
         ]}
-      >
-        <PageHeader.Trailing>
+        trailing={
           <Button asChild variant="outline">
             <Link href="/app/team?section=billing">Manage plan</Link>
           </Button>
-        </PageHeader.Trailing>
-      </PageHeader>
+        }
+      />
       {dashboard.restrictionReason ? (
         <BillingRestrictionNotice reason={dashboard.restrictionReason} />
       ) : notice ? (
