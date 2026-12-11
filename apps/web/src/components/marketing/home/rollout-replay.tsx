@@ -10,12 +10,12 @@ const LATEST = EVENTS.length - 1;
 // Long enough to read the changed headline and state cells before the next event lands.
 const REPLAY_STEP_MS = 2800;
 
-type RolloutReplayState = {
+interface RolloutReplayState {
   readonly step: number;
   readonly replaying: boolean;
   readonly select: (step: number) => void;
   readonly replay: () => void;
-};
+}
 
 const RolloutReplayContext = createContext<RolloutReplayState>({
   step: LATEST,
@@ -44,8 +44,12 @@ export function RolloutReplay({ children }: { children: ReactNode }) {
       setReplaying(false);
       return;
     }
-    const timer = window.setTimeout(() => setStep((current) => current + 1), REPLAY_STEP_MS);
-    return () => window.clearTimeout(timer);
+    const timer = window.setTimeout(() => {
+      setStep((current) => current + 1);
+    }, REPLAY_STEP_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [replaying, step]);
 
   const state: RolloutReplayState = {

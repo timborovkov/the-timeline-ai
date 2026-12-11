@@ -17,14 +17,14 @@ function evidenceId(id: SourceId) {
 
 type AnswerState = { readonly since: number; readonly content: ReactNode } | null;
 
-type AnswerAsOf = {
+interface AnswerAsOf {
   readonly headline: string;
   readonly body: ReactNode;
   readonly accepted: AnswerState;
   readonly pending: AnswerState;
   readonly fromSource: AnswerState;
   readonly todo: AnswerState;
-};
+}
 
 const CSV_STATE = {
   since: 0,
@@ -44,7 +44,7 @@ const OWNER_STATE = {
 } as const;
 
 // One answer per captured event: what someone asking at that moment would get.
-const ANSWERS: readonly AnswerAsOf[] = [
+const ANSWERS: readonly [AnswerAsOf, AnswerAsOf, AnswerAsOf] = [
   {
     headline: 'The pilot stays on CSV import. Nobody owns the mapping follow-up yet.',
     body: (
@@ -103,8 +103,8 @@ const ANSWERS: readonly AnswerAsOf[] = [
 
 export function CitedAnswer() {
   const { step, replaying, select, replay } = useRolloutReplay();
-  const answer = ANSWERS[step] ?? ANSWERS[ANSWERS.length - 1]!;
-  const asOf = LOGIN_EVENTS[step] ?? LOGIN_EVENTS[LOGIN_EVENTS.length - 1]!;
+  const answer = ANSWERS[step] ?? ANSWERS[2];
+  const asOf = LOGIN_EVENTS[step] ?? LOGIN_EVENTS[2];
 
   return (
     <div className={`${styles.answerLayout} ${trace.example}`} data-home-panel-motion>
@@ -127,7 +127,9 @@ export function CitedAnswer() {
                 key={event.id}
                 type="button"
                 aria-pressed={index === step}
-                onClick={() => select(index)}
+                onClick={() => {
+                  select(index);
+                }}
               >
                 <span>{event.day.slice(0, 3)}</span>{' '}
                 <time dateTime={event.dateTime}>{event.time}</time>

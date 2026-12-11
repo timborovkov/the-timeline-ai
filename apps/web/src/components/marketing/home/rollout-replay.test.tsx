@@ -52,7 +52,7 @@ describe('RolloutReplay', () => {
     expect(screen.getByText('1 source linked')).toBeTruthy();
   });
 
-  it('replays the week one event at a time and stops at the latest answer', async () => {
+  it('replays the week one event at a time and stops at the latest answer', () => {
     vi.useFakeTimers();
     renderReplay();
 
