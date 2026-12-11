@@ -46,6 +46,48 @@ repo-wide validation; do not routinely duplicate it locally.
   `No issues found!`; an exit without a score is not proof of 100. Diagnose
   failures locally only as needed.
 
+## What a test must prove
+
+A test earns its place by failing when caller-visible behavior breaks, and only
+then. Couple tests to behavior, not to how the code is written. Reviewers reject
+tests that cannot meet that bar, however much coverage they add.
+
+Write tests for inputs and outputs, persisted state and constraints, HTTP
+status/body/headers, auth and permission outcomes, team isolation and
+visibility, emitted jobs and events, rendered branches (empty, error,
+role-gated, populated), user interaction, idempotency and retries, and failure
+paths.
+
+Do not write:
+
+- **Source-text tests.** Reading a `.ts`, `.tsx`, `.css`, `.md` or config file
+  and asserting it contains or omits a string. They pass while the behavior is
+  broken and fail on harmless refactors. Exercise the code instead.
+- **Styling pins.** Asserting Tailwind classes, CSS declarations or markup
+  structure. Visual and layout intent belongs in [design.md](../../design.md)
+  and review screenshots, not unit tests.
+- **Copy pins.** Asserting lists of marketing or UI strings with no branch
+  behind them. Pin wording only where the wording is the contract (legal and
+  trust claims, pricing, public over-claim guards), and say why in the title.
+- **Restated constants and config.** A constant equal to its literal, a
+  manifest, `railway.json`, `package.json` script or compose value repeated in
+  a test, or a type identity the compiler already enforces.
+- **Mock echoes.** Mocking a dependency to return X and asserting X, or
+  asserting `toHaveBeenCalled` choreography that is not itself the contract.
+  A schema "accepting" the fixture it was written from is the same thing.
+- **Tests of test code.** Helpers defined in the test file or fakes from test
+  support.
+- **Duplicates.** A second test for a branch another test already covers.
+
+A repo-wide scan is acceptable only as a guard for a safety rule that types and
+lint cannot express, such as no direct provider SDK calls or every scoped query
+going through `withTeam`. Name the rule in the title.
+
+Do not export code only so a test can reach it; Knip treats test-only exports as
+dead code. When you remove a structural test, no replacement is needed. When you
+remove the only test for a behavior, add a behavioral one or record the gap in
+[the roadmap](../../todo.md).
+
 ## Branch and release CI
 
 - `main` is the development branch. PRs require `Static checks`, which depends
