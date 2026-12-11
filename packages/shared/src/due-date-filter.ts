@@ -1,12 +1,12 @@
 import { type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 
-import { assertValidTimezone } from '#src/time/index.js';
+import { timezoneOrUtc } from '#src/time/index.js';
 import type { DueDateRangeFilter } from '#src/time/index.js';
 
 const LOCAL_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 function dueDateExpression(column: SQLWrapper, timezone: string): SQL {
-  const safeTimezone = assertValidTimezone(timezone);
+  const safeTimezone = timezoneOrUtc(timezone);
   return sql`CASE
     WHEN (${column} AT TIME ZONE 'UTC')::time = TIME '00:00:00'
       THEN (${column} AT TIME ZONE 'UTC')::date

@@ -1,4 +1,4 @@
-import { assertValidTimezone, dateFromInstant, zonedDateTimeFromDate } from '#src/time/index.js';
+import { timezoneOrUtc, dateFromInstant, zonedDateTimeFromDate } from '#src/time/index.js';
 
 export const DEFAULT_DIGEST_HOUR = 12;
 
@@ -8,7 +8,7 @@ export function scheduledUpdateWindow(
   hour: number,
   cadence: 'daily' | 'weekly',
 ): { start: Date; end: Date } {
-  const tz = assertValidTimezone(timezone);
+  const tz = timezoneOrUtc(timezone);
   const current = zonedDateTimeFromDate(now, tz);
   const plainTime = {
     hour: Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : DEFAULT_DIGEST_HOUR,
@@ -28,7 +28,7 @@ export function nextScheduledUpdateWindow(
   hour: number,
   cadence: 'daily' | 'weekly',
 ): { start: Date; end: Date } {
-  const tz = assertValidTimezone(timezone);
+  const tz = timezoneOrUtc(timezone);
   const plainTime = {
     hour: Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : DEFAULT_DIGEST_HOUR,
   };
@@ -67,7 +67,7 @@ export function nextScheduledUpdateRecipientJob(
 }
 
 export function freshDigestCutoff(windowEnd: Date, timezone: string, hour: number): Date {
-  const tz = assertValidTimezone(timezone);
+  const tz = timezoneOrUtc(timezone);
   const digestHour = Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : DEFAULT_DIGEST_HOUR;
   const previousDate = zonedDateTimeFromDate(windowEnd, tz).toPlainDate().subtract({ days: 1 });
   return dateFromInstant(
@@ -80,7 +80,7 @@ export function defaultDigestWindow(
   timezone = 'UTC',
   hour = DEFAULT_DIGEST_HOUR,
 ): { start: Date; end: Date } {
-  const tz = assertValidTimezone(timezone);
+  const tz = timezoneOrUtc(timezone);
   const digestHour = Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : DEFAULT_DIGEST_HOUR;
   const current = zonedDateTimeFromDate(now, tz);
   let endInTimezone = current.toPlainDate().toZonedDateTime({

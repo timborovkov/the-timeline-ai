@@ -23,7 +23,7 @@ import type { CalendarScopeDeps } from '#src/calendar/scope.js';
 import { decryptJson, encryptJson } from '#src/crypto/secrets.js';
 import { getEnv } from '#src/env.js';
 import { providerRetryAt } from '#src/integrations/request.js';
-import { assertValidTimezone } from '#src/time/index.js';
+import { timezoneOrUtc } from '#src/time/index.js';
 
 const GOOGLE_CALENDAR_SCOPES = [
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
@@ -200,7 +200,7 @@ function normalizeGoogleCalendarEvent(
   fallbackTimezone: string,
 ) {
   if (input.status === 'cancelled') return { externalEventId: input.id, cancelled: true as const };
-  const zone = assertValidTimezone(input.start?.timeZone ?? fallbackTimezone);
+  const zone = timezoneOrUtc(input.start?.timeZone ?? fallbackTimezone);
   const allDay = Boolean(input.start?.date);
   const boundary = (value: z.infer<typeof providerDate> | undefined) =>
     value?.date
@@ -211,7 +211,7 @@ function normalizeGoogleCalendarEvent(
           : value.timeZone
             ? new Date(
                 Temporal.PlainDateTime.from(value.dateTime).toZonedDateTime(
-                  assertValidTimezone(value.timeZone),
+                  timezoneOrUtc(value.timeZone),
                 ).epochMilliseconds,
               )
             : null
@@ -343,7 +343,7 @@ export function createGoogleCalendarScope({ db, teamId, userId, ensureMember }: 
           name:
             [item.summaryOverride, item.summary].find((label) => label?.trim()) ??
             'Google Calendar',
-          timezone: assertValidTimezone(item.timeZone ?? 'UTC'),
+          timezone: timezoneOrUtc(item.timeZone ?? 'UTC'),
         })),
       );
       if (!result.nextPageToken) return choices;

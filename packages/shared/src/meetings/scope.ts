@@ -49,6 +49,7 @@ import { childLogger } from '#src/logger.js';
 import { participantNames } from '#src/meetings/participants.js';
 import { meetingVisibleToUser, savedMeetingVisibleToUser } from '#src/meetings/visibility.js';
 import { decodeCursor } from '#src/pagination.js';
+import { timezoneOrUtc } from '#src/time/index.js';
 import { validateVisibilityUserIds } from '#src/visibility.js';
 
 const log = childLogger('meetings');
@@ -344,21 +345,12 @@ function parsePlainTime(time: string): Temporal.PlainTime | null {
   return Temporal.PlainTime.from({ hour: hours, minute: minutes });
 }
 
-function validTimezoneOrUtc(timezone: string): string {
-  try {
-    Temporal.Instant.from('2026-01-01T00:00:00Z').toZonedDateTimeISO(timezone);
-    return timezone;
-  } catch {
-    return 'UTC';
-  }
-}
-
 function materializedOccurrenceStarts(
   config: SavedMeetingScheduleConfig,
   from = new Date(),
   days = SAVED_MEETING_MATERIALIZATION_DAYS,
 ): Date[] {
-  const timezone = validTimezoneOrUtc(config.timezone);
+  const timezone = timezoneOrUtc(config.timezone);
   const fromInstant = Temporal.Instant.from(from.toISOString());
   const startDate = fromInstant.toZonedDateTimeISO(timezone).toPlainDate();
   const out: Date[] = [];

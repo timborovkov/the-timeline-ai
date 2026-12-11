@@ -75,13 +75,20 @@ export interface ResolvedTimeRange {
   explanation: string;
 }
 
-export function assertValidTimezone(timezone: string): string {
+/** True for any time zone the runtime's Intl data accepts (IANA names and offsets). */
+export function isValidTimezone(timezone: string): boolean {
+  if (!timezone) return false;
   try {
-    Temporal.Now.zonedDateTimeISO(timezone);
-    return timezone;
+    new Intl.DateTimeFormat('en', { timeZone: timezone });
+    return true;
   } catch {
-    return 'UTC';
+    return false;
   }
+}
+
+/** The given time zone when valid, otherwise UTC. */
+export function timezoneOrUtc(timezone: string): string {
+  return isValidTimezone(timezone) ? timezone : 'UTC';
 }
 
 export function instantFromDate(date: Date): Temporal.Instant {
@@ -93,12 +100,12 @@ export function dateFromInstant(instant: Temporal.Instant): Date {
 }
 
 export function zonedDateTimeFromDate(date: Date, timezone: string): Temporal.ZonedDateTime {
-  return instantFromDate(date).toZonedDateTimeISO(assertValidTimezone(timezone));
+  return instantFromDate(date).toZonedDateTimeISO(timezoneOrUtc(timezone));
 }
 
 export function localDateFromInstant(isoInstant: string, timezone: string): string {
   return Temporal.Instant.from(isoInstant)
-    .toZonedDateTimeISO(assertValidTimezone(timezone))
+    .toZonedDateTimeISO(timezoneOrUtc(timezone))
     .toPlainDate()
     .toString();
 }
@@ -107,7 +114,7 @@ export function workspaceTimeContext(
   timezone: string,
   now: Date = new Date(),
 ): WorkspaceTimeContext {
-  const tz = assertValidTimezone(timezone);
+  const tz = timezoneOrUtc(timezone);
   const zdt = zonedDateTimeFromDate(now, tz);
   const date = zdt.toPlainDate();
   return {
@@ -159,7 +166,7 @@ export function presentDueDate(
   value: Date | string | null | undefined,
   options: PresentDueDateOptions,
 ): DueDatePresentation {
-  const timezone = assertValidTimezone(options.timezone);
+  const timezone = timezoneOrUtc(options.timezone);
   if (options.completed) {
     const completedKey =
       options.completedAt === null ||
@@ -256,7 +263,7 @@ export function workspaceDueDateBoundaries(
   timezone: string,
   now: Date = new Date(),
 ): WorkspaceDueDateBoundaries {
-  const today = zonedDateTimeFromDate(now, assertValidTimezone(timezone)).toPlainDate();
+  const today = zonedDateTimeFromDate(now, timezoneOrUtc(timezone)).toPlainDate();
   return {
     today: today.toString(),
     tomorrow: today.add({ days: 1 }).toString(),
@@ -270,7 +277,7 @@ export function localDateSpanToUtcRange(
   endDate: string,
   timezone: string,
 ): { from: Date; to: Date } {
-  const tz = assertValidTimezone(timezone);
+  const tz = timezoneOrUtc(timezone);
   const start = Temporal.PlainDate.from(startDate).toZonedDateTime({
     timeZone: tz,
     plainTime: Temporal.PlainTime.from('00:00'),
@@ -292,7 +299,7 @@ export function dateOnlyEventRange(
   return {
     startAt: range.from,
     endAt: range.to,
-    timezone: assertValidTimezone(timezone),
+    timezone: timezoneOrUtc(timezone),
     allDay: true,
   };
 }
@@ -323,12 +330,12 @@ function explainRange(
   const range = localDateSpanToUtcRange(start.toString(), end.toString(), timezone);
   return {
     phrase,
-    timezone: assertValidTimezone(timezone),
+    timezone: timezoneOrUtc(timezone),
     localStartDate: start.toString(),
     localEndDate: end.toString(),
     from: range.from,
     to: range.to,
-    explanation: `${phrase} is ${start.toString()} through ${end.toString()} (exclusive) in ${assertValidTimezone(timezone)}`,
+    explanation: `${phrase} is ${start.toString()} through ${end.toString()} (exclusive) in ${timezoneOrUtc(timezone)}`,
   };
 }
 
@@ -336,7 +343,7 @@ export function resolveTimePhrase(
   phrase: string,
   args: { timezone: string; referenceDate?: Date } = { timezone: 'UTC' },
 ): ResolvedTimeRange | null {
-  const tz = assertValidTimezone(args.timezone);
+  const tz = timezoneOrUtc(args.timezone);
   const reference = args.referenceDate ?? new Date();
   const today = zonedDateTimeFromDate(reference, tz).toPlainDate();
   const normalized = phrase.trim().toLowerCase();

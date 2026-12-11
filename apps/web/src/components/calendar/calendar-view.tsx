@@ -7,7 +7,7 @@ import type {
   CalendarShowAs,
 } from '@timeline/shared/calendar/contract';
 import {
-  assertValidTimezone,
+  timezoneOrUtc,
   isoWeekYear,
   localDateSpanToUtcRange,
   startOfIsoWeek,
@@ -267,10 +267,10 @@ function formatEventRange(
   const { locale } = region;
   if (event.allDay) {
     const start = Temporal.Instant.from(event.startAt)
-      .toZonedDateTimeISO(assertValidTimezone(event.timezone))
+      .toZonedDateTimeISO(timezoneOrUtc(event.timezone))
       .toPlainDate();
     const end = Temporal.Instant.from(event.endAt)
-      .toZonedDateTimeISO(assertValidTimezone(event.timezone))
+      .toZonedDateTimeISO(timezoneOrUtc(event.timezone))
       .toPlainDate()
       .subtract({ days: 1 });
     return Temporal.PlainDate.compare(start, end) === 0
@@ -286,7 +286,7 @@ function eventTouchesDate(
   date: Temporal.PlainDate,
   timezone: string,
 ): boolean {
-  const displayTimezone = event.allDay ? assertValidTimezone(event.timezone) : timezone;
+  const displayTimezone = event.allDay ? timezoneOrUtc(event.timezone) : timezone;
   const startInstant = Temporal.Instant.from(event.startAt);
   const endInstant = Temporal.Instant.from(event.endAt);
   if (Temporal.Instant.compare(endInstant, startInstant) <= 0) return false;
@@ -313,7 +313,7 @@ function blankDraft(
     rrule: '',
     recurrenceEditMode: 'series',
     allDay: true,
-    timezone: assertValidTimezone(timezone),
+    timezone: timezoneOrUtc(timezone),
     startDate: isoDate(anchor),
     endDate: isoDate(anchor),
     startDateTime: `${isoDate(anchor)}T09:00`,
@@ -322,7 +322,7 @@ function blankDraft(
 }
 
 function draftFromEvent(event: CalendarEvent, timezone: string): Draft {
-  const displayTimezone = event.allDay ? assertValidTimezone(event.timezone) : timezone;
+  const displayTimezone = event.allDay ? timezoneOrUtc(event.timezone) : timezone;
   const start = eventLocalStart(event, displayTimezone);
   const end = eventLocalEnd(event, displayTimezone);
   return {
