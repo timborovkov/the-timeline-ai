@@ -14,7 +14,7 @@ const fakes = vi.hoisted(() => ({
 }));
 
 await vi.mock(
-  import.meta.resolve('@/lib/use-paginated-queries'),
+  import.meta.resolve('@/hooks/use-paginated-queries'),
   () => {
     return {
       useTimelineInfiniteQuery: (
@@ -38,7 +38,7 @@ await vi.mock(
       },
     };
   },
-  () => import('@/lib/use-paginated-queries'),
+  () => import('@/hooks/use-paginated-queries'),
 );
 
 await vi.mock(

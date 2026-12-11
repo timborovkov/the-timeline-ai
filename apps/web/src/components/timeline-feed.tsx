@@ -12,7 +12,7 @@ import type {
   WebTimelineMomentDto,
 } from '@/lib/timeline-moments';
 import type { TimelineEvent, TimelinePage } from '@/lib/timeline-types';
-import { useTimelineInfiniteQuery } from '@/lib/use-paginated-queries';
+import { useTimelineInfiniteQuery } from '@/hooks/use-paginated-queries';
 
 interface Props {
   initialPage: TimelinePage;

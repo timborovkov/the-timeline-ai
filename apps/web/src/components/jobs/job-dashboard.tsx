@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import { formatDisplayTime } from '@/lib/display-dates';
-import { useJobDashboardQuery } from '@/lib/use-paginated-queries';
+import { useJobDashboardQuery } from '@/hooks/use-paginated-queries';
 
 export function JobDashboard() {
   const region = useRegionalFormat();

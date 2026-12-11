@@ -74,7 +74,7 @@ import { displayObjectTitle } from '@/lib/object-title';
 import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
 import { SYNCED_STATUS_LABEL, taskDisplayStatus } from '@/lib/task-statuses';
-import { useReducedMotion } from '@/lib/use-reduced-motion';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import type { SaveState } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 

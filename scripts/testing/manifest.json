@@ -1208,9 +1208,6 @@
   "apps/web/src/components/work/work-queue-row.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/hooks/use-project-search.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/lib/active-team-cookie-migration.test.ts": {
     "group": "unit"
   },
@@ -1548,12 +1545,6 @@
   },
   "apps/web/src/lib/turnstile.test.ts": {
     "group": "unit"
-  },
-  "apps/web/src/lib/use-hydrated.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/lib/use-onboarding-checklist-query.test.tsx": {
-    "group": "dom"
   },
   "apps/web/src/lib/ux-errors.test.ts": {
     "group": "unit"
@@ -2620,5 +2611,14 @@
   },
   "apps/web/src/lib/object-status-options.test.ts": {
     "group": "unit"
+  },
+  "apps/web/src/hooks/use-object-search.test.tsx": {
+    "group": "dom"
+  },
+  "apps/web/src/hooks/use-hydrated.test.tsx": {
+    "group": "dom"
+  },
+  "apps/web/src/hooks/use-onboarding-checklist-query.test.tsx": {
+    "group": "dom"
   }
 }

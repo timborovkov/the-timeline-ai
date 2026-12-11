@@ -13,7 +13,7 @@ import {
 } from 'react';
 
 import { getAppMainScrollElement } from '@/lib/app-scroll';
-import { useCommittedRef } from '@/lib/use-committed-ref';
+import { useCommittedRef } from '@/hooks/use-committed-ref';
 import { cn } from '@/lib/utils';
 
 interface VirtualListProps<T> {

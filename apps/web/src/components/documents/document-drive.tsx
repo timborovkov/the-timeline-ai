@@ -59,7 +59,7 @@ import type { DocumentListPage } from '@/lib/document-list';
 import { notifyAction } from '@/lib/notify';
 import { queryKeys } from '@/lib/query-keys';
 import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
-import { useDocumentListQuery } from '@/lib/use-paginated-queries';
+import { useDocumentListQuery } from '@/hooks/use-paginated-queries';
 
 interface FolderItem {
   id: string;

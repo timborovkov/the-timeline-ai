@@ -28,7 +28,7 @@ import {
   readFloatingChatSessionId,
   storeFloatingChatSessionId,
 } from '@/lib/floating-chat-session-storage';
-import { useCommittedRef } from '@/lib/use-committed-ref';
+import { useCommittedRef } from '@/hooks/use-committed-ref';
 import { cn } from '@/lib/utils';
 
 interface FloatingAgentChatProps {

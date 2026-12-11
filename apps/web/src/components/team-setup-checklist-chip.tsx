@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 import { TEAM_SETUP_CHECKLIST_PANEL_ID } from '@/components/onboarding-checklist';
-import { useHydrated } from '@/lib/use-hydrated';
-import { useOnboardingChecklistQuery } from '@/lib/use-paginated-queries';
+import { useHydrated } from '@/hooks/use-hydrated';
+import { useOnboardingChecklistQuery } from '@/hooks/use-paginated-queries';
 
 export function TeamSetupChecklistChip() {
   const pathname = usePathname();

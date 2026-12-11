@@ -35,7 +35,7 @@ import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format'
 import {
   type FinishedJobArchivePage,
   useFinishedJobsInfiniteQuery,
-} from '@/lib/use-paginated-queries';
+} from '@/hooks/use-paginated-queries';
 import { cn } from '@/lib/utils';
 
 type JobRecoveryItem = jobRecovery.JobRecoveryItem;

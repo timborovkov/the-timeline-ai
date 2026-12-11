@@ -4,7 +4,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 
 import { InlineError } from '@/components/inline-error';
 import { getAppMainScrollElement } from '@/lib/app-scroll';
-import { useCommittedRef } from '@/lib/use-committed-ref';
+import { useCommittedRef } from '@/hooks/use-committed-ref';
 import { cn } from '@/lib/utils';
 
 interface InfiniteScrollProps {

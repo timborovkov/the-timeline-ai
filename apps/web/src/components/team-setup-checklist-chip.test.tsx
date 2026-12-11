@@ -18,11 +18,11 @@ await vi.mock(
 );
 
 await vi.mock(
-  import.meta.resolve('@/lib/use-paginated-queries'),
+  import.meta.resolve('@/hooks/use-paginated-queries'),
   () => ({
     useOnboardingChecklistQuery: fakes.useOnboardingChecklistQuery,
   }),
-  () => import('@/lib/use-paginated-queries'),
+  () => import('@/hooks/use-paginated-queries'),
 );
 
 const { cleanup, render, screen } = await import('@testing-library/react');

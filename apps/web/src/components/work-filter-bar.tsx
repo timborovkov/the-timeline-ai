@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import { CollectionToolbar } from '@/components/collections/collection-toolbar';
 import { DebouncedFilterForm } from '@/components/debounced-filter-form';
 import { FilterMultiSelect } from '@/components/filter-multi-select';
-import { useProjectSearch } from '@/hooks/use-project-search';
+import { useObjectSearch } from '@/hooks/use-object-search';
 import { formatCollectionCount } from '@/lib/collection-count';
 import { displayText } from '@/lib/display-dates';
 import { cn } from '@/lib/utils';
@@ -451,7 +451,7 @@ function ProjectFilterControl({
   projects: MemberFilterOption[];
   form: string;
 }) {
-  const { query, setQuery, projects: searchResults } = useProjectSearch();
+  const { query, setQuery, options: searchResults } = useObjectSearch('project');
   const options = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     const selectedIds = new Set(defaultValue.split(','));

@@ -21,7 +21,7 @@ import { displayText, formatDisplayDateTime } from '@/lib/display-dates';
 import { formatTaskCategoryChangeValue } from '@/lib/object-change-format';
 import type { RegionalFormat } from '@/lib/regional-format';
 import { statusLabel } from '@/lib/status-labels';
-import { useObjectSectionQuery } from '@/lib/use-paginated-queries';
+import { useObjectSectionQuery } from '@/hooks/use-paginated-queries';
 import { cn } from '@/lib/utils';
 
 const SECTION_PREVIEW_COUNT = 3;

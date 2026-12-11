@@ -6,7 +6,7 @@ import { resendEmailVerificationAction } from '@/app/actions/auth';
 import { askGuestWork, inviteGuest, type GuestSelection } from '@/app/actions/guests';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useHydrated } from '@/lib/use-hydrated';
+import { useHydrated } from '@/hooks/use-hydrated';
 
 export function AcceptGuestForm({ action }: { action: () => Promise<void> }) {
   const hydrated = useHydrated();

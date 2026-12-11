@@ -7,7 +7,7 @@ import type { PropsWithChildren, ReactElement } from 'react';
 
 import type { OnboardingChecklistView } from '@/lib/onboarding-checklist';
 import { queryKeys } from '@/lib/query-keys';
-import { useOnboardingChecklistQuery } from '@/lib/use-paginated-queries';
+import { useOnboardingChecklistQuery } from '@/hooks/use-paginated-queries';
 // Test environment: happy-dom
 
 afterEach(() => {
