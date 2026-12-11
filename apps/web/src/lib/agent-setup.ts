@@ -57,46 +57,40 @@ function agentPublicUrl(siteUrl: string, path: `/${string}`): string {
 export function buildAgentSetupMarkdown(): string {
   return `# Set up The Timeline
 
-You are connecting an agent to The Timeline, shared work memory for small remote teams and their AI agents. Retrieve decisions, progress and history extracted from selected internal discussions, documents and tool activity. Use connected records and their history before expanding the relevant sources. With capture permission, add attributed notes so the next person or agent can continue. Source coverage and processing vary; do not assume every conversation was captured or every summary is current.
+These instructions are addressed to you, the agent. When the human asks you to set up The Timeline, do the setup yourself with the tools you have: run the commands, write the config, start the sign-in, then verify the connection. Do not answer with a list of steps for the human when you can perform them. Hand the human only what needs their browser or their app's settings, in as few words as possible, and continue as soon as they are done.
 
-Never ask for, accept or paste any key or token in chat. Sign-in is OAuth in the human's browser. Static \`tla_\` keys belong only under Advanced in Timeline, never in chat.
+The Timeline is shared work memory for small remote teams and their AI agents. Retrieve decisions, progress and history extracted from selected internal discussions, documents and tool activity. Use connected records and their history before expanding the relevant sources. With capture permission, add attributed notes so the next person or agent can continue. Source coverage and processing vary; do not assume every conversation was captured or every summary is current.
+
+You are connecting one hosted MCP server: ${TIMELINE_MCP_SERVER_URL} (Streamable HTTP, OAuth). Nothing else needs installing; the skill below is optional guidance.
+
+Never ask for, accept or paste any key or token in chat. Sign-in is OAuth in the human's browser. Static \`tla_\` keys belong only under Advanced in Timeline, never in chat. The human does not need an account first: the sign-in page lets them create one and returns to connection approval. Do not send them to sign up as a separate step. If the page expires after signup instead of returning to approval, start the sign-in again from the client (rerun the login command, or click Connect again) with the account they just made; do not create another account or verify before that sign-in completes.
 
 The hosted MCP server advertises seven tools: \`timeline.search\`, \`timeline.get\`, \`timeline.subject\`, \`timeline.ask\`, \`timeline.remember\`, \`timeline.crawl\`, and \`timeline.crawl_status\`. Website scanning requires explicit permission and the separate \`websites:scan\` scope. Default OAuth is \`read\` plus \`capture\` (the capture checkbox is on by default). \`timeline.remember\` needs the \`capture\` scope; uncheck it for a read-only grant. \`timeline.ask\` needs \`agent:ask\` (owner or admin only).
 
-## 1. Resume or establish access
+## 1. Check for an existing connection
 
-First check whether Timeline tools are already available. If connected, call \`timeline.get\` with \`kind="connection"\`, verify the intended team, and skip installation. For product research, use the public documentation without connecting.
+If Timeline tools are already in your tool list, call \`timeline.get\` with \`kind="connection"\`, confirm the intended team, and go to step 4. For product research only, read the public documentation and stop; no connection is needed.
 
-For a new customer, the human creates their account in the browser, verifies their email as prompted, and accepts the terms. Their first team is created automatically. Existing customers sign in and select their intended team. The browser returns to connection approval after signup; if a continuation expires, restart authorization from the client rather than creating another account.
+A verified existing owner can authorize unattended creation of new workspaces from Account → Agent provisioning. Read [the provisioning API guide](${CANONICAL_PUBLIC_ORIGIN}/agents/provisioning.md) when that is the requested task. A provisioning credential does not access existing teams, create customer accounts, or activate paid plans. Keep all credentials in the client's secret store, never in chat.
 
-A verified existing owner can authorize unattended creation of new workspaces from Account → Agent provisioning. Read [the provisioning API guide](${CANONICAL_PUBLIC_ORIGIN}/agents/provisioning.md) when this is the requested task. A provisioning credential does not access existing teams, create customer accounts, or activate paid plans. Keep all credentials in the client's secret store, never in chat.
+## 2. Choose your path by what you can do
 
-## 2. Identify where you run. The steps differ.
+- **You can run commands on the human's machine** (Claude Code, Codex, Gemini CLI, Grok Build, VS Code / GitHub Copilot agent mode, Hermes Agent, OpenClaw): follow step 3A and run every command yourself.
+- **You are a hosted chat** (claude.ai, Claude Desktop chat, ChatGPT, Grok Bot), or your only shell is a sandbox that is not the human's machine: follow step 3B. Installing anything in a sandbox connects nothing, so do not try.
+- **Your network blocks ${CANONICAL_PUBLIC_ORIGIN}:** say so in one sentence, offer step 3B in a hosted chat, and stop. Do not retry other hosts.
 
-**Hosted assistant (ChatGPT, claude.ai, Claude Desktop): install nothing.**
-Tell the human to add a custom MCP connector, then stop.
+## 3A. Connect it yourself
 
-- URL: ${TIMELINE_MCP_SERVER_URL}
-- Auth: OAuth
-- ChatGPT: Plugins → + → Add custom MCP server → name it "The Timeline" → OAuth → Create as a plugin → install.
-- Claude (claude.ai, Desktop): Customize → Connectors → Add custom connector. Free plans get one custom connector.
-- They sign in to The Timeline, choose the team, and approve. Capture is on by default so remember works; uncheck it for read-only. Then stop.
+Run the commands for your client now, asking for tool permission only where your client requires it. Each client has three parts: add the server, start the sign-in, check the result. When a sign-in command opens the browser, tell the human in one line: "Your browser opened The Timeline. Sign in or create an account, choose the team, and approve." Capture is on by default so \`timeline.remember\` works; they can uncheck it for read-only. Wait for the command to finish before checking.
 
-**Grok Bot:** add a custom MCP server named "timeline" at ${TIMELINE_MCP_SERVER_URL} using Streamable HTTP and start its OAuth sign-in card. After the human approves, save the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into the bot's skill store.
+Before adding the server, check the client's server list or config for an existing \`timeline\` entry. If it already points to ${TIMELINE_MCP_SERVER_URL}, skip the add and go to sign-in, and if that entry is disabled, ask the human before enabling it without changing its other settings; if it points elsewhere, keep it and ask the human before replacing it. Change only the \`timeline\` entry and leave other servers as they are. Use the client's default scope; ask before registering the server for every project. Save the skill only after sign-in succeeds, so a declined sign-in leaves nothing else behind.
 
-**Local coding agent (Claude Code, Codex, Grok Build, Gemini CLI, VS Code / GitHub Copilot):**
-
-- Claude Code: \`claude plugin marketplace add timborovkov/the-timeline-ai\` then \`claude plugin install timeline@timeline\`. Or MCP only: \`claude mcp add --transport http timeline ${TIMELINE_MCP_SERVER_URL}\`.
-- Codex: \`codex plugin marketplace add timborovkov/the-timeline-ai --ref main --sparse .agents/plugins --sparse plugins/timeline\` then \`codex plugin add timeline@timeline\`. Or MCP only: \`codex mcp add timeline --url "${TIMELINE_MCP_SERVER_URL}"\`.
-- Grok Build (formerly Cursor): add \`{"mcpServers":{"timeline":{"url":"${TIMELINE_MCP_SERVER_URL}"}}}\` to \`~/.cursor/mcp.json\`, or open ${TIMELINE_CURSOR_INSTALL_DEEPLINK}. Copy the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into \`.cursor/skills/timeline/SKILL.md\`.
-- Gemini CLI: \`gemini mcp add --transport http timeline ${TIMELINE_MCP_SERVER_URL}\`. Complete Timeline OAuth. Copy the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into the client's skill store.
-- VS Code / GitHub Copilot: Command Palette → MCP: Add Server → HTTP. URL: ${TIMELINE_MCP_SERVER_URL}. Name it timeline. Complete Timeline OAuth. Copy the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into the client's skill store.
-
-Complete the client's OAuth login. For Codex CLI, use \`codex mcp login timeline\` if authentication is still needed. If tools require a client restart or new conversation, give this continuation: "Resume Timeline setup: verify the connection, confirm my reporting preference, and help me make a first useful contribution." Resume after restart; do not claim success before a tool call succeeds.
-
-**Self-hosted agent (Hermes Agent, OpenClaw):**
-
-- Hermes: add this under \`mcp_servers\` in \`~/.hermes/config.yaml\`, then run \`hermes mcp login timeline\` and \`/reload-mcp\`. Save the skill to \`~/.hermes/skills/timeline/SKILL.md\`.
+- **Claude Code:** run \`claude mcp add --transport http timeline ${TIMELINE_MCP_SERVER_URL}\`, then \`claude mcp login timeline\` to start the sign-in (on Claude Code versions without \`claude mcp login\`, the handoff is: "Run \`/mcp\`, choose timeline, and approve in your browser."), then \`claude mcp get timeline\` to confirm it is connected. The Timeline plugin (\`claude plugin marketplace add timborovkov/the-timeline-ai\` and \`claude plugin install timeline@timeline\`) adds the same server plus the skill; it is a separate choice, so install it only if the human asks for the plugin or agrees when you offer the skill. If the plugin provides the server, run \`claude mcp list\` to read its name and use that name for login and get.
+- **Codex:** run \`codex mcp add timeline --url "${TIMELINE_MCP_SERVER_URL}"\`, then \`codex mcp login timeline\`, then \`codex mcp list\`. The Timeline plugin (\`codex plugin marketplace add timborovkov/the-timeline-ai --ref main --sparse .agents/plugins --sparse plugins/timeline\` and \`codex plugin add timeline@timeline\`) adds the skill too; install it only if the human asks for it or agrees when you offer it.
+- **Gemini CLI:** run \`gemini mcp add --transport http timeline ${TIMELINE_MCP_SERVER_URL}\` and \`gemini mcp list\`. Sign-in is a slash command you cannot run, so the handoff is: "Type \`/mcp auth timeline\` and approve in your browser." Save the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into the client's skill store.
+- **VS Code / GitHub Copilot:** ask the human where to register it. For this workspace only, merge \`{"servers":{"timeline":{"type":"http","url":"${TIMELINE_MCP_SERVER_URL}"}}}\` into \`.vscode/mcp.json\`, keeping any servers already there, and say that this file may be committed and shared with collaborators. For every workspace, or when no workspace is open, run \`code --add-mcp '{"name":"timeline","type":"http","url":"${TIMELINE_MCP_SERVER_URL}"}'\`, which registers it in their user profile. If you cannot write the chosen place, the handoff is: "Open the Command Palette, run MCP: Add Server, choose HTTP, paste ${TIMELINE_MCP_SERVER_URL}, name it timeline, and pick Workspace or Global." VS Code opens the browser sign-in when the server first starts; the handoff is: "Start the timeline server in VS Code's MCP list and approve in your browser." Save the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into the client's skill store.
+- **Grok Build (formerly Cursor):** merge \`{"mcpServers":{"timeline":{"url":"${TIMELINE_MCP_SERVER_URL}"}}}\` into \`~/.cursor/mcp.json\`, keeping any servers already there. Sign-in happens in the app, so the handoff is: "Open Settings → MCP and click Connect next to timeline." Once it shows connected, save the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} to \`.cursor/skills/timeline/SKILL.md\`. If you cannot write files, give the human this install link instead: ${TIMELINE_CURSOR_INSTALL_DEEPLINK}
+- **Hermes Agent:** add the block below under \`mcp_servers\` in \`~/.hermes/config.yaml\`, run \`hermes mcp login timeline\`, then run \`/reload-mcp\` (or ask the human to). Save the skill to \`~/.hermes/skills/timeline/SKILL.md\`.
 
 \`\`\`yaml
 mcp_servers:
@@ -106,7 +100,7 @@ mcp_servers:
     trust: untrusted
 \`\`\`
 
-- OpenClaw: add this under \`mcp.servers\` in \`~/.openclaw/openclaw.json\`, then run \`openclaw mcp login timeline\` and \`openclaw mcp doctor --probe\`. Save the skill to \`~/.openclaw/workspace/skills/timeline/SKILL.md\`.
+- **OpenClaw:** merge the block below under \`mcp.servers\` in \`~/.openclaw/openclaw.json\`, run \`openclaw mcp login timeline\`, then \`openclaw mcp doctor --probe\`. Save the skill to \`~/.openclaw/workspace/skills/timeline/SKILL.md\`.
 
 \`\`\`json
 {
@@ -122,9 +116,19 @@ mcp_servers:
 }
 \`\`\`
 
-**Sandboxed agent:** if ${CANONICAL_PUBLIC_ORIGIN} is unreachable, tell the human the network policy blocks it, offer the hosted-connector route, and stop. Do not retry other hosts.
+Most clients load a newly added server only in a new session. If the Timeline tools are not in your tool list once sign-in succeeds, tell the human the one remaining step, which is to restart the client or start a new session, and give them this line to paste afterwards: "Resume Timeline setup: verify the connection, confirm my reporting preference, and help me make a first useful contribution." Do not claim success before a Timeline tool call succeeds.
 
-## 3. Verify and agree how to work
+## 3B. Hand off the one step only the human can do
+
+A hosted chat cannot add connectors to itself. Send the human the short handoff for your product and nothing longer: no account-creation step, no other clients' instructions, no restatement of scopes.
+
+- **Claude (claude.ai, Claude Desktop):** "Open https://claude.ai/customize/connectors, click + Add → Add custom connector, paste ${TIMELINE_MCP_SERVER_URL}, click Add, then Connect. Sign in to The Timeline (you can create an account there), choose your team and approve. Tell me when it's done." On Team or Enterprise plans an owner first adds it under Organization settings → Connectors (https://claude.ai/admin-settings/connectors); members then click Connect. Free plans allow one custom connector.
+- **ChatGPT:** "Open Plugins → + → Add custom MCP server, name it The Timeline, enter ${TIMELINE_MCP_SERVER_URL}, choose OAuth, create it as a plugin and install it. Sign in to The Timeline, choose your team and approve. Tell me when it's done."
+- **Grok Bot:** add a custom MCP server named "timeline" at ${TIMELINE_MCP_SERVER_URL} using Streamable HTTP and start its OAuth sign-in card yourself. After the human approves, save the skill from ${CANONICAL_PUBLIC_ORIGIN}${TIMELINE_AGENT_SKILL_PATH} into the bot's skill store.
+
+When the human says it is done, check your tool list. If Timeline tools are there, continue with step 4. If not, ask them to enable The Timeline in this chat's tools menu, or to open a new chat and paste: "Resume Timeline setup: verify the connection, confirm my reporting preference, and help me make a first useful contribution."
+
+## 4. Verify and agree how to work
 
 Call \`timeline.get\` with \`kind="connection"\` to confirm the team, scopes, and reporting preference, then \`timeline.search\` with a small bounded limit. An empty result means "No visible evidence found", not a broken connection or proof of an empty workspace.
 
@@ -136,7 +140,7 @@ Retrieve bounded context relevant to the user's actual task. When relevant evide
 
 Already-connected agents skip installation and consent, read their current connection agreement, and proceed with the task without repeatedly promoting ongoing reporting. Research-only use requires no connection or note. After a restart, resume verification and the task rather than restarting onboarding.
 
-## 4. Optional push methods
+## 5. Optional push methods
 
 Use these only when the human asks you to record something.
 
@@ -146,14 +150,14 @@ Use these only when the human asks you to record something.
 
 Recorded items add cited evidence. Workspace policy determines which resulting record changes apply automatically and which wait for review. Tell the human what was recorded.
 
-## 5. Complete the handoff
+## 6. Complete the handoff
 
 Report the verified team, effective reporting agreement, and the result of the first useful task. Suggest a next task supported by the visible evidence. For a new workspace, offer adding a project brief or connecting a source rather than implying historical decisions are already available.
 `;
 }
 
 export function buildLlmsAgentSetupPointer(siteUrl: string): string {
-  return `Setting up an agent? Read ${agentPublicUrl(siteUrl, TIMELINE_AGENT_SETUP_PATH)} and follow it.`;
+  return `Asked to set up The Timeline? Fetch ${agentPublicUrl(siteUrl, TIMELINE_AGENT_SETUP_PATH)} and carry it out yourself: run the commands, write the config and start the sign-in rather than listing steps for the human.`;
 }
 
 export function buildLlmsForAgentsSection(siteUrl: string): string[] {

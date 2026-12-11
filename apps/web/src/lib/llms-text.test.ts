@@ -36,7 +36,8 @@ describe('llms text files', () => {
     expect(text).toContain('> Shared work memory');
     expect(text).toContain('## Start here');
     expect(text).toContain('Researching Timeline');
-    expect(text).toContain('Connecting an agent to an existing account');
+    expect(text).toContain('Asked to set up or connect The Timeline');
+    expect(text).toContain('carry it out with your own tools');
     expect(text).toContain('name your team on Welcome');
     expect(text).toContain('Invite-only signup joins an existing team');
     expect(text).toContain('Already connected');
@@ -146,16 +147,16 @@ describe('llms text files', () => {
 
   it('tracks machine-document changes in their registry dates', () => {
     expect(PUBLIC_DOCUMENT_REGISTRY.get('/llms-full.txt')?.dates).toEqual({
-      modified: '2026-12-08',
-      reviewed: '2026-12-08',
+      modified: '2026-12-11',
+      reviewed: '2026-12-11',
     });
     expect(PUBLIC_DOCUMENT_REGISTRY.get('/sitemap.xml')?.dates).toEqual({
       modified: '2026-11-03',
       reviewed: '2026-11-03',
     });
     expect(PUBLIC_DOCUMENT_REGISTRY.get('/agents/setup.md')?.dates).toEqual({
-      modified: '2026-12-08',
-      reviewed: '2026-12-08',
+      modified: '2026-12-11',
+      reviewed: '2026-12-11',
     });
     expect(PUBLIC_DOCUMENT_REGISTRY.get('/agents/SKILL.md')?.dates).toEqual({
       modified: '2026-12-08',

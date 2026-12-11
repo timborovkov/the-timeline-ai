@@ -15,6 +15,7 @@ import {
   RETIRED_HOSTED_MCP_TOOL_NAMES,
   TIMELINE_CURSOR_INSTALL_DEEPLINK,
   TIMELINE_CURSOR_MCP_CONFIG,
+  TIMELINE_MCP_SERVER_URL,
   buildAgentSetupMarkdown,
 } from '@/lib/agent-setup';
 import { readTimelineSkillMarkdown, timelineSkillMarkdownPath } from '@/lib/agent-setup-skill';
@@ -58,8 +59,33 @@ describe('agent markdown routes', () => {
     expect(body).toContain('on by default');
     expect(body).toContain('$TIMELINE_INGEST_TOKEN');
     expect(body).toContain('Never print the token');
-    expect(body).toContain('Then stop.');
     expect(body).toContain('Do not retry other hosts.');
+  });
+
+  it('tells agents to perform setup themselves and keep hosted handoffs short', () => {
+    const setup = buildAgentSetupMarkdown();
+    expect(setup).toContain('do the setup yourself');
+    expect(setup).toContain('Do not answer with a list of steps for the human');
+    expect(setup).toContain('Do not send them to sign up as a separate step');
+    expect(setup).toContain('do not create another account');
+    expect(setup).toContain('install it only if the human asks for the plugin');
+    expect(setup).toContain('ask the human before replacing it');
+    expect(setup).toContain('Save the skill only after sign-in succeeds');
+    for (const command of [
+      'claude mcp login timeline',
+      'codex mcp login timeline',
+      'hermes mcp login timeline',
+      'openclaw mcp login timeline',
+      `code --add-mcp '{"name":"timeline","type":"http","url":"${TIMELINE_MCP_SERVER_URL}"}'`,
+      '.vscode/mcp.json',
+      'Run `/mcp`, choose timeline',
+    ]) {
+      expect(setup).toContain(command);
+    }
+    expect(setup).toContain('only shell is a sandbox');
+    expect(setup).toContain('https://claude.ai/customize/connectors');
+    expect(setup).toContain('Do not claim success before a Timeline tool call succeeds');
+    expect(setup).not.toContain('connector, then stop');
   });
 
   it('serves SKILL.md byte-identical to the plugin skill file', async () => {
