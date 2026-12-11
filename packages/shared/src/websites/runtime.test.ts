@@ -3,8 +3,8 @@ import type { Db } from '@timeline/db';
 import { expect, vi } from '@timeline/test-support';
 import { afterEach, beforeEach, it } from 'bun:test';
 
-import type * as ScanModule from '#src/websites/scan.js';
 import type * as QueueModule from '#src/queue/queues.js';
+import type * as ScanModule from '#src/websites/scan.js';
 
 const scan = vi.hoisted(() => vi.fn<typeof ScanModule.scanPublicWebsite>());
 const queued = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));

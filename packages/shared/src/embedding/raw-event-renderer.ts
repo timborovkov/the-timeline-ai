@@ -1,9 +1,9 @@
 import { nativeProviderLabel } from '#src/integrations/provider-labels.js';
+import { recordFromUnknown } from '#src/objects/row.js';
 import {
   payloadDigestFromMetadata,
   sourcePayloadRefFromMetadata,
 } from '#src/reconciliation/source-snapshot.js';
-import { recordFromUnknown } from '#src/objects/row.js';
 
 type Metadata = Record<string, unknown>;
 

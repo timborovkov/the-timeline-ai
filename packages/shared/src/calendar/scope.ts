@@ -48,10 +48,10 @@ import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
 import { displayObjectTitle } from '#src/objects/types.js';
 import { principalIsActive } from '#src/platform-admin/runtime.js';
-import { escapeLike } from '#src/sql-like.js';
 import { getQdrantClient } from '#src/qdrant/client.js';
 import { buildPointId } from '#src/qdrant/point-id.js';
 import { enqueueCalendarEventEmbedJob } from '#src/queue/queues.js';
+import { escapeLike } from '#src/sql-like.js';
 import { timezoneOrUtc } from '#src/time/index.js';
 import { validateVisibilityUserIds } from '#src/visibility.js';
 

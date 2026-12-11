@@ -16,6 +16,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { BillingOperatorError, requirePlatformAdmin } from '#src/billing/operator-store.js';
 import { resetEnvForTests } from '#src/env.js';
 import { OPERATOR_CAPABILITIES } from '#src/platform-admin/capabilities.js';
+import { checkPlatformAdmin } from '#src/platform-admin/identity.js';
 import {
   listPlatformTeams,
   readPlatformTeam,
@@ -29,7 +30,6 @@ import {
   startImpersonation,
   PlatformAccessError,
 } from '#src/platform-admin/index.js';
-import { checkPlatformAdmin } from '#src/platform-admin/identity.js';
 import {
   placePlatformRetentionHold,
   releasePlatformRetentionHold,

@@ -4,13 +4,13 @@ import {
   type FirstRunState,
   type WebsiteSubject,
 } from '#src/onboarding/first-run.js';
+import { enqueueExtractJob } from '#src/queue/queues.js';
 import {
   renderWebsitePageContent,
   scanPublicWebsite,
   type WebsiteScanDeps,
   type WebsiteScanPage,
 } from '#src/websites/scan.js';
-import { enqueueExtractJob } from '#src/queue/queues.js';
 
 export interface WebsiteScanJobDeps extends WebsiteScanDeps {
   userId: string;

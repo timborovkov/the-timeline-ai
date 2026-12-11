@@ -43,12 +43,12 @@ import { createPolarBillingProvider, polarProductIdForPlan } from '#src/billing/
 import type { BillingProvider, ExpireCheckoutResult } from '#src/billing/provider.js';
 import { getEnv } from '#src/env.js';
 import { UUID_RE } from '#src/identifiers.js';
-import { checkPlatformAdmin, type PlatformAdminDenial } from '#src/platform-admin/identity.js';
 import {
   directoryOrder,
   directoryDates,
   type DirectoryOptions,
 } from '#src/platform-admin/directory.js';
+import { checkPlatformAdmin, type PlatformAdminDenial } from '#src/platform-admin/identity.js';
 
 /** Move a legacy JSON fee onto the column before a usage override replaces it. */
 function preservedEnterprisePlatformFee(existing: {

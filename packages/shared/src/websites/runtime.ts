@@ -7,14 +7,7 @@ import type { DeferredChatDelivery } from '#src/conversation-surfaces/deferred-d
 import { getEnv, isFirecrawlConfigured } from '#src/env.js';
 import { NIL_UUID } from '#src/identifiers.js';
 import { childLogger } from '#src/logger.js';
-import { cancelWebsiteCrawl } from '#src/websites/firecrawl.js';
 import type { FirstRunScanFailureReason } from '#src/onboarding/first-run.js';
-import {
-  WebsiteCrawlPending,
-  renderWebsitePageContent,
-  scanPublicWebsite,
-  type WebsiteScanResult,
-} from '#src/websites/scan.js';
 import {
   enqueueWebsiteScanJob,
   enqueueDocChunkEmbedJob,
@@ -22,8 +15,15 @@ import {
 } from '#src/queue/queues.js';
 import { withTeam, type TeamScope } from '#src/team-scope.js';
 import { authorizeWebsitePrincipal } from '#src/websites/authorization.js';
+import { cancelWebsiteCrawl } from '#src/websites/firecrawl.js';
 import { WEBSITE_PAGE_LIMIT, websiteSourceUnits } from '#src/websites/policy.js';
 import { failWebsiteRun, settleCapturedWebsiteRun } from '#src/websites/recovery.js';
+import {
+  WebsiteCrawlPending,
+  renderWebsitePageContent,
+  scanPublicWebsite,
+  type WebsiteScanResult,
+} from '#src/websites/scan.js';
 import { firecrawlWebhookConfig, WEBSITE_PROVIDER_RECOVERY_MS } from '#src/websites/webhook.js';
 
 export function websiteContentHash(text: string): string {

@@ -1,14 +1,14 @@
 import { allowsMissingFirecrawlApiKey, getEnv } from '#src/env.js';
 import { validatePublicUrl } from '#src/http/public-url.js';
 import {
+  parsePublicWebsiteUrl,
+  type FirstRunScanFailureReason,
+} from '#src/onboarding/first-run.js';
+import {
   crawlPublicWebsiteWithFirecrawl,
   type FirecrawlFetch,
   type FirecrawlPartialFailureReason,
 } from '#src/websites/firecrawl.js';
-import {
-  parsePublicWebsiteUrl,
-  type FirstRunScanFailureReason,
-} from '#src/onboarding/first-run.js';
 
 export interface WebsiteScanPage {
   url: string;

@@ -15,10 +15,10 @@ import {
   PLAN_CATALOG,
 } from '@timeline/shared/billing';
 import { getEnv } from '@timeline/shared/env';
-import { isPlatformAdminEmail } from '@timeline/shared/platform-admin/identity';
 import { listTeamDigestDestinations } from '@timeline/shared/messaging';
 import type { TeamDigestDestination } from '@timeline/shared/messaging';
 import type { TeamWorkStyle } from '@timeline/shared/onboarding';
+import { isPlatformAdminEmail } from '@timeline/shared/platform-admin/identity';
 import { hasSlackInstallForTeam, listSlackConversationsForTeam } from '@timeline/shared/slack';
 import { withTeam } from '@timeline/shared/team-scope';
 import { and, desc, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm';

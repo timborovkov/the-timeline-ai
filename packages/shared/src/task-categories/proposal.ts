@@ -1,5 +1,6 @@
 import { getEnv } from '#src/env.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
+import { recordFromUnknown } from '#src/objects/row.js';
 import {
   buildTaskCategoryPacket,
   classifyTaskCategories,
@@ -14,7 +15,6 @@ import {
   taskCategorySchema,
   type TaskCategory,
 } from '#src/task-categories/types.js';
-import { recordFromUnknown } from '#src/objects/row.js';
 
 export type TaskProposalClassifier = (
   packet: TaskCategoryPacket,
