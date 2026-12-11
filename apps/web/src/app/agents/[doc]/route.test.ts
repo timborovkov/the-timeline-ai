@@ -77,6 +77,8 @@ describe('agent markdown routes', () => {
       'hermes mcp login timeline',
       'openclaw mcp login timeline',
       `code --add-mcp '{"name":"timeline","type":"http","url":"${TIMELINE_MCP_SERVER_URL}"}'`,
+      '.vscode/mcp.json',
+      'Run `/mcp`, choose timeline',
     ]) {
       expect(setup).toContain(command);
     }
