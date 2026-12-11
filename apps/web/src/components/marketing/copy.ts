@@ -1,8 +1,10 @@
+import { FREE_PLAN_SHORT_CLAIM } from '@/lib/public-pricing';
+
 export const START_FREE_LABEL = 'Start free';
 export const START_FREE_HREF = '/sign-up' as const;
 export const SEE_IT_FIRST_LABEL = 'Take the tour';
 export const SEE_IT_FIRST_HREF = '/product-tour' as const;
-export const CTA_MICROCOPY_LEAD = 'Free for up to 3 members · no card required ·';
+export const CTA_MICROCOPY_LEAD = `${FREE_PLAN_SHORT_CLAIM} · no card required ·`;
 export const PRODUCT_SCREENSHOT_DIR = '/marketing/screenshots';
 
 export const FIRST_RUN_STEPS = [

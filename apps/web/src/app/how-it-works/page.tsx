@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CTA_MICROCOPY_LEAD } from '@/components/marketing/copy';
 import {
   EVIDENCE_FRESHNESS_FAQS,
   EDITORIAL_GUIDES,
@@ -275,7 +276,7 @@ export default function HowItWorksPage() {
               <ArrowRight aria-hidden="true" className="size-4" />
             </Link>
             <p className="max-w-xs text-sm leading-6 text-fg-muted lg:text-right">
-              Free for up to 3 members · no card required ·{' '}
+              {CTA_MICROCOPY_LEAD}{' '}
               <Link
                 href="/pricing"
                 className="underline decoration-border-strong underline-offset-4 hover:decoration-fg"

@@ -21,6 +21,7 @@ import {
 } from '@/lib/agent-install-content';
 import { HELP_PAGES } from '@/lib/help-content';
 import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
+import { PUBLIC_PRICING } from '@/lib/public-pricing';
 import { createPublicDocumentRegistry, definePublicDocuments } from '@/lib/public-site/registry';
 import type {
   PublicDocument,
@@ -34,8 +35,6 @@ const termsDate = TERMS_VERSION.slice(0, 10) as PublicIsoDate;
 const privacyDate = PRIVACY_VERSION.slice(0, 10) as PublicIsoDate;
 
 const LAST_REVIEWED = '2026-08-12' as const;
-
-const teamSeatPrice = `$${TEAM_MONTHLY_SEAT_CENTS / 100}`;
 
 const AGENT_INSTALL_LLM_SECTIONS = [
   {
@@ -270,8 +269,7 @@ const coreDocuments = definePublicDocuments('public-core', [
     canonicalPath: '/pricing',
     kind: 'guide-index',
     title: 'Pricing',
-    description:
-      'Free for up to three members with no card required. Team starts at $10 per member per month in USD. Contact sales for custom Enterprise pricing.',
+    description: `Free for up to ${PUBLIC_PRICING.freeMembersWord} members with no card required. Team starts at ${PUBLIC_PRICING.teamSeatPrice} per member per month in USD. Contact sales for custom Enterprise pricing.`,
     indexability: 'index',
     dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
     capability: { kind: 'current-product' },
@@ -280,9 +278,9 @@ const coreDocuments = definePublicDocuments('public-core', [
       id: 'pricing',
       label: 'Pricing options',
       title: 'Pricing that starts free',
-      alt: `Free without a card, Team at ${teamSeatPrice} per member per month, and custom Enterprise pricing.`,
+      alt: `Free without a card, Team at ${PUBLIC_PRICING.teamSeatPrice} per member per month, and custom Enterprise pricing.`,
       steps: ['Free, no card required', 'Team seat / month', 'Custom Enterprise'],
-      markers: ['$0', teamSeatPrice, 'QUOTE'],
+      markers: [PUBLIC_PRICING.freePrice, PUBLIC_PRICING.teamSeatPrice, 'QUOTE'],
     },
     structuredData: [
       { type: 'web-page' },
@@ -301,14 +299,13 @@ const coreDocuments = definePublicDocuments('public-core', [
       expandInFull: true,
       order: 15,
       label: 'Pricing',
-      summary:
-        'Free for up to three members, Team at $10 per member per month, and custom Enterprise.',
+      summary: `Free for up to ${PUBLIC_PRICING.freeMembersWord} members, Team at ${PUBLIC_PRICING.teamSeatPrice} per member per month, and custom Enterprise.`,
       fullSummary:
         'AI processing and optional capture by Timeline’s meeting bot use a shared monthly allowance. Team admins can opt into capped additional usage.',
       sections: [
         {
           title: 'Plans and usage',
-          body: 'Free supports up to three members and includes $4 of shared monthly usage at internal rates. Team is $10 per full member per month in USD, excluding taxes; each paid seat adds $12 to the monthly usage pool. AI processing consumes four times reported model cost. Timeline’s meeting bot consumes $0.03 per minute, including joining and waiting. Importing Granola notes has no meeting-bot per-minute charge; AI analysis still uses the allowance. These allowances are not cash credits.',
+          body: `Free supports up to ${PUBLIC_PRICING.freeMembersWord} members and includes ${PUBLIC_PRICING.freeIncludedUsage} of shared monthly usage at internal rates. Team is ${PUBLIC_PRICING.teamSeatPrice} per full member per month in USD, excluding taxes; each paid seat adds ${PUBLIC_PRICING.teamIncludedUsagePerSeat} to the monthly usage pool. AI processing consumes ${PUBLIC_PRICING.aiCostMultiplierWord} reported model cost. Timeline’s meeting bot consumes ${PUBLIC_PRICING.meetingBotPerMinute} per minute, including joining and waiting. Importing Granola notes has no meeting-bot per-minute charge; AI analysis still uses the allowance. These allowances are not cash credits.`,
         },
         {
           title: 'Questions',

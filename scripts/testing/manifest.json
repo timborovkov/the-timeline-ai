@@ -1438,6 +1438,9 @@
   "apps/web/src/lib/public-metadata.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/public-pricing.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/public-social-cards.test.ts": {
     "group": "unit"
   },
