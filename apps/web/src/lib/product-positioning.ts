@@ -11,6 +11,6 @@ export const PRODUCT_POSITIONING = {
     'Connectors give your agent sources to investigate. Timeline maintains the decisions, progress and history it can reuse.',
   title: 'Shared work memory for teams and AI agents',
   description:
-    'A company brain for your team and its AI agents. Ask where a project stands and get an answer from calls, Slack and email, with sources.',
+    'Project status without chasing the team or updating a ticket board. Timeline answers from your calls, Slack and email, with sources, for people and AI agents.',
   socialAlt: 'The Timeline — Context shouldn’t be a research project.',
 } as const;

@@ -186,11 +186,11 @@ describe('LandingPage', () => {
     expect(metadata).toMatchObject({
       title: 'Shared work memory for teams and AI agents',
       description:
-        'A company brain for your team and its AI agents. Ask where a project stands and get an answer from calls, Slack and email, with sources.',
+        'Project status without chasing the team or updating a ticket board. Timeline answers from your calls, Slack and email, with sources, for people and AI agents.',
       alternates: { canonical: '/' },
       openGraph: {
         description:
-          'A company brain for your team and its AI agents. Ask where a project stands and get an answer from calls, Slack and email, with sources.',
+          'Project status without chasing the team or updating a ticket board. Timeline answers from your calls, Slack and email, with sources, for people and AI agents.',
       },
     });
   });
