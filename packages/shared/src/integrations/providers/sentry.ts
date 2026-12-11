@@ -1,5 +1,13 @@
 import { verifyHmacSha256Hex } from '#src/crypto/hmac.js';
 import { getEnv } from '#src/env.js';
+import {
+  ensureFreshOAuthTokens,
+  oauthTokensFromBody,
+  postOAuthTokenForm,
+  type OAuthTokenEndpoint,
+  type RefreshableOAuthTokens,
+} from '#src/integrations/oauth-tokens.js';
+import { numberValue, recordValue, stringValue } from '#src/integrations/payload-values.js';
 import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { providerFetch } from '#src/integrations/request.js';
 import {
@@ -26,13 +34,7 @@ const TOKEN_URL = 'https://sentry.io/oauth/token/';
 const API_BASE = 'https://sentry.io/api/0';
 const SCOPES = ['org:read', 'project:read', 'event:read'];
 
-interface SentryTokens {
-  access_token: string;
-  refresh_token?: string;
-  token_type?: string;
-  scope?: string;
-  expires_at?: number;
-}
+type SentryTokens = RefreshableOAuthTokens;
 
 interface SentryOrg {
   id?: string;
@@ -121,22 +123,14 @@ function buildAuthorizeUrl(input: {
   return url.toString();
 }
 
-async function postForm(
-  url: string,
-  body: Record<string, string>,
-): Promise<Record<string, unknown>> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(body).toString(),
-  });
-  const text = await res.text();
-  if (!res.ok) {
-    if (res.status === 400 || res.status === 401) throw new ProviderAuthorizationError('sentry');
-    throw new Error(`Sentry token request failed (${String(res.status)})`);
-  }
-  return parseJson(text) as Record<string, unknown>;
-}
+const tokenEndpoint: OAuthTokenEndpoint = {
+  provider: 'sentry',
+  fetch,
+  url: TOKEN_URL,
+  isAuthorizationFailure: (status) => status === 400 || status === 401,
+  failureMessage: (status) => `Sentry token request failed (${String(status)})`,
+  parseSuccess: (text) => parseJson(text) as Record<string, unknown>,
+};
 
 async function sentryRequest(tokens: SentryTokens, pathOrUrl: string): Promise<Response> {
   const url = pathOrUrl.startsWith('http') ? pathOrUrl : `${API_BASE}${pathOrUrl}`;
@@ -200,16 +194,6 @@ function parseJson(text: string): unknown {
   return JSON.parse(text) as unknown;
 }
 
-function stringValue(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value : null;
-}
-
-function recordValue(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function nestedRecord(
   record: Record<string, unknown> | null,
   key: string,
@@ -225,40 +209,16 @@ function firstString(values: unknown[]): string | null {
   return null;
 }
 
-function numberValue(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return null;
-}
-
 function dateValue(value: unknown, fallback = new Date()): Date {
   const raw = typeof value === 'string' || typeof value === 'number' ? new Date(value) : fallback;
   return Number.isNaN(raw.getTime()) ? fallback : raw;
 }
 
-function tokenExpiry(body: Record<string, unknown>): number | null {
-  const expiresIn = numberValue(body.expires_in);
-  return expiresIn ? Date.now() + expiresIn * 1000 : null;
-}
-
 function tokenFromBody(body: Record<string, unknown>, previous?: SentryTokens): SentryTokens {
-  const access = stringValue(body.access_token) ?? stringValue(body.token);
-  if (!access) throw new Error('Sentry token exchange returned no access_token');
-  const refreshToken =
-    stringValue(body.refresh_token) ?? stringValue(body.refreshToken) ?? previous?.refresh_token;
-  const tokenType = stringValue(body.token_type) ?? previous?.token_type;
-  const scope = stringValue(body.scope) ?? previous?.scope;
-  const expiresAt = tokenExpiry(body);
-  return {
-    access_token: access,
-    ...(refreshToken ? { refresh_token: refreshToken } : {}),
-    ...(tokenType ? { token_type: tokenType } : {}),
-    ...(scope ? { scope } : {}),
-    ...(expiresAt ? { expires_at: expiresAt } : {}),
-  };
+  return oauthTokensFromBody(body, previous, {
+    label: 'Sentry',
+    accessTokenKeys: ['access_token', 'token'],
+  });
 }
 
 async function refreshAccessToken(tokens: SentryTokens): Promise<SentryTokens> {
@@ -270,7 +230,7 @@ async function refreshAccessToken(tokens: SentryTokens): Promise<SentryTokens> {
   ) {
     return tokens;
   }
-  const body = await postForm(TOKEN_URL, {
+  const body = await postOAuthTokenForm(tokenEndpoint, {
     grant_type: 'refresh_token',
     refresh_token: tokens.refresh_token,
     client_id: env.SENTRY_INTEGRATION_CLIENT_ID,
@@ -279,28 +239,17 @@ async function refreshAccessToken(tokens: SentryTokens): Promise<SentryTokens> {
   return tokenFromBody(body, tokens);
 }
 
-async function ensureAccessToken(
+function ensureAccessToken(
   tokens: SentryTokens,
   ctx?: ResourceAccessContext,
 ): Promise<SentryTokens> {
-  const shouldRefresh =
-    Boolean(tokens.refresh_token) &&
-    (!tokens.expires_at || tokens.expires_at <= Date.now() + 60_000);
-  if (!shouldRefresh) return tokens;
-  if (ctx?.refreshTokens)
-    return (await ctx.refreshTokens(async (current) => ({
-      ...(await ensureAccessToken(current as unknown as SentryTokens)),
-    }))) as unknown as SentryTokens;
-  const refreshed = await refreshAccessToken(tokens);
-  if (
-    ctx &&
-    (refreshed.access_token !== tokens.access_token ||
-      refreshed.refresh_token !== tokens.refresh_token ||
-      refreshed.expires_at !== tokens.expires_at)
-  ) {
-    await ctx.persistTokens(refreshed as unknown as Record<string, unknown>);
-  }
-  return refreshed;
+  return ensureFreshOAuthTokens(tokens, ctx, {
+    needsRefresh: (current) =>
+      Boolean(current.refresh_token) &&
+      (!current.expires_at || current.expires_at <= Date.now() + 60_000),
+    refresh: refreshAccessToken,
+    withoutPersistence: 'refresh',
+  });
 }
 
 function priorityFromLevel(level?: string): ObjectMapping['priority'] | null {
@@ -967,7 +916,7 @@ export const sentryProvider: OAuthIntegrationProvider = {
         'SENTRY_INTEGRATION_CLIENT_ID / SENTRY_INTEGRATION_CLIENT_SECRET not configured',
       );
     }
-    const body = await postForm(TOKEN_URL, {
+    const body = await postOAuthTokenForm(tokenEndpoint, {
       grant_type: 'authorization_code',
       client_id: env.SENTRY_INTEGRATION_CLIENT_ID,
       client_secret: env.SENTRY_INTEGRATION_CLIENT_SECRET,

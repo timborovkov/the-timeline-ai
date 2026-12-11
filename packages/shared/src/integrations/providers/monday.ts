@@ -7,6 +7,14 @@ import {
   observeMondayRemaining,
   reserveMondayCall,
 } from '#src/integrations/monday-budget.js';
+import {
+  ensureFreshOAuthTokens,
+  oauthTokensFromBody,
+  postOAuthTokenForm,
+  type OAuthTokenEndpoint,
+  type RefreshableOAuthTokens,
+} from '#src/integrations/oauth-tokens.js';
+import { numberValue, recordValue, stringValue } from '#src/integrations/payload-values.js';
 import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { providerFetch } from '#src/integrations/request.js';
 import {
@@ -96,13 +104,8 @@ const MONDAY_WEBHOOK_EVENTS = [
   'item_restored',
 ] as const;
 
-interface MondayTokens {
-  access_token: string;
+interface MondayTokens extends RefreshableOAuthTokens {
   account_id?: string;
-  refresh_token?: string;
-  token_type?: string;
-  scope?: string;
-  expires_at?: number;
 }
 
 function accountTokens(tokens: MondayTokens, externalAccountId?: string | null): MondayTokens {
@@ -421,20 +424,14 @@ function buildAuthorizeUrl(input: {
   return url.toString();
 }
 
-async function postForm(
-  url: string,
-  body: Record<string, string>,
-): Promise<Record<string, unknown>> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(body).toString(),
-  });
-  const text = await res.text();
-  if (res.status === 401 || res.status === 403) throw new ProviderAuthorizationError('monday');
-  if (!res.ok) throw new Error(`Monday token request failed: HTTP ${String(res.status)}`);
-  return parseMondayJson(text);
-}
+const tokenEndpoint: OAuthTokenEndpoint = {
+  provider: 'monday',
+  fetch,
+  url: TOKEN_URL,
+  isAuthorizationFailure: (status) => status === 401 || status === 403,
+  failureMessage: (status) => `Monday token request failed: HTTP ${String(status)}`,
+  parseSuccess: parseMondayJson,
+};
 
 function parseMondayJson(text: string): Record<string, unknown> {
   try {
@@ -621,40 +618,11 @@ async function fetchAccountIdentity(tokens: MondayTokens): Promise<MondayAccount
   }
 }
 
-function stringValue(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value : null;
-}
-
-function numberValue(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return null;
-}
-
-function tokenExpiry(body: Record<string, unknown>): number | null {
-  const expiresIn = numberValue(body.expires_in);
-  return expiresIn ? Date.now() + expiresIn * 1000 : null;
-}
-
 function tokenFromBody(body: Record<string, unknown>, previous?: MondayTokens): MondayTokens {
-  const access = stringValue(body.access_token);
-  if (!access) throw new Error('Monday token exchange returned no access_token');
-  const refreshToken =
-    stringValue(body.refresh_token) ?? stringValue(body.refreshToken) ?? previous?.refresh_token;
-  const tokenType = stringValue(body.token_type) ?? previous?.token_type;
-  const scope = stringValue(body.scope) ?? previous?.scope;
   const accountId = stringValue(body.account_id) ?? previous?.account_id;
-  const expiresAt = tokenExpiry(body);
   return {
-    access_token: access,
+    ...oauthTokensFromBody(body, previous, { label: 'Monday', accessTokenKeys: ['access_token'] }),
     ...(accountId ? { account_id: accountId } : {}),
-    ...(refreshToken ? { refresh_token: refreshToken } : {}),
-    ...(tokenType ? { token_type: tokenType } : {}),
-    ...(scope ? { scope } : {}),
-    ...(expiresAt ? { expires_at: expiresAt } : {}),
   };
 }
 
@@ -663,7 +631,7 @@ async function refreshAccessToken(tokens: MondayTokens): Promise<MondayTokens> {
   if (!tokens.refresh_token || !env.MONDAY_CLIENT_ID || !env.MONDAY_CLIENT_SECRET) {
     return tokens;
   }
-  const body = await postForm(TOKEN_URL, {
+  const body = await postOAuthTokenForm(tokenEndpoint, {
     grant_type: 'refresh_token',
     refresh_token: tokens.refresh_token,
     client_id: env.MONDAY_CLIENT_ID,
@@ -672,28 +640,17 @@ async function refreshAccessToken(tokens: MondayTokens): Promise<MondayTokens> {
   return tokenFromBody(body, tokens);
 }
 
-async function ensureAccessToken(
+function ensureAccessToken(
   tokens: MondayTokens,
   ctx?: ResourceAccessContext,
 ): Promise<MondayTokens> {
-  const shouldRefresh =
-    Boolean(tokens.refresh_token) &&
-    (!tokens.expires_at || tokens.expires_at <= Date.now() + 60_000);
-  if (!shouldRefresh) return tokens;
-  if (ctx?.refreshTokens)
-    return (await ctx.refreshTokens(async (current) => ({
-      ...(await ensureAccessToken(current as unknown as MondayTokens)),
-    }))) as unknown as MondayTokens;
-  const refreshed = await refreshAccessToken(tokens);
-  if (
-    ctx &&
-    (refreshed.access_token !== tokens.access_token ||
-      refreshed.refresh_token !== tokens.refresh_token ||
-      refreshed.expires_at !== tokens.expires_at)
-  ) {
-    await ctx.persistTokens(refreshed as unknown as Record<string, unknown>);
-  }
-  return refreshed;
+  return ensureFreshOAuthTokens(tokens, ctx, {
+    needsRefresh: (current) =>
+      Boolean(current.refresh_token) &&
+      (!current.expires_at || current.expires_at <= Date.now() + 60_000),
+    refresh: refreshAccessToken,
+    withoutPersistence: 'refresh',
+  });
 }
 
 function dateValue(value: unknown, fallback = new Date()): Date {
@@ -1253,12 +1210,6 @@ function docEvent(doc: MondayDoc): IntegrationEvent {
       },
     },
   };
-}
-
-function recordValue(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function mondayWebhookTextValue(value: unknown): string | null {
@@ -2924,7 +2875,7 @@ export const mondayProvider: OAuthIntegrationProvider = {
     if (!env.MONDAY_CLIENT_ID || !env.MONDAY_CLIENT_SECRET) {
       throw new Error('MONDAY_CLIENT_ID / MONDAY_CLIENT_SECRET not configured');
     }
-    const body = await postForm(TOKEN_URL, {
+    const body = await postOAuthTokenForm(tokenEndpoint, {
       grant_type: 'authorization_code',
       client_id: env.MONDAY_CLIENT_ID,
       client_secret: env.MONDAY_CLIENT_SECRET,

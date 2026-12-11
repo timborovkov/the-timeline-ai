@@ -12,6 +12,7 @@ import {
   GITHUB_HISTORY_RESOURCE,
   githubHistoryCursorSchema,
 } from '#src/integrations/github-history.js';
+import { numberValue, recordValue, stringValue } from '#src/integrations/payload-values.js';
 import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import {
   providerFetch,
@@ -1938,25 +1939,6 @@ function workflowRunToEvent(repo: string, run: GhWorkflowRun): IntegrationEvent 
       },
     },
   });
-}
-
-function recordValue(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function stringValue(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value : null;
-}
-
-function numberValue(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return null;
 }
 
 function boolValue(value: unknown): boolean | null {

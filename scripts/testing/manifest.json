@@ -2138,6 +2138,9 @@
   "packages/shared/src/integrations/webhook-signatures.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/integrations/oauth-tokens.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/job-recovery/index.test.ts": {
     "group": "integration"
   },
