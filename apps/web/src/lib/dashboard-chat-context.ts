@@ -1,20 +1,17 @@
+import { CHAT_CONTEXT_UUID_KEYS, type ChatContextUuidKey } from '@timeline/shared/chat-context';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import { MOMENT_ID_RE } from '@timeline/shared/timeline-moments/identifiers';
 import { z } from 'zod';
 
-const contextIdsSchema = z.object({
-  objectId: z.string().regex(UUID_RE).optional(),
-  boardId: z.string().regex(UUID_RE).optional(),
-  boardItemId: z.string().regex(UUID_RE).optional(),
-  calendarEventId: z.string().regex(UUID_RE).optional(),
-  documentId: z.string().regex(UUID_RE).optional(),
-  taskId: z.string().regex(UUID_RE).optional(),
-  meetingId: z.string().regex(UUID_RE).optional(),
-  timelineEventId: z.string().regex(UUID_RE).optional(),
-});
+const optionalUuidSchema = z.string().regex(UUID_RE).optional();
+const contextIdsSchema = z.object(
+  Object.fromEntries(CHAT_CONTEXT_UUID_KEYS.map((key) => [key, optionalUuidSchema])) as Record<
+    ChatContextUuidKey,
+    typeof optionalUuidSchema
+  >,
+);
 
 export type DashboardContextIds = z.infer<typeof contextIdsSchema>;
-const dashboardContextIdKeys = Object.keys(contextIdsSchema.shape) as (keyof DashboardContextIds)[];
 
 export const dashboardContextSchema = z.strictObject({
   ...contextIdsSchema.shape,
@@ -48,7 +45,7 @@ export function parseStoredDashboardContext(value: unknown): DashboardChatContex
     }
     if (Object.keys(search).length > 0) context.search = search;
   }
-  for (const key of dashboardContextIdKeys) {
+  for (const key of CHAT_CONTEXT_UUID_KEYS) {
     const id = optionalUuid(raw[key]);
     if (id) context[key] = id;
   }

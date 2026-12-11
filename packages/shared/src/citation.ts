@@ -26,6 +26,8 @@
 
 const UUID_SOURCE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const ROUTE_ID_SOURCE = '[a-z][a-z0-9_/-]{0,80}';
+/** A whole `[route:...]` id. */
+export const ARTIFACT_ROUTE_ID_RE = new RegExp(`^${ROUTE_ID_SOURCE}$`);
 const UUID_CITATION_KINDS_SOURCE = 'ev|ent|note|cal|board|board-item|task|fact|rel|chg';
 
 const UUID_REF_RE = new RegExp(`\\[(${UUID_CITATION_KINDS_SOURCE}):(${UUID_SOURCE})\\]`, 'gi');
