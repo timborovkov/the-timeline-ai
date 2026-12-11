@@ -90,7 +90,7 @@ export default function HowItWorksPage() {
             Follow one reported problem.
           </h2>
           <p className="mb-10 max-w-2xl leading-relaxed text-fg-muted">
-            On a customer call, the team keeps the Northstar pilot on CSV import until the field
+            On a customer call, the team keeps a customer pilot on CSV import until the field
             mapping is confirmed. Avery takes the follow-up in Slack, and a revised mapping arrives
             by email on Friday. The decision, progress and remaining check stay connected.
           </p>
@@ -106,7 +106,7 @@ export default function HowItWorksPage() {
               ],
               [
                 'Continue the work',
-                'Ask “Where does the Northstar pilot stand, and what still needs to happen?” Follow the decision and later progress to their sources, or open the task.',
+                'Ask “Where does the pilot stand, and what still needs to happen?” Follow the decision and later progress to their sources, or open the task.',
               ],
             ].map(([title, body]) => (
               <li key={title}>

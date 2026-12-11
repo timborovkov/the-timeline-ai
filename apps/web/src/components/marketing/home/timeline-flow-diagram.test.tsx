@@ -130,13 +130,13 @@ describe('TimelineFlowDiagram', () => {
     expect(timelineStamps).toHaveLength(3);
     expect(timelineStamps.every((stamp) => stamp.hasAttribute('datetime'))).toBe(true);
     expect(within(timelineStage).getByText('Pilot stays on CSV import')).toBeTruthy();
-    expect(within(timelineStage).getByText('Northstar sends a revised mapping')).toBeTruthy();
+    expect(within(timelineStage).getByText('Customer sends a revised mapping')).toBeTruthy();
 
     const workspaceRecords = screen.getByRole('list', {
       name: 'Example Timeline working context',
     });
     expect(within(workspaceRecords).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(workspaceRecords).getByText('Confirm Northstar field mapping')).toBeTruthy();
+    expect(within(workspaceRecords).getByText('Confirm the field mapping')).toBeTruthy();
     expect(screen.getByText('Task boards · Customer context · Calendar · Files')).toBeTruthy();
 
     const assistantSurfaces = screen.getByRole('list', { name: 'Timeline assistant surfaces' });
@@ -146,7 +146,7 @@ describe('TimelineFlowDiagram', () => {
     expect(
       screen.getByText('Compatible agent clients · Claude · Codex · Any MCP client'),
     ).toBeTruthy();
-    expect(screen.getByText(/Elena sent a revised mapping/)).toBeTruthy();
+    expect(screen.getByText(/The customer sent a revised mapping/)).toBeTruthy();
     expect(container.querySelectorAll('[data-flow-citation]')).toHaveLength(3);
     expect(screen.getByText('Sources stay attached.')).toBeTruthy();
     expect(

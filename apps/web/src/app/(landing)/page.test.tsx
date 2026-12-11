@@ -49,7 +49,7 @@ describe('LandingPage', () => {
       previousIndex = sceneIndex;
     }
 
-    expect(html).toContain('Northstar pilot · Illustrative example');
+    expect(html).toContain('Pilot · Illustrative example');
     expect(html).toContain('Your team moves faster than its ticket board.');
     expect(html).toContain(
       'The decision was made on a call. The update is in Slack. What changed is buried in an email thread.',
@@ -60,9 +60,7 @@ describe('LandingPage', () => {
     expect(html).toContain(
       'aria-label="Work events stream from nine sources into The Timeline, where the work record keeps decisions, promises and next steps connected to their sources."',
     );
-    expect(html).toContain(
-      '“Where does the Northstar pilot stand, and what still needs to happen?”',
-    );
+    expect(html).toContain('“Where does the pilot stand, and what still needs to happen?”');
     expect(html).not.toContain('Fictional Acme example, not customer data.');
     expect(html).toContain('<details');
     expect(html).toContain('The Timeline');
@@ -110,7 +108,7 @@ describe('LandingPage', () => {
       expect(html).toContain(`<dt>${state}</dt>`);
     }
     expect(html).toContain('Sources behind this answer');
-    expect(html).toContain('Source 01: Northstar pilot call');
+    expect(html).toContain('Source 01: pilot call');
     expect(html).toContain('See what changed and why.');
     expect(html).not.toContain('href="/use-cases/work-record"');
     expect(html).not.toContain('href="/use-cases/crm"');
@@ -216,7 +214,7 @@ describe('LandingPage', () => {
     const example = container.querySelector('[data-scene="02-example"]');
     expect(intake?.querySelector('h2')?.textContent).toBe('Built from work already happening.');
     expect(example?.querySelector('h2')?.textContent).toBe(
-      '“Where does the Northstar pilot stand, and what still needs to happen?”',
+      '“Where does the pilot stand, and what still needs to happen?”',
     );
     expect(
       intake?.querySelectorAll('ul[aria-label="Ways to send work to Timeline"] > li'),
@@ -284,7 +282,7 @@ describe('LandingPage', () => {
     expect(html).toContain('Timeline maintains the decisions, progress and history it can reuse.');
     expect(html).toContain('Search by person, project or source.');
     expect(html).toContain('The agent starts from maintained memory.');
-    expect(html).toContain('Where does the Northstar pilot stand, and what still needs to happen?');
+    expect(html).toContain('Where does the pilot stand, and what still needs to happen?');
     for (const action of [
       'Understand why the plan changed',
       'Check a decision’s sources',

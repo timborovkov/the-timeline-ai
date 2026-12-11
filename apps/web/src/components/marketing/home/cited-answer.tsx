@@ -14,23 +14,23 @@ export function CitedAnswer() {
     <div className={`${styles.answerLayout} ${trace.example}`} data-home-panel-motion>
       <article className={styles.answerWindow}>
         <div className={styles.answerBar}>
-          <span>/ask / Northstar pilot</span>
+          <span>/ask / Pilot</span>
           <span>{LOGIN_EVENTS.length} sources linked</span>
         </div>
         <div className={styles.question}>
           <span>You</span>
-          <p>Where does the Northstar pilot stand, and what still needs to happen?</p>
+          <p>Where does the pilot stand, and what still needs to happen?</p>
         </div>
         <div className={styles.answerBody}>
           <span>Timeline</span>
           <h3>The pilot is still on CSV import. The field mapping needs checking.</h3>
           <p>
-            On Monday’s call, the team agreed to keep Northstar on CSV import until its field
-            mapping is confirmed
-            <Citation id="01" label="Northstar pilot call" />. Avery took the follow-up, due Friday
-            <Citation id="02" label="Slack thread" />. Elena has since sent a revised mapping, but
-            nobody has checked it yet
-            <Citation id="03" label="email from Northstar" />.
+            On Monday’s call, the team agreed to keep the pilot on CSV import until the customer’s
+            field mapping is confirmed
+            <Citation id="01" label="pilot call" />. Avery took the follow-up, due Friday
+            <Citation id="02" label="Slack thread" />. The customer has since sent a revised
+            mapping, but nobody has checked it yet
+            <Citation id="03" label="email from the customer" />.
           </p>
           <dl className={styles.answerStates} aria-label="How each part of the answer is supported">
             <div>
@@ -48,7 +48,7 @@ export function CitedAnswer() {
             <div>
               <dt>From the source</dt>
               <dd>
-                Elena says the revised mapping should work <SourceRef id="03" />
+                The customer says the revised mapping should work <SourceRef id="03" />
               </dd>
             </div>
             <div>

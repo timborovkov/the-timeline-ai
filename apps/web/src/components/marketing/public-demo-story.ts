@@ -23,33 +23,33 @@ export const PUBLIC_DEMO_STORY = {
         day: 'Monday',
         dateTime: '2026-11-23T09:14:00-05:00',
         time: '9:14 AM',
-        source: 'Meeting / Northstar pilot call',
+        source: 'Meeting / Pilot call',
         shortSource: 'Meeting',
         title: 'Pilot stays on CSV import',
         detail:
-          'On the call, the team and Northstar agree to keep the pilot on CSV import until Northstar confirms its field mapping. Nobody owns the follow-up yet.',
+          'On the call, the team and the customer agree to keep the pilot on CSV import until the customer confirms its field mapping. Nobody owns the follow-up yet.',
       },
       {
         id: '02',
         day: 'Tuesday',
         dateTime: '2026-11-24T11:40:00-05:00',
         time: '11:40 AM',
-        source: 'Slack / #northstar-pilot',
+        source: 'Slack / #pilot',
         shortSource: 'Slack',
         title: 'Avery takes the mapping follow-up',
         detail:
-          'Avery offers to get Elena’s confirmation by Friday. The task now has a proposed owner and a due date, waiting for review.',
+          'Avery offers to get the customer’s confirmation by Friday. The task now has a proposed owner and a due date, waiting for review.',
       },
       {
         id: '03',
         day: 'Friday',
         dateTime: '2026-11-27T15:22:00-05:00',
         time: '3:22 PM',
-        source: 'Email / Elena Park, Northstar',
+        source: 'Email / Elena, customer',
         shortSource: 'Email',
-        title: 'Northstar sends a revised mapping',
+        title: 'Customer sends a revised mapping',
         detail:
-          'Elena sends a revised field mapping and says it should work. That is Northstar’s claim; nobody has checked it against a test import yet.',
+          'Elena sends a revised field mapping and says it should work. That is the customer’s claim; nobody has checked it against a test import yet.',
       },
     ],
     flow: {
@@ -76,7 +76,7 @@ export const PUBLIC_DEMO_STORY = {
       workspaceRecords: [
         {
           type: 'Task',
-          title: 'Confirm Northstar field mapping',
+          title: 'Confirm the field mapping',
           detail: 'Avery · Due Friday',
           state: 'Revised mapping received; not checked yet',
         },
@@ -85,9 +85,9 @@ export const PUBLIC_DEMO_STORY = {
       agent: {
         surfaces: ['Web', 'Slack', 'Telegram', 'Own agent via MCP'],
         clients: ['Claude', 'Codex', 'Any MCP client'],
-        question: 'Where does the Northstar pilot stand, and what still needs to happen?',
+        question: 'Where does the pilot stand, and what still needs to happen?',
         answer:
-          'It stays on CSV import until the mapping is confirmed [01]. Avery took the follow-up [02]. Elena sent a revised mapping [03].',
+          'It stays on CSV import until the mapping is confirmed [01]. Avery took the follow-up [02]. The customer sent a revised mapping [03].',
         conflict: 'A revised mapping is not a confirmed one. Check it before switching.',
       },
     },

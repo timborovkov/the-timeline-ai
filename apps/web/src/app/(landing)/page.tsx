@@ -387,14 +387,14 @@ function ExampleScene() {
       <div className={styles.timelineOpening}>
         <SceneHeading
           id="example-title"
-          title={<>“Where does the Northstar pilot stand, and what still needs to happen?”</>}
+          title={<>“Where does the pilot stand, and what still needs to happen?”</>}
           copy="The answer is spread across a customer call, a Slack thread and an email. Timeline follows them as they happen, so the decision, later changes and the open check are ready when someone asks."
         />
         <RolloutHistory />
       </div>
       <div className={styles.timelineStage} data-home-panel-motion>
         <div className={styles.timelineHeader}>
-          <span>Northstar pilot · Illustrative example</span>
+          <span>Pilot · Illustrative example</span>
           <span>{LOGIN_EVENTS.length} sources</span>
         </div>
         <ol className={styles.timelineList}>
