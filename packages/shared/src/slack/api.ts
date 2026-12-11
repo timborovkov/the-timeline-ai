@@ -1,5 +1,6 @@
 import { deferChatDelivery } from '#src/conversation-surfaces/deferred-delivery.js';
 import { getEnv } from '#src/env.js';
+import { providerApplicationKey } from '#src/integrations/provider-descriptors.js';
 import {
   providerRetryAt,
   currentProviderRequestContext,
@@ -131,7 +132,7 @@ export class SlackApi {
             : method === 'oauth.v2.access'
               ? 'setup'
               : 'chat',
-        appKey: getEnv().SLACK_CLIENT_ID ?? 'slack',
+        appKey: providerApplicationKey('slack', getEnv()),
         ...(accountId ? { externalAccountId: accountId } : {}),
       },
       () =>
@@ -276,7 +277,7 @@ export class SlackApi {
         {
           provider: 'slack',
           purpose: 'chat',
-          appKey: getEnv().SLACK_CLIENT_ID ?? 'slack',
+          appKey: providerApplicationKey('slack', getEnv()),
           ...(this.accountId ? { externalAccountId: this.accountId } : {}),
         },
         () =>

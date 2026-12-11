@@ -2097,6 +2097,9 @@
   "packages/shared/src/integrations/providers/hubspot.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/integrations/providers/hubspot-app-manifest.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/integrations/providers/linear.test.ts": {
     "group": "unit"
   },

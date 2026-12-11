@@ -20,6 +20,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { documentProposalEvidenceIsCurrent } from '#src/documents/visibility.js';
 import { NIL_UUID } from '#src/identifiers.js';
 import { GITHUB_TASK_PROPOSAL_COALESCE_MS } from '#src/integrations/ingest-processing.js';
+import { nativeProviderLabel } from '#src/integrations/provider-labels.js';
 import {
   isSignalClass,
   objectMapFromUnknown,
@@ -1029,7 +1030,7 @@ async function writeGithubTaskProposal(input: {
       taskId: input.plan.taskId,
       externalId: workItem.externalId,
     });
-  const sourceLabel = workItem.provider === 'github' ? 'GitHub' : workItem.provider;
+  const sourceLabel = nativeProviderLabel(workItem.provider);
   await input.scope.suggestions.createOrMergeSuggestionBundle({
     source: 'background',
     title: `Update ${input.plan.taskName}`,
@@ -1173,7 +1174,7 @@ async function refreshPendingTaskCreate(input: {
 
 function capturedWorkReason(workItem: CapturedWorkItem, plan: GithubTaskProposalPlan): string {
   const ref = githubRefLabel(workItem);
-  const sourceLabel = workItem.provider === 'github' ? 'GitHub' : workItem.provider;
+  const sourceLabel = nativeProviderLabel(workItem.provider);
   if (plan.status === 'done') {
     if (workItem.github?.kind === 'issue') {
       return `${ref} is closed on GitHub, so this Timeline task should move to done.`;

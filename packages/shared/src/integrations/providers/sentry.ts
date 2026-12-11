@@ -1,5 +1,4 @@
 import { getEnv } from '#src/env.js';
-import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { providerFetch } from '#src/integrations/request.js';
 import {
   defineResourceAccess,
@@ -914,7 +913,6 @@ async function syncSentryResources(
 
 export const sentryProvider: OAuthIntegrationProvider = {
   id: 'sentry',
-  displayLabel: NATIVE_PROVIDER_LABELS.sentry,
   syncSelectionPolicy: {
     recovery: 'per_resource',
     resolveTarget(selections, target) {

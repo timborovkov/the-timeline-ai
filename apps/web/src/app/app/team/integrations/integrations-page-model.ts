@@ -3,8 +3,8 @@ import * as integrationsLib from '@timeline/shared/integrations';
 import {
   githubHistoryCursorSchema,
   historyResource,
-  supportsTeamHistory,
 } from '@timeline/shared/integrations/github-history';
+import { supportsTeamHistory } from '@timeline/shared/integrations/provider-descriptors';
 import { withTeam } from '@timeline/shared/team-scope';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
@@ -102,7 +102,7 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
           .where(inArray(users.id, userIds))
       : [];
   const memberUserMap = new Map(memberUsers.map((u) => [u.id, u] as const));
-  const nativeCatalog = integrationsLib.listAvailableProviders();
+  const nativeCatalog = integrationsLib.listProviderCatalog();
   const ingestWebhookList = ingestWebhookListFromRows(ingestWebhookRows);
   const [selectionLists, syncPauseEntries, recoveryStates] = await Promise.all([
     Promise.all(

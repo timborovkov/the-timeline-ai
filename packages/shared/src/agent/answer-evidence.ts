@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { artifactRefCitation } from '#src/citation.js';
+import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 
 const sourceLabels = {
   timeline: 'Timeline',
@@ -13,11 +14,12 @@ const sourceLabels = {
   website: 'Websites',
   ingest_webhook: 'Ingest webhooks',
   integration: 'Connected sources',
-  google_drive: 'Google Drive',
-  linear: 'Linear',
-  github: 'GitHub',
+  google_drive: NATIVE_PROVIDER_LABELS.google_drive,
+  linear: NATIVE_PROVIDER_LABELS.linear,
+  github: NATIVE_PROVIDER_LABELS.github,
+  // Agent-visible wording, shorter than the provider label.
   monday: 'Monday',
-  sentry: 'Sentry',
+  sentry: NATIVE_PROVIDER_LABELS.sentry,
   documents: 'Documents',
   notes: 'Notes',
   objects: 'Workspace records',

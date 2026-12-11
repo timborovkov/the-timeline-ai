@@ -41,7 +41,6 @@ import { getEnv } from '#src/env.js';
 import {
   DEFAULT_GITHUB_HISTORY_DAYS,
   historyResource,
-  supportsTeamHistory,
   githubHistoryDaysSchema,
   githubHistoryCursorSchema,
 } from '#src/integrations/github-history.js';
@@ -81,6 +80,11 @@ import {
   pauseUnavailableImports,
   readableImportSource,
 } from '#src/integrations/import-sources.js';
+import {
+  isSoftwareProjectProvider,
+  providerApplicationKey,
+  supportsTeamHistory,
+} from '#src/integrations/provider-descriptors.js';
 import { getProvider } from '#src/integrations/registry.js';
 import type { ResourceAccessContext } from '#src/integrations/resource-access.js';
 import {
@@ -2136,7 +2140,7 @@ export function createIntegrationScope(deps: {
           })),
         );
       }
-      if (connection.provider === 'github' || connection.provider === 'sentry')
+      if (isSoftwareProjectProvider(connection.provider))
         await linkSelectedSoftwareProjects(
           tx as unknown as Db,
           teamId,
@@ -2315,7 +2319,7 @@ export function createIntegrationScope(deps: {
           })),
         );
       }
-      if (integration.provider === 'github' || integration.provider === 'sentry')
+      if (isSoftwareProjectProvider(integration.provider))
         await linkSelectedSoftwareProjects(
           tx as unknown as Db,
           teamId,
@@ -2838,40 +2842,6 @@ export function createIntegrationScope(deps: {
   };
 }
 
-function configuredBudgetAppKey(value: string | undefined): string | undefined {
-  const trimmed = value?.trim() ?? '';
-  if (trimmed.length === 0) return undefined;
-  return trimmed;
-}
-
-export function providerBudgetAppKey(provider: NativeProviderId): string {
-  const env = getEnv();
-  switch (provider) {
-    case 'granola':
-      return 'granola';
-    case 'notion':
-      return configuredBudgetAppKey(env.NOTION_CLIENT_ID) ?? 'notion';
-    case 'hubspot':
-      return configuredBudgetAppKey(env.HUBSPOT_CLIENT_ID) ?? 'hubspot';
-    case 'github':
-      return (
-        configuredBudgetAppKey(env.GITHUB_APP_ID) ??
-        configuredBudgetAppKey(env.GITHUB_APP_CLIENT_ID) ??
-        'github'
-      );
-    case 'monday':
-      return configuredBudgetAppKey(env.MONDAY_CLIENT_ID) ?? 'monday';
-    case 'google_drive':
-      return configuredBudgetAppKey(env.GOOGLE_CLIENT_ID) ?? 'google_drive';
-    case 'linear':
-      return configuredBudgetAppKey(env.LINEAR_CLIENT_ID) ?? 'linear';
-    case 'slack':
-      return configuredBudgetAppKey(env.SLACK_CLIENT_ID) ?? 'slack';
-    case 'sentry':
-      return configuredBudgetAppKey(env.SENTRY_INTEGRATION_CLIENT_ID) ?? 'sentry';
-  }
-}
-
 export function providerBudgetKeyForIntegration(
   integration: Pick<IntegrationRow, 'provider' | 'externalAccountId'>,
   scope = 'requests',
@@ -2880,7 +2850,7 @@ export function providerBudgetKeyForIntegration(
   if (integration.provider === 'mcp' || !externalAccountId) return null;
   return {
     provider: integration.provider,
-    appKey: providerBudgetAppKey(integration.provider),
+    appKey: providerApplicationKey(integration.provider, getEnv()),
     externalAccountId,
     scope,
   };

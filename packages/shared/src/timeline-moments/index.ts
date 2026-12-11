@@ -8,28 +8,19 @@ import {
   type TimelineEventClass,
   type TimelineVisualWeight,
 } from '#src/event-class.js';
-import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
+import {
+  EVENT_SOURCE_LABELS,
+  EXTERNAL_PROVIDER_LABELS,
+  NATIVE_PROVIDER_LABELS,
+} from '#src/integrations/provider-labels.js';
 import { stableJson } from '#src/reconciliation/stable-json.js';
 
 const ISO_INSTANT_PATTERN = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z\b/g;
 const PROVIDER_LABELS: Record<string, string> = {
+  ...EXTERNAL_PROVIDER_LABELS,
   ...NATIVE_PROVIDER_LABELS,
-  jira: 'Jira',
-  asana: 'Asana',
-  trello: 'Trello',
-  basecamp: 'Basecamp',
-  datadog: 'Datadog',
-  monday_com: 'Monday.com',
-  drive: 'Google Drive',
-  notion: 'Notion',
-  confluence: 'Confluence',
-  figma: 'Figma',
-  salesforce: 'Salesforce',
-  pipedrive: 'Pipedrive',
-  attio: 'Attio',
-  close: 'Close',
-  zendesk: 'Zendesk',
-  intercom: 'Intercom',
+  monday_com: NATIVE_PROVIDER_LABELS.monday,
+  drive: NATIVE_PROVIDER_LABELS.google_drive,
 };
 
 interface DisplayDateOptions {
@@ -231,18 +222,7 @@ export interface BuildTimelineMomentOptions<
   groupingMode?: 'moments' | 'events' | undefined;
 }
 
-const SOURCE_LABEL: Record<TimelineEvent['source'], string> = {
-  web: 'Web',
-  telegram: 'Telegram',
-  email: 'Email',
-  system: 'System',
-  document: 'Document',
-  meeting: 'Meeting',
-  integration: 'Integration',
-  ingest_webhook: 'Ingest webhook',
-  calendar: 'Calendar',
-  slack: 'Slack',
-};
+const SOURCE_LABEL: Record<TimelineEvent['source'], string> = EVENT_SOURCE_LABELS;
 
 const SOURCE_ICON: Record<TimelineEvent['source'], string> = {
   web: 'note',

@@ -6,7 +6,6 @@ import {
   observeMondayRemaining,
   reserveMondayCall,
 } from '#src/integrations/monday-budget.js';
-import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { providerFetch } from '#src/integrations/request.js';
 import {
   defineResourceAccess,
@@ -2877,7 +2876,6 @@ async function syncBoard(
 
 export const mondayProvider: OAuthIntegrationProvider = {
   id: 'monday',
-  displayLabel: NATIVE_PROVIDER_LABELS.monday,
   syncSelectionPolicy: {
     recovery: 'all',
     resolveTarget(selections, target) {

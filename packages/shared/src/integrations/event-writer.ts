@@ -49,6 +49,7 @@ import {
   integrationSkipsExtract,
 } from '#src/integrations/ingest-processing.js';
 import { proposeNotionProjectDate } from '#src/integrations/notion-project-dates.js';
+import { isSoftwareProjectProvider } from '#src/integrations/provider-descriptors.js';
 import { compactObjectMap, resolveSignalClassForEvent } from '#src/integrations/signal-class.js';
 import type { IntegrationEvent, IntegrationRow, ObjectMapping } from '#src/integrations/types.js';
 import { childLogger } from '#src/logger.js';
@@ -1912,7 +1913,7 @@ function artifactClusterKindForIntegrationEvent(
 }
 
 function evidenceStrengthForIntegrationEvent(event: IntegrationEvent): EvidenceStrength {
-  if (event.provider === 'github' || event.provider === 'sentry') return 'provider';
+  if (isSoftwareProjectProvider(event.provider)) return 'provider';
   return 'structured';
 }
 

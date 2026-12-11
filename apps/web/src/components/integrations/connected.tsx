@@ -7,6 +7,8 @@ import {
   healthPauseAction,
   type IntegrationHealthPauseKind,
 } from '@timeline/shared/integrations/health';
+import { usesApiKeyAuthentication } from '@timeline/shared/integrations/provider-descriptors';
+import { nativeProviderLabel } from '@timeline/shared/integrations/provider-labels';
 import { CircleAlert, Plug } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useActionState, useId, useState } from 'react';
@@ -25,7 +27,6 @@ import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions'
 import { NativeSelect } from '@/components/ui/native-select';
 import { providerLogoSrc } from '@/lib/connections';
 import { notifyAction } from '@/lib/notify';
-import { providerLabel } from '@/lib/resource-labels';
 import { connectionErrorMessage } from '@/lib/ux-errors';
 
 interface ConnectedRow {
@@ -120,7 +121,7 @@ function blockingAttentionAction(
   ) {
     return {
       href: `/app/connections/sources#${encodeURIComponent(provider)}-accounts`,
-      label: provider === 'granola' ? 'Replace API key' : 'Reconnect account',
+      label: usesApiKeyAuthentication(provider) ? 'Replace API key' : 'Reconnect account',
     };
   }
   if (attention.some((item) => item.category === 'needs_new_owner')) {
@@ -155,7 +156,7 @@ function connectionHealthPause(c: ConnectedRow) {
           provider: c.provider,
           kind: c.healthPause.kind,
           firstFailedAt: c.healthPause.firstFailedAt,
-          providerLabel: providerLabel(c.provider),
+          providerLabel: nativeProviderLabel(c.provider),
         }),
         action: healthPauseAction(c.healthPause.kind, c.provider),
       }
@@ -258,7 +259,9 @@ export function ConnectedIntegrations({
           (healthPause?.action.action === 'reconnect' && healthPause.action.href
             ? {
                 href: healthPause.action.href,
-                label: c.provider === 'granola' ? 'Replace API key' : healthPause.action.label,
+                label: usesApiKeyAuthentication(c.provider)
+                  ? 'Replace API key'
+                  : healthPause.action.label,
               }
             : null) ??
           blockingAttentionAction(c.provider, attention, sourceRecoveryHref) ??
@@ -280,7 +283,7 @@ export function ConnectedIntegrations({
               <CollectionRow.Leading>
                 <ProviderLogo src={providerLogoSrc(c.provider)} />
               </CollectionRow.Leading>
-              <CollectionRow.Title>{providerLabel(c.provider)}</CollectionRow.Title>
+              <CollectionRow.Title>{nativeProviderLabel(c.provider)}</CollectionRow.Title>
               <CollectionRow.Context>{c.displayName}</CollectionRow.Context>
               <CollectionRow.Metadata>
                 <>
@@ -570,7 +573,7 @@ function IntegrationVisibilityForm({
     <form key={formKey} action={action} className="mt-2 flex flex-wrap items-center gap-2 text-xs">
       <input type="hidden" name="id" value={integration.id} />
       <label htmlFor={visibilityId} className="font-medium text-fg">
-        Default visibility for {providerLabel(integration.provider)}
+        Default visibility for {nativeProviderLabel(integration.provider)}
       </label>
       <NativeSelect
         id={visibilityId}
