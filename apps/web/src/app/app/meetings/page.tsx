@@ -1,12 +1,10 @@
 import { users } from '@timeline/db';
 import type { SavedMeetingRow } from '@timeline/shared/meetings';
 import { pageWindow } from '@timeline/shared/pagination';
-import { withTeam } from '@timeline/shared/team-scope';
 import { inArray } from 'drizzle-orm';
 import { Video } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 
 import { CollectionRow } from '@/components/collections/collection-row';
 import { CollectionStatus } from '@/components/collections/collection-status';
@@ -25,8 +23,7 @@ import { SectionHeading } from '@/components/section-heading';
 import { Button } from '@/components/ui/button';
 import { ItemActionGroup } from '@/components/ui/item-actions';
 import { NativeSelect } from '@/components/ui/native-select';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { formatCollectionCount } from '@/lib/collection-count';
 import { MEETINGS_PAGE_SIZE } from '@/lib/collection-page-sizes';
 import { db } from '@/lib/db';
@@ -85,12 +82,7 @@ export default async function MeetingsPage({
 }: {
   searchParams?: Promise<{ tab?: string; q?: string; status?: string }>;
 }) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { scope } = await requirePageScope();
   await scope.requireMembership();
 
   const params = (await searchParams) ?? {};

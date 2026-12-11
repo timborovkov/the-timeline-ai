@@ -1,9 +1,8 @@
 import { getEnv } from '@timeline/shared/env';
 import { pageWindow } from '@timeline/shared/pagination';
-import { withTeam } from '@timeline/shared/team-scope';
+import type { withTeam } from '@timeline/shared/team-scope';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { ApprovalsClient } from '@/components/approvals/approvals-client';
@@ -14,10 +13,8 @@ import { PageHeader } from '@/components/page-header';
 import { SaveViewButton } from '@/components/saved-views/save-view-button';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { SUGGESTIONS_PAGE_SIZE } from '@/lib/collection-page-sizes';
-import { db } from '@/lib/db';
 import { guidedApprovalItemIds } from '@/lib/guided-approval-items';
 import { isActionableSuggestionStatus } from '@/lib/suggestion-status';
 import { serializeSuggestionBundle } from '@/lib/suggestions';
@@ -199,12 +196,7 @@ function visibleApprovalBundles(
 }
 
 export default async function ApprovalsPage({ searchParams }: PageProps) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { scope } = await requirePageScope();
   const guidedApprovals = await loadGuidedApprovals(scope);
   const itemIds = guidedApprovals ? await guidedApprovalItemIds(scope) : undefined;
   const params = await searchParams;

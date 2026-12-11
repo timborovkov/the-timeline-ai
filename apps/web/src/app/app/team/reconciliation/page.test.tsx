@@ -176,7 +176,7 @@ describe('ReconciliationDashboardPage', () => {
   });
 
   it('tells members the dashboard is admins only without loading the snapshot', async () => {
-    fakes.requireMembership.mockRejectedValueOnce(new Error('Requires admin role'));
+    fakes.requireMembership.mockResolvedValueOnce('member');
 
     const html = renderToStaticMarkup(
       await ReconciliationDashboardPage({ searchParams: Promise.resolve({}) }),

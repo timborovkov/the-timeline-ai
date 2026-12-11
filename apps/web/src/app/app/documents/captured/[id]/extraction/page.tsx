@@ -1,16 +1,14 @@
 import { VISION_BUDGET_DEFERRED } from '@timeline/shared/billing';
 import { isStaleExtractionAttempt } from '@timeline/shared/documents';
-import { withTeam } from '@timeline/shared/team-scope';
+import type { withTeam } from '@timeline/shared/team-scope';
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { z } from 'zod';
 
 import { FileExtractionAction } from '@/components/captured-files/file-extraction-action';
 import { PageHeader } from '@/components/page-header';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
 
 type TeamScope = ReturnType<typeof withTeam>;
 type ExtractionHistory = Awaited<ReturnType<TeamScope['documents']['listExtractionCorrections']>>;
@@ -99,16 +97,12 @@ export default async function FileExtractionPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ version?: string; chunk?: string }>;
 }) {
-  const [{ id }, { version: citedVersionId, chunk: citedChunkId }, session] = await Promise.all([
+  const [{ id }, { version: citedVersionId, chunk: citedChunkId }, { scope }] = await Promise.all([
     params,
     searchParams,
-    auth(),
+    requirePageScope(),
   ]);
-  if (!session?.user) redirect('/sign-in');
   if (!z.uuid().safeParse(id).success) notFound();
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-  const scope = withTeam(db, active.teamId, session.user.id);
   const file = await scope.documents.getDocument(id);
   if (!file?.currentVersionId) notFound();
   const current = {

@@ -1,9 +1,7 @@
-import { withTeam } from '@timeline/shared/team-scope';
 import { workspaceDueDateBoundaries } from '@timeline/shared/time';
 import { ListTodo } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 
 import { BoardCreateDialog } from '@/components/boards/board-create-form';
 import { CollectionGroup } from '@/components/collections/collection-group';
@@ -18,9 +16,7 @@ import { TaskCategoryPollingProvider } from '@/components/tasks/task-category-ba
 import { ItemActionGroup } from '@/components/ui/item-actions';
 import { WorkOverviewHeader } from '@/components/work/work-overview-header';
 import { WorkQueueRow } from '@/components/work/work-queue-row';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
 import { displayMemberLabel } from '@/lib/display-labels';
 import { getWorkAttentionSummary } from '@/lib/hub-status';
 import { notificationHref } from '@/lib/notification-href';
@@ -50,12 +46,7 @@ const PIN_FILTER_KINDS = {
 } as const;
 
 export default async function WorkPage({ searchParams }: PageProps<'/app/work'>) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { session, scope } = await requirePageScope();
   const query = await searchParams;
   const view = Array.isArray(query.view) ? query.view[0] : query.view;
   const kind = Array.isArray(query.kind) ? query.kind[0] : query.kind;

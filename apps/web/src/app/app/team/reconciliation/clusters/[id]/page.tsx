@@ -2,11 +2,10 @@ import type {
   ReconciliationClusterDetailEvidence,
   ReconciliationClusterDetailOutput,
 } from '@timeline/shared/reconciliation';
-import { withTeam } from '@timeline/shared/team-scope';
 import { FileOutput, Files, Play } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 
 import { queueReconciliationJobFormAction } from '@/app/actions/reconciliation';
 import { Breadcrumb } from '@/components/breadcrumb';
@@ -36,9 +35,7 @@ import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { SectionHeading } from '@/components/section-heading';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
 import { displayArtifactLabel, displaySourceLabel } from '@/lib/display-labels';
 
 export const metadata: Metadata = {
@@ -53,15 +50,9 @@ export default async function ReconciliationClusterPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const [{ id }, session] = await Promise.all([params, auth()]);
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const [{ id }, { active, scope }] = await Promise.all([params, requirePageScope()]);
 
-  const scope = withTeam(db, active.teamId, session.user.id);
-  try {
-    await scope.requireMembership('admin');
-  } catch {
+  if (!(await scopeHasRole(scope, 'admin'))) {
     return <ReconciliationForbiddenView teamName={active.teamName} />;
   }
 

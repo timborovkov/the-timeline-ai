@@ -1,4 +1,3 @@
-import { withTeam } from '@timeline/shared/team-scope';
 import { ClipboardList } from 'lucide-react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
@@ -12,9 +11,7 @@ import { RegionalNumber } from '@/components/regional-number';
 import { RegionalTimezone } from '@/components/regional-timezone';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { TechnicalDetails } from '@/components/technical-details';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
 import { offsetPageWindow, splitOffsetPage } from '@/lib/offset-page';
 
 export const metadata: Metadata = {
@@ -33,21 +30,11 @@ export default async function IntegrationAuditPage({
 }) {
   const params = (await searchParams) ?? {};
   const { page, offset, limit } = offsetPageWindow(params.page, AUDIT_PAGE_SIZE);
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { active, scope } = await requirePageScope();
   // Audit rows can contain provider/external_account_id metadata + sync
   // error details (file/issue names, partial payloads) that the rest of
   // the integration mutations gate to admins. Match that posture here.
-  let canViewAudit = true;
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    canViewAudit = false;
-  }
-  if (!canViewAudit) redirect('/app/connections');
+  if (!(await scopeHasRole(scope, 'admin'))) redirect('/app/connections');
   const pageRows = await scope.integrations.listAudit(null, limit, offset);
   const { rows, hasMore } = splitOffsetPage(pageRows, AUDIT_PAGE_SIZE);
 

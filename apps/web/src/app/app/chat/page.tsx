@@ -17,19 +17,17 @@ import {
   type FirstRunSource,
 } from '@timeline/shared/onboarding';
 import { pageWindow } from '@timeline/shared/pagination';
-import { withTeam } from '@timeline/shared/team-scope';
+import type { withTeam } from '@timeline/shared/team-scope';
 import { type UIMessage } from 'ai';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import { AskHeader } from '@/components/chat/ask-header';
 import { ChatPane } from '@/components/chat/chat-pane';
 import { MobileSessionNav, SessionSidebar } from '@/components/chat/session-sidebar';
 import { GuidedContinue } from '@/components/onboarding/guided-continue';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { hydrateChatSessionMessages } from '@/lib/chat-session';
 import { chatSessionLabel } from '@/lib/chat-session-list';
 import { CHAT_SESSIONS_PAGE_SIZE } from '@/lib/collection-page-sizes';
@@ -132,12 +130,7 @@ async function loadChatPage({
 }: {
   searchParams: Promise<{ session?: string; update?: string }>;
 }) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { session, active, scope } = await requirePageScope();
   await scope.requireMembership();
   const [team, params] = await Promise.all([scope.timeline.team(), searchParams]);
   const requestedSessionId = params.session ?? null;

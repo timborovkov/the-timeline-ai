@@ -1,18 +1,15 @@
 import { teamCalendarSubscriptions, users } from '@timeline/db';
 import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { getEnv } from '@timeline/shared/env';
-import { withTeam } from '@timeline/shared/team-scope';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
 
 import { ApprovalsClient } from '@/components/approvals/approvals-client';
 import { CalendarSubscriptionPanel } from '@/components/calendar/calendar-subscription-panel';
 import { CalendarView } from '@/components/calendar/calendar-view';
 import { GoogleCalendarImport } from '@/components/calendar/google-calendar-import';
 import { PageHeader } from '@/components/page-header';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { calendarEventListWindow } from '@/lib/calendar-event-list-range';
 import { CALENDAR_EVENT_LIST_PAGE_SIZE } from '@/lib/collection-page-sizes';
 import { db } from '@/lib/db';
@@ -180,12 +177,7 @@ function calendarPageWindow(
 }
 
 async function loadCalendarPage({ searchParams }: PageProps) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { session, active, scope } = await requirePageScope();
 
   const membership = scope.requireMembership();
   const [params, settings, pendingSuggestions] = await Promise.all([

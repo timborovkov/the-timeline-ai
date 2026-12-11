@@ -1,11 +1,10 @@
 import { getEnv } from '@timeline/shared/env';
 import type { ObjectListFilter } from '@timeline/shared/objects';
 import { TASK_PRIMARY_PROJECT_LOOKUP_LIMIT } from '@timeline/shared/objects/types';
-import { withTeam } from '@timeline/shared/team-scope';
+import type { withTeam } from '@timeline/shared/team-scope';
 import { ListTodo, Plus } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 
 import { ApprovalsClient } from '@/components/approvals/approvals-client';
 import { EmptyState } from '@/components/empty-state';
@@ -16,9 +15,7 @@ import { TaskCategoryFilterRefresh } from '@/components/tasks/task-category-filt
 import { TaskViewToggle } from '@/components/tasks/task-view-toggle';
 import { Button } from '@/components/ui/button';
 import { WorkFilterBar } from '@/components/work-filter-bar';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
 import { displayMemberLabel } from '@/lib/display-labels';
 import type { ObjectRowsPage } from '@/lib/object-page';
 import { loadProjectFilterRows } from '@/lib/project-filter-options';
@@ -331,12 +328,8 @@ async function resolveSelectedTask(
 }
 
 async function loadTasksPage({ searchParams }: Pick<PageProps<'/app/tasks'>, 'searchParams'>) {
-  const [session, query] = await Promise.all([auth(), searchParams]);
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const [{ session, active, scope }, query] = await Promise.all([requirePageScope(), searchParams]);
 
-  const scope = withTeam(db, active.teamId, session.user.id);
   const now = new Date();
   const calendarSettings = await scope.calendar.getCalendarSettings();
   const filterTime = { now, timezone: calendarSettings.defaultTimezone };

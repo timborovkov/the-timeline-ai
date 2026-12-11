@@ -1,16 +1,13 @@
 import { users } from '@timeline/db';
 import { VISION_BUDGET_DEFERRED } from '@timeline/shared/billing';
-import { withTeam } from '@timeline/shared/team-scope';
 import { inArray } from 'drizzle-orm';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 
 import { CapturedFilesList } from '@/components/captured-files/captured-files-list';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { capturedFileFilters } from '@/lib/captured-file-filters';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
@@ -31,12 +28,7 @@ export default async function CapturedFilesPage({
 }: {
   searchParams: Promise<{ source?: string; sender?: string }>;
 }) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { scope } = await requirePageScope();
   const params = await searchParams;
   const filters = capturedFileFilters(params.source, params.sender);
   const role = await scope.requireMembership();

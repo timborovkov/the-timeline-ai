@@ -1,8 +1,6 @@
-import { withTeam } from '@timeline/shared/team-scope';
 import { Bell } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 
 import { EmptyState } from '@/components/empty-state';
 import { HistoryBackLink } from '@/components/history-back-link';
@@ -10,10 +8,8 @@ import { InboxList } from '@/components/inbox/inbox-list';
 import { InboxReadProvider } from '@/components/inbox/inbox-read-state';
 import { MarkAllReadButton } from '@/components/inbox/mark-all-read-button';
 import { PageHeader } from '@/components/page-header';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { INBOX_PAGE_SIZE } from '@/lib/collection-page-sizes';
-import { db } from '@/lib/db';
 
 export const metadata: Metadata = {
   title: 'Inbox',
@@ -103,12 +99,7 @@ function InboxFilters({ unreadOnly }: { unreadOnly: boolean }) {
   );
 }
 async function loadInboxPage({ searchParams }: { searchParams: Promise<{ unread?: string }> }) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { session, active, scope } = await requirePageScope();
   const params = await searchParams;
   const unreadOnly = params.unread === '1';
 

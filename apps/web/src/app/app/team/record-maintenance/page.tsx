@@ -3,14 +3,12 @@ import { redirect } from 'next/navigation';
 
 import { PageHeader } from '@/components/page-header';
 import { RecordMaintenanceForm } from '@/components/record-maintenance-form';
-import { resolveScope } from '@/lib/action-scope';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
 
 export default async function RecordMaintenancePage() {
-  const scope = await resolveScope();
-  if (!scope.ok) redirect('/app/team');
-  const role = await scope.scope.requireMembership();
-  if (role === 'member') redirect('/app/team');
-  const policy = await scope.scope.suggestions.getRecordMaintenancePolicy();
+  const { scope } = await requirePageScope();
+  if (!(await scopeHasRole(scope, 'admin'))) redirect('/app/team');
+  const policy = await scope.suggestions.getRecordMaintenancePolicy();
 
   return (
     <div className="space-y-4">

@@ -3,7 +3,6 @@ import type {
   ReconciliationDashboardCluster,
   ReconciliationDashboardOutput,
 } from '@timeline/shared/reconciliation';
-import { withTeam } from '@timeline/shared/team-scope';
 import { GitMerge, ListRestart, Play } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -38,10 +37,8 @@ import { RegionalDate } from '@/components/regional-date';
 import { RegionalNumber } from '@/components/regional-number';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { SectionHeading } from '@/components/section-heading';
-import { resolveActiveTeam } from '@/lib/active-team';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
 import { readAppRegion } from '@/lib/app-region';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
 import { formatDisplayNumber } from '@/lib/regional-format';
 
 export const metadata: Metadata = {
@@ -58,18 +55,12 @@ export default async function ReconciliationDashboardPage({
 }: {
   searchParams?: Promise<PageSearchParams>;
 }) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const { active, scope } = await requirePageScope();
   const params = (await searchParams) ?? {};
   const notice = reconciliationNotice(params);
   const runHistoryInput = runHistoryInputFromParams(params);
 
-  const scope = withTeam(db, active.teamId, session.user.id);
-  try {
-    await scope.requireMembership('admin');
-  } catch {
+  if (!(await scopeHasRole(scope, 'admin'))) {
     return <ReconciliationForbiddenView teamName={active.teamName} />;
   }
 

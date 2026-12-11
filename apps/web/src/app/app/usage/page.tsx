@@ -3,10 +3,8 @@ import {
   resolveTeamCommercialTerms,
   type BillingPresentation,
 } from '@timeline/shared/billing';
-import { withTeam } from '@timeline/shared/team-scope';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 
 import { BillingUsageOverview } from '@/components/billing-benefits-summary';
 import { BILLING_NOTICE_TITLE, customerBillingState } from '@/components/billing-customer-state';
@@ -16,9 +14,7 @@ import { BillingUsageSummary } from '@/components/billing-usage-summary';
 import { PageHeader } from '@/components/page-header';
 import { RegionalDate } from '@/components/regional-date';
 import { Button } from '@/components/ui/button';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
 
 export const metadata: Metadata = {
   title: 'Usage',
@@ -140,12 +136,7 @@ function UsageBillingNotice({ notice, state }: { notice: string; state: string |
   );
 }
 async function loadUsagePage() {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { active, scope } = await requirePageScope();
   const role = await scope.requireMembership();
   const canManage = role === 'owner' || role === 'admin';
   const dashboard = await scope.billing.getDashboard({ canManageBilling: canManage });

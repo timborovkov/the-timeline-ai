@@ -4,13 +4,13 @@ import {
   DIAGNOSTIC_PAGE_SIZE,
 } from '@timeline/shared/diagnostics/contract';
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 
 import { DiagnosticReportForm, DeleteDiagnosticReport } from '@/components/diagnostic-report-form';
 import { OffsetPageNav } from '@/components/offset-pagination';
 import { PageHeader } from '@/components/page-header';
 import { RegionalDate } from '@/components/regional-date';
-import { resolveScope } from '@/lib/action-scope';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Conversation reports' };
@@ -97,19 +97,12 @@ export default async function DiagnosticReportsPage({
 }
 
 async function loadDiagnosticPage(searchParams: Promise<{ session?: string; page?: string }>) {
-  const r = await resolveScope();
-  if (!r.ok) redirect('/app');
+  const r = await requirePageScope();
   const settings = await r.scope.diagnostics.settings();
   const params = await searchParams;
   const page = diagnosticPage(params.page);
   const reports = await r.scope.diagnostics.list(page);
-  let canConfigure = false;
-  try {
-    await r.scope.requireMembership('admin');
-    canConfigure = true;
-  } catch {
-    /* Member view. */
-  }
+  const canConfigure = await scopeHasRole(r.scope, 'admin');
   const { session } = params;
   const loaded = session && settings.enabled ? await r.scope.objects.getChatSession(session) : null;
   if (session && settings.enabled && !loaded) notFound();

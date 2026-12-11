@@ -1,4 +1,3 @@
-import { withTeam } from '@timeline/shared/team-scope';
 import { ClipboardList } from 'lucide-react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
@@ -12,9 +11,7 @@ import { RegionalTimezone } from '@/components/regional-timezone';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { TechnicalDetails } from '@/components/technical-details';
 import { Badge } from '@/components/ui/badge';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
 import { offsetPageWindow, splitOffsetPage } from '@/lib/offset-page';
 import { cn } from '@/lib/utils';
 
@@ -126,19 +123,8 @@ export default async function TrustAuditPage({
 }) {
   const params = (await searchParams) ?? {};
   const { page, offset, limit } = offsetPageWindow(params.page, AUDIT_PAGE_SIZE);
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
-  let canViewAudit = true;
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    canViewAudit = false;
-  }
-  if (!canViewAudit) redirect('/app/team');
+  const { active, scope } = await requirePageScope();
+  if (!(await scopeHasRole(scope, 'admin'))) redirect('/app/team');
 
   const pageRows = await scope.audit.list(limit, offset);
   const { rows, hasMore } = splitOffsetPage(pageRows, AUDIT_PAGE_SIZE);

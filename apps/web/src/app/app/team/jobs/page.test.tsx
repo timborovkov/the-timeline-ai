@@ -114,13 +114,28 @@ describe('Job recovery page', () => {
   });
 
   it('tells members the queue is admins only without loading recovery jobs', async () => {
-    fakes.requireMembership.mockRejectedValue(new Error('Requires admin role'));
+    fakes.requireMembership.mockResolvedValue('member');
 
     const html = renderToStaticMarkup(await JobRecoveryPage({ searchParams: Promise.resolve({}) }));
 
     expect(html).toContain('Admins only');
     expect(html).toContain('Ask an admin to retry or dismiss failed processing.');
     expect(html).toContain('Back to Home');
+    expect(fakes.getRecoverableJobQueue).not.toHaveBeenCalled();
+  });
+
+  it('surfaces membership lookup failures instead of treating them as a member view', async () => {
+    fakes.requireMembership.mockRejectedValue(new Error('database unavailable'));
+
+    let caught: unknown;
+    try {
+      await JobRecoveryPage({ searchParams: Promise.resolve({}) });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toBe('database unavailable');
     expect(fakes.getRecoverableJobQueue).not.toHaveBeenCalled();
   });
 });

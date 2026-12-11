@@ -1,13 +1,9 @@
 import { isJobRecoveryKind } from '@timeline/shared/job-recovery/policy';
-import { withTeam } from '@timeline/shared/team-scope';
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
 
 import { jobsPageSubtitle } from '@/components/job-recovery/jobs-attention';
 import { JobsForbiddenView, JobsPageView } from '@/components/job-recovery/jobs-page-view';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
 
 export const metadata: Metadata = {
   title: 'Job recovery',
@@ -17,19 +13,9 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic';
 
 export default async function JobRecoveryPage(props: { searchParams: Promise<{ kind?: string }> }) {
-  const [{ kind }, session] = await Promise.all([props.searchParams, auth()]);
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const [{ kind }, { active, scope }] = await Promise.all([props.searchParams, requirePageScope()]);
 
-  const scope = withTeam(db, active.teamId, session.user.id);
-  let canViewJobs = true;
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    canViewJobs = false;
-  }
-  if (!canViewJobs) {
+  if (!(await scopeHasRole(scope, 'admin'))) {
     return <JobsForbiddenView teamName={active.teamName} />;
   }
 
