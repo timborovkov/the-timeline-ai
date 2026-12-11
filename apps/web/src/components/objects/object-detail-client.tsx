@@ -19,7 +19,6 @@ import {
   type ReactNode,
   type RefObject,
   type SyntheticEvent,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useReducer,
@@ -111,7 +110,7 @@ import { formatDisplayNumber } from '@/lib/regional-format';
 import { relationshipDisplayLabel } from '@/lib/relationship-display-label';
 import { statusLabel } from '@/lib/status-labels';
 import { TASK_STATUS_COLUMNS, taskDisplayStatus } from '@/lib/task-statuses';
-import type { SaveState } from '@/lib/utils';
+import { useSaveIndicator } from '@/lib/use-save-indicator';
 import { cn } from '@/lib/utils';
 
 const relationshipOptions = [
@@ -154,7 +153,6 @@ interface ObjectDetailUiState {
   aliasesDraft: string;
   stageDraft: string;
   dueDraft: string;
-  saveState: SaveState;
   savingCount: number;
   error: string | null;
   noteBody: string;
@@ -276,7 +274,6 @@ function initObjectDetailUiState(detail: ObjectDetail, timezone: string): Object
     aliasesDraft: detail.aliases.join(', '),
     stageDraft: detail.stage ?? '',
     dueDraft: toLocalInputValue(detail.dueAt, timezone),
-    saveState: 'idle',
     savingCount: 0,
     error: null,
     noteBody: '',
@@ -375,7 +372,6 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
       aliasesDraft,
       stageDraft,
       dueDraft,
-      saveState,
       savingCount,
       error,
       noteBody,
@@ -402,7 +398,7 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
     () => applyObjectDetailLocalState(localDetail, localDetailState),
     [localDetail, localDetailState],
   );
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { saveState, markSaving, markSettled } = useSaveIndicator();
   const localDetailRef = useRef(detail);
   const serverDetailRef = useRef(detail);
   const queuedFieldValuesRef = useRef<Record<EditableField, EditableValue | undefined>>({
@@ -479,12 +475,6 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
   });
   const visibleLinkResults = visibleObjectSearchResultsForQuery(linkResultsData, trimmedLinkQuery);
 
-  useEffect(() => {
-    return () => {
-      if (savedTimer.current) clearTimeout(savedTimer.current);
-    };
-  }, []);
-
   function applyFieldLocally(field: EditableField, value: EditableValue): void {
     updateLocalDetail((current) => ({
       ...current,
@@ -526,8 +516,7 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
   ): void {
     savingFieldsRef.current[field] += 1;
     if (isDraftField(field)) savingDraftsRef.current[field] += 1;
-    if (savedTimer.current) clearTimeout(savedTimer.current);
-    dispatchObjectUi({ saveState: 'saving' });
+    markSaving();
     if (savingCountRef.current === 0 && !options.preserveBatchFailure) {
       batchHadFailureRef.current = false;
     }
@@ -610,14 +599,7 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
 
     dispatchObjectUi({ savingCount: savingCountRef.current });
     if (savingCountRef.current === 0) {
-      if (batchHadFailureRef.current) {
-        dispatchObjectUi({ saveState: 'idle' });
-      } else {
-        dispatchObjectUi({ saveState: 'saved' });
-        savedTimer.current = setTimeout(() => {
-          dispatchObjectUi({ saveState: 'idle' });
-        }, 1600);
-      }
+      markSettled(!batchHadFailureRef.current);
     }
   }
 

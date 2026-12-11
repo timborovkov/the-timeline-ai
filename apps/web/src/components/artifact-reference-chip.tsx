@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useArtifactPreview } from '@/components/use-artifact-preview';
+import { useCopyFeedback } from '@/lib/use-copy-feedback';
 import { cn } from '@/lib/utils';
 
 const CITATION_CHIP_CLASS =
@@ -281,23 +282,9 @@ export function CitationCopyChip({
   refValue: ArtifactRef;
   className?: string;
 }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback();
   const label = artifactRefLabel(refValue);
   const citation = artifactRefCitation(refValue);
-
-  async function copyCitation() {
-    const clipboard = Reflect.get(navigator, 'clipboard') as Clipboard | undefined;
-    if (!clipboard?.writeText) return;
-    try {
-      await clipboard.writeText(citation);
-    } catch {
-      return;
-    }
-    setCopied(true);
-    window.setTimeout(() => {
-      setCopied(false);
-    }, 1500);
-  }
 
   return (
     <button
@@ -305,7 +292,7 @@ export function CitationCopyChip({
       className={cn(CITATION_CHIP_CLASS, 'normal-case', className)}
       title={copied ? `Copied ${citation}` : `Copy ${citation}`}
       onClick={() => {
-        void copyCitation();
+        void copy(citation);
       }}
     >
       <span aria-hidden="true">{label}</span>

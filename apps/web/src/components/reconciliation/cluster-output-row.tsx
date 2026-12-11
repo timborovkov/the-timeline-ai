@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import { CollectionRow } from '@/components/collections/collection-row';
 import { CollectionStatus } from '@/components/collections/collection-status';
@@ -9,6 +9,7 @@ import { reconciliationOutputTone } from '@/components/reconciliation/row-status
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions';
+import { useCopyFeedback } from '@/lib/use-copy-feedback';
 
 export function ClusterOutputRow({
   context,
@@ -25,34 +26,7 @@ export function ClusterOutputRow({
   title: string;
   titleHint: string;
 }): ReactNode {
-  const [copied, setCopied] = useState(false);
-  const [copyError, setCopyError] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => {
-      setCopied(false);
-    }, 1500);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [copied]);
-
-  async function copyPayload() {
-    setCopyError(false);
-    const clipboard = Reflect.get(navigator, 'clipboard') as Clipboard | undefined;
-    if (!clipboard?.writeText) {
-      setCopyError(true);
-      return;
-    }
-    try {
-      await clipboard.writeText(payloadJson);
-    } catch {
-      setCopyError(true);
-      return;
-    }
-    setCopied(true);
-  }
+  const { copied, copyError, copy } = useCopyFeedback();
 
   return (
     <>
@@ -74,7 +48,7 @@ export function ClusterOutputRow({
             <ItemOverflowMenu targetLabel={title}>
               <DropdownMenuItem
                 onSelect={() => {
-                  void copyPayload();
+                  void copy(payloadJson);
                 }}
               >
                 {copied ? 'Copied payload' : 'Copy payload'}

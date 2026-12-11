@@ -85,7 +85,7 @@ import { formatDisplayDateParts } from '@/lib/display-dates';
 import { notifyAction } from '@/lib/notify';
 import { formatDisplayNumber } from '@/lib/regional-format';
 import { statusLabel } from '@/lib/status-labels';
-import type { SaveState } from '@/lib/utils';
+import { useSaveIndicator } from '@/lib/use-save-indicator';
 
 type CalendarViewMode = 'month' | 'week' | 'day';
 
@@ -147,7 +147,6 @@ interface CalendarUiState {
   open: boolean;
   error: string | null;
   surfaceError: string | null;
-  saveState: SaveState;
 }
 
 type CalendarUiAction = Partial<CalendarUiState> | ((state: CalendarUiState) => CalendarUiState);
@@ -190,7 +189,6 @@ function initCalendarUiState({
     open: false,
     error: null,
     surfaceError: null,
-    saveState: 'idle',
   };
 }
 
@@ -396,13 +394,13 @@ function useCalendarViewModel({
     calendarOverlayReducer,
     EMPTY_CALENDAR_OVERLAY,
   );
-  const [{ editing, draft, open, error, surfaceError, saveState }, dispatchCalendarUi] = useReducer(
+  const [{ editing, draft, open, error, surfaceError }, dispatchCalendarUi] = useReducer(
     calendarUiReducer,
     { anchor, timezone, defaultVisibility, defaultVisibilityUserIds },
     initCalendarUiState,
   );
   const [pending, startTransition] = useTransition();
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { saveState, markSaving, markSettled } = useSaveIndicator();
   const titleInputRef = useRef<HTMLInputElement>(null);
   const dialogContextRef = useRef(0);
   const openedFocusRef = useRef<string | null>(null);
@@ -443,12 +441,6 @@ function useCalendarViewModel({
   useLayoutEffect(() => {
     eventListParamsRef.current = eventListDisplayParams;
   }, [eventListDisplayParams]);
-
-  useEffect(() => {
-    return () => {
-      if (savedTimer.current) clearTimeout(savedTimer.current);
-    };
-  }, []);
 
   useEffect(() => {
     const signature = calendarEventsSignature([...events, ...eventListEvents]);
@@ -650,8 +642,8 @@ function useCalendarViewModel({
         linkedObjects: editing?.linkedObjects ?? [],
       };
       dispatchCalendarUi({ surfaceError: null });
-      if (savedTimer.current) clearTimeout(savedTimer.current);
-      dispatchCalendarUi({ saveState: 'saving', open: false });
+      markSaving();
+      dispatchCalendarUi({ open: false });
       dispatchEventOverlay({ type: 'upsert', event: optimisticEvent });
       const result = await notifyAction({
         id: editing ? `calendar:${editing.id}` : 'calendar:create',
@@ -702,7 +694,7 @@ function useCalendarViewModel({
         } else {
           dispatchEventOverlay({ type: 'discard', id: optimisticId });
         }
-        dispatchCalendarUi({ saveState: 'idle' });
+        markSettled(false);
         if (dialogContextRef.current === saveDialogContext) {
           dispatchCalendarUi({ open: true });
         }
@@ -717,11 +709,8 @@ function useCalendarViewModel({
           event: { ...optimisticEvent, id: savedId },
         });
       }
-      dispatchCalendarUi({ saveState: 'saved' });
+      markSettled(true);
       router.refresh();
-      savedTimer.current = setTimeout(() => {
-        dispatchCalendarUi({ saveState: 'idle' });
-      }, 1600);
     });
   }
 

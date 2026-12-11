@@ -21,7 +21,6 @@ import { GripVertical, ListTodo } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  useEffect,
   useCallback,
   useId,
   useMemo,
@@ -74,7 +73,6 @@ import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
 import { SYNCED_STATUS_LABEL, taskDisplayStatus } from '@/lib/task-statuses';
 import { useReducedMotion } from '@/lib/use-reduced-motion';
-import type { SaveState } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 
 interface TaskMemberOption {
@@ -170,7 +168,6 @@ type BulkAction =
   | { type: 'message'; message: string | null };
 
 interface MoveUiState {
-  saveState: SaveState;
   savingCount: number;
   cardErrors: Record<string, string>;
   savingCardIds: ReadonlySet<string>;
@@ -219,9 +216,7 @@ type MoveUiAction =
       type: 'move-complete';
       savingCount: number;
       savingCardIds: ReadonlySet<string>;
-      batchFailed: boolean;
-    }
-  | { type: 'saved-timeout' };
+    };
 
 type TaskBoardAction =
   | { type: 'load-error'; message: string | null; filterKey: string }
@@ -236,7 +231,6 @@ type TaskBoardAction =
   | { type: 'patches'; next: SetStateAction<Record<string, TaskPatchOverlay>> };
 
 const INITIAL_MOVE_UI: MoveUiState = {
-  saveState: 'idle',
   savingCount: 0,
   cardErrors: {},
   savingCardIds: new Set(),
@@ -484,7 +478,6 @@ function moveUiReducer(state: MoveUiState, action: MoveUiAction): MoveUiState {
       const { [action.id]: _cleared, ...cardErrors } = state.cardErrors;
       return {
         ...state,
-        saveState: 'saving',
         savingCount: action.savingCount,
         savingCardIds: action.savingCardIds,
         cardErrors,
@@ -495,12 +488,9 @@ function moveUiReducer(state: MoveUiState, action: MoveUiAction): MoveUiState {
     case 'move-complete':
       return {
         ...state,
-        saveState: action.savingCount > 0 ? 'saving' : action.batchFailed ? 'idle' : 'saved',
         savingCount: action.savingCount,
         savingCardIds: action.savingCardIds,
       };
-    case 'saved-timeout':
-      return { ...state, saveState: 'idle' };
   }
 }
 
@@ -562,8 +552,6 @@ function useTaskBoardController({
   );
   const savingCountRef = useRef(0);
   const savingCardIdsRef = useRef<Set<string> | null>(null);
-  const batchHadFailureRef = useRef(false);
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const patchedRows = useMemo(
     () => optimisticRows.map((row) => applyTaskPatch(row, rowPatches[row.id])),
     [optimisticRows, rowPatches],
@@ -697,17 +685,6 @@ function useTaskBoardController({
   }, [selectedIds, visibleRows]);
   const canLoadMore = Boolean(cursor);
 
-  const clearSavedTimer = useCallback(() => {
-    if (savedTimer.current) {
-      clearTimeout(savedTimer.current);
-      savedTimer.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    return clearSavedTimer;
-  }, [clearSavedTimer]);
-
   function activeSavingCardIds(): Set<string> {
     savingCardIdsRef.current ??= new Set();
     return savingCardIdsRef.current;
@@ -726,8 +703,6 @@ function useTaskBoardController({
       setRowPatches((current) =>
         patchTaskRow(current, id, { status }, taskPatchBaseline(row, { status })),
       );
-      clearSavedTimer();
-      if (savingCountRef.current === 0) batchHadFailureRef.current = false;
       savingCountRef.current += 1;
       activeSavingCardIds().add(id);
       dispatchMoveUi({
@@ -763,7 +738,6 @@ function useTaskBoardController({
           },
         });
         if (result.error) {
-          batchHadFailureRef.current = true;
           setRowPatches((current) =>
             previousStatusPatch === undefined
               ? removePatchKeys(current, id, ['status'])
@@ -776,7 +750,6 @@ function useTaskBoardController({
           );
         }
       } catch {
-        batchHadFailureRef.current = true;
         setRowPatches((current) =>
           previousStatusPatch === undefined
             ? removePatchKeys(current, id, ['status'])
@@ -794,13 +767,7 @@ function useTaskBoardController({
           type: 'move-complete',
           savingCount: savingCountRef.current,
           savingCardIds: new Set(activeSavingCardIds()),
-          batchFailed: batchHadFailureRef.current,
         });
-        if (savingCountRef.current === 0 && !batchHadFailureRef.current) {
-          savedTimer.current = setTimeout(() => {
-            dispatchMoveUi({ type: 'saved-timeout' });
-          }, 1600);
-        }
         router.refresh();
       }
     });
