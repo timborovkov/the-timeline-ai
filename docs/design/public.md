@@ -251,8 +251,8 @@ Below the hamburger breakpoint the top bar keeps the wordmark, GitHub icon,
 primary account action, and a far-right native disclosure with the accessible name
 `Menu`. Keep the focus ring. Sign in and the theme control move into the
 disclosure at phone widths, where the wordmark steps up a size so it balances
-the primary action. In the menu, only the open group's summary and the current
-page carry the active fill.
+the primary action. In the menu, only the summary of the group that holds the
+current page, and the current page itself, carry the active fill.
 Native connector labels on the landing page link to their integration detail
 pages, while native source badges in public walkthroughs link back to the same
 provider truth. The hero’s GitHub icon, link label, and external arrow sit in
