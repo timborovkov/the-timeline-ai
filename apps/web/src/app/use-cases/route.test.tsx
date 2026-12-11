@@ -7,19 +7,19 @@ import UseCasesHubPage from '@/app/use-cases/page';
 import { USE_CASES } from '@/components/marketing/use-cases/content';
 
 describe('use-case routes', () => {
-  it('renders the hub as four roles, each opening with its status question', () => {
+  it('renders the hub with roles first, then features grouped by job', () => {
     const html = renderToStaticMarkup(<UseCasesHubPage />);
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain('Your team moves faster than its ticket board.');
     expect(html).toContain('data-use-cases-hub');
-    expect(html).toContain('Browse by role');
     expect(html).toContain('Start free');
-    expect(USE_CASES).toHaveLength(4);
+    expect(html.indexOf('Browse by role')).toBeLessThan(html.indexOf('Browse by feature'));
+    expect(html).toContain('Understand what happened');
     for (const useCase of USE_CASES) {
       expect(html).toContain(`href="${useCase.route}"`);
       expect(html).toContain(useCase.cardTitle);
-      expect(html).toContain(useCase.title);
+      if (useCase.kind === 'role') expect(html).toContain(useCase.title);
     }
   });
 
@@ -57,15 +57,17 @@ describe('use-case routes', () => {
     expect(html).toContain('Tasks and calendar items open from the update.');
     expect(html).toContain('A workspace admin manages delivery');
     expect(html).toContain('do not record hours or provide a complete account');
+    expect(html).toContain('The features behind it.');
+    expect(html).toContain('href="/use-cases/team-daily-log"');
   });
 
-  it('names agents without promising automatic context injection', async () => {
+  it('keeps the feature pages with their original jobs', async () => {
     const html = renderToStaticMarkup(
-      await UseCaseRoutePage({ params: Promise.resolve({ slug: 'product-and-engineering' }) }),
+      await UseCaseRoutePage({ params: Promise.resolve({ slug: 'team-daily-log' }) }),
     );
 
-    expect(html).toContain('Claude, ChatGPT, Codex and Grok Build');
-    expect(html).toContain('nothing is added to their prompts automatically');
-    expect(html).not.toContain('Cursor');
+    expect(html).toContain('Catch up on what changed while you were away.');
+    expect(html).toContain('Related use cases.');
+    expect(html).not.toContain('The features behind it.');
   });
 });

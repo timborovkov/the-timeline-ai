@@ -63,8 +63,8 @@ export const GRANOLA_GUIDE: EditorialGuide = {
       body: 'Open any linked task or project to inspect its current state and source history. Captured commitments can support proposals. Eligible changes apply under workspace policy; changes that need a decision wait in Approvals. Teammates can ask follow-up questions using the evidence they can access. Keep editing meeting notes in Granola and source-owned issue fields in the delivery tool.',
       output: '',
       more: {
-        href: '/use-cases/product-and-engineering',
-        label: 'Follow commitments into delivery',
+        href: '/use-cases/task-board',
+        label: 'Follow through on commitments',
       },
     },
   ],

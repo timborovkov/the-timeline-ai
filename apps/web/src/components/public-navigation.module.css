@@ -58,6 +58,13 @@ details[open] > summary .dropdownChevron {
     0 8px 18px color-mix(in oklch, black 42%, transparent);
 }
 
+.dropdownGroup {
+  padding: 0.6rem 0.7rem 0.25rem;
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
 .dropdownLink {
   width: 100%;
   justify-content: flex-start;

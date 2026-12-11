@@ -24,22 +24,51 @@ const previews = {
       ['Before the call', 'Confirm the new date with the client'],
     ],
   },
-  'audit-and-ops-firms': {
-    title: 'Point closed on the export.',
-    label: 'A conclusion, its reason and its sources.',
+  'team-daily-log': {
+    title: 'Your team’s daily update',
+    label: 'What changed. What needs attention.',
     rows: [
-      ['Meeting · Review call', 'Client walks through removed accounts'],
-      ['Email · Client', 'Updated access export attached'],
-      ['Document · Working notes', 'Export matches the request'],
+      ['Merged', 'New importer'],
+      ['Decided', 'Keep the old importer until validation passes'],
+      ['Blocked', 'backfill validation before launch'],
     ],
   },
-  'product-and-engineering': {
-    title: 'Pilot export',
-    label: 'A conversation proposes a task change.',
+  'communication-trail': {
+    title: 'Keep the old importer.',
+    label: 'A decision, its reason and remaining work.',
     rows: [
-      ['Status', 'Blocked on validation'],
-      ['Planned date', 'Friday, moved from Thursday'],
-      ['Source', 'Customer email'],
+      ['Slack · #pilot-rollout', 'Keep it until backfill validation passes.'],
+      ['Meeting · Launch review', 'backfill is still blocking launch.'],
+      ['Document · Checklist', 'The release owner runs the review.'],
+    ],
+  },
+  'customer-context': {
+    title: 'A customer, in context.',
+    label: 'People, commitments and open questions.',
+    rows: [
+      ['Customer email', 'Field-mapping confirmation delayed'],
+      ['Team decision', 'Keep the CSV fallback'],
+      ['Linked task', 'Pilot-export validation blocked'],
+      ['Before the call', 'Confirm the new date with the customer'],
+    ],
+  },
+  'task-board': {
+    title: 'Migration checklist',
+    label: 'A conversation becomes a proposed task.',
+    rows: [
+      ['Owner', 'Release owner'],
+      ['Planned review', 'The 14th'],
+      ['Source', 'Slack · #pilot-rollout'],
+    ],
+  },
+  'onboarding-and-repeat-questions': {
+    title: 'The handoff starts here.',
+    label: 'Pilot rollout · A new owner joins.',
+    rows: [
+      ['Current state', 'Implementation merged; backfill validation open.'],
+      ['Decision', 'Keep the old importer until validation passes.'],
+      ['Next owner', 'The release owner has the migration checklist.'],
+      ['Sources', 'Decision thread, review meeting and linked change.'],
     ],
   },
 } as const;
@@ -55,8 +84,10 @@ export function UseCasePreview({ useCase }: { useCase: UseCaseContent }) {
         </span>
         <p>{preview.label}</p>
       </div>
-      {useCase.slug === 'product-and-engineering' ? (
-        <blockquote>“Friday works better for us.”</blockquote>
+      {useCase.slug === 'task-board' ? (
+        <blockquote>
+          “The release owner takes the migration checklist. Review on the 14th.”
+        </blockquote>
       ) : null}
       <dl className={styles.rows}>
         {preview.rows.map(([label, value]) => (
@@ -67,8 +98,9 @@ export function UseCasePreview({ useCase }: { useCase: UseCaseContent }) {
         ))}
       </dl>
       <div className={styles.foot}>
-        {useCase.slug === 'product-and-engineering' ||
-        useCase.slug === 'consultancies-and-agencies' ? (
+        {useCase.slug === 'consultancies-and-agencies' ||
+        useCase.slug === 'task-board' ||
+        useCase.slug === 'customer-context' ? (
           <>
             <ArrowDown size={16} aria-hidden="true" /> Review suggested changes with their sources
           </>

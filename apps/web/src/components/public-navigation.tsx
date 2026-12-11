@@ -157,7 +157,7 @@ function NavDropdown({
   nested = false,
 }: {
   label: string;
-  childrenItems: readonly { href: string; label: string; analyticsCta?: string }[];
+  childrenItems: readonly { href: string; label: string; analyticsCta?: string; group?: string }[];
   active: boolean;
   itemClassName?: string;
   activeItemClassName?: string;
@@ -221,8 +221,11 @@ function NavDropdown({
         </summary>
         <div className={styles.dropdownPanel}>
           <ul className={styles.dropdownList}>
-            {childrenItems.map((child) => (
+            {childrenItems.map((child, index) => (
               <li key={child.href}>
+                {child.group && child.group !== childrenItems[index - 1]?.group ? (
+                  <p className={styles.dropdownGroup}>{child.group}</p>
+                ) : null}
                 <Link
                   href={child.href}
                   aria-current={pathname === child.href ? 'page' : undefined}

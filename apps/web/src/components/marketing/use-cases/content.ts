@@ -5,8 +5,11 @@ import type { PublicCanonicalPath } from '@/lib/public-site';
 export const USE_CASE_ROUTES = {
   founders: '/use-cases/founders',
   consultancies: '/use-cases/consultancies-and-agencies',
-  auditAndOps: '/use-cases/audit-and-ops-firms',
-  productAndEngineering: '/use-cases/product-and-engineering',
+  teamDailyLog: '/use-cases/team-daily-log',
+  communicationTrail: '/use-cases/communication-trail',
+  customerContext: '/use-cases/customer-context',
+  taskBoard: '/use-cases/task-board',
+  onboarding: '/use-cases/onboarding-and-repeat-questions',
 } as const satisfies Record<string, `/use-cases/${string}`>;
 
 export type UseCaseRoute = (typeof USE_CASE_ROUTES)[keyof typeof USE_CASE_ROUTES];
@@ -34,6 +37,8 @@ interface UseCaseBlock {
 
 export interface UseCaseContent {
   slug: UseCaseSlug;
+  /** Role pages lead the directory; feature pages explain one job across roles. */
+  kind: 'role' | 'feature';
   route: UseCaseRoute;
   navLabel: string;
   cardTitle: string;
@@ -57,11 +62,14 @@ export interface UseCaseContent {
   faqs: readonly UseCaseFaq[];
   screenshots: readonly UseCaseScreenshot[];
   relatedRoutes: readonly UseCaseRoute[];
+  /** Feature pages a role page points to. */
+  featureRoutes?: readonly UseCaseRoute[];
 }
 
 export const USE_CASES: readonly UseCaseContent[] = [
   {
     slug: 'founders',
+    kind: 'role',
     route: '/use-cases/founders',
     navLabel: 'Founders',
     cardTitle: 'Founders and early-stage teams',
@@ -152,10 +160,16 @@ export const USE_CASES: readonly UseCaseContent[] = [
         ],
       },
     ],
-    relatedRoutes: ['/use-cases/consultancies-and-agencies', '/use-cases/product-and-engineering'],
+    relatedRoutes: ['/use-cases/consultancies-and-agencies'],
+    featureRoutes: [
+      '/use-cases/team-daily-log',
+      '/use-cases/communication-trail',
+      '/use-cases/task-board',
+    ],
   },
   {
     slug: 'consultancies-and-agencies',
+    kind: 'role',
     route: '/use-cases/consultancies-and-agencies',
     navLabel: 'Consultancies and agencies',
     cardTitle: 'Consultancies and agencies',
@@ -256,65 +270,127 @@ export const USE_CASES: readonly UseCaseContent[] = [
         placement: 'after-how-it-works',
       },
     ],
-    relatedRoutes: ['/use-cases/founders', '/use-cases/audit-and-ops-firms'],
+    relatedRoutes: ['/use-cases/founders'],
+    featureRoutes: [
+      '/use-cases/customer-context',
+      '/use-cases/onboarding-and-repeat-questions',
+      '/use-cases/communication-trail',
+    ],
   },
   {
-    slug: 'audit-and-ops-firms',
-    route: '/use-cases/audit-and-ops-firms',
-    navLabel: 'Audit and ops firms',
-    cardTitle: 'Audit and ops firms',
-    cardBody:
-      'Recover how the team reached a conclusion and which call, email or document it rests on.',
-    seoTitle: 'The Timeline for audit and operations firms',
+    slug: 'team-daily-log',
+    kind: 'feature',
+    route: '/use-cases/team-daily-log',
+    navLabel: 'Catching up',
+    cardTitle: 'Catching up',
+    cardBody: 'A daily update for the workspace, written from what the team said and shipped.',
+    seoTitle: 'Team daily log, written from your conversations',
     seoDescription:
-      'Recover why the team reached a conclusion and which call, email or document it rests on. Captured sources stay as they arrived, and answers cite them.',
-    eyebrow: 'For audit and ops firms',
-    title: 'Why did we conclude this, and from which source?',
+      'A daily update for your workspace: who did what, what was decided and what’s blocked, written from what the team said and shipped, with links to supporting sources.',
+    eyebrow: 'Use case · Catching up',
+    title: 'Catch up on what changed while you were away.',
     summary:
-      'Weeks later, someone asks how the team got to a conclusion. The reasoning is spread across a call, an email chain and a working document. Ask, and follow each claim back to the source it came from.',
+      'Read highlights and follow-ups from captured activity, then ask about a project, customer or time window.',
     howItWorks: [
-      'Ask in the web app, Slack or Telegram about the conclusion and anything that changed it later.',
-      'Open the web answer to inspect source citations. Chat replies are compact; access follows the identity and conversation where you ask.',
+      'Read the highlights, follow-ups and open blockers from activity captured across your team’s tools.',
+      'Ask what a person worked on in a date range, or what changed for a customer or project. Both draw on captured activity you have permission to see.',
     ],
     blocks: [
       {
-        title: 'Sources stay as captured',
-        body: 'Captured messages, emails and notes are not rewritten. Summaries and answers are derived from them and link back to them.',
-      },
-      {
-        title: 'Internal stays internal',
-        body: 'A team comment stays an internal statement. Answers keep it apart from what the client said or sent.',
-      },
-      {
-        title: 'Changes wait for review',
-        body: 'Proposed changes that need a decision wait in Approvals, with the sources that suggested them.',
+        title: 'Catch up on someone’s work',
+        body: 'Ask “What did the release owner work on this week?” to connect recorded assignments, mentions and contributions. Filter Timeline by author when you need the messages and notes that person contributed.',
       },
     ],
     boundary:
-      'The Timeline keeps working context with its sources. It is not an evidence archive and does not replace your firm’s documentation or retention policy. Visibility rules apply to every answer, including for workspace owners and admins.',
+      'Filters and answers use captured activity you can see. They do not record hours or provide a complete account of someone’s work.',
     example: {
       label: 'Example',
-      title: 'Why did we close the access-review point?',
       lines: [
-        'Meeting · Review call: the client walks through the removed accounts.',
-        'Email · The client sends the updated access export.',
-        'Document · The working notes record that the export matches the request.',
-        'Answer: closed on the export, with the call and email as supporting sources.',
+        'MERGED: New importer (GitHub · PR #482).',
+        'DECIDED: Keep the old importer until validation passes (Slack · #pilot-rollout).',
+        'BLOCKED: backfill validation before launch (Meeting · launch review).',
       ],
     },
     faqs: [
       {
-        question: 'Can I search chat, email and calls in one question?',
+        question: 'Where does the daily update go?',
         answer:
-          'Yes, in the web app when the sources are captured and visible to you. Group chat answers have narrower scope. Open the web answer for full source citations.',
+          'Read your update on Home. You can also use the email or direct-message destinations available in your workspace. A workspace admin manages delivery to shared Slack channels and Telegram chats separately.',
+        more: {
+          href: '/guides/automate-daily-team-updates-in-slack',
+          label: 'Automate daily team updates',
+        },
+      },
+      {
+        question: 'How do I schedule a daily update?',
+        answer:
+          'Choose a personal briefing and its delivery schedule in Work → Updates. Shared Slack or Telegram delivery is managed separately by a workspace admin.',
+        more: { href: '/help/updates', label: 'Set up daily updates' },
+      },
+      {
+        question: 'Can I see past days?',
+        answer: 'Yes. Open Work → Updates for recent updates and their sources.',
+      },
+    ],
+    screenshots: [
+      {
+        file: '33-digest-dark.png',
+        alt: 'Daily workspace update with highlights, status, follow-ups, new tasks and upcoming calendar.',
+        caption: 'Highlights, follow-ups and upcoming work, with linked tasks and calendar items.',
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing. Capture from the top of the page.',
+        placement: 'after-subhead',
+        callouts: [
+          {
+            label: 'What changed',
+            detail: 'Highlights and status are written from that day’s captured work.',
+          },
+          {
+            label: 'Open linked work',
+            detail: 'Tasks and calendar items open from the update.',
+          },
+        ],
+      },
+    ],
+    relatedRoutes: ['/use-cases/communication-trail', '/use-cases/onboarding-and-repeat-questions'],
+  },
+  {
+    slug: 'communication-trail',
+    kind: 'feature',
+    route: '/use-cases/communication-trail',
+    navLabel: 'Decisions and their history',
+    cardTitle: 'Decisions and their history',
+    cardBody:
+      'Recover an internal decision, its reason and the later conversation that changed it.',
+    seoTitle: 'A communication trail across chat, email and calls',
+    seoDescription:
+      'Find an agreement across chat, email and calls without retracing every conversation.',
+    eyebrow: 'Use case · Decisions',
+    title: 'Recover the decision and what changed it.',
+    summary:
+      'Find the team’s reasoning across selected conversations and documents, with sources you can inspect.',
+    howItWorks: [
+      'Ask in the web app, Slack or Telegram about the agreement and any later change.',
+      'Open the web answer to inspect source citations. Chat replies are compact; access follows the identity and conversation where you ask.',
+    ],
+    example: {
+      label: 'Example',
+      title: 'What did we promise the customer, and where?',
+      lines: [
+        'Monday · Customer call: “Let’s plan the training for Thursday.”',
+        'Wednesday · Email: “Please move it to Tuesday so the regional team can join.”',
+        'Current plan: Tuesday, following the customer’s later request.',
+      ],
+    },
+    faqs: [
+      {
+        question: 'Can I search Telegram, Slack, and email in one question?',
+        answer:
+          'Yes, in the web app when the sources are captured and visible to you. Group chat answers have narrower scope. Open the web answer for rich source citations.',
       },
       {
         question: 'Does email count?',
         answer: 'Yes, when it’s forwarded, CC’d or BCC’d to the team address.',
-      },
-      {
-        question: 'Can owners and admins see everything?',
-        answer: 'No. Owner and admin roles do not bypass private or restricted visibility.',
       },
     ],
     screenshots: [
@@ -335,38 +411,109 @@ export const USE_CASES: readonly UseCaseContent[] = [
         placement: 'after-how-it-works',
       },
     ],
-    relatedRoutes: ['/use-cases/consultancies-and-agencies', '/use-cases/product-and-engineering'],
+    relatedRoutes: ['/use-cases/customer-context'],
   },
   {
-    slug: 'product-and-engineering',
-    route: '/use-cases/product-and-engineering',
-    navLabel: 'Product and engineering',
-    cardTitle: 'Product and engineering',
-    cardBody:
-      'Keep each task tied to the conversations that change it, and let your agents read the same record.',
-    seoTitle: 'The Timeline for product and engineering teams',
+    slug: 'customer-context',
+    kind: 'feature',
+    route: '/use-cases/customer-context',
+    navLabel: 'Customer calls',
+    cardTitle: 'Prepare for a customer call',
+    cardBody: 'Know what was promised, what changed and what needs a follow-up.',
+    seoTitle: 'Prepare for customer calls with the work in context',
     seoDescription:
-      'Keep tasks connected to the calls, chat and email that change them. GitHub, Linear and Monday.com activity syncs in, and connected agents read the same record.',
-    eyebrow: 'For product and engineering',
-    title: 'Is the release blocked, and on what?',
+      'See customer commitments, delivery progress and open follow-ups together before your next call.',
+    eyebrow: 'Use case · Customer calls',
+    title: 'Prepare for a customer call.',
     summary:
-      'The code is in GitHub. The reason it’s waiting is in a customer email and a Slack thread. The Timeline keeps the task and the conversation together, so the status you read is the current one.',
+      'Bring the customer’s requests, your team’s delivery progress and the open commitments into one view.',
     howItWorks: [
-      'A reported problem becomes a task. Later messages can update the owner, date or status, with the source kept in its history. Eligible routine changes apply under workspace policy; changes that need a decision wait in Approvals.',
-      'Kanban and list views use the same records. GitHub, Linear and Monday.com activity can sync in alongside them.',
+      'Capture the customer conversation and the internal delivery work.',
+      'Ask “What can I tell the customer before our next call?” Open the sources or linked tasks for anything you need to discuss.',
     ],
     blocks: [
       {
-        title: 'Hand work to the next person',
-        body: 'Ask for a handoff brief for one project: decisions, current state, blockers, owners and commitments. The incoming owner can open the sources for anything that matters.',
+        title: 'What we promised',
+        body: 'The customer’s requirement and the date the team agreed.',
       },
       {
-        title: 'Connect your agents',
-        body: 'Claude, ChatGPT, Codex and Grok Build can read permitted context over MCP and add attributed notes back. Agents ask when they need context; nothing is added to their prompts automatically.',
+        title: 'What changed',
+        body: 'Implementation progress, later requests and remaining blockers.',
+      },
+      {
+        title: 'What happens next',
+        body: 'The next owner, follow-up and open question for the call.',
       },
     ],
     boundary:
-      'GitHub, Linear and Monday.com stay the places to run their own workflows. The Timeline links their activity to the conversation; edit source-owned fields in the source tool.',
+      'People, company and deal records live in the same work record, so contacts stay current without a separate tool. If those records already live in another system, keep that system as the operational source and check the integration directory for supported access. A selected HubSpot pipeline can sync to a Timeline board.',
+    example: {
+      label: 'Before the call',
+      title: 'What can I tell the customer?',
+      lines: [
+        'Customer email: confirmation of the field mapping is delayed.',
+        'Team voice memo: keep the CSV fallback until the confirmation arrives.',
+        'Linked task: validation of the pilot export is blocked.',
+        'Before the call: ask for the new confirmation date; do not promise the wider rollout yet.',
+      ],
+    },
+    faqs: [
+      {
+        question: 'Can I inspect this example in the product?',
+        answer:
+          'The product tour follows one customer project from a voice memo to the linked project, the blocked task and a cited handoff answer.',
+        more: { href: '/product-tour', label: 'Take the product tour' },
+      },
+      {
+        question: 'Can I use my Granola meeting notes?',
+        answer:
+          'Yes. Connect Granola and select the customer’s meeting folders. Captured summaries and available transcripts sit alongside the later discussion and delivery work, so you can ask what was promised and what changed.',
+        more: {
+          href: '/guides/granola-meeting-notes-with-slack-email-and-project-updates',
+          label: 'Use Granola notes before a customer call',
+        },
+      },
+      {
+        question: 'Can changes here update my CRM?',
+        answer: 'Deal updates flow from HubSpot into Timeline. Edit the source deal in HubSpot.',
+      },
+      {
+        question: 'Can an internal Slack comment become customer fact?',
+        answer:
+          'It stays an internal statement. Answers distinguish it from direct customer evidence.',
+      },
+    ],
+    screenshots: [
+      {
+        file: '22-client-northstar-dark.png',
+        alt: 'A client record with open tasks, pending approvals and documents in one place.',
+        caption:
+          'A client record with its open tasks, pending approvals and documents in one place.',
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing.',
+        placement: 'after-subhead',
+      },
+    ],
+    relatedRoutes: ['/use-cases/communication-trail', '/use-cases/task-board'],
+  },
+  {
+    slug: 'task-board',
+    kind: 'feature',
+    route: '/use-cases/task-board',
+    navLabel: 'Follow-ups',
+    cardTitle: 'Follow through on commitments',
+    cardBody: 'Keep tasks connected to the conversations that change them.',
+    seoTitle: 'Task boards that keep up with the conversation',
+    seoDescription:
+      'A first report can suggest a task. Later evidence can suggest an owner, planned date or status change. Kanban and list views included.',
+    eyebrow: 'Use case · Follow-ups',
+    title: 'Keep the reason and next step with the task.',
+    summary:
+      'A reported problem becomes a task. Later messages can update the owner, date or status, with the source kept in its history.',
+    howItWorks: [
+      'Eligible routine changes apply under workspace policy and appear in history. Changes that need a decision wait in Approvals.',
+      'Kanban and list views use the same records. GitHub, Linear and Monday.com activity can sync in alongside them.',
+    ],
     example: {
       label: 'Example',
       lines: [
@@ -377,22 +524,6 @@ export const USE_CASES: readonly UseCaseContent[] = [
     },
     faqs: [
       {
-        question: 'Does it replace Linear?',
-        answer:
-          'No. Linear syncs selected sources into Timeline and remains the place to manage your issue workflow.',
-      },
-      {
-        question: 'Is this another task tool to maintain?',
-        answer:
-          'Boards organize the same tasks you can inspect individually or ask about. Use the view that suits the work.',
-      },
-      {
-        question: 'Which agents can connect?',
-        answer:
-          'Compatible MCP clients, including Claude, ChatGPT, Codex and Grok Build. They retrieve context your access allows and can add attributed notes.',
-        more: { href: '/agents', label: 'Connect an agent' },
-      },
-      {
         question: 'Can commitments come from Granola?',
         answer:
           'Yes. Capture a selected Granola folder, then connect the discussion and delivery sources that follow the meeting. A captured commitment can support a task proposal; later evidence can update the plan under your workspace’s approval policy.',
@@ -400,6 +531,16 @@ export const USE_CASES: readonly UseCaseContent[] = [
           href: '/guides/granola-meeting-notes-with-slack-email-and-project-updates',
           label: 'Follow a Granola commitment across tools',
         },
+      },
+      {
+        question: 'Is this another task tool to maintain?',
+        answer:
+          'Boards organize the same tasks you can inspect individually or ask about. Use the view that suits the work.',
+      },
+      {
+        question: 'Does it replace Linear?',
+        answer:
+          'No. Linear syncs selected sources into Timeline and remains the place to manage your issue workflow.',
       },
     ],
     screenshots: [
@@ -422,7 +563,78 @@ export const USE_CASES: readonly UseCaseContent[] = [
         placement: 'after-how-it-works',
       },
     ],
-    relatedRoutes: ['/use-cases/founders', '/use-cases/audit-and-ops-firms'],
+    relatedRoutes: ['/use-cases/customer-context'],
+  },
+  {
+    slug: 'onboarding-and-repeat-questions',
+    kind: 'feature',
+    route: '/use-cases/onboarding-and-repeat-questions',
+    navLabel: 'Handoffs and repeat questions',
+    cardTitle: 'Handoffs and repeat questions',
+    cardBody:
+      'Give the next teammate or connected agent the decision, progress and remaining work.',
+    seoTitle: 'Pick up work with its context',
+    seoDescription:
+      'Prepare a handover with the current project state, decisions, customer commitments and open work.',
+    eyebrow: 'Use case · Handoffs',
+    title: 'Pick up the work with its context.',
+    summary:
+      'Help the next teammate or connected agent recover what was decided, what changed and what remains open.',
+    howItWorks: [
+      'Ask for a handoff brief for one project: decisions, current state, blockers, owners and commitments.',
+      'Open the sources for consequential claims. The incoming owner can check what is settled, what changed and what still needs confirmation.',
+    ],
+    whoItsFor:
+      'Small remote teams handing work between people, time zones and connected agents. Customer handoffs are another use of the same memory.',
+    example: {
+      label: 'Project handover',
+      title: 'What do I need to continue the customer pilot?',
+      lines: [
+        'Current state: pilot available to the test group.',
+        'Decision: expand access after the customer’s validation.',
+        'Open work: confirm validation results and send the customer update.',
+      ],
+    },
+    faqs: [
+      {
+        question: 'Can new people see private context?',
+        answer: 'Only what visibility rules allow them to see.',
+      },
+      {
+        question: 'Where can I find a handover checklist?',
+        answer:
+          'Use the project handover guide to check the current state, decisions, open work, access and customer commitments.',
+        more: {
+          href: '/guides/software-project-handover-checklist-template',
+          label: 'Project handover checklist',
+        },
+      },
+    ],
+    screenshots: [
+      {
+        file: '32-ask-handoff-dark.png',
+        alt: 'A handoff brief in Ask, with account, current state, commitments and open gaps cited.',
+        caption: 'Account, current state, commitments and open gaps, each with its source.',
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing.',
+        placement: 'after-subhead',
+      },
+      {
+        file: '35b-meeting-northstar-dark.png',
+        alt: 'A captured handoff call with its transcript on the record.',
+        caption: 'The handoff call is on the record too, with its transcript.',
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing.',
+        placement: 'after-how-it-works',
+      },
+    ],
+    relatedRoutes: ['/use-cases/communication-trail'],
+    blocks: [
+      {
+        title: 'For a client handoff',
+        body: 'Include the agreed scope, delivered work, acceptance criteria and next customer contact. A closed task or merged change does not prove deployment or customer acceptance. The incoming owner should verify those separately, along with access.',
+      },
+    ],
   },
 ];
 
@@ -430,11 +642,13 @@ export const USE_CASE_HUB = {
   route: '/use-cases' as const satisfies PublicCanonicalPath,
   seoTitle: 'Use cases by role',
   seoDescription:
-    'How founders, consultancies and agencies, audit and ops firms, and product and engineering teams find out where the work stands, from calls, chat and email, with sources.',
+    'How founders and consultancies find out where the work stands, from calls, chat and email, with sources. Or start from a feature: catching up, decisions, follow-ups, handoffs and customer context.',
   title: 'Your team moves faster than its ticket board.',
   summary:
-    'The real status of the pilot, the client project or the finding lives in calls, chat and email. The Timeline keeps that activity together, so anyone can ask where things stand and see the source.',
+    'The real status of the pilot or the client project lives in calls, chat and email. The Timeline keeps that activity together, so anyone can ask where things stand and see the source.',
   directoryHeading: 'Browse by role',
+  featureHeading: 'Browse by feature',
+  featureBody: 'Or start with the job. Each view keeps the evidence connected.',
   directoryBody:
     'Each role starts from its own version of one question: where does this actually stand?',
 } as const;
@@ -442,9 +656,23 @@ export const USE_CASE_HUB = {
 export const USE_CASE_PROCESS_HEADINGS = {
   founders: 'Status without the status meeting.',
   'consultancies-and-agencies': 'Walk into the call knowing where things stand.',
-  'audit-and-ops-firms': 'Follow the conclusion back to its source.',
-  'product-and-engineering': 'From commitment to next step.',
+  'team-daily-log': 'Keep the team in the loop.',
+  'communication-trail': 'Follow the agreement back to its source.',
+  'customer-context': 'Keep the relationship in context.',
+  'task-board': 'From commitment to next step.',
+  'onboarding-and-repeat-questions': 'Give the next person a head start.',
 } as const satisfies Record<UseCaseSlug, string>;
+
+export const USE_CASE_ROLES = USE_CASES.filter((useCase) => useCase.kind === 'role');
+
+export const USE_CASE_JOB_GROUPS = [
+  {
+    title: 'Understand what happened',
+    slugs: ['team-daily-log', 'communication-trail'],
+  },
+  { title: 'Keep work moving', slugs: ['customer-context', 'task-board'] },
+  { title: 'Share the context', slugs: ['onboarding-and-repeat-questions'] },
+] as const satisfies readonly { title: string; slugs: readonly UseCaseSlug[] }[];
 
 export const USE_CASE_CANONICAL_ROUTES = USE_CASES.map((useCase) => useCase.route);
 

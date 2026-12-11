@@ -114,8 +114,11 @@ describe('Header navigation', () => {
     for (const name of [
       'Founders',
       'Consultancies and agencies',
-      'Audit and ops firms',
-      'Product and engineering',
+      'Catching up',
+      'Decisions',
+      'Follow-ups',
+      'Handoffs',
+      'Customer context',
     ]) {
       expect(screen.getByRole('link', { name }).getAttribute('href')).toMatch(/^\/use-cases\//);
     }

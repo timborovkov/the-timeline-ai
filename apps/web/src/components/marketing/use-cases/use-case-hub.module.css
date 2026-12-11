@@ -133,3 +133,6 @@
     padding-bottom: 0.5rem;
   }
 }
+.featureHeading {
+  margin-top: clamp(3rem, 6vw, 5rem);
+}

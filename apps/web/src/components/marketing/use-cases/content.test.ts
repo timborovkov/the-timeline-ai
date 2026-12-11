@@ -7,17 +7,18 @@ import {
   findUseCaseByRoute,
   USE_CASE_CANONICAL_ROUTES,
   USE_CASE_HUB,
+  USE_CASE_ROLES,
   USE_CASES,
 } from '@/components/marketing/use-cases/content';
 
 describe('use-case content', () => {
-  it('publishes four role pages plus a hub without inventing customers', () => {
-    expect(USE_CASES.map((useCase) => useCase.slug)).toEqual([
+  it('publishes two role pages and five feature pages without inventing customers', () => {
+    expect(USE_CASE_ROLES.map((useCase) => useCase.slug)).toEqual([
       'founders',
       'consultancies-and-agencies',
-      'audit-and-ops-firms',
-      'product-and-engineering',
     ]);
+    expect(USE_CASES.filter((useCase) => useCase.kind === 'feature')).toHaveLength(5);
+    expect(USE_CASES.slice(0, USE_CASE_ROLES.length)).toEqual(USE_CASE_ROLES);
     expect(USE_CASE_CANONICAL_ROUTES).toEqual(USE_CASES.map((useCase) => useCase.route));
     expect(new Set(USE_CASES.map((useCase) => useCase.seoTitle)).size).toBe(USE_CASES.length);
     expect(USE_CASE_HUB.route).toBe('/use-cases');
@@ -40,16 +41,26 @@ describe('use-case content', () => {
     for (const useCase of USE_CASES) {
       expect(findUseCase(useCase.slug)).toBe(useCase);
       expect(findUseCaseByRoute(useCase.route)).toBe(useCase);
-      expect(useCase.title.endsWith('?')).toBe(true);
       expect(useCase.faqs.length).toBeGreaterThanOrEqual(1);
       expect(useCase.screenshots.length).toBeGreaterThanOrEqual(1);
       expect(useCase.relatedRoutes.every((route) => route !== useCase.route)).toBe(true);
     }
+    for (const role of USE_CASE_ROLES) {
+      expect(role.title.endsWith('?')).toBe(true);
+      expect(role.featureRoutes?.length).toBeGreaterThanOrEqual(2);
+      for (const route of role.featureRoutes ?? []) {
+        expect(findUseCaseByRoute(route).kind).toBe('feature');
+      }
+    }
   });
 
-  it('keeps the navigation aligned with the role pages', () => {
+  it('keeps the navigation aligned with role and feature pages, roles first', () => {
     expect(USE_CASE_NAV_ITEMS.map((item) => item.href).sort()).toEqual(
       [...USE_CASE_CANONICAL_ROUTES].sort(),
     );
+    expect(USE_CASE_NAV_ITEMS.map((item) => item.group)).toEqual([
+      ...Array<string>(2).fill('By role'),
+      ...Array<string>(5).fill('By feature'),
+    ]);
   });
 });
