@@ -194,7 +194,7 @@ const coreDocuments = definePublicDocuments('public-core', [
     title: PRODUCT_POSITIONING.title,
     description: PRODUCT_POSITIONING.description,
     indexability: 'index',
-    dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
+    dates: { modified: '2026-12-11', reviewed: '2026-12-11' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 1 },
     structuredData: [

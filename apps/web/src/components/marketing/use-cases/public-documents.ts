@@ -11,7 +11,7 @@ import {
 import type { PublicDocument, PublicLlmsContentSection } from '@/lib/public-site';
 import { definePublicDocuments } from '@/lib/public-site/registry';
 
-const REVIEW_DATE = '2026-12-08' as const;
+const REVIEW_DATE = '2026-12-11' as const;
 const PRODUCT_TOUR_REVIEW_DATE = '2026-12-08' as const;
 
 function useCaseLlmsSections(useCase: UseCaseContent): readonly PublicLlmsContentSection[] {

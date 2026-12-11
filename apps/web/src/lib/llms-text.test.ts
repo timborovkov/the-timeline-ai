@@ -63,7 +63,7 @@ describe('llms text files', () => {
     }
   });
 
-  it('keeps entry-point links on the configured origin and optional research after core guidance', () => {
+  it('keeps entry-point links on the configured origin, use cases with core guidance and comparisons optional', () => {
     const text = buildLlmsTxt({ siteUrl: 'https://timeline.example/base' });
     expect(text).toContain('[Agent setup](https://timeline.example/agents/setup.md)');
     expect(text).toContain('[Timeline skill](https://timeline.example/agents/SKILL.md)');
@@ -72,9 +72,10 @@ describe('llms text files', () => {
     expect(text).not.toContain('https://thetimeline.cc/');
     expect(text.indexOf('Already connected')).toBeLessThan(text.indexOf('## Product guides'));
     expect(text.indexOf('## For agents')).toBeLessThan(text.indexOf('## Optional'));
-    expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('## Use cases'));
+    expect(text.indexOf('## Use cases')).toBeLessThan(text.indexOf('## Product guides'));
+    expect(text.indexOf('/use-cases/founders.md)')).toBeLessThan(text.indexOf('## Optional'));
     expect(text).not.toContain('## Solutions');
-    expect(text.indexOf('## Use cases')).toBeLessThan(text.indexOf('## Compare'));
+    expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('## Compare'));
     expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('/compare.md)'));
   });
 
@@ -183,7 +184,9 @@ describe('llms text files', () => {
     const full = buildLlmsFullTxt({ siteUrl: 'https://thetimeline.cc' });
 
     for (const text of [compact, full]) {
-      expect(text).toContain('Shared work memory for small remote teams and their AI agents');
+      expect(text).toContain(
+        'Shared work memory for founders, consultancies and agencies, product and team leads, and their AI agents.',
+      );
       expect(text).toContain('within each configured source’s scope');
       expect(text).toContain('read a daily update');
       expect(text).toMatch(/citation|cite the source/iu);
