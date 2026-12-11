@@ -17,25 +17,22 @@ import { getEnv } from '@timeline/shared/env';
 import { withTeam } from '@timeline/shared/team-scope';
 import { redirect } from 'next/navigation';
 
-import { resolveActiveTeam } from '@/lib/active-team';
+import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { runSentryServerAction } from '@/lib/sentry-action';
+
 async function requireBillingAdmin() {
-  const session = await auth();
-  if (!session) redirect('/sign-in');
-  const userId = session.user.id;
-  const email = session.user.email;
-  if (!userId || !email) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(userId);
-  if (!active) redirect('/sign-in');
-  const scope = withTeam(db, active.teamId, userId);
+  const got = await resolveScope();
+  if (!got.ok) redirect('/sign-in');
+  const { scope, teamId, userId } = got;
+  const email = got.session.user.email;
+  if (!email) redirect('/sign-in');
   const role = await scope.requireMembership();
   if (role !== 'owner' && role !== 'admin') {
     return { ok: false as const, error: 'Only owners and admins can manage billing.' };
   }
-  return { ok: true as const, userId, email, active, scope };
+  return { ok: true as const, userId, email, teamId, scope };
 }
 
 export async function startBillingCheckout(input: {
@@ -81,7 +78,7 @@ export async function startBillingCheckout(input: {
     }
     try {
       const checkoutResult = await withTeamBillingIdentity(
-        { db, provider, teamId: gate.active.teamId, userId: gate.userId },
+        { db, provider, teamId: gate.teamId, userId: gate.userId },
         async (
           identity,
           { account: current, db: checkoutDb, recordCheckout, prepareTeamCheckout },
@@ -106,7 +103,7 @@ export async function startBillingCheckout(input: {
               provider,
               productId,
             }),
-            withTeam(checkoutDb, gate.active.teamId, gate.userId).billing.countActiveFullMembers(),
+            withTeam(checkoutDb, gate.teamId, gate.userId).billing.countActiveFullMembers(),
           ]);
           if (seats < 1)
             return { ok: false as const, error: 'Team requires at least one full member.' };
@@ -130,9 +127,9 @@ export async function startBillingCheckout(input: {
             account: current,
             productId,
             seats,
-            externalCustomerId: gate.active.teamId,
+            externalCustomerId: gate.teamId,
             customerEmail: gate.email,
-            successUrl: `${env.AUTH_URL}/app/team?section=billing&checkout=success&checkoutTeam=${gate.active.teamId}&checkoutPlan=${plan}`,
+            successUrl: `${env.AUTH_URL}/app/team?section=billing&checkout=success&checkoutTeam=${gate.teamId}&checkoutPlan=${plan}`,
             portalReturnUrl: `${env.AUTH_URL}/app/team?section=billing`,
             ...(discountId ? { discountId } : {}),
           });
@@ -145,7 +142,7 @@ export async function startBillingCheckout(input: {
         // Creating a checkout session is not confirmation — abandoned checkout
         // must leave Free and keep the finish-setup reminder available.
         trackProductEventBestEffort(
-          { kind: 'user', userId: gate.userId, teamId: gate.active.teamId },
+          { kind: 'user', userId: gate.userId, teamId: gate.teamId },
           'billing_checkout_created',
           { plan },
         );
@@ -202,7 +199,7 @@ export async function startBillingPortal(): Promise<
     const env = getEnv();
     try {
       return await withTeamBillingIdentity(
-        { db, provider, teamId: gate.active.teamId, userId: gate.userId },
+        { db, provider, teamId: gate.teamId, userId: gate.userId },
         async (identity, { account: current }) => {
           if (compSuppressesPolarCharges(current)) {
             return {

@@ -1,14 +1,11 @@
 'use server';
 
 import { randomToken } from '@timeline/shared/slug';
-import { withTeam } from '@timeline/shared/team-scope';
 import { revalidatePath } from 'next/cache';
 
-import { resolveActiveTeam } from '@/lib/active-team';
+import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
 import { CONNECTIONS_HREF, CONNECTIONS_LEGACY_HREF } from '@/lib/connections';
-import { db } from '@/lib/db';
 import { safeMarkOnboardingStep } from '@/lib/onboarding';
 import { runSentryServerAction } from '@/lib/sentry-action';
 import { reportCaughtError } from '@/lib/sentry-report';
@@ -45,14 +42,12 @@ async function generateLinkTokenAction(
   _prev: GenerateLinkTokenState,
   formData: FormData,
 ): Promise<GenerateLinkTokenState> {
-  const session = await auth();
-  if (!session?.user) return { error: 'Not signed in' };
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return { error: 'No active team' };
+  const got = await resolveScope();
+  if (!got.ok) return { error: got.error };
+  const { scope, teamId, userId } = got;
 
-  const teamScope = withTeam(db, active.teamId, session.user.id);
   try {
-    await teamScope.requireMembership(linkScope === 'group' ? 'admin' : 'member');
+    await scope.requireMembership(linkScope === 'group' ? 'admin' : 'member');
   } catch (err) {
     reportCaughtError(err, {
       surface: 'server_action',
@@ -71,22 +66,18 @@ async function generateLinkTokenAction(
 
   const token = randomToken(24);
   const expiresAt = new Date(Date.now() + LINK_TOKEN_TTL_MS);
-  await teamScope.telegram.createLinkToken({
+  await scope.telegram.createLinkToken({
     scope: linkScope,
     token,
     targetTgUsername,
     expiresAt,
   });
-  const completedTelegram = await safeMarkOnboardingStep(teamScope, 'telegram');
+  const completedTelegram = await safeMarkOnboardingStep(scope, 'telegram');
   if (completedTelegram) {
-    trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
-      'onboarding_step_completed',
-      {
-        step: 'telegram',
-        source: 'automatic',
-      },
-    );
+    trackProductEventBestEffort({ kind: 'user', userId, teamId }, 'onboarding_step_completed', {
+      step: 'telegram',
+      source: 'automatic',
+    });
   }
   revalidateTelegramSetup();
   revalidatePath('/app/timeline');
@@ -113,14 +104,12 @@ export async function generateGroupLinkTokenAction(
 
 export async function revokeLinkTokenAction(formData: FormData): Promise<void> {
   return runSentryServerAction('revoke_link_token', async () => {
-    const session = await auth();
-    if (!session?.user) return;
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return;
+    const got = await resolveScope();
+    if (!got.ok) return;
+    const { scope } = got;
     const id = formData.get('id');
     if (typeof id !== 'string') return;
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     try {
       await scope.requireMembership('admin');
     } catch (err) {
@@ -134,14 +123,12 @@ export async function revokeLinkTokenAction(formData: FormData): Promise<void> {
 
 export async function unbindChatAction(formData: FormData): Promise<void> {
   return runSentryServerAction('unbind_chat', async () => {
-    const session = await auth();
-    if (!session?.user) return;
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return;
+    const got = await resolveScope();
+    if (!got.ok) return;
+    const { scope } = got;
     const id = formData.get('id');
     if (typeof id !== 'string') return;
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     try {
       await scope.requireMembership('admin');
     } catch (err) {

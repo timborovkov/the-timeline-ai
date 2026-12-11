@@ -42,6 +42,7 @@ import {
   resolveActiveTeam,
   serializeActiveTeamCookie,
 } from '@/lib/active-team';
+import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
 import { auth, getRequestIdentity } from '@/lib/auth';
 import { CONNECTIONS_HREF, CONNECTIONS_LEGACY_HREF } from '@/lib/connections';
@@ -208,10 +209,9 @@ export async function updateInboundEmailWhitelistAction(
   formData: FormData,
 ): Promise<InboundEmailWhitelistState> {
   return runSentryServerAction('update_inbound_email_whitelist', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
 
     const enabled = formData.get('enabled') === 'on';
     const rawSenders = formData.get('senders');
@@ -220,7 +220,6 @@ export async function updateInboundEmailWhitelistAction(
       : parseDisabledSenderWhitelist(rawSenders);
     if (!whitelist) return { error: 'Enter valid email addresses only' };
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     try {
       await scope.requireMembership('admin');
     } catch (err) {
@@ -242,7 +241,7 @@ export async function updateInboundEmailWhitelistAction(
           })
           .where(
             and(
-              eq(teams.id, active.teamId),
+              eq(teams.id, teamId),
               or(
                 ne(teams.inboundSenderWhitelistEnabled, enabled),
                 sql<boolean>`${teams.inboundSenderWhitelist} IS DISTINCT FROM ${JSON.stringify(whitelist)}::jsonb`,
@@ -252,11 +251,11 @@ export async function updateInboundEmailWhitelistAction(
           .returning({ id: teams.id });
         if (!updated[0]) return false;
         await tx.insert(auditLog).values({
-          teamId: active.teamId,
-          actorUserId: session.user.id,
+          teamId,
+          actorUserId: userId,
           action: 'settings.change',
           targetType: 'team',
-          targetId: active.teamId,
+          targetId: teamId,
           targetVisibility: 'team',
           metadata: {
             setting: 'team.inbound_sender_whitelist',
@@ -276,7 +275,7 @@ export async function updateInboundEmailWhitelistAction(
 
     if (!changed) return { ok: true };
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'team_management_action_completed',
       { action: 'settings_update' },
     );
@@ -461,12 +460,10 @@ export async function addDigestDestinationAction(
   formData: FormData,
 ): Promise<DigestDestinationState> {
   return runSentryServerAction('add_digest_destination', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     try {
       await scope.requireMembership('admin');
     } catch (err) {
@@ -483,23 +480,23 @@ export async function addDigestDestinationAction(
     });
     if (!parsed.ok) return { error: parsed.error };
 
-    const unavailable = await assertDigestDestinationAvailable(active.teamId, parsed.value);
+    const unavailable = await assertDigestDestinationAvailable(teamId, parsed.value);
     if (unavailable) return { error: unavailable };
 
     const result = await addTeamDigestDestination({
       db,
-      teamId: active.teamId,
-      createdByUserId: session.user.id,
+      teamId,
+      createdByUserId: userId,
       destination: parsed.value,
     });
     if ('error' in result) return { error: result.error };
 
     await db.insert(auditLog).values({
-      teamId: active.teamId,
-      actorUserId: session.user.id,
+      teamId,
+      actorUserId: userId,
       action: 'settings.change',
       targetType: 'team',
-      targetId: active.teamId,
+      targetId: teamId,
       targetVisibility: 'team',
       metadata: {
         setting: 'team.digest.destination.add',
@@ -509,7 +506,7 @@ export async function addDigestDestinationAction(
     });
 
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'team_management_action_completed',
       { action: 'settings_update' },
     );
@@ -524,12 +521,10 @@ export async function removeDigestDestinationAction(
   formData: FormData,
 ): Promise<DigestDestinationState> {
   return runSentryServerAction('remove_digest_destination', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     try {
       await scope.requireMembership('admin');
     } catch (err) {
@@ -547,17 +542,17 @@ export async function removeDigestDestinationAction(
 
     const removed = await removeTeamDigestDestination({
       db,
-      teamId: active.teamId,
+      teamId,
       destinationId,
     });
     if (!removed) return { error: 'That digest destination was already removed.' };
 
     await db.insert(auditLog).values({
-      teamId: active.teamId,
-      actorUserId: session.user.id,
+      teamId,
+      actorUserId: userId,
       action: 'settings.change',
       targetType: 'team',
-      targetId: active.teamId,
+      targetId: teamId,
       targetVisibility: 'team',
       metadata: {
         setting: 'team.digest.destination.remove',
@@ -566,7 +561,7 @@ export async function removeDigestDestinationAction(
     });
 
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'team_management_action_completed',
       { action: 'settings_update' },
     );
@@ -753,10 +748,9 @@ export async function inviteMemberAction(
   formData: FormData,
 ): Promise<InviteState> {
   return runSentryServerAction('invite_member', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
 
     const parsed = inviteSchema.safeParse({
       email: formData.get('email'),
@@ -764,7 +758,6 @@ export async function inviteMemberAction(
     });
     if (!parsed.success) return { error: 'Invalid email' };
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     let callerRole: TeamRole;
     try {
       callerRole = await scope.requireMembership('admin');
@@ -779,7 +772,7 @@ export async function inviteMemberAction(
     const token = randomToken(24);
     const tokenHash = hashInviteToken(token);
     const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
-    const inviterName = session.user.name ?? session.user.email ?? 'A teammate';
+    const inviterName = got.session.user.name ?? got.session.user.email ?? 'A teammate';
     let delivery: InviteDeliveryInput;
     try {
       delivery = await db.transaction(async (tx) => {
@@ -789,7 +782,7 @@ export async function inviteMemberAction(
           .innerJoin(teamMembers, eq(teamMembers.userId, users.id))
           .where(
             and(
-              eq(teamMembers.teamId, active.teamId),
+              eq(teamMembers.teamId, teamId),
               isNull(teamMembers.removedAt),
               sql`lower(${users.email}) = ${parsed.data.email}`,
             ),
@@ -806,7 +799,7 @@ export async function inviteMemberAction(
           .from(teamInvites)
           .where(
             and(
-              eq(teamInvites.teamId, active.teamId),
+              eq(teamInvites.teamId, teamId),
               sql`lower(${teamInvites.email}) = ${parsed.data.email}`,
               isNull(teamInvites.acceptedAt),
               isNull(teamInvites.revokedAt),
@@ -820,7 +813,7 @@ export async function inviteMemberAction(
         }
         await assertTeamMemberSeatCapacity({
           db: tx as unknown as typeof db,
-          teamId: active.teamId,
+          teamId,
           additionalSeats: !existing || expiredInviteNeedsSeat(existing.expiresAt) ? 1 : 0,
         });
         const rows = existing
@@ -829,7 +822,7 @@ export async function inviteMemberAction(
               .set({
                 role: parsed.data.role,
                 tokenHash,
-                invitedByUserId: session.user.id,
+                invitedByUserId: userId,
                 expiresAt,
                 sendStatus: 'pending',
                 sendError: null,
@@ -840,11 +833,11 @@ export async function inviteMemberAction(
           : await tx
               .insert(teamInvites)
               .values({
-                teamId: active.teamId,
+                teamId,
                 email: parsed.data.email,
                 role: parsed.data.role,
                 tokenHash,
-                invitedByUserId: session.user.id,
+                invitedByUserId: userId,
                 expiresAt,
                 sendStatus: 'pending',
               })
@@ -852,11 +845,11 @@ export async function inviteMemberAction(
         const id = rows[0]?.id;
         if (!id) throw new Error('invite-write-failed');
         await tx.insert(auditLog).values({
-          teamId: active.teamId,
-          actorUserId: session.user.id,
+          teamId,
+          actorUserId: userId,
           action: 'settings.change',
           targetType: 'team',
-          targetId: active.teamId,
+          targetId: teamId,
           targetVisibility: 'team',
           metadata: {
             setting: existing ? 'team.invite_updated' : 'team.invite',
@@ -866,14 +859,14 @@ export async function inviteMemberAction(
         });
         return {
           id,
-          teamId: active.teamId,
-          inviterUserId: session.user.id,
+          teamId,
+          inviterUserId: userId,
           email: parsed.data.email,
           role: parsed.data.role,
           token,
           tokenHash,
           expiresAt,
-          teamName: active.teamName,
+          teamName: got.teamName,
           inviterName,
         };
       });
@@ -899,7 +892,7 @@ export async function inviteMemberAction(
     }
 
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'team_management_action_completed',
       { action: 'invite_create' },
     );
@@ -913,19 +906,17 @@ export async function resendInviteAction(
   formData: FormData,
 ): Promise<InviteState & TeamMutationResult> {
   return runSentryServerAction('resend_invite', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
     const inviteId = formData.get('inviteId');
     if (typeof inviteId !== 'string') return { error: 'Invite is missing' };
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     const callerRole = await scope.requireMembership('admin');
     const token = randomToken(24);
     const tokenHash = hashInviteToken(token);
     const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
-    const inviterName = session.user.name ?? session.user.email ?? 'A teammate';
+    const inviterName = got.session.user.name ?? got.session.user.email ?? 'A teammate';
     let delivery: { ok: true; input: InviteDeliveryInput } | TeamMutationResult;
     try {
       delivery = await db.transaction(
@@ -941,7 +932,7 @@ export async function resendInviteAction(
             .where(
               and(
                 eq(teamInvites.id, inviteId),
-                eq(teamInvites.teamId, active.teamId),
+                eq(teamInvites.teamId, teamId),
                 isNull(teamInvites.acceptedAt),
                 isNull(teamInvites.revokedAt),
               ),
@@ -956,7 +947,7 @@ export async function resendInviteAction(
           }
           await assertTeamMemberSeatCapacity({
             db: tx as unknown as typeof db,
-            teamId: active.teamId,
+            teamId,
             additionalSeats: expiredInviteNeedsSeat(invite.expiresAt) ? 1 : 0,
           });
           await tx
@@ -967,14 +958,14 @@ export async function resendInviteAction(
             ok: true,
             input: {
               id: invite.id,
-              teamId: active.teamId,
-              inviterUserId: session.user.id,
+              teamId,
+              inviterUserId: userId,
               email: invite.email,
               role: invite.role,
               token,
               tokenHash,
               expiresAt,
-              teamName: active.teamName,
+              teamName: got.teamName,
               inviterName,
             },
           };
@@ -1000,14 +991,12 @@ export async function resendInviteAction(
 
 export async function revokeInviteAction(formData: FormData): Promise<TeamMutationResult> {
   return runSentryServerAction('revoke_invite', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
     const inviteId = formData.get('inviteId');
     if (typeof inviteId !== 'string') return { error: 'Invite is missing' };
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     const callerRole = await scope.requireMembership('admin');
     const outcome = await db.transaction(async (tx): Promise<TeamMutationResult> => {
       const rows = await tx
@@ -1016,7 +1005,7 @@ export async function revokeInviteAction(formData: FormData): Promise<TeamMutati
         .where(
           and(
             eq(teamInvites.id, inviteId),
-            eq(teamInvites.teamId, active.teamId),
+            eq(teamInvites.teamId, teamId),
             isNull(teamInvites.acceptedAt),
             isNull(teamInvites.revokedAt),
           ),
@@ -1030,14 +1019,14 @@ export async function revokeInviteAction(formData: FormData): Promise<TeamMutati
       }
       await tx
         .update(teamInvites)
-        .set({ revokedAt: new Date(), revokedByUserId: session.user.id })
+        .set({ revokedAt: new Date(), revokedByUserId: userId })
         .where(eq(teamInvites.id, inviteId));
       await tx.insert(auditLog).values({
-        teamId: active.teamId,
-        actorUserId: session.user.id,
+        teamId,
+        actorUserId: userId,
         action: 'settings.change',
         targetType: 'team',
-        targetId: active.teamId,
+        targetId: teamId,
         targetVisibility: 'team',
         metadata: { setting: 'team.invite_revoked', inviteId, role: invite.role },
       });
@@ -1045,7 +1034,7 @@ export async function revokeInviteAction(formData: FormData): Promise<TeamMutati
     });
     if (outcome.error) return outcome;
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'team_management_action_completed',
       { action: 'invite_revoke' },
     );
