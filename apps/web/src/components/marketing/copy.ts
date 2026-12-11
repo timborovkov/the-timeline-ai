@@ -1,5 +1,3 @@
-import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
-
 export const START_FREE_LABEL = 'Start free';
 export const START_FREE_HREF = '/sign-up' as const;
 export const SEE_IT_FIRST_LABEL = 'Take the tour';
@@ -30,6 +28,8 @@ export const FIRST_RUN_STEPS = [
 export const FIRST_RUN_NOTE =
   'A linked Slack channel or Telegram group captures the conversation. Plain-text questions in a direct chat ask the agent; explicit notes and supported media can still be captured.';
 
+// Navigation lists stay explicit: the client navigation would otherwise bundle every page's copy.
+// Content tests keep them aligned with the page records.
 export const USE_CASE_NAV_ITEMS = [
   { href: '/use-cases/team-daily-log', label: 'Catching up' },
   { href: '/use-cases/communication-trail', label: 'Decisions' },
@@ -50,14 +50,14 @@ export const COMPARE_NAV_ITEMS = [
   { href: '/compare/the-timeline-vs-granola', label: 'The Timeline vs Granola' },
 ] as const;
 
-const NATIVE_AND_CAPTURE_NAV_ITEMS = [
+export const INTEGRATION_NAV_ITEMS = [
   {
     href: '/integrations/slack' as const,
     label: 'Slack',
     statusLabel: 'Native sync' as const,
   },
   {
-    href: TELEGRAM_PAGE.route,
+    href: '/integrations/telegram' as const,
     label: 'Telegram',
     statusLabel: 'Capture' as const,
   },
@@ -70,8 +70,6 @@ const NATIVE_AND_CAPTURE_NAV_ITEMS = [
   { href: '/integrations/monday' as const, label: 'Monday.com' },
   { href: '/integrations/sentry' as const, label: 'Sentry' },
 ] as const;
-
-export const INTEGRATION_NAV_ITEMS = NATIVE_AND_CAPTURE_NAV_ITEMS;
 
 export function publicNavItemLabel(item: { label: string; statusLabel?: string }): string {
   return item.statusLabel ? `${item.label} · ${item.statusLabel}` : item.label;

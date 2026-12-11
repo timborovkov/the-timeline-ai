@@ -26,6 +26,9 @@ describe('compare content', () => {
       '/compare/the-timeline-vs-gbrain',
       '/compare/the-timeline-vs-granola',
     ]);
+    for (const item of COMPARE_NAV_ITEMS) {
+      expect(COMPARE_PAGES.find((page) => page.route === item.href)?.navLabel).toBe(item.label);
+    }
 
     expect(LEGACY_COMPARE_REDIRECTS).toEqual({
       hubspot: '/integrations/hubspot',
