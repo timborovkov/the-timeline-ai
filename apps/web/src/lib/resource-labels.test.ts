@@ -1,9 +1,9 @@
+import { nativeProviderLabel as providerLabel } from '@timeline/shared/integrations/provider-labels';
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import {
   groupResourcesByKind,
-  providerLabel,
   resourceDisplayName,
   resourceKindLabel,
   shareDisplayName,

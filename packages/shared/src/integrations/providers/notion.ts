@@ -694,7 +694,6 @@ async function sync({ integration, tokens, selections, ctx, target }: SyncInput)
 
 export const notionProvider: OAuthIntegrationProvider = {
   id: 'notion',
-  displayLabel: 'Notion',
   syncSelectionPolicy: {
     recovery: 'per_resource',
     resolveTarget(selections, target) {

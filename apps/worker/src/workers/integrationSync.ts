@@ -15,7 +15,6 @@ import {
   DEFAULT_GITHUB_HISTORY_DAYS,
   githubHistoryCursorSchema,
   historyResource,
-  supportsTeamHistory,
 } from '@timeline/shared/integrations/github-history';
 import {
   driveSyncIntentKind,
@@ -1014,7 +1013,9 @@ export async function runOneIntegration(
       harvestableUserId !== null
         ? await integrationsLib.adminVerifyTeamMember(db, integration.teamId, harvestableUserId)
         : false;
-    const providerSupportsDocumentHarvest = integration.provider === 'monday';
+    const providerSupportsDocumentHarvest = integrationsLib.harvestsProviderDocuments(
+      integration.provider,
+    );
     if (providerSupportsDocumentHarvest && harvestableUserId !== null && !harvestUserStillMember) {
       await integrationsLib.adminRecordAudit(
         db,
@@ -1047,7 +1048,8 @@ export async function runOneIntegration(
     };
 
     const boundedHistory =
-      integration.provider !== 'github' && supportsTeamHistory(integration.provider);
+      integration.provider !== 'github' &&
+      integrationsLib.supportsTeamHistory(integration.provider);
     const history = boundedHistory
       ? githubHistoryCursorSchema.safeParse(
           await integrationsLib.adminLoadCursor(
@@ -1284,8 +1286,7 @@ export async function runOneIntegration(
         for (const selection of selections) {
           const pending = continuations.some(
             (continuation) =>
-              integration.provider === 'google_drive' ||
-              integration.provider === 'linear' ||
+              provider.syncSelectionPolicy.recovery === 'shared_cursor' ||
               (continuation.resourceType === selection.kind &&
                 continuation.externalId === selection.externalId),
           );

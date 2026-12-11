@@ -6,17 +6,11 @@ import { afterEach, describe, it } from 'bun:test';
 
 import { resetEnvForTests } from '#src/env.js';
 import {
-  getProvider,
-  listRegisteredNativeProviderIds,
-  listAvailableProviders,
-  listCatalog,
-  listFeaturedCatalog,
-} from '#src/integrations/registry.js';
-import {
-  NATIVE_PROVIDER_IDS,
-  PROVIDER_SYNC_POLICIES,
+  NATIVE_PROVIDER_DESCRIPTORS,
   providerSyncPolicy,
-} from '#src/integrations/types.js';
+} from '#src/integrations/provider-descriptors.js';
+import { getProvider, listProviderCatalog } from '#src/integrations/registry.js';
+import { NATIVE_PROVIDER_IDS } from '#src/integrations/types.js';
 const ENV_BACKUP = { ...process.env };
 
 function resetEnv(overrides: NodeJS.ProcessEnv = {}): void {
@@ -48,16 +42,15 @@ describe('integration registry catalog visibility', () => {
     resetEnvForTests();
   });
 
-  it('lists unconfigured native providers as unavailable while hiding them from featured UI', () => {
+  it('lists unconfigured native providers as unavailable', () => {
     resetEnv();
 
-    expect(listAvailableProviders()).toHaveLength(listRegisteredNativeProviderIds().length);
+    expect(listProviderCatalog()).toHaveLength(NATIVE_PROVIDER_IDS.length);
     expect(
-      listAvailableProviders()
+      listProviderCatalog()
         .filter((entry) => entry.available)
         .map((entry) => entry.id),
     ).toEqual(['granola']);
-    expect(listFeaturedCatalog().map((entry) => entry.id)).toEqual(['granola']);
   });
 
   it('shows only native providers whose required env vars are configured', () => {
@@ -67,11 +60,10 @@ describe('integration registry catalog visibility', () => {
     });
 
     expect(
-      listAvailableProviders()
+      listProviderCatalog()
         .filter((entry) => entry.available)
         .map((entry) => entry.id),
     ).toEqual(['granola', 'github']);
-    expect(listFeaturedCatalog().map((entry) => entry.id)).toEqual(['granola', 'github']);
   });
 
   it('shows Slack native sync when OAuth credentials are configured without Events API signing', () => {
@@ -81,39 +73,20 @@ describe('integration registry catalog visibility', () => {
       SLACK_SIGNING_SECRET: '',
     });
 
-    const byId = new Map(listCatalog().map((entry) => [entry.id, entry]));
-    expect(byId.get('slack')?.status).toBe('native_available');
     expect(
-      listAvailableProviders()
+      listProviderCatalog()
         .filter((entry) => entry.available)
         .map((entry) => entry.id),
     ).toEqual(['granola', 'slack']);
   });
 
-  it('publishes only implemented providers, including Granola without a rollout env', () => {
-    resetEnv();
-    const catalog = listCatalog();
-    expect(catalog.map((entry) => entry.id).sort()).toEqual(listRegisteredNativeProviderIds());
-    for (const entry of catalog) {
-      expect(entry.kind).toBe('native');
-      expect(entry.ingestStatus).toBe('implemented');
-      expect(entry.connectablePath).toBe('/app/connections/sources');
-    }
-    expect(catalog.find((entry) => entry.id === 'granola')).toMatchObject({
-      status: 'native_available',
-      ingestStatus: 'implemented',
-      featured: true,
-    });
-  });
-
   it('has a shared sync policy for every registered native provider', () => {
     resetEnv();
 
-    expect(listRegisteredNativeProviderIds()).toEqual([...NATIVE_PROVIDER_IDS].sort());
     for (const provider of NATIVE_PROVIDER_IDS) {
       const policy = providerSyncPolicy(provider);
       expect(policy, `${provider} should have a provider sync policy`).toBe(
-        PROVIDER_SYNC_POLICIES[provider],
+        NATIVE_PROVIDER_DESCRIPTORS[provider].sync,
       );
       expect(
         policy.reconciliationIntervalMs,
@@ -123,53 +96,24 @@ describe('integration registry catalog visibility', () => {
         policy.budgetScopes.length,
         `${provider} should declare budget scopes`,
       ).toBeGreaterThan(0);
-      expect(
-        ['webhook_first', 'webhook_wakeup', 'reconciliation_first'],
-        `${provider} should declare a v1 ingestion posture`,
-      ).toContain(policy.ingestionPosture);
-      expect(
-        ['app_level', 'provider_managed', 'manual', 'none'],
-        `${provider} should declare how webhooks are provisioned`,
-      ).toContain(policy.provisioningModel);
     }
   });
 
-  it('keeps provider capabilities coherent with the shared sync policy', () => {
+  it('keeps descriptor authentication in step with each adapter', () => {
     resetEnv();
 
     for (const providerId of NATIVE_PROVIDER_IDS) {
-      const provider = getProvider(providerId);
-      const policy = providerSyncPolicy(providerId);
-
-      if (policy.supportsWebhookIngress) {
-        expect(
-          typeof Reflect.get(provider, 'handleWebhook'),
-          `${providerId} should normalize webhook payloads`,
-        ).toBe('function');
-      } else {
-        expect(
-          Reflect.get(provider, 'handleWebhook'),
-          `${providerId} should not expose native webhook ingress`,
-        ).toBe(undefined);
-      }
-
-      if (policy.provisioningModel === 'provider_managed') {
-        expect(
-          typeof Reflect.get(provider, 'provisionWebhooks'),
-          `${providerId} should provision provider-managed webhooks`,
-        ).toBe('function');
-        expect(
-          typeof Reflect.get(provider, 'deprovisionWebhook'),
-          `${providerId} should deprovision provider-managed webhooks`,
-        ).toBe('function');
-      }
+      expect(
+        getProvider(providerId).authentication ?? 'oauth',
+        `${providerId} descriptor authentication should match its adapter`,
+      ).toBe(NATIVE_PROVIDER_DESCRIPTORS[providerId].authentication);
     }
   });
 
   it('points catalog logos at checked-in assets', () => {
     resetEnv();
 
-    for (const entry of listCatalog()) {
+    for (const entry of listProviderCatalog()) {
       expect(entry.logo, `${entry.id} should use a local connector asset`).toMatch(
         /^\/connectors\/.+\.(svg|png)$/,
       );

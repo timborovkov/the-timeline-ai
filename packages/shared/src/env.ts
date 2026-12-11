@@ -655,7 +655,7 @@ const baseSchema = z.object({
   // Per-team integrations. The catalog hides any native provider whose
   // OAuth credentials aren't set; provider-specific webhook secrets only
   // apply to providers that expose inbound webhooks.
-  // Blank values from `.env.example` must stay unset so providerBudgetAppKey
+  // Blank values from `.env.example` must stay unset so providerApplicationKey
   // (and catalog visibility) fall back to the provider name defaults.
   GOOGLE_CLIENT_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
   GOOGLE_CLIENT_SECRET: z.preprocess(emptyStringAsUnset, z.string().optional()),

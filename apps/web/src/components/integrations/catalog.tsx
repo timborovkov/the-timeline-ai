@@ -15,7 +15,7 @@ import { isGoogleDriveProviderId } from '@/lib/google-drive-limited-use';
 import { notifyAction } from '@/lib/notify';
 import { connectionErrorMessage } from '@/lib/ux-errors';
 
-type CatalogEntry = ReturnType<typeof integrationsLib.listAvailableProviders>[number];
+type CatalogEntry = integrationsLib.ProviderCatalogEntry;
 
 export function IntegrationsCatalog({ catalog }: { catalog: CatalogEntry[] }) {
   const [pending, setPending] = useState<string | null>(null);

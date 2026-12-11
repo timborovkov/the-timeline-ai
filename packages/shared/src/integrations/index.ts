@@ -39,6 +39,7 @@ export {
 export * from '#src/integrations/canary.js';
 export * from '#src/integrations/monday-repair.js';
 export * from '#src/integrations/registry.js';
+export * from '#src/integrations/provider-descriptors.js';
 export { googleDriveProvider } from '#src/integrations/providers/google-drive.js';
 export { judgeDriveChange } from '#src/integrations/google-drive-judge.js';
 export { driveSelectionIsWatchable } from '#src/integrations/google-drive-scope.js';

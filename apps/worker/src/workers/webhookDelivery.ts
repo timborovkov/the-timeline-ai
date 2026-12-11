@@ -194,9 +194,7 @@ export async function processWebhookDeliveryJob(
                 ? [task]
                 : [catchUpTask(integration)],
             )
-          : normalized.syncTaskDisposition === 'handled' ||
-              work.delivery.provider === 'slack' ||
-              work.delivery.provider === 'linear'
+          : normalized.syncTaskDisposition === 'handled' || policy.webhookPayloadIsComplete
             ? []
             : [catchUpTask(integration)];
       if (events.length > 0) {

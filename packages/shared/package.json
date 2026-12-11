@@ -65,6 +65,12 @@
       "import": "./dist/integrations/provider-labels.js",
       "default": "./dist/integrations/provider-labels.js"
     },
+    "./integrations/provider-descriptors": {
+      "types": "./src/integrations/provider-descriptors.ts",
+      "development": "./src/integrations/provider-descriptors.ts",
+      "import": "./dist/integrations/provider-descriptors.js",
+      "default": "./dist/integrations/provider-descriptors.js"
+    },
     "./integrations/registry": {
       "types": "./src/integrations/registry.ts",
       "development": "./src/integrations/registry.ts",

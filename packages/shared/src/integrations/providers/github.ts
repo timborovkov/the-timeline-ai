@@ -11,7 +11,6 @@ import {
   GITHUB_HISTORY_RESOURCE,
   githubHistoryCursorSchema,
 } from '#src/integrations/github-history.js';
-import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import {
   providerFetch,
   providerResponseLimit,
@@ -3269,7 +3268,6 @@ async function expandGithubSelections(
 
 export const githubProvider: OAuthIntegrationProvider = {
   id: 'github',
-  displayLabel: NATIVE_PROVIDER_LABELS.github,
   syncSelectionPolicy: {
     recovery: 'per_resource',
     resolveTarget(selections, target) {

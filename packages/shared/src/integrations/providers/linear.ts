@@ -3,7 +3,6 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 
 import { getEnv } from '#src/env.js';
-import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { providerFetch } from '#src/integrations/request.js';
 import { defineResourceAccess } from '#src/integrations/resource-access.js';
 import type { ResourceAccessContext } from '#src/integrations/resource-access.js';
@@ -782,7 +781,6 @@ export function verifyLinearSignature(body: string, signature: string | null): b
 
 export const linearProvider: OAuthIntegrationProvider = {
   id: 'linear',
-  displayLabel: NATIVE_PROVIDER_LABELS.linear,
   syncSelectionPolicy: {
     recovery: 'shared_cursor',
     resolveTarget(selections, target) {

@@ -1,3 +1,4 @@
+import { providerSyncPolicy } from '@timeline/shared/integrations/provider-descriptors';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
@@ -109,9 +110,12 @@ beforeEach(() => {
       },
     ]),
   });
-  fakes.providerSyncPolicy.mockReturnValue({
-    supportsTargetedSync: false,
-  });
+  fakes.providerSyncPolicy.mockImplementation(
+    (provider: Parameters<typeof providerSyncPolicy>[0]) => ({
+      supportsTargetedSync: false,
+      webhookPayloadIsComplete: providerSyncPolicy(provider).webhookPayloadIsComplete,
+    }),
+  );
 });
 
 describe('webhook delivery worker', () => {
