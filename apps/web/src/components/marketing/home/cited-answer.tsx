@@ -137,8 +137,9 @@ export function CitedAnswer() {
           <button
             type="button"
             className={trace.replayButton}
-            onClick={replay}
-            disabled={replaying}
+            // aria-disabled keeps keyboard focus on the button while the replay runs.
+            onClick={replaying ? undefined : replay}
+            aria-disabled={replaying}
           >
             <RotateCcw aria-hidden="true" size={14} />
             {replaying ? 'Replaying' : 'Replay the week'}

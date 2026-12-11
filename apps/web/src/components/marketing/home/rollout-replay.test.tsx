@@ -60,7 +60,9 @@ describe('RolloutReplay', () => {
       screen.getByRole('button', { name: 'Replay the week' }).click();
     });
     expect(screen.getByRole('button', { name: /Mon/ }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Replaying' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'Replaying' }).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
 
     act(() => {
       vi.advanceTimersByTime(2800);
@@ -71,9 +73,8 @@ describe('RolloutReplay', () => {
       vi.advanceTimersByTime(2800);
     });
     expect(screen.getByRole('heading', { level: 3 }).textContent).toBe(LATEST_HEADLINE);
-    expect(screen.getByRole('button', { name: 'Replay the week' })).toHaveProperty(
-      'disabled',
-      false,
-    );
+    expect(
+      screen.getByRole('button', { name: 'Replay the week' }).getAttribute('aria-disabled'),
+    ).toBe('false');
   });
 });

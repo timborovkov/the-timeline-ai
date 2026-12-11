@@ -166,7 +166,7 @@
   text-decoration-color: var(--home-signal);
 }
 
-.replayButton:disabled {
+.replayButton[aria-disabled='true'] {
   color: var(--home-dim);
   cursor: default;
 }
