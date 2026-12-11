@@ -113,9 +113,10 @@ describe('LandingPage', () => {
     expect(html).not.toContain('href="/use-cases/work-record"');
     expect(html).not.toContain('href="/use-cases/crm"');
     for (const href of [
-      '/use-cases/team-daily-log',
-      '/use-cases/customer-context',
-      '/use-cases/task-board',
+      '/use-cases/founders',
+      '/use-cases/consultancies-and-agencies',
+      '/use-cases/audit-and-ops-firms',
+      '/use-cases/product-and-engineering',
       '/help/documents',
     ]) {
       expect(html).toContain(`href="${href}"`);

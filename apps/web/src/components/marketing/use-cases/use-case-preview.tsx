@@ -4,51 +4,42 @@ import type { UseCaseContent } from '@/components/marketing/use-cases/content';
 import styles from '@/components/marketing/use-cases/use-case-preview.module.css';
 
 const previews = {
-  'team-daily-log': {
-    title: 'Your team’s daily update',
-    label: 'What changed. What needs attention.',
+  founders: {
+    title: 'The pilot, this week.',
+    label: 'Written from the call, the thread and the email.',
     rows: [
-      ['Merged', 'New importer'],
-      ['Decided', 'Keep the old importer until validation passes'],
-      ['Blocked', 'backfill validation before launch'],
+      ['Pilot call', 'Customer asks for field mapping first'],
+      ['Slack', 'Keep the CSV import until mapping is checked'],
+      ['Email', 'Review moves to next Tuesday'],
+      ['Status', 'On CSV import, mapping open'],
     ],
   },
-  'communication-trail': {
-    title: 'Keep the old importer.',
-    label: 'A decision, its reason and remaining work.',
+  'consultancies-and-agencies': {
+    title: 'The client project, in context.',
+    label: 'Commitments, changes and open questions.',
     rows: [
-      ['Slack · #acme-rollout', 'Keep it until backfill validation passes.'],
-      ['Meeting · Launch review', 'backfill is still blocking launch.'],
-      ['Document · Checklist', 'Priya owns the review.'],
-    ],
-  },
-  'customer-context': {
-    title: 'A customer, in context.',
-    label: 'People, commitments and open questions.',
-    rows: [
-      ['Customer email', 'Field-mapping confirmation delayed'],
+      ['Client email', 'Field-mapping confirmation delayed'],
       ['Team decision', 'Keep the CSV fallback'],
       ['Linked task', 'Pilot-export validation blocked'],
-      ['Before the call', 'Confirm the new date with Elena'],
+      ['Before the call', 'Confirm the new date with the client'],
     ],
   },
-  'task-board': {
-    title: 'Migration checklist',
-    label: 'A conversation becomes a proposed task.',
+  'audit-and-ops-firms': {
+    title: 'Point closed on the export.',
+    label: 'A conclusion, its reason and its sources.',
     rows: [
-      ['Owner', 'Priya Shah'],
-      ['Planned review', 'The 14th'],
-      ['Source', 'Slack · #acme-rollout'],
+      ['Meeting · Review call', 'Client walks through removed accounts'],
+      ['Email · Client', 'Updated access export attached'],
+      ['Document · Working notes', 'Export matches the request'],
     ],
   },
-  'onboarding-and-repeat-questions': {
-    title: 'The handoff starts here.',
-    label: 'Acme rollout · A new owner joins.',
+  'product-and-engineering': {
+    title: 'Pilot export',
+    label: 'A conversation proposes a task change.',
     rows: [
-      ['Current state', 'Implementation merged; backfill validation open.'],
-      ['Decision', 'Keep the old importer until validation passes.'],
-      ['Next owner', 'Priya owns the migration checklist.'],
-      ['Sources', 'Decision thread, review meeting and linked change.'],
+      ['Status', 'Blocked on validation'],
+      ['Planned date', 'Friday, moved from Thursday'],
+      ['Source', 'Customer email'],
     ],
   },
 } as const;
@@ -64,8 +55,8 @@ export function UseCasePreview({ useCase }: { useCase: UseCaseContent }) {
         </span>
         <p>{preview.label}</p>
       </div>
-      {useCase.slug === 'task-board' ? (
-        <blockquote>“Priya will own the migration checklist. Review on the 14th.”</blockquote>
+      {useCase.slug === 'product-and-engineering' ? (
+        <blockquote>“Friday works better for us.”</blockquote>
       ) : null}
       <dl className={styles.rows}>
         {preview.rows.map(([label, value]) => (
@@ -76,7 +67,8 @@ export function UseCasePreview({ useCase }: { useCase: UseCaseContent }) {
         ))}
       </dl>
       <div className={styles.foot}>
-        {useCase.slug === 'task-board' || useCase.slug === 'customer-context' ? (
+        {useCase.slug === 'product-and-engineering' ||
+        useCase.slug === 'consultancies-and-agencies' ? (
           <>
             <ArrowDown size={16} aria-hidden="true" /> Review suggested changes with their sources
           </>

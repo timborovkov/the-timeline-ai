@@ -263,19 +263,19 @@ function UseCaseOverview() {
       data-use-case-overview
     >
       <h2 id="use-case-overview-title" className={styles.chooserHeading}>
-        Where shared memory helps
+        Browse by role
       </h2>
       <div className={styles.audienceRail}>
         {USE_CASES.map((useCase) => (
           <Link href={useCase.route} key={useCase.route}>
-            <h3>{useCase.title}</h3>
-            <p>{useCase.cardBody}</p>
+            <h3>{useCase.cardTitle}</h3>
+            <p>{useCase.title}</p>
             <span aria-hidden="true">→</span>
           </Link>
         ))}
       </div>
       <Link href="/use-cases" className={styles.textLink}>
-        Explore use cases
+        See every role
       </Link>
     </section>
   );

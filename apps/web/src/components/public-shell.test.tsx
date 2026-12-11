@@ -112,7 +112,7 @@ describe('PublicShell', () => {
     expect(html).not.toContain('href="/features"');
     expect(html).not.toContain('href="/docs"');
     expect(html).toContain('Help &amp; setup');
-    expect(html).toContain('Customer calls');
+    expect(html).toContain('Audit and ops firms');
     expect(html).not.toContain('Notion · Native sync');
     expect(html).not.toContain('vs Day AI');
     expect(html).not.toContain('vs Folk');

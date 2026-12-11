@@ -45,7 +45,7 @@ describe('use-case and product-tour public documents', () => {
     expect(compact).not.toContain(`${SITE_URL}/features.md`);
     expect(full).toContain('Open a view when you need it');
     expect(full).not.toContain(`URL: ${SITE_URL}/features`);
-    expect(full).toContain(`URL: ${SITE_URL}/use-cases/customer-context`);
+    expect(full).toContain(`URL: ${SITE_URL}/use-cases/consultancies-and-agencies`);
     for (const retiredPath of [
       '/use-cases/work-record',
       '/use-cases/crm',

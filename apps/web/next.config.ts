@@ -23,7 +23,11 @@ const nextConfig: NextConfig = {
         { source: `${source}.md`, destination: `${destination}.md`, permanent: true },
       ]),
       { source: '/use-cases/work-record', destination: '/how-it-works', permanent: true },
-      { source: '/use-cases/crm', destination: '/use-cases/customer-context', permanent: true },
+      {
+        source: '/use-cases/crm',
+        destination: '/use-cases/consultancies-and-agencies',
+        permanent: true,
+      },
     ]);
   },
   images: {

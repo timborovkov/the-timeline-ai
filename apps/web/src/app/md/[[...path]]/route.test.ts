@@ -31,10 +31,10 @@ describe('public markdown twin route', () => {
 
   it('serves nested use-case and FAQ twins', async () => {
     process.env.AUTH_URL = 'https://thetimeline.cc';
-    const history = await getTwin(['use-cases', 'team-daily-log']);
+    const history = await getTwin(['use-cases', 'founders']);
     expect(history.status).toBe(200);
     const historyBody = await history.text();
-    expect(historyBody).toContain('# Catch up on what changed.');
+    expect(historyBody).toContain('# Where does the pilot stand?');
     expect(historyBody).toContain('do not record hours');
     expect(historyBody).not.toContain('# See what you worked on this week');
     expect(historyBody).not.toContain('## Direct answer');
@@ -71,8 +71,9 @@ describe('public markdown twin route', () => {
 
   it.each([
     [['features'], '/how-it-works.md'],
-    [['use-cases', 'work-history'], '/use-cases/team-daily-log.md'],
-    [['solutions', 'client-project-handoffs'], '/use-cases/onboarding-and-repeat-questions.md'],
+    [['use-cases', 'work-history'], '/use-cases/founders.md'],
+    [['use-cases', 'team-daily-log'], '/use-cases/founders.md'],
+    [['solutions', 'client-project-handoffs'], '/use-cases/consultancies-and-agencies.md'],
   ])(
     'redirects retired Markdown pages without keeping duplicate content: %j',
     async (path, destination) => {

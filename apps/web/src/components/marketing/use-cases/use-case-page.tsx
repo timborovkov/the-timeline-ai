@@ -66,6 +66,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
 
             <div className={styles.heroGrid}>
               <div className={styles.heroCopy}>
+                <p className={styles.eyebrow}>{useCase.eyebrow}</p>
                 <h1 className={styles.title}>{useCase.title}</h1>
                 <p className={styles.summary}>{useCase.summary}</p>
                 {useCase.problemLine ? (
@@ -210,7 +211,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
 
         <section className="border-t border-border">
           <MarketingContainer className={styles.section}>
-            <h2 className={`${heading.h2} text-2xl`}>Related use cases.</h2>
+            <h2 className={`${heading.h2} text-2xl`}>Other roles.</h2>
             <div className={styles.related}>
               {related.map((item) => (
                 <Link
@@ -221,7 +222,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
                   <h3 className={`${heading.cardTitle} text-xl`}>{item.cardTitle}</h3>
                   <p className="mt-3 text-sm leading-7 text-fg-muted">{item.cardBody}</p>
                   <span className="mt-6 inline-flex items-center gap-2 text-sm font-medium">
-                    Read the use case
+                    See this role
                     <ArrowRight
                       aria-hidden="true"
                       className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
@@ -235,7 +236,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
 
         <MarketingCtaBand
           title="Start with the work you want to keep."
-          body="Start with a source your team already uses. Keep the context, review proposed changes and build from there."
+          body="Connect one place your team already talks about the work, then ask where it stands."
         />
       </article>
     </main>

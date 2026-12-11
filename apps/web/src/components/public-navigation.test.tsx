@@ -111,7 +111,12 @@ describe('Header navigation', () => {
       expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(href);
     }
     await user.click(screen.getByText('Use cases'));
-    for (const name of ['Customer calls', 'Catching up', 'Decisions', 'Follow-ups', 'Handoffs']) {
+    for (const name of [
+      'Founders',
+      'Consultancies and agencies',
+      'Audit and ops firms',
+      'Product and engineering',
+    ]) {
       expect(screen.getByRole('link', { name }).getAttribute('href')).toMatch(/^\/use-cases\//);
     }
     await user.click(screen.getByText('Resources'));

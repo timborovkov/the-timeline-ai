@@ -9,10 +9,10 @@ const LEGACY_REDIRECTS = {
   '/docs': '/help',
   '/security': '/trust',
   '/record': HOW_IT_WORKS_ROUTE,
-  '/solutions/weekly-project-updates': USE_CASE_ROUTES.teamDailyLog,
+  '/solutions/weekly-project-updates': USE_CASE_ROUTES.founders,
   '/use-cases/work-record': '/how-it-works',
-  '/use-cases/crm': USE_CASE_ROUTES.customerContext,
-  '/solutions/crm-context-from-team-activity': USE_CASE_ROUTES.customerContext,
+  '/use-cases/crm': USE_CASE_ROUTES.consultancies,
+  '/solutions/crm-context-from-team-activity': USE_CASE_ROUTES.consultancies,
   ...Object.fromEntries(
     Object.entries(LEGACY_COMPARE_REDIRECTS).map(([slug, target]) => [`/compare/${slug}`, target]),
   ),

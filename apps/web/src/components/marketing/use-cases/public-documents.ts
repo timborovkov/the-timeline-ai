@@ -1,9 +1,7 @@
 import { moreLinkText } from '@/components/marketing/editorial-more';
 import { PRODUCT_TOUR } from '@/components/marketing/product-tour/content';
 import {
-  findUseCase,
   USE_CASE_HUB,
-  USE_CASE_JOB_GROUPS,
   USE_CASE_PROCESS_HEADINGS,
   USE_CASES,
   type UseCaseContent,
@@ -68,19 +66,11 @@ export const USE_CASE_PUBLIC_DOCUMENTS = definePublicDocuments('use-cases', [
           title: USE_CASE_HUB.directoryHeading,
           body: USE_CASE_HUB.directoryBody,
         },
-        ...USE_CASE_JOB_GROUPS.map((group) => ({
-          title: group.title,
-          body: '',
-          items: group.slugs.map((slug) => {
-            const useCase = findUseCase(slug);
-            if (!useCase) throw new Error(`Missing use case: ${slug}`);
-            return `${useCase.cardTitle}: ${useCase.cardBody}`;
-          }),
-          links: group.slugs.map((slug) => {
-            const useCase = findUseCase(slug);
-            if (!useCase) throw new Error(`Missing use case: ${slug}`);
-            return { label: useCase.navLabel, href: useCase.route };
-          }),
+        ...USE_CASES.map((useCase) => ({
+          title: useCase.cardTitle,
+          body: useCase.title,
+          items: [useCase.cardBody],
+          links: [{ label: useCase.navLabel, href: useCase.route }],
         })),
       ],
     },

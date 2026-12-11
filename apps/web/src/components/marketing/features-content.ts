@@ -1,12 +1,12 @@
 export const WORK_VIEWS = [
   {
     title: 'Task boards',
-    href: '/use-cases/task-board',
+    href: '/use-cases/product-and-engineering',
     body: 'See what’s open and follow tasks back to the work behind them.',
   },
   {
     title: 'Customer context',
-    href: '/use-cases/customer-context',
+    href: '/use-cases/consultancies-and-agencies',
     body: 'See customer commitments, delivery progress and open follow-ups together.',
   },
   {
@@ -42,7 +42,7 @@ export const FEATURE_GROUPS = [
       },
       {
         title: 'Daily updates',
-        href: '/use-cases/team-daily-log',
+        href: '/use-cases/founders',
         body: 'Review highlights and follow-ups from the activity you can see.',
       },
     ],

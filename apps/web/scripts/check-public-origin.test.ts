@@ -35,12 +35,12 @@ function fixture(responses: Record<string, Response> = {}) {
       case '/record':
         return redirect('/how-it-works');
       case '/solutions/weekly-project-updates':
-        return redirect('/use-cases/team-daily-log');
+        return redirect('/use-cases/founders');
       case '/use-cases/work-record':
         return redirect('/how-it-works');
       case '/use-cases/crm':
       case '/solutions/crm-context-from-team-activity':
-        return redirect('/use-cases/customer-context');
+        return redirect('/use-cases/consultancies-and-agencies');
       case '/compare/jira':
         return redirect('/integrations');
       default:

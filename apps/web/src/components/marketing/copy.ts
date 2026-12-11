@@ -31,14 +31,10 @@ export const FIRST_RUN_NOTE =
   'A linked Slack channel or Telegram group captures the conversation. Plain-text questions in a direct chat ask the agent; explicit notes and supported media can still be captured.';
 
 export const USE_CASE_NAV_ITEMS = [
-  { href: '/use-cases/team-daily-log', label: 'Catching up' },
-  { href: '/use-cases/communication-trail', label: 'Decisions' },
-  { href: '/use-cases/task-board', label: 'Follow-ups' },
-  {
-    href: '/use-cases/onboarding-and-repeat-questions',
-    label: 'Handoffs',
-  },
-  { href: '/use-cases/customer-context', label: 'Customer context' },
+  { href: '/use-cases/founders', label: 'Founders' },
+  { href: '/use-cases/consultancies-and-agencies', label: 'Consultancies and agencies' },
+  { href: '/use-cases/audit-and-ops-firms', label: 'Audit and ops firms' },
+  { href: '/use-cases/product-and-engineering', label: 'Product and engineering' },
 ] as const;
 
 export const COMPARE_NAV_ITEMS = [
