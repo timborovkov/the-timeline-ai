@@ -205,7 +205,7 @@ describe('LandingPage', () => {
     expect(hero?.querySelector('[data-agent-setup]')).toBe(prompts[0]);
     expect(prompts[0]?.querySelector('code')?.textContent).toBe(TIMELINE_AGENT_SETUP_COMMAND);
     expect(prompts[0]?.querySelector('button[aria-label="Copy setup command"]')).toBeTruthy();
-    expect(prompts[0]?.querySelectorAll('li')).toHaveLength(8);
+    expect(prompts[0]?.querySelectorAll('li')).toHaveLength(3);
     expect(hero?.querySelector('a[href="/product-tour"]')?.textContent).toBe('Take the tour');
     expect(hero?.querySelectorAll('[data-hero-flow-path="ingest"]')).toHaveLength(9);
   });
