@@ -70,7 +70,12 @@ revised mapping. In the answer, each citation takes keyboard focus to the corres
 source and highlights the pair.
 
 The pilot example keeps its source details visible alongside the answer on
-desktop and stacked on mobile. Numbered references match the visible source
+desktop and stacked on mobile. An “Ask on” control answers the same question as of
+each captured event, and “Replay the week” steps through them once. The server
+renders the latest answer; earlier moments mark later sources as not captured
+yet and show empty answer states as “Nothing yet”. Change highlights follow only
+a visitor's choice, never first paint, and reduced motion keeps the step change
+without the highlight. Numbered references match the visible source
 list. Genuine screenshots from other sample records are framed as separate
 product views. Alternate copy and screenshots on desktop, and stack them on
 phones. Put review guidance beside the relevant evidence and approval visuals.

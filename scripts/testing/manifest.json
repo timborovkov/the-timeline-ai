@@ -944,6 +944,9 @@
   "apps/web/src/components/marketing/first-run-path.test.tsx": {
     "group": "unit"
   },
+  "apps/web/src/components/marketing/home/rollout-replay.test.tsx": {
+    "group": "dom"
+  },
   "apps/web/src/components/marketing/home/timeline-flow-diagram.test.tsx": {
     "group": "dom"
   },

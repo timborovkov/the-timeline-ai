@@ -123,8 +123,10 @@
 }
 
 :root {
-  /* Public acquisition heading scale: homepage H1, guides, compare, use cases. */
+  /* Public acquisition heading scale: guides, compare, use cases. The homepage
+     opening is larger, so it uses a lighter display weight. */
   --public-h1-weight: 600;
+  --public-display-weight: 520;
   --public-h2-weight: 500;
   --public-card-heading-weight: 500;
 

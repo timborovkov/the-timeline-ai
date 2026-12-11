@@ -8,6 +8,7 @@ import {
   directoryHashOwnerId,
   directoryProviderList,
   filterAvailableProviders,
+  filterByDirectoryQuery,
   initialOpenProviderId,
   parseConnectionsLocation,
   providerRowStatus,
@@ -440,5 +441,15 @@ describe('connection directory helpers', () => {
         }),
       }),
     ).toEqual({ tab: 'sources', hash: 'linear' });
+  });
+});
+
+describe('filterByDirectoryQuery', () => {
+  it('matches search-only aliases without showing them', () => {
+    const rows = [
+      { id: 'timeline-mcp', label: 'Timeline MCP endpoint', searchAliases: ['Cursor'] },
+      { id: 'connected-agents', label: 'Connected agents' },
+    ];
+    expect(filterByDirectoryQuery(rows, 'cursor').map((row) => row.id)).toEqual(['timeline-mcp']);
   });
 });

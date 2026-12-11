@@ -36,7 +36,7 @@ export const PUBLIC_DEMO_STORY = {
         time: '11:40 AM',
         source: 'Slack / #pilot',
         shortSource: 'Slack',
-        title: 'Avery takes the mapping follow-up',
+        title: 'Avery offers to take the mapping follow-up',
         detail:
           'Avery offers to get the customer’s confirmation by Friday. The task now has a proposed owner and a due date, waiting for review.',
       },
@@ -77,7 +77,7 @@ export const PUBLIC_DEMO_STORY = {
         {
           type: 'Task',
           title: 'Confirm the field mapping',
-          detail: 'Avery · Due Friday',
+          detail: 'Proposed owner: Avery · Due Friday',
           state: 'Revised mapping received; not checked yet',
         },
       ],
@@ -87,7 +87,7 @@ export const PUBLIC_DEMO_STORY = {
         clients: ['Claude', 'Codex', 'Any MCP client'],
         question: 'Where does the pilot stand, and what still needs to happen?',
         answer:
-          'It stays on CSV import until the mapping is confirmed [01]. Avery took the follow-up [02]. The customer sent a revised mapping [03].',
+          'It stays on CSV import until the mapping is confirmed [01]. Avery offered to take the follow-up, pending review [02]. The customer sent a revised mapping [03].',
         conflict: 'A revised mapping is not a confirmed one. Check it before switching.',
       },
     },
