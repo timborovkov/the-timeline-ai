@@ -4,7 +4,7 @@ import { withSentryConfig } from '@sentry/nextjs/config';
 import type { NextConfig } from 'next';
 
 import { baseContentSecurityPolicy } from './src/lib/content-security-policy';
-import { PUBLIC_PAGE_REDIRECTS } from './src/lib/public-site/redirects';
+import { PUBLIC_REDIRECTS } from './src/lib/public-site/redirects';
 import {
   sensitiveLinkHeaders,
   sensitiveLinkHeaderSources,
@@ -17,14 +17,7 @@ const precompiledFixtures = process.env.E2E_PRECOMPILED === '1';
 const nextConfig: NextConfig = {
   ...(precompiledFixtures ? { distDir: '.next-e2e' } : { output: 'standalone' }),
   redirects() {
-    return Promise.resolve([
-      ...Object.entries(PUBLIC_PAGE_REDIRECTS).flatMap(([source, destination]) => [
-        { source, destination, permanent: true },
-        { source: `${source}.md`, destination: `${destination}.md`, permanent: true },
-      ]),
-      { source: '/use-cases/work-record', destination: '/how-it-works', permanent: true },
-      { source: '/use-cases/crm', destination: '/use-cases/customer-context', permanent: true },
-    ]);
+    return Promise.resolve([...PUBLIC_REDIRECTS]);
   },
   images: {
     localPatterns: [

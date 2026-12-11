@@ -545,9 +545,6 @@
   "apps/web/src/app/auth-route-states.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/app/compare/redirects.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/app/compare/route.test.tsx": {
     "group": "unit"
   },
@@ -562,9 +559,6 @@
   },
   "apps/web/src/app/help/support/page.test.tsx": {
     "group": "unit"
-  },
-  "apps/web/src/app/integrations/mcp/route.test.tsx": {
-    "group": "dom"
   },
   "apps/web/src/app/integrations/route.test.tsx": {
     "group": "dom"
@@ -624,9 +618,6 @@
     "group": "dom"
   },
   "apps/web/src/app/sitemap.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/app/solutions/redirects.test.ts": {
     "group": "unit"
   },
   "apps/web/src/app/terms/page.test.tsx": {
@@ -1463,6 +1454,9 @@
     "group": "unit"
   },
   "apps/web/src/lib/public-site/registry.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/public-site/redirects.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/public-site/structured-data.test.ts": {
