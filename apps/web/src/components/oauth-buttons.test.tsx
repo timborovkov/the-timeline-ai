@@ -5,22 +5,19 @@ import { afterEach, describe, it } from 'bun:test';
 await vi.mock(
   import.meta.resolve('@/app/actions/auth'),
   () => ({
-    signInWithGoogleAction: vi.fn(),
-    signInWithGitHubAction: vi.fn(),
+    signInWithOAuthProviderAction: vi.fn(),
   }),
   () => import('@/app/actions/auth'),
 );
 
 const { cleanup, render, screen } = await import('@testing-library/react');
-const { GitHubSignInButton } = await import('./github-button.js');
-const { GoogleSignInButton } = await import('./google-button.js');
-const { OAuthSignInButtons } = await import('./oauth-buttons.js');
+const { OAuthProviderButton, OAuthSignInButtons } = await import('./oauth-buttons.js');
 
 afterEach(cleanup);
 
-describe('GoogleSignInButton', () => {
+describe('OAuthProviderButton google', () => {
   it('uses the official G on a borderless white tile at or above the 12px type floor', () => {
-    render(<GoogleSignInButton callbackUrl="/app" />);
+    render(<OAuthProviderButton provider="google" callbackUrl="/app" />);
 
     const button = screen.getByRole('button', { name: 'Continue with Google' });
     expect(button.className).toContain('text-sm');
@@ -37,9 +34,9 @@ describe('GoogleSignInButton', () => {
   });
 });
 
-describe('GitHubSignInButton', () => {
+describe('OAuthProviderButton github', () => {
   it('uses the official Invertocat on a borderless white tile at or above the 12px type floor', () => {
-    render(<GitHubSignInButton callbackUrl="/app" />);
+    render(<OAuthProviderButton provider="github" callbackUrl="/app" />);
 
     const button = screen.getByRole('button', { name: 'Continue with GitHub' });
     expect(button.className).toContain('text-sm');
@@ -54,6 +51,22 @@ describe('GitHubSignInButton', () => {
     expect(logo?.getAttribute('aria-hidden')).toBe('true');
     expect(logo?.getAttribute('viewBox')).toBe('0 0 24 24');
     expect(logo?.getAttribute('fill')).toBe('#181717');
+  });
+});
+
+describe('OAuthProviderButton', () => {
+  it('submits the provider with the shared sign-in action', () => {
+    const { container } = render(
+      <OAuthProviderButton provider="github" callbackUrl="/app" inviteToken="invite-1" />,
+    );
+
+    const fields = Object.fromEntries(
+      [...container.querySelectorAll<HTMLInputElement>('input[type="hidden"]')].map((input) => [
+        input.name,
+        input.value,
+      ]),
+    );
+    expect(fields).toEqual({ provider: 'github', callbackUrl: '/app', inviteToken: 'invite-1' });
   });
 });
 

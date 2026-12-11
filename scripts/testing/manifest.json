@@ -818,9 +818,6 @@
   "apps/web/src/components/global-search-palette.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/google-button.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/components/help/support-form.test.tsx": {
     "group": "dom"
   },
@@ -988,6 +985,9 @@
   },
   "apps/web/src/components/nav-items.test.ts": {
     "group": "unit"
+  },
+  "apps/web/src/components/oauth-buttons.test.tsx": {
+    "group": "dom"
   },
   "apps/web/src/components/oauth-consent-form.test.tsx": {
     "group": "dom"

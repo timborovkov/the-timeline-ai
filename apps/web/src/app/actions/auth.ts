@@ -436,41 +436,41 @@ export async function signInAction(_prev: SignInState, formData: FormData): Prom
   });
 }
 
-async function signInWithOAuthProvider(
-  provider: 'github' | 'google',
-  formData: FormData,
-): Promise<void> {
-  const callbackUrl = safeCallbackUrl(
-    typeof formData.get('callbackUrl') === 'string'
-      ? (formData.get('callbackUrl') as string)
-      : undefined,
-  );
-  // If this OAuth signup is for an invite, stash the token in a signed
-  // cookie so the `createUser` event can skip the default solo-team
-  // creation. Without this the user ends up in two teams after the OAuth
-  // callback redirects to /accept-invite.
-  const inviteToken = formData.get('inviteToken');
-  if (typeof inviteToken === 'string' && inviteToken.length > 0 && inviteToken.length <= 256) {
-    const { setPendingInvite } = await import('@/lib/pending-invite');
-    await setPendingInvite(inviteToken);
-  }
-  await rememberSignupPlanIntent(
-    selectedPlanFromCallback(callbackUrl) ?? (await readSignupPlanIntent()),
-  );
-  // signIn() with a non-credentials provider throws NEXT_REDIRECT on success.
-  // Let it propagate; Next handles the response.
-  await signIn(provider, { redirectTo: callbackUrl });
+const OAUTH_SIGN_IN_OPERATIONS = {
+  github: 'sign_in_with_git_hub',
+  google: 'sign_in_with_google',
+} as const;
+
+export type OAuthSignInProvider = keyof typeof OAUTH_SIGN_IN_OPERATIONS;
+
+function oauthSignInProvider(value: FormDataEntryValue | null): OAuthSignInProvider | null {
+  return value === 'github' || value === 'google' ? value : null;
 }
 
-export async function signInWithGitHubAction(formData: FormData): Promise<void> {
-  return runSentryServerAction('sign_in_with_git_hub', async () => {
-    await signInWithOAuthProvider('github', formData);
-  });
-}
-
-export async function signInWithGoogleAction(formData: FormData): Promise<void> {
-  return runSentryServerAction('sign_in_with_google', async () => {
-    await signInWithOAuthProvider('google', formData);
+export async function signInWithOAuthProviderAction(formData: FormData): Promise<void> {
+  const provider = oauthSignInProvider(formData.get('provider'));
+  if (!provider) throw new Error('Unsupported sign-in provider');
+  return runSentryServerAction(OAUTH_SIGN_IN_OPERATIONS[provider], async () => {
+    const callbackUrl = safeCallbackUrl(
+      typeof formData.get('callbackUrl') === 'string'
+        ? (formData.get('callbackUrl') as string)
+        : undefined,
+    );
+    // If this OAuth signup is for an invite, stash the token in a signed
+    // cookie so the `createUser` event can skip the default solo-team
+    // creation. Without this the user ends up in two teams after the OAuth
+    // callback redirects to /accept-invite.
+    const inviteToken = formData.get('inviteToken');
+    if (typeof inviteToken === 'string' && inviteToken.length > 0 && inviteToken.length <= 256) {
+      const { setPendingInvite } = await import('@/lib/pending-invite');
+      await setPendingInvite(inviteToken);
+    }
+    await rememberSignupPlanIntent(
+      selectedPlanFromCallback(callbackUrl) ?? (await readSignupPlanIntent()),
+    );
+    // signIn() with a non-credentials provider throws NEXT_REDIRECT on success.
+    // Let it propagate; Next handles the response.
+    await signIn(provider, { redirectTo: callbackUrl });
   });
 }
 
