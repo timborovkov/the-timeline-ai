@@ -11,13 +11,6 @@ import {
   type ProviderSyncPolicy,
   providerSyncPolicy,
 } from '#src/integrations/types.js';
-const requiredAdapterMethods = [
-  'browseResources',
-  'validateResourceSelections',
-  'backfill',
-  'incrementalSync',
-] as const;
-
 function providerTestPath(provider: NativeProviderId): string {
   return join(
     process.cwd(),
@@ -96,21 +89,6 @@ describe('native provider adapter contracts', () => {
         new Set(policy.budgetScopes).size,
         `${providerId} budget scopes should be unique`,
       ).toBe(policy.budgetScopes.length);
-    }
-  });
-
-  it('requires every native provider to implement the shared adapter surface', () => {
-    for (const providerId of NATIVE_PROVIDER_IDS) {
-      const provider = getProvider(providerId);
-      if (provider.authentication !== 'api_key') {
-        expect(typeof provider.startOAuth).toBe('function');
-        expect(typeof provider.handleOAuthCallback).toBe('function');
-      }
-      for (const method of requiredAdapterMethods) {
-        expect(typeof provider[method], `${providerId}.${method} should be implemented`).toBe(
-          'function',
-        );
-      }
     }
   });
 

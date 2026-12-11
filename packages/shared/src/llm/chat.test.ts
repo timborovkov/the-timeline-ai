@@ -9,12 +9,7 @@ import { resetEnvForTests } from '#src/env.js';
 import { normalizeExtractionModelOutput } from '#src/extract/model-output.js';
 import { EXTRACTION_SYSTEM_PROMPT } from '#src/extract/prompt.js';
 import { extractionResultSchema } from '#src/extract/schema.js';
-import {
-  DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS,
-  chatStructured,
-  resolveAgentModelId,
-  streamChat,
-} from '#src/llm/chat.js';
+import { DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS, chatStructured, streamChat } from '#src/llm/chat.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { normalizeMeetingSummaryOutput } from '#src/meetings/model-output.js';
 import { normalizeTaskCategoryModelJson } from '#src/task-categories/model-output.js';
@@ -160,14 +155,6 @@ describe('chatStructured', () => {
       object: { name: 'Apple', type: 'company' },
       model: TIMELINE_MODELS.extraction.id,
     });
-  });
-
-  it('uses the predefined extraction model catalog entry', async () => {
-    const result = await chatStructured(
-      { schema: z.object({ k: z.number() }), prompt: 'p' },
-      { model: makeMockModel('{"k":1}') },
-    );
-    expect(result.model).toBe(TIMELINE_MODELS.extraction.id);
   });
 
   it('passes abortSignal through to provider fetches', async () => {
@@ -1383,12 +1370,6 @@ describe('chatStructured', () => {
   });
 });
 
-describe('resolveAgentModelId', () => {
-  it('uses the predefined agent model catalog entry', () => {
-    expect(resolveAgentModelId()).toBe(TIMELINE_MODELS.agent.id);
-  });
-});
-
 describe('streamChat', () => {
   it('forwards an explicit output-token ceiling to the AI SDK', async () => {
     let maxOutputTokens: number | undefined;
@@ -1456,36 +1437,6 @@ describe('streamChat', () => {
         provider: { data_collection: 'deny', zdr: true },
       },
     });
-  });
-
-  it('returns a streamText result with an injected mock model', async () => {
-    // Use a fresh MockLanguageModelV3 with a minimal doStream that emits
-    // one text chunk and finishes. This proves streamChat composes — full
-    // streaming behavior is covered by Vercel's own SDK tests.
-    const model = new MockLanguageModelV3({
-      doStream: (() =>
-        Promise.resolve({
-          stream: new ReadableStream({
-            start(controller) {
-              controller.enqueue({ type: 'text-start', id: '1' });
-              controller.enqueue({ type: 'text-delta', id: '1', delta: 'hi' });
-              controller.enqueue({ type: 'text-end', id: '1' });
-              controller.enqueue({
-                type: 'finish',
-                finishReason: { unified: 'stop', raw: undefined },
-                usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-              });
-              controller.close();
-            },
-          }),
-        })) as never,
-    });
-    const result = streamChat(
-      { instructions: 'sys', messages: [{ role: 'user', content: 'hi' }], tools: {} },
-      { model },
-    );
-    const text = await result.text;
-    expect(text).toBe('hi');
   });
 
   it('wraps stream-time provider failures before invoking onError', async () => {

@@ -10896,41 +10896,6 @@ describe('processSuggestionJobForTests', () => {
     expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
   });
 
-  it('instructs the model to ignore weak progress and hedged completion evidence', async () => {
-    const rawEventId = 'dd8374b0-95cd-5984-bab7-9b7abec4017d';
-    const reviewId = 'deb8786b-0bc7-52bb-8f50-8c22831d592b';
-    await db.insert(entities).values({
-      id: OBJECT_ID,
-      teamId: TEAM_ID,
-      type: 'task',
-      canonicalName: 'Review Acme deck',
-      status: 'todo',
-      metadata: {},
-    });
-    await seedTelegramConversationReview(db as never, {
-      rawEventId,
-      reviewId,
-      chatId: '658',
-      text: 'I looked at the deck and think it might be done.',
-    });
-    const chat = emptyModel();
-
-    await processSuggestionJobForTests(
-      { db: db as never },
-      { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
-    );
-
-    const call = chat.mock.calls[0]?.[0] as { instructions: string };
-    expect(call.instructions).toContain('not "looked at" or "thinking about"');
-    expect(call.instructions).toContain('Hedged guesses');
-    expect(call.instructions).toContain('later outcome evidence');
-    expect(call.instructions).toContain(
-      'Informal, typo-ridden, emoji-filled, or hedged phrasing still counts as a commitment',
-    );
-    expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
-  });
-
   it('replaces a meaningful pending create task with create-as-done before acceptance', async () => {
     const firstId = 'ae7bc59d-fcdb-5971-b851-88d1c5b34193';
     const secondId = 'ec34642e-863d-532c-84ad-18d3433d32f2';

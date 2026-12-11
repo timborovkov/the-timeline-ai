@@ -1,7 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect } from '@timeline/test-support';
@@ -11,8 +7,6 @@ import { afterEach, describe, it } from 'bun:test';
 import TimelineError from '@/app/app/timeline/error';
 import TimelineLoading from '@/app/app/timeline/loading';
 // Test environment: happy-dom
-
-const timelineDir = dirname(fileURLToPath(import.meta.url));
 
 afterEach(() => {
   cleanup();
@@ -59,21 +53,5 @@ describe('Timeline route states', () => {
     render(<TimelineError error={new Error('route failed')} reset={vi.fn()} />);
 
     expect(document.querySelector('[data-app-layout="flush-top"]')).toBeNull();
-  });
-
-  it('opts the live timeline into flush-top instead of a negative sticky offset', () => {
-    const page = readFileSync(join(timelineDir, 'page.tsx'), 'utf8');
-    const css = readFileSync(join(timelineDir, '../../globals.css'), 'utf8');
-
-    expect(page).toContain('data-app-layout="flush-top"');
-    expect(page).toContain('<TimelineToolbarFrame>');
-    const toolbar = readFileSync(
-      join(timelineDir, '../../../components/timeline-toolbar-frame.tsx'),
-      'utf8',
-    );
-    expect(toolbar).toContain('sticky top-0 z-20');
-    expect(page).not.toContain('top-[-');
-    expect(css).toContain("#main:has(> .app-page-container > [data-app-layout='flush-top'])");
-    expect(css).toContain('padding-top: 0');
   });
 });

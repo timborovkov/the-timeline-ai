@@ -115,14 +115,3 @@ export const CAPTURE_SURFACES = [
     featured: false,
   },
 ] as const satisfies readonly CaptureSurfaceContent[];
-
-export const CAPTURE_SURFACE_SUMMARY = {
-  canonicalPath: '/integrations',
-  surfaces: CAPTURE_SURFACES.map(({ id, name, category, captured, boundary }) => ({
-    id,
-    name,
-    category,
-    captured,
-    boundary,
-  })),
-} as const;

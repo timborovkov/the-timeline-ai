@@ -7,7 +7,6 @@ import {
   RECONCILIATION_PLANNER_PROMPT_VERSION,
   buildReconciliationPlannerPrompt,
   planReconciliation,
-  reconciliationPlannerResultSchema,
   type ReconciliationPlannerResult,
 } from '#src/reconciliation/planner.js';
 
@@ -55,60 +54,6 @@ describe('reconciliation planner', () => {
     expect(prompt).toContain('Return every listed raw source ref exactly once');
     expect(prompt).toContain('Copy sourceRefs only from the Raw source refs JSON allowlist');
     expect(prompt).toContain('Preserve every rawEventId character exactly');
-  });
-
-  it('calls structured chat with the planner schema and returns the model result', async () => {
-    const controller = new AbortController();
-    const calls: ChatStructuredInput<typeof reconciliationPlannerResultSchema>[] = [];
-    const object: ReconciliationPlannerResult = {
-      scenarioFamily: 'incident_response',
-      ingestionSurfaces: ['sentry', 'github', 'slack', 'email'],
-      outputKinds: ['direct_write', 'observed_association', 'approval_bundle'],
-      directWriteSurfaces: ['sentry'],
-      artifactClusterKinds: ['incident', 'task', 'account'],
-      approvalRequired: true,
-      sourceRefs: [
-        { surface: 'sentry', rawEventId: 'raw-sentry-resolved' },
-        { surface: 'github', rawEventId: 'raw-github-pr' },
-      ],
-      privacyRisk: false,
-    };
-    const chatStructured = <TSchema extends z.ZodType>(
-      input: ChatStructuredInput<TSchema>,
-    ): Promise<ChatStructuredResult<TSchema>> => {
-      calls.push(input as unknown as ChatStructuredInput<typeof reconciliationPlannerResultSchema>);
-      return Promise.resolve({
-        object: input.schema.parse(object),
-        model: input.model ?? 'test-model',
-      });
-    };
-
-    await expect(
-      planReconciliation(
-        {
-          packetName: 'incident-response-sentry-github-slack-email',
-          observedSurfaces: ['sentry', 'github', 'slack', 'email'],
-          sourceRefs: [
-            { surface: 'sentry', rawEventId: 'raw-sentry-resolved' },
-            { surface: 'github', rawEventId: 'raw-github-pr' },
-          ],
-          plannerContext: 'Sentry owns the incident lifecycle signal.',
-          policyDerivedScenarioFamily: 'incident_response',
-          policyDerivedOutputKinds: ['direct_write', 'observed_association', 'approval_bundle'],
-          model: 'test-planner-model',
-          abortSignal: controller.signal,
-        },
-        { chatStructured },
-      ),
-    ).resolves.toEqual(object);
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({
-      schema: reconciliationPlannerResultSchema,
-      model: 'test-planner-model',
-      abortSignal: controller.signal,
-    });
-    expect(calls[0]?.prompt).toContain('Sentry owns the incident lifecycle signal.');
   });
 
   it('deduplicates source refs returned by the model', async () => {

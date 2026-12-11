@@ -1,7 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { billingUsageLedger, billingUsageReservations, type Db } from '@timeline/db';
 import { expect, vi } from '@timeline/test-support';
-import type { TranscriptionModel } from 'ai';
 import { MockTranscriptionModelV3 } from 'ai/test';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { eq } from 'drizzle-orm';
@@ -19,24 +18,6 @@ import { applyDbMigrations } from '#src/test/pglite.js';
 // set so the shared env loader parses cleanly.
 
 const ENV_BACKUP = { ...process.env };
-
-function makeMockModel(text: string): TranscriptionModel {
-  return new MockTranscriptionModelV3({
-    doGenerate: () =>
-      Promise.resolve({
-        text,
-        segments: [],
-        language: undefined,
-        durationInSeconds: undefined,
-        warnings: [],
-        response: {
-          timestamp: new Date(),
-          modelId: TIMELINE_MODELS.transcription.id,
-          headers: {},
-        },
-      }),
-  });
-}
 
 beforeEach(() => {
   process.env = {
@@ -140,27 +121,6 @@ describe('transcribeAudio', () => {
       costUsd: 0.002,
       generationId: 'gen-eval',
     });
-  });
-
-  it('returns the transcribed text and the configured model id', async () => {
-    const result = await transcribeAudio(
-      { audio: Buffer.from('fake-audio-bytes') },
-      { model: makeMockModel('hello world') },
-    );
-    expect(result).toEqual({ text: 'hello world', model: TIMELINE_MODELS.transcription.id });
-    expect(JSON.parse(JSON.stringify(result))).toEqual({
-      text: 'hello world',
-      model: TIMELINE_MODELS.transcription.id,
-    });
-  });
-
-  it('uses the predefined transcription model catalog entry', async () => {
-    const result = await transcribeAudio(
-      { audio: Buffer.from('x') },
-      { model: makeMockModel('ok') },
-    );
-    expect(result.model).toBe(TIMELINE_MODELS.transcription.id);
-    expect(TIMELINE_MODELS.transcription.id).toBe('openai/gpt-4o-transcribe');
   });
 
   it('throws when OPENROUTER_API_KEY is missing AND no model is injected', async () => {

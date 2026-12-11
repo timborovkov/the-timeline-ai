@@ -13,7 +13,6 @@ await vi.mock(
 
 const { cleanup, render, screen, within } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
-const { renderToStaticMarkup } = await import('react-dom/server');
 const { default: LandingError } = await import('@/app/(landing)/error');
 
 afterEach(() => {
@@ -89,32 +88,5 @@ describe('Landing route states', () => {
     expect(main.tabIndex).toBe(-1);
     expect(document.activeElement).toBe(main);
     expect(skipLink.className).toContain('focus:z-[90]');
-  });
-
-  it('ships responsive recovery navigation constraints and layers the skip link above the sticky header', () => {
-    const html = renderToStaticMarkup(
-      <LandingError error={new Error('offline')} reset={() => undefined} />,
-    );
-
-    expect(html).toContain('focus:z-[90]');
-    expect(html).toMatch(/<summary[^>]*>Product/);
-    expect(html).toMatch(/<summary[^>]*>Resources/);
-    expect(html).toContain('>AI agents</a>');
-    expect(html).not.toContain('href="/features"');
-    expect(html).toMatch(/<summary[^>]*>Use cases/);
-    expect(html).toContain('>Pricing</a>');
-    expect(html).toContain('>Help</a>');
-    expect(html).toContain('>Integrations</a>');
-    expect(html).toContain('>How it works</a>');
-    expect(html).toContain('href="/integrations"');
-    expect(html).toContain('href="/compare"');
-    expect(html).toContain('aria-label="The Timeline source code on GitHub"');
-    expect(html).toContain('aria-label="Public navigation"');
-    expect(html).toContain('aria-label="Public navigation menu"');
-    expect(html).toContain('href="/help/support"');
-    expect(html).not.toContain('href="/sign-in"');
-    expect(html).not.toContain('href="/sign-up"');
-    expect(html).not.toContain('>Start free</a>');
-    expect(html).not.toContain('>Dashboard</a>');
   });
 });

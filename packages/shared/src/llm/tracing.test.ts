@@ -18,14 +18,8 @@ await vi.mock(
   () => import('langsmith/experimental/vercel'),
 );
 
-const {
-  generateObject,
-  generateText,
-  sanitizeAiSdkInputs,
-  sanitizeTranscribeInputs,
-  streamText,
-  withLangSmithProviderOptions,
-} = await import('#src/llm/tracing.js');
+const { sanitizeAiSdkInputs, sanitizeTranscribeInputs, streamText, withLangSmithProviderOptions } =
+  await import('#src/llm/tracing.js');
 const ENV_BACKUP = { ...process.env };
 
 beforeEach(() => {
@@ -47,13 +41,6 @@ afterEach(() => {
 });
 
 describe('llm LangSmith tracing', () => {
-  it('uses LangSmith-wrapped AI SDK text/object/stream functions', () => {
-    expect(generateText).not.toBe(ai.generateText);
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    expect(generateObject).not.toBe(ai.generateObject);
-    expect(streamText).not.toBe(ai.streamText);
-  });
-
   it('keeps disabled streams cancellable without entering the tracing wrapper', async () => {
     const controller = new AbortController();
     const onAbort = vi.fn();

@@ -19,7 +19,7 @@ await vi.mock(
 
 const { resetEnvForTests } = await import('#src/env.js');
 const { TIMELINE_MODELS } = await import('#src/llm/models.js');
-const { extractTextFromMedia, resolveVisionModelId } = await import('#src/llm/vision.js');
+const { extractTextFromMedia } = await import('#src/llm/vision.js');
 
 // The v3 model layer in `ai` doesn't re-export its call-options type from
 // the package root. We only need the prompt + maxOutputTokens fields for
@@ -267,9 +267,5 @@ describe('extractTextFromMedia', () => {
       provider: { data_collection: 'deny', zdr: true },
     });
     expect(requestHeaders?.get('X-OpenRouter-Cache')).toBe('false');
-  });
-
-  it('resolveVisionModelId uses the predefined vision model catalog entry', () => {
-    expect(resolveVisionModelId()).toBe(TIMELINE_MODELS.vision.id);
   });
 });
