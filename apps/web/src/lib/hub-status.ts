@@ -104,7 +104,7 @@ export type HomeOpenObjectCounts = Record<HomeOpenObjectType, number>;
 const HOME_OPEN_OBJECT_EXCLUDED_STATUSES: Record<HomeOpenObjectType, readonly string[]> = {
   task: TASK_OPEN_STATUSES_EXCLUDED,
   follow_up: TASK_OPEN_STATUSES_EXCLUDED,
-  project: ['shipped', 'cancelled', 'canceled', 'done'],
+  project: TASK_OPEN_STATUSES_EXCLUDED,
   deal: ['won', 'lost', 'cancelled', 'canceled'],
   person: ['archived'],
   company: ['archived'],

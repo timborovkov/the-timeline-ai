@@ -135,6 +135,11 @@ function validPlainDate(value: string): Temporal.PlainDate | null {
   }
 }
 
+/** `YYYY-MM-DD` shape check only; use parse helpers for calendar validity. */
+export function isLocalDateString(value: string): boolean {
+  return LOCAL_DATE_PATTERN.test(value);
+}
+
 export function dateOnlyDueDateKey(value: string): string | null {
   if (LOCAL_DATE_PATTERN.test(value)) return value;
   // Date-only deadlines are also stored as UTC midnight.
