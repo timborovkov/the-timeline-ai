@@ -3,6 +3,7 @@ import { afterEach, describe, it } from 'bun:test';
 
 import {
   allowsMissingFirecrawlApiKey,
+  appUrl,
   getEnv,
   isAllowedDocumentExtractProcessEnvKey,
   isFirecrawlConfigured,
@@ -880,5 +881,31 @@ describe('isAllowedDocumentExtractProcessEnvKey', () => {
     expect(isAllowedDocumentExtractProcessEnvKey('AUTH_SECRET')).toBe(false);
     expect(isAllowedDocumentExtractProcessEnvKey('RAILPACK_FUTURE_SECRET')).toBe(false);
     expect(isAllowedDocumentExtractProcessEnvKey('BUN_FUTURE_SECRET')).toBe(false);
+  });
+});
+
+describe('appUrl', () => {
+  it('joins paths onto AUTH_URL without doubled slashes', () => {
+    setBaseEnv({ AUTH_URL: 'https://app.example.test/', NEXTAUTH_URL: undefined });
+    expect(appUrl('/app/usage')).toBe('https://app.example.test/app/usage');
+    expect(appUrl()).toBe('https://app.example.test');
+  });
+
+  it('accepts the NEXTAUTH_URL alias', () => {
+    setBaseEnv({ AUTH_URL: undefined, NEXTAUTH_URL: 'https://legacy.example.test' });
+    expect(appUrl('/x')).toBe('https://legacy.example.test/x');
+  });
+
+  it('uses the development default outside production and the hosted origin in production', () => {
+    setBaseEnv({ AUTH_URL: undefined, NEXTAUTH_URL: undefined, NODE_ENV: 'development' });
+    expect(appUrl('/x')).toBe('http://localhost:3000/x');
+    setExtractProductionEnv();
+    expect(appUrl('/x')).toBe('https://thetimeline.cc/x');
+    setExtractProductionEnv({
+      WORKER_MODE: undefined,
+      AUTH_SECRET: 'a'.repeat(32),
+      AUTH_URL: 'http://localhost:3000',
+    });
+    expect(appUrl('/x')).toBe('http://localhost:3000/x');
   });
 });

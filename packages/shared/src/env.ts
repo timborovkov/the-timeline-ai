@@ -908,10 +908,12 @@ export function isFirecrawlConfigured(
 }
 
 let _env: Env | undefined;
+let _authUrlConfigured = false;
 
 export function getEnv(): Env {
   if (_env) return _env;
-  const parsed = schema.safeParse(applyAuthAliases(process.env));
+  const raw = applyAuthAliases(process.env);
+  const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((i) => `  - ${i.path.join('.')}: ${i.message}`)
@@ -919,6 +921,7 @@ export function getEnv(): Env {
     throw new Error(`Invalid environment variables:\n${issues}`);
   }
   _env = parsed.data;
+  _authUrlConfigured = raw.AUTH_URL !== undefined;
   return _env;
 }
 
@@ -928,6 +931,22 @@ export function getEnv(): Env {
  */
 export function resetEnvForTests(): void {
   _env = undefined;
+  _authUrlConfigured = false;
+}
+
+const HOSTED_APP_ORIGIN = 'https://thetimeline.cc';
+
+/**
+ * Absolute app URL for links leaving the request (emails, OAuth redirects,
+ * webhooks). AUTH_URL's schema default is a development origin, so a
+ * production process without AUTH_URL links to the hosted origin instead of
+ * localhost.
+ */
+export function appUrl(path = ''): string {
+  const env = getEnv();
+  const origin =
+    !_authUrlConfigured && env.NODE_ENV === 'production' ? HOSTED_APP_ORIGIN : env.AUTH_URL;
+  return `${origin.replace(/\/+$/u, '')}${path}`;
 }
 
 /**
