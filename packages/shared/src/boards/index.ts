@@ -52,7 +52,6 @@ import {
   visibleImportSources,
   type ImportSource,
 } from '#src/integrations/import-sources.js';
-import { childLogger } from '#src/logger.js';
 import { StaleWorkspaceStateError } from '#src/mutation-errors.js';
 import type {
   ActorKind,
@@ -67,7 +66,7 @@ import {
   buildDirectWriteSourceContext as buildBoardDirectWriteSourceContext,
   directWriteSourceEnvelope,
 } from '#src/reconciliation/direct-write-source.js';
-import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
+import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
 import { stableSha256Digest } from '#src/reconciliation/stable-digest.js';
 import { likePattern } from '#src/sql-like.js';
 import {
@@ -87,7 +86,6 @@ const BOARD_ITEM_QUERY_LIMIT_MAX = 50_000;
 const BOARD_DIRECT_WRITE_RUN_VERSION = 'board-direct-write-2026-06';
 const BOARD_DIRECT_WRITE_PLANNER_VERSION = 'board-direct-write-planner-2026-06';
 const BOARD_DIRECT_WRITE_SOURCE_SNAPSHOT_VERSION = 'board-direct-write-source-snapshot-2026-06';
-const reconciliationLog = childLogger('boards:reconciliation');
 
 export type BoardTemplateKind = (typeof BOARD_TEMPLATE_KINDS)[number];
 export type { BoardLaneKind };
@@ -663,19 +661,12 @@ async function normalizeBoardSystemRawEventEvidence(input: {
   teamId: string;
   rawEventId: string | null | undefined;
 }): Promise<void> {
-  if (!input.rawEventId) return;
-  try {
-    await normalizeRawEventsToEvidence({
-      db: input.db,
-      teamId: input.teamId,
-      rawEventIds: [input.rawEventId],
-    });
-  } catch (err) {
-    reconciliationLog.warn(
-      { err, teamId: input.teamId, rawEventId: input.rawEventId },
-      'board system raw event reconciliation evidence normalization failed',
-    );
-  }
+  await normalizeRawEventsToEvidenceBestEffort({
+    db: input.db,
+    teamId: input.teamId,
+    rawEventIds: [input.rawEventId],
+    source: 'boards',
+  });
 }
 
 async function createBoardSystemRawEvent(input: {

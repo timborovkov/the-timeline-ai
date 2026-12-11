@@ -157,7 +157,7 @@ import {
   buildDirectWriteSourceContext as buildObjectDirectWriteSourceContext,
   directWriteSourceEnvelope,
 } from '#src/reconciliation/direct-write-source.js';
-import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
+import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
 import { likeMentionCondition, likePattern, textMentionsAnyValue } from '#src/sql-like.js';
 import {
   readTaskCategoryFilterRefreshState,
@@ -247,7 +247,6 @@ export { mentionInsertToken, type MentionMember } from '#src/objects/mentions.js
 
 const embedLog = childLogger('objects:embed');
 const summaryRefreshLog = childLogger('objects:summary-refresh');
-const reconciliationLog = childLogger('objects:reconciliation');
 const OBJECT_QUERY_LIMIT_MAX = 50_000;
 const NOTIFICATION_QUERY_LIMIT_MAX = 50_000;
 const OBJECT_DIRECT_WRITE_RUN_VERSION = 'object-direct-write-2026-06';
@@ -432,19 +431,12 @@ async function normalizeSystemRawEventEvidence(input: {
   teamId: string;
   rawEventId: string | null | undefined;
 }): Promise<void> {
-  if (!input.rawEventId) return;
-  try {
-    await normalizeRawEventsToEvidence({
-      db: input.db,
-      teamId: input.teamId,
-      rawEventIds: [input.rawEventId],
-    });
-  } catch (err) {
-    reconciliationLog.warn(
-      { err, teamId: input.teamId, rawEventId: input.rawEventId },
-      'system raw event reconciliation evidence normalization failed',
-    );
-  }
+  await normalizeRawEventsToEvidenceBestEffort({
+    db: input.db,
+    teamId: input.teamId,
+    rawEventIds: [input.rawEventId],
+    source: 'objects',
+  });
 }
 
 async function emitObjectDirectWriteOutput(input: {

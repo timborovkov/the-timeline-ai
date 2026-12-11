@@ -10,7 +10,11 @@ import { reconcileLinkArtifactsForRawEvent } from '#src/conversational/link-arti
 import { type TimelineEventClass } from '#src/event-class.js';
 import { childLogger } from '#src/logger.js';
 import { enqueueEmbedJob, enqueueExtractJob, enqueueSuggestionJob } from '#src/queue/queues.js';
-import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
+import {
+  enqueueRawEventEnrichment,
+  markEnrichmentEnqueueFailure,
+} from '#src/raw-events/enrichment-enqueue.js';
+import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
 import { inlineSourceSnapshotMetadata } from '#src/reconciliation/source-snapshot.js';
 
 const log = childLogger('ingest-webhooks');
@@ -242,7 +246,12 @@ async function processAcceptedIngestEvent(input: {
   enqueue?: IngestEvidenceEnqueue;
   queueUnavailable?: unknown;
 }): Promise<{ evidenceIds: string[]; billingDeferred: boolean; proposalsEnqueued: boolean }> {
-  const evidenceIds = await normalizeRawEventEvidence(input.db, input.event);
+  const evidenceIds = await normalizeRawEventsToEvidenceBestEffort({
+    db: input.db,
+    teamId: input.event.teamId,
+    rawEventIds: [input.event.id],
+    source: 'ingest_webhook',
+  });
   await reconcileIngestWebhookLinks(input.db, input.event, input.contentText, input.receivedAt);
   const processing = await enqueueIngestProcessing({
     db: input.db,
@@ -253,25 +262,6 @@ async function processAcceptedIngestEvent(input: {
     ...(input.queueUnavailable !== undefined ? { queueUnavailable: input.queueUnavailable } : {}),
   });
   return { evidenceIds, ...processing };
-}
-
-async function normalizeRawEventEvidence(
-  db: Db,
-  event: { id: string; teamId: string },
-): Promise<string[]> {
-  try {
-    return await normalizeRawEventsToEvidence({
-      db,
-      teamId: event.teamId,
-      rawEventIds: [event.id],
-    });
-  } catch (err) {
-    log.warn(
-      { err, teamId: event.teamId, rawEventId: event.id },
-      'ingest webhook reconciliation evidence normalization failed',
-    );
-    return [];
-  }
 }
 
 async function reconcileIngestWebhookLinks(
@@ -325,7 +315,7 @@ async function enqueueIngestProcessing(input: {
   });
   if (!admitted) return { billingDeferred: true, proposalsEnqueued: false };
   if (input.queueUnavailable !== undefined) {
-    await markProcessingFailure(input.db, input.event.id, 'queue', input.queueUnavailable);
+    await markEnrichmentEnqueueFailure(input.db, input.event.id, 'queue', input.queueUnavailable);
     return { billingDeferred: false, proposalsEnqueued: false };
   }
 
@@ -334,56 +324,25 @@ async function enqueueIngestProcessing(input: {
     try {
       enqueue = defaultEnqueue();
     } catch (err) {
-      await markProcessingFailure(input.db, input.event.id, 'queue', err);
+      await markEnrichmentEnqueueFailure(input.db, input.event.id, 'queue', err);
       return { billingDeferred: false, proposalsEnqueued: false };
     }
   }
 
-  const jobs: Promise<void>[] = [
-    enqueue
-      .enqueueExtractJob({ rawEventId: input.event.id, teamId: input.event.teamId })
-      .catch((err: unknown) => markProcessingFailure(input.db, input.event.id, 'extraction', err)),
-    enqueue
-      .enqueueEmbedJob({ rawEventId: input.event.id, teamId: input.event.teamId })
-      .catch((err: unknown) => markProcessingFailure(input.db, input.event.id, 'embedding', err)),
-  ];
-  let proposalsEnqueued = false;
-  if (input.proposalGenerationEnabled) {
-    jobs.push(
-      enqueue
-        .enqueueSuggestionJob({ rawEventId: input.event.id, teamId: input.event.teamId })
-        .then(() => {
-          proposalsEnqueued = true;
-        })
-        .catch((err: unknown) =>
-          markProcessingFailure(input.db, input.event.id, 'suggestions', err),
-        ),
-    );
-  }
-  await Promise.all(jobs);
-  return { billingDeferred: false, proposalsEnqueued };
-}
-
-async function markProcessingFailure(
-  db: Db,
-  rawEventId: string,
-  stage: 'queue' | 'extraction' | 'embedding' | 'suggestions',
-  err: unknown,
-): Promise<void> {
-  log.error({ err, rawEventId, stage }, 'ingest webhook processing enqueue failed');
-  const patch = JSON.stringify({
-    [`${stage}_failed_at`]: new Date().toISOString(),
-    [`${stage}_error`]: `enqueue failed: ${
-      err instanceof Error ? err.message.slice(0, 480) : 'unknown'
-    }`,
-  });
-  await db
-    .update(rawEvents)
-    .set({
-      sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
-    })
-    .where(sql`${rawEvents.id} = ${rawEventId}`)
-    .catch((markErr: unknown) => {
-      log.error({ err: markErr, rawEventId, stage }, 'failed to mark ingest webhook failure');
-    });
+  const queue = enqueue;
+  const outcomes = await enqueueRawEventEnrichment(
+    {
+      db: input.db,
+      extract: { enqueueExtract: (ref) => queue.enqueueExtractJob(ref) },
+      embed: { enqueueEmbed: (ref) => queue.enqueueEmbedJob(ref) },
+      suggestions: {
+        async enqueueSuggestion(ref) {
+          await queue.enqueueSuggestionJob(ref);
+        },
+      },
+    },
+    { rawEventId: input.event.id, teamId: input.event.teamId },
+    { suggestions: input.proposalGenerationEnabled },
+  );
+  return { billingDeferred: false, proposalsEnqueued: outcomes.suggestions === 'enqueued' };
 }

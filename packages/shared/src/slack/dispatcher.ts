@@ -48,7 +48,13 @@ import {
 } from '#src/meetings/quick-capture.js';
 import { detectMeetingPlatform } from '#src/meetings/scope.js';
 import { activeWorkspaceCondition, assertActivePrincipal } from '#src/platform-admin/runtime.js';
-import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
+import {
+  admitAndEnqueueRawEventEnrichment,
+  type EmbedEnqueueDeps,
+  type ExtractEnqueueDeps,
+  type SuggestionEnqueueDeps,
+} from '#src/raw-events/enrichment-enqueue.js';
+import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
 import { inlineSourceSnapshotMetadata } from '#src/reconciliation/source-snapshot.js';
 import { getRedisConnection } from '#src/redis/connection.js';
 import {
@@ -118,9 +124,9 @@ export interface SlackIngestDeps {
     upload(input: { key: string; body: Buffer; contentType: string }): Promise<void>;
     enqueueExtract(input: { documentVersionId: string; teamId: string }): Promise<void>;
   };
-  extract?: { enqueueExtract(input: { rawEventId: string; teamId: string }): Promise<void> };
-  embed?: { enqueueEmbed(input: { rawEventId: string; teamId: string }): Promise<void> };
-  suggestions?: { enqueueSuggestion(input: { rawEventId: string; teamId: string }): Promise<void> };
+  extract?: ExtractEnqueueDeps;
+  embed?: EmbedEnqueueDeps;
+  suggestions?: SuggestionEnqueueDeps;
 }
 
 function definedString(value: string | undefined): string | null {
@@ -1457,14 +1463,12 @@ async function normalizeRawEventEvidence(
   db: Db,
   row: { id: string; teamId: string },
 ): Promise<void> {
-  try {
-    await normalizeRawEventsToEvidence({ db, teamId: row.teamId, rawEventIds: [row.id] });
-  } catch (err) {
-    log.warn(
-      { err, teamId: row.teamId, rawEventId: row.id },
-      'slack reconciliation evidence normalization failed',
-    );
-  }
+  await normalizeRawEventsToEvidenceBestEffort({
+    db,
+    teamId: row.teamId,
+    rawEventIds: [row.id],
+    source: 'slack',
+  });
 }
 
 async function resolveSlackRoute(
@@ -1879,28 +1883,7 @@ async function enqueueTextPipelines(
   deps: SlackIngestDeps,
   row: { id: string; teamId: string; authorUserId?: string | null },
 ): Promise<void> {
-  const admitted = await admitAcceptedSourceEnrichment({
-    db: deps.db,
-    teamId: row.teamId,
-    ...(row.authorUserId ? { userId: row.authorUserId } : {}),
-    rawEventId: row.id,
-  });
-  if (!admitted) return;
-  await deps.extract
-    ?.enqueueExtract({ rawEventId: row.id, teamId: row.teamId })
-    .catch((err: unknown) => {
-      log.error({ err, rawEventId: row.id }, 'slack extract enqueue failed');
-    });
-  await deps.embed
-    ?.enqueueEmbed({ rawEventId: row.id, teamId: row.teamId })
-    .catch((err: unknown) => {
-      log.error({ err, rawEventId: row.id }, 'slack embed enqueue failed');
-    });
-  await deps.suggestions
-    ?.enqueueSuggestion({ rawEventId: row.id, teamId: row.teamId })
-    .catch((err: unknown) => {
-      log.error({ err, rawEventId: row.id }, 'slack suggestion enqueue failed');
-    });
+  await admitAndEnqueueRawEventEnrichment(deps, row);
 }
 
 function fileSummary(file: SlackFile): Record<string, unknown> {
