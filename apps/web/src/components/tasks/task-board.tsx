@@ -65,6 +65,7 @@ import { useAppDialog } from '@/components/ui/app-dialog';
 import { ItemActionGroup } from '@/components/ui/item-actions';
 import { chatViewLabel } from '@/lib/chat-view';
 import { displayText } from '@/lib/display-dates';
+import { capitalizeLabel } from '@/lib/humanize';
 import { kanbanCollisionDetection } from '@/lib/kanban-collision';
 import { kanbanKeyboardCoordinates } from '@/lib/kanban-keyboard';
 import { notifyAction, notifyError } from '@/lib/notify';
@@ -119,10 +120,6 @@ function taskPatchLabel(patch: TaskPatch): string {
   if (patch.dueAt !== undefined) return 'due date';
   if (patch.priority !== undefined) return 'priority';
   return 'task';
-}
-
-function capitalizeLabel(value: string): string {
-  return value.slice(0, 1).toUpperCase() + value.slice(1);
 }
 
 function previousTaskPatch(row: objects.ObjectRow, patch: TaskPatch): TaskPatch {

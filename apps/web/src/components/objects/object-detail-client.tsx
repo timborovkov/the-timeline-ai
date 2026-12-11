@@ -102,6 +102,7 @@ import {
   parseDisplayDate,
 } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
+import { capitalizeLabel } from '@/lib/humanize';
 import { notifyAction } from '@/lib/notify';
 import { formatTaskCategoryChangeValue } from '@/lib/object-change-format';
 import { displayStatusForType, statusOptionsForType } from '@/lib/object-status-options';
@@ -221,10 +222,6 @@ function objectFieldLabel(field: EditableField): string {
   if (field === 'dueAt') return 'due date';
   if (field === 'plannedDate') return 'planned date';
   return field;
-}
-
-function capitalizeLabel(value: string): string {
-  return value.slice(0, 1).toUpperCase() + value.slice(1);
 }
 
 function serializeEditableValue(value: EditableValue): string | number | readonly string[] | null {

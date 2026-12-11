@@ -46,6 +46,7 @@ import {
   formatDisplayDateTime,
 } from '@/lib/display-dates';
 import { evidenceSourceContextLabel, evidenceSourceLabel } from '@/lib/evidence-source-label';
+import { humanizeToken } from '@/lib/humanize';
 import { notifyAction } from '@/lib/notify';
 import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
 import { isActionableSuggestionStatus } from '@/lib/suggestion-status';
@@ -441,14 +442,6 @@ function payloadFieldLabel(key: string): string {
     visibilityUserNames: 'People with access',
   };
   return labels[key] ?? humanizeToken(key);
-}
-
-function humanizeToken(value: string): string {
-  const words = value
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[_-]+/g, ' ')
-    .trim();
-  return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : value;
 }
 
 function itemActionLabel(item: SuggestionItem): string {

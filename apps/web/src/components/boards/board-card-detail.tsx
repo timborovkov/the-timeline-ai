@@ -36,6 +36,7 @@ import type { BoardLayout } from '@/lib/board-links';
 import { boardViewHref } from '@/lib/board-links';
 import { displayText, formatDisplayDateTime } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
+import { capitalizeLabel } from '@/lib/humanize';
 import { notifyAction } from '@/lib/notify';
 import { objectDetailHref } from '@/lib/object-links';
 import { displayObjectTitle } from '@/lib/object-title';
@@ -892,10 +893,6 @@ function boardItemPatchLabel(patch: BoardItemOptimisticPatch): string {
   if (patch.nextStep !== undefined) return 'next step';
   if (patch.notes !== undefined) return 'notes';
   return 'card';
-}
-
-function capitalizeLabel(value: string): string {
-  return value.slice(0, 1).toUpperCase() + value.slice(1);
 }
 
 function dateInputValue(value: Date, timezone: string): string {

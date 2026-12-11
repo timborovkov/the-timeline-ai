@@ -36,6 +36,7 @@ import { ItemActionGroup } from '@/components/ui/item-actions';
 import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
 import { displayText } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
+import { capitalizeLabel } from '@/lib/humanize';
 import { toDateOrNull } from '@/lib/iso-timestamp';
 import { notifyAction } from '@/lib/notify';
 import { MAX_OBJECT_MERGE_SELECTION, objectMergeHref } from '@/lib/object-merge';
@@ -402,10 +403,6 @@ interface ObjectFieldOverlay {
 function objectFieldLabel(key: ObjectEditableKey): string {
   if (key === 'dueAt') return 'due date';
   return key;
-}
-
-function capitalizeLabel(value: string): string {
-  return value.slice(0, 1).toUpperCase() + value.slice(1);
 }
 
 function sameObjectFieldValue(left: ObjectEditableValue, right: ObjectEditableValue): boolean {
