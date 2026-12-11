@@ -69,6 +69,8 @@ describe('agent markdown routes', () => {
     expect(setup).toContain('Do not send them to sign up as a separate step');
     expect(setup).toContain('do not create another account');
     expect(setup).toContain('install it only if the human asks for the plugin');
+    expect(setup).toContain('ask the human before replacing it');
+    expect(setup).toContain('Save the skill only after sign-in succeeds');
     for (const command of [
       'claude mcp login timeline',
       'codex mcp login timeline',
