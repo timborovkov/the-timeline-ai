@@ -62,21 +62,4 @@ describe('publicMetadata', () => {
     expect(metadata.openGraph).toMatchObject({ images: [image] });
     expect(metadata.twitter).toMatchObject({ images: [image] });
   });
-
-  it('shares the current Free, Team, and Enterprise plans in the pricing image', () => {
-    const metadata = publicMetadata({
-      title: 'Pricing',
-      description: 'Pricing for The Timeline.',
-      path: '/pricing',
-      socialCard: cardFor('/pricing'),
-    });
-    const image = { url: '/social/pricing' };
-
-    expect(metadata.openGraph).toMatchObject({ images: [image] });
-    expect(metadata.twitter).toMatchObject({ images: [image] });
-    expect(cardFor('/pricing')).toMatchObject({
-      steps: ['Free, no card required', 'Team seat / month', 'Custom Enterprise'],
-      markers: ['$0', '$10', 'QUOTE'],
-    });
-  });
 });

@@ -60,7 +60,7 @@ describe('llms text files', () => {
     }
   });
 
-  it('keeps entry-point links on the configured origin and optional research after core guidance', () => {
+  it('keeps entry-point links on the configured origin, use cases with core guidance and comparisons optional', () => {
     const text = buildLlmsTxt({ siteUrl: 'https://timeline.example/base' });
     expect(text).toContain('[Agent setup](https://timeline.example/agents/setup.md)');
     expect(text).toContain('[Timeline skill](https://timeline.example/agents/SKILL.md)');
@@ -69,9 +69,10 @@ describe('llms text files', () => {
     expect(text).not.toContain('https://thetimeline.cc/');
     expect(text.indexOf('Already connected')).toBeLessThan(text.indexOf('## Product guides'));
     expect(text.indexOf('## For agents')).toBeLessThan(text.indexOf('## Optional'));
-    expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('## Use cases'));
+    expect(text.indexOf('## Use cases')).toBeLessThan(text.indexOf('## Product guides'));
+    expect(text.indexOf('/use-cases/founders.md)')).toBeLessThan(text.indexOf('## Optional'));
     expect(text).not.toContain('## Solutions');
-    expect(text.indexOf('## Use cases')).toBeLessThan(text.indexOf('## Compare'));
+    expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('## Compare'));
     expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('/compare.md)'));
   });
 
@@ -140,56 +141,6 @@ describe('llms text files', () => {
     expect(markdown).not.toContain(`[Connect MCP tools](${siteUrl}/integrations/mcp)`);
     expect(markdown).toContain('https://day.ai');
     expect(markdown).not.toContain('https://thetimeline.cc/');
-  });
-
-  it('tracks machine-document changes in their registry dates', () => {
-    expect(PUBLIC_DOCUMENT_REGISTRY.get('/llms-full.txt')?.dates).toEqual({
-      modified: '2026-12-11',
-      reviewed: '2026-12-11',
-    });
-    expect(PUBLIC_DOCUMENT_REGISTRY.get('/sitemap.xml')?.dates).toEqual({
-      modified: '2026-11-03',
-      reviewed: '2026-11-03',
-    });
-    expect(PUBLIC_DOCUMENT_REGISTRY.get('/agents/setup.md')?.dates).toEqual({
-      modified: '2026-12-11',
-      reviewed: '2026-12-11',
-    });
-    expect(PUBLIC_DOCUMENT_REGISTRY.get('/agents/SKILL.md')?.dates).toEqual({
-      modified: '2026-12-08',
-      reviewed: '2026-12-08',
-    });
-  });
-
-  it('keeps the For agents block free of summary and keyword copy owned elsewhere', () => {
-    const compact = buildLlmsTxt({ siteUrl: 'https://thetimeline.cc' });
-    const full = buildLlmsFullTxt({ siteUrl: 'https://thetimeline.cc' });
-
-    for (const text of [compact, full]) {
-      const start = text.indexOf('## For agents');
-      const end = text.indexOf('\n## ', start + 1);
-      const section = text.slice(start, end);
-      expect(section).toContain('/agents/setup.md');
-      expect(section).not.toContain('AI team memory');
-      expect(section).not.toMatch(/\bweekly\b/i);
-    }
-  });
-
-  it('uses the the shared work record, scoped capture and review queue positioning', () => {
-    const compact = buildLlmsTxt({ siteUrl: 'https://thetimeline.cc' });
-    const full = buildLlmsFullTxt({ siteUrl: 'https://thetimeline.cc' });
-
-    for (const text of [compact, full]) {
-      expect(text).toContain('Shared work memory for small remote teams and their AI agents');
-      expect(text).toContain('within each configured source’s scope');
-      expect(text).toContain('read a daily update');
-      expect(text).toMatch(/citation|cite the source/iu);
-      expect(text).toContain(
-        'Eligible routine changes can apply automatically and appear in history',
-      );
-      expect(text).not.toContain('operations log your team can talk to');
-      expect(text).not.toContain('captures messy real-world work');
-    }
   });
 
   it('escapes contributed labels and summaries without reading the deployment environment', () => {

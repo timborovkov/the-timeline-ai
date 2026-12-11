@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { expect } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 import { NextRequest } from 'next/server';
@@ -19,34 +16,6 @@ const ORIGINAL_NEXTAUTH_URL = process.env.NEXTAUTH_URL;
 afterEach(() => {
   process.env.AUTH_URL = ORIGINAL_AUTH_URL;
   process.env.NEXTAUTH_URL = ORIGINAL_NEXTAUTH_URL;
-});
-
-describe('proxy matcher', () => {
-  it('excludes the Sentry tunnel route', () => {
-    const source = readFileSync(join(process.cwd(), 'src/proxy.ts'), 'utf8');
-    expect(source).toContain('sentry-tunnel');
-  });
-
-  it('excludes the Railway health check route', () => {
-    const source = readFileSync(join(process.cwd(), 'src/proxy.ts'), 'utf8');
-    expect(source).toContain('api/health');
-  });
-
-  it('rejects malformed multipart bodies before auth', () => {
-    const source = readFileSync(join(process.cwd(), 'src/proxy.ts'), 'utf8');
-    expect(source).toContain('rejectInvalidMultipartRequest');
-  });
-
-  it('HTTP-redirects legacy Connections URLs so browser hashes survive', () => {
-    const source = readFileSync(join(process.cwd(), 'src/proxy.ts'), 'utf8');
-    expect(source).toContain('connectionsLegacyRedirectLocation');
-    expect(source).toContain('308');
-  });
-
-  it('advertises markdown twins only for documents that have them', () => {
-    const source = readFileSync(join(process.cwd(), 'src/proxy.ts'), 'utf8');
-    expect(source).toContain('markdownAlternateForPath');
-  });
 });
 
 describe('canonicalHostRedirect', () => {

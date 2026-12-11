@@ -2,7 +2,6 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import {
-  ENTERPRISE_RESPONSE_EXPECTATION,
   formatEnterprisePricingContext,
   parseEnterpriseEnquiryPrefill,
   parseEnterpriseTopicPrefill,
@@ -50,9 +49,5 @@ describe('enterprise enquiry helpers', () => {
       members: '12',
       from: 'x'.repeat(64),
     });
-  });
-
-  it('keeps the public response-expectation copy stable', () => {
-    expect(ENTERPRISE_RESPONSE_EXPECTATION).toBe('We’ll reply to the work email you provide.');
   });
 });

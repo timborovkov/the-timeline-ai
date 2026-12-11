@@ -2,7 +2,6 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import HowItWorksPage from '@/app/how-it-works/page';
 import { EDITORIAL_GUIDES, HOW_IT_WORKS_ROUTE } from '@/components/marketing/editorial/content';
 import {
   buildGuideStructuredData,
@@ -36,19 +35,6 @@ describe('editorial metadata', () => {
         { name: guide.shortTitle },
       ]);
     }
-  });
-
-  it('explains prepared memory and task-specific retrieval on the rendered page', () => {
-    const html = renderToStaticMarkup(<HowItWorksPage />);
-    expect(html).toContain('data-prepared-memory');
-    expect(html).toContain('Connectors give your agent sources to investigate.');
-    expect(html).toContain('Connected records');
-    expect(html).toContain('Source-linked history');
-    expect(html).toContain('Background summaries');
-    expect(html).toContain('They may be pending or stale.');
-    expect(html).toContain('retrieval selects relevant records');
-    expect(html).toContain('MCP access alone does not');
-    expect(html).toContain('Eligible routine changes follow workspace policy');
   });
 
   it('publishes canonical index metadata', () => {

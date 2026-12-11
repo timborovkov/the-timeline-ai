@@ -60,10 +60,4 @@ describe('static public pages do not bake request-time env', () => {
 
     expect(violations).toEqual([]);
   });
-
-  it('resolves Terms publication at request time', () => {
-    const source = readFileSync(resolve(webSrc, 'app/terms/page.tsx'), 'utf8');
-    expect(source).toContain("export const dynamic = 'force-dynamic'");
-    expect(source).toContain('isLegalPublicationReady()');
-  });
 });

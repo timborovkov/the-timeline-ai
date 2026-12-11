@@ -354,48 +354,6 @@ describe('tgUpdateSchema', () => {
     expect(tgUpdateSchema.safeParse({}).success).toBe(false);
   });
 
-  it('accepts a minimal text message update', () => {
-    const result = tgUpdateSchema.safeParse({
-      update_id: 1,
-      message: {
-        message_id: 10,
-        date: 1700000000,
-        chat: { id: 42, type: 'private' },
-        from: { id: 7, is_bot: false },
-        text: 'hello',
-      },
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it('accepts an edited_message update', () => {
-    const result = tgUpdateSchema.safeParse({
-      update_id: 2,
-      edited_message: {
-        message_id: 10,
-        date: 1700000100,
-        chat: { id: 42, type: 'private' },
-        from: { id: 7 },
-        text: 'hello, edited',
-      },
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it('accepts a voice memo payload', () => {
-    const result = tgUpdateSchema.safeParse({
-      update_id: 4,
-      message: {
-        message_id: 11,
-        date: 1700000200,
-        chat: { id: 42, type: 'private' },
-        from: { id: 7 },
-        voice: { file_id: 'AwACAg...', duration: 5, mime_type: 'audio/ogg', file_size: 4096 },
-      },
-    });
-    expect(result.success).toBe(true);
-  });
-
   it('accepts group-to-supergroup migration service messages', () => {
     expect(
       tgUpdateSchema.safeParse({

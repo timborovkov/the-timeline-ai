@@ -91,7 +91,7 @@ const GENERIC_HUB_TOKENS = new Set([
 const TITLE_METADATA_KEYS = ['meeting_title', 'title', 'subject'] as const;
 
 /** Envelope keys adapters stamp for conversation/board/repo containers. */
-export const CONTAINER_LABEL_METADATA_KEYS = [
+const CONTAINER_LABEL_METADATA_KEYS = [
   'slack_channel_name',
   'tg_chat_title',
   'monday_board_name',

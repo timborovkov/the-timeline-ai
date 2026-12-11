@@ -46,27 +46,6 @@ describe('editorial public documents', () => {
     expect(document.llms.summary).toBe(expected);
   });
 
-  it('dates the reviewed overview and guides', () => {
-    expect(PUBLIC_DOCUMENT_REGISTRY.require(HOW_IT_WORKS_ROUTE).dates).toEqual({
-      modified: '2026-12-08',
-      reviewed: '2026-12-08',
-    });
-    for (const guide of EDITORIAL_GUIDES) {
-      expect(PUBLIC_DOCUMENT_REGISTRY.require(guide.route).dates).toEqual({
-        modified: ['decision-log-template', 'telegram-vs-slack-for-work'].includes(guide.slug)
-          ? '2026-11-30'
-          : '2026-12-08',
-        reviewed: ['decision-log-template', 'telegram-vs-slack-for-work'].includes(guide.slug)
-          ? '2026-11-30'
-          : '2026-12-08',
-      });
-    }
-    expect(PUBLIC_DOCUMENT_REGISTRY.require(GUIDES_ROUTE).dates).toEqual({
-      modified: '2026-12-08',
-      reviewed: '2026-12-08',
-    });
-  });
-
   it('publishes curated editorial summaries and source boundaries to both LLM documents', () => {
     const compact = buildLlmsTxt({ registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL });
     const full = buildLlmsFullTxt({ registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL });

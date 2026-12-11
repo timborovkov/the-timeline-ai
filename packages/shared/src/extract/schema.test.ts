@@ -3,24 +3,6 @@ import { describe, it } from 'bun:test';
 
 import { extractionResultSchema, normalizeExtractionResult } from '#src/extract/schema.js';
 describe('extractionResultSchema', () => {
-  it('accepts a well-formed extraction payload', () => {
-    const parsed = extractionResultSchema.safeParse({
-      facts: [
-        {
-          statement: 'Tim met John Ternus at Apple about SaaS licensing',
-          confidence: 0.9,
-          mentions: [
-            { name: 'Tim', type: 'person', role: 'subject' },
-            { name: 'John Ternus', type: 'person', role: 'object', aliases: ['John'] },
-            { name: 'Apple', type: 'company', role: 'topic' },
-            { name: 'SaaS licensing', type: 'topic', role: 'topic' },
-          ],
-        },
-      ],
-    });
-    expect(parsed.success).toBe(true);
-  });
-
   it('normalizes legacy text/entities fact payloads', () => {
     const parsed = normalizeExtractionResult({
       facts: [

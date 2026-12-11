@@ -18,7 +18,8 @@
     "source": "timborovkov/tims-agent-skills",
     "sourcePath": "timb-test-strategy",
     "snapshotSha256": "c3d9d5caf242c3c013c5105676c7f4168a6f46d7a582d187b870cef732229581",
-    "sourceRevision": "941722532d11ba83b617f8662f6b4162c0d0caf8"
+    "sourceRevision": "941722532d11ba83b617f8662f6b4162c0d0caf8",
+    "localSha256": "a9a1e92878d4c816b4736e9ee32a5f728fe7e1fd57a6dca371a010a1f5c8b96e"
   },
   {
     "skill": "document-release",

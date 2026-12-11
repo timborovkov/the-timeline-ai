@@ -4,7 +4,12 @@ import { afterEach, describe, it } from 'bun:test';
 import sitemap from '@/app/sitemap';
 import { HELP_PAGES } from '@/lib/help-content';
 import { PRIVACY_VERSION, TERMS_VERSION } from '@/lib/legal-versions';
-import { createPublicDocumentRegistry, definePublicDocuments } from '@/lib/public-site/registry';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import {
+  canonicalPublicUrl,
+  createPublicDocumentRegistry,
+  definePublicDocuments,
+} from '@/lib/public-site/registry';
 import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 const ENV_BACKUP = { ...process.env };
 
@@ -61,18 +66,15 @@ describe('sitemap', () => {
     const byUrl = new Map(first.map((entry) => [entry.url, entry.lastModified]));
 
     expect(second).toEqual(first);
-    expect(byUrl.get('https://thetimeline.cc/')).toBe('2026-11-24');
-    expect(byUrl.get('https://thetimeline.cc/integrations')).toBe('2026-11-30');
-    expect(byUrl.get('https://thetimeline.cc/use-cases')).toBe('2026-11-30');
-    expect(byUrl.get('https://thetimeline.cc/use-cases/team-daily-log')).toBe('2026-11-30');
-    expect(byUrl.get('https://thetimeline.cc/faq')).toBe('2026-11-29');
-    expect(byUrl.get('https://thetimeline.cc/help/agents')).toBe('2026-11-29');
-    expect(byUrl.get('https://thetimeline.cc/product-tour')).toBe('2026-11-29');
-    expect(byUrl.get('https://thetimeline.cc/help')).toBe('2026-11-12');
-    expect(byUrl.get('https://thetimeline.cc/trust')).toBe('2026-11-19');
+    // Compare with each page's reviewed date rather than hard-coding dates that
+    // go stale whenever a page's content changes.
+    for (const document of PUBLIC_DOCUMENT_REGISTRY.forSitemap()) {
+      expect(byUrl.get(canonicalPublicUrl('https://thetimeline.cc', document.canonicalPath))).toBe(
+        document.dates.modified,
+      );
+    }
     expect(byUrl.get('https://thetimeline.cc/terms')).toBe(TERMS_VERSION.slice(0, 10));
     expect(byUrl.get('https://thetimeline.cc/privacy')).toBe(PRIVACY_VERSION.slice(0, 10));
-    expect(byUrl.get('https://thetimeline.cc/cookies')).toBe('2026-11-24');
     expect(first.every((entry) => typeof entry.lastModified === 'string')).toBe(true);
     for (const path of ['/terms', '/privacy']) {
       expect(byUrl.get(`https://thetimeline.cc${path}`)).toMatch(/^\d{4}-\d{2}-\d{2}$/);

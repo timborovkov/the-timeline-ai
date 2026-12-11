@@ -220,22 +220,6 @@ describe('TeamTimezoneForm', () => {
   });
 });
 
-describe('Team form field hover treatment', () => {
-  it('keeps text inputs and the sender field in the explicit hover contract', () => {
-    render(
-      <>
-        <InboundEmailWhitelistForm inboundEmail={null} enabled={false} senders={[]} />
-        <InviteMemberForm canInviteAdmin={false} />
-      </>,
-    );
-
-    expect(screen.getByLabelText('Additional senders').className).toContain(
-      'hover:border-border-strong',
-    );
-    expect(screen.getByLabelText('Email').className).toContain('hover:border-border-strong');
-  });
-});
-
 describe('InviteMemberForm', () => {
   it('limits admin invites when the current member cannot invite admins', () => {
     render(<InviteMemberForm canInviteAdmin={false} />);

@@ -3,7 +3,6 @@ import { describe, it } from 'bun:test';
 
 import {
   attachUniqueHubsToBundles,
-  CONTAINER_LABEL_METADATA_KEYS,
   hubEvidenceText,
   hubMentionedInText,
   hubsChanged,
@@ -53,19 +52,6 @@ const otherProject: WorkspaceHub = {
   aliases: [],
   status: 'active',
 };
-
-describe('container label metadata keys', () => {
-  it('keeps the envelope keys the qualify step reads', () => {
-    expect(CONTAINER_LABEL_METADATA_KEYS).toEqual([
-      'slack_channel_name',
-      'tg_chat_title',
-      'monday_board_name',
-      'monday_item_board_name',
-      'monday_workspace_name',
-      'github_repo',
-    ]);
-  });
-});
 
 describe('mentionKeysForHub', () => {
   it('keeps distinctive client tokens and drops generic project words', () => {

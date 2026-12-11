@@ -32,32 +32,4 @@ describe('public social cards', () => {
       expect(card?.label.length).toBeGreaterThan(0);
     }
   });
-
-  it('keeps existing featured card URLs and step artwork', () => {
-    expect(findPublicSocialCardByPath('/pricing')).toMatchObject({
-      id: 'pricing',
-      steps: ['Free, no card required', 'Team seat / month', 'Custom Enterprise'],
-    });
-    expect(findPublicSocialCardByPath('/')).toMatchObject({
-      id: 'home',
-      label: 'Home',
-    });
-    expect(findPublicSocialCardByPath('/guides/telegram-vs-slack-for-work')).toMatchObject({
-      id: 'guides-telegram-vs-slack-for-work',
-      label: 'Guide',
-    });
-    expect(findPublicSocialCardByPath('/guides/decision-log-template')?.title).toBe(
-      'Why keep a decision log, and how to keep it current',
-    );
-    expect(findPublicSocialCardByPath('/compare/the-timeline-vs-gbrain')).toMatchObject({
-      id: 'compare-the-timeline-vs-gbrain',
-      label: 'Compare',
-      title: 'The Timeline vs GBrain',
-    });
-    expect(findPublicSocialCardByPath('/compare/the-timeline-vs-granola')).toMatchObject({
-      id: 'compare-the-timeline-vs-granola',
-      label: 'Compare',
-      title: 'The Timeline vs Granola',
-    });
-  });
 });

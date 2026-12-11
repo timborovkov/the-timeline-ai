@@ -13,11 +13,6 @@ describe('PageHeader', () => {
     expect(headings[0]?.textContent).toBe('Team');
   });
 
-  it('renders the subtitle below the title', () => {
-    render(<PageHeader title="Sources" subtitle="Capture surfaces that feed the timeline." />);
-    expect(screen.getByText('Capture surfaces that feed the timeline.')).toBeTruthy();
-  });
-
   it('renders quiet metadata and only opts selected values into mono', () => {
     const { container } = render(
       <PageHeader

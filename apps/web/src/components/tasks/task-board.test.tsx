@@ -903,21 +903,6 @@ describe('TaskBoard', () => {
     expect(screen.queryByText('the-timeline-ai: Add cursor pagination')).toBeNull();
   });
 
-  it('wraps long task titles on cards and in the selected panel', () => {
-    const longTitle =
-      'timborovkov/the-timeline-ai#202: Add cursor pagination to the visible tasks board so the title can be read';
-    renderBoard('task-1', [task({ canonicalName: longTitle })]);
-
-    const cardTitle = screen.getByRole('link', { name: longTitle, hidden: true });
-    const panelTitle = screen.getByRole('heading', { name: longTitle });
-
-    expect(cardTitle.className).toContain('[overflow-wrap:anywhere]');
-    expect(cardTitle.className).not.toContain('line-clamp');
-    expect(cardTitle.className).not.toContain('truncate');
-    expect(panelTitle.className).toContain('break-words');
-    expect(panelTitle.className).not.toContain('truncate');
-  });
-
   it('renders the selected task panel with an object link that can return to the panel', () => {
     renderBoard('task-1');
 

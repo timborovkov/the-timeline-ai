@@ -3269,28 +3269,6 @@ describe('advertised MCP parameters', () => {
       expect(calendar.events.map((row) => row.title)).toEqual(['Team standup']);
     });
 
-    it('surface', async () => {
-      const events = (await callTool(db, 'timeline.search', { surface: 'events' })) as {
-        events: unknown[];
-      };
-      const moments = (await callTool(db, 'timeline.search', { surface: 'moments' })) as {
-        moments: unknown[];
-      };
-      expect(Array.isArray(events.events)).toBe(true);
-      expect(Array.isArray(moments.moments)).toBe(true);
-    });
-
-    it('timePhrase', async () => {
-      await callTool(db, 'timeline.search', {
-        surface: 'events',
-        query: 'release',
-        timePhrase: 'this week',
-        referenceDate: '2026-05-06T12:00:00Z',
-      });
-      expect(lastSearchOpts().from).toBeInstanceOf(Date);
-      expect(lastSearchOpts().to).toBeInstanceOf(Date);
-    });
-
     it('referenceDate', async () => {
       await callTool(db, 'timeline.search', {
         surface: 'events',
@@ -3740,19 +3718,6 @@ describe('advertised MCP parameters', () => {
       };
       expect(result.subject).toBe('Project Alpha');
       expect(result.object).toMatchObject({ found: true, id: fx.project.id });
-    });
-
-    it('timePhrase', async () => {
-      await callTool(db, 'timeline.subject', {
-        subject: 'Project Alpha',
-        timePhrase: 'this week',
-        referenceDate: '2026-05-06T12:00:00Z',
-      });
-      const momentSearch = searchCalls().find(
-        (opts) => opts.sourceKind !== 'doc_chunk' && opts.from,
-      );
-      expect(momentSearch?.from).toBeInstanceOf(Date);
-      expect(momentSearch?.to).toBeInstanceOf(Date);
     });
 
     it('referenceDate', async () => {

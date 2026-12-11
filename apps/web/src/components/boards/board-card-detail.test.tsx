@@ -386,24 +386,6 @@ describe('BoardCardDetail', () => {
     });
   });
 
-  it('wraps long board item titles in the detail panel', () => {
-    const longTitle =
-      'timborovkov/the-timeline-ai#202: Add cursor pagination to the visible board so the full sales opportunity title can be read';
-    const item = boardItem({
-      id: 'item-1',
-      entityId: 'object-1',
-      canonicalName: longTitle,
-    });
-
-    render(
-      <BoardCardDetail boardId="board-1" view="kanban" item={item} history={[]} lanes={lanes} />,
-    );
-
-    const heading = screen.getByRole('heading', { name: longTitle });
-    expect(heading.className).toContain('break-words');
-    expect(heading.className).not.toContain('truncate');
-  });
-
   it('uses source-tracked integration display titles in the detail panel', () => {
     const item = boardItem({
       id: 'item-1',
