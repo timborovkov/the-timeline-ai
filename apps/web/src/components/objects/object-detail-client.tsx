@@ -2564,7 +2564,6 @@ function ConnectedObjectList({
                       kind: relationship.kind,
                       sourceType,
                       otherType: object.type,
-                      direction: relationship.direction,
                     })}`
                   : ''}
               </span>
@@ -2821,7 +2820,6 @@ function ObjectRelationshipsSection({
                     kind: relationship.kind,
                     sourceType,
                     otherType: relationship.otherType,
-                    direction: relationship.direction,
                   })}{' '}
                   · {statusLabel(relationship.otherType)}
                 </span>
