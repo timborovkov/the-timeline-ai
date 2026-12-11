@@ -50,6 +50,8 @@ interface HelpPage {
   sections: HelpSection[];
   related: HelpSlug[];
   updatedAt?: `${number}-${number}-${number}`;
+  /** Rendered by the agent install guide, which also supplies search text and llms sections. */
+  agentInstallGuide?: true;
 }
 
 export const HELP_PAGES: HelpPage[] = [
@@ -401,6 +403,7 @@ export const HELP_PAGES: HelpPage[] = [
   },
   {
     slug: 'agents',
+    agentInstallGuide: true,
     title: 'Connect your agent to shared work memory',
     description:
       'Connect Claude Code, Codex, ChatGPT, Cursor, Gemini CLI, VS Code / GitHub Copilot or another compatible agent to the team’s shared work memory. Retrieve decisions and history, then contribute authorized handoff notes.',

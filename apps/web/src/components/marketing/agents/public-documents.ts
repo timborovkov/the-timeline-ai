@@ -27,6 +27,7 @@ export const AGENTS_HUB_DOCUMENT = {
   ],
   llms: {
     section: 'primary',
+    expandInFull: true,
     order: 18,
     label: 'Agents',
     summary: AGENTS_HUB.llmsSummary,

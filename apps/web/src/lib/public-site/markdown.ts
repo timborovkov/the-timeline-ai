@@ -4,7 +4,6 @@ import { canonicalPublicUrl } from '@/lib/public-site/registry';
 import type { PublicDocument, PublicLlmsContentSection } from '@/lib/public-site/types';
 
 export {
-  htmlMarkdownAlternatePath,
   htmlPathFromMarkdownPath,
   markdownTwinPath,
   publicDiscoveryRewritePath,

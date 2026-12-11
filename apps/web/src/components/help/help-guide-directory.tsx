@@ -12,7 +12,7 @@ function searchableText(page: (typeof HELP_PAGES)[number]): string {
   return [
     page.title,
     page.description,
-    page.slug === 'agents' ? TIMELINE_AGENT_HELP_SEARCH_TEXT : '',
+    page.agentInstallGuide ? TIMELINE_AGENT_HELP_SEARCH_TEXT : '',
     ...page.sections.flatMap((section) => [
       section.title,
       section.body,

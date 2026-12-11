@@ -67,6 +67,10 @@ export interface PublicLlmsContent {
   summary: string;
   fullSummary?: string;
   sections?: readonly PublicLlmsContentSection[];
+  /** llms.txt lists pricing, trust, support and legal pages apart from the product pages. */
+  listing?: 'reference';
+  /** llms-full.txt reproduces the whole page under product capabilities. */
+  expandInFull?: boolean;
 }
 
 export type PublicStructuredDataInput =

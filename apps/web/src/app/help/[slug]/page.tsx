@@ -47,7 +47,7 @@ export default async function HelpTopicPage({ params }: HelpPageProps) {
     <EditorialStructuredData data={buildPublicStructuredData(document, getSiteUrl())} />
   );
 
-  if (page.slug === 'agents') {
+  if (page.agentInstallGuide) {
     return (
       <article className="space-y-8">
         {structuredData}

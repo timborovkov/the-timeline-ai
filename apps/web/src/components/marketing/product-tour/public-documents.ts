@@ -33,6 +33,7 @@ const productTourDocument = {
   ],
   llms: {
     section: 'primary',
+    expandInFull: true,
     order: 12,
     label: 'Product tour',
     summary: `${PRODUCT_TOUR.title} ${PRODUCT_TOUR.seoDescription}`,

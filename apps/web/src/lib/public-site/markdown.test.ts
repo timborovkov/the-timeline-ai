@@ -7,7 +7,6 @@ import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { documentHasMarkdownTwin, renderPublicDocumentMarkdown } from '@/lib/public-site/markdown';
 import { markdownAlternateForPath } from '@/lib/public-site/markdown-alternate';
 import {
-  htmlMarkdownAlternatePath,
   htmlPathFromMarkdownPath,
   markdownTwinPath,
   publicDiscoveryRewritePath,
@@ -28,8 +27,6 @@ describe('public markdown twins', () => {
     );
     expect(publicDiscoveryRewritePath('/.well-known/llms.txt')).toBe('/llms.txt');
     expect(publicDiscoveryRewritePath('/agents/setup.md')).toBeNull();
-    expect(htmlMarkdownAlternatePath('/pricing')).toBe('/pricing.md');
-    expect(htmlMarkdownAlternatePath('/')).toBeNull();
     expect(markdownAlternateForPath('/pricing')).toBe('/pricing.md');
     expect(markdownAlternateForPath('/use-cases/work-history')).toBeNull();
     expect(markdownTwinPath('/guides/telegram-summary-bot-for-work-groups')).toBe(

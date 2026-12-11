@@ -179,6 +179,7 @@ export const TRUST_DOCUMENT = {
   structuredData: [{ type: 'web-page' }],
   llms: {
     section: 'primary',
+    listing: 'reference',
     order: 25,
     label: 'Trust and security',
     summary:
@@ -296,6 +297,8 @@ const coreDocuments = definePublicDocuments('public-core', [
     ],
     llms: {
       section: 'primary',
+      listing: 'reference',
+      expandInFull: true,
       order: 15,
       label: 'Pricing',
       summary:
@@ -353,7 +356,7 @@ const helpDocuments = definePublicDocuments(
           items: section.items,
           links: section.resourceLinks,
         })),
-        ...(page.slug === 'agents' ? AGENT_INSTALL_LLM_SECTIONS : []),
+        ...(page.agentInstallGuide ? AGENT_INSTALL_LLM_SECTIONS : []),
       ],
     },
   })),
@@ -375,6 +378,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     structuredData: [{ type: 'web-page' }],
     llms: {
       section: 'primary',
+      listing: 'reference',
       order: 30,
       summary: 'Channel router and private form for support, bugs, security, and contributions.',
       fullSummary: 'Private support form plus safe public bug, security, and contribution routes.',
@@ -394,6 +398,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     structuredData: [{ type: 'web-page' }],
     llms: {
       section: 'primary',
+      listing: 'reference',
       order: 31,
       summary:
         'Dedicated Enterprise enquiry form for procurement, governance, and SLA conversations.',
@@ -414,6 +419,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     structuredData: [{ type: 'web-page' }],
     llms: {
       section: 'primary',
+      listing: 'reference',
       order: 50,
       summary: 'Terms governing access to The Timeline.',
       fullSummary:
@@ -433,6 +439,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     structuredData: [{ type: 'web-page' }],
     llms: {
       section: 'primary',
+      listing: 'reference',
       order: 40,
       summary: 'How The Timeline processes personal data and team content.',
       fullSummary:
@@ -453,6 +460,7 @@ const publicUtilityDocuments = definePublicDocuments('public-utility', [
     structuredData: [{ type: 'web-page' }],
     llms: {
       section: 'primary',
+      listing: 'reference',
       order: 45,
       summary:
         'Current necessary browser storage and the consent controls for optional public analytics.',
