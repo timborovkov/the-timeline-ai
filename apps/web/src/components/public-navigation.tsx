@@ -147,6 +147,19 @@ export function PublicNavigationItems({
   );
 }
 
+type NavChild = { href: string; label: string; analyticsCta?: string; group?: string };
+
+// Each group gets its own list so the mobile two-column grid never splits a label from its links.
+function groupChildren(items: readonly NavChild[]) {
+  const groups: { label?: string; items: NavChild[] }[] = [];
+  for (const item of items) {
+    const last = groups.at(-1);
+    if (last && last.label === item.group) last.items.push(item);
+    else groups.push({ label: item.group, items: [item] });
+  }
+  return groups;
+}
+
 function NavDropdown({
   label,
   childrenItems,
@@ -157,7 +170,7 @@ function NavDropdown({
   nested = false,
 }: {
   label: string;
-  childrenItems: readonly { href: string; label: string; analyticsCta?: string; group?: string }[];
+  childrenItems: readonly NavChild[];
   active: boolean;
   itemClassName?: string;
   activeItemClassName?: string;
@@ -220,28 +233,30 @@ function NavDropdown({
           <ChevronDown aria-hidden="true" className={styles.dropdownChevron} />
         </summary>
         <div className={styles.dropdownPanel}>
-          <ul className={styles.dropdownList}>
-            {childrenItems.map((child, index) => (
-              <li key={child.href}>
-                {child.group && child.group !== childrenItems[index - 1]?.group ? (
-                  <p className={styles.dropdownGroup}>{child.group}</p>
-                ) : null}
-                <Link
-                  href={child.href}
-                  aria-current={pathname === child.href ? 'page' : undefined}
-                  className={cn(
-                    styles.dropdownLink,
-                    itemClassName,
-                    pathname === child.href && activeItemClassName,
-                  )}
-                  data-public-analytics-cta={child.analyticsCta}
-                  onClick={closeDropdown}
-                >
-                  {child.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {groupChildren(childrenItems).map((group) => (
+            <div key={group.label ?? 'items'} className={styles.dropdownSection}>
+              {group.label ? <p className={styles.dropdownGroup}>{group.label}</p> : null}
+              <ul className={styles.dropdownList}>
+                {group.items.map((child) => (
+                  <li key={child.href}>
+                    <Link
+                      href={child.href}
+                      aria-current={pathname === child.href ? 'page' : undefined}
+                      className={cn(
+                        styles.dropdownLink,
+                        itemClassName,
+                        pathname === child.href && activeItemClassName,
+                      )}
+                      data-public-analytics-cta={child.analyticsCta}
+                      onClick={closeDropdown}
+                    >
+                      {child.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
       </details>
     </li>

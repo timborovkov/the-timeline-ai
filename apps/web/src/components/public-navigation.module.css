@@ -65,10 +65,9 @@ details[open] > summary .dropdownChevron {
   font-size: 0.625rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  opacity: 0.7;
 }
 
-li + li > .dropdownGroup {
+.dropdownSection + .dropdownSection {
   margin-top: 0.35rem;
   border-top: 1px solid var(--border);
 }
