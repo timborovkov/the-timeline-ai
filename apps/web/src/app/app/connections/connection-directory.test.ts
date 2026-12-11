@@ -13,7 +13,7 @@ import {
   providerRowStatus,
   providerStatusLabel,
 } from '@/app/app/connections/connection-directory';
-import type { IntegrationsPageModel } from '@/app/app/team/integrations/integrations-page-model';
+import type { IntegrationsPageModel } from '@/app/app/connections/integrations-page-model';
 
 const nativeCatalog = [
   {

@@ -13,7 +13,7 @@ import type {
 import { providerStatusTone } from '@/app/app/connections/connection-directory';
 import { EmailSetupBody } from '@/app/app/connections/email-setup-panel';
 import { TelegramSetupBody } from '@/app/app/connections/telegram-setup-panel';
-import type { IntegrationsPageModel } from '@/app/app/team/integrations/integrations-page-model';
+import type { IntegrationsPageModel } from '@/app/app/connections/integrations-page-model';
 import { CollectionStatus } from '@/components/collections/collection-status';
 import { ConnectedIntegrations } from '@/components/integrations/connected';
 import {

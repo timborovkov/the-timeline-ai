@@ -386,6 +386,9 @@
   "apps/web/src/app/app/connect-agent/skill/route.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/app/app/connections/connection-attention.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/app/connections/connection-directory.test.ts": {
     "group": "unit"
   },
@@ -495,7 +498,7 @@
     "group": "dom"
   },
   "apps/web/src/app/app/team/integrations/page.test.tsx": {
-    "group": "dom"
+    "group": "unit"
   },
   "apps/web/src/app/app/team/integrations/route-states.test.tsx": {
     "group": "dom"
@@ -701,12 +704,6 @@
   "apps/web/src/components/boards/curated-kanban-board.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/boards/curated-kanban-state.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/components/boards/object-text-filter.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/components/breadcrumb.test.tsx": {
     "group": "unit"
   },
@@ -741,9 +738,6 @@
     "group": "dom"
   },
   "apps/web/src/components/chat/tool-step.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/coachmark.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/collections/collections.test.tsx": {
@@ -882,9 +876,6 @@
     "group": "dom"
   },
   "apps/web/src/components/integrations/connected.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/integrations/mcp-share.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/integrations/provider-connections.test.tsx": {

@@ -8,7 +8,7 @@ import {
 import { withTeam } from '@timeline/shared/team-scope';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
-import { visibleConnectionAttentionStats } from '@/app/app/team/integrations/connection-attention';
+import { visibleConnectionAttentionStats } from '@/app/app/connections/connection-attention';
 import type { ConnectedIntegrations } from '@/components/integrations/connected';
 import type { IngestWebhookRow } from '@/components/integrations/ingest-webhooks';
 import type { TeamSourcesUi } from '@/components/integrations/provider-connections';
@@ -55,10 +55,6 @@ function ingestWebhookListFromRows(
     webhookMap.set(webhookId, existing);
   }
   return Array.from(webhookMap.values());
-}
-
-export function needsAttention(row: ConnectedIntegrationUiRow) {
-  return row.attention.length > 0 || Boolean(row.lastError) || Boolean(row.healthPause);
 }
 
 export async function loadIntegrationsPageModel(input: { teamId: string; userId: string }) {
