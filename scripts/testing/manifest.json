@@ -959,7 +959,7 @@
   "apps/web/src/components/marketing/integrations/connector-public-documents.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/components/marketing/integrations/connector-seo.test.ts": {
+  "apps/web/src/components/marketing/integrations/connector-structured-data.test.ts": {
     "group": "unit"
   },
   "apps/web/src/components/marketing/integrations/works-with-content.test.ts": {

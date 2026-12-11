@@ -1,3 +1,5 @@
+export const PUBLIC_SITE_NAME = 'The Timeline';
+
 /** Shared product positioning; route-specific metadata stays in the public registry. */
 export const PRODUCT_POSITIONING = {
   headline: 'Context shouldn’t be a research project.',

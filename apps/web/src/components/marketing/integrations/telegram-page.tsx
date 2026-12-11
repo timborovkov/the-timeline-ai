@@ -2,7 +2,6 @@ import { ArrowRight } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { TELEGRAM_PUBLIC_DOCUMENT } from '@/components/marketing/integrations/connector-public-documents';
 import styles from '@/components/marketing/integrations/integration-detail.module.css';
 import { IntegrationSourceFeed } from '@/components/marketing/integrations/integration-source-feed';
@@ -10,6 +9,7 @@ import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-cont
 import { MarketingContainer, MarketingSectionGrid } from '@/components/marketing/marketing-layout';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PublicSessionBranch } from '@/components/public-session-branch';
 import { PublicShell } from '@/components/public-shell';
 import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
@@ -18,7 +18,7 @@ import { getSiteUrl } from '@/lib/site-url';
 export function TelegramIntegrationPage() {
   return (
     <PublicShell footerLabel="Telegram integration" currentSection="integrations">
-      <EditorialStructuredData
+      <StructuredDataScript
         data={buildPublicStructuredData(TELEGRAM_PUBLIC_DOCUMENT, getSiteUrl())}
       />
       <main id="main" tabIndex={-1} data-telegram-integration>

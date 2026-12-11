@@ -47,6 +47,7 @@ import { CONNECTORS } from '@/components/marketing/integrations/connector-conten
 import { WORKS_WITH_TOOLS } from '@/components/marketing/integrations/works-with-content';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { PUBLIC_DEMO_STORY, rolloutSourceId } from '@/components/marketing/public-demo-story';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { TRUST_FLOW_CHIPS, TRUST_FLOW_STEPS } from '@/components/marketing/trust-flow-content';
 import { USE_CASES } from '@/components/marketing/use-cases/content';
 import { ProviderLogo } from '@/components/provider-logo';
@@ -54,18 +55,14 @@ import { PublicAnalyticsChoice } from '@/components/public-analytics';
 import { PublicFooter } from '@/components/public-footer';
 import { PublicHeader } from '@/components/public-header';
 import { PublicSessionBranch } from '@/components/public-session-branch';
-import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
+import { PRODUCT_POSITIONING, PUBLIC_SITE_NAME } from '@/lib/product-positioning';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { metadataForPublicDocument } from '@/lib/public-site/metadata';
-import {
-  buildPublicStructuredData,
-  stringifyJsonLdForHtml,
-} from '@/lib/public-site/structured-data';
+import { buildPublicStructuredData, organizationNode } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 import { DEFAULT_SUPPORT_EMAIL } from '@/lib/support-links';
 import { cn } from '@/lib/utils';
 
-const SITE_NAME = 'The Timeline';
 const HOME_INTAKE_SURFACES = [
   ...CAPTURE_SURFACES.map((surface) => ({
     id: surface.id,
@@ -142,17 +139,14 @@ export default function LandingPage() {
 function StructuredData() {
   const siteUrl = getSiteUrl();
   const publicGraph = buildPublicStructuredData(HOME_DOCUMENT, siteUrl);
-  const orgId = new URL('/#organization', siteUrl).toString();
-  const siteId = new URL('/#website', siteUrl).toString();
-  const appId = new URL('/#software', siteUrl).toString();
-  const organization: Record<string, string> = {
-    '@type': 'Organization',
-    '@id': orgId,
-    name: SITE_NAME,
-    url: siteUrl,
+  const organization = {
+    ...organizationNode(siteUrl),
     logo: new URL('/icon.svg', siteUrl).toString(),
     email: DEFAULT_SUPPORT_EMAIL,
   };
+  const orgId = organization['@id'];
+  const siteId = new URL('/#website', siteUrl).toString();
+  const appId = new URL('/#software', siteUrl).toString();
 
   const graph = {
     '@context': 'https://schema.org',
@@ -162,7 +156,7 @@ function StructuredData() {
         '@type': 'WebSite',
         '@id': siteId,
         url: siteUrl,
-        name: SITE_NAME,
+        name: PUBLIC_SITE_NAME,
         description: HOME_DOCUMENT.description,
         publisher: { '@id': orgId },
       },
@@ -178,13 +172,7 @@ function StructuredData() {
     ],
   };
 
-  return (
-    // react-doctor-disable-next-line react-doctor/no-danger, react-doctor/dangerous-html-sink
-    <script
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: stringifyJsonLdForHtml(graph) }}
-    />
-  );
+  return <StructuredDataScript data={graph} />;
 }
 
 function ClaimScene() {

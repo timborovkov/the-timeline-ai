@@ -1,7 +1,6 @@
 import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { findConnector } from '@/components/marketing/integrations/connector-content';
 import styles from '@/components/marketing/integrations/integration-detail.module.css';
 import {
@@ -15,6 +14,7 @@ import {
 } from '@/components/marketing/integrations/works-with-sections';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PublicShell } from '@/components/public-shell';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
@@ -42,7 +42,7 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
   const action = { href: `/app/connections/sources#${tool.slug}`, label: `Connect ${tool.name}` };
   return (
     <PublicShell footerLabel={`${tool.name} and The Timeline`} currentSection="integrations">
-      <EditorialStructuredData
+      <StructuredDataScript
         data={buildPublicStructuredData(PUBLIC_DOCUMENT_REGISTRY.require(tool.route), getSiteUrl())}
       />
       <main id="main" tabIndex={-1} data-works-with-route={tool.route}>

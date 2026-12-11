@@ -1,9 +1,8 @@
 import type { Metadata } from 'next';
 
-import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
+import { PRODUCT_POSITIONING, PUBLIC_SITE_NAME } from '@/lib/product-positioning';
 import type { PublicSocialCard } from '@/lib/public-social-cards';
 
-const SITE_NAME = 'The Timeline';
 const DEFAULT_IMAGE = {
   url: '/opengraph-image',
   width: 1200,
@@ -49,7 +48,7 @@ export function publicMetadata({
       title,
       description,
       type: 'website',
-      siteName: SITE_NAME,
+      siteName: PUBLIC_SITE_NAME,
       url: path,
       images: [image],
     },

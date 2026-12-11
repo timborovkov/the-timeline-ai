@@ -5,7 +5,7 @@ import { notFound } from 'next/navigation';
 
 import { AgentInstallGuide } from '@/components/help/agent-install-guide';
 import { HelpAppLink } from '@/components/help/app-link';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { SupportMailto } from '@/components/support-email-provider';
 import { Button } from '@/components/ui/button';
 import { findHelpPage, HELP_PAGES } from '@/lib/help-content';
@@ -44,7 +44,7 @@ export default async function HelpTopicPage({ params }: HelpPageProps) {
 
   const document = PUBLIC_DOCUMENT_REGISTRY.require(`/help/${page.slug}`);
   const structuredData = (
-    <EditorialStructuredData data={buildPublicStructuredData(document, getSiteUrl())} />
+    <StructuredDataScript data={buildPublicStructuredData(document, getSiteUrl())} />
   );
 
   if (page.agentInstallGuide) {

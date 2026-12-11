@@ -6,9 +6,9 @@ import styles from '@/components/marketing/agents/agents-hub.module.css';
 import { AGENTS_HUB } from '@/components/marketing/agents/content';
 import { AGENTS_HUB_DOCUMENT } from '@/components/marketing/agents/public-documents';
 import { ClaudeMcpExample } from '@/components/marketing/claude-mcp-example';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
 import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
@@ -16,9 +16,7 @@ import { getSiteUrl } from '@/lib/site-url';
 export function AgentsHubPage() {
   return (
     <main id="main" tabIndex={-1} data-agents-hub className={styles.page}>
-      <EditorialStructuredData
-        data={buildPublicStructuredData(AGENTS_HUB_DOCUMENT, getSiteUrl())}
-      />
+      <StructuredDataScript data={buildPublicStructuredData(AGENTS_HUB_DOCUMENT, getSiteUrl())} />
       <MarketingContainer>
         <header className={styles.hero}>
           <div>

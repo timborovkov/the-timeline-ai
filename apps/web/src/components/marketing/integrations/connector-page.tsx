@@ -6,13 +6,14 @@ import {
   type ConnectorContent,
 } from '@/components/marketing/integrations/connector-content';
 import { ConnectorPreview } from '@/components/marketing/integrations/connector-preview';
-import { ConnectorStructuredData } from '@/components/marketing/integrations/connector-seo';
+import { connectorStructuredData } from '@/components/marketing/integrations/connector-structured-data';
 import detailStyles from '@/components/marketing/integrations/integration-detail.module.css';
 import { WorksWithGuidance } from '@/components/marketing/integrations/works-with-sections';
 import { MarketingDisclosure } from '@/components/marketing/marketing-disclosure';
 import { MarketingContainer, MarketingSectionGrid } from '@/components/marketing/marketing-layout';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import publicStyles from '@/components/marketing/public-page.module.css';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PublicSessionBranch } from '@/components/public-session-branch';
 import { PublicShell } from '@/components/public-shell';
@@ -21,7 +22,7 @@ import { Button } from '@/components/ui/button';
 export function ConnectorPage({ connector }: { connector: ConnectorContent }) {
   return (
     <PublicShell footerLabel={`${connector.name} integration`} currentSection="integrations">
-      <ConnectorStructuredData connector={connector} />
+      <StructuredDataScript data={connectorStructuredData(connector)} />
       <main id="main" tabIndex={-1}>
         <ConnectorHero connector={connector} />
         <MarketingContainer>

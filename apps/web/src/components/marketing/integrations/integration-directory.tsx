@@ -11,13 +11,14 @@ import {
   type CaptureSurfaceContent,
 } from '@/components/marketing/integrations/capture-surface-content';
 import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
-import { DirectoryStructuredData } from '@/components/marketing/integrations/connector-seo';
+import { directoryStructuredData } from '@/components/marketing/integrations/connector-structured-data';
 import styles from '@/components/marketing/integrations/integration-directory.module.css';
 import {
   WORKS_WITH_TOOLS,
   type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PublicSessionBranch } from '@/components/public-session-branch';
 import { PublicShell } from '@/components/public-shell';
@@ -41,7 +42,7 @@ const surfaces = [...CAPTURE_SURFACES].sort(
 export function IntegrationDirectory() {
   return (
     <PublicShell width="wide" footerLabel="The Timeline integrations" currentSection="integrations">
-      <DirectoryStructuredData />
+      <StructuredDataScript data={directoryStructuredData()} />
       <main id="main" tabIndex={-1}>
         <MarketingContainer className={styles.directory}>
           <header className={styles.header}>

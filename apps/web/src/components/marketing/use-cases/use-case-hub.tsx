@@ -1,9 +1,9 @@
 import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import {
   findUseCase,
   findUseCaseByRoute,
@@ -23,7 +23,7 @@ const record = findUseCaseByRoute(USE_CASE_ROUTES.communicationTrail);
 export function UseCaseHubPage() {
   return (
     <main id="main" tabIndex={-1} data-use-cases-hub>
-      <EditorialStructuredData data={buildPublicStructuredData(hubDocument, getSiteUrl())} />
+      <StructuredDataScript data={buildPublicStructuredData(hubDocument, getSiteUrl())} />
       <header>
         <MarketingContainer className={styles.intro}>
           <div>

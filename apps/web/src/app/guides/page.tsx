@@ -5,12 +5,12 @@ import {
   GUIDES_ROUTE,
   HOW_IT_WORKS_ROUTE,
 } from '@/components/marketing/editorial/content';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import {
   buildGuidesStructuredData,
   createGuidesMetadata,
 } from '@/components/marketing/editorial/metadata';
 import heading from '@/components/marketing/public-heading.module.css';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 
 export const metadata = createGuidesMetadata();
@@ -26,7 +26,7 @@ export default function GuidesPage() {
   const document = PUBLIC_DOCUMENT_REGISTRY.require(GUIDES_ROUTE);
   return (
     <>
-      <EditorialStructuredData data={buildGuidesStructuredData()} />
+      <StructuredDataScript data={buildGuidesStructuredData()} />
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
         <nav aria-label="Breadcrumb" className="mb-9 text-sm text-fg-muted">
           <ol className="flex flex-wrap items-center gap-3">

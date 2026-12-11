@@ -7,11 +7,11 @@ import {
 } from '@/components/marketing/compare/content';
 import { EditorialBreadcrumb } from '@/components/marketing/editorial/editorial-breadcrumb';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
@@ -33,7 +33,7 @@ export function ComparePage({ page }: { page: ComparePageContent }) {
 
   return (
     <main id="main" tabIndex={-1} data-compare-route={page.route}>
-      <EditorialStructuredData
+      <StructuredDataScript
         data={buildPublicStructuredData(PUBLIC_DOCUMENT_REGISTRY.require(page.route), getSiteUrl())}
       />
       <article>

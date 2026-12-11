@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { HelpGuideDirectory } from '@/components/help/help-guide-directory';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { SupportMailto } from '@/components/support-email-provider';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { metadataForPublicDocument } from '@/lib/public-site/metadata';
@@ -25,7 +25,7 @@ export const metadata: Metadata = metadataForPublicDocument(helpDocument);
 export default function HelpIndexPage() {
   return (
     <article className="space-y-12">
-      <EditorialStructuredData data={buildPublicStructuredData(helpDocument, getSiteUrl())} />
+      <StructuredDataScript data={buildPublicStructuredData(helpDocument, getSiteUrl())} />
       <header className="max-w-[70ch] space-y-4">
         <h1 className="text-3xl font-semibold tracking-tight text-fg sm:text-4xl">
           Find the guide for the work in front of you.

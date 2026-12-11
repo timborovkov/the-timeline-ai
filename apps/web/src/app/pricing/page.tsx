@@ -2,12 +2,12 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { SEE_IT_FIRST_HREF, SEE_IT_FIRST_LABEL } from '@/components/marketing/copy';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { PricingFaq } from '@/components/marketing/pricing-faq';
 import styles from '@/components/marketing/pricing-page.module.css';
 import { PricingPlanGrid } from '@/components/marketing/pricing-plan-grid';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PUBLIC_PRICING } from '@/lib/public-pricing';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { metadataForPublicDocument } from '@/lib/public-site/metadata';
@@ -20,7 +20,7 @@ export const metadata: Metadata = metadataForPublicDocument(PRICING_DOCUMENT);
 export default function PricingPage() {
   return (
     <main id="main" tabIndex={-1} className={styles.page}>
-      <EditorialStructuredData data={buildPublicStructuredData(PRICING_DOCUMENT, getSiteUrl())} />
+      <StructuredDataScript data={buildPublicStructuredData(PRICING_DOCUMENT, getSiteUrl())} />
       <MarketingContainer>
         <header className={styles.hero}>
           <h1>Start free. No card required.</h1>

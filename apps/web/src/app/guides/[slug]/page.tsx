@@ -2,12 +2,12 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import { EDITORIAL_GUIDES, findEditorialGuide } from '@/components/marketing/editorial/content';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { EditorialGuidePage } from '@/components/marketing/editorial/guide-page';
 import {
   buildGuideStructuredData,
   createGuideMetadata,
 } from '@/components/marketing/editorial/metadata';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 
 interface GuideRoutePageProps {
   params: Promise<{ slug: string }>;
@@ -30,7 +30,7 @@ export default async function GuideRoutePage({ params }: GuideRoutePageProps) {
 
   return (
     <>
-      <EditorialStructuredData data={buildGuideStructuredData(guide)} />
+      <StructuredDataScript data={buildGuideStructuredData(guide)} />
       <EditorialGuidePage guide={guide} />
     </>
   );
