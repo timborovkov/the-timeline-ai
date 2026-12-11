@@ -79,16 +79,20 @@ logs, or screenshots containing sensitive information.
 
 ## Review
 
-Before marking a PR ready, obtain a Codex review of the proposed changes:
+CodeRabbit reviews every pull request automatically, including drafts and each
+new commit. Do not tag `@coderabbitai` or `@codex` to request a review.
 
-1. Review the current diff against the PR's target branch.
-2. Address actionable findings. Explain any disagreement with evidence.
-3. Rerun checks affected by the fixes, then request another Codex review.
-4. Repeat until no actionable findings remain. Record the reviewed commit and
-   a review link or local review result in the PR.
+Before marking a PR ready:
 
-New commits require another review. Unavailable or incomplete review is a blocker,
-not a pass. Codex review does not replace the maintainer's merge decision.
+1. Wait for CodeRabbit's review of the current head.
+2. Address actionable findings yourself. Verify each one first, and reply with
+   evidence when you disagree.
+3. Rerun checks affected by the fixes. New commits are reviewed again automatically.
+4. Repeat until no actionable findings remain.
+
+The PR's author or agent makes the fixes: do not use CodeRabbit's fix commands or
+Finishing Touches. Unavailable or incomplete review is a blocker, not a pass.
+CodeRabbit review does not replace the maintainer's merge decision.
 
 This is currently a contributor requirement, not an automated merge gate. GitHub
 needs a required check that verifies review completion for the current PR head;

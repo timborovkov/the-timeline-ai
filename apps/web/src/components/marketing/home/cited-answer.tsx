@@ -38,7 +38,7 @@ const OWNER_STATE = {
   since: 1,
   content: (
     <>
-      Avery owns the mapping follow-up, due Friday <SourceRef id="02" />
+      Avery as owner of the mapping follow-up, due Friday <SourceRef id="02" />
     </>
   ),
 } as const;
@@ -61,12 +61,12 @@ const ANSWERS: readonly [AnswerAsOf, AnswerAsOf, AnswerAsOf] = [
     todo: { since: 0, content: 'Find an owner to confirm the field mapping with the customer.' },
   },
   {
-    headline: 'The pilot is still on CSV import. Avery is chasing the field mapping.',
+    headline: 'The pilot is still on CSV import. Avery offered to chase the field mapping.',
     body: (
       <>
         On Monday’s call, the team agreed to keep the pilot on CSV import until the customer’s field
         mapping is confirmed
-        <Citation id="01" label="pilot call" />. Avery took the follow-up, due Friday
+        <Citation id="01" label="pilot call" />. Avery offered to take the follow-up, due Friday
         <Citation id="02" label="Slack thread" />. The customer hasn’t sent the mapping yet.
       </>
     ),
@@ -81,7 +81,7 @@ const ANSWERS: readonly [AnswerAsOf, AnswerAsOf, AnswerAsOf] = [
       <>
         On Monday’s call, the team agreed to keep the pilot on CSV import until the customer’s field
         mapping is confirmed
-        <Citation id="01" label="pilot call" />. Avery took the follow-up, due Friday
+        <Citation id="01" label="pilot call" />. Avery offered to take the follow-up, due Friday
         <Citation id="02" label="Slack thread" />. The customer has since sent a revised mapping,
         but nobody has checked it yet
         <Citation id="03" label="email from the customer" />.

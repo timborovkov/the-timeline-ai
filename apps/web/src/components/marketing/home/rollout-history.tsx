@@ -54,7 +54,7 @@ export function RolloutHistory() {
               <circle cx="226" cy="125" r="4" />
             </g>
           </svg>
-          <span className={styles.planned}>Follow-up owned</span>
+          <span className={styles.planned}>Owner proposed</span>
         </div>
 
         <ul className={styles.states} aria-label="Pilot status and supporting sources">
