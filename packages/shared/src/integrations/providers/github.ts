@@ -3,6 +3,7 @@ import { createHash, createSign } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { verifyHmacSha256Hex } from '#src/crypto/hmac.js';
 import { getEnv } from '#src/env.js';
 import { formatErrorCause } from '#src/http/error-cause.js';
 import { ExternalHttpError } from '#src/http/external-fetch.js';
@@ -11,6 +12,7 @@ import {
   GITHUB_HISTORY_RESOURCE,
   githubHistoryCursorSchema,
 } from '#src/integrations/github-history.js';
+import { numberValue, recordValue, stringValue } from '#src/integrations/payload-values.js';
 import {
   providerFetch,
   providerResponseLimit,
@@ -40,7 +42,11 @@ import {
 } from '#src/integrations/types.js';
 import { childLogger } from '#src/logger.js';
 
-const fetch = providerFetch('github');
+const fetch = providerFetch('github', {
+  // Leave headroom for interactive installation calls; sync classifies limited responses itself.
+  reservedCapacity: 250,
+  returnLimitedResponses: true,
+});
 
 // Phase 11 — GitHub provider.
 //
@@ -1938,25 +1944,6 @@ function workflowRunToEvent(repo: string, run: GhWorkflowRun): IntegrationEvent 
   });
 }
 
-function recordValue(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function stringValue(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value : null;
-}
-
-function numberValue(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return null;
-}
-
 function boolValue(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null;
 }
@@ -3264,6 +3251,16 @@ async function expandGithubSelections(
     }
   }
   return [...repos].sort(([left], [right]) => left.localeCompare(right));
+}
+
+/** `X-Hub-Signature-256`: `sha256=` + hex HMAC-SHA256 of the raw body. */
+export function verifyGithubWebhookSignature(
+  body: string,
+  signature: string | null,
+  secret: string,
+): boolean {
+  if (!signature?.startsWith('sha256=')) return false;
+  return verifyHmacSha256Hex(secret, body, signature.slice('sha256='.length));
 }
 
 export const githubProvider: OAuthIntegrationProvider = {

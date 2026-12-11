@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { getEnv } from '#src/env.js';
 import { notionTarget } from '#src/integrations/notion-webhooks.js';
+import { ensureFreshOAuthTokens } from '#src/integrations/oauth-tokens.js';
 import { providerFetch } from '#src/integrations/request.js';
 import {
   defineResourceAccess,
@@ -164,23 +165,30 @@ function client(raw: unknown, account: string | null, ctx?: ResourceAccessContex
     };
     let response = await send();
     if (response.status === 401 && grant.refresh_token && ctx) {
-      const rotate = async (current: Record<string, unknown>) => {
+      const stale = grant.access_token;
+      const forAccount = (current: Record<string, unknown>) => {
         const latest = stored.parse(current);
         if (latest.workspace_id !== grant.workspace_id || latest.bot_id !== account)
           throw new Error('notion_account_mismatch');
-        if (latest.access_token !== grant.access_token) return latest;
-        if (!latest.refresh_token) throw new ProviderAuthorizationError('notion');
-        const fresh = await exchange({
-          grant_type: 'refresh_token',
-          refresh_token: latest.refresh_token,
-        });
-        if (fresh.workspace_id !== grant.workspace_id || fresh.bot_id !== account)
-          throw new Error('notion_account_mismatch');
-        return fresh;
+        return latest;
       };
-      const fresh = ctx.refreshTokens ? await ctx.refreshTokens(rotate) : await rotate(grant);
-      if (!ctx.refreshTokens) await ctx.persistTokens(fresh);
-      grant = stored.parse(fresh);
+      // Refresh only after a 401, and only if no other process already replaced the token.
+      grant = await ensureFreshOAuthTokens(grant, ctx, {
+        needsRefresh: (current) => current.access_token === stale,
+        readStored: forAccount,
+        refresh: async (latest) => {
+          if (!latest.refresh_token) throw new ProviderAuthorizationError('notion');
+          const fresh = await exchange({
+            grant_type: 'refresh_token',
+            refresh_token: latest.refresh_token,
+          });
+          if (fresh.workspace_id !== grant.workspace_id || fresh.bot_id !== account)
+            throw new Error('notion_account_mismatch');
+          return fresh;
+        },
+        withoutPersistence: 'refresh',
+        persistUnchanged: true,
+      });
       response = await send();
     }
     if (allowMissing && response.status === 404) return null;

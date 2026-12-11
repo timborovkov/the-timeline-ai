@@ -32,7 +32,7 @@ import { reconcileLinkArtifactsForRawEvent } from '@timeline/shared/conversation
 import { currentExtractionModelVersion } from '@timeline/shared/extraction-model-version';
 import { participantNames, normalizeMeetingSummaryOutput } from '@timeline/shared/meetings';
 import { inlineSourceSnapshotMetadata } from '@timeline/shared/reconciliation';
-import { normalizeRawEventsToEvidence } from '@timeline/shared/reconciliation/normalization';
+import { normalizeRawEventsToEvidenceBestEffort } from '@timeline/shared/reconciliation/normalization';
 import { UnrecoverableError, Worker, type Job } from 'bullmq';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -140,16 +140,12 @@ async function normalizeMeetingRawEventEvidence(
   db: DbOrTx,
   args: { teamId: string; rawEventIds: string[] },
 ): Promise<void> {
-  const rawEventIds = [...new Set(args.rawEventIds.filter((id) => id.length > 0))];
-  if (rawEventIds.length === 0) return;
-  try {
-    await normalizeRawEventsToEvidence({ db, teamId: args.teamId, rawEventIds });
-  } catch (err) {
-    log.warn(
-      { err, teamId: args.teamId, rawEventIds },
-      'meeting reconciliation evidence normalization failed',
-    );
-  }
+  await normalizeRawEventsToEvidenceBestEffort({
+    db,
+    teamId: args.teamId,
+    rawEventIds: args.rawEventIds,
+    source: 'meeting',
+  });
 }
 
 async function findMeetingCalendarEventId(db: DbOrTx, meetingId: string, teamId: string) {

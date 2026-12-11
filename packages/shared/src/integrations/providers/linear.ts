@@ -1,9 +1,19 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { verifyHmacSha256Hex } from '#src/crypto/hmac.js';
 import { getEnv } from '#src/env.js';
-import { providerFetch } from '#src/integrations/request.js';
+import {
+  ensureFreshOAuthTokens,
+  postOAuthTokenForm,
+  type OAuthTokenEndpoint,
+} from '#src/integrations/oauth-tokens.js';
+import {
+  providerFetch,
+  RATE_LIMIT_BODY,
+  type ProviderRateLimitPolicy,
+} from '#src/integrations/request.js';
 import { defineResourceAccess } from '#src/integrations/resource-access.js';
 import type { ResourceAccessContext } from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
@@ -23,7 +33,21 @@ import type {
 } from '#src/integrations/types.js';
 import { childLogger } from '#src/logger.js';
 
-const fetch = providerFetch('linear');
+export const LINEAR_RATE_LIMITS: ProviderRateLimitPolicy = {
+  capacityHeaders: [
+    { remaining: 'x-ratelimit-requests-remaining', reset: 'x-ratelimit-requests-reset' },
+    // Complexity is a per-query cost, not a request count the shared budget can spend down.
+    {
+      remaining: 'x-ratelimit-complexity-remaining',
+      reset: 'x-ratelimit-complexity-reset',
+      observe: false,
+    },
+  ],
+  // GraphQL reports quota exhaustion as HTTP 200 with `errors`.
+  limitedSuccessBody: (body) => /"errors"\s*:/.test(body) && RATE_LIMIT_BODY.test(body),
+};
+
+const fetch = providerFetch('linear', LINEAR_RATE_LIMITS);
 const removedIssue = z.object({
   id: z.string().min(1),
   identifier: z.string().optional(),
@@ -109,7 +133,7 @@ async function refreshAccessToken(tokens: LinearTokens): Promise<LinearTokens> {
   )
     return tokens;
   const now = Date.now();
-  const body = await postForm(TOKEN_URL, {
+  const body = await postOAuthTokenForm(tokenEndpoint, {
     grant_type: 'refresh_token',
     refresh_token: tokens.refresh_token,
     client_id: env.LINEAR_CLIENT_ID,
@@ -118,48 +142,43 @@ async function refreshAccessToken(tokens: LinearTokens): Promise<LinearTokens> {
   return { ...tokens, ...parseTokens(body, now) };
 }
 
-async function ensureAccessToken(
+/** Linear rotates the refresh token on every refresh, so refreshing without persistence would lose it. */
+function ensureAccessToken(
   tokens: LinearTokens,
   ctx?: ResourceAccessContext,
 ): Promise<LinearTokens> {
-  const env = getEnv();
-  if (!env.LINEAR_CLIENT_ID || !env.LINEAR_CLIENT_SECRET || !needsTokenRefresh(tokens))
-    return tokens;
-  if (!ctx) throw new Error('Linear token refresh requires credential persistence');
-  if (ctx.refreshTokens) {
-    return (await ctx.refreshTokens(async (current) => ({
-      ...(await refreshAccessToken(current as unknown as LinearTokens)),
-    }))) as unknown as LinearTokens;
-  }
-  const refreshed = await refreshAccessToken(tokens);
-  await ctx.persistTokens({ ...refreshed });
-  return refreshed;
+  return ensureFreshOAuthTokens(tokens, ctx, {
+    needsRefresh: (current) => {
+      const env = getEnv();
+      return (
+        Boolean(env.LINEAR_CLIENT_ID && env.LINEAR_CLIENT_SECRET) && needsTokenRefresh(current)
+      );
+    },
+    refresh: refreshAccessToken,
+    withoutPersistence: 'throw',
+    persistenceRequiredMessage: 'Linear token refresh requires credential persistence',
+    persistUnchanged: true,
+  });
 }
 
-async function postForm(
-  url: string,
-  body: Record<string, string>,
-): Promise<Record<string, unknown>> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(body).toString(),
-  });
-  const text = await res.text();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    parsed = text;
-  }
-  if (!res.ok) {
-    if (res.status === 400 || res.status === 401) throw new ProviderAuthorizationError('linear');
-    throw new Error(`Linear token request failed (${String(res.status)})`);
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-    throw new Error('Linear token response is invalid');
-  return parsed as Record<string, unknown>;
-}
+const tokenEndpoint: OAuthTokenEndpoint = {
+  provider: 'linear',
+  fetch,
+  url: TOKEN_URL,
+  isAuthorizationFailure: (status) => status === 400 || status === 401,
+  failureMessage: (status) => `Linear token request failed (${String(status)})`,
+  parseSuccess: (text) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      throw new Error('Linear token response is invalid');
+    return parsed as Record<string, unknown>;
+  },
+};
 
 async function gql<T>(
   tokens: LinearTokens,
@@ -774,9 +793,7 @@ async function paginateProjects(
 export function verifyLinearSignature(body: string, signature: string | null): boolean {
   const env = getEnv();
   if (!env.LINEAR_WEBHOOK_SECRET || !signature || !/^[a-f0-9]{64}$/.test(signature)) return false;
-  const expected = createHmac('sha256', env.LINEAR_WEBHOOK_SECRET).update(body).digest('hex');
-  if (expected.length !== signature.length) return false;
-  return timingSafeEqual(Buffer.from(expected, 'utf8'), Buffer.from(signature, 'utf8'));
+  return verifyHmacSha256Hex(env.LINEAR_WEBHOOK_SECRET, body, signature);
 }
 
 export const linearProvider: OAuthIntegrationProvider = {
@@ -799,7 +816,7 @@ export const linearProvider: OAuthIntegrationProvider = {
     if (!env.LINEAR_CLIENT_ID || !env.LINEAR_CLIENT_SECRET) {
       throw new Error('LINEAR_CLIENT_ID / LINEAR_CLIENT_SECRET not configured');
     }
-    const body = await postForm(TOKEN_URL, {
+    const body = await postOAuthTokenForm(tokenEndpoint, {
       grant_type: 'authorization_code',
       code: input.code,
       client_id: env.LINEAR_CLIENT_ID,

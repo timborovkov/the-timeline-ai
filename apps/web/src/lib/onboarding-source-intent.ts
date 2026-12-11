@@ -1,5 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-
+import { signJsonToken, verifyJsonToken } from '@timeline/shared/crypto/hmac';
 import {
   parseOnboardingSourceIntent,
   type OnboardingSourceIntent,
@@ -34,39 +33,22 @@ interface SignedPayload {
   exp: number;
 }
 
+// Read directly rather than through getEnv: the proxy stashes this cookie and a missing
+// secret must only skip the stash, never fail the request.
 function getSecret(): string | null {
   return nonEmptyEnv(process.env.AUTH_SECRET) ?? nonEmptyEnv(process.env.NEXTAUTH_SECRET) ?? null;
 }
 
 function sign(payload: SignedPayload): string | null {
   const secret = getSecret();
-  if (!secret) return null;
-  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const mac = createHmac('sha256', secret).update(body).digest('base64url');
-  return `${body}.${mac}`;
+  return secret ? signJsonToken(payload, secret) : null;
 }
 
 function verify(value: string): OnboardingSourceIntent | null {
   const secret = getSecret();
   if (!secret) return null;
-  const dot = value.indexOf('.');
-  if (dot < 0) return null;
-  const body = value.slice(0, dot);
-  const mac = value.slice(dot + 1);
-  const expected = createHmac('sha256', secret).update(body).digest('base64url');
-  const a = Buffer.from(mac);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-  let parsed: { intent?: unknown; exp?: unknown };
-  try {
-    parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as {
-      intent?: unknown;
-      exp?: unknown;
-    };
-  } catch {
-    return null;
-  }
-  if (typeof parsed.exp !== 'number' || parsed.exp < Date.now()) return null;
+  const parsed = verifyJsonToken(value, secret) as { intent?: unknown; exp?: unknown } | undefined;
+  if (typeof parsed?.exp !== 'number' || parsed.exp < Date.now()) return null;
   return parseOnboardingSourceIntent(parsed.intent);
 }
 

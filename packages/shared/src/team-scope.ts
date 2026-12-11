@@ -97,7 +97,8 @@ import {
 } from '#src/qdrant/client.js';
 import type { QdrantOperationContext } from '#src/qdrant/operation.js';
 import { buildPointId } from '#src/qdrant/point-id.js';
-import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
+import { isBillingEnrichmentDeferred } from '#src/raw-events/billing-deferral.js';
+import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
 import { createReconciliationScope } from '#src/reconciliation/scope.js';
 import {
   inlineSourceSnapshotMetadata,
@@ -190,29 +191,16 @@ async function enqueueRawEventEmbed(input: { teamId: string; rawEventId: string 
   await enqueueEmbedJob({ scope: 'raw_event', teamId: input.teamId, rawEventId: input.rawEventId });
 }
 
-function billingEnrichmentDeferred(metadata: unknown): boolean {
-  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return false;
-  const value = (metadata as Record<string, unknown>).billing_enrichment_deferred;
-  return value === true || value === 'true';
-}
-
 async function normalizeRawEventEvidence(input: {
   db: Db;
   teamId: string;
   rawEventId: string;
 }): Promise<void> {
-  try {
-    await normalizeRawEventsToEvidence({
-      db: input.db,
-      teamId: input.teamId,
-      rawEventIds: [input.rawEventId],
-    });
-  } catch (err) {
-    log.warn(
-      { err, teamId: input.teamId, rawEventId: input.rawEventId },
-      'raw event reconciliation evidence normalization failed',
-    );
-  }
+  await normalizeRawEventsToEvidenceBestEffort({
+    ...input,
+    rawEventIds: [input.rawEventId],
+    source: 'team_scope',
+  });
 }
 
 export type {
@@ -2296,7 +2284,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         } else if (
           existing.visibility !== 'team' &&
           updated.visibility === 'team' &&
-          !billingEnrichmentDeferred(updated.sourceMetadata)
+          !isBillingEnrichmentDeferred(updated.sourceMetadata)
         ) {
           await (deps.enqueueRawEventEmbed ?? enqueueRawEventEmbed)({
             teamId,

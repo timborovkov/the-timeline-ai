@@ -63,6 +63,10 @@ import {
   enqueueTranscribeJob,
 } from '#src/queue/queues.js';
 import {
+  BILLING_ENRICHMENT_CHECKED_AT,
+  BILLING_ENRICHMENT_DEFERRED,
+} from '#src/raw-events/billing-deferral.js';
+import {
   AUTHORITY_POLICY_VERSION,
   authorityDecisionPayload,
   evaluateAuthorityPolicy,
@@ -83,8 +87,6 @@ import { withTeam } from '#src/team-scope.js';
 
 const log = childLogger('integrations:event-writer');
 
-const BILLING_ENRICHMENT_DEFERRED = 'billing_enrichment_deferred';
-const BILLING_ENRICHMENT_CHECKED_AT = 'billing_enrichment_checked_at';
 const TRANSCRIPTION_DEFERRED = 'transcription_deferred';
 const TRANSCRIPTION_DEFERRED_CHECKED_AT = 'transcription_deferred_checked_at';
 

@@ -72,6 +72,7 @@ import { createBillingScope, flushPendingPolarUsageIngest } from '#src/billing/s
 import { shadowBillingFromChargesEnabled } from '#src/billing/shadow.js';
 import { VISION_BUDGET_ESTIMATE_CENTS } from '#src/billing/vision-budget.js';
 import { childLogger } from '#src/logger.js';
+import { BILLING_ENRICHMENT_DEFERRED } from '#src/raw-events/billing-deferral.js';
 
 const log = childLogger('billing:runtime');
 
@@ -322,7 +323,7 @@ export async function admitAcceptedSourceEnrichment(input: {
       'accepted-source billing admission failed; storing raw event without AI enrichment',
     );
     await mergeRawEventMetadata(input.db, input.rawEventId, {
-      billing_enrichment_deferred: true,
+      [BILLING_ENRICHMENT_DEFERRED]: true,
     });
     return false;
   }
@@ -353,7 +354,7 @@ export async function admitMeetingSourceEnrichment(input: {
     );
     if (input.rawEventId) {
       await mergeRawEventMetadata(input.db, input.rawEventId, {
-        billing_enrichment_deferred: true,
+        [BILLING_ENRICHMENT_DEFERRED]: true,
       });
     }
     return false;

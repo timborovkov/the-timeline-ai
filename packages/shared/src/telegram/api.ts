@@ -3,8 +3,11 @@ import {
   getChatDeliveryPrincipal,
 } from '#src/conversation-surfaces/deferred-delivery.js';
 import { getEnv } from '#src/env.js';
-import { requestBudgetIdentity } from '#src/integrations/request-budget.js';
-import { providerRetryAt, withExternalRequest } from '#src/integrations/request.js';
+import {
+  requestBudgetIdentity,
+  retryAtFromHeaders,
+  withRequestBudget,
+} from '#src/http/request-budget.js';
 import { childLogger } from '#src/logger.js';
 import { getRedisConnection } from '#src/redis/connection.js';
 import {
@@ -197,8 +200,8 @@ export class HttpTelegramApi implements TelegramApi {
 
   private async call<T>(method: string, body: unknown, retried = false): Promise<T> {
     try {
-      return await withExternalRequest(
-        { provider: 'telegram', identity: this.token, operation: method },
+      return await withRequestBudget(
+        { scope: 'telegram', identity: this.token, operation: method },
         () => this.request<T>(method, body),
       );
     } catch (error) {
@@ -294,7 +297,7 @@ export class HttpTelegramApi implements TelegramApi {
       if (typeof body.parameters?.retry_after === 'number')
         headers.set('retry-after', String(body.parameters.retry_after));
       throw Object.assign(new Error('Telegram rate limited'), {
-        retryAt: providerRetryAt(headers),
+        retryAt: retryAtFromHeaders(headers),
       });
     }
     if (!res.ok) {
@@ -395,8 +398,8 @@ export class HttpTelegramApi implements TelegramApi {
   }
 
   async downloadFile(filePath: string, maxBytes?: number): Promise<Buffer> {
-    return withExternalRequest(
-      { provider: 'telegram', identity: this.token, operation: 'downloadFile' },
+    return withRequestBudget(
+      { scope: 'telegram', identity: this.token, operation: 'downloadFile' },
       () => this.readFile(filePath, maxBytes),
     );
   }
@@ -419,7 +422,7 @@ export class HttpTelegramApi implements TelegramApi {
     if (!res.ok) {
       if (res.status === 429)
         throw Object.assign(new Error('Telegram rate limited'), {
-          retryAt: providerRetryAt(res.headers),
+          retryAt: retryAtFromHeaders(res.headers),
         });
       throw new Error(`Telegram file download failed: ${res.status}`);
     }

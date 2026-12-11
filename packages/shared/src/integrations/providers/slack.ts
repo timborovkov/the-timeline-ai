@@ -1,6 +1,7 @@
 import { getEnv } from '#src/env.js';
 import type { externalFetch } from '#src/http/external-fetch.js';
-import { providerFetch, providerRetryAt } from '#src/integrations/request.js';
+import { retryAtFromHeaders } from '#src/http/request-budget.js';
+import { providerFetch } from '#src/integrations/request.js';
 import { defineResourceAccess } from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
 import {
@@ -16,9 +17,14 @@ import type {
   SyncContext,
   SyncContinuation,
 } from '#src/integrations/types.js';
-import { SlackApi } from '#src/slack/api.js';
+import {
+  callSlackWebApi,
+  SLACK_RATE_LIMITS,
+  SlackApi,
+  type SlackResponse,
+} from '#src/slack/api.js';
 
-const defaultFetch = providerFetch('slack');
+const defaultFetch = providerFetch('slack', SLACK_RATE_LIMITS);
 
 let fetch: typeof externalFetch = defaultFetch;
 
@@ -110,7 +116,7 @@ function buildAuthorizeUrl(input: {
 }
 
 function slackRateLimitError(method: string, res: Response): ProviderRateLimitError {
-  const retryAt = providerRetryAt(res.headers);
+  const retryAt = retryAtFromHeaders(res.headers);
   const retryAfter = Math.max(1, Math.ceil((retryAt.getTime() - Date.now()) / 1000));
   return new ProviderRateLimit({
     provider: 'slack',
@@ -122,28 +128,18 @@ function slackRateLimitError(method: string, res: Response): ProviderRateLimitEr
   });
 }
 
-async function slackCall<T extends { ok: boolean; error?: string }>(
+function slackCall<T extends SlackResponse>(
   token: string,
   method: string,
   body: Record<string, string | number | boolean | undefined>,
 ): Promise<T> {
-  const res = await fetch(`https://slack.com/api/${method}`, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${token}`,
-      'content-type': 'application/x-www-form-urlencoded',
-    },
-    body: new URLSearchParams(
-      Object.entries(body).flatMap(([key, value]) =>
-        value === undefined ? [] : ([[key, String(value)]] as [string, string][]),
-      ),
-    ).toString(),
+  return callSlackWebApi<T>({
+    transport: (url, init) => fetch(url, init),
+    token,
+    method,
+    body,
+    rateLimited: (res) => slackRateLimitError(method, res),
   });
-  if (res.status === 429) throw slackRateLimitError(method, res);
-  const json = (await res.json()) as T;
-  if (json.error === 'ratelimited') throw slackRateLimitError(method, res);
-  if (!res.ok || !json.ok) throw new Error(`Slack ${method} failed: ${json.error ?? res.status}`);
-  return json;
 }
 
 function occurredAtFromTs(ts: string): Date {

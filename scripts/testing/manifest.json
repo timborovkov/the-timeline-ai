@@ -1945,6 +1945,9 @@
   "packages/shared/src/crypto/secrets.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/crypto/hmac.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/documents/object-key.test.ts": {
     "group": "unit"
   },
@@ -2137,6 +2140,15 @@
   },
   "packages/shared/src/integrations/webhooks.test.ts": {
     "group": "integration"
+  },
+  "packages/shared/src/integrations/webhook-signatures.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/integrations/oauth-tokens.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/raw-events/enrichment-enqueue.test.ts": {
+    "group": "unit"
   },
   "packages/shared/src/job-recovery/index.test.ts": {
     "group": "integration"

@@ -299,6 +299,12 @@
       "import": "./dist/crypto/index.js",
       "default": "./dist/crypto/index.js"
     },
+    "./crypto/hmac": {
+      "types": "./src/crypto/hmac.ts",
+      "development": "./src/crypto/hmac.ts",
+      "import": "./dist/crypto/hmac.js",
+      "default": "./dist/crypto/hmac.js"
+    },
     "./llm": {
       "types": "./src/llm/index.ts",
       "development": "./src/llm/index.ts",

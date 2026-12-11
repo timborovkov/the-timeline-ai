@@ -1,6 +1,7 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import { VISION_BUDGET_DEFERRED } from '#src/billing/vision-budget.js';
+import { constantTimeEqualText, hmacSha256Hex } from '#src/crypto/hmac.js';
 import { getEnv } from '#src/env.js';
 import {
   compactDrivePermissionGrants,
@@ -67,6 +68,12 @@ import {
   formatDriveSpreadsheetWorkbook,
   quoteSheetsA1SheetName,
 } from '#src/integrations/google-drive-spreadsheet.js';
+import {
+  ensureFreshOAuthTokens,
+  isInvalidGrantBody,
+  postOAuthTokenForm,
+  type OAuthTokenEndpoint,
+} from '#src/integrations/oauth-tokens.js';
 import { providerFetch } from '#src/integrations/request.js';
 import {
   defineResourceAccess,
@@ -174,58 +181,32 @@ interface DrivePermission {
   domain?: string;
 }
 
-async function postForm(
-  url: string,
-  body: Record<string, string>,
-): Promise<Record<string, unknown>> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(body).toString(),
-  });
-  const text = await res.text();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    parsed = text;
-  }
-  if (!res.ok) {
-    if (
-      (res.status === 400 || res.status === 401) &&
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      'error' in parsed &&
-      parsed.error === 'invalid_grant'
-    )
-      throw new ProviderAuthorizationError('google_drive');
-    throw new Error(`Google Drive OAuth failed: HTTP ${String(res.status)}`);
-  }
-  return parsed as Record<string, unknown>;
-}
+const tokenEndpoint: OAuthTokenEndpoint = {
+  provider: 'google_drive',
+  fetch,
+  url: TOKEN_URL,
+  // Google reports revoked or expired grants as invalid_grant; other 400s are request faults.
+  isAuthorizationFailure: (status, body) =>
+    (status === 400 || status === 401) && isInvalidGrantBody(body),
+  failureMessage: (status) => `Google Drive OAuth failed: HTTP ${String(status)}`,
+  parseSuccess: (text) => {
+    try {
+      return JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      return text as unknown as Record<string, unknown>;
+    }
+  },
+};
 
-async function ensureAccessToken(
-  tokens: DriveTokens,
-  ctx?: ResourceAccessContext,
-): Promise<DriveTokens> {
+async function refreshDriveTokens(tokens: DriveTokens): Promise<DriveTokens> {
+  if (!tokens.refresh_token) throw new ProviderAuthorizationError('google_drive');
   const env = getEnv();
-  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
-    throw new Error('GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET not configured');
-  }
   const now = Date.now();
-  if (tokens.expires_at && tokens.expires_at > now + 60_000) return tokens;
-  if (ctx?.refreshTokens)
-    return (await ctx.refreshTokens(async (current) => ({
-      ...(await ensureAccessToken(current as unknown as DriveTokens)),
-    }))) as unknown as DriveTokens;
-  if (!tokens.refresh_token) {
-    throw new ProviderAuthorizationError('google_drive');
-  }
-  const body = await postForm(TOKEN_URL, {
+  const body = await postOAuthTokenForm(tokenEndpoint, {
     grant_type: 'refresh_token',
     refresh_token: tokens.refresh_token,
-    client_id: env.GOOGLE_CLIENT_ID,
-    client_secret: env.GOOGLE_CLIENT_SECRET,
+    client_id: env.GOOGLE_CLIENT_ID ?? '',
+    client_secret: env.GOOGLE_CLIENT_SECRET ?? '',
   });
   const access = typeof body.access_token === 'string' ? body.access_token : '';
   const expiresIn = Number(body.expires_in ?? 3600);
@@ -239,18 +220,20 @@ async function ensureAccessToken(
   };
 }
 
-async function persistRefreshedTokens(
-  ctx: ResourceAccessContext | undefined,
-  original: DriveTokens,
-  refreshed: DriveTokens,
-): Promise<void> {
-  if (!ctx || ctx.refreshTokens) return;
-  if (
-    refreshed.access_token === original.access_token &&
-    refreshed.expires_at === original.expires_at
-  )
-    return;
-  await ctx.persistTokens(refreshed as unknown as Record<string, unknown>);
+/** Drive refreshes without a persistence target too; the caller then holds the only copy. */
+async function ensureAccessToken(
+  tokens: DriveTokens,
+  ctx?: ResourceAccessContext,
+): Promise<DriveTokens> {
+  const env = getEnv();
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+    throw new Error('GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET not configured');
+  }
+  return ensureFreshOAuthTokens(tokens, ctx, {
+    needsRefresh: (current) => !current.expires_at || current.expires_at <= Date.now() + 60_000,
+    refresh: refreshDriveTokens,
+    withoutPersistence: 'refresh',
+  });
 }
 
 async function driveGet<T>(
@@ -1763,8 +1746,24 @@ function driveWebhookResourceState(payload: unknown): string | null {
 async function refreshForSync(tokens: unknown, ctx: DriveSyncContext): Promise<DriveTokens> {
   const original = tokens as DriveTokens;
   const refreshed = await ensureAccessToken(original, ctx);
-  await persistRefreshedTokens(ctx, original, refreshed);
   return refreshed;
+}
+
+/**
+ * Drive push notifications are unsigned; the channel token `<integrationId>.<hex HMAC(id)>`
+ * keeps a leaked or guessed integration id from triggering a sync on its own.
+ */
+function driveChannelToken(integrationId: string, secret: string): string {
+  return `${integrationId}.${hmacSha256Hex(secret, integrationId)}`;
+}
+
+/** Returns the integration id a channel token was minted for, or null when it is not authentic. */
+export function verifyDriveChannelToken(token: string, secret: string): string | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [integrationId, sig] = parts;
+  if (!integrationId || !sig) return null;
+  return constantTimeEqualText(hmacSha256Hex(secret, integrationId), sig) ? integrationId : null;
 }
 
 export const googleDriveProvider: OAuthIntegrationProvider = {
@@ -1791,7 +1790,7 @@ export const googleDriveProvider: OAuthIntegrationProvider = {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
       throw new Error('GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET not configured');
     }
-    const body = await postForm(TOKEN_URL, {
+    const body = await postOAuthTokenForm(tokenEndpoint, {
       grant_type: 'authorization_code',
       code: input.code,
       client_id: env.GOOGLE_CLIENT_ID,
@@ -1858,7 +1857,6 @@ export const googleDriveProvider: OAuthIntegrationProvider = {
     async browseResources(integration, tokens, ctx): Promise<ProviderResource[]> {
       const original = tokens as DriveTokens;
       const refreshed = await ensureAccessToken(original, ctx);
-      await persistRefreshedTokens(ctx, original, refreshed);
       try {
         if (ctx?.query?.trim()) return await searchDriveResources(refreshed, ctx.query);
         if (ctx?.parentId) {
@@ -1874,7 +1872,6 @@ export const googleDriveProvider: OAuthIntegrationProvider = {
     async validateResourceSelections(_identity, tokens, selections, ctx) {
       const original = tokens as DriveTokens;
       const refreshed = await ensureAccessToken(original, ctx);
-      await persistRefreshedTokens(ctx, original, refreshed);
       return validateDriveResourceSelections(refreshed, selections);
     },
   }),
@@ -1938,9 +1935,8 @@ export const googleDriveProvider: OAuthIntegrationProvider = {
       throw new Error('Google Drive notification setup requires GOOGLE_DRIVE_WEBHOOK_SECRET');
     const original = tokens as DriveTokens;
     const refreshed = await ensureAccessToken(original, ctx);
-    await persistRefreshedTokens(ctx, original, refreshed);
     const pageToken = await startPageToken(refreshed);
-    const token = `${integration.id}.${createHmac('sha256', env.GOOGLE_DRIVE_WEBHOOK_SECRET).update(integration.id).digest('hex')}`;
+    const token = driveChannelToken(integration.id, env.GOOGLE_DRIVE_WEBHOOK_SECRET);
     const response = await fetch(
       `${DRIVE_BASE}/changes/watch?pageToken=${encodeURIComponent(pageToken)}&supportsAllDrives=true&includeItemsFromAllDrives=true`,
       {
@@ -1981,7 +1977,6 @@ export const googleDriveProvider: OAuthIntegrationProvider = {
     if (!subscription.externalSubscriptionId) return;
     const original = tokens as DriveTokens;
     const refreshed = await ensureAccessToken(original, ctx);
-    await persistRefreshedTokens(ctx, original, refreshed);
     const channel = JSON.parse(subscription.externalSubscriptionId) as {
       id: string;
       resourceId: string;

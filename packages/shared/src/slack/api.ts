@@ -1,14 +1,26 @@
 import { deferChatDelivery } from '#src/conversation-surfaces/deferred-delivery.js';
 import { getEnv } from '#src/env.js';
 import { providerApplicationKey } from '#src/integrations/provider-descriptors.js';
+import { retryAtFromHeaders } from '#src/http/request-budget.js';
 import {
-  providerRetryAt,
   currentProviderRequestContext,
   providerFetch,
   withProviderRequestContext,
+  type ProviderRateLimitPolicy,
 } from '#src/integrations/request.js';
 import type { SlackFile } from '#src/slack/types.js';
-const externalFetch = providerFetch('slack');
+/** Shared by the Slack chat client and native Slack sync, which spend the same app budgets. */
+export const SLACK_RATE_LIMITS: ProviderRateLimitPolicy = {
+  returnLimitedResponses: true,
+  limitedSuccessBody: (body) => /"error"\s*:\s*"ratelimited"/.test(body),
+  operation: (url) =>
+    url.hostname === 'slack.com' && url.pathname.startsWith('/api/')
+      ? url.pathname.split('/').at(-1)
+      : undefined,
+  pacedOperations: new Set(['conversations.history', 'conversations.replies']),
+};
+
+const externalFetch = providerFetch('slack', SLACK_RATE_LIMITS);
 
 function slackFetch(
   input: string | URL,
@@ -40,7 +52,7 @@ export interface SlackUserProfile {
   };
 }
 
-interface SlackResponse {
+export interface SlackResponse {
   ok: boolean;
   error?: string;
   response_metadata?: { next_cursor?: string };
@@ -103,6 +115,39 @@ async function responseBufferWithLimit(res: Response, maxBytes?: number): Promis
   return Buffer.concat(chunks, total);
 }
 
+type SlackFormBody = Record<string, string | number | boolean | undefined>;
+
+/**
+ * One Slack Web API form call. Slack signals rate limits either as HTTP 429 or as
+ * `error: "ratelimited"`; `rateLimited` maps both to the caller's own error type.
+ */
+export async function callSlackWebApi<T extends SlackResponse>(input: {
+  transport: (url: string, init: RequestInit) => Promise<Response>;
+  token: string;
+  method: string;
+  body: SlackFormBody;
+  rateLimited: (res: Response) => Error;
+}): Promise<T> {
+  const res = await input.transport(`https://slack.com/api/${input.method}`, {
+    method: 'POST',
+    headers: {
+      ...(input.token ? { authorization: `Bearer ${input.token}` } : {}),
+      'content-type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams(
+      Object.entries(input.body).flatMap(([key, value]) =>
+        value === undefined ? [] : ([[key, String(value)]] as [string, string][]),
+      ),
+    ).toString(),
+  });
+  if (res.status === 429) throw input.rateLimited(res);
+  const json = (await res.json()) as T;
+  if (json.error === 'ratelimited') throw input.rateLimited(res);
+  if (!res.ok || !json.ok)
+    throw new Error(`Slack ${input.method} failed: ${json.error ?? res.status}`);
+  return json;
+}
+
 export class SlackApi {
   private readonly token: string;
   private readonly accountId: string | undefined;
@@ -113,17 +158,14 @@ export class SlackApi {
     this.deferRateLimits = deferRateLimits;
   }
 
-  private async call<T extends SlackResponse>(
-    method: string,
-    body: Record<string, string | number | boolean | undefined>,
-  ): Promise<T> {
+  private async call<T extends SlackResponse>(method: string, body: SlackFormBody): Promise<T> {
     const deterministic = deterministicSlackApiResponse(method);
     if (deterministic) return deterministic as T;
 
     const inherited = currentProviderRequestContext();
     const accountId =
       this.accountId ?? (inherited?.provider === 'slack' ? inherited.externalAccountId : undefined);
-    const res = await withProviderRequestContext(
+    const response = await withProviderRequestContext(
       {
         provider: 'slack',
         purpose:
@@ -136,40 +178,27 @@ export class SlackApi {
         ...(accountId ? { externalAccountId: accountId } : {}),
       },
       () =>
-        slackFetch(`https://slack.com/api/${method}`, {
-          method: 'POST',
-          headers: {
-            ...(this.token ? { authorization: `Bearer ${this.token}` } : {}),
-            'content-type': 'application/x-www-form-urlencoded',
-          },
-          body: new URLSearchParams(
-            Object.entries(body).flatMap(([k, v]) =>
-              v === undefined ? [] : ([[k, String(v)]] as [string, string][]),
-            ),
-          ),
+        callSlackWebApi<T>({
+          transport: (url, init) =>
+            slackFetch(url, init).catch((error: unknown) => {
+              if (error instanceof Error && 'retryAt' in error) throw error;
+              if (method === 'chat.postMessage')
+                throw Object.assign(new Error('Slack delivery outcome unknown'), {
+                  code: 'delivery_outcome_unknown',
+                  cause: error,
+                });
+              throw error;
+            }),
+          token: this.token,
+          method,
+          body,
+          rateLimited: (res) =>
+            Object.assign(new Error('Slack rate limited'), {
+              retryAt: retryAtFromHeaders(res.headers),
+            }),
         }),
-    ).catch((error: unknown) => {
-      if (error instanceof Error && 'retryAt' in error) throw error;
-      if (method === 'chat.postMessage')
-        throw Object.assign(new Error('Slack delivery outcome unknown'), {
-          code: 'delivery_outcome_unknown',
-          cause: error,
-        });
-      throw error;
-    });
-    if (res.status === 429)
-      throw Object.assign(new Error('Slack rate limited'), {
-        retryAt: providerRetryAt(res.headers),
-      });
-    const json = (await res.json()) as T;
-    if (json.error === 'ratelimited')
-      throw Object.assign(new Error('Slack rate limited'), {
-        retryAt: providerRetryAt(res.headers),
-      });
-    if (!res.ok || !json.ok) {
-      throw new Error(`Slack ${method} failed: ${json.error ?? res.statusText}`);
-    }
-    return json;
+    );
+    return response;
   }
 
   async oauthV2Access(input: {
@@ -301,7 +330,7 @@ export class SlackApi {
       });
       if (response.status === 429)
         throw Object.assign(new Error('Slack rate limited'), {
-          retryAt: providerRetryAt(response.headers),
+          retryAt: retryAtFromHeaders(response.headers),
         });
       if (!response.ok) throw new Error(`Slack response delivery failed: ${response.status}`);
       return;
