@@ -14,32 +14,28 @@
  * Requires DATABASE_URL and REDIS_URL. OPENROUTER_API_KEY is required at
  * extraction time (in the worker), not here.
  */
-import { closeDb, getDb, rawEvents } from '@timeline/db';
+import { getDb, rawEvents } from '@timeline/db';
 import { queue } from '@timeline/shared';
 import { currentExtractionModelVersions } from '@timeline/shared/extraction-model-version';
 import { UUID_RE } from '@timeline/shared/identifiers';
-import { closeAllRedisConnections } from '@timeline/shared/redis';
 import { and, asc, eq, gt, isNotNull, or, type SQL, sql } from 'drizzle-orm';
+
+import { cliOptions, exitWithUsage, positiveInt, runScript } from '#src/scripts/cli.js';
 
 const PAGE_SIZE = 500;
 
 function parseArgs(): { teamId: string; limit: number; dryRun: boolean } {
-  const args = process.argv.slice(2);
   let teamId: string | undefined;
   let limit = Number.POSITIVE_INFINITY;
   let dryRun = false;
-  for (const arg of args) {
-    if (arg.startsWith('--team=')) teamId = arg.slice('--team='.length);
-    else if (arg.startsWith('--limit=')) {
-      const parsed = Number.parseInt(arg.slice('--limit='.length), 10);
-      if (Number.isFinite(parsed) && parsed > 0) limit = parsed;
-    } else if (arg === '--dry-run') {
-      dryRun = true;
-    }
+  for (const { name, value } of cliOptions()) {
+    if (name === 'team' && value !== undefined) teamId = value;
+    // An invalid --limit is ignored and the walk stays unbounded.
+    else if (name === 'limit' && value !== undefined) limit = positiveInt(value) ?? limit;
+    else if (name === 'dry-run' && value === undefined) dryRun = true;
   }
   if (!teamId || !UUID_RE.test(teamId)) {
-    console.error('Usage: reextract --team=<uuid> [--limit=N] [--dry-run]');
-    process.exit(2);
+    exitWithUsage('Usage: reextract --team=<uuid> [--limit=N] [--dry-run]');
   }
   return { teamId, limit, dryRun };
 }
@@ -115,13 +111,6 @@ async function main(): Promise<void> {
       dryRun ? ' (dry-run, no jobs queued)' : ''
     }`,
   );
-
-  await queue.closeExtractQueue();
-  await closeAllRedisConnections();
-  await closeDb();
 }
 
-main().catch((err: unknown) => {
-  console.error('[reextract] failed', err);
-  process.exit(1);
-});
+runScript('reextract', main);

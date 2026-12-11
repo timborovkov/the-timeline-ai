@@ -17,11 +17,10 @@
  */
 import { pathToFileURL } from 'node:url';
 
-import { closeDb, getDb, users } from '@timeline/db';
+import { getDb, users } from '@timeline/db';
 import { queue } from '@timeline/shared';
 import { NIL_UUID, UUID_RE } from '@timeline/shared/identifiers';
 import { encodeCursor } from '@timeline/shared/pagination';
-import { closeAllRedisConnections } from '@timeline/shared/redis';
 import { withTeam } from '@timeline/shared/team-scope';
 import {
   buildTimelineMoments,
@@ -36,6 +35,8 @@ import {
   type TimelineMomentPresentationCacheRecord,
 } from '@timeline/shared/timeline-moments/presentation';
 import { inArray } from 'drizzle-orm';
+
+import { closeScriptResources } from '#src/scripts/cli.js';
 
 const DEFAULT_SINCE_DAYS = 14;
 const DEFAULT_MAX_EVENTS = 500;
@@ -266,9 +267,7 @@ async function main(): Promise<void> {
       });
     }
   } finally {
-    await queue.closeTimelineMomentPresentationQueue().catch(() => undefined);
-    await closeAllRedisConnections().catch(() => undefined);
-    await closeDb().catch(() => undefined);
+    await closeScriptResources();
   }
 }
 

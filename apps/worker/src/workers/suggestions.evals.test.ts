@@ -10,7 +10,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { applyDbMigrations } from '#src/test/pglite.js';
 import { COMMUNICATION_AUDIT_VERSION } from '#src/workers/communication-audit.js';
 import { COMMUNICATION_POLICY_VERSION } from '#src/workers/communication-policy.js';
-import { processSuggestionJobForTests } from '#src/workers/suggestions.js';
+import { processSuggestionJob } from '#src/workers/suggestions.js';
 // Background proposal evals exercise the worker path that turns captured
 // conversations into approval-queue proposals. Success means the review window
 // is visibility-safe, the model can propose grounded work, and stored evidence
@@ -180,7 +180,7 @@ describe('background proposal evals', () => {
       model: 'proposal-category-eval-model',
     });
 
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db: db as unknown as Db },
       { scope: 'conversation_review', conversationReviewId: REVIEW_ID, teamId: TEAM_ID },
       { getEnv: env, chatStructured, classifyTaskCategory, modelId: MODEL_ID },

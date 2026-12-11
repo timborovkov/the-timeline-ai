@@ -1,28 +1,15 @@
 import { createHash } from 'node:crypto';
 
 import { type Db, documentChunks, rawEvents, sourceIndexReceipts } from '@timeline/db';
-import {
-  childLogger,
-  chunkText,
-  embedding,
-  getEnv,
-  integrations,
-  llm,
-  qdrant,
-  queue,
-} from '@timeline/shared';
+import { chunkText, embedding, getEnv, integrations, llm, qdrant, queue } from '@timeline/shared';
 import { isBillingAdmissionError } from '@timeline/shared/billing';
 import { completeWebsiteChunk } from '@timeline/shared/websites';
-import { DelayedError, UnrecoverableError, Worker, type Job } from 'bullmq';
+import { UnrecoverableError, type Worker, type Job } from 'bullmq';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { trackProductEventBestEffort } from '#src/analytics.js';
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
-import { finishIngestJob } from '#src/ingest-job-result.js';
-import { captureWorkerException, captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
-const log = childLogger('worker:embed');
 const EMBEDDING_OVERLAP_TOKENS = 120;
 const EMBEDDING_CHUNKS_PER_JOB = 16;
 const EMBEDDING_CHUNKING_VERSION = 'exact-token-v1';
@@ -613,93 +600,42 @@ export async function processEmbedJob(
  *   - LLM or Qdrant transient errors → BullMQ retries.
  */
 export function startEmbedWorker(deps: EmbedWorkerDeps): Worker<queue.EmbedJobData> {
-  const worker = new Worker<queue.EmbedJobData>(
-    queue.QUEUE_NAMES.embed,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.EmbedJobData>, token?: string) => {
-      const result = await withWorkerAiBilling(
-        deps.db,
-        job.data.teamId,
-        'embedding',
-        () =>
-          processEmbedJob(
-            deps,
-            job.data,
-            {},
-            {
-              attemptsMade: job.attemptsMade,
-              maxAttempts: job.opts.attempts ?? 1,
-            },
-          ),
-        workerBillingJobOptions(job, token),
-      );
-      return finishIngestJob(job, result, token);
-    }),
-    {
-      connection: queue.getRedisConnection(),
-      // Embedding is light on CPU per job but bound by OpenRouter latency.
-      // Modest parallelism keeps throughput reasonable without hammering the
-      // provider. Tune once we have real numbers.
-      concurrency: 4,
-    },
-  );
-
-  worker.on('failed', (job, err) => {
-    if (err instanceof DelayedError) return;
-    log.error({ jobId: job?.id, err }, 'job failed');
-    captureWorkerJobFailure(err, job, embedFailureTags(job));
-    if (!job) return;
-    const maxAttempts = job.opts.attempts ?? 1;
-    const unrecoverable = err instanceof UnrecoverableError;
-    if (!unrecoverable && job.attemptsMade < maxAttempts) return;
-    // Symmetric with Phase 5: only raw-event-scope failures land on
-    // raw_events.source_metadata (UI surfaces it). Fact-scope failures and
-    // the new non-event scopes are operational — visible in worker logs and
-    // recoverable via the reembed script + coverage audit.
-    const scope = embedding.resolveEmbeddingScope(job.data);
-    if (scope !== 'event') return;
-    if (!('rawEventId' in job.data) || !job.data.rawEventId) return;
-    const patch = JSON.stringify({
-      embedding_failed_at: new Date().toISOString(),
-      embedding_error: embedFailureMessage(err),
-    });
-    void deps.db
-      .update(rawEvents)
-      .set({
-        sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
-      })
-      .where(
-        sql`${rawEvents.id} = ${job.data.rawEventId} AND NOT (COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ? 'embedded_at')`,
-      )
-      .catch((updateErr: unknown) => {
-        log.error({ err: updateErr }, 'failed to mark row failure');
-        captureWorkerException(updateErr, {
-          component: 'worker_failure_marker',
-          operation: 'mark_embedding_failure',
-        });
+  return startQueueWorker<queue.EmbedJobData, unknown>({
+    queue: queue.QUEUE_NAMES.embed,
+    db: deps.db,
+    // Bound by provider latency rather than CPU; modest parallelism avoids
+    // hammering the embedding provider.
+    concurrency: 4,
+    billing: { operationClass: 'embedding', teamId: (data) => data.teamId },
+    process: (job) =>
+      processEmbedJob(
+        deps,
+        job.data,
+        {},
+        { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 },
+      ),
+    failure: { tags: embedFailureTags },
+    onTerminalFailure: async (job, err) => {
+      // Only raw-event-scope failures land on raw_events.source_metadata, which
+      // the UI surfaces. Other scopes are recovered via the reembed script.
+      const scope = embedding.resolveEmbeddingScope(job.data);
+      if (scope !== 'event') return;
+      if (!('rawEventId' in job.data) || !job.data.rawEventId) return;
+      const patch = JSON.stringify({
+        embedding_failed_at: new Date().toISOString(),
+        embedding_error: embedFailureMessage(err),
       });
+      await deps.db
+        .update(rawEvents)
+        .set({
+          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
+        })
+        .where(
+          sql`${rawEvents.id} = ${job.data.rawEventId} AND NOT (COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ? 'embedded_at')`,
+        );
+    },
+    logCompleted: true,
   });
-  worker.on('completed', (job) => {
-    log.info({ jobId: job.id }, 'job completed');
-  });
-
-  return worker;
-}
-
-export async function buildPlanForTests(
-  db: Db,
-  data: queue.EmbedJobData,
-  scope: qdrant.PointScope,
-): Promise<embedding.EmbeddingPlan | null> {
-  return embedding.buildEmbeddingPlan(db, data, scope);
-}
-
-export async function processEmbedJobForTests(
-  deps: EmbedWorkerDeps,
-  data: queue.EmbedJobData,
-  io: EmbedWorkerIO = {},
-  attempt?: EmbedAttemptContext,
-) {
-  return processEmbedJob(deps, data, io, attempt);
 }
 
 export const embedWorkerInternals = {

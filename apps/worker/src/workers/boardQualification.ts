@@ -1,64 +1,66 @@
 import type { Db } from '@timeline/db';
-import { queue } from '@timeline/shared';
+import { childLogger, queue } from '@timeline/shared';
 import { isBillingAdmissionError } from '@timeline/shared/billing';
 import { runGuardedJob } from '@timeline/shared/platform-admin/runtime';
 import { withTeam } from '@timeline/shared/team-scope';
-import { Queue, UnrecoverableError, Worker } from 'bullmq';
+import { UnrecoverableError } from 'bullmq';
 
-import { withWorkerAiBilling } from '#src/billing-context.js';
+import { startQueueWorker, withWorkerAiBilling } from '#src/job-runner.js';
+import { captureWorkerException } from '#src/monitoring.js';
 import { discoverBoardQualificationRequests } from '#src/workers/boardQualification-discovery.js';
 
-export const BOARD_QUALIFICATION_QUEUE = 'board-qualification';
-let scheduler: Queue | undefined;
+const log = childLogger('worker:board-qualification');
+
+async function qualifyDiscoveredRequests(db: Db): Promise<void> {
+  // Global discovery reads routing metadata only; all tenant work uses the real member scope.
+  const requests = await discoverBoardQualificationRequests(db);
+  for (const request of requests) {
+    const permit = await queue
+      .getQueueRedisConnection()
+      .set(`board-qualification:rate:${request.teamId}`, '1', 'EX', 30, 'NX');
+    if (!permit) continue;
+    const scope = withTeam(db, request.teamId, request.userId);
+    try {
+      await runGuardedJob(
+        request,
+        () =>
+          withWorkerAiBilling(db, request.teamId, 'suggestion', () =>
+            scope.boardQualification.processRequest(request.id, undefined, request.version),
+          ),
+        db,
+      );
+    } catch (error) {
+      if (isBillingAdmissionError(error) || error instanceof UnrecoverableError) throw error;
+      // Keep customer/model text out of operational logs. Durable retry state is inspectable.
+      log.warn(
+        {
+          requestId: request.id,
+          teamId: request.teamId,
+          errorName: error instanceof Error ? error.name : typeof error,
+        },
+        'board qualification failed; request stays retryable',
+      );
+      await scope.boardQualification
+        .failRequest(request.id, request.version)
+        .catch((failError: unknown) => {
+          log.error(
+            { requestId: request.id, teamId: request.teamId, err: failError },
+            'board qualification failure could not be recorded',
+          );
+          captureWorkerException(failError, {
+            component: 'board_qualification',
+            operation: 'fail_request',
+          });
+        });
+    }
+  }
+}
 
 export function startBoardQualificationWorker({ db }: { db: Db }) {
-  scheduler = new Queue(BOARD_QUALIFICATION_QUEUE, { connection: queue.getRedisConnection() });
-  return new Worker(
-    BOARD_QUALIFICATION_QUEUE,
-    async () => {
-      // Global discovery reads routing metadata only; all tenant work uses the real member scope.
-      const requests = await discoverBoardQualificationRequests(db);
-      for (const request of requests) {
-        const redis = queue.getRedisConnection();
-        const permit = await redis.set(
-          `board-qualification:rate:${request.teamId}`,
-          '1',
-          'EX',
-          30,
-          'NX',
-        );
-        if (!permit) continue;
-        const scope = withTeam(db, request.teamId, request.userId);
-        try {
-          await runGuardedJob(
-            request,
-            () =>
-              withWorkerAiBilling(db, request.teamId, 'suggestion', () =>
-                scope.boardQualification.processRequest(request.id, undefined, request.version),
-              ),
-            db,
-          );
-        } catch (error) {
-          if (isBillingAdmissionError(error) || error instanceof UnrecoverableError) throw error;
-          // Keep customer/model text out of operational logs. Durable retry state is inspectable.
-          await scope.boardQualification
-            .failRequest(request.id, request.version)
-            .catch(() => undefined);
-        }
-      }
-    },
-    { connection: queue.getRedisConnection(), concurrency: 1 },
-  );
-}
-export async function closeBoardQualificationQueue() {
-  await scheduler?.close();
-  scheduler = undefined;
-}
-export async function scheduleBoardQualification() {
-  if (!scheduler) throw new Error('Board qualification worker must start before scheduling');
-  await scheduler.upsertJobScheduler(
-    'board-qualification-poll',
-    { every: 5000 },
-    { name: 'poll', data: {}, opts: { removeOnComplete: true, removeOnFail: 20 } },
-  );
+  return startQueueWorker({
+    queue: queue.QUEUE_NAMES.boardQualification,
+    db,
+    concurrency: 1,
+    process: () => qualifyDiscoveredRequests(db),
+  });
 }

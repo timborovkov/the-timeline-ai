@@ -649,7 +649,7 @@ function finishedJobToArchiveItem(
   if (!isBullJob(job)) return [];
   const data = objectMeta(job.data);
   if (data.teamId !== teamId) return [];
-  if (data.integrationId === '__tick__') return [];
+  if (queue.isGlobalTickJob(data)) return [];
   const finishedOn = typeof job.finishedOn === 'number' ? job.finishedOn : null;
   if (!finishedOn) return [];
   const status = job.failedReason ? 'failed' : 'completed';
@@ -1255,7 +1255,7 @@ async function integrationJobsToItems(
       const data = objectMeta(job.data);
       if (
         data.teamId !== teamId ||
-        data.integrationId === '__tick__' ||
+        queue.isGlobalTickJob(data) ||
         typeof data.integrationId !== 'string'
       ) {
         return [];
@@ -1362,7 +1362,7 @@ function completedMeetingJobRecoveryId(data: Record<string, unknown>): string | 
 function completedIntegrationJobRecoveryId(data: Record<string, unknown>): string | null {
   if (
     typeof data.teamId !== 'string' ||
-    data.integrationId === '__tick__' ||
+    queue.isGlobalTickJob(data) ||
     typeof data.integrationId !== 'string'
   ) {
     return null;

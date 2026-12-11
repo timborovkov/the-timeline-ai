@@ -9,7 +9,7 @@ export async function removeQueuedDevelopmentJobs(
   q: Queue<{ teamId?: string }>,
   teamId: string,
 ): Promise<void> {
-  const client = queue.getRedisConnection();
+  const client = queue.getQueueRedisConnection();
   const pausedIds = await client.lrange(q.toKey('paused'), 0, -1);
   const jobs = [
     ...(await q.getJobs(['wait', 'delayed', 'failed', 'prioritized', 'waiting-children'], 0, -1)),
@@ -48,10 +48,10 @@ async function main() {
   if (!args.includes('--offline'))
     throw new Error('--offline confirms development web/ingest writers are stopped');
   const queues = Object.values(queue.QUEUE_NAMES).map(
-    (name) => new Queue<{ teamId?: string }>(name, { connection: queue.getRedisConnection() }),
+    (name) => new Queue<{ teamId?: string }>(name, { connection: queue.getQueueRedisConnection() }),
   );
   const paused: Queue[] = [];
-  const redis = queue.getRedisConnection();
+  const redis = queue.getQueueRedisConnection();
   const resetToken = crypto.randomUUID();
   const resetLock = 'timeline:development-object-reset';
   if (!(await redis.set(resetLock, resetToken, 'PX', 60_000, 'NX')))

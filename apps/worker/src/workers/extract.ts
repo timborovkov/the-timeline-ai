@@ -18,13 +18,11 @@ import {
 import { NIL_UUID } from '@timeline/shared/identifiers';
 import { fireAndForgetObjectSummaryRefresh } from '@timeline/shared/objects';
 import { withTeam } from '@timeline/shared/team-scope';
-import { DelayedError, UnrecoverableError, Worker, type Job } from 'bullmq';
+import { UnrecoverableError, type Worker, type Job } from 'bullmq';
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
-import { finishIngestJob } from '#src/ingest-job-result.js';
-import { captureWorkerException, captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { captureWorkerException } from '#src/monitoring.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 const log = childLogger('worker:extract');
 
@@ -134,7 +132,7 @@ function extractFailureTags(job: Pick<Job<queue.ExtractJobData>, 'data'> | undef
   };
 }
 
-export async function processExtractJobForTests(
+export async function processExtractJob(
   deps: ExtractWorkerDeps,
   jobData: queue.ExtractJobData,
   io: ExtractProcessorIO = {},
@@ -561,63 +559,36 @@ function isBullMqStallFailure(err: unknown): boolean {
 }
 
 export function startExtractWorker(deps: ExtractWorkerDeps): Worker<queue.ExtractJobData> {
-  const worker = new Worker<queue.ExtractJobData>(
-    queue.QUEUE_NAMES.extract,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.ExtractJobData>, token?: string) => {
-      const result = await withWorkerAiBilling(
-        deps.db,
-        job.data.teamId,
-        'extraction',
-        () => processExtractJobForTests(deps, job.data),
-        workerBillingJobOptions(job, token),
-      );
-      return finishIngestJob(job, result, token);
-    }),
-    {
-      connection: queue.getRedisConnection(),
-      // One in-flight extraction per process. Extraction is heavier than
-      // transcription per job and benefits less from parallelism.
-      concurrency: 1,
+  return startQueueWorker<queue.ExtractJobData, unknown>({
+    queue: queue.QUEUE_NAMES.extract,
+    db: deps.db,
+    // Extraction is heavier per job than transcription and gains less from parallelism.
+    concurrency: 1,
+    options: {
       lockDuration: EXTRACT_LOCK_DURATION_MS,
       // Allow one stall recovery before BullMQ marks the job unrecoverable.
       maxStalledCount: 2,
     },
-  );
-
-  worker.on('failed', (job, err) => {
-    if (err instanceof DelayedError) return;
-    log.error({ jobId: job?.id, err }, 'job failed');
-    captureWorkerJobFailure(err, job, extractFailureTags(job));
-    if (!job) return;
-    // Stall deaths are infra/deploy lock-loss, not bad event content. Do not
-    // stamp extraction_failed_* so job-recovery / re-enqueue can retry.
-    if (isBullMqStallFailure(err)) return;
-    const maxAttempts = job.opts.attempts ?? 1;
-    const unrecoverable = err instanceof UnrecoverableError;
-    if (!unrecoverable && job.attemptsMade < maxAttempts) return;
-    const patch = JSON.stringify({
-      extraction_failed_at: new Date().toISOString(),
-      extraction_error: err.message.slice(0, 500),
-    });
-    void deps.db
-      .update(rawEvents)
-      .set({
-        sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
-      })
-      .where(eq(rawEvents.id, job.data.rawEventId))
-      .catch((updateErr: unknown) => {
-        log.error({ err: updateErr }, 'failed to mark row failure');
-        captureWorkerException(updateErr, {
-          component: 'worker_failure_marker',
-          operation: 'mark_extraction_failure',
-        });
+    billing: { operationClass: 'extraction', teamId: (data) => data.teamId },
+    process: (job) => processExtractJob(deps, job.data),
+    failure: { tags: extractFailureTags },
+    onTerminalFailure: async (job, err) => {
+      // Stall deaths are infra/deploy lock-loss, not bad event content. Do not
+      // stamp extraction_failed_* so job-recovery / re-enqueue can retry.
+      if (isBullMqStallFailure(err)) return;
+      const patch = JSON.stringify({
+        extraction_failed_at: new Date().toISOString(),
+        extraction_error: err.message.slice(0, 500),
       });
+      await deps.db
+        .update(rawEvents)
+        .set({
+          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
+        })
+        .where(eq(rawEvents.id, job.data.rawEventId));
+    },
+    logCompleted: true,
   });
-  worker.on('completed', (job) => {
-    log.info({ jobId: job.id }, 'job completed');
-  });
-
-  return worker;
 }
 
 export const extractWorkerInternals = { extractFailureTags, isBullMqStallFailure };

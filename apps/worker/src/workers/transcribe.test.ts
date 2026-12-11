@@ -11,11 +11,10 @@ import { drizzle } from 'drizzle-orm/pglite';
 
 import { controlledCommunicationAudit } from '#src/test/communication-audit.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
-import { processSuggestionJobForTests } from '#src/workers/suggestions.js';
+import { processSuggestionJob } from '#src/workers/suggestions.js';
 import {
-  markTranscribeFailureForTests,
-  processTranscribeJobForTests,
-  transcribeWorkerInternals,
+  markTranscribeFailure,
+  processTranscribeJob,
   type TranscribeWorkerIO,
 } from '#src/workers/transcribe.js';
 /**
@@ -92,7 +91,7 @@ const fakeTg: TelegramApi = {
   sendChatAction: () => Promise.resolve(),
 };
 
-describe('processTranscribeJobForTests', () => {
+describe('processTranscribeJob', () => {
   let pg: PGlite;
   let db: ReturnType<typeof drizzle>;
 
@@ -124,17 +123,17 @@ describe('processTranscribeJobForTests', () => {
     transcribe.mockRejectedValueOnce(new Error('provider interrupted'));
     const data = { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY };
     await expect(
-      processTranscribeJobForTests({ db: db as unknown as Db }, data, io, {
+      processTranscribeJob({ db: db as unknown as Db }, data, io, {
         billingOperationId: 'transcription:first-job',
       }),
     ).rejects.toThrow('provider interrupted');
-    await processTranscribeJobForTests({ db: db as unknown as Db }, data, io, {
+    await processTranscribeJob({ db: db as unknown as Db }, data, io, {
       billingOperationId: 'transcription:replacement-job',
     });
     const calls = transcribe.mock.calls;
     expect(calls[0]?.[0].operationId).toBe(`transcription:email:${TEAM_ID}:${RAW_EVENT_ID}:0`);
     expect(calls[1]?.[0].operationId).toBe(calls[0]?.[0].operationId);
-    await processTranscribeJobForTests({ db: db as unknown as Db }, data, io);
+    await processTranscribeJob({ db: db as unknown as Db }, data, io);
     expect(transcribe).toHaveBeenCalledTimes(2);
     expect(headObject).toHaveBeenCalledTimes(2);
     expect(enqueueExtract).toHaveBeenCalledTimes(2);
@@ -149,7 +148,7 @@ describe('processTranscribeJobForTests', () => {
     const enqueueSuggestion = vi.fn().mockResolvedValue(undefined);
     const io = makeIO({ getObjectBuffer, enqueueExtract, enqueueEmbed, enqueueSuggestion });
 
-    const result = await processTranscribeJobForTests(
+    const result = await processTranscribeJob(
       { db: db as never },
       { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY },
       io,
@@ -215,7 +214,7 @@ describe('processTranscribeJobForTests', () => {
       audio_note_text: "Today's Nexia meetings voice recording",
     });
 
-    await processTranscribeJobForTests(
+    await processTranscribeJob(
       { db: db as never },
       { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY },
       makeIO(),
@@ -236,7 +235,7 @@ describe('processTranscribeJobForTests', () => {
       sourcePayloadRef: 's3://timeline-audio/existing/camel-case-ref.ogg',
     });
 
-    await processTranscribeJobForTests(
+    await processTranscribeJob(
       { db: db as never },
       { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY },
       makeIO(),
@@ -262,7 +261,7 @@ describe('processTranscribeJobForTests', () => {
       model: 'test-whisper',
     });
 
-    await processTranscribeJobForTests(
+    await processTranscribeJob(
       { db: db as never },
       { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY },
       makeIO({ transcribeAudio }),
@@ -288,7 +287,7 @@ describe('processTranscribeJobForTests', () => {
     const headObject = vi.fn();
     const io = makeIO({ headObject, enqueueExtract, enqueueEmbed, enqueueSuggestion });
 
-    const result = await processTranscribeJobForTests(
+    const result = await processTranscribeJob(
       { db: db as never },
       { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY },
       io,
@@ -317,7 +316,7 @@ describe('processTranscribeJobForTests', () => {
       transcribeAudio,
     });
 
-    const result = await processTranscribeJobForTests(
+    const result = await processTranscribeJob(
       { db: db as never },
       { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY },
       io,
@@ -352,7 +351,7 @@ describe('processTranscribeJobForTests', () => {
       transcribeAudio,
     });
 
-    await processTranscribeJobForTests(
+    await processTranscribeJob(
       { db: db as never },
       { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY },
       io,
@@ -372,7 +371,7 @@ describe('processTranscribeJobForTests', () => {
   it('treats missing content length and truly oversize source audio as unrecoverable', async () => {
     await seedAudioEvent(db as never);
     await expect(
-      processTranscribeJobForTests(
+      processTranscribeJob(
         { db: db as never },
         { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY },
         makeIO({ headObject: vi.fn().mockResolvedValue({}) }),
@@ -380,7 +379,7 @@ describe('processTranscribeJobForTests', () => {
     ).rejects.toBeInstanceOf(UnrecoverableError);
 
     await expect(
-      processTranscribeJobForTests(
+      processTranscribeJob(
         { db: db as never },
         { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY },
         makeIO({
@@ -398,7 +397,7 @@ describe('processTranscribeJobForTests', () => {
       enqueueSuggestion: vi.fn().mockRejectedValue(new Error('redis suggestions down')),
     });
 
-    await processTranscribeJobForTests(
+    await processTranscribeJob(
       { db: db as never },
       { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY },
       io,
@@ -419,7 +418,7 @@ describe('processTranscribeJobForTests', () => {
   it('marks permanent transcription failures with bounded metadata', async () => {
     await seedAudioEvent(db as never);
 
-    await markTranscribeFailureForTests(
+    await markTranscribeFailure(
       { db: db as never },
       { rawEventId: RAW_EVENT_ID },
       new Error(`provider failed ${'x'.repeat(700)}`),
@@ -430,30 +429,6 @@ describe('processTranscribeJobForTests', () => {
     const meta = row?.sourceMetadata as Record<string, unknown>;
     expect(meta.transcription_failed_at).toEqual(expect.any(String));
     expect(String(meta.transcription_error)).toHaveLength(500);
-  });
-
-  it('marks transcription failures only after retry exhaustion or unrecoverable errors', () => {
-    expect(
-      transcribeWorkerInternals.shouldMarkPermanentTranscribeFailure({
-        err: new Error('OpenRouter 503 temporarily unavailable'),
-        attemptsMade: 1,
-        maxAttempts: 3,
-      }),
-    ).toBe(false);
-    expect(
-      transcribeWorkerInternals.shouldMarkPermanentTranscribeFailure({
-        err: new Error('OpenRouter 503 temporarily unavailable'),
-        attemptsMade: 3,
-        maxAttempts: 3,
-      }),
-    ).toBe(true);
-    expect(
-      transcribeWorkerInternals.shouldMarkPermanentTranscribeFailure({
-        err: new UnrecoverableError('audio object is too large'),
-        attemptsMade: 1,
-        maxAttempts: 3,
-      }),
-    ).toBe(true);
   });
 
   it('turns a Telegram voice memo into a transcript-backed approval suggestion', async () => {
@@ -513,7 +488,7 @@ describe('processTranscribeJobForTests', () => {
     const enqueueExtract = vi.fn().mockResolvedValue(undefined);
     const enqueueEmbed = vi.fn().mockResolvedValue(undefined);
     const enqueueSuggestion = vi.fn().mockResolvedValue(undefined);
-    await processTranscribeJobForTests(
+    await processTranscribeJob(
       { db: db as never },
       job,
       makeIO({
@@ -542,7 +517,7 @@ describe('processTranscribeJobForTests', () => {
     });
 
     const enqueueConversationReview = vi.fn().mockResolvedValue(undefined);
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db: db as never },
       { rawEventId: job.rawEventId, teamId: TEAM_ID },
       {
@@ -562,7 +537,7 @@ describe('processTranscribeJobForTests', () => {
       .set({ quietUntil: new Date('2026-05-27T09:00:00.000Z') })
       .where(eq(conversationReviews.id, reviewId));
 
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
       {

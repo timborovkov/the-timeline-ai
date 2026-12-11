@@ -119,7 +119,7 @@ export function queueNeedsAttention(queue: Awaited<ReturnType<typeof inspectQueu
 
 export async function processingHealth(now = Date.now()) {
   const queue = await requireRedisQueue();
-  const redis = queue.getRedisConnection();
+  const redis = queue.getQueueRedisConnection();
   const env = getEnv();
   const watched = [
     queue.getTranscribeQueue(),

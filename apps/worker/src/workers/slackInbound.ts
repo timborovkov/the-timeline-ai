@@ -1,21 +1,23 @@
 import type { Db } from '@timeline/db';
 import { bucketAnalyticsCount } from '@timeline/shared/analytics';
 import { redactConversationError } from '@timeline/shared/conversation-surfaces';
-import { childLogger } from '@timeline/shared/logger';
-import { getRedisConnection, QUEUE_NAMES, type SlackInboundJobData } from '@timeline/shared/queue';
+import { QUEUE_NAMES, type SlackInboundJobData } from '@timeline/shared/queue';
 import { processSlackInbound, slackCaptureDeps } from '@timeline/shared/slack';
-import { Worker } from 'bullmq';
+import type { Job, Worker } from 'bullmq';
 
 import { trackProductEventBestEffort } from '#src/analytics.js';
-import { captureWorkerException, captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
-
-const log = childLogger('worker:slack-inbound');
+import { startQueueWorker } from '#src/job-runner.js';
+import { captureWorkerException } from '#src/monitoring.js';
 
 export function startSlackInboundWorker({ db }: { db: Db }): Worker<SlackInboundJobData> {
-  const worker = new Worker<SlackInboundJobData>(
-    QUEUE_NAMES.slackInbound,
-    guardWorkerProcessor(db, async (job) => {
+  return startQueueWorker({
+    queue: QUEUE_NAMES.slackInbound,
+    db,
+    concurrency: 2,
+    // A crashed mention handler may already have sent an answer or started a paid run.
+    // Keep stalled jobs for inspection instead of replaying an ambiguous write.
+    options: { maxStalledCount: 0 },
+    process: async (job: Job<SlackInboundJobData>) => {
       await processSlackInbound(
         {
           db,
@@ -45,18 +47,14 @@ export function startSlackInboundWorker({ db }: { db: Db }): Worker<SlackInbound
         },
         job.data,
       );
-    }),
-    {
-      connection: getRedisConnection(),
-      concurrency: 2,
-      // A crashed mention handler may already have sent an answer or started a paid run.
-      // Keep stalled jobs for inspection instead of replaying an ambiguous write.
-      maxStalledCount: 0,
     },
-  );
-  worker.on('failed', (job, error) => {
-    log.warn({ jobId: job?.id }, 'Slack inbound delivery requires attention');
-    captureWorkerJobFailure(error, job, { operation: 'slack_inbound' });
+    failure: {
+      tags: () => ({ operation: 'slack_inbound' }),
+      log: {
+        level: 'warn',
+        message: 'Slack inbound delivery requires attention',
+        includeError: false,
+      },
+    },
   });
-  return worker;
 }

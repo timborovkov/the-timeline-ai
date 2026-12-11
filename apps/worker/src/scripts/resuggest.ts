@@ -14,12 +14,13 @@
  * Requires DATABASE_URL and REDIS_URL. OPENROUTER_API_KEY is required at
  * suggestion time (in the worker), not here.
  */
-import { closeDb, conversationReviews, type Db, getDb, rawEvents } from '@timeline/db';
+import { conversationReviews, type Db, getDb, rawEvents } from '@timeline/db';
 import { conversationReview, queue } from '@timeline/shared';
-import { closeAllRedisConnections } from '@timeline/shared/redis';
+import { UUID_RE } from '@timeline/shared/identifiers';
 import { and, asc, eq, gt, isNotNull, or, type SQL, sql } from 'drizzle-orm';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { cliOptions, exitWithUsage, runScript } from '#src/scripts/cli.js';
+
 const PAGE_SIZE = 500;
 const DEFAULT_SINCE_DAYS = 30;
 const RECOVERY_JOB_ID_SUFFIX = 'recovery';
@@ -49,57 +50,35 @@ function parseArgs(): {
   limit: number;
   dryRun: boolean;
 } {
-  const args = process.argv.slice(2);
   let teamId: string | undefined;
   let since: Date | null = new Date(Date.now() - DEFAULT_SINCE_DAYS * 24 * 60 * 60 * 1000);
   let until: Date | null = null;
   let source: 'all' | 'telegram' | 'slack' = 'all';
   let limit = Number.POSITIVE_INFINITY;
   let dryRun = false;
-  for (const arg of args) {
-    if (arg.startsWith('--team=')) teamId = arg.slice('--team='.length);
-    else if (arg.startsWith('--since=')) {
-      since = parseDate(arg.slice('--since='.length));
-      if (!since) {
-        console.error('Invalid --since date');
-        process.exit(2);
+  for (const { name, value } of cliOptions()) {
+    if (value === undefined) {
+      if (name === 'all') since = null;
+      else if (name === 'dry-run') dryRun = true;
+    } else if (name === 'team') teamId = value;
+    else if (name === 'since') since = parseDate(value) ?? exitWithUsage('Invalid --since date');
+    else if (name === 'until') until = parseDate(value) ?? exitWithUsage('Invalid --until date');
+    else if (name === 'source') {
+      if (value !== 'all' && value !== 'telegram' && value !== 'slack') {
+        exitWithUsage('Invalid --source. Use all, telegram, or slack.');
       }
-    } else if (arg.startsWith('--until=')) {
-      until = parseDate(arg.slice('--until='.length));
-      if (!until) {
-        console.error('Invalid --until date');
-        process.exit(2);
-      }
-    } else if (arg.startsWith('--source=')) {
-      const parsed = arg.slice('--source='.length);
-      if (parsed !== 'all' && parsed !== 'telegram' && parsed !== 'slack') {
-        console.error('Invalid --source. Use all, telegram, or slack.');
-        process.exit(2);
-      }
-      source = parsed;
-    } else if (arg.startsWith('--limit=')) {
-      const rawLimit = arg.slice('--limit='.length);
-      if (!/^[0-9]+$/.test(rawLimit)) {
-        console.error('Invalid --limit. Use a positive integer.');
-        process.exit(2);
-      }
-      const parsed = Number.parseInt(rawLimit, 10);
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        console.error('Invalid --limit. Use a positive integer.');
-        process.exit(2);
-      }
+      source = value;
+    } else if (name === 'limit') {
+      // Strict digits: `--limit=10x` is a typo, not ten.
+      const parsed = /^[0-9]+$/.test(value) ? Number.parseInt(value, 10) : 0;
+      if (parsed <= 0) exitWithUsage('Invalid --limit. Use a positive integer.');
       limit = parsed;
-    } else if (arg === '--all') {
-      since = null;
-    } else if (arg === '--dry-run') {
-      dryRun = true;
     }
   }
   if (!teamId || !UUID_RE.test(teamId)) {
-    console.error(
+    exitWithUsage(
       'Usage: resuggest --team=<uuid> [--since=date] [--until=date] [--source=all|telegram|slack] [--limit=N] [--all] [--dry-run]',
     );
-    process.exit(2);
   }
   return { teamId, since, until, source, limit, dryRun };
 }
@@ -316,13 +295,6 @@ async function main(): Promise<void> {
       jobs.length > limitedJobs.length ? ' (limit reached)' : ''
     }${dryRun ? ' (dry-run, no jobs queued)' : ''}`,
   );
-
-  await queue.closeSuggestionQueue();
-  await closeAllRedisConnections();
-  await closeDb();
 }
 
-main().catch((err: unknown) => {
-  console.error('[resuggest] failed', err);
-  process.exit(1);
-});
+runScript('resuggest', main);

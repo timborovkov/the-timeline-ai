@@ -1582,9 +1582,6 @@
   "apps/web/src/sentry.shared.test.ts": {
     "group": "unit"
   },
-  "apps/worker/src/billing-context.test.ts": {
-    "group": "unit"
-  },
   "apps/worker/src/document-ingestion/daytona.test.ts": {
     "group": "unit"
   },
@@ -1600,7 +1597,7 @@
   "apps/worker/src/document-ingestion/types.test.ts": {
     "group": "unit"
   },
-  "apps/worker/src/job-delay.test.ts": {
+  "apps/worker/src/job-runner.test.ts": {
     "group": "unit"
   },
   "apps/worker/src/monitoring.test.ts": {
@@ -1654,7 +1651,7 @@
   "apps/worker/src/transcription-eval/openrouter.test.ts": {
     "group": "unit"
   },
-  "apps/worker/src/platform-worker.test.ts": {
+  "apps/worker/src/job-runner-guard.test.ts": {
     "group": "integration"
   },
   "apps/worker/src/worker-lifecycle.test.ts": {

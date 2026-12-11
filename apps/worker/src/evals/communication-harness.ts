@@ -34,12 +34,12 @@ import {
   type CommunicationObservation,
 } from '#src/evals/communication-types.js';
 import { observedProviderCost } from '#src/evals/suggestion-report.js';
-import { processSuggestionJobForTests } from '#src/workers/suggestions.js';
+import { processSuggestionJob } from '#src/workers/suggestions.js';
 
 const WORKSPACE = '33333333-3333-4333-8333-333333333333';
 const BASE_TIME = Date.parse('2026-06-01T09:00:00Z');
-type IO = NonNullable<Parameters<typeof processSuggestionJobForTests>[2]>;
-type Job = Parameters<typeof processSuggestionJobForTests>[1];
+type IO = NonNullable<Parameters<typeof processSuggestionJob>[2]>;
+type Job = Parameters<typeof processSuggestionJob>[1];
 const noop = () => Promise.resolve();
 const tg: TelegramApi = {
   sendMessage: noop,
@@ -354,7 +354,7 @@ export async function createCommunicationHarness() {
       const runJob = async (job: Job) => {
         for (let attempt = 0; attempt < (controls.jobAttempts ?? 1); attempt++) {
           try {
-            await processSuggestionJobForTests({ db: db as unknown as Db }, job, io);
+            await processSuggestionJob({ db: db as unknown as Db }, job, io);
             return;
           } catch (error) {
             executionErrors.push(error instanceof Error ? error.name : 'WorkerError');

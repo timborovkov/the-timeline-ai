@@ -11,7 +11,7 @@ await vi.mock(
   () => ({
     queue: {
       QUEUE_NAMES: { timelineMomentPresentation: 'timeline-moment-presentation' },
-      getRedisConnection: vi.fn(),
+      getQueueRedisConnection: vi.fn(),
     },
   }),
   () => import('@timeline/shared'),
@@ -42,12 +42,20 @@ await vi.mock(
   () => import('bullmq'),
 );
 await vi.mock(
+  import.meta.resolve('@timeline/shared/queue'),
+  async () => ({ ...(await import('@timeline/shared/queue')), getQueueRedisConnection: vi.fn() }),
+  () => import('@timeline/shared/queue'),
+);
+await vi.mock(
   import.meta.resolve('#src/monitoring.js'),
-  () => ({ captureWorkerJobFailure: vi.fn() }),
+  async () => ({
+    ...(await import('#src/monitoring.js')),
+    captureWorkerJobFailure: vi.fn(),
+  }),
   () => import('#src/monitoring.js'),
 );
 
-const { processTimelineMomentPresentationJobForTests } =
+const { processTimelineMomentPresentationJob } =
   await import('#src/workers/timelineMomentPresentation.js');
 
 describe('timeline moment presentation worker', () => {
@@ -75,9 +83,9 @@ describe('timeline moment presentation worker', () => {
       },
     };
 
-    await expect(
-      processTimelineMomentPresentationJobForTests({ db: {} as never }, data),
-    ).resolves.toEqual({ status: 'stored' });
+    await expect(processTimelineMomentPresentationJob({ db: {} as never }, data)).resolves.toEqual({
+      status: 'stored',
+    });
 
     expect(fakes.withTeam).toHaveBeenCalledWith({}, 'team-1', 'user-1');
     expect(fakes.generateAndStoreTimelineMomentPresentation).toHaveBeenCalledWith(
@@ -109,9 +117,9 @@ describe('timeline moment presentation worker', () => {
       },
     };
 
-    await expect(
-      processTimelineMomentPresentationJobForTests({ db: {} as never }, data),
-    ).resolves.toEqual({ status: 'stored' });
+    await expect(processTimelineMomentPresentationJob({ db: {} as never }, data)).resolves.toEqual({
+      status: 'stored',
+    });
 
     expect(fakes.withTeam).toHaveBeenCalledWith(
       {},

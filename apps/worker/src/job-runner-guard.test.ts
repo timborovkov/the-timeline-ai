@@ -6,7 +6,7 @@ import { type Job } from 'bullmq';
 import { afterAll, beforeAll, describe, it } from 'bun:test';
 import { drizzle } from 'drizzle-orm/pglite';
 
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { guardWorkerProcessor } from '#src/job-runner.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 
 // Queued work for an inactive workspace completes without effects or retries;

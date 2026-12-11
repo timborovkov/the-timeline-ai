@@ -26,13 +26,12 @@ import {
   payloadDigestFromMetadata,
   sourcePayloadRefFromMetadata,
 } from '@timeline/shared/reconciliation';
-import { Worker, type Job } from 'bullmq';
+import type { Worker } from 'bullmq';
 import { and, eq, sql } from 'drizzle-orm';
 
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
 import { createDriveCaptureServices } from '#src/integrations/drive-capture-services.js';
-import { captureWorkerException, captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { captureWorkerException } from '#src/monitoring.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 // Phase 11 — Integration sync worker.
 //
@@ -1767,51 +1766,41 @@ export async function handleTick(db: Db): Promise<void> {
   }
 }
 
+function isDriveCaptureJob(data: queue.IntegrationSyncJobData): boolean {
+  return data.kind === 'targeted' && data.resourceType === 'drive.file';
+}
+
 export function startIntegrationSyncWorker(
   deps: IntegrationSyncDeps,
 ): Worker<queue.IntegrationSyncJobData> {
-  const worker = new Worker<queue.IntegrationSyncJobData>(
-    queue.QUEUE_NAMES.integrationSync,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.IntegrationSyncJobData>) => {
+  return startQueueWorker<queue.IntegrationSyncJobData, unknown>({
+    queue: queue.QUEUE_NAMES.integrationSync,
+    db: deps.db,
+    concurrency: 2,
+    // Only targeted Drive captures spend AI; other syncs stay unmetered.
+    billing: {
+      operationClass: 'drive_capture',
+      teamId: (data) => (isDriveCaptureJob(data) ? data.teamId : undefined),
+    },
+    process: async (job) => {
       const startedAt = Date.now();
       const data = job.data;
-      if (data.integrationId === '__tick__') {
+      if (queue.isGlobalTickJob(data)) {
         await handleTick(deps.db);
         return { ticked: true, durationMs: Date.now() - startedAt };
       }
-      const run = () =>
-        runOneIntegration(
-          deps.db,
-          data.integrationId,
-          data.kind,
-          data.kind === 'targeted' ? data : undefined,
-          data.triggeredBy,
-        );
-      if (data.kind === 'targeted' && data.resourceType === 'drive.file') {
-        await withWorkerAiBilling(
-          deps.db,
-          data.teamId,
-          'drive_capture',
-          run,
-          workerBillingJobOptions(job),
-        );
-      } else {
-        await run();
-      }
+      await runOneIntegration(
+        deps.db,
+        data.integrationId,
+        data.kind,
+        data.kind === 'targeted' ? data : undefined,
+        data.triggeredBy,
+      );
       return {
         integrationId: data.integrationId,
         kind: data.kind,
         durationMs: Date.now() - startedAt,
       };
-    }),
-    {
-      connection: queue.getRedisConnection(),
-      concurrency: 2,
     },
-  );
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'integration sync failed');
-    captureWorkerJobFailure(err, job);
   });
-  return worker;
 }
