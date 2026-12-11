@@ -96,7 +96,7 @@ export default function HowItWorksPage() {
             {[
               [
                 'Capture the evidence',
-                'Connect the relevant Slack channel and email, and add the call. Captured messages, transcripts and email retain their source and time.',
+                'Connect the relevant Slack channel, add the call, and forward or CC the customer email to your team address. Captured messages, transcripts and email retain their source and time.',
               ],
               [
                 'Keep the work current',
