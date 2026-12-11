@@ -75,9 +75,7 @@ pages, and integration pages give a one-line summary and a link instead of
 repeating the procedure. `/how-it-works` owns capture, Ask, and Approvals.
 `/integrations/*` own connector setup. Guides own their search intent.
 The FAQ hub at `/faq` reuses pricing, how-it-works, and use-case answers; it
-does not invent a second FAQ list. Use cases lead with role pages, each opening with
-that role's status question; feature pages sit beside them, and each role page
-links to the features it relies on. Work history is part of the team daily log;
+does not invent a second FAQ list. Work history is part of the team daily log;
 it describes filtering the record or Ask by person, not a dedicated personal
 recap product. Guide pages under `/guides` are generated from
 `EDITORIAL_GUIDES` in
