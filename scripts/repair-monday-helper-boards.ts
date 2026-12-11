@@ -1,5 +1,3 @@
-import { existsSync, readFileSync } from 'node:fs';
-
 import { closeDb, getDb } from '@timeline/db';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import {
@@ -8,6 +6,8 @@ import {
   runMondayHelperRepairFollowups,
 } from '@timeline/shared/integrations';
 import { withTeam } from '@timeline/shared/team-scope';
+
+import { loadScriptEnvFile } from './env-file.js';
 
 const args = process.argv.slice(2);
 const apply = args.includes('--apply');
@@ -21,23 +21,6 @@ function argValues(name: string): string[] {
     .filter((arg) => arg.startsWith(`${name}=`))
     .map((arg) => arg.slice(name.length + 1))
     .filter(Boolean);
-}
-
-function loadEnvFile(path: string): void {
-  if (!existsSync(path)) throw new Error(`Environment file not found: ${path}`);
-  const text = readFileSync(path, 'utf8');
-  for (const line of text.split(/\r?\n/u)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const equals = trimmed.indexOf('=');
-    if (equals === -1) continue;
-    const key = trimmed.slice(0, equals).trim();
-    const raw = trimmed.slice(equals + 1).trim();
-    process.env[key] =
-      (raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))
-        ? raw.slice(1, -1)
-        : raw;
-  }
 }
 
 function requiredUuid(name: string): string {
@@ -84,7 +67,7 @@ async function discoverHelperBoardIds(
 }
 
 const envFile = argValue('--env-file') ?? '.env';
-loadEnvFile(envFile);
+loadScriptEnvFile(envFile, { required: true, overwrite: true });
 const teamId = requiredUuid('--team-id');
 const userId = requiredUuid('--user-id');
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');

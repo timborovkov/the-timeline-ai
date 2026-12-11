@@ -1,7 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { createSign } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
 
 import { closeDb, getDbClient } from '@timeline/db';
 import {
@@ -28,28 +27,12 @@ import { transcribeAudio } from '@timeline/shared/llm';
 import { listRecallBotsForCanary } from '@timeline/shared/meeting-bots';
 import { SlackApi } from '@timeline/shared/slack';
 
+import { loadScriptEnvFile } from './env-file.js';
+
 const args = process.argv.slice(2);
 const strict = args.includes('--strict');
 const envFileArg = args.find((arg) => arg.startsWith('--env-file='));
 const envFile = envFileArg?.slice('--env-file='.length) ?? process.env.LIVE_ENV_FILE ?? '.env';
-
-function loadEnvFile(path: string): void {
-  if (!existsSync(path)) return;
-  const text = readFileSync(path, 'utf8');
-  for (const line of text.split(/\r?\n/u)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const equals = trimmed.indexOf('=');
-    if (equals === -1) continue;
-    const key = trimmed.slice(0, equals).trim();
-    const raw = trimmed.slice(equals + 1).trim();
-    const value =
-      (raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))
-        ? raw.slice(1, -1)
-        : raw;
-    process.env[key] = value;
-  }
-}
 
 function configured(...keys: string[]): boolean {
   return keys.every((key) => Boolean(process.env[key]?.trim()));
@@ -1135,7 +1118,7 @@ function checkWebhookConfig(): LiveIntegrationCanaryResult[] {
   ];
 }
 
-loadEnvFile(envFile);
+loadScriptEnvFile(envFile, { required: false, overwrite: true });
 
 const results: LiveIntegrationCanaryResult[] = [
   ...(await Promise.all([

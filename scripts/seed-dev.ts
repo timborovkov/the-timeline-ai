@@ -1,5 +1,4 @@
 /* eslint-disable no-console -- dev seed CLI output */
-import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
@@ -84,9 +83,10 @@ import {
   demoBillingPeriod,
 } from './demo-fixture.js';
 import { seedCurrentLegalAcceptances } from './demo-legal.js';
+import { loadScriptEnvFile } from './env-file.js';
 import { seedHeavyAcmeLabs } from './seed-dev-heavy.js';
 
-loadDotEnv(resolve(process.cwd(), '.env'));
+loadScriptEnvFile(resolve(process.cwd(), '.env'), { required: false, overwrite: false });
 
 const IDS = {
   owner: '10000000-0000-4000-8000-000000000001',
@@ -2381,31 +2381,6 @@ async function main(): Promise<void> {
   } finally {
     await closeDb();
   }
-}
-
-function loadDotEnv(path: string): void {
-  if (!existsSync(path)) return;
-  const body = readFileSync(path, 'utf8');
-  for (const line of body.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(trimmed);
-    if (!match) continue;
-    const [, key, rawValue] = match;
-    if (!key || process.env[key] !== undefined) continue;
-    process.env[key] = parseDotEnvValue(rawValue ?? '');
-  }
-}
-
-function parseDotEnvValue(value: string): string {
-  const trimmed = value.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
 }
 
 main().catch((err: unknown) => {

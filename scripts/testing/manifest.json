@@ -2485,6 +2485,9 @@
   "scripts/e2e-env.test.ts": {
     "group": "script"
   },
+  "scripts/env-file.test.ts": {
+    "group": "script"
+  },
   "scripts/performance/bun-pin.test.ts": {
     "group": "script"
   },
