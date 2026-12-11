@@ -147,7 +147,12 @@ export function PublicNavigationItems({
   );
 }
 
-type NavChild = { href: string; label: string; analyticsCta?: string; group?: string };
+interface NavChild {
+  href: string;
+  label: string;
+  analyticsCta?: string;
+  group?: string;
+}
 
 // Each group gets its own list so the mobile two-column grid never splits a label from its links.
 function groupChildren(items: readonly NavChild[]) {
