@@ -68,8 +68,9 @@ describe('agent markdown routes', () => {
     expect(setup).toContain('Do not answer with a list of steps for the human');
     expect(setup).toContain('Do not send them to sign up as a separate step');
     expect(setup).toContain('do not create another account');
+    expect(setup).toContain('install it only if the human asks for the plugin');
     for (const command of [
-      'claude mcp login <name>',
+      'claude mcp login timeline',
       'codex mcp login timeline',
       'hermes mcp login timeline',
       'openclaw mcp login timeline',
