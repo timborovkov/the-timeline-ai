@@ -22,6 +22,7 @@ describe('well-known llms.txt alias', () => {
     expect(aliased).toContain('# The Timeline');
     expect(aliased).toContain('/faq.md');
     expect(aliased).toContain('/use-cases/team-daily-log.md');
+    expect(aliased).toContain('/use-cases/founders.md');
     expect(aliased).not.toContain('/use-cases/work-history.md');
   });
 });

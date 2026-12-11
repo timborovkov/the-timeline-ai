@@ -22,6 +22,7 @@ import { getSiteUrl } from '@/lib/site-url';
 
 export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
   const related = useCase.relatedRoutes.map(findUseCaseByRoute);
+  const features = (useCase.featureRoutes ?? []).map(findUseCaseByRoute);
   const afterSubhead = useCase.screenshots.filter((shot) => shot.placement === 'after-subhead');
   const afterHowItWorks = useCase.screenshots.filter(
     (shot) => shot.placement === 'after-how-it-works',
@@ -66,6 +67,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
 
             <div className={styles.heroGrid}>
               <div className={styles.heroCopy}>
+                <p className={styles.eyebrow}>{useCase.eyebrow}</p>
                 <h1 className={styles.title}>{useCase.title}</h1>
                 <p className={styles.summary}>{useCase.summary}</p>
                 {useCase.problemLine ? (
@@ -208,36 +210,49 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
           </MarketingContainer>
         </section>
 
-        <section className="border-t border-border">
-          <MarketingContainer className={styles.section}>
-            <h2 className={`${heading.h2} text-2xl`}>Related use cases.</h2>
-            <div className={styles.related}>
-              {related.map((item) => (
-                <Link
-                  key={item.route}
-                  href={item.route}
-                  className={`${styles.relatedCard} group outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}
-                >
-                  <h3 className={`${heading.cardTitle} text-xl`}>{item.cardTitle}</h3>
-                  <p className="mt-3 text-sm leading-7 text-fg-muted">{item.cardBody}</p>
-                  <span className="mt-6 inline-flex items-center gap-2 text-sm font-medium">
-                    Read the use case
-                    <ArrowRight
-                      aria-hidden="true"
-                      className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
-                    />
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </MarketingContainer>
-        </section>
+        {features.length > 0 ? (
+          <RelatedCards title="The features behind it." items={features} />
+        ) : null}
+
+        <RelatedCards
+          title={useCase.kind === 'role' ? 'Other roles.' : 'Related use cases.'}
+          items={related}
+        />
 
         <MarketingCtaBand
           title="Start with the work you want to keep."
-          body="Start with a source your team already uses. Keep the context, review proposed changes and build from there."
+          body="Connect one place your team already talks about the work, then ask where it stands."
         />
       </article>
     </main>
+  );
+}
+
+function RelatedCards({ title, items }: { title: string; items: readonly UseCaseContent[] }) {
+  return (
+    <section className="border-t border-border">
+      <MarketingContainer className={styles.section}>
+        <h2 className={`${heading.h2} text-2xl`}>{title}</h2>
+        <div className={styles.related}>
+          {items.map((item) => (
+            <Link
+              key={item.route}
+              href={item.route}
+              className={`${styles.relatedCard} group outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}
+            >
+              <h3 className={`${heading.cardTitle} text-xl`}>{item.cardTitle}</h3>
+              <p className="mt-3 text-sm leading-7 text-fg-muted">{item.cardBody}</p>
+              <span className="mt-6 inline-flex items-center gap-2 text-sm font-medium">
+                {item.kind === 'role' ? 'See this role' : 'Read the use case'}
+                <ArrowRight
+                  aria-hidden="true"
+                  className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
+                />
+              </span>
+            </Link>
+          ))}
+        </div>
+      </MarketingContainer>
+    </section>
   );
 }

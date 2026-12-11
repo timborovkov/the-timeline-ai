@@ -121,8 +121,10 @@ narrow layouts stack stages. One-shot source-to-answer and external-agent diagra
 ## Navigation and destinations
 
 The public header has Product, Use cases, Integrations, Pricing, and Resources.
-Product opens How it works, Product tour, and AI agents. Use cases leads to
-Customer calls, Catching up, Decisions, Follow-ups, and Handoffs. Resources opens
+Product opens How it works, Product tour, and AI agents. Use cases groups its
+links under By role (Founders, Consultancies and agencies, Product and team
+leads) and then By feature (Catching up, Decisions, Follow-ups, Handoffs, and
+Customer context). Resources opens
 Guides, Help & setup, Compare, FAQ, and Security & privacy. Help links directly to `/help`. Integrations and Pricing link
 directly to their hubs. Desktop and mobile share this hierarchy. Escape closes
 the focused disclosure and returns focus to its summary. The mobile disclosure
@@ -248,7 +250,9 @@ The agent setup card and evidence ledger are labelled sections within the landin
 Below the hamburger breakpoint the top bar keeps the wordmark, GitHub icon,
 primary account action, and a far-right native disclosure with the accessible name
 `Menu`. Keep the focus ring. Sign in and the theme control move into the
-disclosure at phone widths.
+disclosure at phone widths, where the wordmark steps up a size so it balances
+the primary action. In the menu, only the summary of the group that holds the
+current page, and the current page itself, carry the active fill.
 Native connector labels on the landing page link to their integration detail
 pages, while native source badges in public walkthroughs link back to the same
 provider truth. The hero’s GitHub icon, link label, and external arrow sit in

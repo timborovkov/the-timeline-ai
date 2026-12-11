@@ -10,6 +10,7 @@ describe('legacy solution redirects', () => {
       ['/solutions/weekly-project-updates', '/use-cases/team-daily-log'],
       ['/solutions/crm-context-from-team-activity', '/use-cases/customer-context'],
       ['/solutions/client-project-handoffs', '/use-cases/onboarding-and-repeat-questions'],
+      ['/use-cases/crm', '/use-cases/customer-context'],
     ]) {
       expect(redirects).toContainEqual({ source, destination, permanent: true });
       expect(redirects).toContainEqual({
