@@ -102,13 +102,20 @@ const ANSWERS: readonly [AnswerAsOf, AnswerAsOf, AnswerAsOf] = [
 ];
 
 export function CitedAnswer() {
-  const { step, replaying, select, replay } = useRolloutReplay();
+  const { step, replaying, touched, select, replay } = useRolloutReplay();
   const answer = ANSWERS[step] ?? ANSWERS[2];
   const asOf = LOGIN_EVENTS[step] ?? LOGIN_EVENTS[2];
 
   return (
     <div className={`${styles.answerLayout} ${trace.example}`} data-home-panel-motion>
-      <article className={styles.answerWindow}>
+      <article
+        className={styles.answerWindow}
+        // Moving focus into the answer stops the replay, so a step change never
+        // removes the citation a keyboard visitor is inspecting.
+        onFocus={(event) => {
+          if (replaying && !event.target.closest('[data-rollout-replay-button]')) select(step);
+        }}
+      >
         <div className={styles.answerBar}>
           <span>/ask / Pilot</span>
           <span>
@@ -139,6 +146,7 @@ export function CitedAnswer() {
           <button
             type="button"
             className={trace.replayButton}
+            data-rollout-replay-button
             // aria-disabled keeps keyboard focus on the button while the replay runs.
             onClick={replaying ? undefined : replay}
             aria-disabled={replaying}
@@ -147,9 +155,7 @@ export function CitedAnswer() {
             {replaying ? 'Replaying' : 'Replay the week'}
           </button>
           <p className="sr-only" aria-live="polite">
-            {replaying || step !== LOGIN_EVENTS.length - 1
-              ? `Answer as of ${asOf.day} ${asOf.time}`
-              : ''}
+            {touched ? `Answer as of ${asOf.day} ${asOf.time}: ${answer.headline}` : ''}
           </p>
         </div>
         <div className={styles.answerBody}>

@@ -77,4 +77,34 @@ describe('RolloutReplay', () => {
       screen.getByRole('button', { name: 'Replay the week' }).getAttribute('aria-disabled'),
     ).toBe('false');
   });
+
+  it('announces the selected answer, including a return to the latest one', async () => {
+    const user = userEvent.setup();
+    const { container } = renderReplay();
+    const live = container.querySelector('[aria-live="polite"]');
+    expect(live?.textContent).toBe('');
+
+    await user.click(screen.getByRole('button', { name: /Mon/ }));
+    await user.click(screen.getByRole('button', { name: /Fri/ }));
+
+    expect(live?.textContent).toBe(`Answer as of Friday 3:22 PM: ${LATEST_HEADLINE}`);
+  });
+
+  it('stops the replay when focus moves to a citation', () => {
+    vi.useFakeTimers();
+    renderReplay();
+
+    act(() => {
+      screen.getByRole('button', { name: 'Replay the week' }).click();
+    });
+    act(() => {
+      screen.getByRole('link', { name: /Source 01/ }).focus();
+    });
+    act(() => {
+      vi.advanceTimersByTime(2800 * 2);
+    });
+
+    expect(screen.getByRole('button', { name: /Mon/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Replay the week' })).toBeTruthy();
+  });
 });

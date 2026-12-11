@@ -13,6 +13,7 @@ const REPLAY_STEP_MS = 2800;
 interface RolloutReplayState {
   readonly step: number;
   readonly replaying: boolean;
+  readonly touched: boolean;
   readonly select: (step: number) => void;
   readonly replay: () => void;
 }
@@ -20,6 +21,7 @@ interface RolloutReplayState {
 const RolloutReplayContext = createContext<RolloutReplayState>({
   step: LATEST,
   replaying: false,
+  touched: false,
   select: () => undefined,
   replay: () => undefined,
 });
@@ -56,6 +58,7 @@ export function RolloutReplay({ children }: { children: ReactNode }) {
     () => ({
       step,
       replaying,
+      touched,
       select: (next) => {
         setTouched(true);
         setReplaying(false);
@@ -67,7 +70,7 @@ export function RolloutReplay({ children }: { children: ReactNode }) {
         setReplaying(true);
       },
     }),
-    [step, replaying],
+    [step, replaying, touched],
   );
 
   return (

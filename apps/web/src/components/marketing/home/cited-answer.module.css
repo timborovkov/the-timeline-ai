@@ -56,14 +56,27 @@
   box-shadow: inset 0 0 0 1px var(--trace-color);
 }
 
-/* Sources captured after the selected moment stay readable but recede. */
-.replay[data-rollout-as-of='0'] [data-rollout-event]:not([data-rollout-event='0']),
-.replay[data-rollout-as-of='1'] [data-rollout-event='2'] {
-  opacity: 0.42;
+/* Sources captured after the selected moment recede without fading text below
+   readable contrast: dimmed ink, a dashed outline and a hollow timeline node. */
+.replay[data-rollout-as-of='0']
+  [data-rollout-event]:not([data-rollout-event='0'])
+  :is(h3, strong, p),
+.replay[data-rollout-as-of='1'] [data-rollout-event='2'] :is(h3, strong, p) {
+  color: var(--home-dim);
 }
 
-.replay [data-rollout-event] {
-  transition: opacity 240ms ease;
+.replay[data-rollout-as-of='0'] [data-rollout-event]:not([data-rollout-event='0']) article,
+.replay[data-rollout-as-of='1'] [data-rollout-event='2'] article {
+  border-style: dashed;
+  background: transparent;
+}
+
+.replay[data-rollout-as-of='0']
+  [data-rollout-event]:not([data-rollout-event='0'])
+  div[aria-hidden='true']
+  span,
+.replay[data-rollout-as-of='1'] [data-rollout-event='2'] div[aria-hidden='true'] span {
+  background: var(--home-ink);
 }
 
 .notYet {
