@@ -39,7 +39,10 @@ export {
 export * from '#src/integrations/canary.js';
 export * from '#src/integrations/monday-repair.js';
 export * from '#src/integrations/registry.js';
-export { googleDriveProvider } from '#src/integrations/providers/google-drive.js';
+export {
+  googleDriveProvider,
+  verifyDriveChannelToken,
+} from '#src/integrations/providers/google-drive.js';
 export { judgeDriveChange } from '#src/integrations/google-drive-judge.js';
 export { driveSelectionIsWatchable } from '#src/integrations/google-drive-scope.js';
 export {
@@ -80,9 +83,13 @@ export {
   GithubRateLimitError,
   githubAppInstallationUrl,
   githubProvider,
+  verifyGithubWebhookSignature,
 } from '#src/integrations/providers/github.js';
-export { mondayProvider } from '#src/integrations/providers/monday.js';
-export { sentryProvider } from '#src/integrations/providers/sentry.js';
+export { mondayProvider, verifyMondayWebhookToken } from '#src/integrations/providers/monday.js';
+export {
+  sentryProvider,
+  verifySentryWebhookSignature,
+} from '#src/integrations/providers/sentry.js';
 export { setSlackProviderFetchForTests, slackProvider } from '#src/integrations/providers/slack.js';
 
 export { withProviderRequestContext, providerRecoveryEnabled } from '#src/integrations/request.js';

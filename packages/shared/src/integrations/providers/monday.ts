@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 
+import { constantTimeEqualText } from '#src/crypto/hmac.js';
 import { getEnv } from '#src/env.js';
 import {
   adoptMondayAccountBudget,
@@ -1544,6 +1545,11 @@ function mondayWebhookUrl(): string {
     throw new Error('Monday webhook URL exceeds provider 255 character limit');
   }
   return rendered;
+}
+
+/** Monday cannot sign deliveries, so the subscription URL carries the shared webhook token. */
+export function verifyMondayWebhookToken(token: string | null, secret: string): boolean {
+  return Boolean(token) && constantTimeEqualText(token ?? '', secret);
 }
 
 function mondayWebhookKey(subscription: {

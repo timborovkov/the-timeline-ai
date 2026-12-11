@@ -1,3 +1,4 @@
+import { verifyHmacSha256Hex } from '#src/crypto/hmac.js';
 import { getEnv } from '#src/env.js';
 import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { providerFetch } from '#src/integrations/request.js';
@@ -910,6 +911,15 @@ async function syncSentryResources(
     continuations.push(...(await syncProject(sentryTokens, orgSlug, projectSlug, cursor, ctx)));
   }
   return continuations.length ? { continuations } : undefined;
+}
+
+/** `Sentry-Hook-Signature`: hex HMAC-SHA256 of the raw body with the integration client secret. */
+export function verifySentryWebhookSignature(
+  body: string,
+  signature: string | null,
+  secret: string,
+): boolean {
+  return verifyHmacSha256Hex(secret, body, signature);
 }
 
 export const sentryProvider: OAuthIntegrationProvider = {

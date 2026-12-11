@@ -3,6 +3,7 @@ import { createHash, createSign } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { verifyHmacSha256Hex } from '#src/crypto/hmac.js';
 import { getEnv } from '#src/env.js';
 import { formatErrorCause } from '#src/http/error-cause.js';
 import { ExternalHttpError } from '#src/http/external-fetch.js';
@@ -3265,6 +3266,16 @@ async function expandGithubSelections(
     }
   }
   return [...repos].sort(([left], [right]) => left.localeCompare(right));
+}
+
+/** `X-Hub-Signature-256`: `sha256=` + hex HMAC-SHA256 of the raw body. */
+export function verifyGithubWebhookSignature(
+  body: string,
+  signature: string | null,
+  secret: string,
+): boolean {
+  if (!signature?.startsWith('sha256=')) return false;
+  return verifyHmacSha256Hex(secret, body, signature.slice('sha256='.length));
 }
 
 export const githubProvider: OAuthIntegrationProvider = {

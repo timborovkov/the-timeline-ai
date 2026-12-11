@@ -1,6 +1,7 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import { VISION_BUDGET_DEFERRED } from '#src/billing/vision-budget.js';
+import { constantTimeEqualText, hmacSha256Hex } from '#src/crypto/hmac.js';
 import { getEnv } from '#src/env.js';
 import {
   compactDrivePermissionGrants,
@@ -1768,6 +1769,23 @@ async function refreshForSync(tokens: unknown, ctx: DriveSyncContext): Promise<D
   return refreshed;
 }
 
+/**
+ * Drive push notifications are unsigned; the channel token `<integrationId>.<hex HMAC(id)>`
+ * keeps a leaked or guessed integration id from triggering a sync on its own.
+ */
+function driveChannelToken(integrationId: string, secret: string): string {
+  return `${integrationId}.${hmacSha256Hex(secret, integrationId)}`;
+}
+
+/** Returns the integration id a channel token was minted for, or null when it is not authentic. */
+export function verifyDriveChannelToken(token: string, secret: string): string | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [integrationId, sig] = parts;
+  if (!integrationId || !sig) return null;
+  return constantTimeEqualText(hmacSha256Hex(secret, integrationId), sig) ? integrationId : null;
+}
+
 export const googleDriveProvider: OAuthIntegrationProvider = {
   id: 'google_drive',
   displayLabel: NATIVE_PROVIDER_LABELS.google_drive,
@@ -1942,7 +1960,7 @@ export const googleDriveProvider: OAuthIntegrationProvider = {
     const refreshed = await ensureAccessToken(original, ctx);
     await persistRefreshedTokens(ctx, original, refreshed);
     const pageToken = await startPageToken(refreshed);
-    const token = `${integration.id}.${createHmac('sha256', env.GOOGLE_DRIVE_WEBHOOK_SECRET).update(integration.id).digest('hex')}`;
+    const token = driveChannelToken(integration.id, env.GOOGLE_DRIVE_WEBHOOK_SECRET);
     const response = await fetch(
       `${DRIVE_BASE}/changes/watch?pageToken=${encodeURIComponent(pageToken)}&supportsAllDrives=true&includeItemsFromAllDrives=true`,
       {

@@ -1,8 +1,8 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-
 import { type Db, integrations, integrationSelections, integrationSyncState } from '@timeline/db';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
+
+import { verifyHmacSha256Hex } from '#src/crypto/hmac.js';
 
 const uuid = z.uuid();
 const envelope = z.object({
@@ -33,8 +33,7 @@ export const notionTarget = z.object({
 
 export function verifyNotionSignature(body: string, signature: string | null, secret: string) {
   if (!signature || !/^sha256=[0-9a-f]{64}$/.test(signature)) return false;
-  const expected = createHmac('sha256', secret).update(body).digest();
-  return timingSafeEqual(expected, Buffer.from(signature.slice(7), 'hex'));
+  return verifyHmacSha256Hex(secret, body, signature.slice('sha256='.length));
 }
 
 export function notionWebhookHint(payload: unknown) {

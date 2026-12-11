@@ -1,7 +1,8 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { verifyHmacSha256Hex } from '#src/crypto/hmac.js';
 import { getEnv } from '#src/env.js';
 import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
 import { providerFetch } from '#src/integrations/request.js';
@@ -775,9 +776,7 @@ async function paginateProjects(
 export function verifyLinearSignature(body: string, signature: string | null): boolean {
   const env = getEnv();
   if (!env.LINEAR_WEBHOOK_SECRET || !signature || !/^[a-f0-9]{64}$/.test(signature)) return false;
-  const expected = createHmac('sha256', env.LINEAR_WEBHOOK_SECRET).update(body).digest('hex');
-  if (expected.length !== signature.length) return false;
-  return timingSafeEqual(Buffer.from(expected, 'utf8'), Buffer.from(signature, 'utf8'));
+  return verifyHmacSha256Hex(env.LINEAR_WEBHOOK_SECRET, body, signature);
 }
 
 export const linearProvider: OAuthIntegrationProvider = {
