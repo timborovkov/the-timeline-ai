@@ -2,6 +2,7 @@
 
 import { users } from '@timeline/db';
 import { displayObjectTitle } from '@timeline/shared/objects';
+import { TASK_OPEN_STATUSES_EXCLUDED } from '@timeline/shared/task-statuses';
 import { inArray } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -9,7 +10,6 @@ import { resolveScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { handoffBodySchema, resolveHandoffSources } from '@/lib/handoff-snapshot';
 import { runSentryServerAction } from '@/lib/sentry-action';
-import { TASK_OPEN_STATUSES_EXCLUDED } from '@/lib/task-board-config';
 
 export async function saveProjectHandoff(sessionId: string, messageId: string) {
   return runSentryServerAction('save_project_handoff', async () => {

@@ -7,6 +7,7 @@ import {
   healthPauseAction,
   type IntegrationHealthPauseKind,
 } from '@timeline/shared/integrations/health';
+import { nativeProviderLabel as providerLabel } from '@timeline/shared/integrations/provider-labels';
 import { CircleAlert, Plug } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useActionState, useId, useState } from 'react';
@@ -25,7 +26,6 @@ import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions'
 import { NativeSelect } from '@/components/ui/native-select';
 import { providerLogoSrc } from '@/lib/connections';
 import { notifyAction } from '@/lib/notify';
-import { providerLabel } from '@/lib/resource-labels';
 import { connectionErrorMessage } from '@/lib/ux-errors';
 
 interface ConnectedRow {

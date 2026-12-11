@@ -1,8 +1,10 @@
 import type * as objects from '@timeline/shared/objects';
 import { OBJECT_TYPES, objectActivityRank } from '@timeline/shared/objects/types';
 import { pageWindow } from '@timeline/shared/pagination';
-
-import { objectListFilterFromWorkFilters, type WorkFilterState } from '@/lib/work-filters';
+import {
+  objectListFilterFromWorkFilters,
+  type WorkFilterState,
+} from '@timeline/shared/work-filters';
 
 const OBJECTS_PAGE_SIZE = 48;
 const INITIAL_WORK_PAGE_SIZE = 1_000;

@@ -1,7 +1,7 @@
+import { taskDisplayStatus, taskStatusFilterValues } from '@timeline/shared/task-statuses';
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
-import { taskDisplayStatus, taskStatusFilterValues } from '@/lib/task-statuses';
 describe('task statuses', () => {
   it.each([
     ['suggested', 'backlog'],

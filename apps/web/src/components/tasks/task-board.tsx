@@ -17,6 +17,7 @@ import { nativeProviderLabel } from '@timeline/shared/integrations/provider-labe
 import type * as objects from '@timeline/shared/objects/types';
 import { objectActivityRank } from '@timeline/shared/objects/types';
 import { TASK_CATEGORY_OPTIONS, type TaskCategory } from '@timeline/shared/task-categories/types';
+import { taskDisplayStatus } from '@timeline/shared/task-statuses';
 import { GripVertical, ListTodo } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -74,7 +75,7 @@ import { objectDetailHref } from '@/lib/object-links';
 import { displayObjectTitle } from '@/lib/object-title';
 import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
-import { SYNCED_STATUS_LABEL, taskDisplayStatus } from '@/lib/task-statuses';
+import { SYNCED_STATUS_LABEL } from '@/lib/task-statuses';
 import type { SaveState } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 

@@ -5,6 +5,7 @@ import {
   DEFAULT_GITHUB_HISTORY_DAYS,
   supportsTeamHistory,
 } from '@timeline/shared/integrations/github-history';
+import { nativeProviderLabel as providerLabel } from '@timeline/shared/integrations/provider-labels';
 import { ChevronRight, ExternalLink, Plug, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import {
@@ -38,7 +39,7 @@ import { readJson } from '@/lib/api-response';
 import { isGoogleDriveProviderId } from '@/lib/google-drive-limited-use';
 import { notifyAction } from '@/lib/notify';
 import { queryKeys } from '@/lib/query-keys';
-import { groupResourcesByKind, providerLabel, shareDisplayName } from '@/lib/resource-labels';
+import { groupResourcesByKind, shareDisplayName } from '@/lib/resource-labels';
 import { connectionErrorMessage } from '@/lib/ux-errors';
 
 interface ProviderResource {

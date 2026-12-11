@@ -1,11 +1,11 @@
 import { documents, documentVersions, type integrations, type meetingStatus } from '@timeline/db';
 import type * as jobRecovery from '@timeline/shared/job-recovery';
+import { TASK_OPEN_STATUSES_EXCLUDED } from '@timeline/shared/task-statuses';
 import { withTeam } from '@timeline/shared/team-scope';
 import { workspaceDueDateBoundaries } from '@timeline/shared/time';
 import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
-import { TASK_OPEN_STATUSES_EXCLUDED } from '@/lib/task-board-config';
 
 type TeamScope = ReturnType<typeof withTeam>;
 type IntegrationRow = typeof integrations.$inferSelect;

@@ -2,6 +2,8 @@
 
 import type * as boards from '@timeline/shared/boards';
 import { TASK_CATEGORY_OPTIONS } from '@timeline/shared/task-categories/types';
+import type { MemberFilterOption, WorkFilterState } from '@timeline/shared/work-filters';
+import { NONE_FILTER_VALUE, UNASSIGNED_FILTER_VALUE } from '@timeline/shared/work-filters';
 import { ChevronDown, Search, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -13,8 +15,6 @@ import { useObjectSearch } from '@/hooks/use-object-search';
 import { formatCollectionCount } from '@/lib/collection-count';
 import { displayText } from '@/lib/display-dates';
 import { cn } from '@/lib/utils';
-import type { MemberFilterOption, WorkFilterState } from '@/lib/work-filters';
-import { NONE_FILTER_VALUE, UNASSIGNED_FILTER_VALUE } from '@/lib/work-filters';
 
 interface Props {
   mode: 'tasks' | 'board' | 'objects';

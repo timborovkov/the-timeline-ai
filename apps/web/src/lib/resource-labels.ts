@@ -28,8 +28,6 @@ const KIND_LABELS: Record<string, string> = {
   'sentry.project': 'Sentry project',
 };
 
-export { nativeProviderLabel as providerLabel } from '@timeline/shared/integrations/provider-labels';
-
 export function resourceKindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind.replace(/[._]/g, ' ');
 }

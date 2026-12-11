@@ -1,8 +1,8 @@
+import type { WorkFilterState } from '@timeline/shared/work-filters';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 
-import type { WorkFilterState } from '@/lib/work-filters';
 // Test environment: happy-dom
 
 const replace = vi.hoisted(() => vi.fn());
