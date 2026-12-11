@@ -41,6 +41,7 @@ import {
   type HomeProofShot,
 } from '@/components/marketing/home/proof';
 import { RolloutHistory } from '@/components/marketing/home/rollout-history';
+import { RolloutReplay } from '@/components/marketing/home/rollout-replay';
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
 import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
 import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
@@ -392,36 +393,43 @@ function ExampleScene() {
         />
         <RolloutHistory />
       </div>
-      <div className={styles.timelineStage} data-home-panel-motion>
-        <div className={styles.timelineHeader}>
-          <span>Pilot · Illustrative example</span>
-          <span>{LOGIN_EVENTS.length} sources</span>
-        </div>
-        <ol className={styles.timelineList}>
-          {LOGIN_EVENTS.map((event) => (
-            <li key={event.id} id={rolloutSourceId(event.id)} tabIndex={-1}>
-              <time dateTime={event.dateTime}>
-                <span>{event.day.slice(0, 3)}</span>
-                {event.time}
-              </time>
-              <div className={styles.timelineNode} aria-hidden="true">
-                <span />
-              </div>
-              <article>
-                <div>
-                  <span className={styles.sourceId}>[{event.id}]</span>
-                  <span className={styles.sourceName}>{event.source}</span>
+      <RolloutReplay>
+        <div className={styles.timelineStage} data-home-panel-motion>
+          <div className={styles.timelineHeader}>
+            <span>Pilot · Illustrative example</span>
+            <span>{LOGIN_EVENTS.length} sources</span>
+          </div>
+          <ol className={styles.timelineList}>
+            {LOGIN_EVENTS.map((event, index) => (
+              <li
+                key={event.id}
+                id={rolloutSourceId(event.id)}
+                data-rollout-event={index}
+                tabIndex={-1}
+              >
+                <time dateTime={event.dateTime}>
+                  <span>{event.day.slice(0, 3)}</span>
+                  {event.time}
+                </time>
+                <div className={styles.timelineNode} aria-hidden="true">
+                  <span />
                 </div>
-                <h3>{event.title}</h3>
-                <p>{event.detail}</p>
-              </article>
-            </li>
-          ))}
-        </ol>
-      </div>
-      <div id="answer" className={styles.exampleAnswer}>
-        <CitedAnswer />
-      </div>
+                <article>
+                  <div>
+                    <span className={styles.sourceId}>[{event.id}]</span>
+                    <span className={styles.sourceName}>{event.source}</span>
+                  </div>
+                  <h3>{event.title}</h3>
+                  <p>{event.detail}</p>
+                </article>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div id="answer" className={styles.exampleAnswer}>
+          <CitedAnswer />
+        </div>
+      </RolloutReplay>
     </section>
   );
 }
