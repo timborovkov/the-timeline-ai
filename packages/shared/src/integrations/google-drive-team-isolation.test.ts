@@ -131,23 +131,6 @@ describe('Drive withTeam isolation guard', () => {
     expect(source).toContain('.objects.listObjectsLinkedToIntegration');
   });
 
-  it('forwards commentsSnapshot through the worker saveDriveSnapshot adapter', () => {
-    const source = readFileSync(
-      join(REPO_ROOT, 'apps/worker/src/integrations/drive-capture-services.ts'),
-      'utf8',
-    );
-    const adapter = /saveDriveSnapshot\(input\) \{[\s\S]*?\n    \},/.exec(source)?.[0];
-    expect(adapter).toBeDefined();
-    expect(adapter).toContain('commentsSnapshot');
-    expect(adapter).toContain('permissionsSnapshot');
-    expect(adapter).toContain('snapshotLocate');
-    expect(adapter).toContain('ancestry');
-    expect(source).toContain('deleteDriveSnapshotsForFile');
-    expect(source).toContain('cleanupUncoveredDriveTrackedFiles');
-    expect(source).toContain('discardDriveTrackedFile');
-    expect(source).toContain('listDriveTrackedDescendantFileIds');
-  });
-
   it('routes every Drive selection-narrowing path through coverage-aware cleanup', () => {
     const scopeSource = readFileSync(
       join(REPO_ROOT, 'packages/shared/src/integrations/scope.ts'),

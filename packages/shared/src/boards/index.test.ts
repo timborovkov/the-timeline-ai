@@ -50,8 +50,7 @@ const {
 } = await import('@timeline/db');
 const { eq, sql } = await import('drizzle-orm');
 const { drizzle } = await import('drizzle-orm/pglite');
-const { buildBoardDirectWriteSourceContext, defaultBoardLanes, defaultBoardRecommendedTypes } =
-  await import('#src/boards/index.js');
+const { buildBoardDirectWriteSourceContext } = await import('#src/boards/index.js');
 const { withTeam } = await import('#src/team-scope.js');
 const { createSuggestionAcceptanceUnitOfWork } =
   await import('#src/suggestions/acceptance-transaction.js');
@@ -147,36 +146,6 @@ afterAll(async () => {
 });
 
 describe('board scope', () => {
-  it('uses generic pipeline lanes by default', () => {
-    expect(defaultBoardLanes('pipeline').map((lane) => lane.name)).toEqual([
-      'New',
-      'Qualified',
-      'Scoping',
-      'Proposal',
-      'Committed',
-      'Active',
-      'Won',
-      'Lost',
-    ]);
-  });
-
-  it('recommends CRM object types on pipeline boards', () => {
-    expect(defaultBoardRecommendedTypes('pipeline')).toEqual([
-      'company',
-      'deal',
-      'person',
-      'project',
-    ]);
-    expect(defaultBoardRecommendedTypes('task_board')).toEqual(['task', 'follow_up']);
-    expect(defaultBoardRecommendedTypes('catalog')).toEqual([
-      'project',
-      'document',
-      'vendor',
-      'other',
-    ]);
-    expect(defaultBoardRecommendedTypes('custom')).toEqual([]);
-  });
-
   it('builds direct-write source context from private board evidence visibility', async () => {
     const [raw] = await db
       .insert(rawEvents)

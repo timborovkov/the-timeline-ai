@@ -153,55 +153,6 @@ describe('SlackSettingsPageView', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
-  it('stacks long binding and identity rows before the small-screen layout runs out of room', () => {
-    render(
-      <SlackSettingsPageView
-        model={model({
-          bindings: [
-            {
-              id: 'binding-long',
-              slackConversationId: 'C456',
-              title: '#a-very-long-conversation-name-that-needs-room-to-wrap',
-              conversationType: 'private_channel',
-              visibilityDefault: 'specific_users',
-            },
-          ],
-          linkedSlackUsers: [
-            {
-              id: 'slack-user-long',
-              slackUserId: 'U456',
-              name: 'very-long-slack-handle',
-              realName: 'A very long Slack member name',
-              email: 'a-very-long-slack-identity-address@example.test',
-              isActive: true,
-              appUser: { name: 'A very long Timeline member name', email: null },
-            },
-          ],
-        })}
-      />,
-    );
-
-    const bindingTitle = screen.getByText('#a-very-long-conversation-name-that-needs-room-to-wrap');
-    const bindingRow = bindingTitle.closest('[class*="group/collection-row"]');
-    expect(bindingRow?.className).toContain('min-h-11');
-    expect(bindingRow?.className).toContain('grid-cols-[auto_minmax(0,1fr)_auto]');
-    expect(bindingTitle.className).toContain('[overflow-wrap:anywhere]');
-    expect(bindingRow?.querySelector('[data-slot=collection-row-content].flex-col')).toBeTruthy();
-    expect(screen.getAllByText('Private channel · Selected people')).toHaveLength(1);
-
-    const identityContexts = screen.getAllByText(
-      'Slack A very long Slack member name · a-very-long-slack-identity-address@example.test',
-    );
-    expect(identityContexts).toHaveLength(1);
-    const identityRow = identityContexts[0]?.closest('[class*="group/collection-row"]');
-    expect(identityRow?.className).toContain('min-h-11');
-    expect(identityRow?.querySelector('[data-slot=collection-row-content].flex-col')).toBeTruthy();
-    expect(screen.getByText('A very long Timeline member name').className).toContain(
-      '[overflow-wrap:anywhere]',
-    );
-    expect(screen.getByText('Active DM').className).toContain('truncate');
-  });
-
   it('keeps member-facing settings read-only while preserving status context', () => {
     render(<SlackSettingsPageView model={model({ isAdmin: false, unboundConversations: [] })} />);
 

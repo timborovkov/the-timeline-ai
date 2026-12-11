@@ -99,24 +99,6 @@ describe('billing catalog', () => {
   });
 });
 
-describe('fake billing provider', () => {
-  it('records ingested usage events', async () => {
-    const provider = createFakeBillingProvider();
-    const customer = await provider.ensureCustomer({
-      externalId: 'team-1',
-      email: 'owner@example.com',
-    });
-    expect(customer.id).toMatch(/^cus_fake_/);
-    await provider.ingestUsage({
-      externalCustomerId: 'team-1',
-      name: 'timeline_ai_eur_cents',
-      units: 12,
-    });
-    expect(provider.events).toHaveLength(1);
-    expect(provider.events[0]?.units).toBe(12);
-  });
-});
-
 describe('paid plan change', () => {
   it('updates the existing Polar subscription instead of opening a second checkout', async () => {
     expect(

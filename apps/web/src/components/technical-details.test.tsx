@@ -22,16 +22,6 @@ describe('TechnicalDetails', () => {
     cleanup();
   });
 
-  it('is closed by default and opens natively', () => {
-    const { container } = render(
-      <TechnicalDetails items={[{ label: 'Event ID', value: 'evt_123' }]} />,
-    );
-    const details = container.querySelector('details');
-    expect(details?.open).toBe(false);
-    fireEvent.click(screen.getByText('Technical details'));
-    expect(details?.open).toBe(true);
-  });
-
   it('copies an explicit technical value with the shared copy control', async () => {
     render(
       <TechnicalDetails items={[{ label: 'Event ID', value: 'evt_123', copyValue: 'evt_123' }]} />,

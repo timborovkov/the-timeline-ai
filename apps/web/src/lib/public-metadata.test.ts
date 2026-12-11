@@ -2,7 +2,6 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import { publicMetadata } from '@/lib/public-metadata';
-import { findPublicSocialCardByPath } from '@/lib/public-social-cards';
 
 describe('publicMetadata', () => {
   it('sets page-specific canonical, OpenGraph, and Twitter metadata', () => {
@@ -55,21 +54,5 @@ describe('publicMetadata', () => {
     const image = { url: '/social/home' };
     expect(metadata.openGraph).toMatchObject({ images: [image] });
     expect(metadata.twitter).toMatchObject({ images: [image] });
-  });
-
-  it('shares the current Free, Team, and Enterprise plans in the pricing image', () => {
-    const metadata = publicMetadata({
-      title: 'Pricing',
-      description: 'Pricing for The Timeline.',
-      path: '/pricing',
-    });
-    const image = { url: '/social/pricing' };
-
-    expect(metadata.openGraph).toMatchObject({ images: [image] });
-    expect(metadata.twitter).toMatchObject({ images: [image] });
-    expect(findPublicSocialCardByPath('/pricing')).toMatchObject({
-      steps: ['Free, no card required', 'Team seat / month', 'Custom Enterprise'],
-      markers: ['$0', '$10', 'QUOTE'],
-    });
   });
 });

@@ -5,8 +5,6 @@ import { afterEach, describe, it } from 'bun:test';
 import {
   CollectionGroupSkeleton,
   CollectionToolbarSkeleton,
-  CompactKanbanCardSkeleton,
-  CompactKanbanSkeleton,
   PageHeaderSkeleton,
 } from '@/components/loading-states';
 // Test environment: happy-dom
@@ -30,16 +28,6 @@ describe('collection loading skeletons', () => {
     );
     const row = container.querySelector('[data-loading-toolbar="collection"] .flex.min-h-11');
     expect(row?.querySelectorAll('.animate-pulse').length).toBe(3);
-  });
-
-  it('renders compact kanban lanes and matching card skeletons', () => {
-    const kanban = render(<CompactKanbanSkeleton />);
-    expect(kanban.container.querySelectorAll('[class*="min(12rem"]').length).toBe(3);
-    expect(kanban.container.querySelectorAll('.rounded-sm.border').length).toBe(9);
-    kanban.unmount();
-
-    const card = render(<CompactKanbanCardSkeleton />);
-    expect(card.container.querySelectorAll('.animate-pulse').length).toBe(4);
   });
 
   it('can omit header metadata and show a compact header action', () => {

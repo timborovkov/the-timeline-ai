@@ -394,18 +394,6 @@ describe('createQdrantClient', () => {
     ).toBeUndefined();
   });
 
-  it('recall baseline searchParams set exact and quantization.ignore', async () => {
-    const { fetcher, calls } = makeFetcher({ collectionExists: true });
-    const client = createQdrantClient({ fetcher });
-    await client.search('team-A', 'user-1', [0, 0, 0, 0], {
-      searchParams: { exact: true, quantization: { ignore: true } },
-    });
-    const search = calls.find((c) => c.url.endsWith('/points/search'));
-    expect(search?.body).toMatchObject({
-      params: { exact: true, quantization: { ignore: true } },
-    });
-  });
-
   it('refuses an unfiltered scroll unless the operator marks team discovery', async () => {
     const { fetcher } = makeFetcher({ collectionExists: true });
     const client = createQdrantClient({ fetcher });

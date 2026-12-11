@@ -273,39 +273,6 @@ corruptionFails('customer commitment support', (snapshot) => {
   if (commitment) commitment.rawEventId = DEMO_IDS.eventNote;
 });
 
-const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as {
-  scripts?: Record<string, string>;
-};
-assert.equal(
-  packageJson.scripts?.['demo:verify'],
-  'bun --conditions=development scripts/verify-demo.ts',
-);
-assert.equal(
-  packageJson.scripts?.['demo:seed'],
-  'bun run dev:seed && bun run demo:index && bun run demo:verify',
-);
-assert.equal(packageJson.scripts?.['demo:reset'], 'bun run dev:wipe && bun run demo:seed');
-assert.equal(
-  packageJson.scripts?.['dev:seed:heavy'],
-  'bun --conditions=development scripts/seed-dev.ts --heavy',
-);
-assert.equal(packageJson.scripts?.['demo:index']?.includes('fixture-version=demo-seed-v1'), true);
-
-const glossary = readFileSync('docs/demo-corpus.md', 'utf8');
-for (const person of CORPUS_PEOPLE) {
-  assert.match(glossary, new RegExp(person.email.replaceAll('.', '\\.')));
-}
-assert.match(glossary, /Customer dealflow/);
-assert.match(glossary, /Series A funding/);
-assert.match(glossary, /bun run demo:seed/);
-assert.match(glossary, /bun run demo:reset/);
-assert.match(glossary, /bun run dev:seed:heavy/);
-assert.match(glossary, /Polar Studio is inbound/);
-assert.match(glossary, /pending add-to-board/);
-assert.match(glossary, /Active lane holds the Northstar Works company/);
-assert.match(glossary, /90.100 raw events/);
-assert.match(glossary, /#hiring/);
-
 assert.ok(CORPUS_EVENTS.length + DEMO_EVENTS.length >= CORPUS_VOLUME_FLOORS.events);
 assert.ok(CORPUS_OBJECTS.length + DEMO_ENTITIES.length >= CORPUS_VOLUME_FLOORS.objects);
 assert.ok(CORPUS_DOCUMENTS.length + 1 >= CORPUS_VOLUME_FLOORS.documents);

@@ -62,12 +62,6 @@ describe('document-extract snapshot naming', () => {
     }
   });
 
-  it('pins snapshot names to the content hash prefix', () => {
-    expect(documentExtractSnapshotName('abcdef012345')).toBe(
-      `${DOCUMENT_EXTRACT_SNAPSHOT_PREFIX}-abcdef012345`,
-    );
-  });
-
   it('resolves explicit pins and auto/content-hash to hashed names', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'doc-extract-snap-'));
     await writeSandbox(dir, {

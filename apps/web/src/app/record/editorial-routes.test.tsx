@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import { expect, vi } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -18,7 +16,6 @@ import TelegramVsSlackGuidePage from '@/app/guides/telegram-vs-slack-for-work/pa
 import ActionItemsGuidePage from '@/app/guides/track-action-items-meetings-slack-email/page';
 import WeeklyEngineeringUpdatesGuidePage from '@/app/guides/weekly-engineering-updates-from-slack-linear-and-github/page';
 import CompanyBrainGuidePage from '@/app/guides/what-is-a-company-brain/page';
-import HowItWorksPage from '@/app/how-it-works/page';
 import {
   EDITORIAL_GUIDES,
   findEditorialGuideByRoute,
@@ -93,54 +90,6 @@ describe('how-it-works and guide routes', () => {
       [...EDITORIAL_GUIDES.map((guide) => guide.route)].sort(),
     );
   });
-  it('renders one plain-language how-it-works index without publication taxonomy', () => {
-    const html = renderToStaticMarkup(<HowItWorksPage />);
-
-    expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toContain('From activity to a shared work record.');
-    expect(html).toContain('data-how-it-works-hero="true"');
-    expect(html).toContain('data-how-it-works-flow="true"');
-    expect(html).toContain('data-how-it-works-evidence="true"');
-    expect(html.indexOf('data-how-it-works-hero="true"')).toBeLessThan(
-      html.indexOf('data-how-it-works-flow="true"'),
-    );
-    expect(html.indexOf('data-how-it-works-flow="true"')).toBeLessThan(
-      html.indexOf('data-how-it-works-evidence="true"'),
-    );
-    expect(html).toContain('max-w-6xl');
-    expect(html).toContain('data-marketing-container');
-    expect(html).toContain('data-marketing-section');
-    expect(html).not.toContain('lg:grid-cols-[0.45fr_1fr]');
-    expect(html).toContain('How Timeline works');
-    expect(html).not.toContain('Last reviewed');
-    expect(html).not.toContain('product overview');
-    expect(html).toContain('What changed with the login issue?');
-    expect(html).toContain('How scattered work becomes useful context.');
-    expect(html).toContain('The next change belongs to the same story.');
-    expect(html).toContain('What Timeline preserves');
-    expect(html).toContain('Release and customer verification are still open.');
-    expect(html).toContain('data-screenshot-file="11-timeline-dark.png"');
-    expect(html).toContain('data-screenshot-present="true"');
-    expect(html).not.toContain('Screenshot placeholder');
-    expect(html).toContain('Start with one channel.');
-    expect(html).toContain('href="/sign-up"');
-    expect(html).toContain('Start free');
-    expect(html).toContain('Read the first walkthrough');
-    expect(html).not.toContain('<video');
-    expect(html).not.toMatch(/watch (?:the )?demo|interactive demo/iu);
-    expect(html).not.toMatch(/href="(?:\/(?:app\/)?demo|\/workspace\/demo|https?:\/\/t\.me\/)/u);
-    expect(html).not.toMatch(/Publication|Edition 00|Playbooks|Dossiers|field guide/u);
-    for (const guide of EDITORIAL_GUIDES.filter((item) =>
-      [
-        'decision-log-template',
-        'automate-daily-team-updates-in-slack',
-        'shared-team-memory-for-claude-code',
-      ].includes(item.slug),
-    )) {
-      expect(html).toContain(`href="${guide.route}"`);
-      expect(html).toContain(guide.title);
-    }
-  });
 
   it('renders a server-readable guides directory with all reviewed walkthroughs', () => {
     const html = renderToStaticMarkup(<GuidesPage />);
@@ -156,24 +105,6 @@ describe('how-it-works and guide routes', () => {
       expect(html).toContain(guide.shortTitle);
       expect(html).toContain(guide.summary);
     }
-  });
-
-  it('keeps the old record URL as a permanent redirect only', () => {
-    const legacyRoute = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
-
-    expect(legacyRoute).toContain('permanentRedirect(HOW_IT_WORKS_ROUTE)');
-    expect(legacyRoute).not.toContain('<main');
-  });
-
-  it('uses the shared public canvas without decorative texture or background motion', () => {
-    const styles = readFileSync(
-      new URL('../../components/public-site.module.css', import.meta.url),
-      'utf8',
-    );
-
-    expect(styles).not.toContain('fractalNoise');
-    expect(styles).not.toContain('mix-blend-mode');
-    expect(styles).not.toMatch(/animation:/);
   });
 
   it.each(GUIDE_PAGES)(

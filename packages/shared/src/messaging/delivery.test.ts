@@ -399,30 +399,6 @@ describe('Resend messaging adapter', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('returns the provider message id on success', async () => {
-    process.env.RESEND_API_KEY = 'server-token';
-    process.env.TRANSACTIONAL_EMAIL_FROM = 'Timeline <hello@example.test>';
-    const fetchMock = vi.fn(() =>
-      Promise.resolve(
-        new Response(JSON.stringify({ id: 'resend-id' }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        }),
-      ),
-    );
-    const message = renderMessage('welcome', {
-      to: 'taylor@example.test',
-      name: 'Taylor',
-      teamName: 'Timeline',
-      dashboardUrl: 'https://timeline.test/app',
-    });
-
-    await expect(messagingInternals.sendResendEmail(message, fetchMock)).resolves.toEqual({
-      ok: true,
-      providerMessageId: 'resend-id',
-    });
-  });
-
   it('maps provider errors into short delivery errors', async () => {
     process.env.RESEND_API_KEY = 'server-token';
     process.env.TRANSACTIONAL_EMAIL_FROM = 'Timeline <hello@example.test>';

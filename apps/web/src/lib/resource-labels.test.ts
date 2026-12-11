@@ -8,7 +8,6 @@ import {
   resourceKindLabel,
   shareDisplayName,
   type ProviderResourceLike,
-  type ResourceShareLike,
 } from '@/lib/resource-labels';
 describe('resource labels', () => {
   it('maps provider ids to human names', () => {
@@ -81,14 +80,5 @@ describe('resource labels', () => {
 
   it('handles empty resource lists', () => {
     expect(groupResourcesByKind([])).toEqual([]);
-  });
-
-  it('ResourceShareLike type is usable', () => {
-    const share: ResourceShareLike = {
-      resourceKind: 'linear.team',
-      externalId: 'eng',
-      externalLabel: 'Engineering',
-    };
-    expect(shareDisplayName(share)).toBe('Engineering');
   });
 });

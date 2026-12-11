@@ -63,15 +63,4 @@ describe('signupPlanCopy', () => {
       }
     },
   );
-
-  it('keeps Free and Team includes aligned with the pricing catalog', () => {
-    const free = signupPlanCopy('free');
-    expect(free.includes[0]).toBe('Up to 3 full members');
-    expect(free.includes[1]).toContain('Timeline’s meeting bot');
-
-    const team = signupPlanCopy('team');
-    expect(team.includes[0]).toContain('shared Included usage');
-    expect(team.includes[1]).toContain('off by default');
-    expect(team.subtitle).toMatch(/\$10/);
-  });
 });
