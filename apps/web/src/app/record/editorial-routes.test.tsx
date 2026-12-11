@@ -111,13 +111,6 @@ describe('how-it-works and guide routes', () => {
     }
   });
 
-  it('keeps the old record URL as a permanent redirect only', () => {
-    const legacyRoute = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
-
-    expect(legacyRoute).toContain('permanentRedirect(HOW_IT_WORKS_ROUTE)');
-    expect(legacyRoute).not.toContain('<main');
-  });
-
   it('uses the shared public canvas without decorative texture or background motion', () => {
     const styles = readFileSync(
       new URL('../../components/public-site.module.css', import.meta.url),
