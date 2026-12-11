@@ -30,6 +30,7 @@ export const PUBLIC_ANALYTICS_ROUTES = Object.freeze({
   '/agents': 'agents',
   '/use-cases/founders': 'use_case_founders',
   '/use-cases/consultancies-and-agencies': 'use_case_consultancies',
+  '/use-cases/product-and-team-leads': 'use_case_product_team_leads',
   '/use-cases/team-daily-log': 'use_case_team_daily_log',
   '/use-cases/work-history': 'use_case_work_history',
   '/use-cases/communication-trail': 'use_case_communication_trail',

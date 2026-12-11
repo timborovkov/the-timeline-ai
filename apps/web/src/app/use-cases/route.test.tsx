@@ -61,6 +61,16 @@ describe('use-case routes', () => {
     expect(html).toContain('href="/use-cases/team-daily-log"');
   });
 
+  it('names agents for product and team leads without promising automatic context injection', async () => {
+    const html = renderToStaticMarkup(
+      await UseCaseRoutePage({ params: Promise.resolve({ slug: 'product-and-team-leads' }) }),
+    );
+
+    expect(html).toContain('Claude, ChatGPT, Codex and Grok Build');
+    expect(html).toContain('Nothing is added to their prompts automatically');
+    expect(html).not.toContain('Cursor');
+  });
+
   it('keeps the feature pages with their original jobs', async () => {
     const html = renderToStaticMarkup(
       await UseCaseRoutePage({ params: Promise.resolve({ slug: 'team-daily-log' }) }),

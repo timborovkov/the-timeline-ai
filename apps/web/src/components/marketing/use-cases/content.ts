@@ -5,6 +5,7 @@ import type { PublicCanonicalPath } from '@/lib/public-site';
 export const USE_CASE_ROUTES = {
   founders: '/use-cases/founders',
   consultancies: '/use-cases/consultancies-and-agencies',
+  productAndTeamLeads: '/use-cases/product-and-team-leads',
   teamDailyLog: '/use-cases/team-daily-log',
   communicationTrail: '/use-cases/communication-trail',
   customerContext: '/use-cases/customer-context',
@@ -160,7 +161,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
         ],
       },
     ],
-    relatedRoutes: ['/use-cases/consultancies-and-agencies'],
+    relatedRoutes: ['/use-cases/consultancies-and-agencies', '/use-cases/product-and-team-leads'],
     featureRoutes: [
       '/use-cases/team-daily-log',
       '/use-cases/communication-trail',
@@ -270,11 +271,97 @@ export const USE_CASES: readonly UseCaseContent[] = [
         placement: 'after-how-it-works',
       },
     ],
-    relatedRoutes: ['/use-cases/founders'],
+    relatedRoutes: ['/use-cases/founders', '/use-cases/product-and-team-leads'],
     featureRoutes: [
       '/use-cases/customer-context',
       '/use-cases/onboarding-and-repeat-questions',
       '/use-cases/communication-trail',
+    ],
+  },
+  {
+    slug: 'product-and-team-leads',
+    kind: 'role',
+    route: '/use-cases/product-and-team-leads',
+    navLabel: 'Product and team leads',
+    cardTitle: 'Product and team leads',
+    cardBody:
+      'Answer “where are we on this?” without chasing the team, and keep up with people and agents moving faster than the board.',
+    seoTitle: 'The Timeline for product and team leads',
+    seoDescription:
+      'Stop being the team’s status desk. Answer “where are we on this?” from the calls, chat and email where the work moved, and let connected agents read the same record.',
+    eyebrow: 'For product and team leads',
+    title: 'Where are we on the release?',
+    summary:
+      'You’re the one everyone asks. The founder, sales and the customer all want to know where things stand, and your team of people and agents moves faster than its ticket board. The code is in GitHub; the reason it’s waiting is in a customer email and a Slack thread. Ask once, and answer with the sources.',
+    problemLine:
+      'Most of your day goes on answering where things stand, and catching up on what changed while you answered.',
+    howItWorks: [
+      'Ask where the release stands, or read the daily update, instead of collecting status from each person. Every line links to the call, message or email it came from.',
+      'Tasks keep up with the conversation: later messages can propose a new owner, date or status, and changes that need a decision wait in Approvals.',
+      'Connect your agents over MCP. They read the same record your team does, within your access, and can add attributed notes back.',
+    ],
+    blocks: [
+      {
+        title: 'Hand work to the next person or agent',
+        body: 'Ask for a handoff brief for one project: decisions, current state, blockers, owners and commitments. The incoming owner can open the sources for anything that matters.',
+      },
+      {
+        title: 'Agents ask, nothing is injected',
+        body: 'Claude, ChatGPT, Codex and Grok Build retrieve context when they need it. Nothing is added to their prompts automatically, and they only see what your access allows.',
+      },
+    ],
+    boundary:
+      'GitHub, Linear and Monday.com stay the places to run their own workflows. The Timeline links their activity to the conversation; edit source-owned fields in the source tool.',
+    example: {
+      label: 'Example',
+      lines: [
+        'Meeting: “The pilot export goes out on Thursday.”',
+        'Customer email: “Friday works better for us.”',
+        'The task keeps the revised plan and the sources explaining the change.',
+      ],
+    },
+    faqs: [
+      {
+        question: 'Is this a developer tool?',
+        answer:
+          'No. It starts from calls, chat and email. Code activity from GitHub or Linear can sit alongside the conversation, but the status it gives you is the whole team’s.',
+      },
+      {
+        question: 'Does it replace Linear?',
+        answer:
+          'No. Linear syncs selected sources into Timeline and remains the place to manage your issue workflow.',
+      },
+      {
+        question: 'Which agents can connect?',
+        answer:
+          'Compatible MCP clients, including Claude, ChatGPT, Codex and Grok Build. They retrieve context your access allows and can add attributed notes.',
+        more: { href: '/agents', label: 'Connect an agent' },
+      },
+    ],
+    screenshots: [
+      {
+        file: '25-tasks-dark.png',
+        alt: 'Tasks by status, with owners, due dates and pending task proposals.',
+        caption:
+          'Tasks by status, with owners, due dates and the task proposals waiting for approval.',
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing. Recapture after a current demo seed so due dates match relative seed days.',
+        placement: 'after-subhead',
+      },
+      {
+        file: '19-agent-tools-dark.png',
+        alt: 'Agent connection settings for reading the team record over MCP.',
+        caption: 'Connected agents read the same record as the team, within your access.',
+        reshoot:
+          'To reshoot after citation redesign and seed update. Keep the same screen, URL and framing.',
+        placement: 'after-how-it-works',
+      },
+    ],
+    relatedRoutes: ['/use-cases/founders', '/use-cases/consultancies-and-agencies'],
+    featureRoutes: [
+      '/use-cases/task-board',
+      '/use-cases/onboarding-and-repeat-questions',
+      '/use-cases/team-daily-log',
     ],
   },
   {
@@ -642,7 +729,7 @@ export const USE_CASE_HUB = {
   route: '/use-cases' as const satisfies PublicCanonicalPath,
   seoTitle: 'Use cases by role',
   seoDescription:
-    'How founders and consultancies find out where the work stands, from calls, chat and email, with sources. Or start from a feature: catching up, decisions, follow-ups, handoffs and customer context.',
+    'How founders, consultancies and product and team leads find out where the work stands, from calls, chat and email, with sources. Or start from a feature: catching up, decisions, follow-ups, handoffs and customer context.',
   title: 'Your team moves faster than its ticket board.',
   summary:
     'The real status of the pilot or the client project lives in calls, chat and email. The Timeline keeps that activity together, so anyone can ask where things stand and see the source.',
@@ -656,6 +743,7 @@ export const USE_CASE_HUB = {
 export const USE_CASE_PROCESS_HEADINGS = {
   founders: 'Status without the status meeting.',
   'consultancies-and-agencies': 'Walk into the call knowing where things stand.',
+  'product-and-team-leads': 'Keep up without asking around.',
   'team-daily-log': 'Keep the team in the loop.',
   'communication-trail': 'Follow the agreement back to its source.',
   'customer-context': 'Keep the relationship in context.',

@@ -92,6 +92,7 @@ export const PUBLIC_ANALYTICS_SURFACES = [
   'agents',
   'use_case_founders',
   'use_case_consultancies',
+  'use_case_product_team_leads',
   'use_case_work_record',
   'use_case_team_daily_log',
   'use_case_work_history',

@@ -24,6 +24,15 @@ const previews = {
       ['Before the call', 'Confirm the new date with the client'],
     ],
   },
+  'product-and-team-leads': {
+    title: 'Pilot export',
+    label: 'A conversation proposes a task change.',
+    rows: [
+      ['Status', 'Blocked on validation'],
+      ['Planned date', 'Friday, moved from Thursday'],
+      ['Source', 'Customer email'],
+    ],
+  },
   'team-daily-log': {
     title: 'Your team’s daily update',
     label: 'What changed. What needs attention.',
@@ -99,6 +108,7 @@ export function UseCasePreview({ useCase }: { useCase: UseCaseContent }) {
       </dl>
       <div className={styles.foot}>
         {useCase.slug === 'consultancies-and-agencies' ||
+        useCase.slug === 'product-and-team-leads' ||
         useCase.slug === 'task-board' ||
         useCase.slug === 'customer-context' ? (
           <>

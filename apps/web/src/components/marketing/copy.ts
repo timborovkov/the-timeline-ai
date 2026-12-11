@@ -37,6 +37,7 @@ export const USE_CASE_NAV_ITEMS = [
     label: 'Consultancies and agencies',
     group: 'By role',
   },
+  { href: '/use-cases/product-and-team-leads', label: 'Product and team leads', group: 'By role' },
   { href: '/use-cases/team-daily-log', label: 'Catching up', group: 'By feature' },
   { href: '/use-cases/communication-trail', label: 'Decisions', group: 'By feature' },
   { href: '/use-cases/task-board', label: 'Follow-ups', group: 'By feature' },

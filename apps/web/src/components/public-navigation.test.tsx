@@ -114,6 +114,7 @@ describe('Header navigation', () => {
     for (const name of [
       'Founders',
       'Consultancies and agencies',
+      'Product and team leads',
       'Catching up',
       'Decisions',
       'Follow-ups',

@@ -12,10 +12,11 @@ import {
 } from '@/components/marketing/use-cases/content';
 
 describe('use-case content', () => {
-  it('publishes two role pages and five feature pages without inventing customers', () => {
+  it('publishes three role pages and five feature pages without inventing customers', () => {
     expect(USE_CASE_ROLES.map((useCase) => useCase.slug)).toEqual([
       'founders',
       'consultancies-and-agencies',
+      'product-and-team-leads',
     ]);
     expect(USE_CASES.filter((useCase) => useCase.kind === 'feature')).toHaveLength(5);
     expect(USE_CASES.slice(0, USE_CASE_ROLES.length)).toEqual(USE_CASE_ROLES);
@@ -59,7 +60,7 @@ describe('use-case content', () => {
       [...USE_CASE_CANONICAL_ROUTES].sort(),
     );
     expect(USE_CASE_NAV_ITEMS.map((item) => item.group)).toEqual([
-      ...Array<string>(2).fill('By role'),
+      ...Array<string>(3).fill('By role'),
       ...Array<string>(5).fill('By feature'),
     ]);
   });

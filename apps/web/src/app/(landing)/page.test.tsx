@@ -115,6 +115,7 @@ describe('LandingPage', () => {
     for (const href of [
       '/use-cases/founders',
       '/use-cases/consultancies-and-agencies',
+      '/use-cases/product-and-team-leads',
       '/help/documents',
     ]) {
       expect(html).toContain(`href="${href}"`);
