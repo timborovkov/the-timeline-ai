@@ -88,54 +88,70 @@ export async function generatePersonalLinkTokenAction(
   prev: GenerateLinkTokenState,
   formData: FormData,
 ): Promise<GenerateLinkTokenState> {
-  return runSentryServerAction('generate_personal_link_token', async () => {
-    return generateLinkTokenAction('personal', prev, formData);
-  });
+  return runSentryServerAction(
+    'generate_personal_link_token',
+    async () => {
+      return generateLinkTokenAction('personal', prev, formData);
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export async function generateGroupLinkTokenAction(
   prev: GenerateLinkTokenState,
   formData: FormData,
 ): Promise<GenerateLinkTokenState> {
-  return runSentryServerAction('generate_group_link_token', async () => {
-    return generateLinkTokenAction('group', prev, formData);
-  });
+  return runSentryServerAction(
+    'generate_group_link_token',
+    async () => {
+      return generateLinkTokenAction('group', prev, formData);
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export async function revokeLinkTokenAction(formData: FormData): Promise<void> {
-  return runSentryServerAction('revoke_link_token', async () => {
-    const got = await resolveScope();
-    if (!got.ok) return;
-    const { scope } = got;
-    const id = formData.get('id');
-    if (typeof id !== 'string') return;
+  return runSentryServerAction(
+    'revoke_link_token',
+    async () => {
+      const got = await resolveScope();
+      if (!got.ok) return;
+      const { scope } = got;
+      const id = formData.get('id');
+      if (typeof id !== 'string') return;
 
-    try {
-      await scope.requireMembership('admin');
-    } catch (err) {
-      reportCaughtError(err, { surface: 'server_action', operation: 'revoke_link_token_auth' });
-      return;
-    }
-    await scope.telegram.revokeLinkToken(id);
-    revalidateTelegramSetup();
-  });
+      try {
+        await scope.requireMembership('admin');
+      } catch (err) {
+        reportCaughtError(err, { surface: 'server_action', operation: 'revoke_link_token_auth' });
+        return;
+      }
+      await scope.telegram.revokeLinkToken(id);
+      revalidateTelegramSetup();
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export async function unbindChatAction(formData: FormData): Promise<void> {
-  return runSentryServerAction('unbind_chat', async () => {
-    const got = await resolveScope();
-    if (!got.ok) return;
-    const { scope } = got;
-    const id = formData.get('id');
-    if (typeof id !== 'string') return;
+  return runSentryServerAction(
+    'unbind_chat',
+    async () => {
+      const got = await resolveScope();
+      if (!got.ok) return;
+      const { scope } = got;
+      const id = formData.get('id');
+      if (typeof id !== 'string') return;
 
-    try {
-      await scope.requireMembership('admin');
-    } catch (err) {
-      reportCaughtError(err, { surface: 'server_action', operation: 'unbind_chat_auth' });
-      return;
-    }
-    await scope.telegram.unbindChat(id);
-    revalidateTelegramSetup();
-  });
+      try {
+        await scope.requireMembership('admin');
+      } catch (err) {
+        reportCaughtError(err, { surface: 'server_action', operation: 'unbind_chat_auth' });
+        return;
+      }
+      await scope.telegram.unbindChat(id);
+      revalidateTelegramSetup();
+    },
+    { blockDuringImpersonation: true },
+  );
 }

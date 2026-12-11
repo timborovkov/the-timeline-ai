@@ -46,78 +46,83 @@ export async function createTeamExportAction(
   _prev: CreateTeamExportState,
   _formData: FormData,
 ): Promise<CreateTeamExportState> {
-  return runSentryServerAction('create_team_export', async () => {
-    const got = await resolveScope();
-    if (!got.ok) return { error: got.error };
-    const { scope, teamId, userId } = got;
+  return runSentryServerAction(
+    'create_team_export',
+    async () => {
+      const got = await resolveScope();
+      if (!got.ok) return { error: got.error };
+      const { scope, teamId, userId } = got;
 
-    try {
-      await scope.requireMembership('admin');
-    } catch (err) {
-      reportCaughtError(err, { surface: 'server_action', operation: 'create_team_export_auth' });
-      await scope.audit.record({
-        action: 'team.export_create',
-        targetType: 'team_export',
-        metadata: { mode: 'single', outcome: 'rejected', reason: 'forbidden' },
-      });
-      return { error: 'Only owners and admins can export team data' };
-    }
+      try {
+        await scope.requireMembership('admin');
+      } catch (err) {
+        reportCaughtError(err, { surface: 'server_action', operation: 'create_team_export_auth' });
+        await scope.audit.record({
+          action: 'team.export_create',
+          targetType: 'team_export',
+          metadata: { mode: 'single', outcome: 'rejected', reason: 'forbidden' },
+        });
+        return { error: 'Only owners and admins can export team data' };
+      }
 
-    const inserted = await db
-      .insert(teamExports)
-      .values({
-        teamId,
-        requestedByUserId: userId,
-        status: 'queued',
-        manifest: {},
-        omissions: {},
-      })
-      .returning({ id: teamExports.id });
-    const id = inserted[0]?.id;
-    if (!id) return { error: 'Failed to create export' };
-
-    try {
-      const queue = await requireRedisQueue();
-      await queue.enqueueTeamExportJob({
-        teamExportId: id,
-        teamId,
-        requestedByUserId: userId,
-      });
-    } catch (err: unknown) {
-      reportCaughtError(err, {
-        surface: 'server_action',
-        operation: 'create_team_export_enqueue',
-      });
-      await db
-        .update(teamExports)
-        .set({
-          status: 'failed',
-          error: err instanceof Error ? err.message.slice(0, 1000) : 'Failed to enqueue export job',
-          completedAt: new Date(),
+      const inserted = await db
+        .insert(teamExports)
+        .values({
+          teamId,
+          requestedByUserId: userId,
+          status: 'queued',
+          manifest: {},
+          omissions: {},
         })
-        .where(eq(teamExports.id, id));
+        .returning({ id: teamExports.id });
+      const id = inserted[0]?.id;
+      if (!id) return { error: 'Failed to create export' };
+
+      try {
+        const queue = await requireRedisQueue();
+        await queue.enqueueTeamExportJob({
+          teamExportId: id,
+          teamId,
+          requestedByUserId: userId,
+        });
+      } catch (err: unknown) {
+        reportCaughtError(err, {
+          surface: 'server_action',
+          operation: 'create_team_export_enqueue',
+        });
+        await db
+          .update(teamExports)
+          .set({
+            status: 'failed',
+            error:
+              err instanceof Error ? err.message.slice(0, 1000) : 'Failed to enqueue export job',
+            completedAt: new Date(),
+          })
+          .where(eq(teamExports.id, id));
+        await scope.audit.record({
+          action: 'team.export_create',
+          targetType: 'team_export',
+          targetId: id,
+          metadata: { mode: 'single', outcome: 'enqueue_failed' },
+        });
+        revalidatePath('/app/team');
+        return { error: 'Export was created but could not be queued' };
+      }
+
       await scope.audit.record({
         action: 'team.export_create',
         targetType: 'team_export',
         targetId: id,
-        metadata: { mode: 'single', outcome: 'enqueue_failed' },
+        metadata: { mode: 'single', outcome: 'queued' },
       });
+
+      trackProductEventBestEffort({ kind: 'user', userId, teamId }, 'team_export_requested', {});
+
       revalidatePath('/app/team');
-      return { error: 'Export was created but could not be queued' };
-    }
-
-    await scope.audit.record({
-      action: 'team.export_create',
-      targetType: 'team_export',
-      targetId: id,
-      metadata: { mode: 'single', outcome: 'queued' },
-    });
-
-    trackProductEventBestEffort({ kind: 'user', userId, teamId }, 'team_export_requested', {});
-
-    revalidatePath('/app/team');
-    return { ok: true };
-  });
+      return { ok: true };
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export async function downloadTeamExportAction(formData: FormData): Promise<void> {

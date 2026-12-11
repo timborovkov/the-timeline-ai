@@ -93,35 +93,39 @@ function run(teamId: string, work: () => Promise<void>): Promise<void> {
 }
 
 export async function assignCompedPlanAction(formData: FormData): Promise<void> {
-  return runSentryServerAction('assign_comped_plan', async () => {
-    const teamId = teamIdFrom(formData);
-    const plan = formString(formData.get('plan'));
-    if (!isBillingPlanId(plan)) {
-      back(teamId, 'Choose a plan.');
-    }
-    await run(teamId, async () => {
-      const provider = createPolarBillingProvider();
-      await assignCompedPlan({
-        db,
-        actor: await actor(),
-        teamId,
-        entitlementsPlanId: plan,
-        spendCapCents: eurosToCents(formData.get('spendCapEuros'), 'Spend cap'),
-        reason: formString(formData.get('reason')),
-        expiresAt: parseOperatorExpiry(formString(formData.get('expires'))),
-        ...(provider
-          ? {
-              cancelPolarSubscription: async (subscriptionId: string) =>
-                provider.revokeSubscription(
-                  subscriptionId,
-                  await assertStoredPolarIdentity(db, teamId, provider),
-                ),
-              expireCheckout: (checkoutId: string) => provider.expireCheckout(checkoutId),
-            }
-          : {}),
+  return runSentryServerAction(
+    'assign_comped_plan',
+    async () => {
+      const teamId = teamIdFrom(formData);
+      const plan = formString(formData.get('plan'));
+      if (!isBillingPlanId(plan)) {
+        back(teamId, 'Choose a plan.');
+      }
+      await run(teamId, async () => {
+        const provider = createPolarBillingProvider();
+        await assignCompedPlan({
+          db,
+          actor: await actor(),
+          teamId,
+          entitlementsPlanId: plan,
+          spendCapCents: eurosToCents(formData.get('spendCapEuros'), 'Spend cap'),
+          reason: formString(formData.get('reason')),
+          expiresAt: parseOperatorExpiry(formString(formData.get('expires'))),
+          ...(provider
+            ? {
+                cancelPolarSubscription: async (subscriptionId: string) =>
+                  provider.revokeSubscription(
+                    subscriptionId,
+                    await assertStoredPolarIdentity(db, teamId, provider),
+                  ),
+                expireCheckout: (checkoutId: string) => provider.expireCheckout(checkoutId),
+              }
+            : {}),
+        });
       });
-    });
-  });
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export async function clearCompedPlanAction(formData: FormData): Promise<void> {

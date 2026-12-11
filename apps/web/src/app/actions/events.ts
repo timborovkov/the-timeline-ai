@@ -521,7 +521,11 @@ export async function removeConversationalEventAction(
 export async function removeTelegramEventAction(
   formData: FormData,
 ): Promise<RemoveConversationalEventState> {
-  return runSentryServerAction('remove_telegram_event', async () => {
-    return removeConversationalEventAction({}, formData);
-  });
+  return runSentryServerAction(
+    'remove_telegram_event',
+    async () => {
+      return removeConversationalEventAction({}, formData);
+    },
+    { blockDuringImpersonation: true },
+  );
 }

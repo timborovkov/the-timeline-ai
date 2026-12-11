@@ -117,30 +117,34 @@ export async function setIntegrationVisibilityDefaultAction(
   _prev: VisibilityActionState,
   formData: FormData,
 ): Promise<VisibilityActionState> {
-  return runSentryServerAction('set_integration_visibility_default', async () => {
-    const parsed = z
-      .object({ id: z.string().regex(UUID_RE), visibility: visibilitySchema })
-      .safeParse({ id: formData.get('id'), visibility: formData.get('visibility') });
-    if (!parsed.success) return { error: 'Invalid integration visibility default' };
-    const got = await resolveScope();
-    if (!got.ok) return { error: got.error };
-    try {
-      await got.scope.integrations.setIntegrationVisibilityDefault(
-        parsed.data.id,
-        parsed.data.visibility,
-        idsFromForm(formData, 'visibilityUserIds'),
-      );
-      revalidatePath(CONNECTIONS_HREF, 'layout');
-      revalidatePath(CONNECTIONS_LEGACY_HREF);
-      return { ok: true };
-    } catch (err) {
-      log.error({ err }, 'integration_visibility_default_update_failed');
-      return {
-        error: publicActionError(err, {
-          operation: 'integration_visibility_default_update',
-          fallback: 'Failed to update integration visibility default.',
-        }),
-      };
-    }
-  });
+  return runSentryServerAction(
+    'set_integration_visibility_default',
+    async () => {
+      const parsed = z
+        .object({ id: z.string().regex(UUID_RE), visibility: visibilitySchema })
+        .safeParse({ id: formData.get('id'), visibility: formData.get('visibility') });
+      if (!parsed.success) return { error: 'Invalid integration visibility default' };
+      const got = await resolveScope();
+      if (!got.ok) return { error: got.error };
+      try {
+        await got.scope.integrations.setIntegrationVisibilityDefault(
+          parsed.data.id,
+          parsed.data.visibility,
+          idsFromForm(formData, 'visibilityUserIds'),
+        );
+        revalidatePath(CONNECTIONS_HREF, 'layout');
+        revalidatePath(CONNECTIONS_LEGACY_HREF);
+        return { ok: true };
+      } catch (err) {
+        log.error({ err }, 'integration_visibility_default_update_failed');
+        return {
+          error: publicActionError(err, {
+            operation: 'integration_visibility_default_update',
+            fallback: 'Failed to update integration visibility default.',
+          }),
+        };
+      }
+    },
+    { blockDuringImpersonation: true },
+  );
 }

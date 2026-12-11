@@ -29,9 +29,18 @@ const SUSPENDED_READ_ACTIONS = new Set(['get_document_download_url', 'get_docume
 
 const SENTRY_TRACE_HEADER = /^[0-9a-f]{32}-[0-9a-f]{16}(?:-[01])?$/i;
 
+export interface ServerActionOptions {
+  /**
+   * Account-level actions (sign-in, invites, billing, connections, agent keys) act as the
+   * impersonated user, so an operator must exit impersonation before running them.
+   */
+  blockDuringImpersonation?: boolean;
+}
+
 export async function runSentryServerAction<T>(
   operation: string,
   callback: () => Promise<T> | T,
+  options: ServerActionOptions = {},
 ): Promise<T> {
   const requestHeaders = readRequestHeaders();
   return Sentry.withServerActionInstrumentation(
@@ -49,9 +58,7 @@ export async function runSentryServerAction<T>(
         if (
           impersonation &&
           ((impersonation.readOnly && !SUSPENDED_READ_ACTIONS.has(operation)) ||
-            /(?:sign_|legal|verification|invite|create_team|switch_team|leave_team|billing|mcp|oauth|integration|telegram|slack|connection|password|link_token|unbind_chat|provisioning)/.test(
-              operation,
-            ))
+            options.blockDuringImpersonation === true)
         ) {
           throw new Error('Exit impersonation before performing this account action');
         }

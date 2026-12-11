@@ -81,45 +81,53 @@ export async function createTeamAction(
   _prev: CreateTeamState,
   formData: FormData,
 ): Promise<CreateTeamState> {
-  return runSentryServerAction('create_team', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
+  return runSentryServerAction(
+    'create_team',
+    async () => {
+      const session = await auth();
+      if (!session?.user) return { error: 'Not signed in' };
 
-    const parsed = createTeamSchema.safeParse({
-      name: formData.get('name'),
-      timezone: formData.get('timezone') ?? undefined,
-    });
-    if (!parsed.success) return { error: 'Invalid team name' };
-    const defaultTimezone = normalizeTimezone(parsed.data.timezone);
+      const parsed = createTeamSchema.safeParse({
+        name: formData.get('name'),
+        timezone: formData.get('timezone') ?? undefined,
+      });
+      if (!parsed.success) return { error: 'Invalid team name' };
+      const defaultTimezone = normalizeTimezone(parsed.data.timezone);
 
-    let teamId: string;
-    try {
-      const result = await db.transaction((tx) =>
-        createOwnedWorkspace(tx, {
-          ownerId: session.user.id,
-          name: parsed.data.name,
-          timezone: defaultTimezone,
-        }),
+      let teamId: string;
+      try {
+        const result = await db.transaction((tx) =>
+          createOwnedWorkspace(tx, {
+            ownerId: session.user.id,
+            name: parsed.data.name,
+            timezone: defaultTimezone,
+          }),
+        );
+        teamId = result.team.id;
+      } catch (err) {
+        reportCaughtError(err, { surface: 'server_action', operation: 'create_team' });
+        return { error: 'Failed to create team' };
+      }
+
+      const cookieStore = await cookies();
+      cookieStore.set(
+        ACTIVE_TEAM_COOKIE,
+        serializeActiveTeamCookie(teamId),
+        activeTeamCookieOptions(),
       );
-      teamId = result.team.id;
-    } catch (err) {
-      reportCaughtError(err, { surface: 'server_action', operation: 'create_team' });
-      return { error: 'Failed to create team' };
-    }
-
-    const cookieStore = await cookies();
-    cookieStore.set(
-      ACTIVE_TEAM_COOKIE,
-      serializeActiveTeamCookie(teamId),
-      activeTeamCookieOptions(),
-    );
-    trackProductEventBestEffort({ kind: 'user', userId: session.user.id, teamId }, 'team_created', {
-      source: 'manual',
-    });
-    revalidatePath('/app');
-    revalidatePath('/onboarding');
-    redirect('/onboarding');
-  });
+      trackProductEventBestEffort(
+        { kind: 'user', userId: session.user.id, teamId },
+        'team_created',
+        {
+          source: 'manual',
+        },
+      );
+      revalidatePath('/app');
+      revalidatePath('/onboarding');
+      redirect('/onboarding');
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export interface RenameTeamState {
@@ -747,103 +755,296 @@ export async function inviteMemberAction(
   _prev: InviteState,
   formData: FormData,
 ): Promise<InviteState> {
-  return runSentryServerAction('invite_member', async () => {
-    const got = await resolveScope();
-    if (!got.ok) return { error: got.error };
-    const { scope, teamId, userId } = got;
+  return runSentryServerAction(
+    'invite_member',
+    async () => {
+      const got = await resolveScope();
+      if (!got.ok) return { error: got.error };
+      const { scope, teamId, userId } = got;
 
-    const parsed = inviteSchema.safeParse({
-      email: formData.get('email'),
-      role: formData.get('role') ?? 'member',
-    });
-    if (!parsed.success) return { error: 'Invalid email' };
+      const parsed = inviteSchema.safeParse({
+        email: formData.get('email'),
+        role: formData.get('role') ?? 'member',
+      });
+      if (!parsed.success) return { error: 'Invalid email' };
 
-    let callerRole: TeamRole;
-    try {
-      callerRole = await scope.requireMembership('admin');
-      if (parsed.data.role === 'admin' && callerRole !== 'owner') {
-        return { error: 'Only owners can invite admins' };
+      let callerRole: TeamRole;
+      try {
+        callerRole = await scope.requireMembership('admin');
+        if (parsed.data.role === 'admin' && callerRole !== 'owner') {
+          return { error: 'Only owners can invite admins' };
+        }
+      } catch (err) {
+        reportCaughtError(err, { surface: 'server_action', operation: 'invite_member_auth' });
+        return { error: 'Only admins can invite' };
       }
-    } catch (err) {
-      reportCaughtError(err, { surface: 'server_action', operation: 'invite_member_auth' });
-      return { error: 'Only admins can invite' };
-    }
 
-    const token = randomToken(24);
-    const tokenHash = hashInviteToken(token);
-    const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
-    const inviterName = got.session.user.name ?? got.session.user.email ?? 'A teammate';
-    let delivery: InviteDeliveryInput;
-    try {
-      delivery = await db.transaction(async (tx) => {
-        const activeMembers = await tx
-          .select({ userId: teamMembers.userId })
-          .from(users)
-          .innerJoin(teamMembers, eq(teamMembers.userId, users.id))
-          .where(
-            and(
-              eq(teamMembers.teamId, teamId),
-              isNull(teamMembers.removedAt),
-              sql`lower(${users.email}) = ${parsed.data.email}`,
-            ),
-          )
-          .limit(1);
-        if (activeMembers[0]) throw new Error('already-member');
+      const token = randomToken(24);
+      const tokenHash = hashInviteToken(token);
+      const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
+      const inviterName = got.session.user.name ?? got.session.user.email ?? 'A teammate';
+      let delivery: InviteDeliveryInput;
+      try {
+        delivery = await db.transaction(async (tx) => {
+          const activeMembers = await tx
+            .select({ userId: teamMembers.userId })
+            .from(users)
+            .innerJoin(teamMembers, eq(teamMembers.userId, users.id))
+            .where(
+              and(
+                eq(teamMembers.teamId, teamId),
+                isNull(teamMembers.removedAt),
+                sql`lower(${users.email}) = ${parsed.data.email}`,
+              ),
+            )
+            .limit(1);
+          if (activeMembers[0]) throw new Error('already-member');
 
-        const openInvites = await tx
-          .select({
-            id: teamInvites.id,
-            role: teamInvites.role,
-            expiresAt: teamInvites.expiresAt,
-          })
+          const openInvites = await tx
+            .select({
+              id: teamInvites.id,
+              role: teamInvites.role,
+              expiresAt: teamInvites.expiresAt,
+            })
+            .from(teamInvites)
+            .where(
+              and(
+                eq(teamInvites.teamId, teamId),
+                sql`lower(${teamInvites.email}) = ${parsed.data.email}`,
+                isNull(teamInvites.acceptedAt),
+                isNull(teamInvites.revokedAt),
+              ),
+            )
+            .limit(1)
+            .for('update');
+          const existing = openInvites[0];
+          if (existing?.role === 'admin' && callerRole !== 'owner') {
+            throw new Error('admin-invite-owned-by-owner');
+          }
+          await assertTeamMemberSeatCapacity({
+            db: tx as unknown as typeof db,
+            teamId,
+            additionalSeats: !existing || expiredInviteNeedsSeat(existing.expiresAt) ? 1 : 0,
+          });
+          const rows = existing
+            ? await tx
+                .update(teamInvites)
+                .set({
+                  role: parsed.data.role,
+                  tokenHash,
+                  invitedByUserId: userId,
+                  expiresAt,
+                  sendStatus: 'pending',
+                  sendError: null,
+                  lastSentAt: null,
+                })
+                .where(eq(teamInvites.id, existing.id))
+                .returning({ id: teamInvites.id })
+            : await tx
+                .insert(teamInvites)
+                .values({
+                  teamId,
+                  email: parsed.data.email,
+                  role: parsed.data.role,
+                  tokenHash,
+                  invitedByUserId: userId,
+                  expiresAt,
+                  sendStatus: 'pending',
+                })
+                .returning({ id: teamInvites.id });
+          const id = rows[0]?.id;
+          if (!id) throw new Error('invite-write-failed');
+          await tx.insert(auditLog).values({
+            teamId,
+            actorUserId: userId,
+            action: 'settings.change',
+            targetType: 'team',
+            targetId: teamId,
+            targetVisibility: 'team',
+            metadata: {
+              setting: existing ? 'team.invite_updated' : 'team.invite',
+              inviteId: id,
+              role: parsed.data.role,
+            },
+          });
+          return {
+            id,
+            teamId,
+            inviterUserId: userId,
+            email: parsed.data.email,
+            role: parsed.data.role,
+            token,
+            tokenHash,
+            expiresAt,
+            teamName: got.teamName,
+            inviterName,
+          };
+        });
+      } catch (err) {
+        if (err instanceof Error && err.message === 'already-member') {
+          return {
+            error: 'This person is already a member. Change their role from the members list.',
+          };
+        }
+        if (err instanceof Error && err.message === 'admin-invite-owned-by-owner') {
+          return { error: 'Only owners can change an admin invite for this email.' };
+        }
+        if (isBillingAdmissionError(err)) {
+          return {
+            error:
+              err.code === 'free_allowance_reached'
+                ? 'This workspace has reached the Free full-member limit. Review Team in Billing to invite more people.'
+                : err.message,
+          };
+        }
+        reportCaughtError(err, { surface: 'server_action', operation: 'invite_member' });
+        return { error: 'Failed to create invite' };
+      }
+
+      trackProductEventBestEffort(
+        { kind: 'user', userId, teamId },
+        'team_management_action_completed',
+        { action: 'invite_create' },
+      );
+      const result = await deliverInviteEmail(delivery);
+      revalidatePath('/app/team');
+      return result;
+    },
+    { blockDuringImpersonation: true },
+  );
+}
+
+export async function resendInviteAction(
+  formData: FormData,
+): Promise<InviteState & TeamMutationResult> {
+  return runSentryServerAction(
+    'resend_invite',
+    async () => {
+      const got = await resolveScope();
+      if (!got.ok) return { error: got.error };
+      const { scope, teamId, userId } = got;
+      const inviteId = formData.get('inviteId');
+      if (typeof inviteId !== 'string') return { error: 'Invite is missing' };
+
+      const callerRole = await scope.requireMembership('admin');
+      const token = randomToken(24);
+      const tokenHash = hashInviteToken(token);
+      const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
+      const inviterName = got.session.user.name ?? got.session.user.email ?? 'A teammate';
+      let delivery: { ok: true; input: InviteDeliveryInput } | TeamMutationResult;
+      try {
+        delivery = await db.transaction(
+          async (tx): Promise<{ ok: true; input: InviteDeliveryInput } | TeamMutationResult> => {
+            const rows = await tx
+              .select({
+                id: teamInvites.id,
+                email: teamInvites.email,
+                role: teamInvites.role,
+                expiresAt: teamInvites.expiresAt,
+              })
+              .from(teamInvites)
+              .where(
+                and(
+                  eq(teamInvites.id, inviteId),
+                  eq(teamInvites.teamId, teamId),
+                  isNull(teamInvites.acceptedAt),
+                  isNull(teamInvites.revokedAt),
+                ),
+              )
+              .limit(1)
+              .for('update');
+            const invite = rows[0];
+            if (!invite) return { error: 'Invite is no longer available' };
+            if (invite.role === 'owner') return { error: 'This invite cannot be resent' };
+            if (invite.role === 'admin' && callerRole !== 'owner') {
+              return { error: 'Only owners can resend admin invites' };
+            }
+            await assertTeamMemberSeatCapacity({
+              db: tx as unknown as typeof db,
+              teamId,
+              additionalSeats: expiredInviteNeedsSeat(invite.expiresAt) ? 1 : 0,
+            });
+            await tx
+              .update(teamInvites)
+              .set({
+                tokenHash,
+                expiresAt,
+                sendStatus: 'pending',
+                sendError: null,
+                lastSentAt: null,
+              })
+              .where(eq(teamInvites.id, invite.id));
+            return {
+              ok: true,
+              input: {
+                id: invite.id,
+                teamId,
+                inviterUserId: userId,
+                email: invite.email,
+                role: invite.role,
+                token,
+                tokenHash,
+                expiresAt,
+                teamName: got.teamName,
+                inviterName,
+              },
+            };
+          },
+        );
+      } catch (err) {
+        if (isBillingAdmissionError(err)) {
+          return {
+            error:
+              err.code === 'free_allowance_reached'
+                ? 'This workspace has reached the Free full-member limit. Review Team in Billing to invite more people.'
+                : err.message,
+          };
+        }
+        throw err;
+      }
+      if (!('input' in delivery)) return { error: delivery.error ?? 'Couldn’t resend invite' };
+      const result = await deliverInviteEmail(delivery.input);
+      revalidatePath('/app/team');
+      return result.error ? result : { ...result, ok: true };
+    },
+    { blockDuringImpersonation: true },
+  );
+}
+
+export async function revokeInviteAction(formData: FormData): Promise<TeamMutationResult> {
+  return runSentryServerAction(
+    'revoke_invite',
+    async () => {
+      const got = await resolveScope();
+      if (!got.ok) return { error: got.error };
+      const { scope, teamId, userId } = got;
+      const inviteId = formData.get('inviteId');
+      if (typeof inviteId !== 'string') return { error: 'Invite is missing' };
+
+      const callerRole = await scope.requireMembership('admin');
+      const outcome = await db.transaction(async (tx): Promise<TeamMutationResult> => {
+        const rows = await tx
+          .select({ role: teamInvites.role })
           .from(teamInvites)
           .where(
             and(
+              eq(teamInvites.id, inviteId),
               eq(teamInvites.teamId, teamId),
-              sql`lower(${teamInvites.email}) = ${parsed.data.email}`,
               isNull(teamInvites.acceptedAt),
               isNull(teamInvites.revokedAt),
             ),
           )
           .limit(1)
           .for('update');
-        const existing = openInvites[0];
-        if (existing?.role === 'admin' && callerRole !== 'owner') {
-          throw new Error('admin-invite-owned-by-owner');
+        const invite = rows[0];
+        if (!invite) return { error: 'Invite is no longer available' };
+        if (invite.role === 'admin' && callerRole !== 'owner') {
+          return { error: 'Only owners can revoke admin invites' };
         }
-        await assertTeamMemberSeatCapacity({
-          db: tx as unknown as typeof db,
-          teamId,
-          additionalSeats: !existing || expiredInviteNeedsSeat(existing.expiresAt) ? 1 : 0,
-        });
-        const rows = existing
-          ? await tx
-              .update(teamInvites)
-              .set({
-                role: parsed.data.role,
-                tokenHash,
-                invitedByUserId: userId,
-                expiresAt,
-                sendStatus: 'pending',
-                sendError: null,
-                lastSentAt: null,
-              })
-              .where(eq(teamInvites.id, existing.id))
-              .returning({ id: teamInvites.id })
-          : await tx
-              .insert(teamInvites)
-              .values({
-                teamId,
-                email: parsed.data.email,
-                role: parsed.data.role,
-                tokenHash,
-                invitedByUserId: userId,
-                expiresAt,
-                sendStatus: 'pending',
-              })
-              .returning({ id: teamInvites.id });
-        const id = rows[0]?.id;
-        if (!id) throw new Error('invite-write-failed');
+        await tx
+          .update(teamInvites)
+          .set({ revokedAt: new Date(), revokedByUserId: userId })
+          .where(eq(teamInvites.id, inviteId));
         await tx.insert(auditLog).values({
           teamId,
           actorUserId: userId,
@@ -851,196 +1052,21 @@ export async function inviteMemberAction(
           targetType: 'team',
           targetId: teamId,
           targetVisibility: 'team',
-          metadata: {
-            setting: existing ? 'team.invite_updated' : 'team.invite',
-            inviteId: id,
-            role: parsed.data.role,
-          },
+          metadata: { setting: 'team.invite_revoked', inviteId, role: invite.role },
         });
-        return {
-          id,
-          teamId,
-          inviterUserId: userId,
-          email: parsed.data.email,
-          role: parsed.data.role,
-          token,
-          tokenHash,
-          expiresAt,
-          teamName: got.teamName,
-          inviterName,
-        };
+        return { ok: true };
       });
-    } catch (err) {
-      if (err instanceof Error && err.message === 'already-member') {
-        return {
-          error: 'This person is already a member. Change their role from the members list.',
-        };
-      }
-      if (err instanceof Error && err.message === 'admin-invite-owned-by-owner') {
-        return { error: 'Only owners can change an admin invite for this email.' };
-      }
-      if (isBillingAdmissionError(err)) {
-        return {
-          error:
-            err.code === 'free_allowance_reached'
-              ? 'This workspace has reached the Free full-member limit. Review Team in Billing to invite more people.'
-              : err.message,
-        };
-      }
-      reportCaughtError(err, { surface: 'server_action', operation: 'invite_member' });
-      return { error: 'Failed to create invite' };
-    }
-
-    trackProductEventBestEffort(
-      { kind: 'user', userId, teamId },
-      'team_management_action_completed',
-      { action: 'invite_create' },
-    );
-    const result = await deliverInviteEmail(delivery);
-    revalidatePath('/app/team');
-    return result;
-  });
-}
-
-export async function resendInviteAction(
-  formData: FormData,
-): Promise<InviteState & TeamMutationResult> {
-  return runSentryServerAction('resend_invite', async () => {
-    const got = await resolveScope();
-    if (!got.ok) return { error: got.error };
-    const { scope, teamId, userId } = got;
-    const inviteId = formData.get('inviteId');
-    if (typeof inviteId !== 'string') return { error: 'Invite is missing' };
-
-    const callerRole = await scope.requireMembership('admin');
-    const token = randomToken(24);
-    const tokenHash = hashInviteToken(token);
-    const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
-    const inviterName = got.session.user.name ?? got.session.user.email ?? 'A teammate';
-    let delivery: { ok: true; input: InviteDeliveryInput } | TeamMutationResult;
-    try {
-      delivery = await db.transaction(
-        async (tx): Promise<{ ok: true; input: InviteDeliveryInput } | TeamMutationResult> => {
-          const rows = await tx
-            .select({
-              id: teamInvites.id,
-              email: teamInvites.email,
-              role: teamInvites.role,
-              expiresAt: teamInvites.expiresAt,
-            })
-            .from(teamInvites)
-            .where(
-              and(
-                eq(teamInvites.id, inviteId),
-                eq(teamInvites.teamId, teamId),
-                isNull(teamInvites.acceptedAt),
-                isNull(teamInvites.revokedAt),
-              ),
-            )
-            .limit(1)
-            .for('update');
-          const invite = rows[0];
-          if (!invite) return { error: 'Invite is no longer available' };
-          if (invite.role === 'owner') return { error: 'This invite cannot be resent' };
-          if (invite.role === 'admin' && callerRole !== 'owner') {
-            return { error: 'Only owners can resend admin invites' };
-          }
-          await assertTeamMemberSeatCapacity({
-            db: tx as unknown as typeof db,
-            teamId,
-            additionalSeats: expiredInviteNeedsSeat(invite.expiresAt) ? 1 : 0,
-          });
-          await tx
-            .update(teamInvites)
-            .set({ tokenHash, expiresAt, sendStatus: 'pending', sendError: null, lastSentAt: null })
-            .where(eq(teamInvites.id, invite.id));
-          return {
-            ok: true,
-            input: {
-              id: invite.id,
-              teamId,
-              inviterUserId: userId,
-              email: invite.email,
-              role: invite.role,
-              token,
-              tokenHash,
-              expiresAt,
-              teamName: got.teamName,
-              inviterName,
-            },
-          };
-        },
+      if (outcome.error) return outcome;
+      trackProductEventBestEffort(
+        { kind: 'user', userId, teamId },
+        'team_management_action_completed',
+        { action: 'invite_revoke' },
       );
-    } catch (err) {
-      if (isBillingAdmissionError(err)) {
-        return {
-          error:
-            err.code === 'free_allowance_reached'
-              ? 'This workspace has reached the Free full-member limit. Review Team in Billing to invite more people.'
-              : err.message,
-        };
-      }
-      throw err;
-    }
-    if (!('input' in delivery)) return { error: delivery.error ?? 'Couldn’t resend invite' };
-    const result = await deliverInviteEmail(delivery.input);
-    revalidatePath('/app/team');
-    return result.error ? result : { ...result, ok: true };
-  });
-}
-
-export async function revokeInviteAction(formData: FormData): Promise<TeamMutationResult> {
-  return runSentryServerAction('revoke_invite', async () => {
-    const got = await resolveScope();
-    if (!got.ok) return { error: got.error };
-    const { scope, teamId, userId } = got;
-    const inviteId = formData.get('inviteId');
-    if (typeof inviteId !== 'string') return { error: 'Invite is missing' };
-
-    const callerRole = await scope.requireMembership('admin');
-    const outcome = await db.transaction(async (tx): Promise<TeamMutationResult> => {
-      const rows = await tx
-        .select({ role: teamInvites.role })
-        .from(teamInvites)
-        .where(
-          and(
-            eq(teamInvites.id, inviteId),
-            eq(teamInvites.teamId, teamId),
-            isNull(teamInvites.acceptedAt),
-            isNull(teamInvites.revokedAt),
-          ),
-        )
-        .limit(1)
-        .for('update');
-      const invite = rows[0];
-      if (!invite) return { error: 'Invite is no longer available' };
-      if (invite.role === 'admin' && callerRole !== 'owner') {
-        return { error: 'Only owners can revoke admin invites' };
-      }
-      await tx
-        .update(teamInvites)
-        .set({ revokedAt: new Date(), revokedByUserId: userId })
-        .where(eq(teamInvites.id, inviteId));
-      await tx.insert(auditLog).values({
-        teamId,
-        actorUserId: userId,
-        action: 'settings.change',
-        targetType: 'team',
-        targetId: teamId,
-        targetVisibility: 'team',
-        metadata: { setting: 'team.invite_revoked', inviteId, role: invite.role },
-      });
+      revalidatePath('/app/team');
       return { ok: true };
-    });
-    if (outcome.error) return outcome;
-    trackProductEventBestEffort(
-      { kind: 'user', userId, teamId },
-      'team_management_action_completed',
-      { action: 'invite_revoke' },
-    );
-    revalidatePath('/app/team');
-    return { ok: true };
-  });
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export async function changeMemberRoleAction(formData: FormData): Promise<TeamMutationResult> {
