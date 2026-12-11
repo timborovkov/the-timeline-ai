@@ -154,8 +154,8 @@ describe('LandingPage', () => {
     const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
     const application = graph['@graph'].find((node) => node['@type'] === 'SoftwareApplication');
     expect(webPage).toMatchObject({
-      dateModified: '2026-12-08',
-      lastReviewed: '2026-12-08',
+      dateModified: '2026-12-11',
+      lastReviewed: '2026-12-11',
     });
     expect(application?.featureList).toContain(
       'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, Sentry, Notion, HubSpot and Granola',
@@ -186,11 +186,11 @@ describe('LandingPage', () => {
     expect(metadata).toMatchObject({
       title: 'Shared work memory for teams and AI agents',
       description:
-        'Turn selected internal conversations, documents and tool activity into shared work memory. Recover decisions, understand changes and continue the work.',
+        'A company brain for your team and its AI agents. Ask where a project stands and get an answer from calls, Slack and email, with sources.',
       alternates: { canonical: '/' },
       openGraph: {
         description:
-          'Turn selected internal conversations, documents and tool activity into shared work memory. Recover decisions, understand changes and continue the work.',
+          'A company brain for your team and its AI agents. Ask where a project stands and get an answer from calls, Slack and email, with sources.',
       },
     });
   });

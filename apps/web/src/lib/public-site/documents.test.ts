@@ -11,8 +11,8 @@ describe('core public documents', () => {
     expect(home).toMatchObject({
       title: 'Shared work memory for teams and AI agents',
       description:
-        'Turn selected internal conversations, documents and tool activity into shared work memory. Recover decisions, understand changes and continue the work.',
-      dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
+        'A company brain for your team and its AI agents. Ask where a project stands and get an answer from calls, Slack and email, with sources.',
+      dates: { modified: '2026-12-11', reviewed: '2026-12-11' },
     });
 
     const graph = buildPublicStructuredData(home, 'https://thetimeline.cc');
