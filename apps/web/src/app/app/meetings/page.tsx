@@ -1,6 +1,5 @@
 import { users } from '@timeline/db';
 import type { SavedMeetingRow } from '@timeline/shared/meetings';
-import { pageWindow } from '@timeline/shared/pagination';
 import { inArray } from 'drizzle-orm';
 import { Video } from 'lucide-react';
 import type { Metadata } from 'next';
@@ -25,7 +24,7 @@ import { ItemActionGroup } from '@/components/ui/item-actions';
 import { NativeSelect } from '@/components/ui/native-select';
 import { requirePageScope } from '@/lib/action-scope';
 import { formatCollectionCount } from '@/lib/collection-count';
-import { MEETINGS_PAGE_SIZE } from '@/lib/collection-page-sizes';
+import { loadMeetingCapturesPage } from '@/lib/collection-page-loaders';
 import { db } from '@/lib/db';
 import { displayMeetingLabel, displayMemberLabel, displaySourceLabel } from '@/lib/display-labels';
 import { CAPTURE_FILTERS, type CaptureFilter } from '@/lib/meeting-capture-filters';
@@ -90,11 +89,11 @@ export default async function MeetingsPage({
   const query = queryValue(params.q);
   const filter = tab === 'captures' ? captureFilter(params.status) : 'all';
 
-  const [list, savedMeetings, usedMinutes, settings, calendarSettings, defaultRow, members] =
+  const [capturePage, savedMeetings, usedMinutes, settings, calendarSettings, defaultRow, members] =
     await Promise.all([
       tab === 'captures'
-        ? scope.meetings.listMeetings({ limit: MEETINGS_PAGE_SIZE + 1, cursor: null })
-        : Promise.resolve([]),
+        ? loadMeetingCapturesPage(scope, null)
+        : Promise.resolve({ meetings: [], nextCursor: null }),
       tab === 'saved' ? scope.meetings.listSavedMeetings() : Promise.resolve([]),
       scope.meetings.getCurrentMonthMinutes(),
       scope.meetings.getMeetingSettings(),
@@ -103,14 +102,9 @@ export default async function MeetingsPage({
       scope.timeline.listMembers(),
     ]);
   const memberIds = members.map((m) => m.userId);
-  const capturePage = pageWindow(list, MEETINGS_PAGE_SIZE, (meeting) => ({
-    at: meeting.createdAt.toISOString(),
-    id: meeting.id,
-  }));
-  const pinStatePromise = scope.pins.isPinnedMany([
-    ...capturePage.items.map((meeting) => ({ kind: 'meeting' as const, key: meeting.id })),
-    ...savedMeetings.map((meeting) => ({ kind: 'saved_meeting' as const, key: meeting.id })),
-  ]);
+  const pinStatePromise = scope.pins.isPinnedMany(
+    savedMeetings.map((meeting) => ({ kind: 'saved_meeting' as const, key: meeting.id })),
+  );
   const memberUsersPromise =
     memberIds.length > 0
       ? db
@@ -160,7 +154,7 @@ export default async function MeetingsPage({
       <MeetingSearchControls
         clearHref={clearCurrentViewHref}
         filter={filter}
-        hasItems={list.length + savedMeetings.length > 0}
+        hasItems={capturePage.meetings.length + savedMeetings.length > 0}
         hasActiveFilters={tab === 'captures' ? hasCaptureFilters : hasSavedSearch}
         query={query}
         tab={tab}
@@ -182,15 +176,7 @@ export default async function MeetingsPage({
           clearHref={clearCurrentViewHref}
           filter={filter}
           hasActiveFilters={hasCaptureFilters}
-          meetings={capturePage.items.map((meeting) => ({
-            id: meeting.id,
-            title: meeting.title,
-            platform: meeting.platform,
-            status: meeting.status,
-            createdAt: meeting.createdAt.toISOString(),
-            scheduledStartAt: meeting.scheduledStartAt?.toISOString() ?? null,
-            pinned: pinState[`meeting:${meeting.id}`] ?? false,
-          }))}
+          meetings={capturePage.meetings}
           nextCursor={capturePage.nextCursor}
           query={query}
         />

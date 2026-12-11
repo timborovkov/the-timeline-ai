@@ -7,30 +7,24 @@ import type { CalendarEvent } from '@/components/calendar/calendar-overlay';
 import { resolveScope } from '@/lib/action-scope';
 import { calendarEventListWindow } from '@/lib/calendar-event-list-range';
 import {
+  APPROVAL_STATUS_FILTERS,
+  loadApprovalsPage,
+  loadMeetingCapturesPage,
+} from '@/lib/collection-page-loaders';
+import {
   CALENDAR_EVENT_LIST_PAGE_SIZE,
   CHAT_SESSIONS_PAGE_SIZE,
   INBOX_PAGE_SIZE,
-  MEETINGS_PAGE_SIZE,
-  SUGGESTIONS_PAGE_SIZE,
 } from '@/lib/collection-page-sizes';
 import { displayObjectLabel } from '@/lib/display-labels';
 import { guidedApprovalItemIds } from '@/lib/guided-approval-items';
 import { runSentryServerAction } from '@/lib/sentry-action';
 import { groupLinkedObjectsByEvent, serializeCalendarEvent } from '@/lib/serialize-calendar-event';
-import { serializeSuggestionBundle } from '@/lib/suggestions';
 
 const cursorSchema = z.string().max(500).nullable().optional();
 
 export async function loadMeetingsPageAction(input: unknown): Promise<{
-  meetings: {
-    id: string;
-    title: string | null;
-    platform: string;
-    status: string;
-    createdAt: string;
-    scheduledStartAt: string | null;
-    pinned: boolean;
-  }[];
+  meetings: Awaited<ReturnType<typeof loadMeetingCapturesPage>>['meetings'];
   nextCursor: string | null;
   error?: string;
 }> {
@@ -39,34 +33,12 @@ export async function loadMeetingsPageAction(input: unknown): Promise<{
     if (!parsed.success) return { meetings: [], nextCursor: null, error: 'Invalid cursor' };
     const r = await resolveScope();
     if (!r.ok) return { meetings: [], nextCursor: null, error: r.error };
-    const rows = await r.scope.meetings.listMeetings({
-      limit: MEETINGS_PAGE_SIZE + 1,
-      cursor: parsed.data.cursor ?? null,
-    });
-    const page = pageWindow(rows, MEETINGS_PAGE_SIZE, (row) => ({
-      at: row.createdAt.toISOString(),
-      id: row.id,
-    }));
-    const pinState = await r.scope.pins.isPinnedMany(
-      page.items.map((meeting) => ({ kind: 'meeting' as const, key: meeting.id })),
-    );
-    return {
-      meetings: page.items.map((meeting) => ({
-        id: meeting.id,
-        title: meeting.title,
-        platform: meeting.platform,
-        status: meeting.status,
-        createdAt: meeting.createdAt.toISOString(),
-        scheduledStartAt: meeting.scheduledStartAt?.toISOString() ?? null,
-        pinned: pinState[`meeting:${meeting.id}`] ?? false,
-      })),
-      nextCursor: page.nextCursor,
-    };
+    return loadMeetingCapturesPage(r.scope, parsed.data.cursor ?? null);
   });
 }
 
 export async function loadSuggestionsPageAction(input: unknown): Promise<{
-  suggestions: ReturnType<typeof serializeSuggestionBundle>[];
+  suggestions: Awaited<ReturnType<typeof loadApprovalsPage>>['suggestions'];
   nextCursor: string | null;
   error?: string;
 }> {
@@ -74,7 +46,7 @@ export async function loadSuggestionsPageAction(input: unknown): Promise<{
     const parsed = z
       .object({
         cursor: cursorSchema,
-        status: z.enum(['pending', 'failed', 'resolved', 'all']).default('pending'),
+        status: z.enum(APPROVAL_STATUS_FILTERS).default('pending'),
         guided: z.boolean().default(false),
         boardId: z.uuid().optional(),
         projectId: z.uuid().optional(),
@@ -84,36 +56,14 @@ export async function loadSuggestionsPageAction(input: unknown): Promise<{
     if (!parsed.success) return { suggestions: [], nextCursor: null, error: 'Invalid cursor' };
     const r = await resolveScope();
     if (!r.ok) return { suggestions: [], nextCursor: null, error: r.error };
-    const rows = await r.scope.suggestions.withCalendarResolutionHints(
-      await r.scope.suggestions.listSuggestions({
-        status: parsed.data.status,
-        boardId: parsed.data.boardId,
-        projectId: parsed.data.projectId,
-        decisionOnly: parsed.data.decisionOnly,
-        itemIds: parsed.data.guided ? await guidedApprovalItemIds(r.scope) : undefined,
-        limit: SUGGESTIONS_PAGE_SIZE + 1,
-        cursor: parsed.data.cursor ?? null,
-      }),
-    );
-    const page = pageWindow(rows, SUGGESTIONS_PAGE_SIZE, (row) => ({
-      at: row.createdAt.toISOString(),
-      id: row.id,
-    }));
-    return {
-      suggestions: page.items.map((bundle) =>
-        serializeSuggestionBundle(
-          parsed.data.boardId
-            ? {
-                ...bundle,
-                items: bundle.items.filter(
-                  (item) => item.proposedPayload.boardId === parsed.data.boardId,
-                ),
-              }
-            : bundle,
-        ),
-      ),
-      nextCursor: page.nextCursor,
-    };
+    return loadApprovalsPage(r.scope, {
+      status: parsed.data.status,
+      cursor: parsed.data.cursor ?? null,
+      boardId: parsed.data.boardId,
+      projectId: parsed.data.projectId,
+      decisionOnly: parsed.data.decisionOnly,
+      itemIds: parsed.data.guided ? await guidedApprovalItemIds(r.scope) : undefined,
+    });
   });
 }
 

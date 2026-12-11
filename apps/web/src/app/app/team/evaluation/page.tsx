@@ -8,8 +8,10 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Evaluation tracing' };
 export default async function EvaluationTracingPage() {
   const r = await requirePageScope();
-  const { preference, available } = await r.scope.evaluationTracing.settings();
-  const canConfigure = await scopeHasRole(r.scope, 'admin');
+  const [{ preference, available }, canConfigure] = await Promise.all([
+    r.scope.evaluationTracing.settings(),
+    scopeHasRole(r.scope, 'admin'),
+  ]);
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 md:px-8">
       <Link

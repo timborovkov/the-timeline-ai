@@ -8,8 +8,10 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Conversation sharing settings' };
 export default async function DiagnosticSettingsPage() {
   const r = await requirePageScope();
-  const settings = await r.scope.diagnostics.settings();
-  const canConfigure = await scopeHasRole(r.scope, 'admin');
+  const [settings, canConfigure] = await Promise.all([
+    r.scope.diagnostics.settings(),
+    scopeHasRole(r.scope, 'admin'),
+  ]);
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 md:px-8">
       <Link

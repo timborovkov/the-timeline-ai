@@ -98,11 +98,13 @@ export default async function DiagnosticReportsPage({
 
 async function loadDiagnosticPage(searchParams: Promise<{ session?: string; page?: string }>) {
   const r = await requirePageScope();
-  const settings = await r.scope.diagnostics.settings();
   const params = await searchParams;
   const page = diagnosticPage(params.page);
-  const reports = await r.scope.diagnostics.list(page);
-  const canConfigure = await scopeHasRole(r.scope, 'admin');
+  const [settings, reports, canConfigure] = await Promise.all([
+    r.scope.diagnostics.settings(),
+    r.scope.diagnostics.list(page),
+    scopeHasRole(r.scope, 'admin'),
+  ]);
   const { session } = params;
   const loaded = session && settings.enabled ? await r.scope.objects.getChatSession(session) : null;
   if (session && settings.enabled && !loaded) notFound();
