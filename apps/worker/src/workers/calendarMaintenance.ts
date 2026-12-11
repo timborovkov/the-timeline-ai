@@ -8,17 +8,15 @@ import {
   users,
   type Db,
 } from '@timeline/db';
-import { childLogger, queue, withTeam } from '@timeline/shared';
+import { queue, withTeam } from '@timeline/shared';
 import { PlatformAccessError } from '@timeline/shared/platform-admin';
 import {
   activeWorkspaceCondition,
   isInactiveWorkspaceError,
 } from '@timeline/shared/platform-admin/runtime';
-import { Worker } from 'bullmq';
 import { and, asc, eq, gt, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 export async function processCalendarMaintenance(db: Db, now = new Date()) {
   const due = await db
@@ -124,15 +122,10 @@ async function processGoogleCalendarImports(db: Db, now = new Date()) {
 }
 
 export function startGoogleCalendarWorker({ db }: { db: Db }) {
-  const log = childLogger('worker:google-calendar');
-  const worker = new Worker<queue.CalendarRecurrenceJobData>(
-    queue.QUEUE_NAMES.googleCalendar,
-    guardWorkerProcessor(db, () => processGoogleCalendarImports(db)),
-    { connection: queue.getRedisConnection(), concurrency: 1 },
-  );
-  worker.on('failed', (job, error) => {
-    log.error({ jobId: job?.id, err: error }, 'google_calendar_sync_failed');
-    captureWorkerJobFailure(error, job);
+  return startQueueWorker({
+    queue: queue.QUEUE_NAMES.googleCalendar,
+    db,
+    concurrency: 1,
+    process: () => processGoogleCalendarImports(db),
   });
-  return worker;
 }

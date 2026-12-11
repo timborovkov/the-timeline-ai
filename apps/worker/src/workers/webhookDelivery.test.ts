@@ -41,7 +41,7 @@ await vi.mock(
     },
     queue: {
       QUEUE_NAMES: { webhookDelivery: 'webhook-delivery' },
-      getRedisConnection: vi.fn(),
+      getQueueRedisConnection: vi.fn(),
       enqueueIntegrationSyncJob: fakes.enqueueIntegrationSyncJob,
     },
   }),
@@ -54,13 +54,21 @@ await vi.mock(
   () => import('bullmq'),
 );
 await vi.mock(
+  import.meta.resolve('@timeline/shared/queue'),
+  async () => ({ ...(await import('@timeline/shared/queue')), getQueueRedisConnection: vi.fn() }),
+  () => import('@timeline/shared/queue'),
+);
+await vi.mock(
   import.meta.resolve('#src/monitoring.js'),
-  () => ({ captureWorkerJobFailure: vi.fn() }),
+  async () => ({
+    ...(await import('#src/monitoring.js')),
+    captureWorkerJobFailure: vi.fn(),
+  }),
   () => import('#src/monitoring.js'),
 );
 
 const { PlatformAccessError } = await import('@timeline/shared/platform-admin');
-const { deadLetterWebhookDeliveryJobIfExhausted, processWebhookDeliveryJob } =
+const { deadLetterWebhookDelivery, processWebhookDeliveryJob } =
   await import('#src/workers/webhookDelivery.js');
 
 const DELIVERY_ID = '11111111-1111-4111-8111-111111111111';
@@ -549,19 +557,15 @@ describe('webhook delivery worker', () => {
     );
   });
 
-  it('dead-letters exhausted jobs and surfaces webhook degradation attention', async () => {
+  it('dead-letters terminal jobs and surfaces webhook degradation attention', async () => {
     fakes.loadWebhookDeliveryWork.mockResolvedValueOnce({
       delivery: { ...delivery, status: 'failed' },
       targets: [{ target, integration }],
     });
 
-    await deadLetterWebhookDeliveryJobIfExhausted(
+    await deadLetterWebhookDelivery(
       { db: {} as never, assertActive: fakes.assertActive },
-      {
-        data: { deliveryId: DELIVERY_ID },
-        attemptsMade: 5,
-        opts: { attempts: 5 },
-      } as never,
+      { data: { deliveryId: DELIVERY_ID } } as never,
       new Error('provider parse failed'),
     );
 
@@ -577,22 +581,6 @@ describe('webhook delivery worker', () => {
       summary:
         'linear webhook delivery could not be processed after repeated retries. Reconciliation remains active while webhook delivery is repaired.',
     });
-  });
-
-  it('does not dead-letter before BullMQ attempts are exhausted', async () => {
-    await deadLetterWebhookDeliveryJobIfExhausted(
-      { db: {} as never, assertActive: fakes.assertActive },
-      {
-        data: { deliveryId: DELIVERY_ID },
-        attemptsMade: 2,
-        opts: { attempts: 5 },
-      } as never,
-      new Error('provider parse failed'),
-    );
-
-    expect(fakes.loadWebhookDeliveryWork).not.toHaveBeenCalled();
-    expect(fakes.markWebhookDeliveryDeadLettered).not.toHaveBeenCalled();
-    expect(fakes.adminRecordConnectionAttention).not.toHaveBeenCalled();
   });
 });
 

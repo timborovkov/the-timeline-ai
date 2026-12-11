@@ -15,7 +15,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
-import { processTranscribeJobForTests, type TranscribeWorkerIO } from '#src/workers/transcribe.js';
+import { processTranscribeJob, type TranscribeWorkerIO } from '#src/workers/transcribe.js';
 if (process.env.TRANSCRIBE_LIVE_ENV_FILE) {
   loadEnvFile(process.env.TRANSCRIBE_LIVE_ENV_FILE);
   resetEnvForTests();
@@ -61,7 +61,7 @@ maybeDescribe('live transcribe worker evals', () => {
       enqueueSuggestion,
     };
 
-    const result = await processTranscribeJobForTests(
+    const result = await processTranscribeJob(
       { db: db as never },
       { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY },
       io,

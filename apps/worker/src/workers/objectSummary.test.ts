@@ -3,13 +3,13 @@ import { beforeEach, describe, it } from 'bun:test';
 const fakes = vi.hoisted(() => ({
   generateAndStoreObjectSummary: vi.fn(),
   withTeam: vi.fn(),
-  withWorkerAiBilling: vi.fn(
+  runWorkerBilling: vi.fn(
     async (
       _db: unknown,
       _teamId: string,
       _operationClass: string,
       fn: () => Promise<unknown>,
-      _options?: { jobId?: string },
+      _options?: { operationId?: string },
     ) => fn(),
   ),
   Worker: vi.fn((..._args: unknown[]) => ({ on: vi.fn() })),
@@ -20,7 +20,7 @@ await vi.mock(
   () => ({
     queue: {
       QUEUE_NAMES: { objectSummary: 'object-summary' },
-      getRedisConnection: vi.fn(),
+      getQueueRedisConnection: vi.fn(),
     },
   }),
   () => import('@timeline/shared'),
@@ -28,7 +28,8 @@ await vi.mock(
 
 await vi.mock(
   import.meta.resolve('@timeline/shared/objects'),
-  () => ({
+  async () => ({
+    ...(await import('@timeline/shared/objects')),
     generateAndStoreObjectSummary: fakes.generateAndStoreObjectSummary,
   }),
   () => import('@timeline/shared/objects'),
@@ -44,33 +45,43 @@ await vi.mock(
 
 await vi.mock(
   import.meta.resolve('bullmq'),
-  () => ({
-    Queue: vi.fn(),
+  async () => ({
+    ...(await import('bullmq')),
     Worker: fakes.Worker,
   }),
   () => import('bullmq'),
 );
 await vi.mock(
+  import.meta.resolve('@timeline/shared/queue'),
+  async () => ({ ...(await import('@timeline/shared/queue')), getQueueRedisConnection: vi.fn() }),
+  () => import('@timeline/shared/queue'),
+);
+await vi.mock(
   import.meta.resolve('#src/monitoring.js'),
-  () => ({ captureWorkerJobFailure: vi.fn() }),
+  async () => ({
+    ...(await import('#src/monitoring.js')),
+    captureWorkerJobFailure: vi.fn(),
+  }),
   () => import('#src/monitoring.js'),
 );
 await vi.mock(
-  import.meta.resolve('#src/billing-context.js'),
-  () => ({
-    withWorkerAiBilling: fakes.withWorkerAiBilling,
-    workerBillingJobOptions: (
-      job: { id?: string; moveToDelayed: (timestamp: number, token?: string) => Promise<void> },
-      token?: string,
-    ) => ({
-      ...(job.id ? { jobId: job.id } : {}),
-      delayJob: (delayMs: number) => job.moveToDelayed(Date.now() + delayMs, token),
-    }),
+  import.meta.resolve('@timeline/shared/platform-admin/runtime'),
+  async () => ({
+    ...(await import('@timeline/shared/platform-admin/runtime')),
+    runGuardedJob: (_data: unknown, fn: () => Promise<unknown>) => fn(),
   }),
-  () => import('#src/billing-context.js'),
+  () => import('@timeline/shared/platform-admin/runtime'),
+);
+await vi.mock(
+  import.meta.resolve('@timeline/shared/billing'),
+  async () => ({
+    ...(await import('@timeline/shared/billing')),
+    runWorkerBilling: fakes.runWorkerBilling,
+  }),
+  () => import('@timeline/shared/billing'),
 );
 
-const { objectSummaryBillingJobId, processObjectSummaryJobForTests, startObjectSummaryWorker } =
+const { objectSummaryBillingJobId, processObjectSummaryJob, startObjectSummaryWorker } =
   await import('#src/workers/objectSummary.js');
 
 describe('object summary worker', () => {
@@ -83,7 +94,7 @@ describe('object summary worker', () => {
     fakes.generateAndStoreObjectSummary.mockResolvedValue({ status: 'ready' });
 
     await expect(
-      processObjectSummaryJobForTests(
+      processObjectSummaryJob(
         { db: {} as never },
         { teamId: 'team-1', objectId: 'object-1', trigger: 'manual' },
       ),
@@ -111,10 +122,7 @@ describe('object summary worker', () => {
     });
 
     await expect(
-      processObjectSummaryJobForTests(
-        { db: {} as never },
-        { teamId: 'team-1', objectId: 'object-1' },
-      ),
+      processObjectSummaryJob({ db: {} as never }, { teamId: 'team-1', objectId: 'object-1' }),
     ).resolves.toEqual({ status: 'failed', reason: 'invalid_source_ref', retryable: false });
   });
 
@@ -169,10 +177,10 @@ describe('object summary worker', () => {
       'refresh-token',
     );
 
-    const billedIds = fakes.withWorkerAiBilling.mock.calls.map((call) => call[4]?.jobId);
+    const billedIds = fakes.runWorkerBilling.mock.calls.map((call) => call[4]?.operationId);
     expect(billedIds).toEqual([
-      `${stableId}:${String(firstGeneration)}`,
-      `${stableId}:${String(refreshGeneration)}`,
+      `summary:${stableId}:${String(firstGeneration)}`,
+      `summary:${stableId}:${String(refreshGeneration)}`,
     ]);
   });
 
@@ -182,10 +190,7 @@ describe('object summary worker', () => {
     fakes.generateAndStoreObjectSummary.mockRejectedValue(admission);
 
     await expect(
-      processObjectSummaryJobForTests(
-        { db: {} as never },
-        { teamId: 'team-1', objectId: 'object-1' },
-      ),
+      processObjectSummaryJob({ db: {} as never }, { teamId: 'team-1', objectId: 'object-1' }),
     ).rejects.toBe(admission);
   });
 
@@ -197,10 +202,7 @@ describe('object summary worker', () => {
     });
 
     await expect(
-      processObjectSummaryJobForTests(
-        { db: {} as never },
-        { teamId: 'team-1', objectId: 'object-1' },
-      ),
+      processObjectSummaryJob({ db: {} as never }, { teamId: 'team-1', objectId: 'object-1' }),
     ).rejects.toThrow('provider unavailable');
   });
 });

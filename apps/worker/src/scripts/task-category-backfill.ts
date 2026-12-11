@@ -119,7 +119,7 @@ export async function closeTaskCategoryBackfillResources(
   } = {},
 ): Promise<void> {
   await Promise.all([
-    (deps.closeQueue ?? queue.closeTaskCategoryQueue)(),
+    (deps.closeQueue ?? queue.closeTimelineQueues)(),
     (deps.closeRedis ?? closeAllRedisConnections)(),
     (deps.closeDatabase ?? closeDb)(),
   ]);

@@ -263,7 +263,7 @@ try {
   );
 } finally {
   await queued?.remove().catch(() => undefined);
-  await queue.closeTranscribeQueue();
+  await queue.closeTimelineQueues();
   await closeAllRedisConnections();
   await closeDb();
   const page = await s3.send(new ListObjectVersionsCommand({ Bucket: bucket })).catch(() => null);

@@ -2,10 +2,9 @@ import { type Db } from '@timeline/db';
 import { childLogger, integrations as integrationsLib, queue } from '@timeline/shared';
 import { PlatformAccessError } from '@timeline/shared/platform-admin';
 import { assertActivePrincipal } from '@timeline/shared/platform-admin/runtime';
-import { DelayedError, Worker, type Job } from 'bullmq';
+import type { Job, Worker } from 'bullmq';
 
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 const log = childLogger('worker:webhook-delivery');
 
@@ -282,15 +281,11 @@ export async function processWebhookDeliveryJob(
   };
 }
 
-export async function deadLetterWebhookDeliveryJobIfExhausted(
+export async function deadLetterWebhookDelivery(
   deps: WebhookDeliveryWorkerDeps,
-  job: Job<queue.WebhookDeliveryJobData> | undefined,
+  job: Pick<Job<queue.WebhookDeliveryJobData>, 'data'>,
   err: Error,
 ): Promise<void> {
-  if (!job) return;
-  const attempts = typeof job.opts.attempts === 'number' ? job.opts.attempts : 1;
-  if (job.attemptsMade < attempts) return;
-
   const work = await integrationsLib.loadWebhookDeliveryWork(deps.db, job.data.deliveryId);
   await integrationsLib.markWebhookDeliveryDeadLettered(deps.db, job.data.deliveryId, err.message);
 
@@ -328,39 +323,20 @@ export async function deadLetterWebhookDeliveryJobIfExhausted(
 export function startWebhookDeliveryWorker(
   deps: WebhookDeliveryWorkerDeps,
 ): Worker<queue.WebhookDeliveryJobData> {
-  const worker = new Worker<queue.WebhookDeliveryJobData>(
-    queue.QUEUE_NAMES.webhookDelivery,
-    guardWorkerProcessor(
-      deps.db,
-      async (job: Job<queue.WebhookDeliveryJobData>, token?: string) => {
-        const startedAt = Date.now();
-        let result: WebhookDeliveryProcessResult;
-        try {
-          result = await processWebhookDeliveryJob(deps, job.data);
-        } catch (error) {
-          if (error instanceof Error && 'retryAt' in error && error.retryAt instanceof Date) {
-            await job.moveToDelayed(Math.max(Date.now() + 1000, error.retryAt.getTime()), token);
-            throw new DelayedError();
-          }
-          throw error;
-        }
-        log.info(
-          { jobId: job.id, ...result, durationMs: Date.now() - startedAt },
-          'webhook delivery job complete',
-        );
-        return result;
-      },
-    ),
-    { connection: queue.getRedisConnection(), concurrency: 4 },
-  );
-
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'webhook delivery job failed');
-    captureWorkerJobFailure(err, job);
-    void deadLetterWebhookDeliveryJobIfExhausted(deps, job, err).catch((deadLetterErr: unknown) => {
-      log.error({ jobId: job?.id, err: deadLetterErr }, 'webhook delivery dead-letter failed');
-    });
+  return startQueueWorker<queue.WebhookDeliveryJobData, WebhookDeliveryProcessResult>({
+    queue: queue.QUEUE_NAMES.webhookDelivery,
+    db: deps.db,
+    concurrency: 4,
+    deferOnRetryAt: true,
+    process: async (job) => {
+      const startedAt = Date.now();
+      const result = await processWebhookDeliveryJob(deps, job.data);
+      log.info(
+        { jobId: job.id, ...result, durationMs: Date.now() - startedAt },
+        'webhook delivery job complete',
+      );
+      return result;
+    },
+    onTerminalFailure: (job, err) => deadLetterWebhookDelivery(deps, job, err),
   });
-
-  return worker;
 }

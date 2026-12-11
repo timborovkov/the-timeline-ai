@@ -1,12 +1,10 @@
-import {
-  getRedisConnection as getConnection,
-  closeRedisConnection as closeConnection,
-} from '#src/redis/connection.js';
+import { closeRedisConnection, getRedisConnection } from '#src/redis/connection.js';
 
-export function getRedisConnection() {
-  return getConnection('queue');
+/** BullMQ's connection: unbounded retries so blocking commands survive reconnects. */
+export function getQueueRedisConnection() {
+  return getRedisConnection('queue');
 }
 
-export function closeRedisConnection(): Promise<void> {
-  return closeConnection('queue');
+export function closeQueueRedisConnection(): Promise<void> {
+  return closeRedisConnection('queue');
 }

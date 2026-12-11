@@ -33,14 +33,12 @@ import { currentExtractionModelVersion } from '@timeline/shared/extraction-model
 import { participantNames, normalizeMeetingSummaryOutput } from '@timeline/shared/meetings';
 import { inlineSourceSnapshotMetadata } from '@timeline/shared/reconciliation';
 import { normalizeRawEventsToEvidenceBestEffort } from '@timeline/shared/reconciliation/normalization';
-import { UnrecoverableError, Worker, type Job } from 'bullmq';
+import { UnrecoverableError, type Worker } from 'bullmq';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { trackProductEventBestEffort } from '#src/analytics.js';
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 const log = childLogger('worker:meeting-finalize');
 const MEETING_SOURCE_SNAPSHOT_VERSION = 'meeting-finalized-source-snapshot-2026-07';
@@ -1063,33 +1061,12 @@ export async function processMeetingFinalizeJob(
 export function startMeetingFinalizeWorker(
   deps: MeetingFinalizeDeps,
 ): Worker<queue.MeetingFinalizeJobData> {
-  const worker = new Worker<queue.MeetingFinalizeJobData>(
-    queue.QUEUE_NAMES.meetingFinalize,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.MeetingFinalizeJobData>, token?: string) =>
-      withWorkerAiBilling(
-        deps.db,
-        job.data.teamId,
-        'meeting_finalize',
-        () => processMeetingFinalizeJob(deps, job.data),
-        workerBillingJobOptions(job, token),
-      ),
-    ),
-    {
-      connection: queue.getRedisConnection(),
-      // Single concurrency per process — meeting summarisation is rare
-      // (one per meeting end) and a big context call benefits from not
-      // contending with other workers' OpenRouter rate budget.
-      concurrency: 2,
-    },
-  );
-
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'meeting_finalize_failed');
-    captureWorkerJobFailure(err, job);
+  return startQueueWorker<queue.MeetingFinalizeJobData, unknown>({
+    queue: queue.QUEUE_NAMES.meetingFinalize,
+    db: deps.db,
+    concurrency: 2,
+    billing: { operationClass: 'meeting_finalize', teamId: (data) => data.teamId },
+    process: (job) => processMeetingFinalizeJob(deps, job.data),
+    logCompleted: true,
   });
-  worker.on('completed', (job) => {
-    log.info({ jobId: job.id }, 'meeting_finalize_completed');
-  });
-
-  return worker;
 }

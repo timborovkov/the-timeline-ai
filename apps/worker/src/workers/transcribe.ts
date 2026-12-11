@@ -16,13 +16,12 @@ import {
 } from '@timeline/shared';
 import { sourcePayloadRefFromMetadata } from '@timeline/shared/reconciliation';
 import { normalizeRawEventsToEvidence } from '@timeline/shared/reconciliation/normalization';
-import { UnrecoverableError, Worker, type Job } from 'bullmq';
+import { UnrecoverableError, type Worker } from 'bullmq';
 import { and, eq, sql } from 'drizzle-orm';
 import ffmpegPath from 'ffmpeg-static';
 
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
-import { captureWorkerException, captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { captureWorkerException } from '#src/monitoring.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 const log = childLogger('worker:transcribe');
 
@@ -36,12 +35,6 @@ const TRANSCRIBE_SOURCE_SNAPSHOT_VERSION = 'transcribe-source-snapshot-2026-06';
 
 interface TranscribeWorkerDeps {
   db: Db;
-}
-
-interface TranscribeFailureContext {
-  attemptsMade: number;
-  maxAttempts: number;
-  err: Error;
 }
 
 export interface TranscribeWorkerIO {
@@ -87,11 +80,7 @@ function defaultIO(): TranscribeWorkerIO {
   };
 }
 
-function shouldMarkPermanentTranscribeFailure(input: TranscribeFailureContext): boolean {
-  return input.err instanceof UnrecoverableError || input.attemptsMade >= input.maxAttempts;
-}
-
-export async function processTranscribeJobForTests(
+export async function processTranscribeJob(
   deps: TranscribeWorkerDeps,
   data: queue.TranscribeJobData,
   io: TranscribeWorkerIO = defaultIO(),
@@ -403,7 +392,7 @@ async function runFfmpeg(args: string[]): Promise<void> {
   });
 }
 
-export async function markTranscribeFailureForTests(
+export async function markTranscribeFailure(
   deps: TranscribeWorkerDeps,
   data: Pick<queue.TranscribeJobData, 'rawEventId'>,
   err: Error,
@@ -432,66 +421,20 @@ export async function markTranscribeFailureForTests(
  *     we log and let the job complete (nothing useful to retry).
  */
 export function startTranscribeWorker(deps: TranscribeWorkerDeps): Worker<queue.TranscribeJobData> {
-  const worker = new Worker<queue.TranscribeJobData>(
-    queue.QUEUE_NAMES.transcribe,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.TranscribeJobData>, token?: string) =>
-      withWorkerAiBilling(
-        deps.db,
-        job.data.teamId,
-        'transcription',
-        () =>
-          processTranscribeJobForTests(
-            deps,
-            job.data,
-            defaultIO(),
-            job.id ? { billingOperationId: `transcription:${job.id}` } : {},
-          ),
-        workerBillingJobOptions(job, token),
+  return startQueueWorker<queue.TranscribeJobData, unknown>({
+    queue: queue.QUEUE_NAMES.transcribe,
+    db: deps.db,
+    concurrency: 2,
+    billing: { operationClass: 'transcription', teamId: (data) => data.teamId },
+    process: (job) =>
+      processTranscribeJob(
+        deps,
+        job.data,
+        defaultIO(),
+        job.id ? { billingOperationId: `transcription:${job.id}` } : {},
       ),
-    ),
-    {
-      connection: queue.getRedisConnection(),
-      // Phase 3: one in-flight transcription per worker process. Bump once
-      // we have a sense of OpenRouter latency under load.
-      concurrency: 2,
-    },
-  );
-
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'job failed');
-    captureWorkerJobFailure(err, job);
-    if (!job) return;
-    // BullMQ retries within `attempts`; this handler fires after each
-    // attempt. Only mark the row as permanently failed once the attempts
-    // budget is exhausted, OR the processor threw an UnrecoverableError
-    // (which short-circuits retries — e.g. an oversize audio object will
-    // be just as oversize next time). Otherwise transient errors (a brief
-    // OpenRouter blip) would surface to the user as a hard failure.
-    const maxAttempts = job.opts.attempts ?? 1;
-    if (
-      !shouldMarkPermanentTranscribeFailure({
-        err,
-        attemptsMade: job.attemptsMade,
-        maxAttempts,
-      })
-    ) {
-      return;
-    }
-    void markTranscribeFailureForTests(deps, job.data, err).catch((updateErr: unknown) => {
-      log.error({ err: updateErr }, 'failed to mark row failure');
-      captureWorkerException(updateErr, {
-        component: 'worker_failure_marker',
-        operation: 'mark_transcription_failure',
-      });
-    });
+    // Transient provider blips retry; only the final attempt surfaces to the user.
+    onTerminalFailure: (job, err) => markTranscribeFailure(deps, job.data, err),
+    logCompleted: true,
   });
-  worker.on('completed', (job) => {
-    log.info({ jobId: job.id }, 'job completed');
-  });
-
-  return worker;
 }
-
-export const transcribeWorkerInternals = {
-  shouldMarkPermanentTranscribeFailure,
-};

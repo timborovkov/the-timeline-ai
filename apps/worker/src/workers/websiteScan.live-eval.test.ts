@@ -33,8 +33,8 @@ import { describe, it } from 'bun:test';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
-import { processExtractJobForTests } from '#src/workers/extract.js';
-import { processSuggestionJobForTests } from '#src/workers/suggestions.js';
+import { processExtractJob } from '#src/workers/extract.js';
+import { processSuggestionJob } from '#src/workers/suggestions.js';
 
 if (process.env.WEBSITE_SCAN_LIVE_ENV_FILE) loadEnvFile(process.env.WEBSITE_SCAN_LIVE_ENV_FILE);
 const live = process.env.WEBSITE_SCAN_LIVE_EVAL === '1' ? describe : describe.skip;
@@ -158,13 +158,13 @@ live('real website scan E2E', () => {
         attachCapture: (input) => scope.onboarding.attachCapture(input),
         enqueueExtract: async (data) => {
           await runWorkerBilling(db, teamId, 'extract', () =>
-            processExtractJobForTests({ db }, data, {
+            processExtractJob({ db }, data, {
               getEnv,
               enqueueEmbedJob: () => Promise.resolve(),
               enqueueObjectSummaryRefresh: () => Promise.resolve(),
               enqueueSuggestionJob: async (job) => {
                 await runWorkerBilling(db, teamId, 'suggestions', () =>
-                  processSuggestionJobForTests({ db }, job, { getEnv }),
+                  processSuggestionJob({ db }, job, { getEnv }),
                 );
                 return { enqueued: true, jobId: null };
               },

@@ -20,7 +20,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
-import { processSuggestionJobForTests } from '#src/workers/suggestions.js';
+import { processSuggestionJob } from '#src/workers/suggestions.js';
 if (process.env.PROPOSAL_ENGINE_LIVE_ENV_FILE) {
   loadEnvFile(process.env.PROPOSAL_ENGINE_LIVE_ENV_FILE);
 }
@@ -294,7 +294,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       },
     });
 
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db: db as never },
       { rawEventId: eventId, teamId: TEAM_ID },
       { getEnv: liveEnv },
@@ -327,7 +327,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       },
     });
 
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db: db as never },
       { rawEventId: eventId, teamId: TEAM_ID },
       { getEnv: liveEnv },
@@ -359,7 +359,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
       },
     });
 
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db: db as never },
       { rawEventId: eventId, teamId: TEAM_ID },
       { getEnv: liveEnv },
@@ -430,7 +430,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
         },
       },
     });
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db: db as never },
       { rawEventId: eventId, teamId: TEAM_ID },
       { getEnv: liveEnv },
@@ -456,7 +456,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
         linear: { kind: 'comment', issue: { identifier: 'ENG-42' } },
       },
     });
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db: db as never },
       { rawEventId: eventId, teamId: TEAM_ID },
       { getEnv: liveEnv },
@@ -487,7 +487,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
         },
       },
     });
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db: db as never },
       { rawEventId: eventId, teamId: TEAM_ID },
       { getEnv: liveEnv },
@@ -519,7 +519,7 @@ maybeDescribe('live messy proposal-engine eval', () => {
         },
       },
     });
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db: db as never },
       { rawEventId: eventId, teamId: TEAM_ID },
       { getEnv: liveEnv },
@@ -929,7 +929,7 @@ async function seedSlackThread(
 }
 
 async function runConversationReview(db: Db, reviewId: string): Promise<void> {
-  await processSuggestionJobForTests(
+  await processSuggestionJob(
     { db: db as never },
     { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
     { getEnv: liveEnv },
@@ -937,7 +937,7 @@ async function runConversationReview(db: Db, reviewId: string): Promise<void> {
 }
 
 async function runEventLocal(db: Db, rawEventId: string): Promise<void> {
-  await processSuggestionJobForTests(
+  await processSuggestionJob(
     { db: db as never },
     { rawEventId, teamId: TEAM_ID },
     { getEnv: liveEnv },

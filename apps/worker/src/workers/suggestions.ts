@@ -49,15 +49,12 @@ import {
 } from '@timeline/shared/reconciliation/planner';
 import { likeMentionCondition, textMentionsAnyValue } from '@timeline/shared/sql-like';
 import * as taskCategories from '@timeline/shared/task-categories';
-import { DelayedError, UnrecoverableError, Worker, type Job } from 'bullmq';
+import { UnrecoverableError, type Worker } from 'bullmq';
 import { and, count, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
-import { finishIngestJob } from '#src/ingest-job-result.js';
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 import {
   COMMUNICATION_AUDIT_INSTRUCTIONS,
   COMMUNICATION_AUDIT_VERSION,
@@ -1517,7 +1514,7 @@ export function verifyEventLocalPlans(
   }
 }
 
-export async function processSuggestionJobForTests(
+export async function processSuggestionJob(
   deps: SuggestionWorkerDeps,
   data: queue.SuggestionJobData,
   io: SuggestionWorkerIO = {},
@@ -3506,22 +3503,21 @@ async function processObjectCleanupJob(
   data: queue.SuggestionObjectCleanupJobData,
   io: SuggestionWorkerIO,
 ): Promise<void> {
-  const teamIds =
-    data.teamId === '__all__'
-      ? (
-          await deps.db
-            .selectDistinct({ teamId: entities.teamId })
-            .from(entities)
-            .where(
-              and(
-                activeWorkspaceCondition(entities.teamId),
-                isNull(entities.archivedAt),
-                isNull(entities.mergedIntoId),
-              ),
-            )
-        ).map((row) => row.teamId)
-      : [data.teamId];
-  if (data.teamId === '__all__' && io.dispatchGlobalCleanup) {
+  const teamIds = queue.isGlobalTickId(data.teamId)
+    ? (
+        await deps.db
+          .selectDistinct({ teamId: entities.teamId })
+          .from(entities)
+          .where(
+            and(
+              activeWorkspaceCondition(entities.teamId),
+              isNull(entities.archivedAt),
+              isNull(entities.mergedIntoId),
+            ),
+          )
+      ).map((row) => row.teamId)
+    : [data.teamId];
+  if (queue.isGlobalTickId(data.teamId) && io.dispatchGlobalCleanup) {
     const enqueue = io.enqueueSuggestionJob ?? queue.enqueueSuggestionJob;
     const jobIdSuffix = new Date().toISOString().slice(0, 10);
     const pendingWorkspaces = await deps.db
@@ -7356,36 +7352,33 @@ async function applyWorkspaceRecordMaintenance(
   await maintenance.suggestions.applyPendingRecordMaintenance(itemIds, trackerExternalId);
 }
 
+function isRecordMaintenanceJob(data: queue.SuggestionJobData): boolean {
+  return 'scope' in data && data.scope === 'record_maintenance';
+}
+
 export function startSuggestionWorker(deps: SuggestionWorkerDeps): Worker<queue.SuggestionJobData> {
-  const worker = new Worker<queue.SuggestionJobData>(
-    queue.QUEUE_NAMES.suggestions,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.SuggestionJobData>, token?: string) => {
-      if ('scope' in job.data && job.data.scope === 'record_maintenance') {
-        await processSuggestionJobForTests(deps, job.data);
-        return;
+  return startQueueWorker<queue.SuggestionJobData, unknown>({
+    queue: queue.QUEUE_NAMES.suggestions,
+    db: deps.db,
+    concurrency: 1,
+    billing: {
+      operationClass: 'suggestion',
+      teamId: (data) => (isRecordMaintenanceJob(data) ? undefined : data.teamId),
+    },
+    process: async (job) => {
+      if (isRecordMaintenanceJob(job.data)) {
+        await processSuggestionJob(deps, job.data);
+        return undefined;
       }
       const candidates = new Set<string>();
-      const result = await withWorkerAiBilling(
-        deps.db,
-        job.data.teamId,
-        'suggestion',
-        () =>
-          processSuggestionJobForTests(deps, job.data, {
-            dispatchGlobalCleanup: true,
-            recordMaintenanceCandidates: candidates,
-          }),
-        workerBillingJobOptions(job, token),
-      );
-      if (!result && candidates.size && job.data.teamId !== '__all__') {
+      const result = await processSuggestionJob(deps, job.data, {
+        dispatchGlobalCleanup: true,
+        recordMaintenanceCandidates: candidates,
+      });
+      if (!result && candidates.size && !queue.isGlobalTickId(job.data.teamId)) {
         await applyWorkspaceRecordMaintenance(deps.db, job.data.teamId, [...candidates]);
       }
-      await finishIngestJob(job, result, token);
-    }),
-    { connection: queue.getRedisConnection(), concurrency: 1 },
-  );
-  worker.on('failed', (job, err) => {
-    if (err instanceof DelayedError) return;
-    captureWorkerJobFailure(err, job);
+      return result;
+    },
   });
-  return worker;
 }
