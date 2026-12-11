@@ -86,9 +86,7 @@ export default function HowItWorksPage() {
 
       <div data-how-it-works-flow className="border-b border-border">
         <MarketingContainer className="py-12 sm:py-16">
-          <h2 className={`${heading.h2} mb-4 text-3xl sm:text-4xl`}>
-            Follow one reported problem.
-          </h2>
+          <h2 className={`${heading.h2} mb-4 text-3xl sm:text-4xl`}>Follow one pilot.</h2>
           <p className="mb-10 max-w-2xl leading-relaxed text-fg-muted">
             On a customer call, the team keeps the pilot on CSV import until the field mapping is
             confirmed. Avery takes the follow-up in Slack, and a revised mapping arrives by email on
@@ -98,11 +96,11 @@ export default function HowItWorksPage() {
             {[
               [
                 'Capture the evidence',
-                'Connect the relevant Slack channel and repository, and add the meeting. Captured messages, transcripts and code activity retain their source and time.',
+                'Connect the relevant Slack channel and email, and add the call. Captured messages, transcripts and email retain their source and time.',
               ],
               [
                 'Keep the work current',
-                'The report can become a task. Later evidence adds an owner, a plan and implementation progress. Eligible changes apply under workspace policy; exceptions go to Approvals.',
+                'The mapping check can become a task. Later evidence adds an owner and progress. Eligible changes apply under workspace policy; exceptions go to Approvals.',
               ],
               [
                 'Continue the work',
@@ -137,18 +135,17 @@ export default function HowItWorksPage() {
                 The next change belongs to the same story.
               </h2>
               <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-fg-muted">
-                A merge tells you the code changed. Backfill validation is still open. When Priya
-                records the result, that new evidence can update the work without erasing the
-                original decision.
+                The revised mapping has arrived. Checking it is still open. When Avery records the
+                result, that new evidence can update the work without erasing the original decision.
               </p>
               <ol className="mt-8 grid gap-px border border-border bg-border sm:grid-cols-2">
                 <li className="bg-bg p-6 sm:p-8">
                   <p className="text-sm font-medium text-fg-muted">Before verification</p>
                   <h3 className={`${heading.cardTitle} mt-3 text-xl`}>
-                    Change merged. Follow-up still open.
+                    Mapping received. Check still open.
                   </h3>
                   <p className="mt-3 leading-relaxed text-fg-muted">
-                    Ask identifies the merged change and the missing confirmation. The task still
+                    Ask identifies the revised mapping and the missing confirmation. The task still
                     needs a follow-up.
                   </p>
                 </li>
@@ -158,7 +155,7 @@ export default function HowItWorksPage() {
                     Check the result. Keep the history.
                   </h3>
                   <p className="mt-3 leading-relaxed text-fg-muted">
-                    Capture the validation result or the continuing problem. Review any proposed
+                    Capture the mapping check result or the remaining problem. Review any proposed
                     change that needs a decision, with its sources attached.
                   </p>
                 </li>
