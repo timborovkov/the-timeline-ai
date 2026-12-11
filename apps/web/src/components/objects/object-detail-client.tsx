@@ -104,13 +104,12 @@ import {
 import { isSchedulableObjectType } from '@/lib/due-dates';
 import { notifyAction } from '@/lib/notify';
 import { formatTaskCategoryChangeValue } from '@/lib/object-change-format';
-import { statusOptionsForType } from '@/lib/object-status-options';
+import { displayStatusForType, statusOptionsForType } from '@/lib/object-status-options';
 import { displayObjectTitle } from '@/lib/object-title';
 import { queryKeys } from '@/lib/query-keys';
 import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
 import { relationshipDisplayLabel } from '@/lib/relationship-display-label';
 import { statusLabel } from '@/lib/status-labels';
-import { TASK_STATUS_COLUMNS, taskDisplayStatus } from '@/lib/task-statuses';
 import type { SaveState } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 
@@ -2231,11 +2230,8 @@ function ConnectedTaskRow({
   const [overlays, setOverlays] = useState<ConnectedTaskRowOverlays>({});
   const [saving, setSaving] = useState<keyof ConnectedTaskRowOverlays | null>(null);
   const status = overlays.status ?? task.status;
-  const displayStatus = task.type === 'task' ? taskDisplayStatus(status) : status;
-  const statusOptions =
-    task.type === 'task'
-      ? uniqueConnectedStatuses([...TASK_STATUS_COLUMNS, displayStatus])
-      : statusOptionsForType(task.type, status);
+  const displayStatus = displayStatusForType(task.type, status);
+  const statusOptions = statusOptionsForType(task.type, status);
   const assigneeUserId =
     overlays.assigneeUserId === undefined ? (task.assigneeUserId ?? null) : overlays.assigneeUserId;
   const assignee = members.find((member) => member.id === assigneeUserId);
@@ -2471,10 +2467,6 @@ function ConnectedTaskComposer({
       </button>
     </form>
   );
-}
-
-function uniqueConnectedStatuses(values: readonly string[]): string[] {
-  return Array.from(new Set(values.filter(Boolean)));
 }
 
 function sameConnectedValue(left: string | Date | null, right: string | Date | null): boolean {

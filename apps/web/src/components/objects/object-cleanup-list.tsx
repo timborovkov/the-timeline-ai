@@ -39,7 +39,7 @@ import { isSchedulableObjectType } from '@/lib/due-dates';
 import { toDateOrNull } from '@/lib/iso-timestamp';
 import { notifyAction } from '@/lib/notify';
 import { MAX_OBJECT_MERGE_SELECTION, objectMergeHref } from '@/lib/object-merge';
-import { statusOptionsForType } from '@/lib/object-status-options';
+import { displayStatusForType, statusOptionsForType } from '@/lib/object-status-options';
 import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
 
@@ -450,7 +450,7 @@ function ObjectCollectionItem({
       : serverValue;
   }
 
-  const status = String(effectiveValue('status'));
+  const status = displayStatusForType(object.type, String(effectiveValue('status')));
   const priority = effectiveValue('priority') as number | null;
   const dueAt = effectiveValue('dueAt') as Date | null;
 

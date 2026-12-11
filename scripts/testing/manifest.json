@@ -2617,5 +2617,8 @@
   },
   "apps/web/src/app/api/webhooks/google-calendar/route.test.ts": {
     "group": "integration"
+  },
+  "apps/web/src/lib/object-status-options.test.ts": {
+    "group": "unit"
   }
 }
