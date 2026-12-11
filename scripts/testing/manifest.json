@@ -1525,9 +1525,6 @@
   "apps/web/src/lib/team-rename.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/lib/telegram-bot-provision.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/lib/timeline-controls.test.ts": {
     "group": "unit"
   },
@@ -2617,5 +2614,8 @@
   },
   "apps/web/src/hooks/use-onboarding-checklist-query.test.tsx": {
     "group": "dom"
+  },
+  "apps/web/scripts/telegram-bot-provision.test.ts": {
+    "group": "unit"
   }
 }

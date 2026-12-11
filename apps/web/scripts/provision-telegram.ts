@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 
-import { provisionTelegramBot } from '../apps/web/src/lib/telegram-bot-provision';
+import { provisionTelegramBot } from './telegram-bot-provision';
 
 try {
   const { values } = parseArgs({
@@ -23,7 +23,9 @@ try {
     apply: values.apply,
     botToken: process.env.TELEGRAM_BOT_TOKEN,
     webhookSecret: process.env.TELEGRAM_WEBHOOK_SECRET,
-    configuredOrigin: process.env.AUTH_URL?.trim() || process.env.NEXTAUTH_URL?.trim(),
+    configuredOrigin: [process.env.AUTH_URL, process.env.NEXTAUTH_URL]
+      .map((value) => value?.trim())
+      .find(Boolean),
   });
   console.log(JSON.stringify(result));
 } catch (error) {
