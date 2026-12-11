@@ -174,15 +174,6 @@
   text-wrap: pretty;
 }
 
-.heroSummary {
-  max-width: 49ch;
-  margin: 0.75rem 0 0;
-  color: var(--home-muted);
-  font-size: clamp(1rem, 0.96rem + 0.2vw, 1.0625rem);
-  line-height: 1.6;
-  text-wrap: pretty;
-}
-
 .heroActions {
   display: flex;
   flex-wrap: wrap;

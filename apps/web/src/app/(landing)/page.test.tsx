@@ -252,7 +252,7 @@ describe('LandingPage', () => {
     }
 
     expect(html).toContain('Built from work already happening.');
-    expect(html).toContain('Choose the channels and tools to connect.');
+    expect(html).toContain('Choose the channels and tools to connect');
     expect(html).toContain('Timeline keeps the transcript beside the original audio.');
     expect(html).toContain('Telegram');
     expect(html).toContain('Email forwarding');

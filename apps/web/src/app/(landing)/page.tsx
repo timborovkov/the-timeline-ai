@@ -207,7 +207,6 @@ function ClaimScene() {
             {PRODUCT_POSITIONING.headline}
           </h1>
           <p className={styles.heroIntro}>{PRODUCT_POSITIONING.hero}</p>
-          <p className={styles.heroSummary}>{PRODUCT_POSITIONING.summary}</p>
           <div className={styles.heroActions}>
             <PublicSessionBranch
               signedOut={
@@ -315,7 +314,7 @@ function MemoryScene() {
       <SceneHeading
         id="memory-title"
         title={<>Built from work already happening.</>}
-        copy="Choose the channels and tools to connect. As supported activity arrives, Timeline extracts decisions, progress and next steps and keeps them linked to their sources. Notes and agent handoffs add to the same memory."
+        copy={`${PRODUCT_POSITIONING.summary} Choose the channels and tools to connect; notes and agent handoffs add to the same memory.`}
       />
       <ul className={styles.intakeRow} aria-label="Ways to send work to Timeline">
         {HOME_INTAKE_SURFACES.map((surface) => (
