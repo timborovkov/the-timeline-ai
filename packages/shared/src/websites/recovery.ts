@@ -10,7 +10,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { listChargeCentsForMeter } from '#src/billing/charge.js';
 import { BILLING_SYSTEM_USER_ID } from '#src/billing/context.js';
 import { getEnv, isFirecrawlConfigured } from '#src/env.js';
-import { cancelWebsiteCrawl } from '#src/onboarding/firecrawl-website-scan.js';
+import { cancelWebsiteCrawl } from '#src/websites/firecrawl.js';
 import { withTeam } from '#src/team-scope.js';
 import { websiteSourceUnits } from '#src/websites/usage.js';
 

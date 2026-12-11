@@ -4,7 +4,7 @@ import {
   crawlPublicWebsiteWithFirecrawl,
   type FirecrawlFetch,
   type FirecrawlPartialFailureReason,
-} from '#src/onboarding/firecrawl-website-scan.js';
+} from '#src/websites/firecrawl.js';
 import {
   parsePublicWebsiteUrl,
   type FirstRunScanFailureReason,

@@ -7,14 +7,14 @@ import type { DeferredChatDelivery } from '#src/conversation-surfaces/deferred-d
 import { getEnv, isFirecrawlConfigured } from '#src/env.js';
 import { NIL_UUID } from '#src/identifiers.js';
 import { childLogger } from '#src/logger.js';
-import { cancelWebsiteCrawl } from '#src/onboarding/firecrawl-website-scan.js';
+import { cancelWebsiteCrawl } from '#src/websites/firecrawl.js';
 import type { FirstRunScanFailureReason } from '#src/onboarding/first-run.js';
 import {
   WebsiteCrawlPending,
   renderWebsitePageContent,
   scanPublicWebsite,
   type WebsiteScanResult,
-} from '#src/onboarding/website-scan.js';
+} from '#src/websites/scan.js';
 import {
   enqueueWebsiteScanJob,
   enqueueDocChunkEmbedJob,

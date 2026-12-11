@@ -9,7 +9,7 @@ import {
   scanPublicWebsite,
   type WebsiteScanDeps,
   type WebsiteScanPage,
-} from '#src/onboarding/website-scan.js';
+} from '#src/websites/scan.js';
 import { enqueueExtractJob } from '#src/queue/queues.js';
 
 export interface WebsiteScanJobDeps extends WebsiteScanDeps {

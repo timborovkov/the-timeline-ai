@@ -2274,7 +2274,7 @@
   "packages/shared/src/onboarding/website-scan-job.test.ts": {
     "group": "unit"
   },
-  "packages/shared/src/onboarding/website-scan.test.ts": {
+  "packages/shared/src/websites/scan.test.ts": {
     "group": "unit"
   },
   "packages/shared/src/pagination.test.ts": {

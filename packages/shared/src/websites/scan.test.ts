@@ -7,9 +7,9 @@ import {
   isAllowedFirecrawlResultUrl,
   crawlPublicWebsiteWithFirecrawl,
   type FirecrawlFetch,
-} from '#src/onboarding/firecrawl-website-scan.js';
+} from '#src/websites/firecrawl.js';
 import { WEBSITE_SCAN_PAGE_CAP } from '#src/onboarding/first-run.js';
-import { scanPublicWebsite } from '#src/onboarding/website-scan.js';
+import { scanPublicWebsite } from '#src/websites/scan.js';
 const HOME = 'https://studio.example/';
 const ENV_BACKUP = { ...process.env };
 function readable(label: string): string {
