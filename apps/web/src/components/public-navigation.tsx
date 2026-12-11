@@ -529,7 +529,8 @@ function MobileNavigationItems({
               label={item.label}
               childrenItems={item.children}
               active={active}
-              itemClassName={cn(linkClass, active && 'bg-surface-2 text-fg')}
+              itemClassName={linkClass}
+              activeItemClassName="bg-surface-2 text-fg"
               onNavigate={onNavigate}
               nested
             />

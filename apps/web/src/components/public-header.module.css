@@ -27,6 +27,8 @@
 }
 
 .brandLink {
+  display: inline-flex;
+  align-items: center;
   width: fit-content;
   color: var(--fg);
   white-space: nowrap;
@@ -90,6 +92,7 @@
   display: inline-flex;
   min-height: 2.75rem;
   align-items: center;
+  justify-content: center;
   padding-inline: 0.9rem;
   border: 1px solid var(--signal);
   background: var(--signal);
@@ -155,6 +158,16 @@
 
   .actions {
     gap: 0.125rem;
+  }
+
+  /* The compact wordmark reads too small beside the full-size CTA on phones. */
+  .brandLink svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .brandLink > span > span {
+    font-size: 1.0625rem;
   }
 
   .navCta {
