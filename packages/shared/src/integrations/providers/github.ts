@@ -43,7 +43,11 @@ import {
 } from '#src/integrations/types.js';
 import { childLogger } from '#src/logger.js';
 
-const fetch = providerFetch('github');
+const fetch = providerFetch('github', {
+  // Leave headroom for interactive installation calls; sync classifies limited responses itself.
+  reservedCapacity: 250,
+  returnLimitedResponses: true,
+});
 
 // Phase 11 — GitHub provider.
 //

@@ -22,7 +22,7 @@ import {
 import type { CalendarScopeDeps } from '#src/calendar/scope.js';
 import { decryptJson, encryptJson } from '#src/crypto/secrets.js';
 import { getEnv } from '#src/env.js';
-import { providerRetryAt } from '#src/integrations/request.js';
+import { retryAtFromHeaders } from '#src/http/request-budget.js';
 import { assertValidTimezone } from '#src/time/index.js';
 
 const GOOGLE_CALENDAR_SCOPES = [
@@ -75,7 +75,7 @@ async function responseError(response: Response): Promise<GoogleCalendarError> {
           ].includes(reason),
         )));
   const error = new GoogleCalendarError(quota ? 429 : response.status);
-  if (quota) error.retryAt = providerRetryAt(response.headers);
+  if (quota) error.retryAt = retryAtFromHeaders(response.headers);
   return error;
 }
 

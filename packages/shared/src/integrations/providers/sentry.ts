@@ -27,7 +27,11 @@ import type {
   SyncContinuation,
 } from '#src/integrations/types.js';
 
-const fetch = providerFetch('sentry');
+const fetch = providerFetch('sentry', {
+  capacityHeaders: [
+    { remaining: 'x-sentry-rate-limit-remaining', reset: 'x-sentry-rate-limit-reset' },
+  ],
+});
 
 const AUTH_URL = 'https://sentry.io/oauth/authorize/';
 const TOKEN_URL = 'https://sentry.io/oauth/token/';

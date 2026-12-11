@@ -10,7 +10,11 @@ import {
   type OAuthTokenEndpoint,
 } from '#src/integrations/oauth-tokens.js';
 import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
-import { providerFetch } from '#src/integrations/request.js';
+import {
+  providerFetch,
+  RATE_LIMIT_BODY,
+  type ProviderRateLimitPolicy,
+} from '#src/integrations/request.js';
 import { defineResourceAccess } from '#src/integrations/resource-access.js';
 import type { ResourceAccessContext } from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
@@ -30,7 +34,21 @@ import type {
 } from '#src/integrations/types.js';
 import { childLogger } from '#src/logger.js';
 
-const fetch = providerFetch('linear');
+export const LINEAR_RATE_LIMITS: ProviderRateLimitPolicy = {
+  capacityHeaders: [
+    { remaining: 'x-ratelimit-requests-remaining', reset: 'x-ratelimit-requests-reset' },
+    // Complexity is a per-query cost, not a request count the shared budget can spend down.
+    {
+      remaining: 'x-ratelimit-complexity-remaining',
+      reset: 'x-ratelimit-complexity-reset',
+      observe: false,
+    },
+  ],
+  // GraphQL reports quota exhaustion as HTTP 200 with `errors`.
+  limitedSuccessBody: (body) => /"errors"\s*:/.test(body) && RATE_LIMIT_BODY.test(body),
+};
+
+const fetch = providerFetch('linear', LINEAR_RATE_LIMITS);
 const removedIssue = z.object({
   id: z.string().min(1),
   identifier: z.string().optional(),

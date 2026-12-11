@@ -3,11 +3,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { getEnv } from '#src/env.js';
 import { externalFetch } from '#src/http/external-fetch.js';
 import {
+  observeRequestCapacity,
+  pauseRequests,
   requestBudgetIdentity,
-  reserveProviderRequest,
-  pauseProviderRequests,
-  observeProviderCapacity,
-} from '#src/integrations/request-budget.js';
+  retryAtFromHeaders,
+} from '#src/http/request-budget.js';
+import { reserveProviderRequest } from '#src/integrations/request-budget.js';
 import { ProviderRateLimitError, type NativeProviderId } from '#src/integrations/types.js';
 import { childLogger } from '#src/logger.js';
 
@@ -29,51 +30,52 @@ export function withProviderRequestContext<T>(value: ProviderRequestContext, run
   return context.run(value, run);
 }
 
-/** Retry-After accepts either seconds or an HTTP date. Never retry early. */
-export function providerRetryAt(headers: Headers, now = Date.now()): Date {
-  const value = headers.get('retry-after');
-  const seconds = value === null ? NaN : Number(value);
-  const date = value === null ? NaN : Date.parse(value);
-  const reset = Math.max(
-    0,
-    ...[
-      'x-ratelimit-reset',
-      'x-ratelimit-requests-reset',
-      'x-ratelimit-complexity-reset',
-      'x-sentry-rate-limit-reset',
-    ].map((name) => {
-      const value = Number(headers.get(name));
-      return Number.isFinite(value) ? (value > 1e12 ? value : value * 1000) : 0;
-    }),
-  );
-  const retryAfter =
-    Number.isFinite(seconds) && seconds >= 0
-      ? now + seconds * 1000
-      : Number.isFinite(date)
-        ? date
-        : 0;
-  return new Date(
-    Math.max(now + 1000, retryAfter, reset, retryAfter || reset > now ? 0 : now + 60_000),
-  );
+/**
+ * How a provider reports and spends rate limits. Each provider declares its own
+ * policy next to its client; the default reads `x-ratelimit-remaining/reset`.
+ */
+interface CapacityHeaders {
+  remaining: string;
+  reset: string;
+  /** `false` pauses at exhaustion without tracking the value as spendable capacity. */
+  observe?: boolean;
 }
+
+export interface ProviderRateLimitPolicy {
+  /** Remaining/reset header pairs reported on every response. */
+  capacityHeaders?: readonly CapacityHeaders[];
+  /** Capacity left in reserve: the budget pauses once remaining reaches it. */
+  reservedCapacity?: number;
+  /** Callers classify limited responses themselves; the budget still pauses. */
+  returnLimitedResponses?: boolean;
+  /** Detects a rate limit reported inside a successful response body. */
+  limitedSuccessBody?: (body: string) => boolean;
+  /** API operation for per-operation budgets; undefined marks non-API requests such as downloads. */
+  operation?: (url: URL) => string | undefined;
+  /** Operations limited to one request per minute per identity. */
+  pacedOperations?: ReadonlySet<string>;
+}
+
+const DEFAULT_CAPACITY_HEADERS: readonly CapacityHeaders[] = [
+  { remaining: 'x-ratelimit-remaining', reset: 'x-ratelimit-reset' },
+];
+
+export const RATE_LIMIT_BODY =
+  /rate.?limit|ratelimited|quota.?exceeded|RESOURCE_EXHAUSTED|COMPLEXITY_BUDGET_EXHAUSTED/i;
 
 export function providerResponseLimit(
   provider: NativeProviderId,
   response: Response,
   body: string,
+  policy: ProviderRateLimitPolicy = {},
 ): ProviderRateLimitError | null {
-  const quotaBody =
-    /rate.?limit|ratelimited|quota.?exceeded|RESOURCE_EXHAUSTED|COMPLEXITY_BUDGET_EXHAUSTED/i.test(
-      body,
-    );
   if (
     response.status !== 429 &&
-    !(response.status === 403 && quotaBody) &&
-    !(provider === 'linear' && response.ok && /"errors"\s*:/.test(body) && quotaBody) &&
-    !(provider === 'slack' && response.ok && /"error"\s*:\s*"ratelimited"/.test(body))
+    !(response.status === 403 && RATE_LIMIT_BODY.test(body)) &&
+    !(response.ok && policy.limitedSuccessBody?.(body))
   )
     return null;
-  const retryAt = providerRetryAt(response.headers);
+  const retryAt = retryAtFromHeaders(response.headers);
   const account = context.getStore()?.externalAccountId;
   return new ProviderRateLimitError({
     provider,
@@ -86,7 +88,11 @@ export function providerResponseLimit(
 }
 
 /** Provider-specific wrappers preserve the existing SSRF/timeout transport. */
-export function providerFetch(provider: NativeProviderId): typeof externalFetch {
+export function providerFetch(
+  provider: NativeProviderId,
+  policy: ProviderRateLimitPolicy = {},
+): typeof externalFetch {
+  const reserve = policy.reservedCapacity ?? 0;
   const once: typeof externalFetch = async (url, init, options) => {
     const started = Date.now();
     let status: number | undefined;
@@ -94,14 +100,8 @@ export function providerFetch(provider: NativeProviderId): typeof externalFetch 
     const current: ProviderRequestContext = context.getStore() ?? { provider, purpose: 'setup' };
     const identity =
       current.externalAccountId ?? new Headers(init?.headers).get('authorization') ?? 'setup-app';
-    const parsedUrl = new URL(url);
-    const method =
-      provider === 'slack' &&
-      parsedUrl.hostname === 'slack.com' &&
-      parsedUrl.pathname.startsWith('/api/')
-        ? parsedUrl.pathname.split('/').at(-1)
-        : undefined;
-    const paced = method === 'conversations.history' || method === 'conversations.replies';
+    const method = policy.operation?.(new URL(url));
+    const paced = method !== undefined && policy.pacedOperations?.has(method) === true;
     const enabled =
       Boolean(getEnv().REDIS_URL) &&
       getEnv().INTEGRATION_REQUEST_GOVERNOR_PROVIDERS.split(',').includes(provider);
@@ -123,42 +123,28 @@ export function providerFetch(provider: NativeProviderId): typeof externalFetch 
       if (
         status === 429 ||
         status === 403 ||
-        provider === 'linear' ||
-        (provider === 'slack' && method !== undefined)
+        (policy.limitedSuccessBody && (!policy.operation || method !== undefined))
       ) {
-        const error = providerResponseLimit(provider, response, await response.clone().text());
+        const error = providerResponseLimit(
+          provider,
+          response,
+          await response.clone().text(),
+          policy,
+        );
         if (error) {
-          if (enabled && key) await pauseProviderRequests(key, error.retryAt);
-          if (!['slack', 'monday', 'github'].includes(provider)) throw error;
+          if (enabled && key) await pauseRequests(key, error.retryAt);
+          if (!policy.returnLimitedResponses) throw error;
         }
       }
       if (enabled && key) {
-        const policies =
-          provider === 'linear'
-            ? [
-                ['x-ratelimit-requests-remaining', 'x-ratelimit-requests-reset'],
-                ['x-ratelimit-complexity-remaining', 'x-ratelimit-complexity-reset'],
-              ]
-            : provider === 'sentry'
-              ? [['x-sentry-rate-limit-remaining', 'x-sentry-rate-limit-reset']]
-              : [['x-ratelimit-remaining', 'x-ratelimit-reset']];
-        for (const [remainingHeader, resetHeader] of policies) {
-          if (!remainingHeader || !resetHeader) continue;
-          const value = response.headers.get(remainingHeader);
-          const reset = response.headers.get(resetHeader);
-          if (value !== null && reset && !remainingHeader.includes('complexity')) {
+        for (const header of policy.capacityHeaders ?? DEFAULT_CAPACITY_HEADERS) {
+          const value = response.headers.get(header.remaining);
+          const reset = response.headers.get(header.reset);
+          if (value !== null && reset && header.observe !== false) {
             const resetMs = Number(reset) > 1e12 ? Number(reset) : Number(reset) * 1000;
-            await observeProviderCapacity(
-              key,
-              Number(value) - (provider === 'github' ? 250 : 0),
-              new Date(resetMs),
-            );
+            await observeRequestCapacity(key, Number(value) - reserve, new Date(resetMs));
           }
-          if (
-            value === null ||
-            !Number.isFinite(Number(value)) ||
-            Number(value) > (provider === 'github' ? 250 : 0)
-          )
+          if (value === null || !Number.isFinite(Number(value)) || Number(value) > reserve)
             continue;
           const headers = new Headers(response.headers);
           if (reset)
@@ -166,7 +152,7 @@ export function providerFetch(provider: NativeProviderId): typeof externalFetch 
               'x-ratelimit-reset',
               String(Number(reset) > 1e12 ? Number(reset) / 1000 : Number(reset)),
             );
-          await pauseProviderRequests(key, providerRetryAt(headers));
+          await pauseRequests(key, retryAtFromHeaders(headers));
         }
       }
       return response;
@@ -217,38 +203,4 @@ export function providerRecoveryEnabled(provider: NativeProviderId): boolean {
 export function withProviderAccount<T>(account: string | undefined, run: () => T): T {
   const current = context.getStore();
   return current && account ? context.run({ ...current, externalAccountId: account }, run) : run();
-}
-
-/** Telegram has its own quota identity, outside native sync. */
-export async function withExternalRequest<T>(
-  input: { provider: 'telegram'; identity: string; operation: string },
-  run: () => Promise<T>,
-): Promise<T> {
-  const key = requestBudgetIdentity(input.provider, input.identity);
-  const enabled = Boolean(getEnv().REDIS_URL);
-  const release = enabled ? await reserveProviderRequest(input.provider, key) : undefined;
-  const started = Date.now();
-  let outcome = 'ok';
-  try {
-    return await run();
-  } catch (error) {
-    outcome = 'failed';
-    if (enabled && error instanceof Error && 'retryAt' in error && error.retryAt instanceof Date)
-      await pauseProviderRequests(key, error.retryAt);
-    throw error;
-  } finally {
-    await release?.().catch(() => {
-      log.warn({ provider: input.provider }, 'request lease release failed');
-    });
-    log.info(
-      {
-        provider: input.provider,
-        operation: input.operation,
-        accountKey: key,
-        outcome,
-        durationMs: Date.now() - started,
-      },
-      'provider request',
-    );
-  }
 }

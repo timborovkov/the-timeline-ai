@@ -39,7 +39,8 @@ import {
   type WebhookSubscription,
 } from '#src/integrations/types.js';
 
-const fetch = providerFetch('monday');
+// Monday reports complexity exhaustion in GraphQL errors, classified by the client.
+const fetch = providerFetch('monday', { returnLimitedResponses: true });
 
 // Phase 11 — Monday.com provider.
 //

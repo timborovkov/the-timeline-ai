@@ -144,8 +144,8 @@ describe('SlackApi message posting', () => {
 
     expect(fetchMock).toHaveBeenCalledOnce();
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(init.body).toBeInstanceOf(URLSearchParams);
-    const body = init.body as URLSearchParams;
+    expect(typeof init.body).toBe('string');
+    const body = new URLSearchParams(init.body as string);
     expect(body.get('text')).toBe('Meeting with **NVP:n** [ev:123]');
     expect(body.get('mrkdwn')).toBe('false');
   });
@@ -207,8 +207,8 @@ describe('SlackApi deterministic E2E seam', () => {
     });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://slack.com/api/conversations.open');
-    expect(init.body).toBeInstanceOf(URLSearchParams);
-    const body = init.body as URLSearchParams;
+    expect(typeof init.body).toBe('string');
+    const body = new URLSearchParams(init.body as string);
     expect(body.get('users')).toBe('U123');
   });
 });
