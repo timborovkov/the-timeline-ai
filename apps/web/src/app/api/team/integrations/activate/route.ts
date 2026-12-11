@@ -4,11 +4,11 @@ import type { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { withRouteScope } from '@/lib/route-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
 import { db } from '@/lib/db';
 import { safeMarkOnboardingStep } from '@/lib/onboarding';
 import { requireRedisQueue } from '@/lib/queue';
+import { withRouteScope } from '@/lib/route-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

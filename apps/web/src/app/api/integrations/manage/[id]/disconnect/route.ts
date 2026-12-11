@@ -3,9 +3,9 @@ import { childLogger } from '@timeline/shared/logger';
 import type { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 
-import { withRouteScope } from '@/lib/route-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
 import { db } from '@/lib/db';
+import { withRouteScope } from '@/lib/route-scope';
 import { reportCaughtError } from '@/lib/sentry-report';
 
 export const runtime = 'nodejs';

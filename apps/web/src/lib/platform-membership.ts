@@ -39,8 +39,8 @@ import { withTeam } from '@timeline/shared/team-scope';
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 
-import { resolveScope } from '@/lib/action-scope';
 import type { TeamMutationResult } from '@/app/actions/teams';
+import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
 import { db } from '@/lib/db';
 import { runSentryServerAction } from '@/lib/sentry-action';

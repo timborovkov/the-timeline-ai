@@ -6,10 +6,10 @@ import { useEffect, useRef, type ButtonHTMLAttributes, type RefObject } from 're
 
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { notifyError } from '@/lib/notify';
-import type { OnboardingChecklistView } from '@/lib/onboarding-checklist';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { useOnboardingChecklistQuery } from '@/hooks/use-paginated-queries';
+import { notifyError } from '@/lib/notify';
+import type { OnboardingChecklistView } from '@/lib/onboarding-checklist';
 import { cn } from '@/lib/utils';
 
 export const TEAM_SETUP_CHECKLIST_PANEL_ID = 'team-setup-checklist-panel';

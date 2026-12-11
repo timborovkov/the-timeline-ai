@@ -8,8 +8,8 @@ import { TechnicalDetails } from '@/components/technical-details';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
-import { formatDisplayTime } from '@/lib/display-dates';
 import { useJobDashboardQuery } from '@/hooks/use-paginated-queries';
+import { formatDisplayTime } from '@/lib/display-dates';
 
 export function JobDashboard() {
   const region = useRegionalFormat();

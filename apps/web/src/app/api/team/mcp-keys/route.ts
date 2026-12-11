@@ -2,8 +2,8 @@ import { childLogger } from '@timeline/shared/logger';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { withRouteScope } from '@/lib/route-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
+import { withRouteScope } from '@/lib/route-scope';
 import { reportCaughtError } from '@/lib/sentry-report';
 
 export const runtime = 'nodejs';

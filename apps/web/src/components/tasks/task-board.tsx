@@ -63,6 +63,7 @@ import { TaskProjectSelect } from '@/components/tasks/task-project-select';
 import { taskViewHref, type TaskView } from '@/components/tasks/task-view';
 import { useAppDialog } from '@/components/ui/app-dialog';
 import { ItemActionGroup } from '@/components/ui/item-actions';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { chatViewLabel } from '@/lib/chat-view';
 import { displayText } from '@/lib/display-dates';
 import { capitalizeLabel } from '@/lib/humanize';
@@ -74,7 +75,6 @@ import { displayObjectTitle } from '@/lib/object-title';
 import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
 import { SYNCED_STATUS_LABEL, taskDisplayStatus } from '@/lib/task-statuses';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import type { SaveState } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 

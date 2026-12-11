@@ -5,9 +5,9 @@ import { vi } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 import type { PropsWithChildren, ReactElement } from 'react';
 
+import { useOnboardingChecklistQuery } from '@/hooks/use-paginated-queries';
 import type { OnboardingChecklistView } from '@/lib/onboarding-checklist';
 import { queryKeys } from '@/lib/query-keys';
-import { useOnboardingChecklistQuery } from '@/hooks/use-paginated-queries';
 // Test environment: happy-dom
 
 afterEach(() => {

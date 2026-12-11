@@ -2,9 +2,9 @@ import * as integrationsLib from '@timeline/shared/integrations';
 import type { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 
-import { withRouteScope } from '@/lib/route-scope';
 import { db } from '@/lib/db';
 import { requireRedisQueue } from '@/lib/queue';
+import { withRouteScope } from '@/lib/route-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

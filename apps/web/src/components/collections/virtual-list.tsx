@@ -12,8 +12,8 @@ import {
   type ReactNode,
 } from 'react';
 
-import { getAppMainScrollElement } from '@/lib/app-scroll';
 import { useCommittedRef } from '@/hooks/use-committed-ref';
+import { getAppMainScrollElement } from '@/lib/app-scroll';
 import { cn } from '@/lib/utils';
 
 interface VirtualListProps<T> {

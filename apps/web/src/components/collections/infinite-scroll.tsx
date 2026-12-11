@@ -3,8 +3,8 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 
 import { InlineError } from '@/components/inline-error';
-import { getAppMainScrollElement } from '@/lib/app-scroll';
 import { useCommittedRef } from '@/hooks/use-committed-ref';
+import { getAppMainScrollElement } from '@/lib/app-scroll';
 import { cn } from '@/lib/utils';
 
 interface InfiniteScrollProps {

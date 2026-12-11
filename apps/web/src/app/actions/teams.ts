@@ -36,13 +36,13 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
+import { resolveScope } from '@/lib/action-scope';
 import {
   ACTIVE_TEAM_COOKIE,
   activeTeamCookieOptions,
   resolveActiveTeam,
   serializeActiveTeamCookie,
 } from '@/lib/active-team';
-import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
 import { auth, getRequestIdentity } from '@/lib/auth';
 import { CONNECTIONS_HREF, CONNECTIONS_LEGACY_HREF } from '@/lib/connections';

@@ -2,9 +2,9 @@ import * as integrationsLib from '@timeline/shared/integrations';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { withRouteScope } from '@/lib/route-scope';
 import { db } from '@/lib/db';
 import { publicApiErrorResponse } from '@/lib/public-error';
+import { withRouteScope } from '@/lib/route-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

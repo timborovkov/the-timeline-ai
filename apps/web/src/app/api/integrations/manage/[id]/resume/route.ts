@@ -1,8 +1,8 @@
 import { childLogger } from '@timeline/shared/logger';
 import { NextResponse } from 'next/server';
 
-import { withRouteScope } from '@/lib/route-scope';
 import { requireRedisQueue } from '@/lib/queue';
+import { withRouteScope } from '@/lib/route-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

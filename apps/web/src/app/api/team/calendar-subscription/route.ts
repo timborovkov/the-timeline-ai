@@ -4,8 +4,8 @@ import { childLogger } from '@timeline/shared/logger';
 import { and, eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { withRouteScope } from '@/lib/route-scope';
 import { db } from '@/lib/db';
+import { withRouteScope } from '@/lib/route-scope';
 import { reportCaughtError } from '@/lib/sentry-report';
 import { appUrl } from '@/lib/site-url';
 

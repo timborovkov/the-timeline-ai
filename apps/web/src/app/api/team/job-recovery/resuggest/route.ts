@@ -4,9 +4,9 @@ import { and, desc, eq, isNotNull, lt, or, type SQL, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { withRouteScope } from '@/lib/route-scope';
 import { db } from '@/lib/db';
 import { requireRedisQueue } from '@/lib/queue';
+import { withRouteScope } from '@/lib/route-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
