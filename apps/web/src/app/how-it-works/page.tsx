@@ -89,8 +89,8 @@ export default function HowItWorksPage() {
           <h2 className={`${heading.h2} mb-4 text-3xl sm:text-4xl`}>Follow one pilot.</h2>
           <p className="mb-10 max-w-2xl leading-relaxed text-fg-muted">
             On a customer call, the team keeps the pilot on CSV import until the field mapping is
-            confirmed. Avery takes the follow-up in Slack, and a revised mapping arrives by email on
-            Friday. The decision, progress and remaining check stay connected.
+            confirmed. Avery offers to take the follow-up in Slack, and a revised mapping arrives by
+            email on Friday. The decision, progress and remaining check stay connected.
           </p>
           <ol className="mb-12 grid gap-8 sm:grid-cols-3">
             {[
