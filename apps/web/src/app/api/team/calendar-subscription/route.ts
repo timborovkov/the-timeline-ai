@@ -1,12 +1,10 @@
 import { teamCalendarSubscriptions } from '@timeline/db';
 import { mintCalendarSubscriptionToken } from '@timeline/shared/calendar';
 import { childLogger } from '@timeline/shared/logger';
-import { withTeam } from '@timeline/shared/team-scope';
 import { and, eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { withRouteScope } from '@/lib/route-scope';
 import { db } from '@/lib/db';
 import { reportCaughtError } from '@/lib/sentry-report';
 import { appUrl } from '@/lib/site-url';
@@ -20,23 +18,9 @@ function feedUrl(token: string): string {
   return appUrl(`/api/calendar/feed/${token}.ics`).toString();
 }
 
-async function activeMemberScope() {
-  const session = await auth();
-  if (!session?.user.id) return { error: 'unauthorized' as const, status: 401 };
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return { error: 'no_team' as const, status: 400 };
-  const scope = withTeam(db, active.teamId, session.user.id);
-  try {
-    await scope.requireMembership();
-  } catch {
-    return { error: 'forbidden' as const, status: 403 };
-  }
-  return { teamId: active.teamId, userId: session.user.id };
-}
-
 export async function GET(): Promise<Response> {
-  const got = await activeMemberScope();
-  if ('error' in got) return NextResponse.json({ error: got.error }, { status: got.status });
+  const got = await withRouteScope({ role: 'member' });
+  if (got instanceof Response) return got;
 
   const rows = await db
     .select({
@@ -68,8 +52,8 @@ export async function GET(): Promise<Response> {
 }
 
 export async function POST(_req: Request): Promise<Response> {
-  const got = await activeMemberScope();
-  if ('error' in got) return NextResponse.json({ error: got.error }, { status: got.status });
+  const got = await withRouteScope({ role: 'member' });
+  if (got instanceof Response) return got;
 
   const minted = mintCalendarSubscriptionToken();
   const now = new Date();
@@ -116,8 +100,8 @@ export async function POST(_req: Request): Promise<Response> {
 }
 
 export async function DELETE(): Promise<Response> {
-  const got = await activeMemberScope();
-  if ('error' in got) return NextResponse.json({ error: got.error }, { status: got.status });
+  const got = await withRouteScope({ role: 'member' });
+  if (got instanceof Response) return got;
 
   await db
     .delete(teamCalendarSubscriptions)

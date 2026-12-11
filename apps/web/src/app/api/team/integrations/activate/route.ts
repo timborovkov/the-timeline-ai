@@ -1,12 +1,11 @@
 import * as integrationsLib from '@timeline/shared/integrations';
 import { githubHistoryDaysSchema } from '@timeline/shared/integrations/github-history';
-import { withTeam } from '@timeline/shared/team-scope';
+import type { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
+import { withRouteScope } from '@/lib/route-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { safeMarkOnboardingStep } from '@/lib/onboarding';
 import { requireRedisQueue } from '@/lib/queue';
@@ -167,16 +166,9 @@ async function enqueueInitialBackfillBestEffort(
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-  const scope = withTeam(db, active.teamId, session.user.id);
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
+  const got = await withRouteScope({ role: 'admin' });
+  if (got instanceof Response) return got;
+  const { scope, teamId, userId } = got;
   const parsed = activateSchema.safeParse(await req.json());
   if (!parsed.success) {
     return NextResponse.json(
@@ -196,15 +188,15 @@ export async function POST(req: Request): Promise<Response> {
     integration.addedSelectionCount > 0 || integration.historyExpanded || unresolvedSyncError;
   const [syncQueued, , completedFirstIntegration] = await Promise.all([
     syncRequired
-      ? enqueueInitialBackfillBestEffort(scope, integration, active.teamId, session.user.id)
+      ? enqueueInitialBackfillBestEffort(scope, integration, teamId, userId)
       : Promise.resolve(false),
     reconcileWebhooksBestEffort(scope, integration),
     markFirstIntegrationAfterActivation(scope, integration.id),
   ]);
   const analyticsActor = {
     kind: 'user' as const,
-    userId: session.user.id,
-    teamId: active.teamId,
+    userId,
+    teamId,
   };
   if (integration.addedSelectionCount > 0) {
     trackProductEventBestEffort(analyticsActor, 'integration_connected', {

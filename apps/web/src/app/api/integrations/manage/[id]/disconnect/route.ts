@@ -1,11 +1,10 @@
 import * as integrationsLib from '@timeline/shared/integrations';
 import { childLogger } from '@timeline/shared/logger';
-import { withTeam } from '@timeline/shared/team-scope';
+import type { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 
-import { resolveActiveTeam } from '@/lib/active-team';
+import { withRouteScope } from '@/lib/route-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { reportCaughtError } from '@/lib/sentry-report';
 
@@ -59,16 +58,10 @@ export async function POST(
   _req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const [{ id }, { active }] = await Promise.all([ctx.params, resolveActiveTeam(session.user.id)]);
-  if (!active) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-  const scope = withTeam(db, active.teamId, session.user.id);
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
+  const { id } = await ctx.params;
+  const got = await withRouteScope({ role: 'admin' });
+  if (got instanceof Response) return got;
+  const { scope, teamId, userId } = got;
   const integration = await scope.integrations.getIntegration(id);
   if (!integration) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   try {
@@ -84,7 +77,7 @@ export async function POST(
       null,
     );
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'integration_management_action_completed',
       { action: 'disconnect', kind: 'native', provider: integration.provider },
     );

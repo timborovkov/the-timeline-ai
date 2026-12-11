@@ -1,10 +1,7 @@
-import { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 
-import { resolveActiveTeam } from '@/lib/active-team';
+import { withRouteScope } from '@/lib/route-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,22 +15,15 @@ export async function DELETE(
   _req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-  const scope = withTeam(db, active.teamId, session.user.id);
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
+  const got = await withRouteScope({ role: 'admin' });
+  if (got instanceof Response) return got;
+  const { scope, teamId, userId } = got;
   const { id } = await ctx.params;
   const revoked = await scope.mcpOutbound.revokeKey(id);
   if (!revoked.found) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   if (revoked.revokedNow) {
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'integration_management_action_completed',
       { action: 'mcp_key_revoke', kind: 'mcp_outbound' },
     );

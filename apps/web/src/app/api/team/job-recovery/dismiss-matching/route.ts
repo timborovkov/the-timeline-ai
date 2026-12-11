@@ -1,11 +1,8 @@
 import { JOB_RECOVERY_KINDS } from '@timeline/shared/job-recovery/policy';
-import { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { withRouteScope } from '@/lib/route-scope';
 import { bulkRecoveryAuditRecord, recordRecoveryAuditBestEffort } from '@/lib/job-recovery-audit';
 import { publicApiErrorResponse } from '@/lib/public-error';
 
@@ -18,12 +15,9 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const got = await withRouteScope();
+  if (got instanceof Response) return got;
+  const { scope } = got;
   try {
     await scope.requireMembership('admin');
   } catch {
