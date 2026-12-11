@@ -61,6 +61,7 @@ import type {
   ObjectRow,
   ObjectType,
 } from '#src/objects/index.js';
+import { recordFromUnknown } from '#src/objects/row.js';
 import { AUTHORITY_POLICY_VERSION } from '#src/reconciliation/authority.js';
 import { buildOutputDedupeKey, reconciliationDedupeKey } from '#src/reconciliation/core.js';
 import {
@@ -69,7 +70,7 @@ import {
 } from '#src/reconciliation/direct-write-source.js';
 import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
 import { stableSha256Digest } from '#src/reconciliation/stable-digest.js';
-import { likePattern } from '#src/sql-like.js';
+import { escapeLike, likePattern } from '#src/sql-like.js';
 import {
   readTaskCategoryFilterRefreshState,
   type TaskCategoryFilterRefreshState,
@@ -323,12 +324,6 @@ type ItemSelect = typeof boardItems.$inferSelect;
 type BoardItemChangeSelect = typeof boardItemChanges.$inferSelect;
 type EntitySelect = typeof entities.$inferSelect;
 
-function jsonObject(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 function reconciliationOutputVisibleToScope(scope: TeamScopeCore): SQL {
   return sql`(
     (
@@ -388,7 +383,7 @@ function toObjectRow(row: EntitySelect): ObjectRow {
     aliases: Array.isArray(row.aliases)
       ? row.aliases.filter((v): v is string => typeof v === 'string')
       : [],
-    metadata: jsonObject(row.metadata),
+    metadata: recordFromUnknown(row.metadata),
     updatedAt: row.updatedAt,
     createdAt: row.createdAt,
   };
@@ -399,7 +394,7 @@ function isArchivedSuggestedProject(
 ): boolean {
   return (
     object.archivedAt !== null &&
-    typeof jsonObject(object.metadata).agent_suggestion_project_for_item_id === 'string'
+    typeof recordFromUnknown(object.metadata).agent_suggestion_project_for_item_id === 'string'
   );
 }
 
@@ -417,7 +412,7 @@ function toBoardRow(
     templateKind: row.templateKind,
     recommendedObjectTypes: jsonStringArray(row.recommendedObjectTypes),
     strictObjectTypes: row.strictObjectTypes,
-    candidateFilter: jsonObject(row.candidateFilter),
+    candidateFilter: recordFromUnknown(row.candidateFilter),
     qualificationEnabled: row.qualificationEnabled,
     qualificationInstructions: row.qualificationInstructions,
     qualificationRevision: row.qualificationRevision,
@@ -457,7 +452,7 @@ function toItemRow(item: ItemSelect, object: EntitySelect): BoardItemRow {
     priority: item.priority,
     nextStep: item.nextStep,
     notes: item.notes,
-    customFields: jsonObject(item.customFields),
+    customFields: recordFromUnknown(item.customFields),
     archivedAt: item.archivedAt,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
@@ -627,7 +622,7 @@ function relevantSuggestionEvidenceRows<
 }
 
 function reconciliationOutputIdsFromMetadata(metadata: unknown): string[] {
-  const record = jsonObject(metadata);
+  const record = recordFromUnknown(metadata);
   const outputIds = Array.isArray(record.reconciliation_output_ids)
     ? record.reconciliation_output_ids.filter(
         (value): value is string => typeof value === 'string' && UUID_RE.test(value),
@@ -646,7 +641,7 @@ function sourceRefRawEventIds(value: unknown): string[] {
   return [
     ...new Set(
       value.flatMap((item) => {
-        const ref = jsonObject(item);
+        const ref = recordFromUnknown(item);
         const rawEventId = ref.rawEventId;
         return typeof rawEventId === 'string' && UUID_RE.test(rawEventId) ? [rawEventId] : [];
       }),
@@ -914,7 +909,7 @@ function patchFromSuggestedField(
       if (!value || typeof value !== 'object' || Array.isArray(value)) {
         throw new Error('Invalid custom fields');
       }
-      return { customFields: jsonObject(value) };
+      return { customFields: recordFromUnknown(value) };
   }
 }
 
@@ -1088,7 +1083,7 @@ export function createBoardScope({
 
   function boardItemTokenSearchCondition(token: string): SQL {
     const exact = token.toLowerCase();
-    const prefix = `${exact.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+    const prefix = `${escapeLike(exact)}%`;
     const contains = likePattern(exact);
     return sql`(
       lower(${entities.canonicalName}) = ${exact}
@@ -2407,7 +2402,7 @@ export function createBoardScope({
       await requireBoard(change.boardId);
       if (change.field === '__add__') {
         await requireObject(change.entityId);
-        const laneId = jsonObject(change.newValue).laneId;
+        const laneId = recordFromUnknown(change.newValue).laneId;
         const safeLaneId = typeof laneId === 'string' && UUID_RE.test(laneId) ? laneId : null;
         await requireLane(change.boardId, safeLaneId);
       } else if (isBoardItemPatchField(change.field)) {
@@ -2476,7 +2471,7 @@ export function createBoardScope({
             .limit(1);
           if (existing[0]) return existing[0].id;
 
-          const laneId = jsonObject(claimedChange.newValue).laneId;
+          const laneId = recordFromUnknown(claimedChange.newValue).laneId;
           const safeLaneId = typeof laneId === 'string' && UUID_RE.test(laneId) ? laneId : null;
           const [created] = await tx
             .insert(boardItems)

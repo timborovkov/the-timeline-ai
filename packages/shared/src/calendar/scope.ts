@@ -48,6 +48,7 @@ import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
 import { displayObjectTitle } from '#src/objects/types.js';
 import { principalIsActive } from '#src/platform-admin/runtime.js';
+import { escapeLike } from '#src/sql-like.js';
 import { getQdrantClient } from '#src/qdrant/client.js';
 import { buildPointId } from '#src/qdrant/point-id.js';
 import { enqueueCalendarEventEmbedJob } from '#src/queue/queues.js';
@@ -261,10 +262,6 @@ function calendarAllDayDate(
 
 function sqlAllDayOverlap(timed: SQL, allDay: SQL): SQL {
   return sql`(CASE WHEN ${calendarEvents.allDay} THEN ${allDay} ELSE ${timed} END)`;
-}
-
-function escapeSqlLike(value: string): string {
-  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
 function uniqueIds(ids: string[]): string[] {
@@ -991,7 +988,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
       }
       const search = opts.search?.trim();
       if (search) {
-        const needle = `%${escapeSqlLike(search.toLowerCase())}%`;
+        const needle = `%${escapeLike(search.toLowerCase())}%`;
         conditions.push(sql`lower(
           CASE
             WHEN ${calendarEvents.visibility} = 'private'

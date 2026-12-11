@@ -24,6 +24,7 @@ import {
   requirePlatformActor,
   type PlatformActor,
 } from '#src/platform-admin/identity.js';
+import { likePattern } from '#src/sql-like.js';
 
 export type { DirectoryOptions } from '#src/platform-admin/directory.js';
 export {
@@ -68,10 +69,7 @@ export function directoryPage(value: unknown): number {
   return Number.isSafeInteger(n) && n > 0 ? Math.min(n, 100000) : 1;
 }
 function searchTerm(value: string) {
-  return `%${value
-    .trim()
-    .slice(0, 200)
-    .replace(/[\\%_]/g, '\\$&')}%`;
+  return likePattern(value.trim().slice(0, 200));
 }
 export async function listPlatformUsers(
   db: Db,
