@@ -10,12 +10,12 @@ import HowItWorksPage from '@/app/how-it-works/page';
 import {
   EDITORIAL_GUIDES,
   findEditorialGuideByRoute,
-  GUIDE_ROUTES,
   GUIDE_SOURCE_SECTION_INTRO,
   GUIDE_SOURCE_SECTION_TITLE,
   guideHasSourceCards,
 } from '@/components/marketing/editorial/content';
 import { EditorialShell } from '@/components/marketing/editorial/editorial-shell';
+import { GUIDE_ROUTES } from '@/components/marketing/editorial/guide-types';
 import { moreList } from '@/components/marketing/editorial-more';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 const route = { pathname: '/how-it-works' };

@@ -4,7 +4,7 @@ import { describe, it } from 'bun:test';
 import { findComparePage } from '@/components/marketing/compare/content';
 import { moreList } from '@/components/marketing/editorial-more';
 import {
-  WORKS_WITH_PAGE_TOOLS,
+  WORKS_WITH_TOOLS,
   worksWithStatusHeadings,
 } from '@/components/marketing/integrations/works-with-content';
 import { WORKS_WITH_PUBLIC_DOCUMENTS } from '@/components/marketing/integrations/works-with-public-documents';
@@ -48,7 +48,7 @@ describe('works-with public documents', () => {
 
   it('publishes native integrations in search and LLM discovery', () => {
     expect(WORKS_WITH_PUBLIC_DOCUMENTS.documents.map((document) => document.canonicalPath)).toEqual(
-      WORKS_WITH_PAGE_TOOLS.map((tool) => tool.route),
+      WORKS_WITH_TOOLS.map((tool) => tool.route),
     );
 
     const sitemapUrls = buildPublicSitemap(PUBLIC_DOCUMENT_REGISTRY, SITE_URL).map(
@@ -57,7 +57,7 @@ describe('works-with public documents', () => {
     const options = { registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL };
     const compact = buildLlmsTxt(options);
     const full = buildLlmsFullTxt(options);
-    for (const tool of WORKS_WITH_PAGE_TOOLS) {
+    for (const tool of WORKS_WITH_TOOLS) {
       const document = PUBLIC_DOCUMENT_REGISTRY.require(tool.route);
       const url = `${SITE_URL}${tool.route}`;
       expect(PUBLIC_DOCUMENT_REGISTRY.get(tool.route)).toBe(document);

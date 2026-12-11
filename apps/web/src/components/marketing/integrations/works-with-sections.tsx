@@ -3,17 +3,22 @@ import Link from 'next/link';
 import styles from '@/components/marketing/integrations/integration-detail.module.css';
 import type { WorksWithTool } from '@/components/marketing/integrations/works-with-content';
 
-export function WorksWithGuidance({ tool }: { tool: WorksWithTool }) {
+interface WorksWithGuidanceProps {
+  name: string;
+  guidance: Pick<WorksWithTool, 'gettingStarted' | 'whenAloneBetter'>;
+}
+
+export function WorksWithGuidance({ name, guidance }: WorksWithGuidanceProps) {
   return (
-    <section className={styles.section} aria-label={`Choosing how to use ${tool.name}`}>
+    <section className={styles.section} aria-label={`Choosing how to use ${name}`}>
       <div className={styles.split}>
         <div>
           <h2>Start with the work you need to keep.</h2>
-          <p className={styles.statement}>{tool.gettingStarted}</p>
+          <p className={styles.statement}>{guidance.gettingStarted}</p>
         </div>
         <div>
-          <h2>When {tool.name} is enough.</h2>
-          <p className={styles.statement}>{tool.whenAloneBetter}</p>
+          <h2>When {name} is enough.</h2>
+          <p className={styles.statement}>{guidance.whenAloneBetter}</p>
         </div>
       </div>
     </section>

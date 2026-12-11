@@ -2,9 +2,10 @@ import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
+import { findConnector } from '@/components/marketing/integrations/connector-content';
 import styles from '@/components/marketing/integrations/integration-detail.module.css';
 import {
-  WORKS_WITH_TOOLS,
+  findWorksWithTool,
   worksWithStatusHeadings,
   type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
@@ -20,8 +21,24 @@ import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
+// Works-with pages list these neighbours, native connector pages included.
+const STACK_SLUGS = ['linear', 'notion', 'hubspot', 'granola'] as const;
+
+function stackEntry(slug: (typeof STACK_SLUGS)[number]) {
+  const tool = findWorksWithTool(slug);
+  if (tool) return tool;
+  const connector = findConnector(slug);
+  if (!connector) throw new Error(`Unknown integration in the works-with stack: ${slug}`);
+  return {
+    route: `/integrations/${connector.slug}`,
+    logo: connector.logo,
+    name: connector.name,
+    statusLabel: 'Native sync',
+  };
+}
+
 export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
-  const related = WORKS_WITH_TOOLS.filter((candidate) => candidate.slug !== tool.slug);
+  const related = STACK_SLUGS.filter((slug) => slug !== tool.slug).map(stackEntry);
   const action = { href: `/app/connections/sources#${tool.slug}`, label: `Connect ${tool.name}` };
   return (
     <PublicShell footerLabel={`${tool.name} and The Timeline`} currentSection="integrations">
@@ -88,7 +105,7 @@ export function WorksWithPage({ tool }: { tool: WorksWithTool }) {
                 </div>
               </div>
             </section>
-            <WorksWithGuidance tool={tool} />
+            <WorksWithGuidance name={tool.name} guidance={tool} />
             <WorksWithSetup tool={tool} />
             <section className={styles.section} aria-labelledby="related-tools">
               <h2 id="related-tools">The rest of your stack.</h2>

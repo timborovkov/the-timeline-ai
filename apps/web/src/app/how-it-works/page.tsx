@@ -6,10 +6,10 @@ import {
   EVIDENCE_FRESHNESS_FAQS,
   EDITORIAL_GUIDES,
   findEditorialGuideByRoute,
-  GUIDE_ROUTES,
   HOW_IT_WORKS_FLOW_SHOT,
 } from '@/components/marketing/editorial/content';
 import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
+import { GUIDE_ROUTES } from '@/components/marketing/editorial/guide-types';
 import {
   buildHowItWorksStructuredData,
   createHowItWorksMetadata,

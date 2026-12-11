@@ -3,7 +3,7 @@ import {
   type ConnectorContent,
 } from '@/components/marketing/integrations/connector-content';
 import { INTEGRATION_DIRECTORY_DOCUMENT } from '@/components/marketing/integrations/connector-public-documents';
-import { WORKS_WITH_PAGE_TOOLS } from '@/components/marketing/integrations/works-with-content';
+import { WORKS_WITH_TOOLS } from '@/components/marketing/integrations/works-with-content';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import {
   buildPublicStructuredData,
@@ -23,7 +23,7 @@ export function connectorStructuredData(connector: ConnectorContent, siteUrl = g
 }
 
 export function directoryStructuredData(siteUrl = getSiteUrl()) {
-  const connectors = [...CONNECTORS, ...WORKS_WITH_PAGE_TOOLS];
+  const connectors = [...CONNECTORS, ...WORKS_WITH_TOOLS];
   const canonical = new URL('/integrations', siteUrl).toString();
   const graph = buildPublicStructuredData(INTEGRATION_DIRECTORY_DOCUMENT, siteUrl);
 

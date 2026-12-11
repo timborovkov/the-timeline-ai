@@ -44,7 +44,7 @@ import { RolloutHistory } from '@/components/marketing/home/rollout-history';
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
 import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
 import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
-import { WORKS_WITH_PAGE_TOOLS } from '@/components/marketing/integrations/works-with-content';
+import { WORKS_WITH_TOOLS } from '@/components/marketing/integrations/works-with-content';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { PUBLIC_DEMO_STORY, rolloutSourceId } from '@/components/marketing/public-demo-story';
 import { TRUST_FLOW_CHIPS, TRUST_FLOW_STEPS } from '@/components/marketing/trust-flow-content';
@@ -84,7 +84,7 @@ const HOME_INTAKE_SURFACES = [
     logo: undefined,
     href: '/help/documents',
   },
-  ...[...CONNECTORS, ...WORKS_WITH_PAGE_TOOLS]
+  ...[...CONNECTORS, ...WORKS_WITH_TOOLS]
     .filter((connector) => connector.slug !== 'slack')
     .map((connector) => ({
       id: connector.slug,

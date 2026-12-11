@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { CONNECTORS, findConnector } from '@/components/marketing/integrations/connector-content';
 import { ConnectorPage } from '@/components/marketing/integrations/connector-page';
 import {
-  WORKS_WITH_PAGE_TOOLS,
+  WORKS_WITH_TOOLS,
   findWorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
 import { WorksWithPage } from '@/components/marketing/integrations/works-with-page';
@@ -19,7 +19,7 @@ export const dynamicParams = false;
 
 export function generateStaticParams() {
   const native = CONNECTORS.map((connector) => ({ slug: connector.slug }));
-  const worksWith = WORKS_WITH_PAGE_TOOLS.map((tool) => ({ slug: tool.slug }));
+  const worksWith = WORKS_WITH_TOOLS.map((tool) => ({ slug: tool.slug }));
   return [...native, ...worksWith];
 }
 
@@ -32,7 +32,7 @@ export async function generateMetadata({ params }: ConnectorPageProps): Promise<
     );
 
   const tool = findWorksWithTool(slug);
-  if (tool && !tool.nativeConnector) {
+  if (tool) {
     return metadataForPublicDocument(PUBLIC_DOCUMENT_REGISTRY.require(tool.route));
   }
 
@@ -45,7 +45,7 @@ export default async function IntegrationSlugPage({ params }: ConnectorPageProps
   if (connector) return <ConnectorPage connector={connector} />;
 
   const tool = findWorksWithTool(slug);
-  if (tool && !tool.nativeConnector) return <WorksWithPage tool={tool} />;
+  if (tool) return <WorksWithPage tool={tool} />;
 
   notFound();
 }

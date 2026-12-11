@@ -1,5 +1,5 @@
-import type { EditorialDiagram } from '@/components/marketing/editorial/content';
 import styles from '@/components/marketing/editorial/editorial.module.css';
+import type { EditorialDiagram } from '@/components/marketing/editorial/guide-types';
 import { ProvenanceReveal } from '@/components/marketing/editorial/provenance-reveal';
 import heading from '@/components/marketing/public-heading.module.css';
 

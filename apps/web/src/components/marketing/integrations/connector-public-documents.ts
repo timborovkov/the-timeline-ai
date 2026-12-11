@@ -3,9 +3,11 @@ import {
   MEETING_CAPTURE_FAQ,
 } from '@/components/marketing/integrations/capability-answers';
 import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
-import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
+import {
+  CONNECTORS,
+  type ConnectorContent,
+} from '@/components/marketing/integrations/connector-content';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
-import { findWorksWithTool } from '@/components/marketing/integrations/works-with-content';
 import { definePublicDocuments } from '@/lib/public-site/registry';
 import type { PublicDocument } from '@/lib/public-site/types';
 import { CANONICAL_PUBLIC_ORIGIN } from '@/lib/site-url';
@@ -115,7 +117,7 @@ const connectorDocuments = CONNECTORS.map((connector, index): PublicDocument => 
           },
         ],
       },
-      ...worksWithLlmsSections(connector.slug),
+      ...guidanceLlmsSections(connector),
     ],
   },
 }));
@@ -191,11 +193,10 @@ export const CONNECTOR_PUBLIC_DOCUMENTS = definePublicDocuments('native-connecto
   ...connectorDocuments,
 ]);
 
-function worksWithLlmsSections(slug: string) {
-  const tool = findWorksWithTool(slug);
-  if (!tool) return [];
+function guidanceLlmsSections({ name, guidance }: ConnectorContent) {
+  if (!guidance) return [];
   return [
-    { title: 'Just getting started', body: tool.gettingStarted },
-    { title: `When ${tool.name} alone is the better pick`, body: tool.whenAloneBetter },
+    { title: 'Just getting started', body: guidance.gettingStarted },
+    { title: `When ${name} alone is the better pick`, body: guidance.whenAloneBetter },
   ];
 }

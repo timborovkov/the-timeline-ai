@@ -1,5 +1,5 @@
 import {
-  WORKS_WITH_PAGE_TOOLS,
+  WORKS_WITH_TOOLS,
   worksWithStatusHeadings,
   type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
@@ -20,7 +20,7 @@ function worksWithCapability(tool: WorksWithTool): PublicCapabilityState {
 
 export const WORKS_WITH_PUBLIC_DOCUMENTS = definePublicDocuments(
   'works-with',
-  WORKS_WITH_PAGE_TOOLS.map((tool, index): PublicDocument => ({
+  WORKS_WITH_TOOLS.map((tool, index): PublicDocument => ({
     canonicalPath: tool.route,
     kind: 'product',
     title: tool.seoTitle,

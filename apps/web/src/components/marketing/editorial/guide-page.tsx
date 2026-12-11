@@ -2,7 +2,6 @@ import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 
 import { START_FREE_HREF } from '@/components/marketing/copy';
-import type { EditorialGuide } from '@/components/marketing/editorial/content';
 import { GUIDES_ROUTE } from '@/components/marketing/editorial/content';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import styles from '@/components/marketing/editorial/editorial.module.css';
@@ -10,6 +9,7 @@ import { GuideClosingSections } from '@/components/marketing/editorial/guide-clo
 import { GuideComparison } from '@/components/marketing/editorial/guide-comparison';
 import { GuideExampleTable, GuideFieldCards } from '@/components/marketing/editorial/guide-example';
 import { GuideMethodSections } from '@/components/marketing/editorial/guide-method-sections';
+import type { EditorialGuide } from '@/components/marketing/editorial/guide-types';
 import { ProvenanceDiagram } from '@/components/marketing/editorial/provenance-diagram';
 import { TelegramGroupIllustration } from '@/components/marketing/editorial/telegram-group-illustration';
 import { findConnectorByName } from '@/components/marketing/integrations/connector-content';

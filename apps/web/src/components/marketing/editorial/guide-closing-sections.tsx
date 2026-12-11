@@ -1,13 +1,13 @@
 import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
-import type { EditorialGuide } from '@/components/marketing/editorial/content';
 import {
   findEditorialGuideByRoute,
   HOW_IT_WORKS_ROUTE,
   GUIDES_ROUTE,
 } from '@/components/marketing/editorial/content';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
+import type { EditorialGuide } from '@/components/marketing/editorial/guide-types';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';

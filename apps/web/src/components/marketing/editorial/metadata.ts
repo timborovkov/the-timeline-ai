@@ -5,8 +5,8 @@ import {
   EDITORIAL_PUBLICATION_NAME,
   HOW_IT_WORKS_ROUTE,
   GUIDES_ROUTE,
-  type EditorialGuide,
 } from '@/components/marketing/editorial/content';
+import { type EditorialGuide } from '@/components/marketing/editorial/guide-types';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 import {
