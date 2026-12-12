@@ -591,7 +591,7 @@ export default async function HomeDashboardPage() {
   return (
     <div data-app-width="overview" className="home-overview space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-        <div className="min-w-0">
+        <div className="min-w-0 grow">
           <h1 className="text-3xl font-semibold tracking-tight wrap-anywhere">{active.teamName}</h1>
           <p className="mt-1.5 text-sm text-fg-muted">
             Review what needs attention and catch up on recent work.
