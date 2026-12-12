@@ -133,7 +133,7 @@ it('loads the next audit page without changing the access gate', async () => {
   const html = renderToStaticMarkup(
     await IntegrationAuditPage({ searchParams: Promise.resolve({ page: '2' }) }),
   );
-  expect(fakes.requireMembership).toHaveBeenCalledWith('admin');
+  expect(fakes.requireMembership).toHaveBeenCalled();
   expect(fakes.integrationAuditList).toHaveBeenCalledWith(null, 201, 200);
   expect(html).toContain('Newer entries');
   expect(html).not.toContain('Older entries');

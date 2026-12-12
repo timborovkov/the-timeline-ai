@@ -1,5 +1,9 @@
 import { getEnv } from '@timeline/shared/env';
-import { directoryPage, listPlatformTeams } from '@timeline/shared/platform-admin';
+import {
+  directoryPage,
+  listPlatformTeams,
+  PLATFORM_DIRECTORY_PAGE_SIZE,
+} from '@timeline/shared/platform-admin';
 import type { DirectoryOptions } from '@timeline/shared/platform-admin';
 import Link from 'next/link';
 
@@ -108,7 +112,12 @@ export default async function AdminTeamsPage({
           <p className="p-4 text-sm text-fg-muted">No teams match this search.</p>
         )}
       </div>
-      <AdminPagination page={page} hasNext={page * 50 < total} query={query} options={params} />
+      <AdminPagination
+        page={page}
+        hasNext={page * PLATFORM_DIRECTORY_PAGE_SIZE < total}
+        query={query}
+        options={params}
+      />
     </div>
   );
 }

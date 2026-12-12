@@ -1,20 +1,18 @@
-import { withTeam } from '@timeline/shared/team-scope';
 import { ClipboardList } from 'lucide-react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
 import { integrationAuditSummary } from '@/app/app/team/integrations/audit/integration-audit-summary';
-import { AuditPagination } from '@/components/audit-pagination';
 import { Breadcrumb } from '@/components/breadcrumb';
 import { EmptyState } from '@/components/empty-state';
 import { IndexStrip } from '@/components/index-strip';
+import { AuditPagination } from '@/components/offset-pagination';
 import { RegionalNumber } from '@/components/regional-number';
 import { RegionalTimezone } from '@/components/regional-timezone';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { TechnicalDetails } from '@/components/technical-details';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
+import { offsetPageWindow, splitOffsetPage } from '@/lib/offset-page';
 
 export const metadata: Metadata = {
   title: 'Integration audit',
@@ -23,36 +21,22 @@ export const metadata: Metadata = {
 
 export const dynamic = 'force-dynamic';
 
+const AUDIT_PAGE_SIZE = 200;
+
 export default async function IntegrationAuditPage({
   searchParams,
 }: {
   searchParams?: Promise<{ page?: string }>;
 }) {
   const params = (await searchParams) ?? {};
-  const requestedPage = Number(params.page ?? 1);
-  const page =
-    Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 1_000_000
-      ? requestedPage
-      : 1;
-  const offset = (page - 1) * 200;
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { page, offset, limit } = offsetPageWindow(params.page, AUDIT_PAGE_SIZE);
+  const { active, scope } = await requirePageScope();
   // Audit rows can contain provider/external_account_id metadata + sync
   // error details (file/issue names, partial payloads) that the rest of
   // the integration mutations gate to admins. Match that posture here.
-  let canViewAudit = true;
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    canViewAudit = false;
-  }
-  if (!canViewAudit) redirect('/app/connections');
-  const pageRows = await scope.integrations.listAudit(null, 201, offset);
-  const rows = pageRows.slice(0, 200);
-  const hasMore = pageRows.length > 200;
+  if (!(await scopeHasRole(scope, 'admin'))) redirect('/app/connections');
+  const pageRows = await scope.integrations.listAudit(null, limit, offset);
+  const { rows, hasMore } = splitOffsetPage(pageRows, AUDIT_PAGE_SIZE);
 
   return (
     <div className="space-y-8">
@@ -82,7 +66,7 @@ export default async function IntegrationAuditPage({
       <AuditPagination
         pathname="/app/team/integrations/audit"
         page={page}
-        offset={offset}
+        pageSize={AUDIT_PAGE_SIZE}
         rowCount={rows.length}
         hasMore={hasMore}
       />

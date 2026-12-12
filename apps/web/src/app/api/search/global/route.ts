@@ -17,7 +17,7 @@ import {
 } from '@timeline/shared/search';
 import { taskCategoryLabel } from '@timeline/shared/task-categories/types';
 import { withTeam } from '@timeline/shared/team-scope';
-import { assertValidTimezone, localDateFromInstant } from '@timeline/shared/time';
+import { timezoneOrUtc, localDateFromInstant } from '@timeline/shared/time';
 import { buildTimelineMoments, timelineMomentAnchorId } from '@timeline/shared/timeline-moments';
 import { z } from 'zod';
 
@@ -535,7 +535,7 @@ async function searchCalendar(
     });
     const intent = scoreIntent(input.query, 'calendar_event', ['calendar', 'meeting', row.source]);
     if (input.query.trim() && !lexical.lexical && !lexical.title && intent === 0) continue;
-    const eventTimezone = row.allDay ? assertValidTimezone(row.timezone) : timezone;
+    const eventTimezone = row.allDay ? timezoneOrUtc(row.timezone) : timezone;
     const date = localDateFromInstant(row.startAt.toISOString(), eventTimezone);
     results.push(
       finalizeGlobalSearchResult({

@@ -2,22 +2,12 @@
 
 import { TIMELINE_MODELS } from '@timeline/shared/llm';
 import { getQdrantClient } from '@timeline/shared/qdrant';
-import { withTeam } from '@timeline/shared/team-scope';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { activeScope } from '@/lib/action-scope';
 import { requireRedisQueue } from '@/lib/queue';
 import { runSentryServerAction } from '@/lib/sentry-action';
-
-async function activeScope() {
-  const session = await auth();
-  if (!session?.user) return null;
-  const { active } = await resolveActiveTeam(session.user.id);
-  return active ? withTeam(db, active.teamId, session.user.id) : null;
-}
 
 async function queueCorrection(
   scope: NonNullable<Awaited<ReturnType<typeof activeScope>>>,

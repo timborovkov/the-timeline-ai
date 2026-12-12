@@ -38,21 +38,21 @@ import {
 } from 'ai';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
-import { modelChatMessages } from '@/lib/chat-session';
 import {
   filterToolSet,
   hasExplicitPinMutationIntent,
   omittedNativeToolGroups,
   selectAgentToolGroups,
   selectedNativeToolNames,
-} from '@/lib/chat-tool-selection';
+} from '@/app/api/chat/chat-tool-selection';
+import { handoffProvenance } from '@/app/api/chat/handoff-provenance';
+import { resolveActiveTeam } from '@/lib/active-team';
+import { trackProductEventBestEffort } from '@/lib/analytics';
+import { auth } from '@/lib/auth';
+import { modelChatMessages } from '@/lib/chat-session';
 import { saveChatTurn, type ChatSaveResult } from '@/lib/chat-turn-save';
 import { dashboardContextSchema } from '@/lib/dashboard-chat-context';
 import { db } from '@/lib/db';
-import { handoffProvenance } from '@/lib/handoff-provenance';
 import {
   payloadTooLargeResponse,
   readCappedTextBody,
@@ -391,7 +391,16 @@ async function deterministicChatResponse(input: {
     toolOutput = state.output;
     answer = state.answer;
   } else {
-    const visibleEvents = await input.scope.timeline.listEvents({ limit: 50 });
+    // Look the subject up by keyword first: in a long E2E run, fixtures seeded at setup
+    // fall outside the most recent window.
+    const subject = /\babout (.+?)\??$/i.exec(question.trim())?.[1]?.trim();
+    const subjectEvents = subject
+      ? await input.scope.timeline.listEvents({ keyword: subject, limit: 5 })
+      : [];
+    const visibleEvents =
+      subjectEvents.length > 0
+        ? subjectEvents
+        : await input.scope.timeline.listEvents({ limit: 50 });
     const match = chooseDeterministicEvent(question, visibleEvents);
     toolOutput = match
       ? {

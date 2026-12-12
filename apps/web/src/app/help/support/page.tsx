@@ -14,18 +14,17 @@ import { Suspense, type ReactNode } from 'react';
 import { SupportForm } from '@/components/help/support-form';
 import { SupportRequestForm } from '@/components/help/support-request-form';
 import { SupportMailto } from '@/components/support-email-provider';
-import { publicMetadata } from '@/lib/public-metadata';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 import {
   GITHUB_BUG_REPORT_URL,
   GITHUB_CONTRIBUTING_URL,
   GITHUB_SECURITY_URL,
 } from '@/lib/support-links';
 
-export const metadata: Metadata = publicMetadata({
-  title: 'Help and support',
-  description: 'Contact Timeline privately, report a bug, disclose a vulnerability, or contribute.',
-  path: '/help/support',
-});
+export const metadata: Metadata = metadataForPublicDocument(
+  PUBLIC_DOCUMENT_REGISTRY.require('/help/support'),
+);
 
 const supportChannelLinkClass =
   'mt-5 inline-flex min-h-10 items-center gap-2 rounded-sm text-sm font-semibold text-fg transition-colors hover:text-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';

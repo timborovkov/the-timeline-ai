@@ -13,13 +13,10 @@ import {
   getSignedPutObjectUrl,
   headObject,
 } from '@timeline/shared/s3';
-import { withTeam } from '@timeline/shared/team-scope';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
+import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
 import { safeMarkOnboardingStep } from '@/lib/onboarding';
 import { publicActionError } from '@/lib/public-error';
 import { requireRedisQueue } from '@/lib/queue';
@@ -64,15 +61,6 @@ interface PreviewVersion {
   contentType: string | null;
 }
 
-async function withScopeOrError() {
-  const session = await auth();
-  if (!session?.user) return { error: 'Not signed in' as const };
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return { error: 'No active team' as const };
-  const scope = withTeam(db, active.teamId, session.user.id);
-  return { scope, teamId: active.teamId, userId: session.user.id };
-}
-
 const createFolderSchema = z.object({
   name: z.string().trim().min(1).max(200),
   parentFolderId: folderIdSchema.nullable().optional(),
@@ -84,8 +72,8 @@ export async function createFolderAction(
   input: z.input<typeof createFolderSchema>,
 ): Promise<CreateFolderResult> {
   return runSentryServerAction('create_folder', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const parsed = createFolderSchema.safeParse(input);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid' };
     let folder: { id: string };
@@ -123,8 +111,8 @@ export async function createFolderAction(
 
 export async function deleteFolderAction(id: string): Promise<Result> {
   return runSentryServerAction('delete_folder', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     if (!UUID_RE.test(id)) return { ok: false, error: 'Invalid id' };
     try {
       await got.scope.documents.softDeleteFolder(id);
@@ -196,8 +184,8 @@ export async function requestDocumentUploadAction(
   input: z.input<typeof requestUploadSchema> | z.input<typeof resumeUploadSchema>,
 ): Promise<RequestUploadResult> {
   return runSentryServerAction('request_document_upload', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const env = getEnv();
     if (env.NODE_ENV === 'production' && !env.S3_PUBLIC_ENDPOINT) {
       return {
@@ -300,8 +288,8 @@ export async function finalizeDocumentVersionAction(
   input: z.input<typeof finalizeSchema>,
 ): Promise<Result & { documentId?: string; processingStatus?: string }> {
   return runSentryServerAction('finalize_document_version', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const rl = await rateLimit.checkRateLimit({
       key: rateLimit.rateLimitKey('document_finalize', 'user', got.userId),
       ...rateLimit.RATE_LIMITS.documentFinalize,
@@ -404,8 +392,8 @@ export async function renameDocumentAction(
   input: z.input<typeof renameDocumentSchema>,
 ): Promise<Result> {
   return runSentryServerAction('rename_document', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const parsed = renameDocumentSchema.safeParse(input);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid' };
     try {
@@ -438,8 +426,8 @@ export async function renameDocumentAction(
 
 export async function deleteDocumentAction(id: string): Promise<Result> {
   return runSentryServerAction('delete_document', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     if (!UUID_RE.test(id)) return { ok: false, error: 'Invalid id' };
     try {
       await got.scope.documents.softDeleteDocument(id);
@@ -466,8 +454,8 @@ export async function promoteCapturedFileAction(
   input: z.input<typeof promoteCapturedFileSchema>,
 ): Promise<Result & { documentId?: string }> {
   return runSentryServerAction('promote_captured_file', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const parsed = promoteCapturedFileSchema.safeParse(input);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid' };
     try {
@@ -518,8 +506,8 @@ export async function getDocumentDownloadUrlAction(input: {
   versionId: string;
 }): Promise<{ ok: boolean; error?: string; url?: string; filename?: string }> {
   return runSentryServerAction('get_document_download_url', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     if (!UUID_RE.test(input.versionId)) return { ok: false, error: 'Invalid id' };
     const version = await got.scope.documents.getDocumentVersion(input.versionId);
     if (!version) return { ok: false, error: 'Version not found' };
@@ -586,8 +574,8 @@ export async function getDocumentPreviewUrlAction(input: {
   mediaKind?: 'image' | 'audio' | 'pdf';
 }> {
   return runSentryServerAction('get_document_preview_url', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const parsed = documentPreviewSchema.safeParse(input);
     if (!parsed.success) {
       return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid id' };
@@ -652,8 +640,8 @@ export async function getDocumentPreviewUrlAction(input: {
 export async function suggestDocumentObjectsAction(
   versionId: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const got = await withScopeOrError();
-  if ('error' in got) return { ok: false, error: got.error };
+  const got = await resolveScope();
+  if (!got.ok) return { ok: false, error: got.error };
   if (!versionIdSchema.safeParse(versionId).success)
     return { ok: false, error: 'Invalid document version' };
   const version = await got.scope.documents.getDocumentVersion(versionId);

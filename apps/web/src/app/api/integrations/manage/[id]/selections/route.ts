@@ -1,13 +1,12 @@
 import * as integrationsLib from '@timeline/shared/integrations';
-import { withTeam } from '@timeline/shared/team-scope';
+import type { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { publicApiErrorResponse } from '@/lib/public-error';
 import { requireRedisQueue } from '@/lib/queue';
+import { withRouteScope } from '@/lib/route-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,12 +20,6 @@ const selectionsSchema = z.object({
     }),
   ),
 });
-
-async function resolveScope(userId: string) {
-  const { active } = await resolveActiveTeam(userId);
-  if (!active) return null;
-  return { scope: withTeam(db, active.teamId, userId), active };
-}
 
 async function reconcileWebhooksBestEffort(
   scope: ReturnType<typeof withTeam>,
@@ -139,11 +132,9 @@ export async function GET(
   _req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const [{ id }, resolved] = await Promise.all([ctx.params, resolveScope(session.user.id)]);
-  if (!resolved) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-  const { scope } = resolved;
+  const [{ id }, got] = await Promise.all([ctx.params, withRouteScope()]);
+  if (got instanceof Response) return got;
+  const { scope } = got;
   // Listing syncable resources decrypts team OAuth tokens and calls the
   // provider API on the integration's behalf. PUT requires admin to change
   // selections; GET must require admin too so a non-admin member can't
@@ -192,16 +183,9 @@ export async function PUT(
   req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const [{ id }, resolved] = await Promise.all([ctx.params, resolveScope(session.user.id)]);
-  if (!resolved) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-  const { scope } = resolved;
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
+  const [{ id }, got] = await Promise.all([ctx.params, withRouteScope({ role: 'admin' })]);
+  if (got instanceof Response) return got;
+  const { scope } = got;
   const integration = await scope.integrations.getIntegration(id);
   if (!integration) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   if (integration.providerConnectionId) {
@@ -278,12 +262,7 @@ export async function PUT(
     ),
     reconcileWebhooksBestEffort(scope, integration),
     hasAddedSelection || unresolvedSyncError
-      ? enqueueSelectionBackfillBestEffort(
-          scope,
-          integration,
-          resolved.active.teamId,
-          session.user.id,
-        )
+      ? enqueueSelectionBackfillBestEffort(scope, integration, got.teamId, got.userId)
       : Promise.resolve(false),
   ]);
   return NextResponse.json({ ok: true, syncQueued });

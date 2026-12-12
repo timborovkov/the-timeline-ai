@@ -188,6 +188,16 @@ Web development and production builds explicitly use Next.js's supported Webpack
 
 Full browser CI uses a separate precompiled development fixture build so the browser server does not retain a live compiler. It uses the same disposable fixture services and deterministic integrations as development E2E. Production smoke continues to exercise the standalone build.
 
+Visual baselines in `e2e/*-snapshots` must match the Linux font rendering of the CI runner; screenshots from another Chromium build or font set differ by thousands of pixels. To check or regenerate them locally, run the browser in the official Playwright image at the pinned `@playwright/test` version and point the tests at it:
+
+    docker run -d --rm --network host --init --name pw-server --user pwuser \
+      mcr.microsoft.com/playwright:v<version>-noble \
+      npx -y playwright@<version> run-server --port 3333 --host 127.0.0.1
+    PW_TEST_CONNECT_WS_ENDPOINT=ws://127.0.0.1:3333/ bun run e2e:precompiled \
+      --project=chromium e2e/00-quiet-archive.visual.spec.ts
+
+Add `--update-snapshots=changed` only after reviewing each diff as an intended interface change.
+
 `bun run validate` is the local static gate:
 
 1. `bun fmt --check`

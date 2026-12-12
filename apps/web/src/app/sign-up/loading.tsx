@@ -2,12 +2,13 @@ import { AuthShell } from '@/components/auth-shell';
 import { AuthProviderDividerSkeleton } from '@/components/loading-states';
 import { Skeleton } from '@/components/ui/skeleton';
 import { hasGitHubAuth, hasGoogleAuth } from '@/lib/auth';
+import { FREE_PLAN_SHORT_CLAIM } from '@/lib/public-pricing';
 
 export default function SignUpLoading() {
   return (
     <AuthShell
       title="Create your account"
-      subtitle="Free for up to 3 members — no card required. Name your team next, then bring something in and open the first record."
+      subtitle={`${FREE_PLAN_SHORT_CLAIM} — no card required. Name your team next, then bring something in and open the first record.`}
     >
       <output className="sr-only" aria-live="polite">
         Loading account creation

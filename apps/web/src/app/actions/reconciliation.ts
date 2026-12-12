@@ -2,14 +2,11 @@
 
 import { eventSource } from '@timeline/db';
 import { enqueueReconciliationJob } from '@timeline/shared/queue';
-import { withTeam } from '@timeline/shared/team-scope';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { resolveScope } from '@/lib/action-scope';
 import { runSentryServerAction } from '@/lib/sentry-action';
 import { reportCaughtError } from '@/lib/sentry-report';
 
@@ -80,10 +77,9 @@ export async function queueReconciliationJobAction(
   formData: FormData,
 ): Promise<QueueReconciliationState> {
   return runSentryServerAction('queue_reconciliation_job', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
 
     const parsed = queueReconciliationSchema.safeParse({
       mode: formData.get('mode'),
@@ -103,16 +99,15 @@ export async function queueReconciliationJobAction(
       return { error: 'Object and cluster reconciliation require a target id' };
     }
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     if (parsed.data.mode === 'scope') {
       try {
         await scope.requireMembership('admin');
         await enqueueReconciliationJob({
           kind: 'scope_reconcile',
-          teamId: active.teamId,
+          teamId,
           scope: reconcileScopeKind ?? 'team',
           ...(parsed.data.targetId === undefined ? {} : { targetId: parsed.data.targetId }),
-          triggeredBy: session.user.id,
+          triggeredBy: userId,
           reason: 'admin_dashboard',
           ...(parsed.data.plannerReplayLimit === undefined
             ? {}
@@ -147,10 +142,10 @@ export async function queueReconciliationJobAction(
     try {
       await scope.requireMembership('admin');
       const common = {
-        teamId: active.teamId,
+        teamId,
         limit: 5_000,
         pageSize: 500,
-        triggeredBy: session.user.id,
+        triggeredBy: userId,
         ...(parsed.data.source === undefined ? {} : { source: parsed.data.source }),
       };
       if (parsed.data.mode === 'audit') {

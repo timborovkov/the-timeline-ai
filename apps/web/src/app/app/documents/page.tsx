@@ -3,14 +3,12 @@ import { UUID_RE } from '@timeline/shared/identifiers';
 import { withTeam } from '@timeline/shared/team-scope';
 import { inArray } from 'drizzle-orm';
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
 
 import { ChatViewContextBinder } from '@/components/chat/chat-view-context';
 import { DocumentDrive } from '@/components/documents/document-drive';
 import { DocumentSearch } from '@/components/documents/document-search';
 import { PageHeader } from '@/components/page-header';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
 import { serializeDocumentListEntry } from '@/lib/document-list';
@@ -25,10 +23,7 @@ interface Props {
 }
 
 export default async function DocumentsPage({ searchParams }: Props) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const { session, active } = await requirePageScope();
 
   const sp = await searchParams;
   const folderParam = sp.folder && UUID_RE.test(sp.folder) ? sp.folder : null;

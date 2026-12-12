@@ -2,14 +2,14 @@ import { ArrowRight } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CTA_MICROCOPY_LEAD } from '@/components/marketing/copy';
 import {
   EVIDENCE_FRESHNESS_FAQS,
   EDITORIAL_GUIDES,
   findEditorialGuideByRoute,
-  GUIDE_ROUTES,
   HOW_IT_WORKS_FLOW_SHOT,
 } from '@/components/marketing/editorial/content';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
+import { GUIDE_ROUTES } from '@/components/marketing/editorial/guide-types';
 import {
   buildHowItWorksStructuredData,
   createHowItWorksMetadata,
@@ -20,6 +20,7 @@ import { MarketingContainer, MarketingSectionGrid } from '@/components/marketing
 import { PreservesStrip } from '@/components/marketing/preserves-strip';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import heading from '@/components/marketing/public-heading.module.css';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
 
 export const metadata: Metadata = createHowItWorksMetadata();
@@ -29,7 +30,7 @@ export default function HowItWorksPage() {
 
   return (
     <main id="main" tabIndex={-1}>
-      <EditorialStructuredData data={buildHowItWorksStructuredData()} />
+      <StructuredDataScript data={buildHowItWorksStructuredData()} />
       <section data-how-it-works-hero className="border-b border-border">
         <MarketingContainer className="py-16 sm:py-24 lg:py-28">
           <div className="grid items-end gap-10 lg:grid-cols-[1.25fr_0.75fr]">
@@ -272,7 +273,7 @@ export default function HowItWorksPage() {
               <ArrowRight aria-hidden="true" className="size-4" />
             </Link>
             <p className="max-w-xs text-sm leading-6 text-fg-muted lg:text-right">
-              Free for up to 3 members · no card required ·{' '}
+              {CTA_MICROCOPY_LEAD}{' '}
               <Link
                 href="/pricing"
                 className="underline decoration-border-strong underline-offset-4 hover:decoration-fg"

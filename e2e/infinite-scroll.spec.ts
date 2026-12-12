@@ -36,26 +36,16 @@ test.describe('Infinite scroll collections', () => {
 
       const oldest = `${marker} moment 45`;
       const main = page.locator('#main');
-      for (let attempt = 0; attempt < 30; attempt += 1) {
-        // Scrolling triggers the observer. Clicking its transient sentinel races
-        // automatic loading, which can remove the button before the click lands.
+      const endOfHistory = page.getByRole('status').filter({ hasText: /^No older activity$/ });
+      // Scrolling triggers the observer. Clicking its transient sentinel races
+      // automatic loading, which can remove the button before the click lands.
+      await expect(async () => {
         await main.evaluate((node) => {
           node.scrollTo({ top: node.scrollHeight });
         });
-        if (
-          (await page.getByText(oldest).isVisible()) &&
-          (await page
-            .getByRole('status')
-            .filter({ hasText: /^No older activity$/ })
-            .isVisible())
-        )
-          break;
-        await page.waitForTimeout(400);
-      }
-      await expect(page.getByText(oldest)).toBeVisible();
-      await expect(
-        page.getByRole('status').filter({ hasText: /^No older activity$/ }),
-      ).toBeVisible();
+        await expect(page.getByText(oldest)).toBeVisible({ timeout: 400 });
+        await expect(endOfHistory).toBeVisible({ timeout: 400 });
+      }).toPass({ timeout: 15_000 });
       await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0);
     } finally {
       await page.context().close();

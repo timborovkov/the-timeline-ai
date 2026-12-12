@@ -3,12 +3,12 @@ import * as integrationsLib from '@timeline/shared/integrations';
 import {
   githubHistoryCursorSchema,
   historyResource,
-  supportsTeamHistory,
 } from '@timeline/shared/integrations/github-history';
+import { supportsTeamHistory } from '@timeline/shared/integrations/provider-descriptors';
 import { withTeam } from '@timeline/shared/team-scope';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
-import { visibleConnectionAttentionStats } from '@/app/app/team/integrations/connection-attention';
+import { visibleConnectionAttentionStats } from '@/app/app/connections/connection-attention';
 import type { ConnectedIntegrations } from '@/components/integrations/connected';
 import type { IngestWebhookRow } from '@/components/integrations/ingest-webhooks';
 import type { TeamSourcesUi } from '@/components/integrations/provider-connections';
@@ -57,10 +57,6 @@ function ingestWebhookListFromRows(
   return Array.from(webhookMap.values());
 }
 
-export function needsAttention(row: ConnectedIntegrationUiRow) {
-  return row.attention.length > 0 || Boolean(row.lastError) || Boolean(row.healthPause);
-}
-
 export async function loadIntegrationsPageModel(input: { teamId: string; userId: string }) {
   const scope = withTeam(db, input.teamId, input.userId);
   const [
@@ -102,7 +98,7 @@ export async function loadIntegrationsPageModel(input: { teamId: string; userId:
           .where(inArray(users.id, userIds))
       : [];
   const memberUserMap = new Map(memberUsers.map((u) => [u.id, u] as const));
-  const nativeCatalog = integrationsLib.listAvailableProviders();
+  const nativeCatalog = integrationsLib.listProviderCatalog();
   const ingestWebhookList = ingestWebhookListFromRows(ingestWebhookRows);
   const [selectionLists, syncPauseEntries, recoveryStates] = await Promise.all([
     Promise.all(

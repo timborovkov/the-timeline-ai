@@ -1,14 +1,10 @@
-import { withTeam } from '@timeline/shared/team-scope';
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
 
 import { Breadcrumb } from '@/components/breadcrumb';
 import { ConnectAgentScreen } from '@/components/connect-agent/connect-agent-screen';
 import { PageHeader } from '@/components/page-header';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { AGENT_MEMORY_WEBHOOK_NAME, mcpServerUrl } from '@/lib/connect-agent-content';
-import { db } from '@/lib/db';
 import { displayInboundEmail } from '@/lib/hub-status';
 import { appUrl, getSiteUrl } from '@/lib/site-url';
 
@@ -30,12 +26,7 @@ export default async function ConnectAgentPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { session, active, scope } = await requirePageScope();
   const [role, params, grants, team] = await Promise.all([
     scope.requireMembership(),
     searchParams,

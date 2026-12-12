@@ -2,31 +2,19 @@ import { expect, vi } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import DailyUpdatesGuidePage from '@/app/guides/automate-daily-team-updates-in-slack/page';
-import SentryIncidentGuidePage from '@/app/guides/connect-sentry-incidents-to-releases-discussions-and-fixes/page';
-import DecisionLogGuidePage from '@/app/guides/decision-log-template/page';
-import GranolaTeamContextGuidePage from '@/app/guides/granola-meeting-notes-with-slack-email-and-project-updates/page';
+import GuideRoutePage, { generateStaticParams } from '@/app/guides/[slug]/page';
 import GuidesPage from '@/app/guides/page';
-import SlackAndDriveGuidePage from '@/app/guides/search-slack-and-google-drive-together/page';
-import ClaudeCodeMemoryGuidePage from '@/app/guides/shared-team-memory-for-claude-code/page';
-import ProjectHandoverGuidePage from '@/app/guides/software-project-handover-checklist-template/page';
-import SlackSummariesGuidePage from '@/app/guides/summarize-slack-channels/page';
-import TelegramSummaryBotGuidePage from '@/app/guides/telegram-summary-bot-for-work-groups/page';
-import TelegramVsSlackGuidePage from '@/app/guides/telegram-vs-slack-for-work/page';
-import ActionItemsGuidePage from '@/app/guides/track-action-items-meetings-slack-email/page';
-import WeeklyEngineeringUpdatesGuidePage from '@/app/guides/weekly-engineering-updates-from-slack-linear-and-github/page';
-import CompanyBrainGuidePage from '@/app/guides/what-is-a-company-brain/page';
 import {
   EDITORIAL_GUIDES,
   findEditorialGuideByRoute,
-  GUIDE_ROUTES,
   GUIDE_SOURCE_SECTION_INTRO,
   GUIDE_SOURCE_SECTION_TITLE,
   guideHasSourceCards,
 } from '@/components/marketing/editorial/content';
 import { EditorialShell } from '@/components/marketing/editorial/editorial-shell';
-import { findEditorialPublicDocument } from '@/components/marketing/editorial/public-documents';
+import { GUIDE_ROUTES } from '@/components/marketing/editorial/guide-types';
 import { moreList } from '@/components/marketing/editorial-more';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 const route = { pathname: '/how-it-works' };
 await vi.mock(
   import.meta.resolve('next/navigation'),
@@ -34,49 +22,13 @@ await vi.mock(
   () => import('next/navigation'),
 );
 
-const GUIDE_PAGES = [
-  {
-    guide: findEditorialGuideByRoute(GUIDE_ROUTES.granolaTeamContext),
-    Page: GranolaTeamContextGuidePage,
-  },
-  { guide: findEditorialGuideByRoute(GUIDE_ROUTES.dailyUpdates), Page: DailyUpdatesGuidePage },
-  { guide: findEditorialGuideByRoute(GUIDE_ROUTES.actionItems), Page: ActionItemsGuidePage },
-  {
-    guide: findEditorialGuideByRoute(GUIDE_ROUTES.projectHandover),
-    Page: ProjectHandoverGuidePage,
-  },
-  { guide: findEditorialGuideByRoute(GUIDE_ROUTES.slackSummaries), Page: SlackSummariesGuidePage },
-  {
-    guide: findEditorialGuideByRoute(GUIDE_ROUTES.telegramSummaryBot),
-    Page: TelegramSummaryBotGuidePage,
-  },
-  {
-    guide: findEditorialGuideByRoute(GUIDE_ROUTES.telegramVsSlack),
-    Page: TelegramVsSlackGuidePage,
-  },
-  {
-    guide: findEditorialGuideByRoute(GUIDE_ROUTES.slackAndDrive),
-    Page: SlackAndDriveGuidePage,
-  },
-  {
-    guide: findEditorialGuideByRoute(GUIDE_ROUTES.weeklyEngineeringUpdates),
-    Page: WeeklyEngineeringUpdatesGuidePage,
-  },
-  {
-    guide: findEditorialGuideByRoute(GUIDE_ROUTES.sentryReleaseIncidents),
-    Page: SentryIncidentGuidePage,
-  },
-  { guide: findEditorialGuideByRoute(GUIDE_ROUTES.decisionLog), Page: DecisionLogGuidePage },
-  { guide: findEditorialGuideByRoute(GUIDE_ROUTES.companyBrain), Page: CompanyBrainGuidePage },
-  {
-    guide: findEditorialGuideByRoute(GUIDE_ROUTES.claudeCodeMemory),
-    Page: ClaudeCodeMemoryGuidePage,
-  },
-] as const;
+async function renderGuide(slug: string) {
+  return renderToStaticMarkup(await GuideRoutePage({ params: Promise.resolve({ slug }) }));
+}
 
 describe('how-it-works and guide routes', () => {
-  it('shows Granola sharing, activation and history instructions in the walkthrough', () => {
-    const html = renderToStaticMarkup(<GranolaTeamContextGuidePage />);
+  it('shows Granola sharing, activation and history instructions in the walkthrough', async () => {
+    const html = await renderGuide(findEditorialGuideByRoute(GUIDE_ROUTES.granolaTeamContext).slug);
     expect(html).toContain('Last 30 days');
     expect(html).toContain('workspace admin activate');
     expect(html).toContain('creation date at activation');
@@ -84,11 +36,12 @@ describe('how-it-works and guide routes', () => {
     expect(html).toContain('href="/integrations/granola#setup"');
   });
 
-  it('covers every current editorial guide', () => {
-    expect(GUIDE_PAGES).toHaveLength(EDITORIAL_GUIDES.length);
-    expect([...GUIDE_PAGES.map((entry) => entry.guide.route)].sort()).toEqual(
-      [...EDITORIAL_GUIDES.map((guide) => guide.route)].sort(),
-    );
+  it('serves every current editorial guide from its canonical route', () => {
+    expect(
+      generateStaticParams()
+        .map(({ slug }) => `/guides/${slug}`)
+        .sort(),
+    ).toEqual([...EDITORIAL_GUIDES.map((guide) => guide.route)].sort());
   });
 
   it('renders a server-readable guides directory with all reviewed walkthroughs', () => {
@@ -96,7 +49,7 @@ describe('how-it-works and guide routes', () => {
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html.match(/<article\b/g)).toHaveLength(EDITORIAL_GUIDES.length);
     for (const guide of EDITORIAL_GUIDES) {
-      const reviewed = findEditorialPublicDocument(guide.route).dates.reviewed;
+      const reviewed = PUBLIC_DOCUMENT_REGISTRY.require(guide.route).dates.reviewed;
       expect(html).toContain(`dateTime="${reviewed}"`);
     }
     expect(html).not.toContain('type="search"');
@@ -107,10 +60,10 @@ describe('how-it-works and guide routes', () => {
     }
   });
 
-  it.each(GUIDE_PAGES)(
+  it.each(EDITORIAL_GUIDES.map((guide) => ({ guide })))(
     'renders $guide.route as a substantial answer-first article',
-    ({ guide, Page }) => {
-      const html = renderToStaticMarkup(<Page />);
+    async ({ guide }) => {
+      const html = await renderGuide(guide.slug);
 
       expect(html.match(/<h1\b/g)).toHaveLength(1);
       expect(html).toContain(guide.title);

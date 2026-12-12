@@ -12,14 +12,13 @@ import {
   LEGAL_SERVICE_URL,
   TERMS_VERSION,
 } from '@/lib/legal-versions';
-import { publicMetadata } from '@/lib/public-metadata';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 import { PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS } from '@/lib/trust-claims';
 
-export const metadata: Metadata = publicMetadata({
-  title: 'Terms of Use',
-  description: 'Terms information for access to and use of The Timeline.',
-  path: '/terms',
-});
+export const metadata: Metadata = metadataForPublicDocument(
+  PUBLIC_DOCUMENT_REGISTRY.require('/terms'),
+);
 
 export const dynamic = 'force-dynamic';
 
