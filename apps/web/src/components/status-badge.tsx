@@ -1,30 +1,29 @@
+import { statusTone } from '@/components/collections/collection-status-tone';
 import { Badge } from '@/components/ui/badge';
 import { statusLabel } from '@/lib/status-labels';
 import { cn } from '@/lib/utils';
 
-type StatusTone = 'neutral' | 'attention' | 'danger';
+type BadgeTone = 'neutral' | 'attention' | 'danger';
 
-const DANGER = new Set(['blocked', 'failed', 'overdue']);
-const ATTENTION = new Set(['needs_attention', 'pending', 'processing']);
-
-function statusTone(status: string): StatusTone {
-  const normalized = status.trim().toLowerCase();
-  if (DANGER.has(normalized)) return 'danger';
-  if (ATTENTION.has(normalized)) return 'attention';
+/** Badges only distinguish danger and in-flight states; finished states stay quiet. */
+function badgeTone(status: string): BadgeTone {
+  const tone = statusTone(status);
+  if (tone === 'danger') return 'danger';
+  if (tone === 'progress' || tone === 'review') return 'attention';
   return 'neutral';
 }
 
 interface StatusBadgeProps {
   status: string;
   label?: string;
-  tone?: StatusTone;
+  tone?: BadgeTone;
   className?: string;
 }
 
 export function StatusBadge({
   status,
   label,
-  tone = statusTone(status),
+  tone = badgeTone(status),
   className,
 }: StatusBadgeProps) {
   return (

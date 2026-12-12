@@ -1,10 +1,12 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { DEFAULT_GITHUB_HISTORY_DAYS } from '@timeline/shared/integrations/github-history';
 import {
-  DEFAULT_GITHUB_HISTORY_DAYS,
   supportsTeamHistory,
-} from '@timeline/shared/integrations/github-history';
+  usesApiKeyAuthentication,
+} from '@timeline/shared/integrations/provider-descriptors';
+import { nativeProviderLabel } from '@timeline/shared/integrations/provider-labels';
 import { ChevronRight, ExternalLink, Plug, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import {
@@ -38,7 +40,7 @@ import { readJson } from '@/lib/api-response';
 import { isGoogleDriveProviderId } from '@/lib/google-drive-limited-use';
 import { notifyAction } from '@/lib/notify';
 import { queryKeys } from '@/lib/query-keys';
-import { groupResourcesByKind, providerLabel, shareDisplayName } from '@/lib/resource-labels';
+import { groupResourcesByKind, shareDisplayName } from '@/lib/resource-labels';
 import { connectionErrorMessage } from '@/lib/ux-errors';
 
 interface ProviderResource {
@@ -765,14 +767,14 @@ function ConnectionSourcesPanel({
   return (
     <section
       className="rounded-md border border-border"
-      aria-label={`${providerLabel(connection.provider)} account ${connection.displayName}`}
+      aria-label={`${nativeProviderLabel(connection.provider)} account ${connection.displayName}`}
     >
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <div className="min-w-0 flex-1">
           <PersonalConnectionHeader connection={connection} />
         </div>
         <ConnectionReconnectControls
-          apiKey={connection.provider === 'granola'}
+          apiKey={usesApiKeyAuthentication(connection.provider)}
           lastError={connection.lastError}
           busy={busy}
           onReconnect={onReconnect}
@@ -784,7 +786,9 @@ function ConnectionSourcesPanel({
         />
         <PersonalConnectionToolbar
           onReconnect={
-            connection.lastError || connection.provider === 'granola' ? undefined : onReconnect
+            connection.lastError || usesApiKeyAuthentication(connection.provider)
+              ? undefined
+              : onReconnect
           }
           busy={busy}
           isSourcesLoading={picker.isLoading}

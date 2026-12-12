@@ -2,13 +2,9 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import { COMPARE_HUB, COMPARE_PAGES } from '@/components/marketing/compare/content';
-import {
-  COMPARE_PUBLIC_DOCUMENTS,
-  findCompareHubDocument,
-  findComparePublicDocument,
-} from '@/components/marketing/compare/public-documents';
+import { COMPARE_PUBLIC_DOCUMENTS } from '@/components/marketing/compare/public-documents';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
-import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 
 const SITE_URL = 'https://thetimeline.cc';
@@ -19,15 +15,13 @@ describe('compare public documents', () => {
       COMPARE_HUB.route,
       ...COMPARE_PAGES.map((page) => page.route),
     ]);
-    expect(PUBLIC_DOCUMENT_REGISTRY.get(COMPARE_HUB.route)).toBe(findCompareHubDocument());
 
     const sitemapUrls = buildPublicSitemap(PUBLIC_DOCUMENT_REGISTRY, SITE_URL).map(
       (entry) => entry.url,
     );
     expect(sitemapUrls).toContain(`${SITE_URL}${COMPARE_HUB.route}`);
     for (const page of COMPARE_PAGES) {
-      const document = findComparePublicDocument(page);
-      expect(PUBLIC_DOCUMENT_REGISTRY.get(page.route)).toBe(document);
+      const document = PUBLIC_DOCUMENT_REGISTRY.require(page.route);
       expect(document.title).toBe(page.seoTitle);
       expect(document.description).toBe(page.seoDescription);
       expect(sitemapUrls).toContain(`${SITE_URL}${page.route}`);

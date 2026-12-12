@@ -60,17 +60,11 @@ export interface ConnectorContent {
   faqs: readonly ConnectorFaq[];
   related: readonly ConnectorSlug[];
   screenshot?: MarketingScreenshotSlot;
-}
-
-export interface ConnectorRouteSummary {
-  path: `/integrations/${ConnectorSlug}`;
-  slug: ConnectorSlug;
-  providerId: NativeProviderId;
-  name: string;
-  capability: 'native';
-  indexable: true;
-  lastReviewed: string;
-  description: string;
+  /** Advice on when to start with Timeline and when the provider alone is enough. */
+  guidance?: {
+    gettingStarted: string;
+    whenAloneBetter: string;
+  };
 }
 
 // Shared default for connectors last checked together. Drive lastReviewed is
@@ -403,6 +397,12 @@ export const CONNECTORS: readonly ConnectorContent[] = [
           'Linear explains the plan and issue movement; GitHub provides implementation, review, CI, and release evidence. Timeline can answer across both without flattening their roles.',
       },
     ],
+    guidance: {
+      gettingStarted:
+        'Connect Linear, select a team, and ask an admin to activate its source. Add the project conversation to understand the context around issue changes.',
+      whenAloneBetter:
+        'Stay in Linear alone when issue tracking is the whole job: boards, cycles, assignees and workflow. The Timeline is the conversation and cross-tool record around that work, not a second issue tracker.',
+    },
     related: ['github', 'slack', 'google-drive'],
   },
   {
@@ -837,22 +837,14 @@ export const CONNECTORS: readonly ConnectorContent[] = [
           'Review the proposed company match and link it once. Subsequent imports reuse the confirmed identity.',
       },
     ],
+    guidance: {
+      gettingStarted:
+        'You may not need to import every pipeline. Start with the one your team reviews together.',
+      whenAloneBetter: 'Stay in HubSpot alone when you only need to maintain the CRM pipeline.',
+    },
     related: ['github', 'linear', 'monday'],
   },
 ] as const;
-
-export const INDEXABLE_CONNECTOR_ROUTES: readonly ConnectorRouteSummary[] = CONNECTORS.map(
-  (connector) => ({
-    path: `/integrations/${connector.slug}`,
-    slug: connector.slug,
-    providerId: connector.providerId,
-    name: connector.name,
-    capability: 'native',
-    indexable: true,
-    lastReviewed: connector.lastReviewed,
-    description: connector.seoDescription,
-  }),
-);
 
 export function findConnector(slug: string): ConnectorContent | undefined {
   return CONNECTORS.find((connector) => connector.slug === slug);
@@ -861,5 +853,3 @@ export function findConnector(slug: string): ConnectorContent | undefined {
 export function findConnectorByName(name: string): ConnectorContent | undefined {
   return CONNECTORS.find((connector) => connector.name === name);
 }
-
-export const CONNECTOR_SLUGS = CONNECTORS.map((connector) => connector.slug);

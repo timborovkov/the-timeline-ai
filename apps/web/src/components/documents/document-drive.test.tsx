@@ -43,11 +43,11 @@ await vi.mock(
   () => import('@/lib/notify'),
 );
 await vi.mock(
-  import.meta.resolve('@/lib/use-paginated-queries'),
+  import.meta.resolve('@/hooks/use-paginated-queries'),
   () => ({
     useDocumentListQuery: fakes.useDocumentListQuery,
   }),
-  () => import('@/lib/use-paginated-queries'),
+  () => import('@/hooks/use-paginated-queries'),
 );
 await vi.mock(
   import.meta.resolve('@/app/actions/documents'),

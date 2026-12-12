@@ -1,9 +1,9 @@
+import type { WorkFilterState } from '@timeline/shared/work-filters';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 import type { PropsWithChildren } from 'react';
 
-import type { WorkFilterState } from '@/lib/work-filters';
 // Test environment: happy-dom
 
 const fakes = vi.hoisted(() => ({

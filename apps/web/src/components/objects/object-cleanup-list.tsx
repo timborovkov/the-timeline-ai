@@ -36,22 +36,16 @@ import { ItemActionGroup } from '@/components/ui/item-actions';
 import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
 import { displayText } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
+import { capitalizeLabel } from '@/lib/humanize';
 import { toDateOrNull } from '@/lib/iso-timestamp';
 import { notifyAction } from '@/lib/notify';
 import { MAX_OBJECT_MERGE_SELECTION, objectMergeHref } from '@/lib/object-merge';
-import { statusOptionsForType } from '@/lib/object-status-options';
+import { displayStatusForType, statusOptionsForType } from '@/lib/object-status-options';
 import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
+import { EMPTY_FILTER_PARAMS, filterParamsKey } from '@/lib/work-href';
 
 type PinnableObjectRow = objects.ObjectRow & { pinned?: boolean };
-const EMPTY_FILTER_PARAMS: Record<string, string> = {};
-
-function objectFilterKey(filterParams: Record<string, string>): string {
-  return Object.entries(filterParams)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, value]) => `${key}=${value}`)
-    .join('&');
-}
 
 interface Props {
   rows: PinnableObjectRow[];
@@ -144,7 +138,7 @@ export function ObjectCleanupList({
   const timezone = useWorkspaceTimezone();
   const router = useRouter();
   const dialog = useAppDialog();
-  const paginationKey = objectFilterKey(filterParams);
+  const paginationKey = filterParamsKey(filterParams);
   const [
     { selecting, selected, archivedIds, appendedRows, cursor, paginationKey: loadedKey, loadError },
     dispatchCleanupList,
@@ -404,10 +398,6 @@ function objectFieldLabel(key: ObjectEditableKey): string {
   return key;
 }
 
-function capitalizeLabel(value: string): string {
-  return value.slice(0, 1).toUpperCase() + value.slice(1);
-}
-
 function sameObjectFieldValue(left: ObjectEditableValue, right: ObjectEditableValue): boolean {
   if (left instanceof Date || right instanceof Date) {
     return (
@@ -450,7 +440,7 @@ function ObjectCollectionItem({
       : serverValue;
   }
 
-  const status = String(effectiveValue('status'));
+  const status = displayStatusForType(object.type, String(effectiveValue('status')));
   const priority = effectiveValue('priority') as number | null;
   const dueAt = effectiveValue('dueAt') as Date | null;
 

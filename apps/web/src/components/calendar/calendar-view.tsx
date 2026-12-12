@@ -7,7 +7,7 @@ import type {
   CalendarShowAs,
 } from '@timeline/shared/calendar/contract';
 import {
-  assertValidTimezone,
+  timezoneOrUtc,
   isoWeekYear,
   localDateSpanToUtcRange,
   startOfIsoWeek,
@@ -80,12 +80,12 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
+import { useSaveIndicator } from '@/hooks/use-save-indicator';
 import { chatViewLabel } from '@/lib/chat-view';
 import { formatDisplayDateParts } from '@/lib/display-dates';
 import { notifyAction } from '@/lib/notify';
 import { formatDisplayNumber } from '@/lib/regional-format';
 import { statusLabel } from '@/lib/status-labels';
-import type { SaveState } from '@/lib/utils';
 
 type CalendarViewMode = 'month' | 'week' | 'day';
 
@@ -147,7 +147,6 @@ interface CalendarUiState {
   open: boolean;
   error: string | null;
   surfaceError: string | null;
-  saveState: SaveState;
 }
 
 type CalendarUiAction = Partial<CalendarUiState> | ((state: CalendarUiState) => CalendarUiState);
@@ -190,7 +189,6 @@ function initCalendarUiState({
     open: false,
     error: null,
     surfaceError: null,
-    saveState: 'idle',
   };
 }
 
@@ -267,10 +265,10 @@ function formatEventRange(
   const { locale } = region;
   if (event.allDay) {
     const start = Temporal.Instant.from(event.startAt)
-      .toZonedDateTimeISO(assertValidTimezone(event.timezone))
+      .toZonedDateTimeISO(timezoneOrUtc(event.timezone))
       .toPlainDate();
     const end = Temporal.Instant.from(event.endAt)
-      .toZonedDateTimeISO(assertValidTimezone(event.timezone))
+      .toZonedDateTimeISO(timezoneOrUtc(event.timezone))
       .toPlainDate()
       .subtract({ days: 1 });
     return Temporal.PlainDate.compare(start, end) === 0
@@ -286,7 +284,7 @@ function eventTouchesDate(
   date: Temporal.PlainDate,
   timezone: string,
 ): boolean {
-  const displayTimezone = event.allDay ? assertValidTimezone(event.timezone) : timezone;
+  const displayTimezone = event.allDay ? timezoneOrUtc(event.timezone) : timezone;
   const startInstant = Temporal.Instant.from(event.startAt);
   const endInstant = Temporal.Instant.from(event.endAt);
   if (Temporal.Instant.compare(endInstant, startInstant) <= 0) return false;
@@ -313,7 +311,7 @@ function blankDraft(
     rrule: '',
     recurrenceEditMode: 'series',
     allDay: true,
-    timezone: assertValidTimezone(timezone),
+    timezone: timezoneOrUtc(timezone),
     startDate: isoDate(anchor),
     endDate: isoDate(anchor),
     startDateTime: `${isoDate(anchor)}T09:00`,
@@ -322,7 +320,7 @@ function blankDraft(
 }
 
 function draftFromEvent(event: CalendarEvent, timezone: string): Draft {
-  const displayTimezone = event.allDay ? assertValidTimezone(event.timezone) : timezone;
+  const displayTimezone = event.allDay ? timezoneOrUtc(event.timezone) : timezone;
   const start = eventLocalStart(event, displayTimezone);
   const end = eventLocalEnd(event, displayTimezone);
   return {
@@ -396,13 +394,13 @@ function useCalendarViewModel({
     calendarOverlayReducer,
     EMPTY_CALENDAR_OVERLAY,
   );
-  const [{ editing, draft, open, error, surfaceError, saveState }, dispatchCalendarUi] = useReducer(
+  const [{ editing, draft, open, error, surfaceError }, dispatchCalendarUi] = useReducer(
     calendarUiReducer,
     { anchor, timezone, defaultVisibility, defaultVisibilityUserIds },
     initCalendarUiState,
   );
   const [pending, startTransition] = useTransition();
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { saveState, markSaving, markSettled } = useSaveIndicator();
   const titleInputRef = useRef<HTMLInputElement>(null);
   const dialogContextRef = useRef(0);
   const openedFocusRef = useRef<string | null>(null);
@@ -443,12 +441,6 @@ function useCalendarViewModel({
   useLayoutEffect(() => {
     eventListParamsRef.current = eventListDisplayParams;
   }, [eventListDisplayParams]);
-
-  useEffect(() => {
-    return () => {
-      if (savedTimer.current) clearTimeout(savedTimer.current);
-    };
-  }, []);
 
   useEffect(() => {
     const signature = calendarEventsSignature([...events, ...eventListEvents]);
@@ -650,8 +642,8 @@ function useCalendarViewModel({
         linkedObjects: editing?.linkedObjects ?? [],
       };
       dispatchCalendarUi({ surfaceError: null });
-      if (savedTimer.current) clearTimeout(savedTimer.current);
-      dispatchCalendarUi({ saveState: 'saving', open: false });
+      markSaving();
+      dispatchCalendarUi({ open: false });
       dispatchEventOverlay({ type: 'upsert', event: optimisticEvent });
       const result = await notifyAction({
         id: editing ? `calendar:${editing.id}` : 'calendar:create',
@@ -702,7 +694,7 @@ function useCalendarViewModel({
         } else {
           dispatchEventOverlay({ type: 'discard', id: optimisticId });
         }
-        dispatchCalendarUi({ saveState: 'idle' });
+        markSettled(false);
         if (dialogContextRef.current === saveDialogContext) {
           dispatchCalendarUi({ open: true });
         }
@@ -717,11 +709,8 @@ function useCalendarViewModel({
           event: { ...optimisticEvent, id: savedId },
         });
       }
-      dispatchCalendarUi({ saveState: 'saved' });
+      markSettled(true);
       router.refresh();
-      savedTimer.current = setTimeout(() => {
-        dispatchCalendarUi({ saveState: 'idle' });
-      }, 1600);
     });
   }
 

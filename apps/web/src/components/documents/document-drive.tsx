@@ -27,6 +27,7 @@ import {
   type ReactNode,
   type RefObject,
   type SetStateAction,
+  useEffect,
   useId,
   useState,
   useMemo,
@@ -54,12 +55,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ItemActionGroup } from '@/components/ui/item-actions';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
+import { useDocumentListQuery } from '@/hooks/use-paginated-queries';
 import { formatDisplayDate } from '@/lib/display-dates';
 import type { DocumentListPage } from '@/lib/document-list';
 import { notifyAction } from '@/lib/notify';
 import { queryKeys } from '@/lib/query-keys';
 import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
-import { useDocumentListQuery } from '@/lib/use-paginated-queries';
 
 interface FolderItem {
   id: string;
@@ -258,6 +259,15 @@ function useDocumentDriveFileActions({
   router: ReturnType<typeof useRouter>;
   dispatchDriveUi: Dispatch<DriveUiAction>;
 }) {
+  const failedUploadTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = failedUploadTimers.current;
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+
   function updateUpload(id: string, patch: Partial<UploadState>): void {
     dispatchDriveUi({ type: 'update-upload', id, patch });
   }
@@ -268,9 +278,11 @@ function useDocumentDriveFileActions({
 
   function failUpload(id: string, message: string): void {
     updateUpload(id, { phase: 'failed', error: message });
-    window.setTimeout(() => {
+    const timer = setTimeout(() => {
+      failedUploadTimers.current.delete(timer);
       clearUpload(id);
     }, 8000);
+    failedUploadTimers.current.add(timer);
   }
 
   function addOptimisticDocument(document: DocumentItem): void {

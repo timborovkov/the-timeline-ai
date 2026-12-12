@@ -1,6 +1,6 @@
 import { FAQ_ENTRIES, FAQ_GROUPS, FAQ_HUB } from '@/components/marketing/faq/content';
-import type { PublicDocument } from '@/lib/public-site';
 import { definePublicDocuments } from '@/lib/public-site/registry';
+import type { PublicDocument } from '@/lib/public-site/types';
 
 export const FAQ_PUBLIC_DOCUMENTS = definePublicDocuments('faq', [
   {
@@ -12,6 +12,7 @@ export const FAQ_PUBLIC_DOCUMENTS = definePublicDocuments('faq', [
     dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'monthly', priority: 0.6 },
+    socialCard: { label: 'Questions' },
     structuredData: [
       { type: 'web-page' },
       {
@@ -45,9 +46,3 @@ export const FAQ_PUBLIC_DOCUMENTS = definePublicDocuments('faq', [
     },
   } satisfies PublicDocument,
 ]);
-
-export function findFaqPublicDocument(): PublicDocument {
-  const document = FAQ_PUBLIC_DOCUMENTS.documents[0];
-  if (!document) throw new Error('The public document registry is missing the FAQ hub');
-  return document;
-}

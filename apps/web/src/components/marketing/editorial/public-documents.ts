@@ -4,7 +4,6 @@ import {
   EDITORIAL_PUBLICATION_NAME,
   HOW_IT_WORKS_ROUTE,
   GUIDES_ROUTE,
-  type GuideRoute,
 } from '@/components/marketing/editorial/content';
 import { moreLinkText } from '@/components/marketing/editorial-more';
 import { FEATURE_GROUPS } from '@/components/marketing/features-content';
@@ -27,6 +26,7 @@ const howItWorksDocument = {
   dates: { modified: HOW_IT_WORKS_REVIEW_DATE, reviewed: HOW_IT_WORKS_REVIEW_DATE },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'weekly', priority: 0.8 },
+  socialCard: { label: 'How it works' },
   structuredData: [
     { type: 'collection-page' },
     { type: 'faq', entries: EVIDENCE_FRESHNESS_FAQS },
@@ -72,11 +72,10 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
   title: guide.title,
   description: guide.summary,
   indexability: 'index',
-  dates: ['decision-log-template', 'telegram-vs-slack-for-work'].includes(guide.slug)
-    ? { modified: '2026-11-30', reviewed: '2026-11-30' }
-    : GUIDE_DATES,
+  dates: guide.dates ?? GUIDE_DATES,
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
+  socialCard: { label: 'Guide', ...guide.socialCard },
   structuredData: [
     { type: 'tech-article' },
     {
@@ -184,6 +183,7 @@ const guidesDocument = {
   dates: { modified: GUIDES_INDEX_REVIEW_DATE, reviewed: GUIDES_INDEX_REVIEW_DATE },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
+  socialCard: { label: 'Guides' },
   structuredData: [
     { type: 'collection-page' },
     {
@@ -216,13 +216,3 @@ export const EDITORIAL_PUBLIC_DOCUMENTS = definePublicDocuments('how-it-works', 
   guidesDocument,
   ...guideDocuments,
 ]);
-
-export function findEditorialPublicDocument(
-  route: typeof HOW_IT_WORKS_ROUTE | typeof GUIDES_ROUTE | GuideRoute,
-): PublicDocument {
-  const document = EDITORIAL_PUBLIC_DOCUMENTS.documents.find(
-    (candidate) => candidate.canonicalPath === route,
-  );
-  if (!document) throw new Error(`Editorial public document not found for route: ${route}`);
-  return document;
-}

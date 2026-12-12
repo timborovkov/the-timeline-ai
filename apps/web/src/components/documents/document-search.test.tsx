@@ -11,11 +11,11 @@ const fakes = vi.hoisted(() => ({
 }));
 
 await vi.mock(
-  import.meta.resolve('@/lib/use-paginated-queries'),
+  import.meta.resolve('@/hooks/use-paginated-queries'),
   () => ({
     useDocumentSearchQuery: fakes.useDocumentSearchQuery,
   }),
-  () => import('@/lib/use-paginated-queries'),
+  () => import('@/hooks/use-paginated-queries'),
 );
 await vi.mock(
   import.meta.resolve('@/components/collections/virtual-list'),

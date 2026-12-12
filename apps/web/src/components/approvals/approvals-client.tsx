@@ -46,8 +46,10 @@ import {
   formatDisplayDateTime,
 } from '@/lib/display-dates';
 import { evidenceSourceContextLabel, evidenceSourceLabel } from '@/lib/evidence-source-label';
+import { humanizeToken } from '@/lib/humanize';
 import { notifyAction } from '@/lib/notify';
 import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
+import { statusLabel } from '@/lib/status-labels';
 import { isActionableSuggestionStatus } from '@/lib/suggestion-status';
 
 function stableJson(value: unknown): string {
@@ -443,14 +445,6 @@ function payloadFieldLabel(key: string): string {
   return labels[key] ?? humanizeToken(key);
 }
 
-function humanizeToken(value: string): string {
-  const words = value
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[_-]+/g, ' ')
-    .trim();
-  return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : value;
-}
-
 function itemActionLabel(item: SuggestionItem): string {
   const operation =
     item.operation === 'archive_or_cancel'
@@ -495,18 +489,7 @@ function formatPayloadValue(key: string, value: unknown, region: RegionalFormat)
   if ((key === 'startAt' || key === 'endAt') && typeof value === 'string') {
     return formatDisplayDateTime(value, region);
   }
-  if (key === 'status' && typeof value === 'string') {
-    const labels: Record<string, string> = {
-      accepted: 'Accepted',
-      active: 'Active',
-      cancelled: 'Cancelled',
-      doing: 'In progress',
-      done: 'Done',
-      shipped: 'Shipped',
-      todo: 'To do',
-    };
-    return labels[value] ?? humanizeToken(value);
-  }
+  if (key === 'status' && typeof value === 'string') return statusLabel(value);
   if (TOKEN_PAYLOAD_FIELDS.has(key) && typeof value === 'string') return humanizeToken(value);
   if (typeof value === 'string') return value;
   if (typeof value === 'number') return formatDisplayNumber(value, region.locale);

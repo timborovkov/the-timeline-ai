@@ -1,5 +1,5 @@
 import {
-  WORKS_WITH_PAGE_TOOLS,
+  WORKS_WITH_TOOLS,
   worksWithStatusHeadings,
   type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
@@ -20,7 +20,7 @@ function worksWithCapability(tool: WorksWithTool): PublicCapabilityState {
 
 export const WORKS_WITH_PUBLIC_DOCUMENTS = definePublicDocuments(
   'works-with',
-  WORKS_WITH_PAGE_TOOLS.map((tool, index): PublicDocument => ({
+  WORKS_WITH_TOOLS.map((tool, index): PublicDocument => ({
     canonicalPath: tool.route,
     kind: 'product',
     title: tool.seoTitle,
@@ -32,6 +32,7 @@ export const WORKS_WITH_PUBLIC_DOCUMENTS = definePublicDocuments(
     },
     capability: worksWithCapability(tool),
     sitemap: { changeFrequency: 'monthly', priority: 0.7 },
+    socialCard: { label: 'Integrations' },
     structuredData: [
       { type: 'web-page' },
       {
@@ -69,13 +70,3 @@ export const WORKS_WITH_PUBLIC_DOCUMENTS = definePublicDocuments(
     },
   })),
 );
-
-export function findWorksWithPublicDocument(tool: WorksWithTool): PublicDocument {
-  const document = WORKS_WITH_PUBLIC_DOCUMENTS.documents.find(
-    (candidate) => candidate.canonicalPath === tool.route,
-  );
-  if (!document) {
-    throw new Error(`The public document registry is missing ${tool.route}`);
-  }
-  return document;
-}

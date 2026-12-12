@@ -1,4 +1,4 @@
-import type { EditorialGuide } from '@/components/marketing/editorial/content';
+import type { EditorialGuide } from '@/components/marketing/editorial/guide-types';
 
 export const GRANOLA_GUIDE: EditorialGuide = {
   slug: 'granola-meeting-notes-with-slack-email-and-project-updates',

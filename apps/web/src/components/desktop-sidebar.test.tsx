@@ -44,11 +44,11 @@ await vi.mock(
 );
 
 await vi.mock(
-  import.meta.resolve('@/components/team-switcher'),
+  import.meta.resolve('@/components/team/team-switcher'),
   () => ({
     TeamSwitcher: ({ variant }: { variant: string }) => <button type="button">{variant}</button>,
   }),
-  () => import('@/components/team-switcher'),
+  () => import('@/components/team/team-switcher'),
 );
 
 await vi.mock(

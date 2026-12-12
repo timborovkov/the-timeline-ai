@@ -32,6 +32,7 @@ import { MetadataDueDateEditor } from '@/components/collections/metadata-date-ed
 import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { LiveTaskCategoryBadge } from '@/components/tasks/task-category-badge';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { boardViewHref } from '@/lib/board-links';
 import { displayText } from '@/lib/display-dates';
 import { kanbanCollisionDetection } from '@/lib/kanban-collision';
@@ -39,8 +40,8 @@ import { kanbanKeyboardCoordinates } from '@/lib/kanban-keyboard';
 import { notifyAction } from '@/lib/notify';
 import { displayObjectTitle } from '@/lib/object-title';
 import { statusLabel } from '@/lib/status-labels';
-import { useReducedMotion } from '@/lib/use-reduced-motion';
 import { cn } from '@/lib/utils';
+import { EMPTY_FILTER_PARAMS } from '@/lib/work-href';
 
 interface Props {
   boardId: string;
@@ -51,7 +52,6 @@ interface Props {
   filterParams?: Record<string, string>;
 }
 
-const EMPTY_FILTER_PARAMS: Record<string, string> = {};
 const DRAG_INSTRUCTIONS: ScreenReaderInstructions = {
   draggable:
     'Press Space or Enter to pick up a card. Use the arrow keys to move it, then press Space or Enter again to drop it, or Escape to cancel. To change lane without dragging, open the card.',

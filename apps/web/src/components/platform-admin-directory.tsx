@@ -1,6 +1,7 @@
 import { FULL_MEMBER_ROLES } from '@timeline/db/contracts/workspace-access';
 import type { DirectoryOptions } from '@timeline/shared/platform-admin';
-import Link from 'next/link';
+
+import { OffsetPageNav } from '@/components/offset-pagination';
 
 export function AdminSearch({
   query,
@@ -114,11 +115,15 @@ export function AdminPagination({
     return `?${params}`;
   };
   return (
-    <nav aria-label="Pagination" className="flex items-center gap-4 text-sm">
-      {page > 1 && <Link href={href(page - 1)}>Previous</Link>}
-      <span>Page {page}</span>
-      {hasNext && <Link href={href(page + 1)}>Next</Link>}
-    </nav>
+    <OffsetPageNav
+      label="Pagination"
+      page={page}
+      hasNext={hasNext}
+      href={href}
+      previousLabel="Previous"
+      nextLabel="Next"
+      showPageNumber
+    />
   );
 }
 
