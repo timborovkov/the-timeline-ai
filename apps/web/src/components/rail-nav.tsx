@@ -77,17 +77,20 @@ export function RailNav({
                             ? 'flex h-9 w-full items-center gap-3 px-3 text-sm'
                             : 'grid size-9 place-items-center',
                           active
-                            ? 'bg-surface-2 font-medium text-signal'
-                            : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+                            ? 'bg-bg font-medium text-fg shadow-[0_0_0_1px_var(--border),0_1px_2px_oklch(0.35_0.04_95/0.08)]'
+                            : 'text-fg-muted hover:bg-surface-2/70 hover:text-fg',
                         )}
                       >
                         {active ? (
                           <span
                             aria-hidden="true"
-                            className="absolute start-0 top-1.5 h-6 w-0.5 bg-signal"
+                            className="absolute -start-px top-2.5 h-4 w-[3px] rounded-full bg-signal-bright"
                           />
                         ) : null}
-                        <Icon aria-hidden="true" className="size-4" />
+                        <Icon
+                          aria-hidden="true"
+                          className={cn('size-4', active && 'text-signal')}
+                        />
                         {expanded ? (
                           <span className="min-w-0 flex-1 truncate">{item.label}</span>
                         ) : null}
