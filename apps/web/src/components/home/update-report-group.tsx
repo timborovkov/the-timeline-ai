@@ -17,8 +17,8 @@ export function UpdateReportGroupList({ group }: { group: UpdateReportGroup }) {
   const Icon = icons[group.section];
   return (
     <section className="min-w-0">
-      <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
-        <Icon className="size-4 shrink-0 text-fg-muted" aria-hidden="true" />
+      <h3 className="flex items-center gap-2 text-xs font-medium text-fg-muted">
+        <Icon className="size-3.5 shrink-0 text-fg-dim" aria-hidden="true" />
         {updateSectionLabel(group.section)}
       </h3>
       <ul className="mt-2 divide-y divide-border">
@@ -37,7 +37,7 @@ export function UpdateReportGroupList({ group }: { group: UpdateReportGroup }) {
               ) : (
                 <Link
                   href={primary.href}
-                  className="text-sm leading-snug font-medium text-fg underline decoration-border-strong underline-offset-4 hover:decoration-signal"
+                  className="text-sm leading-snug font-medium text-fg underline-offset-4 hover:text-signal hover:underline"
                 >
                   {item.title}
                 </Link>
@@ -54,7 +54,7 @@ export function UpdateReportGroupList({ group }: { group: UpdateReportGroup }) {
                       key={link.href}
                       href={link.href}
                       aria-label={`Open ${link.label} evidence ${String(index + 1)} for ${item.title}`}
-                      className="text-xs font-medium text-fg-muted underline decoration-border-strong underline-offset-4 hover:text-fg hover:decoration-signal"
+                      className="rounded-full bg-surface px-2 py-0.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
                     >
                       {link.label}
                       {links.filter((source) => source.label === link.label).length > 1

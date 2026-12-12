@@ -56,7 +56,7 @@ export function HomeAskComposer({
         <HomeAskSourceHint sources={hasSources} />
       </Suspense>
       <div>
-        <div className="relative rounded-sm border border-border bg-surface focus-within:border-border-strong focus-within:ring-2 focus-within:ring-signal/40 focus-within:ring-offset-2 focus-within:ring-offset-bg">
+        <div className="relative rounded-lg border border-border bg-bg shadow-sheet transition-colors focus-within:border-border-strong focus-within:ring-2 focus-within:ring-signal/30">
           <label htmlFor="home-ask-prompt" className="sr-only">
             Question for Ask
           </label>
@@ -66,7 +66,7 @@ export function HomeAskComposer({
             type="text"
             value={prompt}
             maxLength={CHAT_HANDOFF_MAX_PROMPT_LENGTH}
-            className="h-12 w-full truncate rounded-sm bg-transparent pl-3 pr-12 text-base placeholder:text-fg-muted focus:outline-none sm:text-sm"
+            className="h-14 w-full truncate rounded-lg bg-transparent pl-4 pr-14 text-base placeholder:text-fg-dim focus:outline-none"
             placeholder="Ask the timeline…"
             aria-describedby={error ? 'home-ask-error' : undefined}
             aria-invalid={Boolean(error)}
@@ -84,7 +84,7 @@ export function HomeAskComposer({
             onClick={() => {
               submit();
             }}
-            className="absolute right-1 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-sm bg-signal text-signal-fg transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2"
+            className="absolute right-2 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-md bg-signal text-signal-fg transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2"
           >
             <Send aria-hidden="true" className="size-4" />
           </button>
@@ -134,7 +134,7 @@ function HomeAskSuggestions({
         <button
           key={suggestion}
           type="button"
-          className="min-h-9 rounded-sm border border-border px-3 py-1 text-left text-sm text-fg-muted transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-h-9 rounded-full bg-surface px-3.5 py-1 text-left text-sm text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => {
             onSelect(suggestion);
           }}

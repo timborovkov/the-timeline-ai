@@ -22,12 +22,12 @@ export function WorkspaceBrief({
   return (
     <section
       aria-labelledby="workspace-brief-heading"
-      className="@container overflow-hidden rounded-md border border-border bg-surface"
+      className="@container overflow-hidden rounded-lg border border-border bg-bg"
     >
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border bg-surface-2 px-4 py-4 sm:px-5">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 pt-5 pb-2 sm:px-6">
         <div className="flex items-center gap-3">
           <span
-            className="grid size-9 shrink-0 place-items-center rounded-sm border border-border-strong bg-bg"
+            className="grid size-9 shrink-0 place-items-center rounded-md bg-signal-soft"
             aria-hidden="true"
           >
             <Newspaper className="size-[18px] text-signal" />
@@ -55,18 +55,18 @@ export function WorkspaceBrief({
         </div>
         <Link
           href="/app/updates"
-          className="text-sm font-medium text-fg-muted underline decoration-border-strong underline-offset-4 hover:text-fg hover:decoration-signal"
+          className="text-sm font-medium text-fg-muted underline-offset-4 hover:text-fg hover:underline"
         >
           Manage updates
         </Link>
       </header>
       {billingPaused && (
-        <p className="border-b border-border px-4 py-3 text-sm text-fg-muted sm:px-5">
+        <p className="border-b border-border px-4 py-3 text-sm text-fg-muted sm:px-6">
           Workspace AI usage is paused. Updates that need a summary may be delayed.
         </p>
       )}
       {sourcesNeedAttention && (
-        <p className="border-b border-border px-4 py-3 text-sm text-fg-muted sm:px-5">
+        <p className="border-b border-border px-4 py-3 text-sm text-fg-muted sm:px-6">
           The brief may be incomplete.{' '}
           <Link href="/app/connections/sources" className="underline underline-offset-4">
             Review source connections
@@ -78,7 +78,7 @@ export function WorkspaceBrief({
           upcoming.length ? '@2xl:grid @2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]' : undefined
         }
       >
-        <div className="px-4 pt-4 pb-1 sm:px-5">
+        <div className="px-4 pt-4 pb-1 sm:px-6">
           {activity ? (
             <UpdateReportGroupList group={activity} />
           ) : (
@@ -92,7 +92,7 @@ export function WorkspaceBrief({
         {upcoming.length > 0 && (
           <aside
             aria-label="Coming up"
-            className="space-y-4 border-t border-border px-4 pt-4 pb-1 sm:px-5 @2xl:border-t-0 @2xl:border-l"
+            className="space-y-4 border-t border-border px-4 pt-4 pb-1 sm:px-6 @2xl:border-t-0 @2xl:border-l"
           >
             {upcoming.map((group) => (
               <UpdateReportGroupList key={group.section} group={group} />
@@ -100,10 +100,10 @@ export function WorkspaceBrief({
           </aside>
         )}
       </div>
-      <footer className="border-t border-border px-4 py-3 sm:px-5">
+      <footer className="border-t border-border px-4 py-3 sm:px-6">
         <Link
           href="/app/timeline"
-          className="text-sm font-medium text-fg underline decoration-border-strong underline-offset-4 hover:decoration-signal"
+          className="text-sm font-medium text-signal underline-offset-4 hover:underline"
         >
           View timeline
         </Link>
