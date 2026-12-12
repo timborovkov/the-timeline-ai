@@ -4,7 +4,6 @@ import { describe, it } from 'bun:test';
 import {
   CHAT_HANDOFF_MAX_AGE_MS,
   chatHandoffKey,
-  consumeChatHandoff,
   consumeChatHandoffEntry,
   storeChatHandoff,
   storeChatContextHandoff,
@@ -27,18 +26,21 @@ describe('chat handoff', () => {
     const storage = memoryStorage();
     storeChatHandoff(storage, 'team-a', '  What changed?  ', 1_000);
     expect(storage.values.has(chatHandoffKey('team-a'))).toBe(true);
-    expect(consumeChatHandoff(storage, 'team-a', 2_000)).toBe('What changed?');
-    expect(consumeChatHandoff(storage, 'team-a', 2_000)).toBeNull();
+    expect(consumeChatHandoffEntry(storage, 'team-a', 2_000)?.prompt ?? null).toBe('What changed?');
+    expect(consumeChatHandoffEntry(storage, 'team-a', 2_000)?.prompt ?? null).toBeNull();
   });
 
   it('deletes and rejects stale or malformed handoffs', () => {
     const storage = memoryStorage();
     storeChatHandoff(storage, 'team-a', 'Old prompt', 1_000);
-    expect(consumeChatHandoff(storage, 'team-a', 1_000 + CHAT_HANDOFF_MAX_AGE_MS + 1)).toBeNull();
+    expect(
+      consumeChatHandoffEntry(storage, 'team-a', 1_000 + CHAT_HANDOFF_MAX_AGE_MS + 1)?.prompt ??
+        null,
+    ).toBeNull();
     expect(storage.values.has(chatHandoffKey('team-a'))).toBe(false);
 
     storage.setItem(chatHandoffKey('team-a'), '{bad json');
-    expect(consumeChatHandoff(storage, 'team-a', 2_000)).toBeNull();
+    expect(consumeChatHandoffEntry(storage, 'team-a', 2_000)?.prompt ?? null).toBeNull();
   });
 
   it('validates empty and oversized prompts', () => {

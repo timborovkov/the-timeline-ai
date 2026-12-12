@@ -3,7 +3,6 @@ import { describe, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { EDITORIAL_GUIDES, HOW_IT_WORKS_ROUTE } from '@/components/marketing/editorial/content';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import {
   buildGuideStructuredData,
   buildGuidesStructuredData,
@@ -12,6 +11,7 @@ import {
   createGuideMetadata,
   createHowItWorksMetadata,
 } from '@/components/marketing/editorial/metadata';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 describe('editorial metadata', () => {
   it('publishes the guides collection with canonical metadata and all articles', () => {
     const metadata = createGuidesMetadata();
@@ -70,7 +70,7 @@ describe('editorial metadata', () => {
 
   it('builds CollectionPage and BreadcrumbList data for the publication', () => {
     const html = renderToStaticMarkup(
-      <EditorialStructuredData data={buildHowItWorksStructuredData()} />,
+      <StructuredDataScript data={buildHowItWorksStructuredData()} />,
     );
 
     expect(html).toContain('application/ld+json');
@@ -83,7 +83,7 @@ describe('editorial metadata', () => {
     'builds TechArticle, BreadcrumbList, and FAQ data for $route',
     (guide) => {
       const html = renderToStaticMarkup(
-        <EditorialStructuredData data={buildGuideStructuredData(guide)} />,
+        <StructuredDataScript data={buildGuideStructuredData(guide)} />,
       );
 
       expect(html).toContain('"@type":"TechArticle"');

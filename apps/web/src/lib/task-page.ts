@@ -1,8 +1,10 @@
 import type * as objects from '@timeline/shared/objects';
+import { TASK_OPEN_STATUSES_EXCLUDED } from '@timeline/shared/task-statuses';
 import { workspaceDueDateBoundaries } from '@timeline/shared/time';
 
 import { loadObjectRowsPage, type ObjectRowsPage } from '@/lib/object-page';
-import { TASK_BOARD_PAGE_SIZE, TASK_OPEN_STATUSES_EXCLUDED } from '@/lib/task-board-config';
+
+const TASK_BOARD_PAGE_SIZE = 80;
 
 export interface TaskObjectScope {
   listObjects(filter: objects.ObjectListFilter): Promise<objects.ObjectRow[]>;

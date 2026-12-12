@@ -1,5 +1,6 @@
 import { documents, documentVersions, type Db } from '@timeline/db';
 import { documentPresentation } from '@timeline/shared/documents/presentation';
+import { UUID_RE } from '@timeline/shared/identifiers';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
 export interface TimelineCapturedFile {
@@ -19,8 +20,6 @@ export interface TimelineCapturedFile {
     processingStatus: string;
   } | null;
 }
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function listTimelineCapturedFilesByEventId(input: {
   db: Db;

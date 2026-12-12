@@ -1,9 +1,10 @@
-import { LEGACY_COMPARE_REDIRECTS } from '@/components/marketing/compare/content';
 import { HOW_IT_WORKS_ROUTE } from '@/components/marketing/editorial/content';
 import { USE_CASE_ROUTES } from '@/components/marketing/use-cases/content';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
 import { llmsUrlReferences } from '@/lib/llms-url-references';
-import { buildPublicSitemap, PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { LEGACY_COMPARE_REDIRECTS } from '@/lib/public-site/redirects';
+import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 
 const LEGACY_REDIRECTS = {
   '/docs': '/help',
@@ -13,9 +14,7 @@ const LEGACY_REDIRECTS = {
   '/use-cases/work-record': '/how-it-works',
   '/use-cases/crm': USE_CASE_ROUTES.customerContext,
   '/solutions/crm-context-from-team-activity': USE_CASE_ROUTES.customerContext,
-  ...Object.fromEntries(
-    Object.entries(LEGACY_COMPARE_REDIRECTS).map(([slug, target]) => [`/compare/${slug}`, target]),
-  ),
+  ...LEGACY_COMPARE_REDIRECTS,
 };
 
 export async function checkPublicOrigin(

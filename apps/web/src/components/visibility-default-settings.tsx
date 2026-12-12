@@ -1,6 +1,7 @@
 'use client';
 
 import type { EventVisibility as Visibility } from '@timeline/db/contracts/workspace-access';
+import { EVENT_SOURCE_LABELS } from '@timeline/shared/integrations/provider-labels';
 import { useActionState, useId, useState } from 'react';
 
 import { setVisibilityDefaultAction } from '@/app/actions/visibility';
@@ -35,9 +36,9 @@ interface Member {
 const SOURCE_LABEL: Record<Source, string> = {
   team: 'Team fallback',
   web: 'Web capture',
-  telegram: 'Telegram',
-  slack: 'Slack',
-  email: 'Email',
+  telegram: EVENT_SOURCE_LABELS.telegram,
+  slack: EVENT_SOURCE_LABELS.slack,
+  email: EVENT_SOURCE_LABELS.email,
   document: 'Documents',
   meeting: 'Meetings',
   integration: 'Integrations',

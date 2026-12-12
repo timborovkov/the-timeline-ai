@@ -9,7 +9,6 @@ import { ObjectPeekPanel } from '@/components/objects/object-peek-panel';
 import { notifyAction } from '@/lib/notify';
 import { objectDetailHref } from '@/lib/object-links';
 import { statusOptionsForType } from '@/lib/object-status-options';
-import { TASK_STATUS_COLUMNS } from '@/lib/task-statuses';
 
 export function ObjectIndexPeek({
   detail,
@@ -53,11 +52,7 @@ export function ObjectIndexPeek({
         recentChanges={detail.recentChanges}
         initialPinned={pinned}
         currentUserId={userId}
-        columns={
-          detail.type === 'task'
-            ? [...TASK_STATUS_COLUMNS]
-            : statusOptionsForType(detail.type, detail.status)
-        }
+        columns={statusOptionsForType(detail.type, detail.status)}
         members={members}
         projects={projects}
         taskCategoriesEnabled={taskCategoriesEnabled}

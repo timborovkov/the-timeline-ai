@@ -1,19 +1,22 @@
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { PRODUCT_TOUR } from '@/components/marketing/product-tour/content';
 import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
-import { PRODUCT_TOUR_DOCUMENT } from '@/components/marketing/use-cases/public-documents';
-import { buildPublicStructuredData } from '@/lib/public-site';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
 export function ProductTourPage() {
   return (
     <main id="main" tabIndex={-1} data-product-tour>
-      <EditorialStructuredData
-        data={buildPublicStructuredData(PRODUCT_TOUR_DOCUMENT, getSiteUrl())}
+      <StructuredDataScript
+        data={buildPublicStructuredData(
+          PUBLIC_DOCUMENT_REGISTRY.require(PRODUCT_TOUR.route),
+          getSiteUrl(),
+        )}
       />
       <header className="border-b border-border">
         <MarketingContainer className="py-16 sm:py-24 lg:py-28">

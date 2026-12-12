@@ -171,6 +171,7 @@ await vi.mock(
     acceptAllSuggestionAction: vi.fn(),
     acceptSuggestionItemAction: vi.fn(),
     rejectSuggestionItemAction: vi.fn(),
+    undoAutomaticTaskUpdateAction: vi.fn(),
   }),
   () => import('@/app/actions/suggestions'),
 );

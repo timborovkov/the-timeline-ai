@@ -1,5 +1,6 @@
 'use client';
 import type * as objects from '@timeline/shared/objects/types';
+import { taskDisplayStatus } from '@timeline/shared/task-statuses';
 import { ArrowUpRight, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -25,7 +26,6 @@ import { isSchedulableObjectType } from '@/lib/due-dates';
 import { notifyAction } from '@/lib/notify';
 import { displayObjectTitle } from '@/lib/object-title';
 import { statusLabel } from '@/lib/status-labels';
-import { taskDisplayStatus } from '@/lib/task-statuses';
 interface TaskMemberOption {
   id: string;
   label: string;

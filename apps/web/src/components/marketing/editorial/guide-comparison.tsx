@@ -1,6 +1,6 @@
-import type { EditorialComparison } from '@/components/marketing/editorial/content';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import styles from '@/components/marketing/editorial/editorial.module.css';
+import type { EditorialComparison } from '@/components/marketing/editorial/guide-types';
 
 export function GuideComparison({ comparison }: { comparison: EditorialComparison }) {
   return (

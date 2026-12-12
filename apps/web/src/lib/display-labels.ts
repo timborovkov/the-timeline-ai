@@ -1,29 +1,31 @@
-import { NATIVE_PROVIDER_LABELS } from '@timeline/shared/integrations/provider-labels';
+import {
+  EVENT_SOURCE_LABELS,
+  EXTERNAL_PROVIDER_LABELS,
+  NATIVE_PROVIDER_LABELS,
+} from '@timeline/shared/integrations/provider-labels';
 
 type DisplayRecord = Record<string, unknown>;
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 const PROVIDER_LABELS: Record<string, string> = {
+  ...EVENT_SOURCE_LABELS,
   ...NATIVE_PROVIDER_LABELS,
-  calendar: 'Calendar',
-  document: 'Documents',
-  email: 'Email',
-  google_calendar: 'Google Calendar',
-  google_meet: 'Google Meet',
-  meet: 'Google Meet',
-  ingest_webhook: 'Webhook',
-  integration: 'Integrations',
+  google_calendar: EXTERNAL_PROVIDER_LABELS.google_calendar,
+  google_meet: EXTERNAL_PROVIDER_LABELS.google_meet,
+  meet: EXTERNAL_PROVIDER_LABELS.google_meet,
+  microsoft_teams: EXTERNAL_PROVIDER_LABELS.microsoft_teams,
+  teams: EXTERNAL_PROVIDER_LABELS.microsoft_teams,
+  recall: EXTERNAL_PROVIDER_LABELS.recall,
+  zoom: EXTERNAL_PROVIDER_LABELS.zoom,
   mcp: 'MCP',
-  meeting: 'Meetings',
-  microsoft_teams: 'Microsoft Teams',
-  teams: 'Microsoft Teams',
-  recall: 'Recall.ai',
-  telegram: 'Telegram',
-  system: 'System',
-  web: 'Web capture',
   webhook: 'Webhook',
-  zoom: 'Zoom',
+  // Collection wording for source filters and provenance.
+  document: 'Documents',
+  meeting: 'Meetings',
+  integration: 'Integrations',
+  ingest_webhook: 'Webhook',
+  web: 'Web capture',
 };
 
 function readable(value: unknown): string | undefined {

@@ -3,12 +3,14 @@ import { describe, it } from 'bun:test';
 
 import {
   EDITORIAL_CANONICAL_ROUTES,
-  EDITORIAL_CAPTURE_SURFACES,
   EDITORIAL_GUIDES,
   EDITORIAL_MACHINE_SUMMARIES,
   findEditorialGuide,
-  NATIVE_EDITORIAL_PROVIDERS,
 } from '@/components/marketing/editorial/content';
+import {
+  EDITORIAL_CAPTURE_SURFACES,
+  NATIVE_EDITORIAL_PROVIDERS,
+} from '@/components/marketing/editorial/guide-types';
 
 // Assert route and representation contracts, rather than minimum article length
 // or exact prose that would force every topic into the same template.

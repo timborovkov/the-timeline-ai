@@ -26,11 +26,11 @@ await vi.mock(
 );
 
 await vi.mock(
-  import.meta.resolve('@/components/team-forms'),
+  import.meta.resolve('@/components/team/team-forms'),
   () => ({
     CreateTeamForm: () => createElement('div', null, 'Create team form'),
   }),
-  () => import('@/components/team-forms'),
+  () => import('@/components/team/team-forms'),
 );
 
 const { cleanup, render, screen, waitFor } = await import('@testing-library/react');

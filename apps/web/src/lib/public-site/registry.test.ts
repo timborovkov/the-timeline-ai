@@ -189,6 +189,7 @@ describe('public document registry', () => {
 
 function document(overrides: Partial<PublicDocument> = {}): PublicDocument {
   return {
+    socialCard: false,
     canonicalPath: '/guide',
     kind: 'guide',
     title: 'Guide',

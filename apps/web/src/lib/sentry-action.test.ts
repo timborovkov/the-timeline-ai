@@ -98,11 +98,67 @@ describe('runSentryServerAction', () => {
     mocks.getRequestIdentity.mockResolvedValue({ impersonation: { readOnly: false } });
     for (const operation of ['create_agent_provisioning', 'revoke_agent_provisioning']) {
       const callback = vi.fn();
-      await expect(runSentryServerAction(operation, callback)).rejects.toThrow(
-        'Exit impersonation',
-      );
+      await expect(
+        runSentryServerAction(operation, callback, { blockDuringImpersonation: true }),
+      ).rejects.toThrow('Exit impersonation');
       expect(callback).not.toHaveBeenCalled();
     }
+    await expect(runSentryServerAction('update_object', () => 'updated')).resolves.toBe('updated');
+  });
+
+  it('blocks exactly the account actions that act as the impersonated user', () => {
+    // Snapshot of the operations the former operation-name pattern blocked; a change here is a
+    // security review, not a refactor.
+    const expected = [
+      'accept_invite',
+      'accept_legal',
+      'accept_recipient_invite',
+      'assign_comped_plan',
+      'bind_slack_conversation',
+      'confirm_email_verification',
+      'create_agent_provisioning',
+      'create_team',
+      'create_team_export',
+      'decline_invite',
+      'generate_group_link_token',
+      'generate_personal_link_token',
+      'guest_invite_accept',
+      'guest_invite_create',
+      'invite_member',
+      'link_github_oauth',
+      'remove_telegram_event',
+      'request_password_reset',
+      'resend_email_verification',
+      'resend_invite',
+      'reset_password',
+      'revoke_agent_provisioning',
+      'revoke_invite',
+      'revoke_link_token',
+      'set_integration_visibility_default',
+      'sign_in',
+      'sign_in_with_git_hub',
+      'sign_in_with_google',
+      'sign_up',
+      'start_billing_checkout',
+      'start_billing_portal',
+      'unbind_chat',
+      'unbind_slack_conversation',
+      'update_billing_spend_cap',
+      'update_mcp_reporting',
+    ];
+    const sourceRoot = join(process.cwd(), 'src');
+    const flagged = new Set<string>();
+    const call =
+      /\b(?:runSentryServerAction|runGuestAction)(?:<[^>]*>)?\(\s*'([^']+)'[\s\S]*?(?=\b(?:runSentryServerAction|runGuestAction)(?:<[^>]*>)?\(\s*'|$)/g;
+    for (const file of readdirSync(sourceRoot, { recursive: true, encoding: 'utf8' })) {
+      if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file)) continue;
+      if (file === join('lib', 'sentry-action.ts')) continue;
+      const source = readFileSync(join(sourceRoot, file), 'utf8');
+      for (const match of source.matchAll(call)) {
+        if (match[0].includes('blockDuringImpersonation: true')) flagged.add(match[1] ?? '');
+      }
+    }
+    expect([...flagged].sort()).toEqual(expected);
   });
 
   it('allows only explicitly classified document reads during suspended inspection', async () => {
@@ -124,6 +180,61 @@ describe('runSentryServerAction', () => {
       );
       expect(callback).not.toHaveBeenCalled();
     }
+  });
+
+  it('blocks exactly the account actions that act as the impersonated user', () => {
+    // Snapshot of the operations the former operation-name pattern blocked; a change here is a
+    // security review, not a refactor.
+    const expected = [
+      'accept_invite',
+      'accept_legal',
+      'accept_recipient_invite',
+      'assign_comped_plan',
+      'bind_slack_conversation',
+      'confirm_email_verification',
+      'create_agent_provisioning',
+      'create_team',
+      'create_team_export',
+      'decline_invite',
+      'generate_group_link_token',
+      'generate_personal_link_token',
+      'guest_invite_accept',
+      'guest_invite_create',
+      'invite_member',
+      'link_github_oauth',
+      'remove_telegram_event',
+      'request_password_reset',
+      'resend_email_verification',
+      'resend_invite',
+      'reset_password',
+      'revoke_agent_provisioning',
+      'revoke_invite',
+      'revoke_link_token',
+      'set_integration_visibility_default',
+      'sign_in',
+      'sign_in_with_git_hub',
+      'sign_in_with_google',
+      'sign_up',
+      'start_billing_checkout',
+      'start_billing_portal',
+      'unbind_chat',
+      'unbind_slack_conversation',
+      'update_billing_spend_cap',
+      'update_mcp_reporting',
+    ];
+    const sourceRoot = join(process.cwd(), 'src');
+    const flagged = new Set<string>();
+    const call =
+      /\b(?:runSentryServerAction|runGuestAction)(?:<[^>]*>)?\(\s*'([^']+)'[\s\S]*?(?=\b(?:runSentryServerAction|runGuestAction)(?:<[^>]*>)?\(\s*'|$)/g;
+    for (const file of readdirSync(sourceRoot, { recursive: true, encoding: 'utf8' })) {
+      if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file)) continue;
+      if (file === join('lib', 'sentry-action.ts')) continue;
+      const source = readFileSync(join(sourceRoot, file), 'utf8');
+      for (const match of source.matchAll(call)) {
+        if (match[0].includes('blockDuringImpersonation: true')) flagged.add(match[1] ?? '');
+      }
+    }
+    expect([...flagged].sort()).toEqual(expected);
   });
 
   it('passes only a valid trace header into Sentry instrumentation', async () => {

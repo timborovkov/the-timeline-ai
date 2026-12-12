@@ -2,22 +2,22 @@ import { ArrowRight, Plus } from 'lucide-react';
 import Link from 'next/link';
 
 import { EditorialBreadcrumb } from '@/components/marketing/editorial/editorial-breadcrumb';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import heading from '@/components/marketing/public-heading.module.css';
 import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import {
   findUseCaseByRoute,
   USE_CASE_HUB,
   USE_CASE_PROCESS_HEADINGS,
   type UseCaseContent,
 } from '@/components/marketing/use-cases/content';
-import { findUseCasePublicDocument } from '@/components/marketing/use-cases/public-documents';
 import styles from '@/components/marketing/use-cases/use-case-page.module.css';
 import { UseCasePreview } from '@/components/marketing/use-cases/use-case-preview';
-import { buildPublicStructuredData } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 
 export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
@@ -51,8 +51,11 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
 
   return (
     <main id="main" tabIndex={-1} data-use-case-route={useCase.route} className={styles.page}>
-      <EditorialStructuredData
-        data={buildPublicStructuredData(findUseCasePublicDocument(useCase), getSiteUrl())}
+      <StructuredDataScript
+        data={buildPublicStructuredData(
+          PUBLIC_DOCUMENT_REGISTRY.require(useCase.route),
+          getSiteUrl(),
+        )}
       />
       <article>
         <header>

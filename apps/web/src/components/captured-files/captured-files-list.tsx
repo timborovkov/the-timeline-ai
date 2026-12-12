@@ -229,7 +229,7 @@ export function CapturedFilesList({ files, nextCursor = null, folders, members, 
     [sources],
   );
   const statusOptions = useMemo(
-    () => statuses.map((status) => ({ value: status, label: processingStatusLabel(status) })),
+    () => statuses.map((status) => ({ value: status, label: statusLabel(status) })),
     [statuses],
   );
   const typeOptions = useMemo(() => [...FILE_TYPE_OPTIONS], []);
@@ -690,7 +690,7 @@ function CapturedFileRow({
               label={
                 file.currentVersion?.processingError === 'vision_budget_deferred'
                   ? 'Deferred by OCR budget'
-                  : processingStatusLabel(file.currentVersion?.processingStatus ?? 'pending')
+                  : statusLabel(file.currentVersion?.processingStatus ?? 'pending')
               }
             />
             {file.provenance.sender ? (
@@ -993,18 +993,6 @@ function fileTypeLabel(contentType: string): string {
     file: 'File',
   } as const;
   return labels[documentKindLabel(contentType)];
-}
-
-function processingStatusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    pending: 'Waiting to process',
-    extracting: 'Extracting text',
-    chunked: 'Ready for search',
-    embedded: 'Ready',
-    deferred: 'Processing deferred',
-    failed: 'Needs attention',
-  };
-  return labels[status] ?? statusLabel(status);
 }
 
 function visibilityLabel(visibility: Visibility): string {

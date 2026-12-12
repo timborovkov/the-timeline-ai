@@ -5,7 +5,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, Ref } from 'react';
 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { useProjectSearch } from '@/hooks/use-project-search';
+import { useObjectSearch } from '@/hooks/use-object-search';
 import { cn } from '@/lib/utils';
 
 interface ProjectOption {
@@ -41,8 +41,8 @@ export function ProjectPicker({
   const optionListRef = useRef<HTMLUListElement>(null);
   const listId = useId();
   const searchStatusId = useId();
-  const projectSearch = useProjectSearch();
-  const { query, setQuery, projects: remoteProjects, retry } = projectSearch;
+  const projectSearch = useObjectSearch('project');
+  const { query, setQuery, options: remoteProjects, retry } = projectSearch;
   const searchStatus = projectSearch.status;
   const matchingProjects = useMemo(() => {
     const normalized = query.trim().toLowerCase();

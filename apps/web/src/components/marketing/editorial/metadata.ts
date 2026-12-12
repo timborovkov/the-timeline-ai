@@ -5,35 +5,37 @@ import {
   EDITORIAL_PUBLICATION_NAME,
   HOW_IT_WORKS_ROUTE,
   GUIDES_ROUTE,
-  type EditorialGuide,
 } from '@/components/marketing/editorial/content';
-import { findEditorialPublicDocument } from '@/components/marketing/editorial/public-documents';
+import { type EditorialGuide } from '@/components/marketing/editorial/guide-types';
+import { PUBLIC_SITE_NAME } from '@/lib/product-positioning';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { metadataForPublicDocument } from '@/lib/public-site/metadata';
+import { canonicalPublicUrl } from '@/lib/public-site/registry';
 import {
   buildPublicStructuredData,
+  organizationNode,
   type PublicStructuredDataGraph,
 } from '@/lib/public-site/structured-data';
+import type { PublicDocument } from '@/lib/public-site/types';
 import { getSiteUrl } from '@/lib/site-url';
 
-const SITE_NAME = 'The Timeline';
-
 export function createHowItWorksMetadata(): Metadata {
-  return createEditorialMetadata(findEditorialPublicDocument(HOW_IT_WORKS_ROUTE), 'website');
+  return createEditorialMetadata(PUBLIC_DOCUMENT_REGISTRY.require(HOW_IT_WORKS_ROUTE), 'website');
 }
 
 export function createGuidesMetadata(): Metadata {
-  return createEditorialMetadata(findEditorialPublicDocument(GUIDES_ROUTE), 'website');
+  return createEditorialMetadata(PUBLIC_DOCUMENT_REGISTRY.require(GUIDES_ROUTE), 'website');
 }
 
 export function buildGuidesStructuredData(): PublicStructuredDataGraph {
   const siteUrl = getSiteUrl();
-  const data = buildPublicStructuredData(findEditorialPublicDocument(GUIDES_ROUTE), siteUrl);
+  const data = buildPublicStructuredData(PUBLIC_DOCUMENT_REGISTRY.require(GUIDES_ROUTE), siteUrl);
   const collection = data['@graph'].find((node) => node['@type'] === 'CollectionPage');
   if (collection) {
     collection.hasPart = EDITORIAL_GUIDES.map((guide) => ({
       '@type': 'TechArticle',
-      '@id': `${absoluteUrl(guide.route, siteUrl)}#webpage`,
-      url: absoluteUrl(guide.route, siteUrl),
+      '@id': `${canonicalPublicUrl(siteUrl, guide.route)}#webpage`,
+      url: canonicalPublicUrl(siteUrl, guide.route),
       headline: guide.title,
       description: guide.summary,
     }));
@@ -42,7 +44,10 @@ export function buildGuidesStructuredData(): PublicStructuredDataGraph {
 }
 
 export function createGuideMetadata(guide: EditorialGuide): Metadata {
-  const metadata = createEditorialMetadata(findEditorialPublicDocument(guide.route), 'article');
+  const metadata = createEditorialMetadata(
+    PUBLIC_DOCUMENT_REGISTRY.require(guide.route),
+    'article',
+  );
   const title = guide.seoTitle ?? guide.title;
   if (title === metadata.title) return metadata;
   return {
@@ -53,10 +58,7 @@ export function createGuideMetadata(guide: EditorialGuide): Metadata {
   };
 }
 
-function createEditorialMetadata(
-  document: ReturnType<typeof findEditorialPublicDocument>,
-  type: 'website' | 'article',
-): Metadata {
+function createEditorialMetadata(document: PublicDocument, type: 'website' | 'article'): Metadata {
   const metadata = metadataForPublicDocument(document);
   return {
     ...metadata,
@@ -75,7 +77,10 @@ function createEditorialMetadata(
 
 export function buildHowItWorksStructuredData(): PublicStructuredDataGraph {
   const siteUrl = getSiteUrl();
-  const data = buildPublicStructuredData(findEditorialPublicDocument(HOW_IT_WORKS_ROUTE), siteUrl);
+  const data = buildPublicStructuredData(
+    PUBLIC_DOCUMENT_REGISTRY.require(HOW_IT_WORKS_ROUTE),
+    siteUrl,
+  );
   const collection = data['@graph'].find((node) => node['@type'] === 'CollectionPage');
 
   if (collection) {
@@ -84,12 +89,12 @@ export function buildHowItWorksStructuredData(): PublicStructuredDataGraph {
       isPartOf: {
         '@type': 'WebSite',
         '@id': `${siteUrl}/#website`,
-        name: SITE_NAME,
+        name: PUBLIC_SITE_NAME,
       },
-      publisher: organization(siteUrl),
+      publisher: organizationNode(siteUrl),
       hasPart: EDITORIAL_GUIDES.map((guide) => ({
         '@type': 'Article',
-        url: absoluteUrl(guide.route, siteUrl),
+        url: canonicalPublicUrl(siteUrl, guide.route),
         headline: guide.title,
         description: guide.machineSummary,
         articleSection: EDITORIAL_PUBLICATION_NAME,
@@ -102,8 +107,8 @@ export function buildHowItWorksStructuredData(): PublicStructuredDataGraph {
 
 export function buildGuideStructuredData(guide: EditorialGuide): PublicStructuredDataGraph {
   const siteUrl = getSiteUrl();
-  const guideUrl = absoluteUrl(guide.route, siteUrl);
-  const data = buildPublicStructuredData(findEditorialPublicDocument(guide.route), siteUrl);
+  const guideUrl = canonicalPublicUrl(siteUrl, guide.route);
+  const data = buildPublicStructuredData(PUBLIC_DOCUMENT_REGISTRY.require(guide.route), siteUrl);
   const article = data['@graph'].find((node) => node['@type'] === 'TechArticle');
 
   if (article) {
@@ -111,11 +116,11 @@ export function buildGuideStructuredData(guide: EditorialGuide): PublicStructure
       mainEntityOfPage: guideUrl,
       headline: guide.title,
       articleSection: 'Guides',
-      author: organization(siteUrl),
-      publisher: organization(siteUrl),
+      author: organizationNode(siteUrl),
+      publisher: organizationNode(siteUrl),
       isPartOf: {
         '@type': 'CollectionPage',
-        '@id': `${absoluteUrl(GUIDES_ROUTE, siteUrl)}#webpage`,
+        '@id': `${canonicalPublicUrl(siteUrl, GUIDES_ROUTE)}#webpage`,
         name: 'Guides',
       },
       about: guide.topics.map((topic) => ({ '@type': 'Thing', name: topic })),
@@ -127,17 +132,4 @@ export function buildGuideStructuredData(guide: EditorialGuide): PublicStructure
   }
 
   return data;
-}
-
-function organization(siteUrl: string) {
-  return {
-    '@type': 'Organization',
-    '@id': `${siteUrl}/#organization`,
-    name: SITE_NAME,
-    url: siteUrl,
-  };
-}
-
-function absoluteUrl(path: string, siteUrl: string): string {
-  return new URL(path, `${siteUrl}/`).toString();
 }

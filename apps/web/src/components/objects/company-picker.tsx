@@ -5,7 +5,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, Ref } from 'react';
 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { useCompanySearch } from '@/hooks/use-company-search';
+import { useObjectSearch } from '@/hooks/use-object-search';
 import { cn } from '@/lib/utils';
 
 interface CompanyOption {
@@ -41,8 +41,8 @@ export function CompanyPicker({
   const optionListRef = useRef<HTMLUListElement>(null);
   const listId = useId();
   const searchStatusId = useId();
-  const companySearch = useCompanySearch();
-  const { query, setQuery, companies: remoteCompanies, retry } = companySearch;
+  const companySearch = useObjectSearch('company');
+  const { query, setQuery, options: remoteCompanies, retry } = companySearch;
   const searchStatus = companySearch.status;
   const matchingCompanies = useMemo(() => {
     const normalized = query.trim().toLowerCase();

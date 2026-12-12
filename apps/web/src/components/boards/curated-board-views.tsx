@@ -23,6 +23,7 @@ import { displayText } from '@/lib/display-dates';
 import { notifyAction } from '@/lib/notify';
 import { displayObjectTitle } from '@/lib/object-title';
 import { statusLabel } from '@/lib/status-labels';
+import { EMPTY_FILTER_PARAMS } from '@/lib/work-href';
 
 export interface BoardMemberOption {
   id: string;
@@ -31,7 +32,6 @@ export interface BoardMemberOption {
 
 const EMPTY_LANES: boards.BoardLaneRow[] = [];
 const EMPTY_MEMBERS: BoardMemberOption[] = [];
-const EMPTY_FILTER_PARAMS: Record<string, string> = {};
 
 type BoardBulkField = 'responsible' | 'due' | 'priority' | 'lane';
 
