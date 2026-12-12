@@ -238,3 +238,8 @@
   overflow: clip;
   border-radius: 8px;
 }
+
+/* The group clips its corners, so the focus ring sits inside each button. */
+.asOfSteps button:focus-visible {
+  outline-offset: -2px;
+}
