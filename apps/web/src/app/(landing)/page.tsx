@@ -216,19 +216,26 @@ function ClaimScene() {
             </Link>
           </div>
           <AgentSetupCard variant="hero" className={styles.heroAgentPrompt} />
-          <div className={styles.heroMeta}>
+          {/* Each session state is a complete row; the shared slot keeps the taller one's height. */}
+          <div className={styles.heroMetaSlot}>
             <PublicSessionBranch
               signedOut={
-                <p className={styles.ctaFinePrint}>
-                  {CTA_MICROCOPY_LEAD}{' '}
-                  <Link href="/pricing" className={styles.textLink}>
-                    See pricing
-                  </Link>
-                </p>
+                <span className={styles.heroMeta}>
+                  <p className={styles.ctaFinePrint}>
+                    {CTA_MICROCOPY_LEAD}{' '}
+                    <Link href="/pricing" className={styles.textLink}>
+                      See pricing
+                    </Link>
+                  </p>
+                  <GitHubSourceLink appearance="inline-icon" className={styles.heroGithubLink} />
+                </span>
               }
-              signedIn={null}
+              signedIn={
+                <span className={styles.heroMeta}>
+                  <GitHubSourceLink appearance="inline-icon" className={styles.heroGithubLink} />
+                </span>
+              }
             />
-            <GitHubSourceLink appearance="inline-icon" className={styles.heroGithubLink} />
           </div>
         </div>
 
