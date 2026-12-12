@@ -26,13 +26,12 @@ import {
 } from '@timeline/shared/reconciliation/backfill';
 import { normalizeRawEventsToEvidence } from '@timeline/shared/reconciliation/normalization';
 import { resolveEvidenceAssociations } from '@timeline/shared/reconciliation/resolver';
+import { likePattern } from '@timeline/shared/sql-like';
 import { rawEventVisibleToUser } from '@timeline/shared/visibility';
-import { Worker, type Job } from 'bullmq';
+import type { Worker } from 'bullmq';
 import { and, count, desc, eq, gte, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 const log = childLogger('worker:reconciliation');
 
@@ -809,10 +808,6 @@ function mentionConditions(column: SQL, names: readonly string[]): SQL[] {
   );
 }
 
-function likePattern(value: string): string {
-  return `%${value.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
-}
-
 function stringArrayFromUnknown(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
@@ -1492,17 +1487,14 @@ function sourceFromJob(source: string | undefined): ReconciliationEvidenceSource
 }
 
 export function startReconciliationWorker(deps: { db: Db }): Worker<queue.ReconciliationJobData> {
-  const worker = new Worker<queue.ReconciliationJobData>(
-    queue.QUEUE_NAMES.reconciliation,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.ReconciliationJobData>, token?: string) => {
+  return startQueueWorker<queue.ReconciliationJobData, unknown>({
+    queue: queue.QUEUE_NAMES.reconciliation,
+    db: deps.db,
+    concurrency: 1,
+    billing: { operationClass: 'reconciliation', teamId: (data) => data.teamId },
+    process: async (job) => {
       const startedAt = Date.now();
-      const result = await withWorkerAiBilling(
-        deps.db,
-        job.data.teamId,
-        'reconciliation',
-        () => processReconciliationJob(deps.db, job.data),
-        workerBillingJobOptions(job, token),
-      );
+      const result = await processReconciliationJob(deps.db, job.data);
       const durationMs = Date.now() - startedAt;
       log.info(
         {
@@ -1516,16 +1508,8 @@ export function startReconciliationWorker(deps: { db: Db }): Worker<queue.Reconc
         'reconciliation job completed',
       );
       return { ...result, durationMs };
-    }),
-    { connection: queue.getRedisConnection(), concurrency: 1 },
-  );
-
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'reconciliation job failed');
-    captureWorkerJobFailure(err, job);
+    },
   });
-
-  return worker;
 }
 
 function reconciliationJobLogScope(data: queue.ReconciliationJobData): string {

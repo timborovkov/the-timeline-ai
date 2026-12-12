@@ -4,7 +4,6 @@ import { childLogger } from '@timeline/shared/logger';
 import { processWebsiteScanJob, WEBSITE_SCAN_PAGE_CAP } from '@timeline/shared/onboarding';
 import {
   enqueueDocChunkEmbedJob,
-  getRedisConnection,
   QUEUE_NAMES,
   type WebsiteScanJobData,
 } from '@timeline/shared/queue';
@@ -15,21 +14,21 @@ import {
   failWebsiteRun,
   settleCapturedWebsiteRun,
 } from '@timeline/shared/websites';
-import { DelayedError, UnrecoverableError, Worker, type Job } from 'bullmq';
+import { UnrecoverableError, type Job, type Worker } from 'bullmq';
 
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { deferJob, startQueueWorker } from '#src/job-runner.js';
 
 const log = childLogger('worker:website-scan');
 const WEBSITE_SCAN_LOCK_DURATION_MS = 120_000;
+// The provider's concurrency slot frees as other scans finish; poll again shortly.
+const WEBSITE_PROVIDER_BUSY_RETRY_MS = 30_000;
 
 export function startWebsiteScanWorker({ db }: { db: Db }): Worker<WebsiteScanJobData> {
-  const worker = new Worker<WebsiteScanJobData>(
-    QUEUE_NAMES.websiteScan,
-    guardWorkerProcessor(db, (job) => processWebsiteScanWorkerJob(db, job)),
-    {
-      connection: getRedisConnection(),
-      concurrency: 2,
+  return startQueueWorker<WebsiteScanJobData, unknown>({
+    queue: QUEUE_NAMES.websiteScan,
+    db,
+    concurrency: 2,
+    options: {
       settings: {
         backoffStrategy: (attemptsMade, _type, error) =>
           Math.max(
@@ -41,17 +40,15 @@ export function startWebsiteScanWorker({ db }: { db: Db }): Worker<WebsiteScanJo
       },
       lockDuration: WEBSITE_SCAN_LOCK_DURATION_MS,
     },
-  );
-  worker.on('failed', (job, error) => {
-    log.error({ jobId: job?.id, err: error }, 'website scan job failed');
-    captureWorkerJobFailure(error, job, { operation: 'website_scan' });
+    process: (job, { token }) => processWebsiteScanWorkerJob(db, job, token),
+    failure: { tags: () => ({ operation: 'website_scan' }) },
   });
-  return worker;
 }
 
 export async function processWebsiteScanWorkerJob(
   db: Db,
   job: Job<WebsiteScanJobData>,
+  token?: string,
 ): Promise<void> {
   const { teamId, userId, scanId } = job.data;
   if (!teamId || !userId || !scanId) {
@@ -172,8 +169,7 @@ export async function processWebsiteScanWorkerJob(
         })
         .catch(() => undefined);
     if (error instanceof Error && error.message === 'website_provider_busy') {
-      await job.moveToDelayed(Date.now() + 30_000, job.token);
-      throw new DelayedError();
+      await deferJob(job, WEBSITE_PROVIDER_BUSY_RETRY_MS, token);
     }
     if (job.attemptsMade + 1 >= (job.opts.attempts ?? 4)) {
       await failWebsiteRun(db, teamId, scanId, 'attempts_exhausted');
@@ -187,8 +183,10 @@ export async function processWebsiteScanWorkerJob(
 }
 
 export function startWebsiteSchedulerWorker({ db }: { db: Db }): Worker {
-  return new Worker(QUEUE_NAMES.websiteScheduler, () => tickWebsiteSchedules(db), {
-    connection: getRedisConnection(),
+  return startQueueWorker({
+    queue: QUEUE_NAMES.websiteScheduler,
+    db,
     concurrency: 1,
+    process: () => tickWebsiteSchedules(db),
   });
 }

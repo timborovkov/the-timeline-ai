@@ -16,11 +16,10 @@ import {
   putObject,
   queue,
 } from '@timeline/shared';
-import { Worker } from 'bullmq';
+import type { Worker } from 'bullmq';
 import { and, eq } from 'drizzle-orm';
 
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 const log = childLogger('worker:team-export');
 
@@ -169,14 +168,10 @@ export async function processTeamExportJob(
 }
 
 export function startTeamExportWorker(deps: TeamExportWorkerDeps): Worker<queue.TeamExportJobData> {
-  const worker = new Worker<queue.TeamExportJobData>(
-    queue.QUEUE_NAMES.teamExport,
-    guardWorkerProcessor(deps.db, async (job) => processTeamExportJob(deps, job.data)),
-    { connection: queue.getRedisConnection(), concurrency: 1 },
-  );
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'team export job failed');
-    captureWorkerJobFailure(err, job);
+  return startQueueWorker<queue.TeamExportJobData, unknown>({
+    queue: queue.QUEUE_NAMES.teamExport,
+    db: deps.db,
+    concurrency: 1,
+    process: (job) => processTeamExportJob(deps, job.data),
   });
-  return worker;
 }

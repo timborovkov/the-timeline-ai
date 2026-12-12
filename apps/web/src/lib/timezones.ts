@@ -1,4 +1,5 @@
 import { DEFAULT_WORKSPACE_TIMEZONE } from '@timeline/db/contracts/workspace-time';
+import { isValidTimezone } from '@timeline/shared/time';
 
 export const DEFAULT_TIMEZONE = DEFAULT_WORKSPACE_TIMEZONE;
 
@@ -26,16 +27,6 @@ function supportedTimezones(): string[] {
   return typeof intlWithTimezones.supportedValuesOf === 'function'
     ? intlWithTimezones.supportedValuesOf('timeZone')
     : [];
-}
-
-export function isValidTimezone(timezone: string): boolean {
-  if (!timezone) return false;
-  try {
-    Intl.DateTimeFormat(undefined, { timeZone: timezone });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export function normalizeTimezone(value: FormDataEntryValue | string | null | undefined): string {

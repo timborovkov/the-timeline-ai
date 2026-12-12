@@ -29,10 +29,9 @@ import {
 import { EXTRACTION_ATTEMPT_STALE_MS } from '@timeline/shared/documents';
 import * as extractProtocol from '@timeline/shared/integrations/drive-extract-protocol';
 import { planDriveSync } from '@timeline/shared/integrations/google-drive-scheduling';
-import { UnrecoverableError, Worker, type Job } from 'bullmq';
+import { UnrecoverableError, type Worker } from 'bullmq';
 import { and, eq, lt, or, sql } from 'drizzle-orm';
 
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
 import {
   ANYDOC_SANDBOX_MODEL,
   completeSandboxPageImages,
@@ -43,8 +42,7 @@ import {
   type SandboxPdfExtractResult,
 } from '#src/document-ingestion/pdf-extraction.js';
 import { isDaytonaNotConfiguredError } from '#src/document-ingestion/types.js';
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 export {
   ANYDOC_SANDBOX_MODEL,
@@ -865,43 +863,19 @@ export function startDocumentExtractWorker(
   deps: DocumentExtractWorkerDeps,
 ): Worker<queue.DocumentExtractJobData> {
   const io = defaultIO();
-  const worker = new Worker<queue.DocumentExtractJobData>(
-    queue.QUEUE_NAMES.documentExtract,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.DocumentExtractJobData>, token?: string) =>
-      withWorkerAiBilling(
-        deps.db,
-        job.data.teamId,
-        'document_extract',
-        () => processDocumentExtractJob(deps, job.data, io),
-        workerBillingJobOptions(job, token),
-      ),
-    ),
-    {
-      connection: queue.getRedisConnection(),
-      // PDF / vision extraction will be CPU- or LLM-bound; keep modest
-      // parallelism. Tune once we have real numbers.
-      concurrency: 2,
+  return startQueueWorker<queue.DocumentExtractJobData, unknown>({
+    queue: queue.QUEUE_NAMES.documentExtract,
+    db: deps.db,
+    // PDF and vision extraction are CPU- or LLM-bound.
+    concurrency: 2,
+    billing: { operationClass: 'document_extract', teamId: (data) => data.teamId },
+    process: (job) => processDocumentExtractJob(deps, job.data, io),
+    onTerminalFailure: async (job, err) => {
+      if (queue.isDriveTransientExtractJob(job.data))
+        await finalizeDriveTransientExtractFailure(io, job.data, err);
     },
-  );
-
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'job failed');
-    captureWorkerJobFailure(err, job);
-    if (!job || !queue.isDriveTransientExtractJob(job.data)) return;
-    const attempts = job.opts.attempts ?? 1;
-    if (job.attemptsMade < attempts) return;
-    const data = job.data;
-    void finalizeDriveTransientExtractFailure(io, data, err).catch((finalizeErr: unknown) => {
-      log.error(
-        { err: finalizeErr, fileId: data.fileId },
-        'failed to persist Drive transient extract failure',
-      );
-    });
+    logCompleted: true,
   });
-  worker.on('completed', (job) => {
-    log.info({ jobId: job.id }, 'job completed');
-  });
-  return worker;
 }
 
 /**

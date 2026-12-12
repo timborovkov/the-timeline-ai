@@ -27,8 +27,8 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
-import { processEmbedJobForTests } from '#src/workers/embed.js';
-import { extractWorkerInternals, processExtractJobForTests } from '#src/workers/extract.js';
+import { processEmbedJob } from '#src/workers/embed.js';
+import { extractWorkerInternals, processExtractJob } from '#src/workers/extract.js';
 /**
  * Extract worker contract tests. These run the processor against a migrated
  * PGlite database with deterministic LLM and queue boundaries, proving raw
@@ -84,7 +84,7 @@ function modelWithFacts(factsOutput: unknown[]) {
   return vi.fn().mockResolvedValue({ object: { facts: factsOutput }, model: MODEL_ID });
 }
 
-function io(overrides: Partial<Parameters<typeof processExtractJobForTests>[2]> = {}) {
+function io(overrides: Partial<Parameters<typeof processExtractJob>[2]> = {}) {
   return {
     getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
     modelId: MODEL_ID,
@@ -110,7 +110,7 @@ afterEach(async () => {
   await pg.close();
 });
 
-describe('processExtractJobForTests', () => {
+describe('processExtractJob', () => {
   it('exports the actual extraction prompt and context only after workspace opt-in', async () => {
     // A local HTTP boundary exercises the real SDK without sending fixture data externally.
     const requests: Record<string, unknown>[] = [];
@@ -155,7 +155,7 @@ describe('processExtractJobForTests', () => {
       await seedEvent(db, { id: anchor, text: 'New synthetic message', source: 'telegram' });
       const model = modelWithFacts([]);
       const inference = io({ chatStructured: model });
-      await processExtractJobForTests({ db }, { teamId: TEAM_ID, rawEventId: anchor }, inference);
+      await processExtractJob({ db }, { teamId: TEAM_ID, rawEventId: anchor }, inference);
       expect(requests.length).toBe(1);
       const modelPrompt = model.mock.calls[0]?.[0] as { prompt: string } | undefined;
       const inputs = requests[0]?.inputs as { prompt?: string } | undefined;
@@ -216,7 +216,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const factRows = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
@@ -248,7 +248,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, io()),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, io()),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 0, modelVersion: MODEL_VERSION });
 
     const clusters = await db.select().from(artifactClusters);
@@ -288,7 +288,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const rows = await db
@@ -320,7 +320,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const [fact] = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
@@ -369,7 +369,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 3, modelVersion: MODEL_VERSION });
 
     const factRows = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
@@ -419,7 +419,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const [fact] = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
@@ -453,7 +453,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 0, modelVersion: MODEL_VERSION });
 
     await expect(db.select().from(facts).where(eq(facts.rawEventId, rawEventId))).resolves.toEqual(
@@ -484,7 +484,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const factRows = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
@@ -522,7 +522,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const factRows = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
@@ -545,7 +545,7 @@ describe('processExtractJobForTests', () => {
             factId: job.factId,
           }
         : { scope: 'raw_event' as const, rawEventId: job.rawEventId, teamId: job.teamId };
-      await processEmbedJobForTests({ db }, embedJob, {
+      await processEmbedJob({ db }, embedJob, {
         getEnv: () =>
           ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
         embed: vi.fn().mockResolvedValue({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed' }),
@@ -595,8 +595,8 @@ describe('processExtractJobForTests', () => {
     const chatStructured = modelWithFacts([]);
     const testIO = io({ chatStructured });
 
-    await processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO);
-    await processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO);
+    await processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO);
+    await processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO);
 
     expect(chatStructured).toHaveBeenCalledTimes(1);
     await expect(db.select().from(facts).where(eq(facts.rawEventId, rawEventId))).resolves.toEqual(
@@ -629,7 +629,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, io({ chatStructured })),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, io({ chatStructured })),
     ).resolves.toMatchObject({
       rawEventId,
       factsInserted: 1,
@@ -669,7 +669,7 @@ describe('processExtractJobForTests', () => {
     delete (testIO as Partial<typeof testIO>).modelId;
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({
       rawEventId,
       skipped: true,
@@ -695,10 +695,10 @@ describe('processExtractJobForTests', () => {
     const testIO = io({ chatStructured });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId: privateId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId: privateId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ skipped: true, reason: 'visibility=private' });
     await expect(
-      processExtractJobForTests({ db }, { rawEventId: specificId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId: specificId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ skipped: true, reason: 'visibility=specific_users' });
 
     expect(chatStructured).not.toHaveBeenCalled();
@@ -732,7 +732,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({
       skipped: true,
       reason: 'integration_structured_source',
@@ -774,10 +774,10 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId: documentEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId: documentEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ skipped: true, reason: 'document_lifecycle_event' });
     await expect(
-      processExtractJobForTests({ db }, { rawEventId: driveEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId: driveEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ skipped: true, reason: 'integration_pulse_source' });
     expect(chatStructured).not.toHaveBeenCalled();
     expect(testIO.enqueueSuggestionJob).not.toHaveBeenCalled();
@@ -801,7 +801,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ delayed: true, retryAfterMs: 2_000 });
     expect(chatStructured).not.toHaveBeenCalled();
   });
@@ -819,7 +819,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db },
         { scope: 'raw_event', rawEventId, teamId: TEAM_ID },
         {
@@ -853,7 +853,7 @@ describe('processExtractJobForTests', () => {
     });
     const chatStructured = modelWithFacts([]);
 
-    await processExtractJobForTests(
+    await processExtractJob(
       { db },
       { rawEventId: currentId, teamId: TEAM_ID },
       io({ chatStructured }),
@@ -891,7 +891,7 @@ describe('processExtractJobForTests', () => {
     });
     const chatStructured = modelWithFacts([]);
 
-    await processExtractJobForTests(
+    await processExtractJob(
       { db },
       { rawEventId: currentId, teamId: TEAM_ID },
       io({ chatStructured }),
@@ -908,17 +908,17 @@ describe('processExtractJobForTests', () => {
     const testIO = io();
 
     await expect(
-      processExtractJobForTests(
+      processExtractJob(
         { db },
         { rawEventId: 'bbbbbbbb-0000-4000-8000-000000000000', teamId: TEAM_ID },
         testIO,
       ),
     ).rejects.toThrow('not found');
     await expect(
-      processExtractJobForTests({ db }, { rawEventId: noTextId, teamId: OTHER_TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId: noTextId, teamId: OTHER_TEAM_ID }, testIO),
     ).rejects.toThrow('team mismatch');
     await expect(
-      processExtractJobForTests({ db }, { rawEventId: noTextId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId: noTextId, teamId: TEAM_ID }, testIO),
     ).rejects.toThrow('has no content_text');
   });
 
@@ -936,7 +936,7 @@ describe('processExtractJobForTests', () => {
       enqueueEmbedJob: vi.fn().mockRejectedValue(new Error('redis embed down')),
     });
 
-    await processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO);
+    await processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO);
 
     await expect(
       db.select().from(facts).where(eq(facts.rawEventId, rawEventId)),

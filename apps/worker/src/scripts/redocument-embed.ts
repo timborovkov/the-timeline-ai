@@ -13,11 +13,12 @@
  *   bun run --filter @timeline/worker redocument-embed -- \
  *     --team=<uuid> [--target-collection=<name>] [--limit=N] [--dry-run]
  */
-import { closeDb, documentChunks, documents, getDb } from '@timeline/db';
+import { documentChunks, documents, getDb } from '@timeline/db';
 import { queue } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
-import { closeAllRedisConnections } from '@timeline/shared/redis';
 import { and, asc, eq, gt, isNull, or, type SQL } from 'drizzle-orm';
+
+import { cliOptions, exitWithUsage, positiveInt, runScript } from '#src/scripts/cli.js';
 
 const PAGE_SIZE = 500;
 
@@ -29,27 +30,20 @@ interface Args {
 }
 
 function parseArgs(): Args {
-  const args = process.argv.slice(2);
   let teamId: string | undefined;
   let limit = Number.POSITIVE_INFINITY;
   let dryRun = false;
   let targetCollection: string | undefined;
-  for (const arg of args) {
-    if (arg.startsWith('--team=')) teamId = arg.slice('--team='.length);
-    else if (arg.startsWith('--limit=')) {
-      const parsed = Number.parseInt(arg.slice('--limit='.length), 10);
-      if (Number.isFinite(parsed) && parsed > 0) limit = parsed;
-    } else if (arg === '--dry-run') {
-      dryRun = true;
-    } else if (arg.startsWith('--target-collection=')) {
-      targetCollection = arg.slice('--target-collection='.length);
-    }
+  for (const { name, value } of cliOptions()) {
+    if (name === 'team' && value !== undefined) teamId = value;
+    else if (name === 'limit' && value !== undefined) limit = positiveInt(value) ?? limit;
+    else if (name === 'dry-run' && value === undefined) dryRun = true;
+    else if (name === 'target-collection' && value !== undefined) targetCollection = value;
   }
   if (!teamId || !UUID_RE.test(teamId)) {
-    console.error(
+    exitWithUsage(
       'Usage: redocument-embed --team=<uuid> [--target-collection=<name>] [--limit=N] [--dry-run]',
     );
-    process.exit(2);
   }
   const result: Args = { teamId, limit, dryRun };
   if (targetCollection) result.targetCollection = targetCollection;
@@ -114,13 +108,4 @@ async function main(): Promise<void> {
   );
 }
 
-main()
-  .catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  })
-  .finally(() => {
-    void closeDb();
-    void queue.closeEmbedQueue();
-    void closeAllRedisConnections();
-  });
+runScript('redocument-embed', main);

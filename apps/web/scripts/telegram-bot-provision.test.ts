@@ -8,7 +8,7 @@ import {
   registerTelegramWebhook,
   provisionTelegramBot,
   type TelegramBotApiPost,
-} from '@/lib/telegram-bot-provision';
+} from './telegram-bot-provision';
 describe('Telegram provisioning', () => {
   afterEach(() => {
     vi.useRealTimers();

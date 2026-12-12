@@ -12,6 +12,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 
 import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
+import { PUBLIC_PRICING } from '@/lib/public-pricing';
 
 type HelpSlug =
   | 'capture'
@@ -50,6 +51,8 @@ interface HelpPage {
   sections: HelpSection[];
   related: HelpSlug[];
   updatedAt?: `${number}-${number}-${number}`;
+  /** Rendered by the agent install guide, which also supplies search text and llms sections. */
+  agentInstallGuide?: true;
 }
 
 export const HELP_PAGES: HelpPage[] = [
@@ -62,7 +65,7 @@ export const HELP_PAGES: HelpPage[] = [
     sections: [
       {
         title: 'Choose your workspace plan',
-        body: 'Free allows up to three full members with no card. Team is $10 per full member per month in USD, starting with one member. Taxes are calculated at checkout. Restricted guests do not use paid seats or add Included usage.',
+        body: `Free allows up to ${PUBLIC_PRICING.freeMembersWord} full members with no card. Team is ${PUBLIC_PRICING.teamSeatPrice} per full member per month in USD, starting with one member. Taxes are calculated at checkout. Restricted guests do not use paid seats or add Included usage.`,
         items: [
           'An owner or admin can choose Team in Billing. Wait for Billing to confirm activation after checkout.',
           'New seats and the usage they add are prorated. Removing a full member stops their access immediately. The seat remains reusable until renewal.',
@@ -74,7 +77,7 @@ export const HELP_PAGES: HelpPage[] = [
       },
       {
         title: 'Understand Included usage',
-        body: 'Free includes $4 of shared monthly usage at internal rates. On Team each paid seat contributes $12 to the shared pool. AI consumes four times reported model cost, including background work. Timeline’s meeting bot consumes three cents per minute, including joining and waiting. Importing Granola notes has no meeting-bot per-minute charge; AI analysis still uses the shared allowance.',
+        body: `Free includes ${PUBLIC_PRICING.freeIncludedUsage} of shared monthly usage at internal rates. On Team each paid seat contributes ${PUBLIC_PRICING.teamIncludedUsagePerSeat} to the shared pool. AI consumes ${PUBLIC_PRICING.aiCostMultiplierWord} reported model cost, including background work. Timeline’s meeting bot consumes ${PUBLIC_PRICING.meetingBotPerMinuteWords} per minute, including joining and waiting. Importing Granola notes has no meeting-bot per-minute charge; AI analysis still uses the shared allowance.`,
         items: [
           'Ordinary ingestion and storage are bundled. File sizes, storage, source volume and processing concurrency still have fair-use limits.',
           'When Included usage runs out, new AI processing and native capture pause. Your existing records remain accessible.',
@@ -401,6 +404,7 @@ export const HELP_PAGES: HelpPage[] = [
   },
   {
     slug: 'agents',
+    agentInstallGuide: true,
     title: 'Connect your agent to shared work memory',
     description:
       'Connect Claude Code, Codex, ChatGPT, Grok Build, Gemini CLI, VS Code / GitHub Copilot or another compatible agent to the team’s shared work memory. Retrieve decisions and history, then contribute authorized handoff notes.',

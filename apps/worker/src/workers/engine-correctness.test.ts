@@ -24,7 +24,7 @@ import type { z } from 'zod';
 
 import { controlledCommunicationAudit } from '#src/test/communication-audit.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
-import { processSuggestionJobForTests } from '#src/workers/suggestions.js';
+import { processSuggestionJob } from '#src/workers/suggestions.js';
 
 // Real migrated persistence verifies pagination, evidence lifetime and destructive reset isolation.
 // LLM transport is injected; no external model, Redis or customer data is used here.
@@ -193,7 +193,7 @@ describe('engine persistence contracts', () => {
     expect(
       (await scope().engineMaintenance.identityCandidates(required(active))).map((row) => row.id),
     ).toContain(required(archived).id);
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db },
       {
         scope: 'object_cleanup',
@@ -274,7 +274,7 @@ describe('engine persistence contracts', () => {
       getEnv: () => getEnv(),
       modelId: 'fixture',
     };
-    await processSuggestionJobForTests({ db }, data, io);
+    await processSuggestionJob({ db }, data, io);
     expect(
       (await db.select().from(agentSuggestionItems)).filter(
         (row) => row.targetKind === 'object_relationship',
@@ -282,7 +282,7 @@ describe('engine persistence contracts', () => {
     ).toHaveLength(1);
     await db.delete(documentChunks).where(eq(documentChunks.documentVersionId, fixture.version.id));
     const [replacementChunk] = await insertChunk();
-    await processSuggestionJobForTests({ db }, data, io);
+    await processSuggestionJob({ db }, data, io);
     const replacementBundle = required(
       (await db.select().from(agentSuggestions)).find(
         (row) =>
@@ -313,26 +313,20 @@ describe('engine persistence contracts', () => {
       },
       { id: otherId, teamId, type: 'company', canonicalName: 'AcmeAudit' },
     ]);
-    await processSuggestionJobForTests(
-      { db },
-      { scope: 'object_cleanup', teamId, triggeredBy: 'daily' },
-    );
+    await processSuggestionJob({ db }, { scope: 'object_cleanup', teamId, triggeredBy: 'daily' });
     const daily = (await scope().suggestions.listPendingSuggestions())
       .flatMap((bundle) => bundle.items)
       .filter((item) => item.targetKind === 'object_merge');
     expect(daily).toHaveLength(1);
     expect(required(daily[0]).targetId).toBe(preferredId);
     expect(required(daily[0]).proposedPayload).toMatchObject({ survivorId: preferredId });
-    await processSuggestionJobForTests(
-      { db },
-      { scope: 'object_cleanup', teamId, triggeredBy: 'manual' },
-    );
+    await processSuggestionJob({ db }, { scope: 'object_cleanup', teamId, triggeredBy: 'manual' });
     const teamManual = (await scope().suggestions.listPendingSuggestions())
       .flatMap((bundle) => bundle.items)
       .filter((item) => item.targetKind === 'object_merge');
     expect(teamManual).toHaveLength(1);
     expect(required(teamManual[0]).targetId).toBe(preferredId);
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db },
       { scope: 'object_cleanup', teamId, objectId: otherId, triggeredBy: 'continuation' },
     );
@@ -341,7 +335,7 @@ describe('engine persistence contracts', () => {
       .filter((item) => item.targetKind === 'object_merge');
     expect(continued).toHaveLength(1);
     expect(required(continued[0]).targetId).toBe(preferredId);
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db },
       { scope: 'object_cleanup', teamId, objectId: otherId, triggeredBy: 'memory_repair' },
     );
@@ -419,7 +413,7 @@ describe('engine persistence contracts', () => {
           ],
         }),
       });
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db },
       { teamId, rawEventId: required(event).id },
       {
@@ -555,7 +549,7 @@ describe('engine persistence contracts', () => {
         }),
       });
     };
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db },
       { teamId, rawEventId: required(event).id },
       {
@@ -742,7 +736,7 @@ describe('engine persistence contracts', () => {
       modelId: 'fixture',
       taskCategoryClassificationEnabled: false,
     };
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db },
       { scope: 'object_cleanup', teamId, objectId: required(task).id },
       io,
@@ -772,7 +766,7 @@ describe('engine persistence contracts', () => {
         (item) => item.operation === 'create' && item.targetKind === 'task',
       ),
     ).toBe(false);
-    await processSuggestionJobForTests({ db }, { teamId, rawEventId: required(event).id }, io);
+    await processSuggestionJob({ db }, { teamId, rawEventId: required(event).id }, io);
     expect(calls).toBe(2);
     expect(
       (await scope().suggestions.listPendingSuggestions())
@@ -796,7 +790,7 @@ describe('engine persistence contracts', () => {
         metadata: { companyId: 'same-company', scope: 'marketing downloads' },
       },
     ]);
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db },
       { scope: 'object_cleanup', teamId },
       { chatStructured: model },
@@ -875,8 +869,8 @@ describe('engine persistence contracts', () => {
       .returning();
     const data = { scope: 'document' as const, teamId, documentVersionId: fixture.version.id };
     const io = { chatStructured: model, getEnv: () => getEnv(), modelId: 'fixture' };
-    await processSuggestionJobForTests({ db }, data, io);
-    await processSuggestionJobForTests({ db }, data, io);
+    await processSuggestionJob({ db }, data, io);
+    await processSuggestionJob({ db }, data, io);
     const bundles = await db.select().from(agentSuggestions);
     expect(bundles).toHaveLength(1);
     const runs = await scope().engineMaintenance.latestRuns();
@@ -932,7 +926,7 @@ describe('engine persistence contracts', () => {
     };
     const io = { chatStructured: checkedModel, getEnv: () => getEnv(), modelId: 'fixture' };
     // No public sharing evidence yet: do not permanently complete a skipped run.
-    const failure = await processSuggestionJobForTests({ db }, data, io).then(
+    const failure = await processSuggestionJob({ db }, data, io).then(
       () => null,
       (error: unknown) => error,
     );
@@ -941,8 +935,8 @@ describe('engine persistence contracts', () => {
     expect(modelCalls).toBe(0);
     expect(required((await scope().engineMaintenance.latestRuns())[0]).status).toBe('failed');
     await scope().documents.setDocumentVisibility({ id: fixture.doc.id, visibility: 'team' });
-    await processSuggestionJobForTests({ db }, data, io);
-    await processSuggestionJobForTests({ db }, data, io);
+    await processSuggestionJob({ db }, data, io);
+    await processSuggestionJob({ db }, data, io);
     expect(modelCalls).toBe(1);
     const bundles = await db.select().from(agentSuggestions);
     expect(bundles).toHaveLength(1);
@@ -983,7 +977,7 @@ describe('engine persistence contracts', () => {
         .where(eq(engineMaintenanceRuns.teamId, teamId));
       return model(input);
     };
-    const error = await processSuggestionJobForTests(
+    const error = await processSuggestionJob(
       { db },
       { scope: 'document', teamId, documentVersionId: fixture.version.id },
       { chatStructured: stealingModel },
@@ -1012,7 +1006,7 @@ describe('engine persistence contracts', () => {
         .where(eq(documents.id, fixture.doc.id));
       return model(input);
     };
-    const error = await processSuggestionJobForTests(
+    const error = await processSuggestionJob(
       { db },
       { scope: 'document', teamId, documentVersionId: fixture.version.id },
       { chatStructured: changingModel },
@@ -1026,7 +1020,7 @@ describe('engine persistence contracts', () => {
   });
   it('does not permanently complete document review before extraction is ready', async () => {
     const fixture = await documentFixture('pending');
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db },
       { scope: 'document', teamId, documentVersionId: fixture.version.id },
       { chatStructured: model },
@@ -1050,7 +1044,7 @@ describe('engine persistence contracts', () => {
       source: 'manual',
       status: 'approved',
     });
-    await processSuggestionJobForTests(
+    await processSuggestionJob(
       { db },
       { scope: 'object_cleanup', teamId, objectId: required(person).id },
     );

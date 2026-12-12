@@ -3,11 +3,9 @@ import { queue } from '@timeline/shared';
 import { NIL_UUID } from '@timeline/shared/identifiers';
 import { withTeam } from '@timeline/shared/team-scope';
 import { generateAndStoreTimelineMomentPresentation } from '@timeline/shared/timeline-moments/generation';
-import { Worker, type Job } from 'bullmq';
+import type { Worker, Job } from 'bullmq';
 
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 export interface TimelineMomentPresentationWorkerDeps {
   db: Db;
@@ -24,7 +22,7 @@ function timelineMomentPresentationFailureTags(
   };
 }
 
-export async function processTimelineMomentPresentationJobForTests(
+export async function processTimelineMomentPresentationJob(
   deps: TimelineMomentPresentationWorkerDeps,
   data: queue.TimelineMomentPresentationJobData,
 ) {
@@ -41,28 +39,12 @@ export async function processTimelineMomentPresentationJobForTests(
 export function startTimelineMomentPresentationWorker(
   deps: TimelineMomentPresentationWorkerDeps,
 ): Worker<queue.TimelineMomentPresentationJobData> {
-  const worker = new Worker<queue.TimelineMomentPresentationJobData>(
-    queue.QUEUE_NAMES.timelineMomentPresentation,
-    guardWorkerProcessor(
-      deps.db,
-      async (job: Job<queue.TimelineMomentPresentationJobData>, token?: string) =>
-        withWorkerAiBilling(
-          deps.db,
-          job.data.teamId,
-          'presentation',
-          () => processTimelineMomentPresentationJobForTests(deps, job.data),
-          workerBillingJobOptions(job, token),
-        ),
-    ),
-    {
-      connection: queue.getRedisConnection(),
-      concurrency: 2,
-    },
-  );
-
-  worker.on('failed', (job, err) => {
-    captureWorkerJobFailure(err, job, timelineMomentPresentationFailureTags(job));
+  return startQueueWorker<queue.TimelineMomentPresentationJobData, unknown>({
+    queue: queue.QUEUE_NAMES.timelineMomentPresentation,
+    db: deps.db,
+    concurrency: 2,
+    billing: { operationClass: 'presentation', teamId: (data) => data.teamId },
+    process: (job) => processTimelineMomentPresentationJob(deps, job.data),
+    failure: { tags: timelineMomentPresentationFailureTags },
   });
-
-  return worker;
 }

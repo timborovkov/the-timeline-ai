@@ -22,9 +22,3 @@ export const dedicatedMutationPreviews = [
   'execute_object_archive',
   'execute_object_merge',
 ] as const;
-export function hasToolApprovalPreview(name: string): boolean {
-  return (
-    workspaceMutationPreviews.includes(name) ||
-    dedicatedMutationPreviews.some((entry) => entry === name)
-  );
-}

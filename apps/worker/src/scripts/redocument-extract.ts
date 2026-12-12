@@ -18,15 +18,16 @@
  *     --team=<uuid> \
  *     [--status=<comma-separated>] [--limit=N] [--dry-run] [--force]
  */
-import { closeDb, documentVersions, getDb } from '@timeline/db';
+import { documentVersions, getDb } from '@timeline/db';
 import {
   DOCUMENT_PROCESSING_STATUSES,
   type DocumentProcessingStatus as ProcessingStatus,
 } from '@timeline/db/contracts/document-kinds';
 import { queue } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
-import { closeAllRedisConnections } from '@timeline/shared/redis';
 import { and, asc, eq, gt, inArray, or, type SQL } from 'drizzle-orm';
+
+import { cliOptions, exitWithUsage, positiveInt, runScript } from '#src/scripts/cli.js';
 
 const PAGE_SIZE = 500;
 
@@ -39,37 +40,27 @@ interface Args {
 }
 
 function parseArgs(): Args {
-  const args = process.argv.slice(2);
   let teamId: string | undefined;
   let status: ProcessingStatus[] = ['failed'];
   let limit = Number.POSITIVE_INFINITY;
   let dryRun = false;
   let force = false;
-  for (const arg of args) {
-    if (arg.startsWith('--team=')) teamId = arg.slice('--team='.length);
-    else if (arg.startsWith('--status=')) {
-      const raw = arg
-        .slice('--status='.length)
-        .split(',')
-        .map((s) => s.trim());
+  for (const { name, value } of cliOptions()) {
+    if (name === 'team' && value !== undefined) teamId = value;
+    else if (name === 'status' && value !== undefined) {
+      const raw = value.split(',').map((s) => s.trim());
       const filtered = raw.filter((s): s is ProcessingStatus =>
         (DOCUMENT_PROCESSING_STATUSES as readonly string[]).includes(s),
       );
       if (filtered.length > 0) status = filtered;
-    } else if (arg.startsWith('--limit=')) {
-      const parsed = Number.parseInt(arg.slice('--limit='.length), 10);
-      if (Number.isFinite(parsed) && parsed > 0) limit = parsed;
-    } else if (arg === '--dry-run') {
-      dryRun = true;
-    } else if (arg === '--force') {
-      force = true;
-    }
+    } else if (name === 'limit' && value !== undefined) limit = positiveInt(value) ?? limit;
+    else if (name === 'dry-run' && value === undefined) dryRun = true;
+    else if (name === 'force' && value === undefined) force = true;
   }
   if (!teamId || !UUID_RE.test(teamId)) {
-    console.error(
+    exitWithUsage(
       'Usage: redocument-extract --team=<uuid> [--status=pending,failed,...] [--limit=N] [--dry-run] [--force]',
     );
-    process.exit(2);
   }
   return { teamId, status, limit, dryRun, force };
 }
@@ -133,13 +124,4 @@ async function main(): Promise<void> {
   );
 }
 
-main()
-  .catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  })
-  .finally(() => {
-    void closeDb();
-    void queue.closeDocumentExtractQueue();
-    void closeAllRedisConnections();
-  });
+runScript('redocument-extract', main);
