@@ -21,7 +21,7 @@ import { latestUpdateTime, updateWindowStart } from '#src/messaging/update-timin
 import { displayObjectTitle } from '#src/objects/types.js';
 import type { TeamScope } from '#src/team-scope.js';
 import {
-  assertValidTimezone,
+  timezoneOrUtc,
   dateFromInstant,
   presentDueDate,
   zonedDateTimeFromDate,
@@ -254,7 +254,7 @@ async function upcomingMeetings(
     const seriesId = event.recurringParentId ?? event.id;
     if (series.has(seriesId)) continue;
     series.add(seriesId);
-    const eventTimezone = event.allDay ? assertValidTimezone(event.timezone) : timezone;
+    const eventTimezone = event.allDay ? timezoneOrUtc(event.timezone) : timezone;
     const occurrence = { id: event.id, startAt: event.startAt.toISOString() };
     items.push({
       title: conciseText(event.title, 140),

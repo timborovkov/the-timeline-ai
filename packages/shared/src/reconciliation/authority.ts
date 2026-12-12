@@ -1,3 +1,4 @@
+import { isWorkTrackerProvider } from '#src/integrations/provider-descriptors.js';
 import type { ArtifactClusterKind, Visibility } from '#src/reconciliation/core.js';
 
 export const AUTHORITY_POLICY_VERSION = 'reconciliation-authority-2026-06';
@@ -30,7 +31,8 @@ export interface AuthorityPolicyDecision {
 }
 
 const PROVIDER_SOURCES = new Set(['integration', 'calendar']);
-const PROVIDER_CLUSTER_LIFECYCLE = new Set(['github', 'linear', 'sentry', 'monday', 'calendar']);
+const ownsClusterLifecycle = (provider: string) =>
+  provider === 'calendar' || isWorkTrackerProvider(provider);
 const PROVIDER_BOARD_ITEM_FIELDS = new Set([
   'laneId',
   'status',
@@ -50,7 +52,7 @@ const PROVIDER_CALENDAR_FIELDS = new Set([
   'rrule',
   'showAs',
 ]);
-const CONVERSATIONAL_SOURCES = new Set(['email', 'slack', 'telegram', 'web', 'voice', 'meeting']);
+const CONVERSATIONAL_SOURCES = new Set(['email', 'slack', 'telegram', 'web', 'meeting']);
 const DOCUMENT_SOURCES = new Set(['document', 'documents', 'drive', 'google_drive']);
 
 export function evaluateAuthorityPolicy(input: AuthorityPolicyInput): AuthorityPolicyDecision {
@@ -84,7 +86,7 @@ export function evaluateAuthorityPolicy(input: AuthorityPolicyInput): AuthorityP
   if (PROVIDER_SOURCES.has(source) && provider) {
     if (
       input.targetKind === 'cluster_lifecycle' &&
-      PROVIDER_CLUSTER_LIFECYCLE.has(provider) &&
+      ownsClusterLifecycle(provider) &&
       providerOwnsLifecycleEvent(provider, input.eventType) &&
       input.externalObjectId
     ) {
@@ -176,7 +178,7 @@ function normalized(value: string | null | undefined): string {
 
 function providerFromSource(source: string): string | null {
   const normalizedSource = normalized(source);
-  if (PROVIDER_CLUSTER_LIFECYCLE.has(normalizedSource)) return normalizedSource;
+  if (ownsClusterLifecycle(normalizedSource)) return normalizedSource;
   return null;
 }
 

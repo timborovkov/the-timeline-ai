@@ -8,7 +8,6 @@ import {
   effectiveBillingPlanId,
   historicalPlanIdOnDay,
   isActiveComp,
-  isPlatformAdminEmail,
   localChargeSpendCapApplies,
   resolveTeamCommercialTerms,
 } from '#src/billing/operator.js';
@@ -93,14 +92,6 @@ describe('historical plan on a UTC day', () => {
         day: '2026-08-20',
       }),
     ).toBe('team');
-  });
-});
-
-describe('platform admin allowlist', () => {
-  it('matches emails and ignores team role', () => {
-    expect(isPlatformAdminEmail(' Taylor@Example.com ', 'a@x.com, taylor@example.com')).toBe(true);
-    expect(isPlatformAdminEmail('owner@timeline.dev', 'taylor@example.com')).toBe(false);
-    expect(isPlatformAdminEmail('taylor@example.com', '')).toBe(false);
   });
 });
 

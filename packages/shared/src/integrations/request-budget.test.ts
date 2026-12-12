@@ -12,11 +12,11 @@ await vi.mock(
 );
 
 const {
-  pauseProviderRequests,
-  observeProviderCapacity,
+  pauseRequests: pauseProviderRequests,
+  observeRequestCapacity: observeProviderCapacity,
   requestBudgetIdentity,
-  reserveProviderRequest,
-} = await import('#src/integrations/request-budget.js');
+} = await import('#src/http/request-budget.js');
+const { reserveProviderRequest } = await import('#src/integrations/request-budget.js');
 
 // Real Lua execution is opt-in for this suite; use an isolated key prefix, never FLUSHDB.
 describe.skipIf(!process.env.TEST_REDIS_URL)('shared request budget with Redis', () => {

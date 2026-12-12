@@ -1,6 +1,8 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 import { z } from 'zod';
+
+import { constantTimeEqual, hmacSha256 } from '#src/crypto/hmac.js';
 
 export function verifyHubSpotSignature(
   secret: string,
@@ -15,16 +17,15 @@ export function verifyHubSpotSignature(
     const timestamp = headers.get('x-hubspot-request-timestamp');
     if (!timestamp || !/^\d+$/.test(timestamp) || Math.abs(now - Number(timestamp)) > 300_000)
       return false;
-    const expected = createHmac('sha256', secret)
-      .update('POST' + url + body + timestamp)
-      .digest();
-    const actual = Buffer.from(signature, 'base64');
-    return actual.length === expected.length && timingSafeEqual(expected, actual);
+    return constantTimeEqual(
+      hmacSha256(secret, 'POST' + url + body + timestamp),
+      Buffer.from(signature, 'base64'),
+    );
   }
   if (headers.get('x-hubspot-signature-version') !== 'v1') return false;
   const legacy = headers.get('x-hubspot-signature');
   if (!legacy || !/^[a-f\d]{64}$/i.test(legacy)) return false;
-  return timingSafeEqual(
+  return constantTimeEqual(
     createHash('sha256')
       .update(secret + body)
       .digest(),

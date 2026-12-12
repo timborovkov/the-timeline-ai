@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { getEnv } from '#src/env.js';
-import { NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
+import { ensureFreshOAuthTokens } from '#src/integrations/oauth-tokens.js';
 import { providerFetch } from '#src/integrations/request.js';
 import {
   defineResourceAccess,
@@ -14,7 +14,10 @@ import type { IntegrationEvent, OAuthIntegrationProvider } from '#src/integratio
 import { ProviderAuthorizationError } from '#src/integrations/types.js';
 
 const request = providerFetch('hubspot');
-const scopes = ['oauth', 'crm.objects.deals.read', 'crm.objects.companies.read'];
+// integrations/hubspot/src/app mirrors these; hubspot-app-manifest.test.ts keeps them in step.
+export const HUBSPOT_SCOPES = ['oauth', 'crm.objects.deals.read', 'crm.objects.companies.read'];
+export const HUBSPOT_DEAL_PROPERTIES = ['dealname', 'dealstage', 'pipeline'];
+export const HUBSPOT_COMPANY_PROPERTIES = ['name', 'domain'];
 const api = 'https://api.hubapi.com';
 const id = z.string().min(1);
 const storedTokens = z.object({
@@ -120,7 +123,7 @@ async function exchange(fields: Record<string, string>) {
     portal = details.hub_id;
     granted = details.scopes;
   }
-  if (!scopes.every((scope) => granted.includes(scope)))
+  if (!HUBSPOT_SCOPES.every((scope) => granted.includes(scope)))
     throw new Error('hubspot_missing_read_scopes');
   return {
     ...grant,
@@ -131,28 +134,27 @@ async function exchange(fields: Record<string, string>) {
 }
 
 async function authorized(raw: unknown, account: string | null, ctx?: ResourceAccessContext) {
-  let tokens = storedTokens.parse(raw);
-  if (!account || tokens.hub_id !== account) throw new Error('hubspot_account_mismatch');
-  if (tokens.expiresAt < Date.now() + 60000) {
-    if (!ctx) throw new Error('HubSpot token refresh requires credential persistence');
-    if (ctx.refreshTokens) {
-      const fresh = await ctx.refreshTokens(async (current) => {
-        const latest = storedTokens.parse(current);
-        if (latest.hub_id !== account) throw new Error('hubspot_account_mismatch');
-        if (latest.expiresAt >= Date.now() + 60000) return current;
-        const rotated = await exchange({
-          grant_type: 'refresh_token',
-          refresh_token: latest.refresh_token,
-        });
-        if (rotated.hub_id !== account) throw new Error('hubspot_account_mismatch');
-        return rotated;
+  const forAccount = (stored: unknown) => {
+    const tokens = storedTokens.parse(stored);
+    if (!account || tokens.hub_id !== account) throw new Error('hubspot_account_mismatch');
+    return tokens;
+  };
+  const tokens = await ensureFreshOAuthTokens(forAccount(raw), ctx, {
+    needsRefresh: (current) => current.expiresAt < Date.now() + 60000,
+    refresh: async (current) => {
+      // Persist the full grant (scopes included), not only the parsed token fields.
+      const rotated = await exchange({
+        grant_type: 'refresh_token',
+        refresh_token: current.refresh_token,
       });
-      return storedTokens.parse(fresh).access_token;
-    }
-    tokens = await exchange({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token });
-    if (tokens.hub_id !== account) throw new Error('hubspot_account_mismatch');
-    await ctx.persistTokens(tokens);
-  }
+      if (rotated.hub_id !== account) throw new Error('hubspot_account_mismatch');
+      return rotated;
+    },
+    readStored: forAccount,
+    withoutPersistence: 'throw',
+    persistenceRequiredMessage: 'HubSpot token refresh requires credential persistence',
+    persistUnchanged: true,
+  });
   return tokens.access_token;
 }
 
@@ -241,7 +243,7 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
         token,
         '/crm/v3/objects/deals/' +
           encodeURIComponent(dealId) +
-          '?properties=dealname,dealstage,pipeline&associations=companies',
+          `?properties=${HUBSPOT_DEAL_PROPERTIES.join(',')}&associations=companies`,
         undefined,
         true,
       );
@@ -304,7 +306,7 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
               token,
               '/crm/v3/objects/companies/' +
                 encodeURIComponent(companyId) +
-                '?properties=name,domain',
+                `?properties=${HUBSPOT_COMPANY_PROPERTIES.join(',')}`,
             ),
           );
           companies.set(companyId, details);
@@ -434,13 +436,12 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
 
 export const hubspotProvider: OAuthIntegrationProvider = {
   id: 'hubspot',
-  displayLabel: NATIVE_PROVIDER_LABELS.hubspot,
   syncSelectionPolicy: { recovery: 'per_resource', resolveTarget: exactTargetSelections },
   startOAuth({ state, redirectUri }) {
     const url = new URL('https://app.hubspot.com/oauth/authorize');
     url.search = new URLSearchParams({
       client_id: credentials().client_id,
-      scope: scopes.join(' '),
+      scope: HUBSPOT_SCOPES.join(' '),
       redirect_uri: redirectUri,
       state,
     }).toString();

@@ -31,7 +31,7 @@ import {
   IDENTITY_POLICY_VERSION,
 } from '#src/suggestions/identity-resolution.js';
 import type { IdentityObject } from '#src/suggestions/identity-resolution.js';
-import type { TeamScopeCore } from '#src/team-scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
 
 export function createEngineMaintenanceScope(db: Db, scope: TeamScopeCore) {
   const team = eq(entities.teamId, scope.teamId);

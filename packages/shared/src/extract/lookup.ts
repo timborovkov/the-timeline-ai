@@ -10,7 +10,7 @@ import { chatStructured, type ChatDeps } from '#src/llm/chat.js';
 type _TxArg = Parameters<Db['transaction']>[0] extends (tx: infer T) => unknown ? T : never;
 export type DbOrTx = Db | _TxArg;
 
-export interface LookupEntityInput {
+interface LookupEntityInput {
   teamId: string;
   name: string;
   type: ExtractedEntityType;
@@ -26,7 +26,7 @@ interface EntityRow {
   aliases: unknown;
 }
 
-export function aliasesArray(raw: unknown): string[] {
+function aliasesArray(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.filter((v): v is string => typeof v === 'string');
   return [];
 }
@@ -97,7 +97,7 @@ Pick the candidate that refers to the same real-world entity. Return its index, 
 }
 
 /** Resolves existing same-type entities; canonical writes belong to approval workflows. */
-export async function findEntityMention(
+async function findEntityMention(
   tx: DbOrTx,
   input: LookupEntityInput,
   llmDeps: ChatDeps = {},
@@ -135,7 +135,7 @@ export async function findEntityMention(
   return disambiguate(candidates, input, llmDeps);
 }
 
-export async function mapMentionIds(
+async function mapMentionIds(
   mentions: EntityMention[],
   resolve: (mention: EntityMention) => Promise<string | null>,
 ): Promise<(string | null)[]> {

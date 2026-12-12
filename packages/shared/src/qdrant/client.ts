@@ -13,6 +13,7 @@ import {
 import { withQdrantOperation, type QdrantOperationContext } from '#src/qdrant/operation.js';
 import { buildPointId, type PointScope } from '#src/qdrant/point-id.js';
 import { qdrantRequest, type QdrantRequestKind } from '#src/qdrant/transport.js';
+import { teamVisibilityFilter } from '#src/qdrant/visibility-filter.js';
 
 /**
  * Payload schema stored alongside every vector. Every field is used by the
@@ -561,51 +562,7 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
     if (!userId) throw new Error('Qdrant search requires userId');
     await ensureCollection();
 
-    // Mirrors the visibility predicate from `withTeam` in team-scope.ts:
-    //   team_id == teamId AND (
-    //     visibility == 'team'
-    //     OR (visibility == 'private' AND (author_user_id == userId OR visibility_owner_user_id == userId))
-    //     OR (visibility == 'specific_users' AND userId ∈ visibility_user_ids)
-    //   )
-    // Qdrant doesn't support array-contains-by-payload on its `should` filters
-    // natively in the same boolean shape as Postgres; we use `must` for the
-    // team and `should` for the visibility branches. The 'specific_users'
-    // branch matches via a `match.any` on `visibility_user_ids` — only points
-    // that explicitly include the userId in that array slot will hit. Phase 5
-    // does not embed non-'team' events yet, so the OR branches are dormant
-    // but the filter shape is correct for the day we relax that.
-    const filter = {
-      must: [{ key: 'team_id', match: { value: teamId } }],
-      // When `must` and `should` are both present, Qdrant's documented
-      // semantics already require ALL must clauses AND AT LEAST ONE should
-      // clause to match. No explicit `min_should` needed — and the bare
-      // integer form (`min_should: 1`) is not valid per Qdrant's API spec
-      // (which expects `{conditions: [...], min_count: N}`); the integer
-      // was either being silently ignored or risked future rejection.
-      // Dropping it leaves the correct default semantic in place.
-      should: [
-        { key: 'visibility', match: { value: 'team' } },
-        {
-          must: [
-            { key: 'visibility', match: { value: 'private' } },
-            { key: 'author_user_id', match: { value: userId } },
-          ],
-        },
-        {
-          must: [
-            { key: 'visibility', match: { value: 'private' } },
-            { key: 'visibility_owner_user_id', match: { value: userId } },
-          ],
-        },
-        {
-          must: [
-            { key: 'visibility', match: { value: 'specific_users' } },
-            // Qdrant array payloads with `match.any` test set-membership.
-            { key: 'visibility_user_ids', match: { any: [userId] } },
-          ],
-        },
-      ],
-    } as Record<string, unknown>;
+    const filter = teamVisibilityFilter(teamId, userId);
 
     const extraMust: unknown[] = [];
     if (searchOpts.from || searchOpts.to) {

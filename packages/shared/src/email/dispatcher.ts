@@ -37,13 +37,22 @@ import {
 import { NIL_UUID } from '#src/identifiers.js';
 import { childLogger } from '#src/logger.js';
 import { activeWorkspaceCondition, principalIsActive } from '#src/platform-admin/runtime.js';
+import {
+  BILLING_ENRICHMENT_CHECKED_AT,
+  BILLING_ENRICHMENT_DEFERRED,
+} from '#src/raw-events/billing-deferral.js';
+import {
+  enqueueEnrichmentStage,
+  enqueueRawEventEnrichment,
+  type EmbedEnqueueDeps,
+  type ExtractEnqueueDeps,
+  type SuggestionEnqueueDeps,
+} from '#src/raw-events/enrichment-enqueue.js';
 import { inlineSourceSnapshotMetadata } from '#src/reconciliation/source-snapshot.js';
 import { withTeam } from '#src/team-scope.js';
 
 const log = childLogger('email');
 const EMAIL_SOURCE_SNAPSHOT_VERSION = 'email-source-snapshot-2026-07';
-const BILLING_ENRICHMENT_DEFERRED = 'billing_enrichment_deferred';
-const BILLING_ENRICHMENT_CHECKED_AT = 'billing_enrichment_checked_at';
 
 /**
  * Shape of an attachment upload dependency, mirroring `AudioIngestDeps` from
@@ -69,17 +78,7 @@ export interface EmailDocumentDeps {
   enqueueExtract(input: { documentVersionId: string; teamId: string }): Promise<void>;
 }
 
-export interface ExtractEnqueueDeps {
-  enqueueExtract(input: { rawEventId: string; teamId: string }): Promise<void>;
-}
-
-export interface EmbedEnqueueDeps {
-  enqueueEmbed(input: { rawEventId: string; teamId: string }): Promise<void>;
-}
-
-export interface SuggestionEnqueueDeps {
-  enqueueSuggestion(input: { rawEventId: string; teamId: string }): Promise<void>;
-}
+export type { EmbedEnqueueDeps, ExtractEnqueueDeps, SuggestionEnqueueDeps };
 
 export interface DispatcherDeps {
   db: Db;
@@ -805,11 +804,38 @@ async function ingestForTeam(
   // extract/embed runs after the transcribe worker completes (Phase 3
   // cascade), so we don't enqueue them here.
   if (allowEnrichment) {
-    if (!(await maybeEnqueueExtract(deps, parentEventId, team.id)))
+    // Stop at the first failed stage so the processor retries the whole delivery.
+    const ref = { rawEventId: parentEventId, teamId: team.id };
+    const extract = deps.extract;
+    const embed = deps.embed;
+    const suggest = deps.suggestions;
+    if (
+      (await enqueueEnrichmentStage(
+        deps.db,
+        ref,
+        'extraction',
+        extract && ((i) => extract.enqueueExtract(i)),
+      )) === 'failed'
+    )
       throw new Error('email_extract_enqueue_failed');
-    if (!(await maybeEnqueueEmbed(deps, parentEventId, team.id)))
+    if (
+      (await enqueueEnrichmentStage(
+        deps.db,
+        ref,
+        'embedding',
+        embed && ((i) => embed.enqueueEmbed(i)),
+      )) === 'failed'
+    )
       throw new Error('email_embed_enqueue_failed');
-    if (contentText.trim() && !(await maybeEnqueueSuggestion(deps, parentEventId, team.id)))
+    if (
+      contentText.trim() &&
+      (await enqueueEnrichmentStage(
+        deps.db,
+        ref,
+        'suggestions',
+        suggest && ((i) => suggest.enqueueSuggestion(i)),
+      )) === 'failed'
+    )
       throw new Error('email_suggestion_enqueue_failed');
   }
 
@@ -1387,41 +1413,21 @@ export async function flushDeferredEmailEnrichment(
           .where(eq(rawEvents.id, row.id));
         continue;
       }
-      const enqueued = [
-        await maybeEnqueueExtract(
-          {
-            db,
-            ...(resolved.enqueueExtract
-              ? { extract: { enqueueExtract: resolved.enqueueExtract } }
-              : {}),
-          },
-          row.id,
-          row.teamId,
-        ),
-        await maybeEnqueueEmbed(
-          {
-            db,
-            ...(resolved.enqueueEmbed ? { embed: { enqueueEmbed: resolved.enqueueEmbed } } : {}),
-          },
-          row.id,
-          row.teamId,
-        ),
-      ];
-      if (row.contentText?.trim()) {
-        enqueued.push(
-          await maybeEnqueueSuggestion(
-            {
-              db,
-              ...(resolved.enqueueSuggestion
-                ? { suggestions: { enqueueSuggestion: resolved.enqueueSuggestion } }
-                : {}),
-            },
-            row.id,
-            row.teamId,
-          ),
-        );
-      }
-      if (enqueued.some((ok) => !ok)) {
+      const outcomes = await enqueueRawEventEnrichment(
+        {
+          db,
+          ...(resolved.enqueueExtract
+            ? { extract: { enqueueExtract: resolved.enqueueExtract } }
+            : {}),
+          ...(resolved.enqueueEmbed ? { embed: { enqueueEmbed: resolved.enqueueEmbed } } : {}),
+          ...(resolved.enqueueSuggestion
+            ? { suggestions: { enqueueSuggestion: resolved.enqueueSuggestion } }
+            : {}),
+        },
+        { rawEventId: row.id, teamId: row.teamId },
+        { suggestions: Boolean(row.contentText?.trim()) },
+      );
+      if (Object.values(outcomes).includes('failed')) {
         const stamp = JSON.stringify({
           [BILLING_ENRICHMENT_CHECKED_AT]: new Date().toISOString(),
         });
@@ -1515,99 +1521,4 @@ export async function flushDeferredEmailEnrichment(
     if (!progressed && rows.length < limit) break;
   }
   return flushed;
-}
-
-/**
- * Mirror of `maybeEnqueueExtract` in the Telegram dispatcher. Same failure
- * patch shape so the timeline UI can render "extraction unavailable"
- * uniformly across sources.
- */
-async function maybeEnqueueExtract(
-  deps: { db: Db; extract?: ExtractEnqueueDeps },
-  rawEventId: string,
-  teamId: string,
-): Promise<boolean> {
-  if (!deps.extract) return true;
-  try {
-    await deps.extract.enqueueExtract({ rawEventId, teamId });
-    return true;
-  } catch (err) {
-    log.error({ err }, 'extract enqueue failed');
-    const failurePatch = JSON.stringify({
-      extraction_failed_at: new Date().toISOString(),
-      extraction_error: `enqueue failed: ${
-        err instanceof Error ? err.message.slice(0, 480) : 'unknown'
-      }`,
-    });
-    await deps.db
-      .update(rawEvents)
-      .set({
-        sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${failurePatch}::jsonb`,
-      })
-      .where(eq(rawEvents.id, rawEventId))
-      .catch((markErr: unknown) => {
-        log.error({ err: markErr }, 'failed to mark extract failure');
-      });
-    return false;
-  }
-}
-
-async function maybeEnqueueEmbed(
-  deps: { db: Db; embed?: EmbedEnqueueDeps },
-  rawEventId: string,
-  teamId: string,
-): Promise<boolean> {
-  if (!deps.embed) return true;
-  try {
-    await deps.embed.enqueueEmbed({ rawEventId, teamId });
-    return true;
-  } catch (err) {
-    log.error({ err }, 'embed enqueue failed');
-    const failurePatch = JSON.stringify({
-      embedding_failed_at: new Date().toISOString(),
-      embedding_error: `enqueue failed: ${
-        err instanceof Error ? err.message.slice(0, 480) : 'unknown'
-      }`,
-    });
-    await deps.db
-      .update(rawEvents)
-      .set({
-        sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${failurePatch}::jsonb`,
-      })
-      .where(eq(rawEvents.id, rawEventId))
-      .catch((markErr: unknown) => {
-        log.error({ err: markErr }, 'failed to mark embed failure');
-      });
-    return false;
-  }
-}
-
-async function maybeEnqueueSuggestion(
-  deps: { db: Db; suggestions?: SuggestionEnqueueDeps },
-  rawEventId: string,
-  teamId: string,
-): Promise<boolean> {
-  if (!deps.suggestions) return true;
-  try {
-    await deps.suggestions.enqueueSuggestion({ rawEventId, teamId });
-    return true;
-  } catch (err) {
-    log.error({ err }, 'suggestion enqueue failed');
-    const failurePatch = JSON.stringify({
-      suggestions_failed_at: new Date().toISOString(),
-      suggestions_error: `enqueue failed: ${
-        err instanceof Error ? err.message.slice(0, 480) : 'unknown'
-      }`,
-    });
-    await deps.db
-      .update(rawEvents)
-      .set({
-        sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${failurePatch}::jsonb`,
-      })
-      .where(eq(rawEvents.id, rawEventId))
-      .catch((markErr: unknown) => {
-        log.error({ err: markErr }, 'failed to mark suggestion failure');
-      });
-    return false;
-  }
 }

@@ -228,7 +228,6 @@ async function sync(input: SyncInput) {
 
 export const granolaProvider: ApiKeyIntegrationProvider = {
   id: 'granola',
-  displayLabel: 'Granola',
   authentication: 'api_key',
   syncSelectionPolicy: {
     recovery: 'per_resource',

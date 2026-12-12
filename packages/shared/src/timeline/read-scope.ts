@@ -11,6 +11,7 @@ import {
 import { and, desc, eq, gte, inArray, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
 
 import { decodeCursor, encodeCursor, pageWindow } from '#src/pagination.js';
+import { likePattern } from '#src/sql-like.js';
 import type {
   EventListFilters,
   ListIntegrationSearchEventIdsInput,
@@ -203,7 +204,7 @@ export function createTimelineReadScope({
     }
     const keyword = filters.keyword?.trim().toLowerCase();
     if (keyword) {
-      const needle = '%' + keyword.replace(/[\\%_]/g, (match) => '\\' + match) + '%';
+      const needle = likePattern(keyword);
       conditions.push(sql`(
         lower(concat_ws(' ', ${rawEvents.contentText}, ${rawEvents.sourceMetadata} ->> 'title',
           ${rawEvents.sourceMetadata} ->> 'subject')) LIKE ${needle} ESCAPE '\\'
@@ -727,8 +728,13 @@ export function createTimelineReadScope({
           .where(
             and(
               ...conditions,
+              // Compare with the stored cursor row: a JS Date is not a SQL parameter and drops
+              // microseconds, which would skip rows sharing the boundary millisecond.
               cursor
-                ? sql`(${rawEvents.occurredAt}, ${rawEvents.id}) < (${cursor.occurredAt}, ${cursor.id})`
+                ? sql`(${rawEvents.occurredAt}, ${rawEvents.id}) < (
+                    SELECT cursor_event.occurred_at, cursor_event.id FROM raw_events AS cursor_event
+                    WHERE cursor_event.team_id = ${teamId}::uuid AND cursor_event.id = ${cursor.id}::uuid
+                  )`
                 : undefined,
             ),
           )

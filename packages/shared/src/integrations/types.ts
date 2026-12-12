@@ -254,96 +254,6 @@ export {
   type NativeProviderId,
 } from '@timeline/db/integration-providers';
 
-const HOUR_MS = 60 * 60_000;
-
-export interface ProviderSyncPolicy {
-  reconciliationIntervalMs: number;
-  ingestionPosture: 'webhook_first' | 'webhook_wakeup' | 'reconciliation_first';
-  budgetScopes: readonly string[];
-  supportsWebhookIngress: boolean;
-  supportsTargetedSync: boolean;
-  provisioningModel: 'app_level' | 'provider_managed' | 'manual' | 'none';
-}
-
-export const PROVIDER_SYNC_POLICIES: Record<NativeProviderId, ProviderSyncPolicy> = {
-  granola: {
-    reconciliationIntervalMs: 24 * HOUR_MS,
-    ingestionPosture: 'webhook_wakeup',
-    budgetScopes: ['requests'],
-    supportsWebhookIngress: true,
-    supportsTargetedSync: true,
-    provisioningModel: 'provider_managed',
-  },
-  google_drive: {
-    reconciliationIntervalMs: 24 * HOUR_MS,
-    ingestionPosture: 'webhook_first',
-    budgetScopes: ['requests'],
-    supportsWebhookIngress: true,
-    supportsTargetedSync: true,
-    provisioningModel: 'provider_managed',
-  },
-  linear: {
-    reconciliationIntervalMs: 24 * HOUR_MS,
-    ingestionPosture: 'webhook_first',
-    budgetScopes: ['requests'],
-    supportsWebhookIngress: true,
-    supportsTargetedSync: false,
-    provisioningModel: 'manual',
-  },
-  github: {
-    reconciliationIntervalMs: 24 * HOUR_MS,
-    ingestionPosture: 'webhook_first',
-    budgetScopes: ['requests', 'primary', 'secondary'],
-    supportsWebhookIngress: true,
-    supportsTargetedSync: true,
-    provisioningModel: 'app_level',
-  },
-  monday: {
-    reconciliationIntervalMs: 24 * HOUR_MS,
-    ingestionPosture: 'webhook_first',
-    budgetScopes: ['requests', 'daily', 'minute', 'complexity', 'concurrency'],
-    supportsWebhookIngress: true,
-    supportsTargetedSync: true,
-    provisioningModel: 'provider_managed',
-  },
-  slack: {
-    reconciliationIntervalMs: 24 * HOUR_MS,
-    ingestionPosture: 'webhook_first',
-    budgetScopes: ['requests', 'web_api'],
-    supportsWebhookIngress: true,
-    supportsTargetedSync: false,
-    provisioningModel: 'manual',
-  },
-  notion: {
-    reconciliationIntervalMs: 24 * HOUR_MS,
-    ingestionPosture: 'webhook_wakeup',
-    budgetScopes: ['requests'],
-    supportsWebhookIngress: true,
-    supportsTargetedSync: true,
-    provisioningModel: 'app_level',
-  },
-  hubspot: {
-    reconciliationIntervalMs: 6 * HOUR_MS,
-    ingestionPosture: 'webhook_wakeup',
-    budgetScopes: ['requests'],
-    supportsWebhookIngress: true,
-    supportsTargetedSync: false,
-    provisioningModel: 'app_level',
-  },
-  sentry: {
-    reconciliationIntervalMs: 24 * HOUR_MS,
-    ingestionPosture: 'webhook_first',
-    budgetScopes: ['requests'],
-    supportsWebhookIngress: true,
-    supportsTargetedSync: true,
-    provisioningModel: 'manual',
-  },
-};
-
-export function providerSyncPolicy(provider: NativeProviderId): ProviderSyncPolicy {
-  return PROVIDER_SYNC_POLICIES[provider];
-}
-
 const REQUIRED_PROVIDER_SCOPES: Partial<Record<NativeProviderId, readonly string[]>> = {
   monday: ['account:read', 'webhooks:read', 'webhooks:write'],
 };
@@ -684,7 +594,6 @@ export interface OAuthCallbackOutput {
 
 export interface IntegrationProviderBase extends ProviderResourceAccess {
   id: NativeProviderId;
-  displayLabel: string;
   syncSelectionPolicy: SyncSelectionPolicy;
   /**
    * Full backfill of the chosen resources. Idempotent under the

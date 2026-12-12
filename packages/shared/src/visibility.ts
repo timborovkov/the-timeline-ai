@@ -1,6 +1,7 @@
 import { rawEvents } from '@timeline/db';
 import type { EventVisibility as VisibilityValue } from '@timeline/db/contracts/workspace-access';
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, or, sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 export interface VisibilityAudienceEnvelope {
   visibility: VisibilityValue;
@@ -85,6 +86,58 @@ export function rawEventVisibleToUser(userId: string) {
       sql`COALESCE(${userId}::uuid = ANY(${rawEvents.visibilityUserIds}), false)`,
     ),
   );
+}
+
+export interface VisibilityEnvelopeColumns {
+  visibility: AnyPgColumn;
+  visibilityOwnerUserId: AnyPgColumn;
+  visibilityUserIds: AnyPgColumn;
+}
+
+/** A row carrying its own audience plus the floor inherited from the evidence it cites. */
+export interface FlooredVisibilityColumns extends VisibilityEnvelopeColumns {
+  visibilityFloor: AnyPgColumn;
+  visibilityFloorOwnerUserId: AnyPgColumn;
+  visibilityFloorUserIds: AnyPgColumn;
+}
+
+/**
+ * The stored audience envelope check. `authorUserId` also admits the author of private
+ * evidence, matching `rawEventVisibleToUser`. Roles grant no bypass.
+ */
+export function visibilityEnvelopeVisibleToUser(
+  columns: VisibilityEnvelopeColumns,
+  userId: string,
+  authorUserId?: AnyPgColumn,
+): SQL {
+  const privateViewer = authorUserId
+    ? sql`(${columns.visibilityOwnerUserId} = ${userId} OR ${authorUserId} = ${userId})`
+    : sql`${columns.visibilityOwnerUserId} = ${userId}`;
+  return sql`(
+    ${columns.visibility} = 'team'
+    OR (${columns.visibility} = 'private' AND ${privateViewer})
+    OR (
+      ${columns.visibility} = 'specific_users'
+      AND COALESCE(${userId}::uuid = ANY(${columns.visibilityUserIds}), false)
+    )
+  )`;
+}
+
+/** Visible only when both the row's envelope and its evidence floor admit the viewer. */
+export function flooredVisibilityVisibleToUser(
+  columns: FlooredVisibilityColumns,
+  userId: string,
+  authorUserId?: AnyPgColumn,
+): SQL {
+  return sql`(${visibilityEnvelopeVisibleToUser(columns, userId, authorUserId)} AND ${visibilityEnvelopeVisibleToUser(
+    {
+      visibility: columns.visibilityFloor,
+      visibilityOwnerUserId: columns.visibilityFloorOwnerUserId,
+      visibilityUserIds: columns.visibilityFloorUserIds,
+    },
+    userId,
+    authorUserId,
+  )})`;
 }
 
 export function rawEventIsActive() {

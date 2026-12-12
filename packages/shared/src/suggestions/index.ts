@@ -34,7 +34,11 @@ import {
   RELATIONSHIP_KINDS,
   type RelationshipKind,
 } from '@timeline/db/contracts/object-kinds';
-import { EVENT_VISIBILITIES, type EventVisibility } from '@timeline/db/contracts/workspace-access';
+import {
+  EVENT_VISIBILITIES,
+  type EventVisibility,
+  type TeamRole,
+} from '@timeline/db/contracts/workspace-access';
 import {
   and,
   asc,
@@ -94,6 +98,7 @@ import {
   type ObjectScope,
   type ObjectType,
 } from '#src/objects/index.js';
+import { recordFromUnknown } from '#src/objects/row.js';
 import { suggestedProjectIsUnusedCondition } from '#src/objects/suggested-projects.js';
 import {
   MAINTAINED_RECORD_FIELDS,
@@ -127,13 +132,18 @@ import {
   suggestionRejectionReason,
   type SuggestionRejectionReason,
 } from '#src/suggestions/rejection.js';
+import { ACTIONABLE_ITEM_STATUSES, type SuggestionItemStatus } from '#src/suggestions/status.js';
 import {
   TASK_CATEGORY_TAXONOMY_VERSION,
   taskCategorySchema,
   type TaskCategory,
 } from '#src/task-categories/types.js';
-import type { TeamRole } from '#src/team-scope.js';
 import { localDateFromInstant, localDateSpanToUtcRange } from '#src/time/index.js';
+import {
+  emailSenderAddress,
+  emailSenderLabel,
+  telegramHandle,
+} from '#src/timeline/sender-identity.js';
 import {
   intersectVisibilityEnvelopes,
   rawEventIsActive,
@@ -170,7 +180,7 @@ export {
 
 type Visibility = EventVisibility;
 type SuggestionStatus = 'pending' | 'partially_resolved' | 'accepted' | 'rejected' | 'superseded';
-type ItemStatus = 'pending' | 'accepted' | 'rejected' | 'failed' | 'superseded';
+type ItemStatus = SuggestionItemStatus;
 type Operation = 'create' | 'update' | 'archive_or_cancel' | 'merge';
 type TargetKind =
   | 'object'
@@ -457,6 +467,8 @@ export interface SuggestionScopeDeps {
   beforeApplyItem?: (itemId: string) => Promise<void>;
   acceptance: SuggestionAcceptanceUnitOfWork;
   recordMaintenanceWorker?: boolean;
+  /** Team-visible object reads by the system principal, for verifying native tracker proposals. */
+  systemObjects: () => Pick<ObjectScope, 'getObject' | 'listObjects'>;
 }
 
 interface VerifiedTaskClaim {
@@ -935,7 +947,6 @@ function normalizeCalendarPayload(
   return normalized;
 }
 
-const ACTIONABLE_ITEM_STATUSES: ItemStatus[] = ['pending', 'failed'];
 const MAX_CALENDAR_DEDUPE_AI_ADJUDICATIONS = 25;
 const MAX_CALENDAR_ADJUDICATION_EVIDENCE_CHARS = 1200;
 
@@ -1262,12 +1273,6 @@ function memberRefKeys(value: string | null): string[] {
     if (token.length >= 2) keys.push(token);
   }
   return [...new Set(keys.filter(Boolean))];
-}
-
-function recordFromUnknown(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }
 
 type ProposalRevisionSnapshot = Pick<
@@ -2388,7 +2393,7 @@ function suggestionEvidenceSourceContext(
     const username = text('tg_username');
     return {
       senderName: text('tg_sender_name'),
-      senderHandle: username ? `@${username.replace(/^@/, '')}` : null,
+      senderHandle: username ? telegramHandle(username) : null,
       conversationName: text('tg_chat_title'),
     };
   }
@@ -2400,25 +2405,8 @@ function suggestionEvidenceSourceContext(
     };
   }
   if (source === 'email') {
-    const person = (value: unknown): { name: string | null; email: string | null } => {
-      const record = recordFromUnknown(value);
-      const name = typeof record.name === 'string' ? record.name.trim() || null : null;
-      const email = typeof record.email === 'string' ? record.email.trim() || null : null;
-      return { name, email };
-    };
-    const forwarded = recordFromUnknown(metadata.forwarded_from);
-    const forwardedPerson = person(forwarded.from ?? metadata.forwarded_from);
-    const directPerson = person(metadata.from);
-    const name =
-      forwardedPerson.name ??
-      forwardedPerson.email ??
-      directPerson.name ??
-      directPerson.email ??
-      text('from_name') ??
-      text('from_email') ??
-      text('sender_email');
-    const email =
-      forwardedPerson.email ?? directPerson.email ?? text('from_email') ?? text('sender_email');
+    const name = emailSenderLabel(metadata);
+    const email = emailSenderAddress(metadata);
     return {
       senderName: name,
       senderHandle: email,
@@ -7010,6 +6998,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         !(await verifyCompletedGithubTaskCreate(
           db,
           teamId,
+          { objects: deps.systemObjects() },
           source,
           payload,
           metadata.github_external_id,
@@ -7953,21 +7942,18 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     }
     const decoded = decodeCursor(opts.cursor);
     if (opts.cursor && !decoded) throw new Error('Invalid cursor');
+    // Cursors carry millisecond timestamps; bundles created in one statement differ only in
+    // microseconds, so order and compare at the cursor's precision.
+    const createdAtMs = sql`date_trunc('milliseconds', ${agentSuggestions.createdAt})`;
     const cursorSql = decoded
-      ? or(
-          lt(agentSuggestions.createdAt, new Date(decoded.at)),
-          and(
-            eq(agentSuggestions.createdAt, new Date(decoded.at)),
-            lt(agentSuggestions.id, decoded.id),
-          ),
-        )
+      ? sql`(${createdAtMs}, ${agentSuggestions.id}) < (${decoded.at}::timestamptz, ${decoded.id}::uuid)`
       : undefined;
     if (cursorSql) conditions.push(cursorSql);
     const rows = await db
       .select()
       .from(agentSuggestions)
       .where(and(...conditions))
-      .orderBy(desc(agentSuggestions.createdAt), desc(agentSuggestions.id))
+      .orderBy(desc(createdAtMs), desc(agentSuggestions.id))
       .limit(Math.min(Math.max(opts.limit ?? 100, 1), 200));
     const bundles = await hydrateBundles(rows);
     if (!filteredItem || rows.length === 0) return bundles;

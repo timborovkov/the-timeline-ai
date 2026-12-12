@@ -111,20 +111,19 @@ export const TIMELINE_MODELS = {
   },
 } as const satisfies Record<string, TimelineModelConfig>;
 
+/**
+ * Every embedding model that may still own Qdrant points. Vector deletes must cover each
+ * one until a re-embed retires the older model's points; append the outgoing id here when
+ * the active embedding model changes.
+ */
+export const EMBEDDING_MODELS_WITH_POINTS: readonly string[] = [
+  ...new Set<string>([TIMELINE_MODELS.embedding.id, 'openai/text-embedding-3-small']),
+];
+
 export type TimelineModelRole = keyof typeof TIMELINE_MODELS;
 
 export function timelineModelEntries(): readonly [TimelineModelRole, TimelineModelConfig][] {
   return Object.entries(TIMELINE_MODELS) as [TimelineModelRole, TimelineModelConfig][];
-}
-
-export function uniqueTimelineModelsByPrivacyMode(
-  privacyMode: ModelPrivacyMode,
-): readonly TimelineModelConfig[] {
-  const models = new Map<string, TimelineModelConfig>();
-  for (const [, model] of timelineModelEntries()) {
-    if (model.privacyMode === privacyMode) models.set(model.id, model);
-  }
-  return [...models.values()];
 }
 
 export const DEFAULT_CHAT_MEMORY = {

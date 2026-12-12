@@ -47,13 +47,14 @@ await vi.mock(
   () => import('#src/queue/queues.js'),
 );
 
-const {
-  askAgent,
-  formatBotPlainTextAnswer,
-  parseExplicitRetrievalContract,
-  selectExplicitlyRequestedNativeTools,
-} = await import('#src/agent/ask.js');
+const { askAgent, parseExplicitRetrievalContract, selectExplicitlyRequestedNativeTools } =
+  await import('#src/agent/ask.js');
+const { formatAgentAnswerForPresentation } = await import('#src/agent/presentation.js');
 const { resetEnvForTests } = await import('#src/env.js');
+
+function formatBotPlainTextAnswer(text: string): string {
+  return formatAgentAnswerForPresentation(text, 'external_chat').text;
+}
 const { makeAskAgentTextModel, makeFailingAskAgentModel } =
   await import('#src/test/agent-eval-harness.js');
 const { applyDbMigrations } = await import('#src/test/pglite.js');

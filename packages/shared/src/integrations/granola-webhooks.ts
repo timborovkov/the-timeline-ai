@@ -1,7 +1,8 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { constantTimeEqual, hmacSha256 } from '#src/crypto/hmac.js';
 import { encryptSecret } from '#src/crypto/secrets.js';
 import { getEnv } from '#src/env.js';
 import {
@@ -40,14 +41,11 @@ export function verifyGranolaSignature(
     !secret.startsWith('whsec_')
   )
     return false;
-  const expected = createHmac('sha256', Buffer.from(secret.slice(6), 'base64'))
-    .update(`${id}.${timestamp}.${body}`)
-    .digest();
+  const expected = hmacSha256(Buffer.from(secret.slice(6), 'base64'), `${id}.${timestamp}.${body}`);
   return (headers.get('webhook-signature') ?? '').split(' ').some((signature) => {
     const [version, encoded] = signature.split(',');
     if (version !== 'v1' || !encoded) return false;
-    const actual = Buffer.from(encoded, 'base64');
-    return expected.length === actual.length && timingSafeEqual(expected, actual);
+    return constantTimeEqual(expected, Buffer.from(encoded, 'base64'));
   });
 }
 

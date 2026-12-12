@@ -1,4 +1,5 @@
 import { getEnv } from '#src/env.js';
+import { queueEnrichmentDeps } from '#src/raw-events/enrichment-enqueue.js';
 import { getAudioBucket, getDocumentsBucket, getS3Client, putObject } from '#src/s3/index.js';
 import type { SlackIngestDeps } from '#src/slack/dispatcher.js';
 
@@ -55,30 +56,7 @@ export function slackCaptureDeps() {
           },
         }
       : undefined,
-    extract: env.REDIS_URL
-      ? {
-          async enqueueExtract(input: { rawEventId: string; teamId: string }) {
-            const queue = await import('#src/queue/index.js');
-            await queue.enqueueExtractJob(input);
-          },
-        }
-      : undefined,
-    embed: env.REDIS_URL
-      ? {
-          async enqueueEmbed(input: { rawEventId: string; teamId: string }) {
-            const queue = await import('#src/queue/index.js');
-            await queue.enqueueEmbedJob(input);
-          },
-        }
-      : undefined,
-    suggestions: env.REDIS_URL
-      ? {
-          async enqueueSuggestion(input: { rawEventId: string; teamId: string }) {
-            const queue = await import('#src/queue/index.js');
-            await queue.enqueueSuggestionJob(input);
-          },
-        }
-      : undefined,
+    ...queueEnrichmentDeps(),
   };
   return {
     ...(deps.audio ? { audio: deps.audio } : {}),

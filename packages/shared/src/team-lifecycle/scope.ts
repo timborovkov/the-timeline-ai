@@ -5,17 +5,27 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { operatorContext } from '#src/platform-admin/runtime.js';
-import { createLifecycleMaintenance } from '#src/team-lifecycle/maintenance.js';
+import {
+  createLifecycleMaintenance,
+  type LifecycleIntegrationCleanup,
+} from '#src/team-lifecycle/maintenance.js';
 import { purgeTeamRows, verifyTeamRows } from '#src/team-lifecycle/purge.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
 
 /** Lifecycle mutations have a separate capability from reading private workspace content. */
-export function createTeamLifecycleScope(db: Db, teamId: string, userId: string, system = false) {
+export function createTeamLifecycleScope(
+  db: Db,
+  core: Pick<TeamScopeCore, 'teamId' | 'userId'>,
+  deps: { system: boolean; integrationsFor: LifecycleIntegrationCleanup },
+) {
+  const { teamId, userId } = core;
+  const { system } = deps;
   async function authorizeMaintenance() {
     if (!system || (await operatorContext()))
       throw new Error('Lifecycle maintenance requires an internal system scope');
   }
   return {
-    ...createLifecycleMaintenance(db, teamId, authorizeMaintenance),
+    ...createLifecycleMaintenance(db, teamId, authorizeMaintenance, deps.integrationsFor),
     async requestDeletion(confirmation: string) {
       if (await operatorContext())
         throw new Error('Use your own owner account to request deletion');

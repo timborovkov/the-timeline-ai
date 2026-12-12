@@ -1,9 +1,8 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-
 import { websiteRuns, type Db } from '@timeline/db';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { verifyHmacSha256Hex } from '#src/crypto/hmac.js';
 import { allowsMissingFirecrawlApiKey, getEnv } from '#src/env.js';
 import { validatePublicUrl } from '#src/http/public-url.js';
 import { runGuardedJob } from '#src/platform-admin/runtime.js';
@@ -29,8 +28,8 @@ export function verifyFirecrawlSignature(
   secret: string,
 ): boolean {
   if (!signature || !/^sha256=[\da-f]{64}$/i.test(signature)) return false;
-  const expected = createHmac('sha256', secret).update(body).digest();
-  return timingSafeEqual(expected, Buffer.from(signature.slice(7), 'hex'));
+  // Firecrawl's hex digest is accepted in either case.
+  return verifyHmacSha256Hex(secret, body, signature.slice('sha256='.length).toLowerCase());
 }
 
 const notification = z.object({

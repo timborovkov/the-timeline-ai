@@ -3,6 +3,8 @@ import { vi, freshModuleUrl } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 
 import type * as TestModule1 from '#src/analytics/posthog-node.js';
+import { resetEnvForTests } from '#src/env.js';
+
 const shutdown = vi.fn();
 const captureImmediate = vi.fn().mockResolvedValue(undefined);
 const ctor = vi.fn();
@@ -257,6 +259,7 @@ it('uses reviewed configuration for lifecycle events and never blocks billing on
     process.env.POSTHOG_PROJECT_KEY = 'ph-test';
     process.env.POSTHOG_HOST = 'https://eu.i.posthog.com';
     process.env.ANALYTICS_PSEUDONYMIZATION_KEY = 'a'.repeat(32);
+    resetEnvForTests();
     const analytics = await (import(
       freshModuleUrl(import.meta.resolve('#src/analytics/posthog-node.js'))
     ) as Promise<typeof TestModule1>);
@@ -283,6 +286,7 @@ it('uses reviewed configuration for lifecycle events and never blocks billing on
     await analytics.shutdownPostHogNodeClients();
   } finally {
     process.env = previous;
+    resetEnvForTests();
     vi.clearAllMocks();
   }
 });

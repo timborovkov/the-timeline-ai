@@ -475,6 +475,10 @@ describe('GitHub task proposal matching', () => {
 describe('GitHub task proposal persistence', () => {
   let pg: PGlite;
   let db: ReturnType<typeof drizzle>;
+  const systemScope = () =>
+    withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+    });
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -539,6 +543,7 @@ describe('GitHub task proposal persistence', () => {
         .returning();
       if (!event) throw new Error('missing event');
       await proposeGithubTaskUpdatesFromRawEvent({
+        systemScope: systemScope(),
         db: db as never,
         teamId: TEAM_ID,
         rawEvent: event,
@@ -643,6 +648,7 @@ describe('GitHub task proposal persistence', () => {
       );
       const propose = () =>
         proposeGithubTaskUpdatesForExternalObject({
+          systemScope: systemScope(),
           db: db as never,
           teamId: TEAM_ID,
           integrationId: integration.id,
@@ -732,6 +738,7 @@ describe('GitHub task proposal persistence', () => {
         .returning();
       if (!event) throw new Error('missing event');
       await proposeGithubTaskUpdatesFromRawEvent({
+        systemScope: systemScope(),
         db: db as never,
         teamId: TEAM_ID,
         rawEvent: event,
@@ -840,6 +847,7 @@ describe('GitHub task proposal persistence', () => {
     if (!competingProject) throw new Error('missing competing project');
     expect(
       await proposeGithubTaskUpdatesFromRawEvent({
+        systemScope: systemScope(),
         db: db as never,
         teamId: TEAM_ID,
         rawEvent: event,
@@ -867,6 +875,7 @@ describe('GitHub task proposal persistence', () => {
     };
     expect(
       await proposeGithubTaskUpdatesFromRawEvent({
+        systemScope: systemScope(),
         db: db as never,
         teamId: TEAM_ID,
         rawEvent: unmerged,
@@ -874,6 +883,7 @@ describe('GitHub task proposal persistence', () => {
     ).toBe(0);
     expect(
       await proposeGithubTaskUpdatesFromRawEvent({
+        systemScope: systemScope(),
         db: db as never,
         teamId: TEAM_ID,
         rawEvent: { ...event, visibility: 'private' },
@@ -904,6 +914,7 @@ describe('GitHub task proposal persistence', () => {
       },
     ]);
     await proposeGithubTaskUpdatesFromRawEvent({
+      systemScope: systemScope(),
       db: db as never,
       teamId: TEAM_ID,
       rawEvent: event,
@@ -922,6 +933,7 @@ describe('GitHub task proposal persistence', () => {
     );
     expect(await db.select().from(agentSuggestionEvidence)).toHaveLength(1);
     await proposeGithubTaskUpdatesFromRawEvent({
+      systemScope: systemScope(),
       db: db as never,
       teamId: TEAM_ID,
       rawEvent: event,
@@ -933,6 +945,7 @@ describe('GitHub task proposal persistence', () => {
     await withTeam(db as never, TEAM_ID, USER_ID).suggestions.acceptSuggestionItem(item.id);
     expect(
       await proposeGithubTaskUpdatesFromRawEvent({
+        systemScope: systemScope(),
         db: db as never,
         teamId: TEAM_ID,
         rawEvent: event,
@@ -958,6 +971,7 @@ describe('GitHub task proposal persistence', () => {
     });
     expect(
       await proposeGithubTaskUpdatesFromRawEvent({
+        systemScope: systemScope(),
         db: db as never,
         teamId: TEAM_ID,
         rawEvent: event,
@@ -1053,7 +1067,11 @@ describe('GitHub task proposal persistence', () => {
     });
     await expect(db.select().from(agentSuggestions)).resolves.toEqual([]);
 
-    await proposeGithubTaskUpdatesForTeam({ db: db as never, teamId: TEAM_ID });
+    await proposeGithubTaskUpdatesForTeam({
+      systemScope: systemScope(),
+      db: db as never,
+      teamId: TEAM_ID,
+    });
 
     const bundles = await db.select().from(agentSuggestions);
     expect(bundles).toHaveLength(1);
@@ -1131,7 +1149,11 @@ describe('GitHub task proposal persistence', () => {
       ],
     });
 
-    await proposeGithubTaskUpdatesForTeam({ db: db as never, teamId: TEAM_ID });
+    await proposeGithubTaskUpdatesForTeam({
+      systemScope: systemScope(),
+      db: db as never,
+      teamId: TEAM_ID,
+    });
 
     const items = await db.select().from(agentSuggestionItems);
     expect(items).toHaveLength(1);
@@ -1223,7 +1245,11 @@ describe('GitHub task proposal persistence', () => {
       })),
     );
 
-    await proposeGithubTaskUpdatesForTeam({ db: db as never, teamId: TEAM_ID });
+    await proposeGithubTaskUpdatesForTeam({
+      systemScope: systemScope(),
+      db: db as never,
+      teamId: TEAM_ID,
+    });
 
     const items = await db.select().from(agentSuggestionItems);
     expect(items).toHaveLength(1);
@@ -1309,7 +1335,11 @@ describe('GitHub task proposal persistence', () => {
       ],
     });
 
-    await proposeGithubTaskUpdatesForTeam({ db: db as never, teamId: TEAM_ID });
+    await proposeGithubTaskUpdatesForTeam({
+      systemScope: systemScope(),
+      db: db as never,
+      teamId: TEAM_ID,
+    });
 
     const bundles = await db.select().from(agentSuggestions);
     expect(bundles).toHaveLength(1);
@@ -1395,7 +1425,11 @@ describe('GitHub task proposal persistence', () => {
         },
       ],
     });
-    await proposeGithubTaskUpdatesForTeam({ db: db as never, teamId: TEAM_ID });
+    await proposeGithubTaskUpdatesForTeam({
+      systemScope: systemScope(),
+      db: db as never,
+      teamId: TEAM_ID,
+    });
     const firstItems = await db.select().from(agentSuggestionItems);
     expect(firstItems).toHaveLength(1);
     expect(firstItems[0]?.proposedPayload).toMatchObject({ assigneeUserId: USER_ID });
@@ -1436,7 +1470,11 @@ describe('GitHub task proposal persistence', () => {
         },
       ],
     });
-    await proposeGithubTaskUpdatesForTeam({ db: db as never, teamId: TEAM_ID });
+    await proposeGithubTaskUpdatesForTeam({
+      systemScope: systemScope(),
+      db: db as never,
+      teamId: TEAM_ID,
+    });
 
     const bundles = await db.select().from(agentSuggestions);
     expect(bundles).toHaveLength(1);
@@ -1479,6 +1517,7 @@ describe('GitHub task proposal persistence', () => {
       events: [event, { ...event, dedupKey: event.dedupKey + ':webhook' }],
     });
     await proposeGithubTaskUpdatesForExternalObject({
+      systemScope: systemScope(),
       db: db as never,
       teamId: TEAM_ID,
       integrationId: integration.id,
@@ -1552,7 +1591,11 @@ describe('GitHub task proposal persistence', () => {
       ],
     });
 
-    await proposeGithubTaskUpdatesForTeam({ db: db as never, teamId: TEAM_ID });
+    await proposeGithubTaskUpdatesForTeam({
+      systemScope: systemScope(),
+      db: db as never,
+      teamId: TEAM_ID,
+    });
     const items = await db.select().from(agentSuggestionItems);
     expect(items).toHaveLength(1);
     expect(items[0]?.targetId).toBe(task.id);
@@ -1623,6 +1666,7 @@ describe('GitHub task proposal persistence', () => {
     if (!event) throw new Error('raw event insert failed');
 
     const wrote = await proposeGithubTaskUpdatesFromRawEvent({
+      systemScope: systemScope(),
       db: db as never,
       teamId: TEAM_ID,
       rawEvent: event,
@@ -1670,6 +1714,7 @@ describe('GitHub task proposal persistence', () => {
       .returning();
     if (!completion) throw new Error('Missing newer closure');
     await proposeGithubTaskUpdatesFromRawEvent({
+      systemScope: systemScope(),
       db: db as never,
       teamId: TEAM_ID,
       rawEvent: completion,
@@ -1688,6 +1733,7 @@ describe('GitHub task proposal persistence', () => {
       { kind: 'user', userId: USER_ID },
     );
     await proposeGithubTaskUpdatesFromRawEvent({
+      systemScope: systemScope(),
       db: db as never,
       teamId: TEAM_ID,
       rawEvent: event,

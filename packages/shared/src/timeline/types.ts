@@ -64,3 +64,16 @@ export interface PaginatedResult<T> {
   items: T[];
   nextCursor: string | null;
 }
+
+export type TimelineImpactKind =
+  'task' | 'board' | 'object' | 'calendar' | 'document' | 'decision' | 'approval';
+
+/** A downstream change (task, document, calendar entry, approval...) caused by a raw event. */
+export interface TimelineImpactItem {
+  kind: TimelineImpactKind;
+  label: string;
+  href?: string | undefined;
+  count?: number | undefined;
+  status?: string | undefined;
+  sourceEventId?: string | undefined;
+}

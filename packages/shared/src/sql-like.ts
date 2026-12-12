@@ -1,7 +1,12 @@
 import { or, sql, type SQL } from 'drizzle-orm';
 
+/** Escape LIKE metacharacters for use with `ESCAPE '\\'` (Postgres' default escape). */
+export function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
+
 export function likePattern(value: string): string {
-  return `%${value.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+  return `%${escapeLike(value)}%`;
 }
 
 export function likeMentionCondition(column: unknown, values: readonly string[]): SQL | undefined {
