@@ -3636,6 +3636,48 @@ describe('suggestion scope', () => {
     expect(secondPage.map((bundle) => bundle.id)).toEqual([older.id]);
   });
 
+  it('pages through approvals created within the same millisecond', async () => {
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const ids: string[] = [];
+    const titles = ['Renew office lease', 'Hire a contract designer', 'Plan the spring offsite'];
+    for (const [index, title] of titles.entries()) {
+      const n = index + 1;
+      const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
+        source: 'background',
+        title,
+        dedupeKey: `list-cursor:same-ms:${String(n)}`,
+        visibility: 'team',
+        items: [
+          {
+            operation: 'create',
+            targetKind: 'task',
+            title,
+            dedupeKey: `list-cursor:same-ms:${String(n)}:item`,
+            proposedPayload: { canonicalName: title },
+          },
+        ],
+      });
+      ids.push(bundle.id);
+      // One INSERT … SELECT stamps rows that differ only below the cursor's precision.
+      await db.execute(
+        sql`UPDATE agent_suggestions SET created_at = ${`2026-07-15T09:00:00.000${String(n)}00Z`}::timestamptz WHERE id = ${bundle.id}`,
+      );
+    }
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 4; page++) {
+      const rows = await scope.suggestions.listSuggestions({ status: 'pending', limit: 1, cursor });
+      const [row] = rows;
+      if (!row) break;
+      seen.push(row.id);
+      cursor = encodeCursor({ at: row.createdAt.toISOString(), id: row.id });
+    }
+    expect(new Set(ids).size).toBe(3);
+    expect(new Set(seen)).toEqual(new Set(ids));
+    expect(seen).toHaveLength(ids.length);
+  });
+
   it('counts only approval items visible to the current member', async () => {
     const ownerScope = withTeam(db as never, TEAM_ID, USER_ID);
     for (const input of [

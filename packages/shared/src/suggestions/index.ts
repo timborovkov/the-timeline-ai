@@ -7942,21 +7942,18 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     }
     const decoded = decodeCursor(opts.cursor);
     if (opts.cursor && !decoded) throw new Error('Invalid cursor');
+    // Cursors carry millisecond timestamps; bundles created in one statement differ only in
+    // microseconds, so order and compare at the cursor's precision.
+    const createdAtMs = sql`date_trunc('milliseconds', ${agentSuggestions.createdAt})`;
     const cursorSql = decoded
-      ? or(
-          lt(agentSuggestions.createdAt, new Date(decoded.at)),
-          and(
-            eq(agentSuggestions.createdAt, new Date(decoded.at)),
-            lt(agentSuggestions.id, decoded.id),
-          ),
-        )
+      ? sql`(${createdAtMs}, ${agentSuggestions.id}) < (${decoded.at}::timestamptz, ${decoded.id}::uuid)`
       : undefined;
     if (cursorSql) conditions.push(cursorSql);
     const rows = await db
       .select()
       .from(agentSuggestions)
       .where(and(...conditions))
-      .orderBy(desc(agentSuggestions.createdAt), desc(agentSuggestions.id))
+      .orderBy(desc(createdAtMs), desc(agentSuggestions.id))
       .limit(Math.min(Math.max(opts.limit ?? 100, 1), 200));
     const bundles = await hydrateBundles(rows);
     if (!filteredItem || rows.length === 0) return bundles;

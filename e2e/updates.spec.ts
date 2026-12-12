@@ -267,6 +267,8 @@ test('explains exhausted workspace previews while preserving update history', as
     await expect(page.getByRole('button', { name: 'Save and enable' })).toHaveCount(0);
     await page.getByRole('link', { name: 'Update history' }).click();
     await expect(page).toHaveURL(/\/app\/digests$/);
+    // History rows stay collapsed until one is opened.
+    await page.locator(`#update-${archiveId}`).getByRole('link').click();
     await expect(page.getByText(summary).first()).toBeVisible();
     expect(
       await db
