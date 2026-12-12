@@ -24,6 +24,7 @@ import {
   VISION_BUDGET_ESTIMATE_CENTS,
   VisionBudgetDeferredError,
 } from '#src/billing/vision-budget.js';
+import { calendarNotification } from '#src/calendar/google-watch.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { withTeam } from '#src/team-scope.js';
 import { createResettablePGliteTestDb, type ResettablePGliteTestDb } from '#src/test/pglite.js';
@@ -387,7 +388,10 @@ describe('workspace follow-through', () => {
       GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
       GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
       SECRETS_ENCRYPTION_KEY: process.env.SECRETS_ENCRYPTION_KEY,
+      AUTH_URL: process.env.AUTH_URL,
     };
+    // Sync registers a push-notification watch, which needs a public HTTPS callback.
+    process.env.AUTH_URL = 'https://timeline.example.com';
     process.env.GOOGLE_CLIENT_ID = 'calendar-test-client';
     process.env.GOOGLE_CLIENT_SECRET = 'calendar-test-secret';
     process.env.SECRETS_ENCRYPTION_KEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
@@ -395,10 +399,19 @@ describe('workspace follow-through', () => {
     resetEnvForTests();
     const now = new Date();
     const eventId = 'provider-event';
-    function fixtureResponse(input: Parameters<typeof fetch>[0]) {
+    let watch: { id: string; token: string } | undefined;
+    function fixtureResponse(input: Parameters<typeof fetch>[0], init?: RequestInit) {
       const url = new URL(input instanceof Request ? input.url : input);
       if (url.hostname === 'oauth2.googleapis.com')
         return Response.json({ access_token: 'fixture' });
+      if (url.pathname.endsWith('/events/watch')) {
+        watch = JSON.parse(init?.body as string) as { id: string; token: string };
+        return Response.json({
+          id: watch.id,
+          resourceId: 'fixture-resource',
+          expiration: String(Date.now() + 7 * 86400_000),
+        });
+      }
       if (url.pathname.endsWith('calendarList')) {
         return Response.json({
           items: [
@@ -429,7 +442,7 @@ describe('workspace follow-through', () => {
     }
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
-      .mockImplementation((input) => Promise.resolve(fixtureResponse(input)));
+      .mockImplementation((input, init) => Promise.resolve(fixtureResponse(input, init)));
     try {
       const owner = withTeam(db, TEAM, OWNER).calendar;
       const member = withTeam(db, TEAM, MEMBER).calendar;
@@ -444,7 +457,20 @@ describe('workspace follow-through', () => {
       expect(await member.listCalendarEvents(range)).toMatchObject([
         { title: 'Busy', redacted: true },
       ]);
-      await owner.google.sync(new Date(now.getTime() + 3600_000));
+      // The cancellation arrives through the push watch, which brings the next sync forward.
+      const notifiedAt = new Date(now.getTime() + 3600_000);
+      const notification = calendarNotification(
+        new Headers({
+          'x-goog-channel-id': watch?.id ?? '',
+          'x-goog-channel-token': watch?.token ?? '',
+          'x-goog-resource-id': 'fixture-resource',
+          'x-goog-resource-state': 'exists',
+          'x-goog-message-number': '2',
+        }),
+      );
+      if (!notification) throw new Error('fixture notification headers are invalid');
+      expect(await owner.google.notify(notification, notifiedAt)).toBe(true);
+      await owner.google.sync(notifiedAt);
       expect(await owner.listCalendarEvents(range)).toHaveLength(0);
     } finally {
       fetchSpy.mockRestore();
