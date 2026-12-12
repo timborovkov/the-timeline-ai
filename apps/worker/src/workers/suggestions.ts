@@ -1538,6 +1538,7 @@ export async function processSuggestionJob(
     });
     if (!slot.allowed) return { delayed: true, retryAfterMs: slot.retryAfterMs };
     await integrations.proposeGithubTaskUpdatesForExternalObject({
+      systemScope: withTeam(deps.db, data.teamId, PSEUDO_USER, { skipMembershipCheck: true }),
       integrationId: data.integrationId,
       db: deps.db,
       teamId: data.teamId,
@@ -1600,6 +1601,7 @@ export async function processSuggestionJob(
     });
     try {
       await integrations.proposeGithubTaskUpdatesFromRawEvent({
+        systemScope: withTeam(deps.db, teamId, PSEUDO_USER, { skipMembershipCheck: true }),
         db: deps.db,
         teamId,
         rawEvent: row,
@@ -4165,6 +4167,7 @@ async function createObjectCleanupSuggestionsForTeam(
 
   try {
     await integrations.proposeGithubTaskUpdatesForTeam({
+      systemScope: withTeam(db, teamId, PSEUDO_USER, { skipMembershipCheck: true }),
       db,
       teamId,
       ...(opts.objectId ? { restrictToObjectId: opts.objectId } : {}),

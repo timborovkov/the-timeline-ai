@@ -19,7 +19,7 @@ import { documentVisibleToUser } from '#src/documents/visibility.js';
 import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import { childLogger } from '#src/logger.js';
 import { meetingVisibleToUser, savedMeetingVisibleToUser } from '#src/meetings/visibility.js';
-import type { TeamScopeCore } from '#src/team-scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
 import {
   buildTimelineMoments,
   timelineMomentAnchorId,

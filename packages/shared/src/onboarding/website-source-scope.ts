@@ -9,6 +9,7 @@ import {
   rawEvents,
   websitePages,
 } from '@timeline/db';
+import type { TeamRole } from '@timeline/db/contracts/workspace-access';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { assertTeamWriteCapacity } from '#src/billing/capacity.js';
@@ -19,7 +20,6 @@ import type { WebsiteSubject } from '#src/onboarding/first-run.js';
 import type { WebsiteScanPage } from '#src/onboarding/website-scan.js';
 import { getDocumentsBucket, getS3Client } from '#src/s3/client.js';
 import { putObject } from '#src/s3/objects.js';
-import type { TeamRole } from '#src/team-scope.js';
 
 export function createWebsiteSourceHandlers({
   db,

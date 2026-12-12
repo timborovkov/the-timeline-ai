@@ -49,6 +49,8 @@ import {
   directoryDates,
   type DirectoryOptions,
 } from '#src/platform-admin/directory.js';
+import { guardOperatorScope, operatorDatabase } from '#src/platform-admin/runtime.js';
+import { WORKSPACE_OPERATOR_POLICY } from '#src/platform-admin/workspace-policy.js';
 
 /** Move a legacy JSON fee onto the column before a usage override replaces it. */
 function preservedEnterprisePlatformFee(existing: {
@@ -81,9 +83,18 @@ function isOperatorScopeReentry(input: object): boolean {
   );
 }
 
-async function loadBillingOperator(db: Db, actor: BillingOperatorActor, teamId: string) {
-  const { withTeam } = await import('#src/team-scope.js');
-  return withTeam(db, teamId, actor.userId, { skipMembershipCheck: true }).billingOperator;
+/** Re-enter through the workspace operator policy, as `withTeam(..., { skipMembershipCheck: true })` would. */
+function loadBillingOperator(db: Db, actor: BillingOperatorActor, teamId: string) {
+  const scopedDb = operatorDatabase(db);
+  return guardOperatorScope(
+    scopedDb,
+    teamId,
+    actor.userId,
+    { billingOperator: createBillingOperatorScope({ db: scopedDb, teamId }) },
+    WORKSPACE_OPERATOR_POLICY,
+    '',
+    true,
+  ).billingOperator;
 }
 
 export interface BillingOperatorActor {
@@ -194,7 +205,7 @@ export async function assignCompedPlan(input: {
   expireCheckout?: (checkoutId: string) => Promise<ExpireCheckoutResult>;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).assignCompedPlan(input);
+    return loadBillingOperator(input.db, input.actor, input.teamId).assignCompedPlan(input);
   }
   if (!isBillingPlanId(input.entitlementsPlanId)) {
     throw new BillingOperatorError('This plan is unavailable for new comps.');
@@ -365,7 +376,7 @@ export async function clearCompedPlan(input: {
   now?: Date;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).clearCompedPlan(input);
+    return loadBillingOperator(input.db, input.actor, input.teamId).clearCompedPlan(input);
   }
   const now = input.now ?? new Date();
   await input.db.transaction(async (tx) => {
@@ -430,9 +441,7 @@ export async function setTeamPriceOverride(input: {
   now?: Date;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).setTeamPriceOverride(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).setTeamPriceOverride(input);
   }
   const override = assertPriceOverride(input.override);
   if (override.platformFeeCents !== undefined) {
@@ -477,9 +486,7 @@ export async function clearTeamPriceOverride(input: {
   now?: Date;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).clearTeamPriceOverride(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).clearTeamPriceOverride(input);
   }
   const now = input.now ?? new Date();
   await input.db.transaction(async (tx) => {
@@ -519,9 +526,7 @@ export async function setTeamPolarDiscount(input: {
   now?: Date;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).setTeamPolarDiscount(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).setTeamPolarDiscount(input);
   }
   const polarDiscountId = input.polarDiscountId.trim();
   if (!/^[A-Za-z0-9_-]{1,128}$/u.test(polarDiscountId)) {
@@ -562,9 +567,7 @@ export async function clearTeamPolarDiscount(input: {
   now?: Date;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).clearTeamPolarDiscount(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).clearTeamPolarDiscount(input);
   }
   const now = input.now ?? new Date();
   await input.db.transaction(async (tx) => {
@@ -601,9 +604,7 @@ export async function setOperatorSpendCap(input: {
   now?: Date;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).setOperatorSpendCap(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).setOperatorSpendCap(input);
   }
   if (!Number.isInteger(input.spendCapCents) || input.spendCapCents < 0) {
     throw new BillingOperatorError('Spend cap must be a non-negative integer number of cents.');
@@ -687,9 +688,7 @@ export async function listBillingOperatorAudit(input: {
   }[]
 > {
   if (!isOperatorScopeReentry(input)) {
-    return (
-      await loadBillingOperator(input.db, input.actor, input.teamId)
-    ).listBillingOperatorAudit(input);
+    return loadBillingOperator(input.db, input.actor, input.teamId).listBillingOperatorAudit(input);
   }
   await requirePlatformAdmin(input.db, input.actor);
   const rows = await input.db
@@ -779,9 +778,7 @@ export async function startEnterpriseCheckout(input: {
   now?: Date;
 }): Promise<{ url: string }> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).startEnterpriseCheckout(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).startEnterpriseCheckout(input);
   }
   if (!input.productId.trim()) {
     throw new BillingOperatorError('POLAR_PRODUCT_ID_ENTERPRISE is not configured.');
@@ -1056,9 +1053,7 @@ export async function listOpenUnbilledAlerts(input: {
   }[]
 > {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).listOpenUnbilledAlerts(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).listOpenUnbilledAlerts(input);
   }
   await requirePlatformAdmin(input.db, input.actor);
   const rows = await input.db
@@ -1108,7 +1103,7 @@ export async function readOperatorBillingAccount(input: {
   teamId: string;
 }): Promise<typeof teamBillingAccounts.$inferSelect | null> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).readAccount(input);
+    return loadBillingOperator(input.db, input.actor, input.teamId).readAccount(input);
   }
   await requirePlatformAdmin(input.db, input.actor);
   const [row] = await input.db

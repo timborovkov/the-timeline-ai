@@ -1,6 +1,6 @@
 /** Operator-only local reset. Stop the development web server before --confirm. */
 import { getDb, closeDb } from '@timeline/db';
-import { queue, suggestions, llm, qdrant, withTeam } from '@timeline/shared';
+import { queue, suggestions, qdrant, withTeam } from '@timeline/shared';
 import { NIL_UUID } from '@timeline/shared/identifiers';
 import { closeAllRedisConnections } from '@timeline/shared/redis';
 import { Queue } from 'bullmq';
@@ -102,7 +102,6 @@ async function main() {
       inventory = await scope.engineMaintenance.resetInventory();
       // Remove queued team jobs that carry stale object IDs before deleting their targets.
       for (const q of queues) await removeQueuedDevelopmentJobs(q, teamId);
-      const vectors = qdrant.getQdrantClient();
       for (const [kind, rows] of [
         ['object', inventory.objects],
         ['entity', inventory.objects],
@@ -110,23 +109,12 @@ async function main() {
         ['object_note', inventory.notes],
         ['object_change', inventory.changes],
       ] as const) {
-        for (const row of rows)
-          for (const model of new Set([
-            llm.TIMELINE_MODELS.embedding.id,
-            'openai/text-embedding-3-small',
-          ])) {
-            if (lockState.lost) throw new Error('Development reset lock lost');
-            await vectors.deletePointsForSource({
-              teamId,
-              scope: kind,
-              sourceId: row.id,
-              model,
-              verifyDeleted: true,
-            });
-            await vectors.deletePoints([qdrant.buildPointId(kind, row.id, model)], {
-              verifyDeleted: true,
-            });
-          }
+        for (const row of rows) {
+          if (lockState.lost) throw new Error('Development reset lock lost');
+          await qdrant.deleteSourcePoints(teamId, [{ scope: kind, sourceId: row.id }], {
+            verifyDeleted: true,
+          });
+        }
       }
       if (lockState.lost) throw new Error('Development reset lock lost');
       await scope.engineMaintenance.resetDerivedState(run.id);

@@ -23,7 +23,7 @@ import { chatStructured } from '#src/llm/chat.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { stableSha256Digest } from '#src/reconciliation/stable-digest.js';
 import type { CreateSuggestionInput } from '#src/suggestions/index.js';
-import type { TeamScopeCore } from '#src/team-scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
 import { rawEventIsActive, rawEventVisibleToUser } from '#src/visibility.js';
 
 const qualificationResultSchema = z.object({

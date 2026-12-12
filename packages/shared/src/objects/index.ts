@@ -148,8 +148,7 @@ import {
 } from '#src/objects/types.js';
 import type { UpdateActor, ObjectDetail as ObjectDetailContract } from '#src/objects/types.js';
 import { decodeCursor, pageWindow } from '#src/pagination.js';
-import { getQdrantClient } from '#src/qdrant/client.js';
-import { buildPointId } from '#src/qdrant/point-id.js';
+import { deleteSourcePoints } from '#src/qdrant/source-points.js';
 import * as embedQueue from '#src/queue/queues.js';
 import { AUTHORITY_POLICY_VERSION } from '#src/reconciliation/authority.js';
 import { buildOutputDedupeKey, reconciliationDedupeKey } from '#src/reconciliation/core.js';
@@ -190,7 +189,7 @@ import {
   type TaskCategory,
 } from '#src/task-categories/types.js';
 import type { TaskCategoryFilterKey } from '#src/task-categories/types.js';
-import type { TeamScopeCore } from '#src/team-scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
 import { rawEventIsActive, rawEventVisibleToUser } from '#src/visibility.js';
 
 export type { UpdateActor } from '#src/objects/types.js';
@@ -1107,18 +1106,10 @@ async function syncBoardItemDueDatesForObject(
 
 async function deleteMergedObjectEmbeddingPoints(teamId: string, entityId: string): Promise<void> {
   try {
-    const client = getQdrantClient();
-    const models = uniqueIds([TIMELINE_MODELS.embedding.id, 'openai/text-embedding-3-small']);
-    for (const model of models) {
-      await client.deletePointsForSource({ teamId, scope: 'object', sourceId: entityId, model });
-      await client.deletePointsForSource({ teamId, scope: 'entity', sourceId: entityId, model });
-    }
-    await client.deletePoints(
-      models.flatMap((model) => [
-        buildPointId('object', entityId, model),
-        buildPointId('entity', entityId, model),
-      ]),
-    );
+    await deleteSourcePoints(teamId, [
+      { scope: 'object', sourceId: entityId },
+      { scope: 'entity', sourceId: entityId },
+    ]);
   } catch (err) {
     embedLog.error({ err, teamId, entityId }, 'failed to delete merged object embed points');
   }

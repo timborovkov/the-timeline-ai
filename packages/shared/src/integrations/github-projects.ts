@@ -1,9 +1,8 @@
 import { entities, integrationSelections, integrations, type Db } from '@timeline/db';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { createObject } from '#src/objects/index.js';
+import type { CreateObjectInput } from '#src/objects/index.js';
 import { stringArrayFromUnknown, recordFromUnknown } from '#src/objects/row.js';
-import { withTeam } from '#src/team-scope.js';
 
 // Selection is the administrator's explicit choice of a repository. Organization
 // selections do not imply that every repository is a separate Timeline project.
@@ -13,8 +12,7 @@ export async function linkSelectedSoftwareProjects(
   userId: string,
   integrationId: string,
   provider: 'github' | 'sentry',
-  postCommitDb: Db,
-  postCommitEffects: (() => void | Promise<void>)[],
+  createProject: (input: CreateObjectInput) => Promise<{ id: string }>,
 ) {
   const kind = provider === 'github' ? 'github.repo' : 'sentry.project';
   const identityKey = provider === 'github' ? 'github_repository' : 'sentry_project';
@@ -34,7 +32,6 @@ export async function linkSelectedSoftwareProjects(
       ),
     )
     .orderBy(integrationSelections.externalId);
-  const scope = withTeam(db, teamId, userId);
   for (const selection of selected) {
     const repo = selection.repo;
     const alias = provider === 'github' ? repo : 'sentry:' + repo;
@@ -95,18 +92,14 @@ export async function linkSelectedSoftwareProjects(
     const id =
       project?.id ??
       (
-        await createObject(
-          db,
-          { ...scope, postCommitDb, postCommitEffects },
-          {
-            type: 'project',
-            canonicalName: candidates.length ? alias : slug,
-            aliases: [alias],
-            metadata: { [identityKey]: repo },
-            status: 'active',
-            actor: { kind: 'user', userId },
-          },
-        )
+        await createProject({
+          type: 'project',
+          canonicalName: candidates.length ? alias : slug,
+          aliases: [alias],
+          metadata: { [identityKey]: repo },
+          status: 'active',
+          actor: { kind: 'user', userId },
+        })
       ).id;
     await db
       .update(integrationSelections)

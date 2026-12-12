@@ -34,7 +34,11 @@ import {
   RELATIONSHIP_KINDS,
   type RelationshipKind,
 } from '@timeline/db/contracts/object-kinds';
-import { EVENT_VISIBILITIES, type EventVisibility } from '@timeline/db/contracts/workspace-access';
+import {
+  EVENT_VISIBILITIES,
+  type EventVisibility,
+  type TeamRole,
+} from '@timeline/db/contracts/workspace-access';
 import {
   and,
   asc,
@@ -133,8 +137,12 @@ import {
   taskCategorySchema,
   type TaskCategory,
 } from '#src/task-categories/types.js';
-import type { TeamRole } from '#src/team-scope.js';
 import { localDateFromInstant, localDateSpanToUtcRange } from '#src/time/index.js';
+import {
+  emailSenderAddress,
+  emailSenderLabel,
+  telegramHandle,
+} from '#src/timeline/sender-identity.js';
 import {
   intersectVisibilityEnvelopes,
   rawEventIsActive,
@@ -458,6 +466,8 @@ export interface SuggestionScopeDeps {
   beforeApplyItem?: (itemId: string) => Promise<void>;
   acceptance: SuggestionAcceptanceUnitOfWork;
   recordMaintenanceWorker?: boolean;
+  /** Team-visible object reads by the system principal, for verifying native tracker proposals. */
+  systemObjects: () => Pick<ObjectScope, 'getObject' | 'listObjects'>;
 }
 
 interface VerifiedTaskClaim {
@@ -2388,7 +2398,7 @@ function suggestionEvidenceSourceContext(
     const username = text('tg_username');
     return {
       senderName: text('tg_sender_name'),
-      senderHandle: username ? `@${username.replace(/^@/, '')}` : null,
+      senderHandle: username ? telegramHandle(username) : null,
       conversationName: text('tg_chat_title'),
     };
   }
@@ -2400,25 +2410,8 @@ function suggestionEvidenceSourceContext(
     };
   }
   if (source === 'email') {
-    const person = (value: unknown): { name: string | null; email: string | null } => {
-      const record = recordFromUnknown(value);
-      const name = typeof record.name === 'string' ? record.name.trim() || null : null;
-      const email = typeof record.email === 'string' ? record.email.trim() || null : null;
-      return { name, email };
-    };
-    const forwarded = recordFromUnknown(metadata.forwarded_from);
-    const forwardedPerson = person(forwarded.from ?? metadata.forwarded_from);
-    const directPerson = person(metadata.from);
-    const name =
-      forwardedPerson.name ??
-      forwardedPerson.email ??
-      directPerson.name ??
-      directPerson.email ??
-      text('from_name') ??
-      text('from_email') ??
-      text('sender_email');
-    const email =
-      forwardedPerson.email ?? directPerson.email ?? text('from_email') ?? text('sender_email');
+    const name = emailSenderLabel(metadata);
+    const email = emailSenderAddress(metadata);
     return {
       senderName: name,
       senderHandle: email,
@@ -7010,6 +7003,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         !(await verifyCompletedGithubTaskCreate(
           db,
           teamId,
+          { objects: deps.systemObjects() },
           source,
           payload,
           metadata.github_external_id,

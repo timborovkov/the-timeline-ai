@@ -103,6 +103,7 @@ import {
 import { childLogger } from '#src/logger.js';
 import { sendMessage } from '#src/messaging/delivery.js';
 import { ObjectNotFoundError } from '#src/mutation-errors.js';
+import type { CreateObjectInput } from '#src/objects/index.js';
 import { activeWorkspaceCondition } from '#src/platform-admin/runtime.js';
 import { getDocumentsBucket, getS3Client } from '#src/s3/client.js';
 import { deleteObject } from '#src/s3/objects.js';
@@ -375,6 +376,12 @@ export function createIntegrationScope(deps: {
   userId: string;
   ensureMember: (minRole?: TeamRole) => Promise<unknown>;
   requireTeamMember?: (otherUserId: string) => Promise<void>;
+  /** Creates an object as this member inside `tx`, deferring side effects until the outer commit. */
+  createObjectInTransaction: (
+    tx: Db,
+    postCommit: { db: Db; effects: (() => void | Promise<void>)[] },
+    input: CreateObjectInput,
+  ) => Promise<{ id: string }>;
 }) {
   const { db, teamId, userId, ensureMember } = deps;
 
@@ -2147,8 +2154,12 @@ export function createIntegrationScope(deps: {
           userId,
           integration.id,
           connection.provider,
-          db,
-          postCommitEffects,
+          (input) =>
+            deps.createObjectInTransaction(
+              tx as unknown as Db,
+              { db, effects: postCommitEffects },
+              input,
+            ),
         );
       if (connection.provider === 'granola') {
         const activatedAt = Date.now();
@@ -2326,8 +2337,12 @@ export function createIntegrationScope(deps: {
           userId,
           integrationId,
           integration.provider,
-          db,
-          postCommitEffects,
+          (input) =>
+            deps.createObjectInTransaction(
+              tx as unknown as Db,
+              { db, effects: postCommitEffects },
+              input,
+            ),
         );
       await pauseUnavailableImports(
         tx,

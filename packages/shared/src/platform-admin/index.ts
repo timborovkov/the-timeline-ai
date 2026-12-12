@@ -13,6 +13,7 @@ import {
 import { and, count, eq, ilike, isNull, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { ensureTeamBillingAccount } from '#src/billing/account.js';
 import { isPlatformAdminEmail } from '#src/billing/operator.js';
 import { getEnv } from '#src/env.js';
 import {
@@ -444,14 +445,11 @@ export async function setPlatformSuspension(
       if (!team) throw new PlatformAccessError('Team not found');
       if (team.deletionStartedAt || team.deletedAt)
         throw new PlatformAccessError('Permanent deletion cannot be reversed');
-      // Billing scope creates accounts with the current catalog defaults.
-      const { withTeam } = await import('#src/team-scope.js');
       const existing = await tx
         .select({ teamId: teamBillingAccounts.teamId })
         .from(teamBillingAccounts)
         .where(eq(teamBillingAccounts.teamId, id));
-      if (!existing.length)
-        await withTeam(store, id, actor.userId, { skipMembershipCheck: true }).billing.getAccount();
+      if (!existing.length) await ensureTeamBillingAccount(store, id);
       const [account] = await tx
         .select()
         .from(teamBillingAccounts)

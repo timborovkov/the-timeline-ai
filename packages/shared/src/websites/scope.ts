@@ -14,6 +14,7 @@ import {
   documentChunks,
   rawEvents,
 } from '@timeline/db';
+import type { TeamRole } from '@timeline/db/contracts/workspace-access';
 import { and, desc, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
 
 import type { DeferredChatDelivery } from '#src/conversation-surfaces/deferred-delivery.js';
@@ -23,7 +24,6 @@ import { NIL_UUID } from '#src/identifiers.js';
 import type { McpAuthPrincipal } from '#src/mcp-server/oauth-core.js';
 import { cancelWebsiteCrawl } from '#src/onboarding/firecrawl-website-scan.js';
 import { operatorContext } from '#src/platform-admin/runtime.js';
-import type { TeamRole } from '#src/team-scope.js';
 import { authorizeWebsitePrincipal } from '#src/websites/authorization.js';
 import {
   DEFAULT_WEBSITE_SCHEDULE,
