@@ -1,7 +1,8 @@
 /**
  * Qdrant payload filter matching `rawEventVisibleToUser` in visibility.ts: the team must
  * match, then at least one `should` branch (Qdrant requires one when `must` is present).
- * Owner/admin roles get no bypass here either.
+ * Owner/admin roles get no bypass here either. Do not add `min_should: 1`: Qdrant expects
+ * `{ conditions, min_count }` there and would ignore or reject a bare integer.
  */
 export function teamVisibilityFilter(teamId: string, userId: string): Record<string, unknown> {
   return {

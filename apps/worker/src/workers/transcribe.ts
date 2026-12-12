@@ -433,7 +433,8 @@ export function startTranscribeWorker(deps: TranscribeWorkerDeps): Worker<queue.
         defaultIO(),
         job.id ? { billingOperationId: `transcription:${job.id}` } : {},
       ),
-    // Transient provider blips retry; only the final attempt surfaces to the user.
+    // Transient provider blips retry; only the final attempt surfaces to the user. Input that
+    // will fail every time (oversize audio) throws UnrecoverableError so it fails at once.
     onTerminalFailure: (job, err) => markTranscribeFailure(deps, job.data, err),
     logCompleted: true,
   });
