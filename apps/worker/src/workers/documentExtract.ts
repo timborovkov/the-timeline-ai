@@ -871,6 +871,9 @@ export function startDocumentExtractWorker(
     billing: { operationClass: 'document_extract', teamId: (data) => data.teamId },
     process: (job) => processDocumentExtractJob(deps, job.data, io),
     onTerminalFailure: async (job, err) => {
+      // Finalize only once attempts run out: billing admission rejections arrive as
+      // UnrecoverableError, and the extract must stay pending for a later budget window.
+      if (job.attemptsMade < (job.opts.attempts ?? 1)) return;
       if (queue.isDriveTransientExtractJob(job.data))
         await finalizeDriveTransientExtractFailure(io, job.data, err);
     },

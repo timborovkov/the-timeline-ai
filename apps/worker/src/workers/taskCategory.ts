@@ -1,5 +1,6 @@
 import { type Db } from '@timeline/db';
 import { llm, queue } from '@timeline/shared';
+import { isBillingAdmissionError } from '@timeline/shared/billing';
 import { getEnv } from '@timeline/shared/env';
 import { NIL_UUID } from '@timeline/shared/identifiers';
 import * as taskCategories from '@timeline/shared/task-categories';
@@ -135,7 +136,8 @@ export function startTaskCategoryWorker(
         if (result.status === 'rate_limited') return await defer(result.retryAfterMs);
         return result;
       } catch (error) {
-        if (error instanceof DelayedError) throw error;
+        // Billing wraps this processor and defers busy-worker rejections itself.
+        if (error instanceof DelayedError || isBillingAdmissionError(error)) throw error;
         // Inside the processor attemptsMade has not counted this attempt yet.
         const attempts = job.opts.attempts ?? 1;
         if (job.data.kind !== 'project_fanout' && job.attemptsMade + 1 >= attempts) {

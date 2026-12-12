@@ -337,6 +337,10 @@ export function startWebhookDeliveryWorker(
       );
       return result;
     },
-    onTerminalFailure: (job, err) => deadLetterWebhookDelivery(deps, job, err),
+    onTerminalFailure: async (job, err) => {
+      // Dead-letter only once attempts run out, never on the first unrecoverable error.
+      if (job.attemptsMade < (job.opts.attempts ?? 1)) return;
+      await deadLetterWebhookDelivery(deps, job, err);
+    },
   });
 }

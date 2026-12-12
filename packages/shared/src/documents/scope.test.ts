@@ -355,6 +355,37 @@ describe('document scope — visibility filter', () => {
     expect(capturedPage.items[0]?.fileKind).toBe('captured');
   });
 
+  it('lists captured files for timeline events only where the viewer can see them', async () => {
+    const sourceEvent = await pg.query<{ id: string }>(
+      `INSERT INTO raw_events (team_id, author_user_id, source, content_text, visibility, source_metadata)
+       VALUES ($1, $2, 'telegram', 'Photo capture', 'team', '{}'::jsonb)
+       RETURNING id`,
+      [TEAM_ID, USER_A],
+    );
+    const eventId = sourceEvent.rows[0]?.id ?? '';
+    const files = await pg.query<{ id: string; visibility: string }>(
+      `INSERT INTO documents (team_id, file_kind, folder_id, name, owner_user_id, visibility, source_raw_event_id, metadata)
+       VALUES ($1, 'captured', null, 'team.png', $2, 'team', $3, '{}'::jsonb),
+              ($1, 'captured', null, 'mine.png', $2, 'private', $3, '{}'::jsonb)
+       RETURNING id, visibility`,
+      [TEAM_ID, USER_A, eventId],
+    );
+    const teamFile = files.rows.find((row) => row.visibility === 'team')?.id;
+
+    const forA = await withTeam(db, TEAM_ID, USER_A).documents.listCapturedFilesForRawEvents([
+      eventId,
+      'not-a-uuid',
+    ]);
+    expect(forA).toHaveLength(2);
+    const forB = await withTeam(db, TEAM_ID, USER_B).documents.listCapturedFilesForRawEvents([
+      eventId,
+    ]);
+    expect(forB.map((row) => row.documentId)).toEqual([teamFile]);
+    await expect(
+      withTeam(db, TEAM_ID, randomUUID()).documents.listCapturedFilesForRawEvents([eventId]),
+    ).rejects.toThrow();
+  });
+
   it('rejects captured files with folders at the database boundary', async () => {
     const scope = withTeam(db, TEAM_ID, USER_A).documents;
     const folder = await scope.createFolder({ name: 'Captures', parentFolderId: null });

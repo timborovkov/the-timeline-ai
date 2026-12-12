@@ -50,6 +50,13 @@ describe('resolveTranscriptWebhookUrl', () => {
       'http://localhost:3000/api/webhooks/recall/transcript',
     );
   });
+
+  it("never sends a self-managed production workspace's transcripts to the hosted service", () => {
+    delete process.env.AUTH_URL;
+    process.env.NODE_ENV = 'production';
+    resetEnvForTests();
+    expect(resolveTranscriptWebhookUrl()).not.toContain('thetimeline.cc');
+  });
 });
 
 describe('isMeetingBotConfigured', () => {

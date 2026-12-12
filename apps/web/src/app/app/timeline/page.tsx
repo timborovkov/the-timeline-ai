@@ -690,12 +690,7 @@ async function loadTimelinePage({ searchParams }: Props) {
     }
   }
   const [capturedFiles, artifactClusters] = await Promise.all([
-    listTimelineCapturedFilesByEventId({
-      db,
-      teamId: active.teamId,
-      userId: session.user.id,
-      eventIds,
-    }),
+    listTimelineCapturedFilesByEventId(scope, eventIds),
     scope.timeline.listArtifactClusters(eventIds),
   ]);
 

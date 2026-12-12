@@ -191,12 +191,7 @@ export async function GET(req: Request): Promise<Response> {
     const eventIds = result.items.map((eventItem) => eventItem.id);
     const [artifactClusters, capturedFiles] = await Promise.all([
       scope.timeline.listArtifactClusters(eventIds),
-      listTimelineCapturedFilesByEventId({
-        db,
-        teamId: active.teamId,
-        userId: session.user.id,
-        eventIds,
-      }),
+      listTimelineCapturedFilesByEventId(scope, eventIds),
     ]);
     const authorMap = new Map(authorRows.map((row) => [row.id, row] as const));
     const moments =

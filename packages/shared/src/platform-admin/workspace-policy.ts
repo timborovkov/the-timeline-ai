@@ -103,6 +103,7 @@ export const WORKSPACE_OPERATOR_POLICY = {
   'documents.listDocuments': read,
   'documents.listDocumentsPage': read,
   'documents.listDocumentsWithProvenancePage': read,
+  'documents.listCapturedFilesForRawEvents': read,
   'documents.listCapturedFilesPage': read,
   'documents.listExtractionCorrections': read,
   'documents.getDeferredVisionVersion': read,

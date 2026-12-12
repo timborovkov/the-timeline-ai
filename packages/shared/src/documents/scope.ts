@@ -1235,6 +1235,36 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
   }
 
   return {
+    /** Visible captured files whose source is one of these raw events, with their current version. */
+    async listCapturedFilesForRawEvents(rawEventIds: string[]) {
+      const ids = [...new Set(rawEventIds.filter((id) => UUID_RE.test(id)))];
+      if (ids.length === 0) return [];
+      await ensureMember();
+      return db
+        .select({
+          sourceRawEventId: documents.sourceRawEventId,
+          documentId: documents.id,
+          documentName: documents.name,
+          documentMetadata: documents.metadata,
+          fileKind: documents.fileKind,
+          versionId: documentVersions.id,
+          version: documentVersions.version,
+          contentType: documentVersions.contentType,
+          processingStatus: documentVersions.processingStatus,
+        })
+        .from(documents)
+        .leftJoin(documentVersions, eq(documentVersions.id, documents.currentVersionId))
+        .where(
+          and(
+            eq(documents.teamId, teamId),
+            eq(documents.fileKind, 'captured'),
+            inArray(documents.sourceRawEventId, ids),
+            isNull(documents.deletedAt),
+            documentVisibility,
+          ),
+        );
+    },
+
     async listFolders(
       args: { parentFolderId?: string | null; includeDeleted?: boolean } = {},
     ): Promise<FolderRow[]> {

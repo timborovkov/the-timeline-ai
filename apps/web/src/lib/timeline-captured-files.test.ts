@@ -1,4 +1,3 @@
-import type { Db } from '@timeline/db';
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
@@ -6,25 +5,22 @@ import { listTimelineCapturedFilesByEventId } from '@/lib/timeline-captured-file
 
 const EVENT_ID = '11111111-2222-4333-8444-555555555555';
 
-function fakeDb(rows: unknown[]) {
-  const calls = { select: 0 };
-  const chain = {
-    from: () => chain,
-    leftJoin: () => chain,
-    where: () => Promise.resolve(rows),
-  };
-  const db = {
-    select: () => {
-      calls.select += 1;
-      return chain;
+function fakeScope(rows: unknown[]) {
+  const calls: string[][] = [];
+  const scope = {
+    documents: {
+      listCapturedFilesForRawEvents: (ids: string[]) => {
+        calls.push(ids);
+        return Promise.resolve(rows);
+      },
     },
-  } as unknown as Db;
-  return { db, calls };
+  } as unknown as Parameters<typeof listTimelineCapturedFilesByEventId>[0];
+  return { scope, calls };
 }
 
 describe('listTimelineCapturedFilesByEventId', () => {
-  it('queries captured files for standard five-group UUID event ids', async () => {
-    const { db, calls } = fakeDb([
+  it('groups the scoped captured files under their source event', async () => {
+    const { scope, calls } = fakeScope([
       {
         sourceRawEventId: EVENT_ID,
         documentId: 'doc-1',
@@ -37,13 +33,8 @@ describe('listTimelineCapturedFilesByEventId', () => {
         processingStatus: 'ready',
       },
     ]);
-    const files = await listTimelineCapturedFilesByEventId({
-      db,
-      teamId: 'team',
-      userId: 'user',
-      eventIds: [EVENT_ID, 'not-a-uuid'],
-    });
-    expect(calls.select).toBe(1);
+    const files = await listTimelineCapturedFilesByEventId(scope, [EVENT_ID]);
+    expect(calls).toEqual([[EVENT_ID]]);
     expect(files[EVENT_ID]?.map((file) => file.id)).toEqual(['doc-1']);
     expect(files[EVENT_ID]?.[0]?.currentVersion).toEqual({
       id: 'ver-1',
@@ -51,13 +42,5 @@ describe('listTimelineCapturedFilesByEventId', () => {
       contentType: 'application/pdf',
       processingStatus: 'ready',
     });
-  });
-
-  it('skips the query when no event id is a UUID', async () => {
-    const { db, calls } = fakeDb([]);
-    expect(
-      await listTimelineCapturedFilesByEventId({ db, teamId: 't', userId: 'u', eventIds: ['x'] }),
-    ).toEqual({});
-    expect(calls.select).toBe(0);
   });
 });

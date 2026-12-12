@@ -9,7 +9,7 @@ import {
 } from '@/lib/display-dates';
 import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
 
-function formatTaskCategoryChangeValue(field: string, value: unknown): string | null {
+export function formatTaskCategoryChangeValue(field: string, value: unknown): string | null {
   if (field !== 'taskCategory') return null;
   const category =
     value && typeof value === 'object' && !Array.isArray(value)

@@ -288,12 +288,10 @@ async function loadRecentActivity(
     scope.timeline.listImpactItems(events.map((event) => event.id)),
     scope.timeline.listArtifactClusters(events.map((event) => event.id)),
     signAudio(events),
-    listTimelineCapturedFilesByEventId({
-      db,
-      teamId: scope.teamId,
-      userId: scope.userId,
-      eventIds: events.map((event) => event.id),
-    }),
+    listTimelineCapturedFilesByEventId(
+      scope,
+      events.map((event) => event.id),
+    ),
   ]);
 
   const userIds = Array.from(

@@ -1,6 +1,6 @@
 // Phase 10 — Meeting bots. One factory; provider tag drives backend choice.
 
-import { appUrl, getEnv } from '#src/env.js';
+import { getEnv } from '#src/env.js';
 import { createRecallProvider } from '#src/meeting-bots/recall.js';
 import type { MeetingBotProvider } from '#src/meeting-bots/types.js';
 
@@ -41,7 +41,8 @@ export function getMeetingBotProvider(provider = 'recall'): MeetingBotProvider {
 export function resolveTranscriptWebhookUrl(): string {
   const env = getEnv();
   if (env.RECALL_TRANSCRIPT_WEBHOOK_URL) return env.RECALL_TRANSCRIPT_WEBHOOK_URL;
-  return appUrl('/api/webhooks/recall/transcript');
+  // Never fall back to the hosted origin: a self-managed workspace's transcripts must not leave it.
+  return `${env.AUTH_URL.replace(/\/+$/u, '')}/api/webhooks/recall/transcript`;
 }
 
 /** True if the configured environment has enough to start a bot. */
