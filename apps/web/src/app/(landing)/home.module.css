@@ -1276,7 +1276,8 @@
 }
 
 .proofCaption {
-  max-width: 25ch;
+  /* 25ch in Switzer; em keeps the measure while the fallback face is showing. */
+  max-width: 14.76em;
   margin: 0;
   color: var(--home-paper);
   font-size: clamp(1.5rem, 2.25vw, 2rem);
@@ -1511,6 +1512,8 @@
 }
 
 .timelineList p {
+  /* A reading measure keeps the line count the same in Switzer and its fallback. */
+  max-width: 46em;
   margin-top: 0.35rem;
   color: var(--home-muted);
   font-size: 0.86rem;
