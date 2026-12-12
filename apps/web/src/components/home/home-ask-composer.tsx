@@ -56,7 +56,7 @@ export function HomeAskComposer({
         <HomeAskSourceHint sources={hasSources} />
       </Suspense>
       <div>
-        <div className="relative rounded-lg border border-border bg-bg shadow-sheet transition-colors focus-within:border-border-strong focus-within:ring-2 focus-within:ring-signal/30">
+        <div className="relative rounded-lg border border-border bg-bg shadow-sheet transition-colors focus-within:border-signal focus-within:ring-2 focus-within:ring-signal/30">
           <label htmlFor="home-ask-prompt" className="sr-only">
             Question for Ask
           </label>

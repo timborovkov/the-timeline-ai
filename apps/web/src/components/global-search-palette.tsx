@@ -262,7 +262,7 @@ export function GlobalSearchPalette({ hint, className }: Props) {
       <div
         className={cn(
           'flex h-9 w-full max-w-xl items-center gap-2 rounded-md border border-transparent bg-surface px-3',
-          'hover:bg-surface-2/70 focus-within:border-border-strong focus-within:bg-bg focus-within:ring-2 focus-within:ring-signal/30',
+          'hover:bg-surface-2/70 focus-within:border-signal focus-within:bg-bg focus-within:ring-2 focus-within:ring-signal/30',
           'transition-colors',
         )}
       >
@@ -340,7 +340,10 @@ export function GlobalSearchPalette({ hint, className }: Props) {
           />
         ) : null}
         {hint ? (
-          <span aria-hidden="true" className="hidden text-xs text-fg-dim lg:inline">
+          <span
+            aria-hidden="true"
+            className="hidden max-w-[40%] min-w-0 truncate text-xs text-fg-dim lg:inline"
+          >
             {hint}
           </span>
         ) : null}

@@ -37,7 +37,7 @@ export function UpdateReportGroupList({ group }: { group: UpdateReportGroup }) {
               ) : (
                 <Link
                   href={primary.href}
-                  className="text-sm leading-snug font-medium text-fg underline-offset-4 hover:text-signal hover:underline"
+                  className="text-sm leading-snug font-medium text-fg underline decoration-border-strong underline-offset-4 hover:text-signal hover:decoration-signal"
                 >
                   {item.title}
                 </Link>
