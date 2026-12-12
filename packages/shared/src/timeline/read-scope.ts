@@ -728,8 +728,13 @@ export function createTimelineReadScope({
           .where(
             and(
               ...conditions,
+              // Compare with the stored cursor row: a JS Date is not a SQL parameter and drops
+              // microseconds, which would skip rows sharing the boundary millisecond.
               cursor
-                ? sql`(${rawEvents.occurredAt}, ${rawEvents.id}) < (${cursor.occurredAt}, ${cursor.id})`
+                ? sql`(${rawEvents.occurredAt}, ${rawEvents.id}) < (
+                    SELECT cursor_event.occurred_at, cursor_event.id FROM raw_events AS cursor_event
+                    WHERE cursor_event.team_id = ${teamId}::uuid AND cursor_event.id = ${cursor.id}::uuid
+                  )`
                 : undefined,
             ),
           )
