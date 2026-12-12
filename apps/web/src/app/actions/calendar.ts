@@ -6,14 +6,11 @@ import {
 } from '@timeline/shared/calendar/contract';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import { childLogger } from '@timeline/shared/logger';
-import { withTeam } from '@timeline/shared/team-scope';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
+import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
 import { publicActionError } from '@/lib/public-error';
 import { runSentryServerAction } from '@/lib/sentry-action';
 import { reportCaughtError } from '@/lib/sentry-report';
@@ -25,15 +22,6 @@ interface Result {
   ok: boolean;
   error?: string;
   id?: string;
-}
-
-async function withScopeOrError() {
-  const session = await auth();
-  if (!session?.user) return { error: 'Not signed in' as const };
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return { error: 'No active team' as const };
-  const scope = withTeam(db, active.teamId, session.user.id);
-  return { scope, teamId: active.teamId, userId: session.user.id };
 }
 
 async function reconcileCanonicalChangeBestEffort(
@@ -78,8 +66,8 @@ export async function createCalendarEventAction(
     const end = new Date(parsed.data.endAt);
     if (end <= start) return { ok: false, error: 'End time must be after start time' };
 
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
 
     try {
       const event = await got.scope.calendar.createCalendarEvent({
@@ -141,8 +129,8 @@ export async function updateCalendarEventAction(
     const parsed = updateSchema.safeParse(input);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message };
 
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
 
     try {
       const patch: Record<string, unknown> = {};
@@ -207,8 +195,8 @@ export async function deleteCalendarEventAction(
 ): Promise<Result> {
   return runSentryServerAction('delete_calendar_event', async () => {
     if (!UUID_RE.test(id)) return { ok: false, error: 'Invalid event id' };
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
 
     try {
       const deleted = opts.recurrenceEditMode

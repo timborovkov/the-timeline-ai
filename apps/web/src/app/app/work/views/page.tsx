@@ -1,21 +1,13 @@
 import { savedWorkViewHref } from '@timeline/shared/saved-work-views';
-import { withTeam } from '@timeline/shared/team-scope';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 
 import { PageHeader } from '@/components/page-header';
 import { SavedViewSettings } from '@/components/saved-views/saved-view-settings';
 import { Button } from '@/components/ui/button';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
 
 export default async function SavedViewsPage() {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { scope } = await requirePageScope();
   const views = await scope.savedViews.list();
   const rows = await Promise.all(
     views.map(async (view) => {

@@ -196,7 +196,7 @@ describe('ReconciliationClusterPage', () => {
   });
 
   it('tells members the cluster view is admins only without loading detail', async () => {
-    fakes.requireMembership.mockRejectedValueOnce(new Error('Requires admin role'));
+    fakes.requireMembership.mockResolvedValueOnce('member');
 
     const html = renderToStaticMarkup(
       await ReconciliationClusterPage({ params: Promise.resolve({ id: CLUSTER_ID }) }),

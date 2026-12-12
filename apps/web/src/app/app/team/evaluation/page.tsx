@@ -1,23 +1,17 @@
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 
 import { EvaluationTracingSettings } from '@/components/evaluation-tracing-settings';
 import { PageHeader } from '@/components/page-header';
-import { resolveScope } from '@/lib/action-scope';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Evaluation tracing' };
 export default async function EvaluationTracingPage() {
-  const r = await resolveScope();
-  if (!r.ok) redirect('/app');
-  const { preference, available } = await r.scope.evaluationTracing.settings();
-  let canConfigure = false;
-  try {
-    await r.scope.requireMembership('admin');
-    canConfigure = true;
-  } catch {
-    /* Member view. */
-  }
+  const r = await requirePageScope();
+  const [{ preference, available }, canConfigure] = await Promise.all([
+    r.scope.evaluationTracing.settings(),
+    scopeHasRole(r.scope, 'admin'),
+  ]);
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 md:px-8">
       <Link

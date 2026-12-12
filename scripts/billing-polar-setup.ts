@@ -1,5 +1,3 @@
-import { existsSync, readFileSync } from 'node:fs';
-
 import {
   DEFAULT_TIMELINE_POLAR_WEBHOOK_URL,
   TIMELINE_PRODUCT_ENV_NAMES,
@@ -22,27 +20,13 @@ import {
   type TimelineProductKey,
 } from '@timeline/shared/billing/polar-setup';
 
+import { loadScriptEnvFile } from './env-file.js';
+
 const args = process.argv.slice(2);
 
 function argValue(name: string): string | undefined {
   const prefix = `--${name}=`;
   return args.find((arg) => arg.startsWith(prefix))?.slice(prefix.length);
-}
-
-function loadEnvFile(path: string): void {
-  if (!existsSync(path)) throw new Error(`Environment file not found: ${path}`);
-  for (const line of readFileSync(path, 'utf8').split(/\r?\n/u)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const equals = trimmed.indexOf('=');
-    if (equals === -1) continue;
-    const key = trimmed.slice(0, equals).trim();
-    const raw = trimmed.slice(equals + 1).trim();
-    process.env[key] =
-      (raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))
-        ? raw.slice(1, -1)
-        : raw;
-  }
 }
 
 function requiredEnv(name: string): string {
@@ -316,8 +300,8 @@ function preferredProductIds(): Partial<Record<TimelineProductKey, string>> {
 
 async function main(): Promise<void> {
   const envFile = argValue('env-file');
-  if (envFile) loadEnvFile(envFile);
-  else if (existsSync('.env')) loadEnvFile('.env');
+  if (envFile) loadScriptEnvFile(envFile, { required: true, overwrite: true });
+  else loadScriptEnvFile('.env', { required: false, overwrite: true });
   const dryRun = args.includes('--dry-run');
   const server = assertPolarSetupServer(
     process.env.POLAR_SERVER?.trim() || 'sandbox',

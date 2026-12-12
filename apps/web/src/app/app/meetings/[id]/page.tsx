@@ -1,10 +1,10 @@
 import { UUID_RE } from '@timeline/shared/identifiers';
 import { meetingRecoveryAction, type MeetingRow } from '@timeline/shared/meetings';
-import { withTeam } from '@timeline/shared/team-scope';
+import type { withTeam } from '@timeline/shared/team-scope';
 import { Captions, ExternalLink } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 
 import { ChatViewContextBinder } from '@/components/chat/chat-view-context';
 import { EmptyState } from '@/components/empty-state';
@@ -18,9 +18,7 @@ import { SectionHeading } from '@/components/section-heading';
 import { TechnicalDetails } from '@/components/technical-details';
 import { Button } from '@/components/ui/button';
 import { ItemActionGroup } from '@/components/ui/item-actions';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
 import { displayMeetingLabel, displaySourceLabel } from '@/lib/display-labels';
 import {
   formatMeetingOffset,
@@ -167,12 +165,7 @@ export default async function MeetingDetailPage({ params }: Props) {
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
 
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { session, scope } = await requirePageScope();
   const role = await scope.requireMembership();
 
   const meeting = await scope.meetings.getMeeting(id);

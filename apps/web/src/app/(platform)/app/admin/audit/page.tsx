@@ -1,4 +1,8 @@
-import { directoryPage, listPlatformAudit } from '@timeline/shared/platform-admin';
+import {
+  directoryPage,
+  listPlatformAudit,
+  PLATFORM_DIRECTORY_PAGE_SIZE,
+} from '@timeline/shared/platform-admin';
 import type { DirectoryOptions } from '@timeline/shared/platform-admin';
 
 import { PageHeader } from '@/components/page-header';
@@ -23,7 +27,7 @@ export default async function AdminAuditPage({
       />
       <AdminSearch query={params.q ?? ''} options={params} kind="audit" />
       <ul className="divide-y divide-border">
-        {rows.slice(0, 50).map((row) => (
+        {rows.slice(0, PLATFORM_DIRECTORY_PAGE_SIZE).map((row) => (
           <li key={row.id} className="space-y-2 py-4">
             <p className="text-sm font-medium">{row.action}</p>
             <p className="text-sm text-fg-muted">
@@ -51,7 +55,7 @@ export default async function AdminAuditPage({
       {rows.length === 0 && <p className="text-sm text-fg-muted">No administrator activity yet.</p>}
       <AdminPagination
         page={page}
-        hasNext={rows.length > 50}
+        hasNext={rows.length > PLATFORM_DIRECTORY_PAGE_SIZE}
         options={params}
         query={params.q ?? ''}
       />

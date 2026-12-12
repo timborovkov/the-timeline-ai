@@ -10,14 +10,13 @@ import {
   PRIVACY_VERSION,
   PRIVACY_EFFECTIVE_DATE,
 } from '@/lib/legal-versions';
-import { publicMetadata } from '@/lib/public-metadata';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 import { PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS } from '@/lib/trust-claims';
 
-export const metadata: Metadata = publicMetadata({
-  title: 'Privacy Policy',
-  description: 'How The Timeline collects, uses, shares, protects, and retains personal data.',
-  path: '/privacy',
-});
+export const metadata: Metadata = metadataForPublicDocument(
+  PUBLIC_DOCUMENT_REGISTRY.require('/privacy'),
+);
 
 function TranscriptionRetentionSources() {
   const sources = PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS.retentionSources;

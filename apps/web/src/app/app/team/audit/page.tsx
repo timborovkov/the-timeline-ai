@@ -1,20 +1,18 @@
-import { withTeam } from '@timeline/shared/team-scope';
 import { ClipboardList } from 'lucide-react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
-import { AuditPagination } from '@/components/audit-pagination';
 import { Breadcrumb } from '@/components/breadcrumb';
 import { EmptyState } from '@/components/empty-state';
 import { IndexStrip } from '@/components/index-strip';
+import { AuditPagination } from '@/components/offset-pagination';
 import { RegionalNumber } from '@/components/regional-number';
 import { RegionalTimezone } from '@/components/regional-timezone';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { TechnicalDetails } from '@/components/technical-details';
 import { Badge } from '@/components/ui/badge';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
+import { offsetPageWindow, splitOffsetPage } from '@/lib/offset-page';
 import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
@@ -23,6 +21,8 @@ export const metadata: Metadata = {
 };
 
 export const dynamic = 'force-dynamic';
+
+const AUDIT_PAGE_SIZE = 200;
 
 const auditActionAbbreviations: Record<string, string> = {
   api: 'API',
@@ -122,29 +122,12 @@ export default async function TrustAuditPage({
   searchParams?: Promise<{ page?: string }>;
 }) {
   const params = (await searchParams) ?? {};
-  const requestedPage = Number(params.page ?? 1);
-  const page =
-    Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 1_000_000
-      ? requestedPage
-      : 1;
-  const offset = (page - 1) * 200;
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const { page, offset, limit } = offsetPageWindow(params.page, AUDIT_PAGE_SIZE);
+  const { active, scope } = await requirePageScope();
+  if (!(await scopeHasRole(scope, 'admin'))) redirect('/app/team');
 
-  const scope = withTeam(db, active.teamId, session.user.id);
-  let canViewAudit = true;
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    canViewAudit = false;
-  }
-  if (!canViewAudit) redirect('/app/team');
-
-  const pageRows = await scope.audit.list(201, offset);
-  const rows = pageRows.slice(0, 200);
-  const hasMore = pageRows.length > 200;
+  const pageRows = await scope.audit.list(limit, offset);
+  const { rows, hasMore } = splitOffsetPage(pageRows, AUDIT_PAGE_SIZE);
 
   return (
     <div className="space-y-8">
@@ -168,7 +151,7 @@ export default async function TrustAuditPage({
       <AuditPagination
         pathname="/app/team/audit"
         page={page}
-        offset={offset}
+        pageSize={AUDIT_PAGE_SIZE}
         rowCount={rows.length}
         hasMore={hasMore}
       />

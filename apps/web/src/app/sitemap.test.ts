@@ -4,12 +4,12 @@ import { afterEach, describe, it } from 'bun:test';
 import sitemap from '@/app/sitemap';
 import { HELP_PAGES } from '@/lib/help-content';
 import { PRIVACY_VERSION, TERMS_VERSION } from '@/lib/legal-versions';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import {
   canonicalPublicUrl,
   createPublicDocumentRegistry,
   definePublicDocuments,
-  PUBLIC_DOCUMENT_REGISTRY,
-} from '@/lib/public-site';
+} from '@/lib/public-site/registry';
 import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 const ENV_BACKUP = { ...process.env };
 
@@ -95,6 +95,7 @@ describe('sitemap', () => {
           sitemap: { changeFrequency: 'monthly', priority: 0.5 },
           structuredData: [],
           llms: false,
+          socialCard: false,
         },
       ]),
     );

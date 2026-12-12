@@ -3,13 +3,14 @@ import Link from 'next/link';
 
 import styles from './trust.module.css';
 
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import { MarketingDisclosure } from '@/components/marketing/marketing-disclosure';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PublicShell } from '@/components/public-shell';
 import { SupportMailto } from '@/components/support-email-provider';
-import { buildPublicStructuredData, metadataForPublicDocument } from '@/lib/public-site';
 import { TRUST_DOCUMENT } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
+import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 import {
   PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS,
@@ -278,7 +279,7 @@ export default function TrustPage() {
   return (
     <PublicShell width="wide" currentSection="trust" footerLabel="The Timeline trust center">
       <main id="main" tabIndex={-1} className={styles.page}>
-        <EditorialStructuredData data={structuredData} />
+        <StructuredDataScript data={structuredData} />
 
         <section className="border-b border-border">
           <MarketingContainer className="py-10 sm:py-14">

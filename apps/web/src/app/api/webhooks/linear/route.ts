@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import { integrationSelections, integrations as integrationsTable } from '@timeline/db';
 import * as email from '@timeline/shared/email';
 import * as integrationsLib from '@timeline/shared/integrations';
@@ -43,11 +41,6 @@ function extractLinearTeamId(payload: unknown): string | null {
 function stringField(record: Record<string, unknown>, key: string): string | null {
   const value = record[key];
   return typeof value === 'string' && value.length > 0 ? value : null;
-}
-
-function linearDeliveryDedupKey(body: string, externalDeliveryId: string | null): string {
-  if (externalDeliveryId) return `linear:delivery:${externalDeliveryId}`;
-  return `linear:body:${createHash('sha256').update(body).digest('hex')}`;
 }
 
 export const runtime = 'nodejs';
@@ -189,7 +182,7 @@ export async function POST(req: Request): Promise<Response> {
         linear_delivery: externalDeliveryId,
       },
       payload,
-      dedupKey: linearDeliveryDedupKey(body, externalDeliveryId),
+      dedupKey: integrationsLib.webhookDeliveryDedupKey('linear', body, externalDeliveryId),
       targets: matchingRows.map((integration) => ({
         teamId: integration.teamId,
         integrationId: integration.id,

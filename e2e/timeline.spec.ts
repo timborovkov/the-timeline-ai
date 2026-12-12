@@ -3,14 +3,14 @@ import { createHmac, randomUUID } from 'node:crypto';
 
 import { expect, type Page, test } from '@playwright/test';
 import { getDb, getDbClient } from '@timeline/db';
-import { closeEmbedQueue, getEmbedQueue } from '@timeline/shared/queue';
+import { closeTimelineQueue, getEmbedQueue, QUEUE_NAMES } from '@timeline/shared/queue';
 import { withTeam } from '@timeline/shared/team-scope';
 import { handleUpdate, type TelegramApi } from '@timeline/shared/telegram';
 
 import { controlledCommunicationAudit } from '../apps/worker/src/test/communication-audit.js';
-import { processEmbedJobForTests } from '../apps/worker/src/workers/embed.js';
-import { processSuggestionJobForTests } from '../apps/worker/src/workers/suggestions.js';
-import { processTranscribeJobForTests } from '../apps/worker/src/workers/transcribe.js';
+import { processEmbedJob } from '../apps/worker/src/workers/embed.js';
+import { processSuggestionJob } from '../apps/worker/src/workers/suggestions.js';
+import { processTranscribeJob } from '../apps/worker/src/workers/transcribe.js';
 import { newSignedInPage, signIn, signInFromCurrentPage, waitForPost } from './helpers.js';
 import { E2E_PREFIX, e2eOtherTeam, e2eSeedEvents, e2eTeam, e2eUsers } from './test-data.js';
 
@@ -256,7 +256,7 @@ async function processCapturedSuggestion(text: string): Promise<string> {
   if (!rawEventId) throw new Error(`Captured raw event not found for "${text}"`);
 
   const taskTitle = commitmentTaskTitle(text);
-  await processSuggestionJobForTests(
+  await processSuggestionJob(
     { db },
     { rawEventId, teamId: e2eTeam.id },
     {
@@ -301,7 +301,7 @@ async function processObjectUpdateSuggestion(input: {
 }): Promise<string> {
   const db = getDb();
   const rawEventId = await waitForRawEventIdByText(input.text);
-  await processSuggestionJobForTests(
+  await processSuggestionJob(
     { db },
     { rawEventId, teamId: e2eTeam.id },
     {
@@ -404,7 +404,7 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
   if (!job) throw new Error('Telegram voice did not enqueue a transcribe job');
   const scheduledSuggestionJobs: unknown[] = [];
 
-  await processTranscribeJobForTests({ db }, job, {
+  await processTranscribeJob({ db }, job, {
     headObject: async () => ({ contentLength: 18 }),
     getObjectBuffer: async () => ({ body: uploaded.get(job.audioKey) ?? Buffer.from('missing') }),
     splitAudio: async ({ audio }) => [audio],
@@ -415,7 +415,7 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
       scheduledSuggestionJobs.push(input);
     },
   });
-  await processSuggestionJobForTests(
+  await processSuggestionJob(
     { db },
     { rawEventId: job.rawEventId, teamId: e2eTeam.id },
     {
@@ -451,7 +451,7 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
     WHERE id = ${conversationJob.conversationReviewId}
   `;
   const taskTitle = commitmentTaskTitle(transcript);
-  await processSuggestionJobForTests({ db }, conversationJob, {
+  await processSuggestionJob({ db }, conversationJob, {
     getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
     chatStructured: async () =>
       ({
@@ -575,8 +575,8 @@ async function postInboundEmail(
     text: string;
   },
 ): Promise<{ inserted: number; ok: boolean }> {
-  const { getEmailInboundQueue, getRedisConnection, QUEUE_NAMES } =
-    await import('@timeline/shared/queue');
+  const { getEmailInboundQueue } = await import('@timeline/shared/queue');
+  const { getRedisConnection } = await import('@timeline/shared/redis');
   const { Worker, QueueEvents } = await import('bullmq');
   const { processEmailInboundJob, retrieveInboundEmailMetadata } =
     await import('@timeline/shared/email');
@@ -603,7 +603,9 @@ async function postInboundEmail(
   if (!job) throw new Error('Inbound job was not queued');
   // Execute the production worker processor with a synthetic provider transport.
   // No real Resend request or model-enrichment job is made by this browser fixture.
-  const events = new QueueEvents(QUEUE_NAMES.emailInbound, { connection: getRedisConnection() });
+  const events = new QueueEvents(QUEUE_NAMES.emailInbound, {
+    connection: getRedisConnection('queue'),
+  });
   await events.waitUntilReady();
   const worker = new Worker<{ emailId: string }>(
     QUEUE_NAMES.emailInbound,
@@ -634,7 +636,7 @@ async function postInboundEmail(
         },
         queued.data,
       ),
-    { connection: getRedisConnection(), concurrency: 2 },
+    { connection: getRedisConnection('queue'), concurrency: 2 },
   );
   try {
     await job.waitUntilFinished(events, 30_000);
@@ -684,7 +686,7 @@ async function removeQueuedEmbedJobsForRawEvents(rawEventIds: string[]): Promise
       }),
     );
   } finally {
-    await closeEmbedQueue();
+    await closeTimelineQueue(QUEUE_NAMES.embed);
   }
 }
 
@@ -3442,7 +3444,7 @@ test('document search returns worker-embedded chunks and opens the cited chunk',
       WHERE id = ${created.version.id}
     `;
 
-    await processEmbedJobForTests(
+    await processEmbedJob(
       { db },
       { scope: 'doc_chunk', teamId: e2eTeam.id, documentChunkId: chunkId },
     );

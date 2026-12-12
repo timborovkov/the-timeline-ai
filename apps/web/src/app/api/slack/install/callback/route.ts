@@ -1,4 +1,4 @@
-import { getEnv } from '@timeline/shared/env';
+import { appUrl, getEnv } from '@timeline/shared/env';
 import * as slack from '@timeline/shared/slack';
 import { withTeam } from '@timeline/shared/team-scope';
 import { redirect } from 'next/navigation';
@@ -40,7 +40,7 @@ export async function GET(req: Request): Promise<Response> {
       clientId: env.SLACK_CLIENT_ID,
       clientSecret: env.SLACK_CLIENT_SECRET,
       code,
-      redirectUri: `${env.AUTH_URL.replace(/\/$/, '')}/api/slack/install/callback`,
+      redirectUri: appUrl('/api/slack/install/callback'),
     });
     workspaceId = await slack.upsertSlackWorkspaceFromOAuth({
       db,
