@@ -1,14 +1,18 @@
 .page {
-  --home-ink: oklch(0.955 0.015 95);
-  --home-panel: oklch(0.925 0.014 95);
-  --home-panel-2: oklch(0.895 0.014 95);
-  --home-paper: oklch(0.16 0.012 135);
-  --home-muted: oklch(0.38 0.018 125);
-  --home-dim: oklch(0.48 0.018 120);
-  --home-line: oklch(0.8 0.018 105);
-  --home-line-strong: oklch(0.64 0.024 115);
-  --home-signal: oklch(0.47 0.19 130);
-  --home-signal-soft: oklch(0.47 0.19 130 / 0.12);
+  --home-ink: oklch(0.966 0.013 92);
+  --home-panel: oklch(0.99 0.006 92);
+  --home-panel-2: oklch(0.94 0.015 92);
+  --home-paper: oklch(0.2 0.02 150);
+  --home-muted: oklch(0.4 0.02 135);
+  --home-dim: oklch(0.5 0.018 125);
+  --home-line: oklch(0.875 0.018 96);
+  --home-line-strong: oklch(0.74 0.024 104);
+  --home-signal: oklch(0.42 0.12 148);
+  --home-signal-soft: oklch(0.6 0.16 140 / 0.14);
+  --home-signal-bright: oklch(0.86 0.2 128);
+  --home-radius: 14px;
+  --home-control-radius: 8px;
+  --home-shadow: 0 1px 2px oklch(0.35 0.04 95 / 0.05), 0 12px 32px -16px oklch(0.35 0.04 95 / 0.14);
   --home-meta-size: 0.75rem;
   min-width: 0;
   overflow: clip;
@@ -29,16 +33,18 @@
 }
 
 :global(.dark) .page {
-  --home-ink: oklch(0.13 0.008 135);
-  --home-panel: oklch(0.165 0.009 135);
-  --home-panel-2: oklch(0.205 0.011 135);
-  --home-paper: oklch(0.95 0.018 95);
-  --home-muted: oklch(0.7 0.02 120);
-  --home-dim: oklch(0.61 0.018 120);
-  --home-line: oklch(0.29 0.017 130);
-  --home-line-strong: oklch(0.42 0.026 130);
-  --home-signal: oklch(0.9 0.2 130);
-  --home-signal-soft: oklch(0.9 0.2 130 / 0.13);
+  --home-ink: oklch(0.135 0.008 135);
+  --home-panel: oklch(0.172 0.009 135);
+  --home-panel-2: oklch(0.215 0.011 135);
+  --home-paper: oklch(0.95 0.016 95);
+  --home-muted: oklch(0.72 0.02 115);
+  --home-dim: oklch(0.63 0.018 118);
+  --home-line: oklch(0.29 0.014 130);
+  --home-line-strong: oklch(0.42 0.022 130);
+  --home-signal: oklch(0.88 0.2 128);
+  --home-signal-soft: oklch(0.88 0.2 128 / 0.14);
+  --home-signal-bright: oklch(0.88 0.2 128);
+  --home-shadow: 0 1px 2px oklch(0 0 0 / 0.3), 0 12px 32px -16px oklch(0 0 0 / 0.5);
 }
 
 .page ::selection {
@@ -496,10 +502,9 @@
   gap: 0.42rem;
   align-items: center;
   color: var(--flow-signal);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.75rem;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .flowStageKicker i {
@@ -665,10 +670,9 @@
 .flowQuestion span,
 .flowAnswerText span {
   color: var(--flow-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.75rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .flowTimelineMeta {
@@ -745,11 +749,10 @@
 .flowRecordGrid li > em,
 .flowWorkspaceViews small {
   color: var(--flow-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.75rem;
   font-style: normal;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .flowRecordGrid strong {
@@ -797,10 +800,9 @@
   padding: 0.22rem 0.36rem;
   border: 1px solid var(--flow-border-strong);
   color: var(--flow-muted);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.75rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .flowAgentExchange {
@@ -926,10 +928,9 @@
   top: calc(50% + 0.55rem);
   left: 50%;
   color: var(--flow-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.75rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   transform: translateX(-50%);
   writing-mode: vertical-rl;
 }
@@ -941,10 +942,9 @@
   border-top: 1px solid var(--flow-border);
   background: var(--flow-border);
   color: var(--flow-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.75rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .flowExplainerFooter span {
@@ -1254,10 +1254,9 @@
 
 .monoLabel {
   color: var(--home-signal);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .proofStage {
@@ -1395,10 +1394,9 @@
   padding: 0.85rem 1rem;
   border-bottom: 1px solid var(--home-line);
   color: var(--home-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .timelineList {
@@ -1491,10 +1489,9 @@
 
 .sourceId,
 .sourceName {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .sourceId {
@@ -1544,10 +1541,9 @@
 
 .chronologyContract dt {
   color: var(--home-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .chronologyContract dd {
@@ -1583,10 +1579,9 @@
   justify-content: space-between;
   gap: 1rem;
   color: var(--home-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .answerBar,
@@ -1603,10 +1598,9 @@
 .question span,
 .answerBody > span {
   color: var(--home-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .question p {
@@ -1885,10 +1879,9 @@
 
 .receiptLedger small {
   color: var(--home-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .chooserHeading {
@@ -2093,10 +2086,9 @@
 .approvalCard small {
   margin-top: 0.35rem;
   color: var(--home-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .approvalCard p {
@@ -2200,9 +2192,8 @@
 
 .nativeConnectorList small {
   color: var(--home-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  text-transform: uppercase;
 }
 
 .connectorEmpty {
@@ -2446,10 +2437,9 @@
   padding: 0.75rem;
   border: 1px solid var(--home-line);
   color: var(--home-paper);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .loadingSignals small {
@@ -3549,10 +3539,9 @@
 
 .answerStates dt {
   color: var(--home-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .answerStates dd {
@@ -3592,10 +3581,9 @@
 
 .comparisonLabel {
   color: var(--home-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .comparison > section[data-comparison='timeline'] .comparisonLabel {
@@ -3710,4 +3698,118 @@
   .answerStates {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Shape. Panels lift off the paper with a 14px radius; rows and tiles inside
+   them use 10px; controls use 8px. Declared last so it applies to the flat
+   rules above without repeating each one. */
+.primaryCta {
+  border-radius: var(--home-control-radius);
+  justify-content: center;
+  gap: 0.6rem;
+  padding-inline: 1.25rem;
+  transition:
+    background-color 120ms ease-out,
+    transform 120ms ease-out;
+}
+
+.primaryCta:hover {
+  background: color-mix(in oklch, var(--home-signal) 88%, var(--home-paper));
+}
+
+.primaryCta:active {
+  transform: scale(0.98);
+}
+
+.observatory,
+.flowExplainer,
+.flowRecordGrid,
+.answerLayout,
+.answerWindow,
+.threadLayout,
+.connectorPanel,
+.ctaInner,
+.loadingSequence,
+.errorPanel,
+.recordShowcase,
+.answerStates,
+.comparison,
+.memoryGrid,
+.useActions {
+  overflow: clip;
+  border-radius: var(--home-radius);
+}
+
+.answerLayout,
+.answerWindow,
+.ctaInner,
+.recordShowcase,
+.comparison {
+  box-shadow: var(--home-shadow);
+}
+
+.orbitSource,
+.flowSourceList li,
+.flowQuestion,
+.flowAnswerText,
+.intakeRow a,
+.timelineList article,
+.approvalCard,
+.captureSurfaceList li,
+.nativeConnectorList a {
+  border-radius: 10px;
+}
+
+.orbitSourceLogo,
+.flowSourceLogo,
+.captureSurfaceIcon,
+.connectorLogoTile {
+  border-radius: 6px;
+}
+
+.citation {
+  border-radius: 4px;
+}
+
+.intakeRow a,
+.nativeConnectorList a {
+  transition: border-color 120ms ease-out;
+}
+
+.intakeRow a:hover,
+.nativeConnectorList a:hover {
+  border-color: var(--home-line-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primaryCta,
+  .intakeRow a,
+  .nativeConnectorList a {
+    transition: none;
+  }
+
+  .primaryCta:active {
+    transform: none;
+  }
+}
+
+/* The answer sits on a faintly tinted stage instead of a grey block. */
+.answerLayout {
+  gap: 0;
+  background: color-mix(in oklch, var(--home-signal) 6%, var(--home-ink));
+}
+
+.answerLayout > :last-child {
+  box-shadow:
+    -1px 0 0 var(--home-line),
+    0 -1px 0 var(--home-line);
+}
+
+.answerWindow {
+  border-color: var(--home-line);
+  background: var(--home-panel);
+}
+
+.timelineList article {
+  margin-block-end: 0.75rem;
 }

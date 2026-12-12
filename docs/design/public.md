@@ -3,10 +3,12 @@
 The public site helps context-heavy small remote teams and their AI agents
 understand shared work memory and how to try it on internal work. The
 [product brief](../product-brief.md) owns positioning and the selected opening.
-Preserve the official Timeline mark, Switzer typography, one lime signal and
+Preserve the official Timeline mark, Switzer typography, one green signal and
 source-backed explanations. Start free is the primary action; Take the tour
 opens the product walkthrough. Warm paper and near-black are plain,
-theme-matched surfaces.
+theme-matched surfaces. Panels are lighter than the paper in light mode, so
+content lifts off the page instead of sinking into it; the signal is a deep
+green in light mode and bright lime in dark mode.
 
 ## Landing narrative
 
@@ -201,8 +203,12 @@ override them with one-off `font-semibold` or `font-medium` on headings. Plain w
 separate page jobs without repeating the authenticated application's density. Motion must explain provenance or
 hierarchy, use transforms and opacity, and opt in only under
 `prefers-reduced-motion: no-preference`; the default HTML is a complete static
-narrative. Public pages still use one lime signal, hairline structure, and no
-decorative AI gradients. Connector references cover implemented integrations and
+narrative. Public pages still use one signal and no decorative AI gradients.
+Panels use a 14px radius, the rows and tiles inside them 10px, and controls
+8px. A soft shadow is reserved for the panels that carry a section: the cited
+answer, the comparison, the record showcase, the closing action and the plan
+that owns the primary action. Hairlines separate sections and rows; they do
+not box every element. The sticky header is translucent over the paper. Connector references cover implemented integrations and
 state any remaining availability limits. Links to explanatory pages must not
 suggest that the connection itself can be enabled. Cap display sizes so the first
 viewport keeps the explanation and main actions visible on landing and connector
@@ -364,7 +370,8 @@ Foundations and shared components: [design system](../../design.md).
 
 A no-card introduction leads to Free, Team and Enterprise. Show Team’s monthly
 USD price per member and link Enterprise to `/contact/enterprise`. The three
-columns stack on small screens. Explain shared Included usage and the default
+plans are separate panels that stack on small screens; only the plan with
+the primary action takes the signal border and shadow. Explain shared Included usage and the default
 processing pause near the plans. Link to billing help for methodology and
 fair-use limits. Keep the FAQ focused on purchase and account questions.
 
