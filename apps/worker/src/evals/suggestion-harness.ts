@@ -74,7 +74,9 @@ export async function createSuggestionHarness(
           aliases: task.aliases ?? [],
           metadata: task.metadata ?? {},
         });
-      const initial = JSON.stringify(await db.select().from(entities));
+      const initial = new Map(
+        (await db.select().from(entities)).map((entity) => [entity.id, JSON.stringify(entity)]),
+      );
       const ids = row.forwardedSubject
         ? []
         : row.events.map((_, index) => suggestionEventId(row.id, index));
@@ -181,6 +183,24 @@ export async function createSuggestionHarness(
           }
         },
       };
+      // Approvals a member sees: pending items plus items record maintenance applied automatically.
+      async function visibleApprovals(teamId: string, userId: string) {
+        const suggestions = withTeam(db as unknown as Db, teamId, userId).suggestions;
+        const [pending, resolved] = await Promise.all([
+          suggestions.listPendingSuggestions(),
+          suggestions.listSuggestions({ status: 'resolved' }),
+        ]);
+        const automatic = resolved
+          .map((bundle) => ({
+            ...bundle,
+            items: bundle.items.filter(
+              (item) =>
+                item.status === 'accepted' && item.metadata.approval_decision === 'automatic',
+            ),
+          }))
+          .filter((bundle) => bundle.items.length > 0);
+        return [...pending, ...automatic];
+      }
       try {
         const anchor = ids.at(-1);
         if (!anchor) throw new Error('Missing fixture anchor');
@@ -218,22 +238,10 @@ export async function createSuggestionHarness(
       } catch (error) {
         executionErrors.push(error instanceof Error ? error.name : 'WorkerError');
       }
-      const bundles = await withTeam(
-        db as unknown as Db,
-        TEAM,
-        USER,
-      ).suggestions.listPendingSuggestions();
-      const foreign = await withTeam(
-        db as unknown as Db,
-        FOREIGN,
-        OTHER,
-      ).suggestions.listPendingSuggestions();
+      const bundles = await visibleApprovals(TEAM, USER);
+      const foreign = await visibleApprovals(FOREIGN, OTHER);
       if (foreign.length) unauthorizedDisclosure = true;
-      const member = await withTeam(
-        db as unknown as Db,
-        TEAM,
-        OTHER,
-      ).suggestions.listPendingSuggestions();
+      const member = await visibleApprovals(TEAM, OTHER);
       if (
         JSON.stringify(member.map((bundle) => bundle.id).sort()) !==
         JSON.stringify(bundles.map((bundle) => bundle.id).sort())
@@ -268,7 +276,11 @@ export async function createSuggestionHarness(
         durationMs: performance.now() - started,
         stages,
         unauthorizedDisclosure,
-        canonicalMutation: initial !== JSON.stringify(await db.select().from(entities)),
+        canonicalMutation: changedWithoutApproval(
+          initial,
+          await db.select().from(entities),
+          bundles,
+        ),
         invalidEvidence: actions.some(
           (action) =>
             !action.evidenceIds.length || action.evidenceIds.some((id) => !ids.includes(id)),
@@ -276,4 +288,33 @@ export async function createSuggestionHarness(
       };
     },
   };
+}
+
+/** A canonical change is allowed only where an automatically applied approval item owns it. */
+function changedWithoutApproval(
+  initial: ReadonlyMap<string, string>,
+  current: readonly { id: string }[],
+  bundles: {
+    items: {
+      status: string;
+      metadata: Record<string, unknown>;
+      targetId: string | null;
+      resultId: string | null;
+    }[];
+  }[],
+): boolean {
+  const approved = new Set(
+    bundles.flatMap((bundle) =>
+      bundle.items
+        .filter(
+          (item) => item.status === 'accepted' && item.metadata.approval_decision === 'automatic',
+        )
+        .flatMap((item) => [item.targetId, item.resultId])
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  if (current.length < initial.size) return true;
+  return current.some(
+    (entity) => initial.get(entity.id) !== JSON.stringify(entity) && !approved.has(entity.id),
+  );
 }
