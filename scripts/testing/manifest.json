@@ -1329,6 +1329,9 @@
   "apps/web/src/lib/notify.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/object-change-format.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/object-filter.test.ts": {
     "group": "unit"
   },

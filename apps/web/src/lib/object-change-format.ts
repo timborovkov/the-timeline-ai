@@ -65,12 +65,11 @@ function summarizeObjectValue(value: Record<string, unknown>): string {
   if (name && type) return `${displayText(name)} (${displayText(type)})`;
   if (name) return displayText(name);
   const aliases = normalizeAliases(value.aliases);
+  if (aliases.length > 0)
+    return `aliases: ${aliases.map((alias) => displayText(alias)).join(', ')}`;
   const mergedIds = Array.isArray(value.merged_entity_ids) ? value.merged_entity_ids.length : 0;
-  const parts = [
-    aliases.length > 0 ? `aliases: ${aliases.map((alias) => displayText(alias)).join(', ')}` : '',
-    mergedIds > 0 ? `${mergedIds} merged object${mergedIds === 1 ? '' : 's'}` : '',
-  ].filter(Boolean);
-  return parts.join(' · ') || 'updated details';
+  if (mergedIds > 0) return `${mergedIds} merged object${mergedIds === 1 ? '' : 's'}`;
+  return 'updated details';
 }
 
 export function normalizeAliases(value: unknown): string[] {
