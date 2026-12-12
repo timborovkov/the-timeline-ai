@@ -2,8 +2,9 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import { formatChangeValue } from '@/lib/object-change-format';
+import type { RegionalFormat } from '@/lib/regional-format';
 
-const REGION = { timezone: 'UTC', locale: 'en-GB' } as Parameters<typeof formatChangeValue>[2];
+const REGION: RegionalFormat = { timezone: 'UTC', locale: 'en-GB' };
 
 describe('object detail change values', () => {
   it('names the aliases of a merge without also counting merged objects', () => {
