@@ -69,7 +69,7 @@ const EMPTY_BADGES: NavBadgeMap = {};
 const EMPTY_INBOX = { unreadCount: 0, notifications: [] };
 
 /**
- * Quiet Archive shell. Three columns:
+ * Application shell. The main column is a sheet resting on the shell. Three columns:
  *   • foldable desktop sidebar (mobile: hamburger sheet)
  *   • main column with persistent ⌘K global search palette
  *   • collapsible right inspector pane (hidden by default, opens
@@ -102,7 +102,7 @@ export function AppShell({
           <AppDocumentScrollLock />
           <ClearPlanIntent active={clearPlanIntent} />
           <SkipLink />
-          <div className="dashboard-shell flex h-dvh w-full overflow-hidden bg-bg">
+          <div className="dashboard-shell flex h-dvh w-full overflow-hidden bg-bg md:bg-shell">
             {/* ── Left rail (desktop) ─────────────────────────────────── */}
             <TooltipProvider>
               <DesktopSidebar
@@ -116,7 +116,7 @@ export function AppShell({
             </TooltipProvider>
 
             {/* ── Main column ─────────────────────────────────────────── */}
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg md:my-2 md:mr-2 md:overflow-hidden md:rounded-xl md:border md:border-border md:shadow-sheet">
               {impersonation && (
                 <div
                   role="status"

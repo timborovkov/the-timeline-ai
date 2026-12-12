@@ -13,10 +13,10 @@ queue. The empty Boards explanation and Create board action stay together.
 
 ### Home
 
-Home leads with the active workspace’s actual name as its heading and a Capture action, beside a compact Ask
-composer on wide screens. Prompt suggestions use compact bordered buttons. The Workspace brief leads the
+Home leads with the active workspace’s actual name as its heading and a Capture action at the end of that row.
+A full-width Ask field follows as the page’s main control; prompt suggestions are quiet filled pills beneath it. The Workspace brief leads the
 primary column, followed by work attention and recent activity. Three pinned shortcuts and workspace
-utilities support them in the secondary column. Email capture stays visible with copy and settings actions. Processing issues use a
+utilities support them in the secondary column, each on one `--surface` step without rules. The brief is a bordered `--bg` panel with an unfilled header; evidence links are compact pills. Email capture stays visible with copy and settings actions. Processing issues use a
 stacked notice with explicit review actions; job counts remain admin-only. Healthy
 processing adds no notice. Capture and Ask can be used while secondary panels and source guidance load.
 Compact activity titles wrap above time and source on mobile. Recent activity excludes future events and shows at most
@@ -815,8 +815,8 @@ Team trust and integration audit views are admin-only and show up to 200 entries
 
 Collection title bands begin at the top of the page canvas below shell-owned Work navigation; adjacent section tabs do
 not add a second top gutter. Header descriptions have a readable line length and
-actions wrap when space is limited. Home keeps Capture beside its introductory
-copy, while empty Ask suggestions sit near the composer. Inactive attention
+actions wrap when space is limited. Home keeps Capture in its heading row,
+while empty Ask suggestions sit near the composer. Inactive attention
 counts use neutral styling; errors and consequential states retain their semantics.
 
 Board lanes keep a 16rem minimum width (bounded by the viewport) and scroll

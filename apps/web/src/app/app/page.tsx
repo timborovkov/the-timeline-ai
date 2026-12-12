@@ -589,30 +589,28 @@ export default async function HomeDashboardPage() {
   );
 
   return (
-    <div data-app-width="overview" className="home-overview space-y-8">
-      <header className="grid items-start gap-6 border-b border-border pb-6 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,1fr)]">
-        <div>
+    <div data-app-width="overview" className="home-overview space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0">
           <h1 className="text-3xl font-semibold tracking-tight wrap-anywhere">{active.teamName}</h1>
-          <p className="mt-2 text-sm text-fg-muted">
+          <p className="mt-1.5 text-sm text-fg-muted">
             Review what needs attention and catch up on recent work.
           </p>
-          <div className="mt-4 flex items-center gap-4">
-            <CaptureDialog>
-              <CaptureForm
-                key={active.teamId}
-                initialVisibility={quickCaptureVisibility}
-                currentUser={{
-                  id: session.user.id,
-                  name: session.user.name ?? null,
-                  email: session.user.email ?? '',
-                }}
-                filters={{}}
-              />
-            </CaptureDialog>
-          </div>
         </div>
-        <HomeAskComposer teamId={active.teamId} hasSources={hasSources} />
+        <CaptureDialog>
+          <CaptureForm
+            key={active.teamId}
+            initialVisibility={quickCaptureVisibility}
+            currentUser={{
+              id: session.user.id,
+              name: session.user.name ?? null,
+              email: session.user.email ?? '',
+            }}
+            filters={{}}
+          />
+        </CaptureDialog>
       </header>
+      <HomeAskComposer teamId={active.teamId} hasSources={hasSources} />
 
       <Suspense fallback={null}>
         <FirstRunHomeBanner
@@ -630,7 +628,7 @@ export default async function HomeDashboardPage() {
         <HomeChecklist data={checklist} />
       </Suspense>
 
-      <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-8">
           {!impersonation && isFullMemberRole(role) ? (
             <Suspense fallback={null}>
@@ -644,10 +642,7 @@ export default async function HomeDashboardPage() {
             <HomeRecentActivity scope={scope} eventsPage={eventsPage} calendar={calendar} />
           </Suspense>
         </div>
-        <aside
-          aria-label="Workspace context"
-          className="min-w-0 space-y-6 border-t border-border pt-6 xl:border-t-0 xl:border-l xl:pl-6 xl:pt-0"
-        >
+        <aside aria-label="Workspace context" className="min-w-0 space-y-3">
           <Suspense fallback={<HomePanelFallback />}>
             <HomePins scope={scope} />
           </Suspense>

@@ -54,6 +54,11 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Bare `rounded` follows the control radius instead of Tailwind's fixed 4px. */
+@utility rounded {
+  border-radius: var(--radius-sm);
+}
+
 @theme inline {
   /* Shadcn-compatible aliases — values come from canonical tokens below */
   --color-background: var(--background);
@@ -92,11 +97,16 @@
   --color-status-review: var(--status-review);
   --color-status-success: var(--status-success);
 
-  /* Controls use 4px; content panels use 6px. */
-  --radius-sm: 4px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
-  --radius-xl: 8px;
+  --color-shell: var(--shell);
+  --color-signal-bright: var(--signal-bright);
+  --shadow-sheet: var(--shadow-sheet);
+
+  /* Controls use 6px; content panels use 10px; the shell sheet uses 14px. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
 
   /* Font stacks. Named Switzer is preloaded from /fonts so first paint can
      use the real face; next/font still supplies metric-adjusted fallbacks. */
@@ -130,23 +140,26 @@
   --public-h2-weight: 500;
   --public-card-heading-weight: 500;
 
-  /* Canonical Quiet Archive tokens */
-  --bg: oklch(0.99 0.002 240);
-  --surface: oklch(0.97 0.003 240);
-  --surface-2: oklch(0.94 0.004 240);
-  --border: oklch(0.88 0.004 240);
-  --border-strong: oklch(0.78 0.004 240);
-  --fg: oklch(0.18 0.005 240);
-  --fg-muted: oklch(0.4 0.006 240);
-  --fg-dim: oklch(0.5 0.006 240);
-  --signal: oklch(0.51 0.15 130);
-  --signal-fg: oklch(0.99 0.002 240);
-  --signal-soft: oklch(0.65 0.22 130 / 0.14);
-  --danger: oklch(0.55 0.22 25);
-  --danger-foreground: oklch(0.99 0.002 240);
-  --status-progress: oklch(0.46 0.1 78);
-  --status-review: oklch(0.58 0.12 255);
-  --status-success: oklch(0.46 0.1 150);
+  /* Warm paper tokens. The shell is the desk; --bg is the sheet on it. */
+  --shell: oklch(0.948 0.014 92);
+  --bg: oklch(0.988 0.007 92);
+  --surface: oklch(0.966 0.011 92);
+  --surface-2: oklch(0.938 0.014 92);
+  --border: oklch(0.886 0.016 95);
+  --border-strong: oklch(0.76 0.022 100);
+  --fg: oklch(0.2 0.02 150);
+  --fg-muted: oklch(0.4 0.02 135);
+  --fg-dim: oklch(0.5 0.018 125);
+  --signal: oklch(0.42 0.12 148);
+  --signal-fg: oklch(0.988 0.007 92);
+  --signal-soft: oklch(0.6 0.16 140 / 0.14);
+  --signal-bright: oklch(0.86 0.2 128);
+  --danger: oklch(0.53 0.2 28);
+  --danger-foreground: oklch(0.988 0.007 92);
+  --status-progress: oklch(0.5 0.12 70);
+  --status-review: oklch(0.5 0.13 255);
+  --status-success: oklch(0.46 0.12 150);
+  --shadow-sheet: 0 1px 2px oklch(0.35 0.04 95 / 0.06), 0 8px 24px -12px oklch(0.35 0.04 95 / 0.12);
 
   /* Shadcn aliases */
   --background: var(--bg);
@@ -168,27 +181,30 @@
   --input: var(--border);
   --ring: var(--signal);
 
-  --radius: 4px;
+  --radius: 6px;
 }
 
 /* ── Dark mode (manual via .dark class on <html>) ─────────────── */
 .dark {
-  --bg: oklch(0.13 0.005 240);
-  --surface: oklch(0.17 0.005 240);
-  --surface-2: oklch(0.21 0.006 240);
-  --border: oklch(0.27 0.006 240);
-  --border-strong: oklch(0.38 0.006 240);
-  --fg: oklch(0.96 0.005 240);
-  --fg-muted: oklch(0.68 0.006 240);
-  --fg-dim: oklch(0.64 0.006 240);
-  --signal: oklch(0.9 0.2 130);
-  --signal-fg: oklch(0.13 0.005 240);
-  --signal-soft: oklch(0.9 0.2 130 / 0.16);
-  --danger: oklch(0.7 0.2 25);
-  --danger-foreground: oklch(0.13 0.005 240);
-  --status-progress: oklch(0.78 0.13 82);
-  --status-review: oklch(0.72 0.11 255);
-  --status-success: oklch(0.73 0.12 150);
+  --shell: oklch(0.135 0.008 135);
+  --bg: oklch(0.172 0.009 135);
+  --surface: oklch(0.206 0.01 135);
+  --surface-2: oklch(0.245 0.012 135);
+  --border: oklch(0.29 0.014 130);
+  --border-strong: oklch(0.42 0.022 130);
+  --fg: oklch(0.95 0.016 95);
+  --fg-muted: oklch(0.72 0.02 115);
+  --fg-dim: oklch(0.64 0.018 118);
+  --signal: oklch(0.88 0.2 128);
+  --signal-fg: oklch(0.172 0.009 135);
+  --signal-soft: oklch(0.88 0.2 128 / 0.15);
+  --signal-bright: oklch(0.88 0.2 128);
+  --danger: oklch(0.72 0.18 28);
+  --danger-foreground: oklch(0.172 0.009 135);
+  --status-progress: oklch(0.8 0.13 80);
+  --status-review: oklch(0.75 0.11 255);
+  --status-success: oklch(0.76 0.14 150);
+  --shadow-sheet: 0 1px 2px oklch(0 0 0 / 0.3), 0 8px 24px -12px oklch(0 0 0 / 0.5);
 }
 
 /* Keep this unlayered so it outranks Tailwind's layered max-width utility.
@@ -466,6 +482,12 @@ dialog#floating-agent-chat-panel::backdrop {
 }
 .home-overview aside {
   font-size: 0.875rem;
+}
+/* Context sections sit on one background step instead of rules. */
+.home-overview > div > aside > * {
+  padding: 1rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
 }
 
 /* Work uses one shell-owned tab strip and a consistent canvas gutter. */

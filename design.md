@@ -83,12 +83,13 @@ next before seeing how the system represented it.
   and slug are readonly copyable fields, not ordinary chrome.
 - Sentence case is the default. Uppercase is limited to short audit/index codes
   and literal citation syntax.
-- One lime primary action per view. A secondary action is outline, ghost, or
+- One green primary action per view. A secondary action is outline, ghost, or
   link treatment.
-- Content panels use a 6px radius; controls use a 4px radius.
-- Pills are for person avatars, filters, and compact state toggles only.
+- Controls use a 6px radius and content panels 10px. The shell sheet uses 14px.
+- Pills are for person avatars, filters, prompt suggestions, evidence links, and compact state toggles only.
 - Content surfaces use a hairline border or one background step. They do not
-  use shadows. Shadows are reserved for menus, dialogs, sheets, and overlays.
+  use shadows. Shadows are reserved for menus, dialogs, sheets, and overlays,
+  plus the soft `--shadow-sheet` on the shell sheet and Home's Ask field.
 - Dashboard sections, page headers, form groups, and empty states use spacing
   rather than top/bottom framing rules. Do not stack borders on nested wrappers.
   Keep hairlines for dense data rows, sticky chrome, tabs, and control boundaries;
@@ -107,12 +108,15 @@ next before seeing how the system represented it.
 
 ## Color
 
-The neutral OKLCH palette and single lime signal remain. Tokens live in
+The palette is warm paper with green-tinted ink and one green signal. Light
+mode uses a deep green for text and fills; bright lime is the same signal in
+dark mode and a small highlight in light mode. Tokens live in
 [`globals.css`](apps/web/src/app/globals.css).
 
 | Token                        | Purpose                                                                                                 |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `--bg`                       | Page background                                                                                         |
+| `--shell`                    | Desktop frame behind the sidebar and the main sheet                                                     |
+| `--bg`                       | Main sheet and page background                                                                          |
 | `--surface`                  | Panels, cards, inspector                                                                                |
 | `--surface-2`                | Hover, inputs, selected neutral surfaces                                                                |
 | `--border`                   | Hairline separators                                                                                     |
@@ -121,6 +125,7 @@ The neutral OKLCH palette and single lime signal remain. Tokens live in
 | `--fg-muted`                 | Supporting text                                                                                         |
 | `--fg-dim`                   | Non-essential metadata; light-mode lightness 0.50 to preserve small-text contrast on all three surfaces |
 | `--signal` / `--signal-soft` | Primary action, active route, citation                                                                  |
+| `--signal-bright`            | Lime highlight for the active-route marker; never text on light surfaces                                |
 | `--danger`                   | Failure, destructive state, overdue work                                                                |
 | `--status-progress`          | Active, doing, and in-progress work                                                                     |
 | `--status-review`            | Proposed, pending, and review states                                                                    |
@@ -164,10 +169,15 @@ Ask, Work, Documents, Meetings, Connections, Usage, and Team.
   labeled groups: Overview (Home, Timeline, Ask), Workspace (Work, Documents,
   Meetings, Connections), and Manage (Usage, Team). Collapsed rails retain the same
   order and expose every destination through its icon label and tooltip.
+- On desktop the sidebar sits directly on `--shell` without a dividing rule.
+  The main column, including the shell header, is one bordered `--bg` sheet
+  with an 8px inset. On mobile the sheet fills the viewport without a frame.
+  The active destination is a `--bg` tile with a lime marker and a green icon.
 - Expanded sidebar: 240px. Collapsed rail: 56px. The product mark uses the
   same 12px inset as primary destinations and links to Home (`/app`). Fold and
   unfold is a quiet chevron, not a boxed panel glyph.
-- Shell header: 48px.
+- Shell header: 48px. Its search field is a borderless `--surface` control
+  capped at 36rem, with the shortcut hint at its trailing edge.
 - Account menu destinations have leading 16px Lucide icons; Agent provisioning
   uses `Bot`. Its page pairs a compact grant form with a grants/activity column
   on wide screens, stacking on mobile. Empty collections use `EmptyState`;

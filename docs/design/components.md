@@ -161,7 +161,7 @@ Do not recreate route-local uppercase eyebrow headings.
 ## Button, Input, Textarea, and NativeSelect
 
 Controls are 36px high by default, with 40px allowed for mobile-critical
-actions. They use a 4px radius, explicit hover states, and a visible focus
+actions. They use a 6px radius, explicit hover states, and a visible focus
 ring. Editable controls use at least 16px text on mobile and retain compact desktop text. Secondary buttons do not need a persistent filled background. Native
 `<select>` controls use the shared `NativeSelect` (same height, radius, hover,
 and focus as `Input`). Do not restyle selects with one-off `h-10`,
@@ -177,7 +177,7 @@ still belong in `TechnicalDetails` when they are implementation detail.
 
 ## Card
 
-Cards use a 6px radius, one border, 16px padding, and no shadow. Avoid nesting
+Cards use a 10px radius, one border, 16px padding, and no shadow. Avoid nesting
 cards. `CardTitle` must support the correct semantic heading level or a neutral
 element instead of introducing an accidental heading.
 
@@ -325,7 +325,7 @@ lands. The first request is not cancelled. Show Undo when the client can invert
 the mutation (previous field value, pin toggle, archive/unarchive, or a server
 undo token). Hard deletes and canonical approval decisions have no Undo.
 
-Toasts use the popover surface, a hairline border, 6px radius, and an overlay
+Toasts use the popover surface, a hairline border, 10px radius, and an overlay
 shadow. Color lives on the icon only. Undo is a same-surface control with a
 hairline border, not an inverted fill. In light mode the button stays light;
 in dark mode it stays dark. Position is bottom-right on desktop and
@@ -351,7 +351,7 @@ success.
 ## Adding a shadcn component
 
 Copy the New York variant into `apps/web/src/components/ui/`, then retune it to
-this contract: 4px controls, 6px panels, no content shadow, lime only for the
+this contract: 6px controls, 10px panels, no content shadow, the signal only for the
 primary action, and imports through `@/components/ui/<name>`.
 
 
