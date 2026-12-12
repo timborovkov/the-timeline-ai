@@ -59,6 +59,11 @@ async function stabilize(page: Page) {
       if (resetTime && resetTime.textContent !== 'Dec 1, 12:00 AM UTC') {
         resetTime.textContent = 'Dec 1, 12:00 AM UTC';
       }
+      // The brief's window end is the current time, so its masked width changes daily.
+      const briefTime = document.querySelector('#workspace-brief-heading + p time');
+      if (briefTime && briefTime.textContent !== 'Dec 1, 12:00 AM') {
+        briefTime.textContent = 'Dec 1, 12:00 AM';
+      }
       const email = document.querySelector<HTMLInputElement>('#home-team-email');
       const displayEmail = email && displayValues.get(email.value);
       if (email && displayEmail && email.value !== displayEmail) email.value = displayEmail;
