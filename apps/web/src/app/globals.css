@@ -101,8 +101,33 @@
   /* Font stacks. Named Switzer is preloaded from /fonts so first paint can
      use the real face; next/font still supplies metric-adjusted fallbacks. */
   --font-sans:
-    Switzer, var(--font-switzer), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: var(--font-commit-mono), ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+    Switzer, var(--font-switzer), 'Switzer Metric Fallback', ui-sans-serif, system-ui,
+    -apple-system, 'Segoe UI', sans-serif;
+  --font-mono:
+    var(--font-commit-mono), 'Commit Mono Metric Fallback', ui-monospace, SFMono-Regular, 'SF Mono',
+    Menlo, monospace;
+}
+
+/* next/font's generated fallbacks only try local("Arial"), which many Linux
+   systems lack, so late fonts reflow there. These repeat its overrides for
+   Arial's metric-compatible clones; keep them in step with the generated
+   "switzer Fallback" and "commitMono Fallback" faces. */
+@font-face {
+  font-family: 'Switzer Metric Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Arimo');
+  ascent-override: 96.67%;
+  descent-override: 24.66%;
+  line-gap-override: 8.88%;
+  size-adjust: 101.38%;
+}
+
+@font-face {
+  font-family: 'Commit Mono Metric Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Arimo');
+  ascent-override: 68.45%;
+  descent-override: 15.21%;
+  line-gap-override: 0%;
+  size-adjust: 131.49%;
 }
 
 /* ── Light mode (default) ─────────────────────────────────────── */

@@ -11,7 +11,8 @@
   padding-block: clamp(3rem, 5vw, 4.5rem) 2.5rem;
 }
 .hero h1 {
-  max-width: 13ch;
+  /* 13ch in Switzer; em keeps the measure while the fallback face is showing. */
+  max-width: 7.488em;
   font-size: clamp(2.75rem, 5vw, 4.5rem);
   font-weight: 500;
   line-height: 1.06;
