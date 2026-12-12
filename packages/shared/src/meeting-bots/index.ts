@@ -1,6 +1,6 @@
 // Phase 10 — Meeting bots. One factory; provider tag drives backend choice.
 
-import { getEnv } from '#src/env.js';
+import { appUrl, getEnv } from '#src/env.js';
 import { createRecallProvider } from '#src/meeting-bots/recall.js';
 import type { MeetingBotProvider } from '#src/meeting-bots/types.js';
 
@@ -37,15 +37,11 @@ export function getMeetingBotProvider(provider = 'recall'): MeetingBotProvider {
  * where the webhook should hit a proxy, tunnel, or separate ingress. Hosted
  * production env validation pins it to AUTH_URL's HTTPS origin and this exact
  * route so transcripts cannot be redirected by a stale or unsafe override.
- *
- * The trailing slash on AUTH_URL is normalised so `getAuthUrl() + path`
- * produces the same string regardless of how the operator set it.
  */
 export function resolveTranscriptWebhookUrl(): string {
   const env = getEnv();
   if (env.RECALL_TRANSCRIPT_WEBHOOK_URL) return env.RECALL_TRANSCRIPT_WEBHOOK_URL;
-  const origin = env.AUTH_URL.replace(/\/$/, '');
-  return `${origin}/api/webhooks/recall/transcript`;
+  return appUrl('/api/webhooks/recall/transcript');
 }
 
 /** True if the configured environment has enough to start a bot. */

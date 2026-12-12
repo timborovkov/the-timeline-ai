@@ -2593,7 +2593,8 @@ describe('saveDriveSnapshot uniqueness', () => {
       integrationId: integration.id,
       fileId: 'moved-file',
       folderId: 'folder-b',
-      occurredAt: new Date('2026-12-01T10:00:00.000Z'),
+      // Newer than the snapshot, whose creation time is the real clock.
+      occurredAt: new Date(Date.now() + 60_000),
     });
     expect(
       await latestDriveObjectLinkHints(db as never, {

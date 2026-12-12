@@ -148,8 +148,7 @@ import {
 } from '#src/objects/types.js';
 import type { UpdateActor, ObjectDetail as ObjectDetailContract } from '#src/objects/types.js';
 import { decodeCursor, pageWindow } from '#src/pagination.js';
-import { getQdrantClient } from '#src/qdrant/client.js';
-import { buildPointId } from '#src/qdrant/point-id.js';
+import { deleteSourcePoints } from '#src/qdrant/source-points.js';
 import * as embedQueue from '#src/queue/queues.js';
 import { AUTHORITY_POLICY_VERSION } from '#src/reconciliation/authority.js';
 import { buildOutputDedupeKey, reconciliationDedupeKey } from '#src/reconciliation/core.js';
@@ -157,8 +156,13 @@ import {
   buildDirectWriteSourceContext as buildObjectDirectWriteSourceContext,
   directWriteSourceEnvelope,
 } from '#src/reconciliation/direct-write-source.js';
-import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
-import { likeMentionCondition, likePattern, textMentionsAnyValue } from '#src/sql-like.js';
+import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
+import {
+  escapeLike,
+  likeMentionCondition,
+  likePattern,
+  textMentionsAnyValue,
+} from '#src/sql-like.js';
 import {
   readTaskCategoryFilterRefreshState,
   type TaskCategoryFilterRefreshState,
@@ -190,7 +194,7 @@ import {
   type TaskCategory,
 } from '#src/task-categories/types.js';
 import type { TaskCategoryFilterKey } from '#src/task-categories/types.js';
-import type { TeamScopeCore } from '#src/team-scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
 import { rawEventIsActive, rawEventVisibleToUser } from '#src/visibility.js';
 
 export type { UpdateActor } from '#src/objects/types.js';
@@ -247,7 +251,6 @@ export { mentionInsertToken, type MentionMember } from '#src/objects/mentions.js
 
 const embedLog = childLogger('objects:embed');
 const summaryRefreshLog = childLogger('objects:summary-refresh');
-const reconciliationLog = childLogger('objects:reconciliation');
 const OBJECT_QUERY_LIMIT_MAX = 50_000;
 const NOTIFICATION_QUERY_LIMIT_MAX = 50_000;
 const OBJECT_DIRECT_WRITE_RUN_VERSION = 'object-direct-write-2026-06';
@@ -432,19 +435,12 @@ async function normalizeSystemRawEventEvidence(input: {
   teamId: string;
   rawEventId: string | null | undefined;
 }): Promise<void> {
-  if (!input.rawEventId) return;
-  try {
-    await normalizeRawEventsToEvidence({
-      db: input.db,
-      teamId: input.teamId,
-      rawEventIds: [input.rawEventId],
-    });
-  } catch (err) {
-    reconciliationLog.warn(
-      { err, teamId: input.teamId, rawEventId: input.rawEventId },
-      'system raw event reconciliation evidence normalization failed',
-    );
-  }
+  await normalizeRawEventsToEvidenceBestEffort({
+    db: input.db,
+    teamId: input.teamId,
+    rawEventIds: [input.rawEventId],
+    source: 'objects',
+  });
 }
 
 async function emitObjectDirectWriteOutput(input: {
@@ -1115,18 +1111,10 @@ async function syncBoardItemDueDatesForObject(
 
 async function deleteMergedObjectEmbeddingPoints(teamId: string, entityId: string): Promise<void> {
   try {
-    const client = getQdrantClient();
-    const models = uniqueIds([TIMELINE_MODELS.embedding.id, 'openai/text-embedding-3-small']);
-    for (const model of models) {
-      await client.deletePointsForSource({ teamId, scope: 'object', sourceId: entityId, model });
-      await client.deletePointsForSource({ teamId, scope: 'entity', sourceId: entityId, model });
-    }
-    await client.deletePoints(
-      models.flatMap((model) => [
-        buildPointId('object', entityId, model),
-        buildPointId('entity', entityId, model),
-      ]),
-    );
+    await deleteSourcePoints(teamId, [
+      { scope: 'object', sourceId: entityId },
+      { scope: 'entity', sourceId: entityId },
+    ]);
   } catch (err) {
     embedLog.error({ err, teamId, entityId }, 'failed to delete merged object embed points');
   }
@@ -1316,7 +1304,7 @@ function objectSearchTokens(query: string): string[] {
 
 function objectTokenSearchCondition(token: string): SQL {
   const exact = token.toLowerCase();
-  const prefix = `${exact.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+  const prefix = `${escapeLike(exact)}%`;
   const contains = likePattern(exact);
   const tsPrefix = `${exact}:*`;
   return sql`(
@@ -1587,7 +1575,7 @@ export async function searchObjects(
 
   const limit = Math.min(Math.max(filter.limit ?? 100, 1), OBJECT_QUERY_LIMIT_MAX);
   const exact = searchText.toLowerCase();
-  const prefix = `${exact.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+  const prefix = `${escapeLike(exact)}%`;
   const rows = await db
     .select()
     .from(entities)

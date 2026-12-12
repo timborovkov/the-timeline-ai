@@ -49,6 +49,7 @@ import {
   integrationSkipsExtract,
 } from '#src/integrations/ingest-processing.js';
 import { proposeNotionProjectDate } from '#src/integrations/notion-project-dates.js';
+import { isSoftwareProjectProvider } from '#src/integrations/provider-descriptors.js';
 import { compactObjectMap, resolveSignalClassForEvent } from '#src/integrations/signal-class.js';
 import type { IntegrationEvent, IntegrationRow, ObjectMapping } from '#src/integrations/types.js';
 import { childLogger } from '#src/logger.js';
@@ -61,6 +62,10 @@ import {
   enqueueSuggestionJob,
   enqueueTranscribeJob,
 } from '#src/queue/queues.js';
+import {
+  BILLING_ENRICHMENT_CHECKED_AT,
+  BILLING_ENRICHMENT_DEFERRED,
+} from '#src/raw-events/billing-deferral.js';
 import {
   AUTHORITY_POLICY_VERSION,
   authorityDecisionPayload,
@@ -82,8 +87,6 @@ import { withTeam } from '#src/team-scope.js';
 
 const log = childLogger('integrations:event-writer');
 
-const BILLING_ENRICHMENT_DEFERRED = 'billing_enrichment_deferred';
-const BILLING_ENRICHMENT_CHECKED_AT = 'billing_enrichment_checked_at';
 const TRANSCRIPTION_DEFERRED = 'transcription_deferred';
 const TRANSCRIPTION_DEFERRED_CHECKED_AT = 'transcription_deferred_checked_at';
 
@@ -1912,7 +1915,7 @@ function artifactClusterKindForIntegrationEvent(
 }
 
 function evidenceStrengthForIntegrationEvent(event: IntegrationEvent): EvidenceStrength {
-  if (event.provider === 'github' || event.provider === 'sentry') return 'provider';
+  if (isSoftwareProjectProvider(event.provider)) return 'provider';
   return 'structured';
 }
 

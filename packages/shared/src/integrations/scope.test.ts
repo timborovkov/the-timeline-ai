@@ -90,6 +90,7 @@ describe('Monday continuation checkpoints', () => {
       teamId: TEAM_ID,
       userId: owner,
       ensureMember: () => Promise.resolve(),
+      createObjectInTransaction: () => Promise.reject(new Error('not used')),
     });
     expect(await scope.deleteOwnedProviderConnection(connection)).toBe(true);
     expect(await db.select().from(providerConnections)).toHaveLength(0);

@@ -12,6 +12,7 @@ import { and, eq, inArray, isNull, getTableColumns } from 'drizzle-orm';
 
 import { withChatDeliveryPrincipal } from '#src/conversation-surfaces/deferred-delivery.js';
 import { getEnv } from '#src/env.js';
+import type { FetchRequest } from '#src/http/fetch.js';
 import { NIL_UUID } from '#src/identifiers.js';
 import { claimDelivery, markDeliveryResult } from '#src/messaging/delivery-ledger.js';
 import { sendMessage } from '#src/messaging/delivery.js';
@@ -53,7 +54,7 @@ export async function sendDailyDigest(input: {
   digestId: string;
   to: string;
   digestUrl: string;
-  fetch?: (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>;
+  fetch?: FetchRequest;
   now?: Date;
 }): Promise<SendMessageResult> {
   const rows = await input.db
@@ -258,7 +259,7 @@ export async function sendScheduledUpdate(input: {
   userId: string;
   runId: string;
   digestUrl: string;
-  fetch?: (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>;
+  fetch?: FetchRequest;
   now?: Date;
 }): Promise<SendMessageResult> {
   const { db, teamId, userId, runId } = input;
@@ -421,7 +422,7 @@ async function deliverPersonalDigestDestination(input: {
   scheduled?: boolean;
   digestUrl: string;
   payload: DailyDigestPayload;
-  fetch?: (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>;
+  fetch?: FetchRequest;
 }): Promise<SendMessageResult> {
   const dedupeKey = digestDestinationDedupeKey({
     scope: 'member',

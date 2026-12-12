@@ -24,20 +24,26 @@ export const CHAT_CONTEXT_KINDS = [
 
 export type ChatContextKind = (typeof CHAT_CONTEXT_KINDS)[number];
 
-export interface ChatContextRef {
+/** Record ids a context ref can carry; each is a UUID. */
+export const CHAT_CONTEXT_UUID_KEYS = [
+  'objectId',
+  'documentId',
+  'boardId',
+  'boardItemId',
+  'taskId',
+  'calendarEventId',
+  'timelineEventId',
+  'meetingId',
+] as const;
+
+export type ChatContextUuidKey = (typeof CHAT_CONTEXT_UUID_KEYS)[number];
+
+export type ChatContextRef = {
   kind: ChatContextKind;
   href: string;
   label: string;
-  objectId?: string;
-  documentId?: string;
-  boardId?: string;
-  boardItemId?: string;
-  taskId?: string;
-  calendarEventId?: string;
-  timelineEventId?: string;
   timelineMomentId?: string;
-  meetingId?: string;
-}
+} & Partial<Record<ChatContextUuidKey, string>>;
 
 const SAVED_WORK_VIEW_HREF =
   /^(\/app\/(?:(tasks|objects|approvals)|boards\/([0-9a-fA-F-]+)))(?:\?([^#\s]*))?$/;
@@ -125,24 +131,12 @@ export function parseChatContextRef(value: unknown): ChatContextRef | null {
   if (!href.startsWith('/app') || !label) return null;
 
   const ref: ChatContextRef = { kind: raw.kind, href, label };
-  const objectId = optionalUuid(raw.objectId);
-  const documentId = optionalUuid(raw.documentId);
-  const boardId = optionalUuid(raw.boardId);
-  const boardItemId = optionalUuid(raw.boardItemId);
-  const taskId = optionalUuid(raw.taskId);
-  const calendarEventId = optionalUuid(raw.calendarEventId);
-  const timelineEventId = optionalUuid(raw.timelineEventId);
+  for (const key of CHAT_CONTEXT_UUID_KEYS) {
+    const id = optionalUuid(raw[key]);
+    if (id) ref[key] = id;
+  }
   const timelineMomentId = optionalMomentId(raw.timelineMomentId);
-  const meetingId = optionalUuid(raw.meetingId);
-  if (objectId) ref.objectId = objectId;
-  if (documentId) ref.documentId = documentId;
-  if (boardId) ref.boardId = boardId;
-  if (boardItemId) ref.boardItemId = boardItemId;
-  if (taskId) ref.taskId = taskId;
-  if (calendarEventId) ref.calendarEventId = calendarEventId;
-  if (timelineEventId) ref.timelineEventId = timelineEventId;
   if (timelineMomentId) ref.timelineMomentId = timelineMomentId;
-  if (meetingId) ref.meetingId = meetingId;
   return ref;
 }
 

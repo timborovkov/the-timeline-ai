@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
+import { EVENT_SOURCE_LABELS, NATIVE_PROVIDER_LABELS } from '#src/integrations/provider-labels.js';
+
 export const EVALUATION_CONSENT_VERSION = '2026-11-14.1';
 export const EVALUATION_SOURCES = ['telegram', 'email', 'github', 'google_drive', 'slack'] as const;
 export const EVALUATION_SOURCE_LABELS: Record<(typeof EVALUATION_SOURCES)[number], string> = {
-  telegram: 'Telegram',
-  email: 'Email',
-  github: 'GitHub',
-  google_drive: 'Google Drive',
-  slack: 'Slack',
+  telegram: EVENT_SOURCE_LABELS.telegram,
+  email: EVENT_SOURCE_LABELS.email,
+  github: NATIVE_PROVIDER_LABELS.github,
+  google_drive: NATIVE_PROVIDER_LABELS.google_drive,
+  slack: EVENT_SOURCE_LABELS.slack,
 };
 export const evaluationPreferenceInput = z
   .object({

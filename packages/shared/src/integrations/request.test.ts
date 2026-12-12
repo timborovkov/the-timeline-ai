@@ -1,11 +1,9 @@
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
-import {
-  providerResponseLimit,
-  providerRetryAt,
-  withProviderRequestContext,
-} from '#src/integrations/request.js';
+import { retryAtFromHeaders as providerRetryAt } from '#src/http/request-budget.js';
+import { LINEAR_RATE_LIMITS } from '#src/integrations/providers/linear.js';
+import { providerResponseLimit, withProviderRequestContext } from '#src/integrations/request.js';
 
 describe('provider quota responses', () => {
   it('honors both Retry-After forms', () => {
@@ -82,11 +80,17 @@ describe('provider quota responses', () => {
           'linear',
           new Response(),
           '{"errors":[{"extensions":{"code":"RATELIMITED"}}]}',
+          LINEAR_RATE_LIMITS,
         ),
     );
     expect(error?.externalAccountId).toBe('org');
     expect(
-      providerResponseLimit('linear', new Response(), '{"data":{"title":"rate limit"}}'),
+      providerResponseLimit(
+        'linear',
+        new Response(),
+        '{"data":{"title":"rate limit"}}',
+        LINEAR_RATE_LIMITS,
+      ),
     ).toBeNull();
   });
 });

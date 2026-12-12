@@ -33,16 +33,30 @@ import {
 import { flushPendingPolarUsageIngest } from '#src/billing/scope.js';
 import { decryptJson } from '#src/crypto/secrets.js';
 import { getEnv } from '#src/env.js';
-import { adminDeprovisionIntegrationWebhookSubscriptions } from '#src/integrations/scope.js';
+import {
+  adminDeprovisionIntegrationWebhookSubscriptions,
+  type IntegrationScope,
+} from '#src/integrations/scope.js';
 import { ProviderAuthorizationError } from '#src/integrations/types.js';
 import { getMeetingBotProvider } from '#src/meeting-bots/index.js';
 import { sendMessage } from '#src/messaging/delivery.js';
 import { RETAINED_USAGE_METADATA_FIELDS } from '#src/team-lifecycle/inventory.js';
-import { withTeam } from '#src/team-scope.js';
+import { lifecycleRows } from '#src/team-lifecycle/result.js';
 import { failWebsiteRun } from '#src/websites/recovery.js';
 
+/** Integration removal on behalf of a member, bound to a lifecycle cleanup transaction. */
+export type LifecycleIntegrationCleanup = (
+  tx: Db,
+  actorUserId: string,
+) => Pick<IntegrationScope, 'deleteIntegration' | 'deleteOwnedProviderConnection'>;
+
 /** Called inside the dedicated system lifecycle scope, never from an impersonated request. */
-export function createLifecycleMaintenance(db: Db, teamId: string, authorize: () => Promise<void>) {
+export function createLifecycleMaintenance(
+  db: Db,
+  teamId: string,
+  authorize: () => Promise<void>,
+  integrationsFor: LifecycleIntegrationCleanup,
+) {
   return {
     async cancelRenewal() {
       await authorize();
@@ -141,7 +155,6 @@ export function createLifecycleMaintenance(db: Db, teamId: string, authorize: ()
       const pending =
         await db.execute(sql`SELECT 1 FROM billing_usage_reservations WHERE team_id = ${teamId}::uuid AND
         (state = 'reserved' OR (state = 'expired' AND (metadata->>'worker_settlement_pending' = 'true' OR metadata->>'provider_completed' = 'true' OR metadata->>'pending_failed_attempt_settlement' = 'true'))) LIMIT 1`);
-      const { lifecycleRows } = await import('#src/team-lifecycle/result.js');
       if (lifecycleRows(pending).length) throw new Error('usage_settlement_pending');
       const [account] = await db
         .select()
@@ -357,9 +370,7 @@ export function createLifecycleMaintenance(db: Db, teamId: string, authorize: ()
         }
         await db.transaction(async (tx) => {
           await tx.execute(sql`SELECT set_config('timeline.lifecycle_cleanup', 'on', true)`);
-          await withTeam(tx as unknown as Db, teamId, actorId, {
-            skipMembershipCheck: true,
-          }).integrations.deleteIntegration(integration.id);
+          await integrationsFor(tx as unknown as Db, actorId).deleteIntegration(integration.id);
         });
       }
       return { complete: rows.length === 0, exceptions };
@@ -391,9 +402,10 @@ export function createLifecycleMaintenance(db: Db, teamId: string, authorize: ()
             .limit(1);
           if (linked.length || shares.length) return;
           await tx.execute(sql`SELECT set_config('timeline.lifecycle_cleanup', 'on', true)`);
-          await withTeam(tx as unknown as Db, teamId, connection.ownerUserId, {
-            skipMembershipCheck: true,
-          }).integrations.deleteOwnedProviderConnection(id);
+          await integrationsFor(
+            tx as unknown as Db,
+            connection.ownerUserId,
+          ).deleteOwnedProviderConnection(id);
         });
       }
     },

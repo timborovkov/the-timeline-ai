@@ -1,4 +1,5 @@
 import { getEnv } from '#src/env.js';
+import type { FetchRequest } from '#src/http/fetch.js';
 import { childLogger } from '#src/logger.js';
 import type {
   JoinMeetingInput,
@@ -32,7 +33,7 @@ interface RecallProviderOptions {
   /** Display name for the bot in the participant list. */
   botName?: string;
   /** Inject fetch for tests. */
-  fetcher?: (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>;
+  fetcher?: FetchRequest;
 }
 
 interface RecallBotResponse {

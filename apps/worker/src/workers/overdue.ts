@@ -6,11 +6,10 @@ import {
   isInactiveWorkspaceError,
 } from '@timeline/shared/platform-admin/runtime';
 import { presentDueDate } from '@timeline/shared/time';
-import { Worker, type Job } from 'bullmq';
+import type { Job, Worker } from 'bullmq';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 // Page the overdue scan by entity id so a tenant with thousands of
 // overdue tasks can't blow memory on a single SELECT, and the bulk
@@ -235,9 +234,12 @@ export async function processOverdueScanTick(
 }
 
 export function startOverdueWorker(deps: OverdueWorkerDeps): Worker<queue.OverdueScanJobData> {
-  const worker = new Worker<queue.OverdueScanJobData>(
-    queue.QUEUE_NAMES.overdueScan,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.OverdueScanJobData>) => {
+  return startQueueWorker({
+    queue: queue.QUEUE_NAMES.overdueScan,
+    db: deps.db,
+    // A missed hourly tick is covered by the next one and the dedup index.
+    concurrency: 1,
+    process: async (job: Job<queue.OverdueScanJobData>) => {
       const startedAt = Date.now();
       const result = await processOverdueScanTick(deps, job.id);
       log.info(
@@ -250,20 +252,6 @@ export function startOverdueWorker(deps: OverdueWorkerDeps): Worker<queue.Overdu
         'overdue scan complete',
       );
       return result;
-    }),
-    {
-      connection: queue.getRedisConnection(),
-      // Singleton consumer is fine — the scan is cheap and there's no value
-      // in concurrent runs. If a tick is missed (worker restart) the next
-      // hourly tick covers the gap and the dedup index handles the rest.
-      concurrency: 1,
     },
-  );
-
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'overdue scan failed');
-    captureWorkerJobFailure(err, job);
   });
-
-  return worker;
 }

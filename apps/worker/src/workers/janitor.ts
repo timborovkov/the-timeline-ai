@@ -27,13 +27,13 @@ import {
   isInactiveWorkspaceError,
 } from '@timeline/shared/platform-admin/runtime';
 import { withTeam } from '@timeline/shared/team-scope';
-import { Worker, type Job } from 'bullmq';
+import type { Job, Worker } from 'bullmq';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { sweepOrphanDriveTransientExtracts } from '#src/integrations/drive-extract-runtime.js';
-import { captureWorkerException, captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
+import { captureWorkerException } from '#src/monitoring.js';
 
 // Keyset paging by id keeps memory bounded on a backlog that hasn't been
 // swept in a while. UUIDs sort lexicographically — total + stable, which
@@ -434,63 +434,54 @@ async function sweepMeetings(
   return total;
 }
 
-export function startJanitorWorker(deps: { db: Db }): Worker<queue.JanitorJobData> {
-  const worker = new Worker<queue.JanitorJobData>(
-    queue.QUEUE_NAMES.janitor,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.JanitorJobData>) => {
-      const startedAt = Date.now();
-      try {
-        await pruneAgentCredentials(deps.db);
-        const retention = await prunePlatformAdminRecords(deps.db);
-        if (Object.values(retention).some((count) => count > 0))
-          log.info(retention, 'janitor: platform record retention completed');
-      } catch (err: unknown) {
-        log.error({ err }, 'janitor: platform record retention failed; next tick will retry');
-        captureWorkerException(err);
-      }
-      try {
-        const deleted = await pruneDiagnosticReports(deps.db);
-        if (deleted > 0) log.info({ deleted }, 'janitor: expired diagnostic reports removed');
-      } catch (err: unknown) {
-        log.error({ err }, 'janitor: diagnostic report retention failed; next tick will retry');
-        captureWorkerException(err);
-      }
-      try {
-        const cleanup = await pruneEvaluationTraces(deps.db);
-        if (cleanup.failed) log.error(cleanup, 'janitor: evaluation trace cleanup pending');
-      } catch {
-        log.error('janitor: evaluation trace cleanup pending; retrying next tick');
-      }
-      const result = await processJanitorTick({ db: deps.db });
-      try {
-        await runBillingMaintenanceTick(deps.db);
-        await flushDeferredAcceptedSourceEnrichment(deps.db);
-        await flushDeferredEmailEnrichment(deps.db);
-        await flushDeferredAudioTranscription(deps.db);
-      } catch (err: unknown) {
-        log.warn({ err }, 'janitor: billing maintenance tick failed');
-      }
-      const durationMs = Date.now() - startedAt;
-      if (janitorTickIsIdle(result)) {
-        log.info({ jobId: job.id, durationMs }, 'janitor: nothing stuck');
-      } else {
-        log.info({ jobId: job.id, ...result, durationMs }, 'janitor: completed maintenance');
-      }
-      return { ...result, durationMs };
-    }),
-    {
-      connection: queue.getRedisConnection(),
-      // Singleton — the sweep is cheap and concurrent runs would just
-      // duplicate enqueues. Idempotency saves us if it ever happened
-      // anyway, but no point provoking it.
-      concurrency: 1,
-    },
-  );
+/** Steps are independent: one failing must not skip the others; the next tick retries it. */
+async function runMaintenanceStep(step: string, run: () => Promise<unknown>): Promise<void> {
+  try {
+    await run();
+  } catch (err: unknown) {
+    log.error({ err, step }, 'janitor: maintenance step failed; next tick will retry');
+    captureWorkerException(err, { component: 'janitor', operation: step });
+  }
+}
 
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'janitor tick failed');
-    captureWorkerJobFailure(err, job);
+async function runJanitorJob(db: Db, job: Job<queue.JanitorJobData>) {
+  const startedAt = Date.now();
+  await runMaintenanceStep('agent_credential_retention', () => pruneAgentCredentials(db));
+  await runMaintenanceStep('platform_record_retention', async () => {
+    const retention = await prunePlatformAdminRecords(db);
+    if (Object.values(retention).some((count) => count > 0))
+      log.info(retention, 'janitor: platform record retention completed');
   });
+  await runMaintenanceStep('diagnostic_report_retention', async () => {
+    const deleted = await pruneDiagnosticReports(db);
+    if (deleted > 0) log.info({ deleted }, 'janitor: expired diagnostic reports removed');
+  });
+  await runMaintenanceStep('evaluation_trace_cleanup', async () => {
+    const cleanup = await pruneEvaluationTraces(db);
+    if (cleanup.failed) log.error(cleanup, 'janitor: evaluation trace cleanup pending');
+  });
+  const result = await processJanitorTick({ db });
+  await runMaintenanceStep('billing_maintenance', () => runBillingMaintenanceTick(db));
+  await runMaintenanceStep('accepted_source_enrichment', () =>
+    flushDeferredAcceptedSourceEnrichment(db),
+  );
+  await runMaintenanceStep('email_enrichment', () => flushDeferredEmailEnrichment(db));
+  await runMaintenanceStep('audio_transcription', () => flushDeferredAudioTranscription(db));
+  const durationMs = Date.now() - startedAt;
+  if (janitorTickIsIdle(result)) {
+    log.info({ jobId: job.id, durationMs }, 'janitor: nothing stuck');
+  } else {
+    log.info({ jobId: job.id, ...result, durationMs }, 'janitor: completed maintenance');
+  }
+  return { ...result, durationMs };
+}
 
-  return worker;
+export function startJanitorWorker(deps: { db: Db }): Worker<queue.JanitorJobData> {
+  return startQueueWorker({
+    queue: queue.QUEUE_NAMES.janitor,
+    db: deps.db,
+    // Concurrent sweeps would only duplicate idempotent enqueues.
+    concurrency: 1,
+    process: (job: Job<queue.JanitorJobData>) => runJanitorJob(deps.db, job),
+  });
 }

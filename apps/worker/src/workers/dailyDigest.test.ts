@@ -24,7 +24,7 @@ const fakes = vi.hoisted(() => ({
   enqueueDailyDigestWorkspaceSendJob: vi.fn(),
   log: { info: vi.fn(), error: vi.fn() },
   Worker: vi.fn((..._args: unknown[]) => ({ on: vi.fn() })),
-  guardWorkerProcessor: vi.fn((_db: unknown, processor: unknown) => processor),
+  runGuardedJob: vi.fn((_data: unknown, fn: () => Promise<unknown>) => fn()),
   captureWorkerJobFailure: vi.fn(),
 }));
 
@@ -52,7 +52,7 @@ await vi.mock(
     },
     queue: {
       QUEUE_NAMES: { dailyDigest: 'daily-digest' },
-      getRedisConnection: vi.fn(),
+      getQueueRedisConnection: vi.fn(),
       enqueueScheduledUpdateJob: fakes.enqueueScheduledUpdateJob,
       enqueueScheduledUpdateSendJob: fakes.enqueueScheduledUpdateSendJob,
       enqueueDailyDigestRecipientJob: fakes.enqueueDailyDigestRecipientJob,
@@ -77,14 +77,25 @@ await vi.mock(
   () => import('bullmq'),
 );
 await vi.mock(
+  import.meta.resolve('@timeline/shared/queue'),
+  async () => ({ ...(await import('@timeline/shared/queue')), getQueueRedisConnection: vi.fn() }),
+  () => import('@timeline/shared/queue'),
+);
+await vi.mock(
   import.meta.resolve('#src/monitoring.js'),
-  () => ({ captureWorkerJobFailure: fakes.captureWorkerJobFailure }),
+  async () => ({
+    ...(await import('#src/monitoring.js')),
+    captureWorkerJobFailure: fakes.captureWorkerJobFailure,
+  }),
   () => import('#src/monitoring.js'),
 );
 await vi.mock(
-  import.meta.resolve('#src/platform-worker.js'),
-  () => ({ guardWorkerProcessor: fakes.guardWorkerProcessor }),
-  () => import('#src/platform-worker.js'),
+  import.meta.resolve('@timeline/shared/platform-admin/runtime'),
+  async () => ({
+    ...(await import('@timeline/shared/platform-admin/runtime')),
+    runGuardedJob: fakes.runGuardedJob,
+  }),
+  () => import('@timeline/shared/platform-admin/runtime'),
 );
 
 const { processDailyDigestJob, skipSuspendedDigestAccess, startDailyDigestWorker } =
@@ -110,7 +121,7 @@ describe('daily digest worker', () => {
       hour: 12,
       timezone: 'Europe/Helsinki',
     });
-    fakes.guardWorkerProcessor.mockImplementation((_db: unknown, processor: unknown) => processor);
+    fakes.runGuardedJob.mockImplementation((_data: unknown, fn: () => Promise<unknown>) => fn());
     fakes.Worker.mockImplementation((..._args: unknown[]) => ({ on: vi.fn() }));
   });
 
@@ -477,8 +488,8 @@ describe('daily digest worker', () => {
   });
 
   it('does not fail or report the worker when admission rejects a suspended workspace', async () => {
-    fakes.guardWorkerProcessor.mockImplementation(
-      () => () => Promise.reject(new PlatformAccessError('Workspace is suspended')),
+    fakes.runGuardedJob.mockImplementation(() =>
+      Promise.reject(new PlatformAccessError('Workspace is suspended')),
     );
     startDailyDigestWorker({ db: {} as never });
     const processor = fakes.Worker.mock.calls[0]?.[1] as

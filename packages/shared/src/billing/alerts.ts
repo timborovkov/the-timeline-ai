@@ -16,18 +16,12 @@ import {
   spendCapUtilization,
   type FreeAllowanceRemaining,
 } from '#src/billing/status.js';
+import { appUrl } from '#src/env.js';
 import { childLogger } from '#src/logger.js';
 import { sendMessage } from '#src/messaging/delivery.js';
 import type { BillingUsageAlertKind } from '#src/messaging/types.js';
 
 const log = childLogger('billing:alerts');
-
-function appBaseUrl(): string {
-  return (process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? 'https://thetimeline.cc').replace(
-    /\/+$/u,
-    '',
-  );
-}
 
 function periodYm(date = new Date()): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -161,7 +155,7 @@ export async function notifyBillingUsageAlerts(input: {
       ),
     );
 
-  const base = appBaseUrl();
+  const base = appUrl();
   const usageUrl = `${base}/app/usage`;
   const billingUrl = `${base}/app/team?section=billing`;
   const ym = periodYm();
@@ -253,7 +247,7 @@ export async function notifySubscriptionPastDue(input: {
         isNull(teamMembers.removedAt),
       ),
     );
-  const base = appBaseUrl();
+  const base = appUrl();
   const usageUrl = `${base}/app/usage`;
   const billingUrl = `${base}/app/team?section=billing`;
   const ym = periodYm();

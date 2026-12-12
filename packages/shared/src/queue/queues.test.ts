@@ -161,7 +161,7 @@ describe('queue wrappers', () => {
       removeOnComplete: { age: 24 * 3600 },
       removeOnFail: { age: 24 * 3600 },
     });
-    await queues.closeSlackInboundQueue();
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.slackInbound);
     expect(queue.close).toHaveBeenCalledOnce();
   });
   it.each(['waiting', 'active', 'delayed', 'completed'])(
@@ -220,7 +220,7 @@ describe('queue wrappers', () => {
       data: { emailId },
       opts: { jobId: `resend-${emailId}` },
     });
-    await queues.closeEmailInboundQueue();
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.emailInbound);
     expect(queue?.close).toHaveBeenCalledOnce();
   });
 
@@ -248,7 +248,7 @@ describe('queue wrappers', () => {
       data,
       opts: { jobId: `website-scan-${data.teamId}-${data.scanId}`, removeOnComplete: true },
     });
-    await queues.closeWebsiteScanQueue();
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.websiteScan);
     expect(queue?.close).toHaveBeenCalledOnce();
   });
 
@@ -451,7 +451,7 @@ describe('queue wrappers', () => {
     expect(first).toEqual({ enqueued: true, jobId: turnId });
     expect(duplicate).toEqual({ enqueued: false, jobId: turnId });
 
-    await queues.closeConversationAgentQueue();
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.conversationAgent);
     expect(fakes.queues[0]?.close).toHaveBeenCalledOnce();
   });
 
@@ -1547,7 +1547,7 @@ describe('queue wrappers', () => {
     expect(first).toMatchObject({ enqueued: true });
     expect(duplicate).toMatchObject({ enqueued: false, jobId: first.jobId });
 
-    await queues.closeTimelineMomentPresentationQueue();
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.timelineMomentPresentation);
     expect(fakes.queues[0]?.close).toHaveBeenCalledTimes(1);
   });
 
@@ -1604,11 +1604,11 @@ describe('queue wrappers', () => {
     expect(catchupJobId.jobId).toMatch(/^daily-digest-catchup\|/);
     expect(catchupJobId.jobId).not.toContain(':');
 
-    await queues.closeOverdueScanQueue();
-    await queues.closeCalendarRecurrenceQueue();
-    await queues.closeJanitorQueue();
-    await queues.closeMcpHealthQueue();
-    await queues.closeDailyDigestQueue();
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.overdueScan);
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.calendarRecurrence);
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.janitor);
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.mcpHealth);
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.dailyDigest);
     expect(fakes.queues.every((queue) => queue.close.mock.calls.length === 1)).toBe(true);
 
     await queues.scheduleOverdueScan();

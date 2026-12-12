@@ -65,6 +65,12 @@
       "import": "./dist/integrations/provider-labels.js",
       "default": "./dist/integrations/provider-labels.js"
     },
+    "./integrations/provider-descriptors": {
+      "types": "./src/integrations/provider-descriptors.ts",
+      "development": "./src/integrations/provider-descriptors.ts",
+      "import": "./dist/integrations/provider-descriptors.js",
+      "default": "./dist/integrations/provider-descriptors.js"
+    },
     "./integrations/registry": {
       "types": "./src/integrations/registry.ts",
       "development": "./src/integrations/registry.ts",
@@ -94,6 +100,12 @@
       "development": "./src/app-guide.ts",
       "import": "./dist/app-guide.js",
       "default": "./dist/app-guide.js"
+    },
+    "./artifact-ref-schema": {
+      "types": "./src/artifact-ref-schema.ts",
+      "development": "./src/artifact-ref-schema.ts",
+      "import": "./dist/artifact-ref-schema.js",
+      "default": "./dist/artifact-ref-schema.js"
     },
     "./chat-context": {
       "types": "./src/chat-context.ts",
@@ -293,6 +305,12 @@
       "import": "./dist/crypto/index.js",
       "default": "./dist/crypto/index.js"
     },
+    "./crypto/hmac": {
+      "types": "./src/crypto/hmac.ts",
+      "development": "./src/crypto/hmac.ts",
+      "import": "./dist/crypto/hmac.js",
+      "default": "./dist/crypto/hmac.js"
+    },
     "./llm": {
       "types": "./src/llm/index.ts",
       "development": "./src/llm/index.ts",
@@ -460,6 +478,12 @@
       "import": "./dist/suggestions/index.js",
       "default": "./dist/suggestions/index.js"
     },
+    "./suggestions/status": {
+      "types": "./src/suggestions/status.ts",
+      "development": "./src/suggestions/status.ts",
+      "import": "./dist/suggestions/status.js",
+      "default": "./dist/suggestions/status.js"
+    },
     "./suggestions/rejection": {
       "types": "./src/suggestions/rejection.ts",
       "development": "./src/suggestions/rejection.ts",
@@ -603,6 +627,12 @@
       "development": "./src/platform-admin/index.ts",
       "import": "./dist/platform-admin/index.js",
       "default": "./dist/platform-admin/index.js"
+    },
+    "./platform-admin/identity": {
+      "types": "./src/platform-admin/identity.ts",
+      "development": "./src/platform-admin/identity.ts",
+      "import": "./dist/platform-admin/identity.js",
+      "default": "./dist/platform-admin/identity.js"
     },
     "./platform-admin/runtime": {
       "types": "./src/platform-admin/runtime.ts",

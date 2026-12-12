@@ -4,11 +4,9 @@ import { getEnv } from '@timeline/shared/env';
 import { NIL_UUID } from '@timeline/shared/identifiers';
 import * as taskCategories from '@timeline/shared/task-categories';
 import { withTeam } from '@timeline/shared/team-scope';
-import { DelayedError, Worker, type Job } from 'bullmq';
+import { DelayedError, type Worker } from 'bullmq';
 
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 export interface TaskCategoryWorkerDeps {
   db: Db;
@@ -25,7 +23,7 @@ const TEAM_RATE_LIMIT_PER_MINUTE = 10;
 
 async function acquireTeamRateLimitPermit(teamId: string): Promise<number | null> {
   const now = Date.now();
-  const redis = queue.getRedisConnection();
+  const redis = queue.getQueueRedisConnection();
   const bucket = Math.floor(now / 60_000);
   const key = `timeline:task-category:team-rate:${teamId}:${bucket}`;
   const count = await redis.incr(key);
@@ -41,7 +39,7 @@ function failureCode(error: unknown): string {
   return 'model_error';
 }
 
-export async function processTaskCategoryJobForTests(
+export async function processTaskCategoryJob(
   deps: TaskCategoryWorkerDeps,
   data: queue.TaskCategoryJobData,
   io: TaskCategoryWorkerIO = {},
@@ -122,28 +120,23 @@ export function startTaskCategoryWorker(
   if (!env.TASK_CATEGORY_CLASSIFICATION_ENABLED || !env.TASK_CATEGORY_WORKER_ENABLED) {
     return null;
   }
-  const worker = new Worker<queue.TaskCategoryJobData>(
-    queue.QUEUE_NAMES.taskCategory,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.TaskCategoryJobData>, token?: string) => {
+  return startQueueWorker<queue.TaskCategoryJobData, unknown>({
+    queue: queue.QUEUE_NAMES.taskCategory,
+    db: deps.db,
+    concurrency: 3,
+    options: { limiter: { max: 30, duration: 60_000 } },
+    billing: { operationClass: 'task_category', teamId: (data) => data.teamId },
+    process: async (job, { defer }) => {
       const startedAt = Date.now();
       try {
-        const result = await withWorkerAiBilling(
-          deps.db,
-          job.data.teamId,
-          'task_category',
-          () =>
-            processTaskCategoryJobForTests(deps, job.data, {
-              acquireTeamPermit: acquireTeamRateLimitPermit,
-            }),
-          workerBillingJobOptions(job, token),
-        );
-        if (result.status === 'rate_limited') {
-          await job.moveToDelayed(Date.now() + result.retryAfterMs, token);
-          throw new DelayedError();
-        }
+        const result = await processTaskCategoryJob(deps, job.data, {
+          acquireTeamPermit: acquireTeamRateLimitPermit,
+        });
+        if (result.status === 'rate_limited') return await defer(result.retryAfterMs);
         return result;
       } catch (error) {
         if (error instanceof DelayedError) throw error;
+        // Inside the processor attemptsMade has not counted this attempt yet.
         const attempts = job.opts.attempts ?? 1;
         if (job.data.kind !== 'project_fanout' && job.attemptsMade + 1 >= attempts) {
           const scope = withTeam(deps.db, job.data.teamId, NIL_UUID, {
@@ -159,22 +152,13 @@ export function startTaskCategoryWorker(
         }
         throw error;
       }
-    }),
-    {
-      connection: queue.getRedisConnection(),
-      concurrency: 3,
-      limiter: { max: 30, duration: 60_000 },
     },
-  );
-
-  worker.on('failed', (job, err) => {
-    captureWorkerJobFailure(err, job, {
-      component: 'task_category_worker',
-      queueName: queue.QUEUE_NAMES.taskCategory,
-      teamId: job?.data.teamId,
-      taskId: job?.data.kind === 'project_fanout' || !job?.data ? undefined : job.data.taskId,
-    });
+    failure: {
+      tags: (job) => ({
+        component: 'task_category_worker',
+        teamId: job?.data.teamId,
+        taskId: job?.data.kind === 'project_fanout' || !job?.data ? undefined : job.data.taskId,
+      }),
+    },
   });
-
-  return worker;
 }

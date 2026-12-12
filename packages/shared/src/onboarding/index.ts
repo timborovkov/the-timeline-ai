@@ -22,19 +22,20 @@ import {
   telegramUserTeams,
   userOnboardingDismissals,
 } from '@timeline/db';
+import type { TeamRole } from '@timeline/db/contracts/workspace-access';
 import { and, count, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 
 import { isActiveComp } from '#src/billing/operator.js';
 import { createFirstRunHandlers } from '#src/onboarding/first-run-scope.js';
 import { createWebsiteSourceHandlers } from '#src/onboarding/website-source-scope.js';
 import type { SuggestionBundle } from '#src/suggestions/index.js';
-import type { TeamRole } from '#src/team-scope.js';
 
 export {
   WEBSITE_SUBJECTS,
   TEAM_WORK_STYLES,
   FIRST_RUN_PHASES,
   FIRST_RUN_PATHS,
+  GO_LIVE_CHANNELS,
   ONBOARDING_SOURCE_INTENTS,
   CHOOSER_BASE_SOURCES,
   GETTING_STARTED_STEPS,

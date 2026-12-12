@@ -1,17 +1,11 @@
-import type { Db } from '@timeline/db';
-
 import { humanizeMetadataKey, readableMetadataEntries } from '#src/objects/metadata-schemas.js';
-import { withTeam } from '#src/team-scope.js';
-
-type DbOrTx = Db;
+import type { TeamScope } from '#src/team-scope.js';
 
 export async function buildObjectDiscussionAgentContext(input: {
-  db: DbOrTx;
-  teamId: string;
-  userId: string;
+  scope: Pick<TeamScope, 'objects' | 'boards'>;
   entityId: string;
 }): Promise<string> {
-  const scope = withTeam(input.db, input.teamId, input.userId);
+  const { scope } = input;
   const [detail, boardContext] = await Promise.all([
     scope.objects.getObject(input.entityId),
     scope.boards.listObjectBoardContext(input.entityId),
