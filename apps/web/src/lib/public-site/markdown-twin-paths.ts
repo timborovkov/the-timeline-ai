@@ -63,8 +63,11 @@ export const MARKDOWN_TWIN_HTML_PATHS: ReadonlySet<string> = new Set([
   '/trust',
   '/use-cases',
   '/use-cases/communication-trail',
+  '/use-cases/consultancies-and-agencies',
   '/use-cases/customer-context',
+  '/use-cases/founders',
   '/use-cases/onboarding-and-repeat-questions',
+  '/use-cases/product-and-team-leads',
   '/use-cases/task-board',
   '/use-cases/team-daily-log',
 ]);

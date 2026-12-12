@@ -4,9 +4,10 @@ import type { JobType } from 'bullmq';
 import { expect, test, type Page } from '@playwright/test';
 import { getDb, getDbClient } from '@timeline/db';
 import {
-  closeReconciliationQueue,
   getReconciliationQueue,
   type ReconciliationJobData,
+  closeTimelineQueue,
+  QUEUE_NAMES,
 } from '@timeline/shared/queue';
 import { withTeam } from '@timeline/shared/team-scope';
 
@@ -784,7 +785,7 @@ test.describe.serial('reconciliation dashboard', () => {
   test.afterAll(async () => {
     await cleanupReconciliationSeed();
     await removeQueuedReconciliationTestJobs();
-    await closeReconciliationQueue();
+    await closeTimelineQueue(QUEUE_NAMES.reconciliation);
   });
 
   test('renders persisted artifact reconciliation state and cluster drilldown', async ({

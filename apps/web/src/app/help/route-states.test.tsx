@@ -297,8 +297,8 @@ describe('Help route states', () => {
       }),
     ).toBeTruthy();
     expect(document.documentElement.innerHTML).toContain('"@type":"TechArticle"');
-    expect(document.documentElement.innerHTML).toContain('/connectors/gemini.svg');
-    expect(document.documentElement.innerHTML).toContain('/connectors/vscode.svg');
+    expect(document.documentElement.innerHTML).toContain('/connectors/claude.svg');
+    expect(document.documentElement.innerHTML).toContain('/connectors/openai.svg');
     expect(screen.queryByText(TIMELINE_PLUGIN_INSTALL_PROMPT)).toBeNull();
     for (const label of [
       'Client-specific setup',

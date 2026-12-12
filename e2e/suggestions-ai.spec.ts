@@ -11,17 +11,16 @@ import {
 } from '@timeline/db';
 import { withTeam } from '@timeline/shared/team-scope';
 import {
-  closeEmbedQueue,
-  closeSuggestionQueue,
-  closeWebhookDeliveryQueue,
   getEmbedQueue,
   getSuggestionQueue,
   getWebhookDeliveryQueue,
+  closeTimelineQueue,
+  QUEUE_NAMES,
 } from '@timeline/shared/queue';
 import { and, eq, sql } from 'drizzle-orm';
 
-import { processEmbedJobForTests } from '../apps/worker/src/workers/embed.js';
-import { processSuggestionJobForTests } from '../apps/worker/src/workers/suggestions.js';
+import { processEmbedJob } from '../apps/worker/src/workers/embed.js';
+import { processSuggestionJob } from '../apps/worker/src/workers/suggestions.js';
 import { processWebhookDeliveryJob } from '../apps/worker/src/workers/webhookDelivery.js';
 
 import { newSignedInContext, newSignedInPage } from './helpers.js';
@@ -38,7 +37,11 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
 }
 
 test.afterAll(async () => {
-  await Promise.all([closeEmbedQueue(), closeSuggestionQueue(), closeWebhookDeliveryQueue()]);
+  await Promise.all([
+    closeTimelineQueue(QUEUE_NAMES.embed),
+    closeTimelineQueue(QUEUE_NAMES.suggestions),
+    closeTimelineQueue(QUEUE_NAMES.webhookDelivery),
+  ]);
   await closeDb();
 });
 
@@ -51,7 +54,7 @@ async function runQueuedEmbed(rawEventId: string) {
   // workers can return `{ delayed: true }` once; keep draining until the
   // point is written or the test budget expires.
   for (let attempt = 0; attempt < 40; attempt += 1) {
-    const result = await processEmbedJobForTests({ db: getDb() }, job.data);
+    const result = await processEmbedJob({ db: getDb() }, job.data);
     if (
       result &&
       typeof result === 'object' &&
@@ -116,7 +119,7 @@ test('indexes an authenticated ingest webhook without creating an approval for a
     (job) => 'rawEventId' in job.data && job.data.rawEventId === rawEventId,
   );
   if (!review) throw new Error('Expected capture to enqueue proposal review');
-  await processSuggestionJobForTests({ db }, review.data);
+  await processSuggestionJob({ db }, review.data);
   const pending = await scope.suggestions.listPendingSuggestions();
   expect(
     pending.some((bundle) =>
@@ -245,7 +248,7 @@ test('routes a signed and replayed GitHub merge through automatic task completio
       job.data.externalObjectId === `${repo}#42`,
   );
   if (!proposalJob) throw new Error('Expected GitHub to enqueue coalesced proposal review');
-  await processSuggestionJobForTests({ db }, proposalJob.data);
+  await processSuggestionJob({ db }, proposalJob.data);
   await expect(scope.objects.getObject(task.id)).resolves.toMatchObject({ status: 'done' });
   const pending = await scope.suggestions.listPendingSuggestions();
   expect(

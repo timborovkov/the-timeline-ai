@@ -35,7 +35,7 @@ describe('public markdown twin route', () => {
     const history = await getTwin(['use-cases', 'team-daily-log']);
     expect(history.status).toBe(200);
     const historyBody = await history.text();
-    expect(historyBody).toContain('# Catch up on what changed.');
+    expect(historyBody).toContain('# Catch up on what changed while you were away.');
     expect(historyBody).toContain('do not record hours');
     expect(historyBody).not.toContain('# See what you worked on this week');
     expect(historyBody).not.toContain('## Direct answer');
