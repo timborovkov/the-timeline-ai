@@ -173,6 +173,7 @@ export function startQueueWorker<T, R>(definition: QueueWorkerDefinition<T, R>):
             )
           : await definition.process(job, context);
     } catch (error) {
+      if (isBillingAdmissionError(error)) throw error;
       const retryAt = definition.deferOnRetryAt ? retryAtFromError(error) : null;
       if (retryAt) return deferUntil(job, retryAt, token);
       throw error;
