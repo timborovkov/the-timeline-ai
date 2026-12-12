@@ -391,7 +391,16 @@ async function deterministicChatResponse(input: {
     toolOutput = state.output;
     answer = state.answer;
   } else {
-    const visibleEvents = await input.scope.timeline.listEvents({ limit: 50 });
+    // Look the subject up by keyword first: in a long E2E run, fixtures seeded at setup
+    // fall outside the most recent window.
+    const subject = /\babout (.+?)\??$/i.exec(question.trim())?.[1]?.trim();
+    const subjectEvents = subject
+      ? await input.scope.timeline.listEvents({ keyword: subject, limit: 5 })
+      : [];
+    const visibleEvents =
+      subjectEvents.length > 0
+        ? subjectEvents
+        : await input.scope.timeline.listEvents({ limit: 50 });
     const match = chooseDeterministicEvent(question, visibleEvents);
     toolOutput = match
       ? {
