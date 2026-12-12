@@ -4,7 +4,7 @@
   min-width: 0;
   padding: 0.9rem 1rem;
   border: 1px solid var(--home-line-strong, var(--border));
-  border-radius: 0.45rem;
+  border-radius: 10px;
   background: var(--home-panel, var(--surface));
   color: var(--home-paper, var(--fg));
 }

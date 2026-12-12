@@ -61,10 +61,9 @@ details[open] > summary .dropdownChevron {
 .dropdownGroup {
   padding: 0.75rem 0.7rem 0.3rem;
   color: var(--fg-muted);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.625rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .dropdownSection + .dropdownSection {

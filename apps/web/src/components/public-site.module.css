@@ -1,16 +1,43 @@
 .canvas,
 .chrome {
-  --bg: oklch(0.955 0.015 95);
-  --surface: oklch(0.925 0.014 95);
-  --surface-2: oklch(0.895 0.014 95);
-  --border: oklch(0.8 0.018 105);
-  --border-strong: oklch(0.64 0.024 115);
-  --fg: oklch(0.16 0.012 135);
-  --fg-muted: oklch(0.38 0.018 125);
-  --fg-dim: oklch(0.48 0.018 120);
-  --signal: oklch(0.47 0.19 130);
-  --signal-fg: oklch(0.955 0.015 95);
-  --signal-soft: oklch(0.47 0.19 130 / 0.12);
+  --bg: oklch(0.966 0.013 92);
+  --surface: oklch(0.99 0.006 92);
+  --surface-2: oklch(0.94 0.015 92);
+  --border: oklch(0.875 0.018 96);
+  --border-strong: oklch(0.74 0.024 104);
+  --fg: oklch(0.2 0.02 150);
+  --fg-muted: oklch(0.4 0.02 135);
+  --fg-dim: oklch(0.5 0.018 125);
+  --signal: oklch(0.42 0.12 148);
+  --signal-fg: oklch(0.99 0.006 92);
+  --signal-soft: oklch(0.6 0.16 140 / 0.14);
+  --signal-bright: oklch(0.86 0.2 128);
+  --panel-radius: 14px;
+  --control-radius: 8px;
+  --panel-shadow:
+    0 1px 2px oklch(0.35 0.04 95 / 0.05), 0 12px 32px -16px oklch(0.35 0.04 95 / 0.14);
+}
+
+/* The shadcn aliases resolve at :root, so shared controls would keep the app
+   palette here unless they are pointed at the public tokens again. */
+.canvas,
+.chrome {
+  --background: var(--bg);
+  --foreground: var(--fg);
+  --card: var(--surface);
+  --card-foreground: var(--fg);
+  --popover: var(--surface);
+  --popover-foreground: var(--fg);
+  --primary: var(--signal);
+  --primary-foreground: var(--signal-fg);
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--fg);
+  --muted: var(--surface);
+  --muted-foreground: var(--fg-muted);
+  --accent: var(--surface-2);
+  --accent-foreground: var(--fg);
+  --input: var(--border);
+  --ring: var(--signal);
 }
 
 .canvas {
@@ -23,15 +50,17 @@
 
 :global(.dark) .canvas,
 :global(.dark) .chrome {
-  --bg: oklch(0.13 0.008 135);
-  --surface: oklch(0.165 0.009 135);
-  --surface-2: oklch(0.205 0.011 135);
-  --border: oklch(0.29 0.017 130);
-  --border-strong: oklch(0.42 0.026 130);
-  --fg: oklch(0.95 0.018 95);
-  --fg-muted: oklch(0.7 0.02 120);
-  --fg-dim: oklch(0.61 0.018 120);
-  --signal: oklch(0.9 0.2 130);
-  --signal-fg: oklch(0.13 0.008 135);
-  --signal-soft: oklch(0.9 0.2 130 / 0.13);
+  --bg: oklch(0.135 0.008 135);
+  --surface: oklch(0.172 0.009 135);
+  --surface-2: oklch(0.215 0.011 135);
+  --border: oklch(0.29 0.014 130);
+  --border-strong: oklch(0.42 0.022 130);
+  --fg: oklch(0.95 0.016 95);
+  --fg-muted: oklch(0.72 0.02 115);
+  --fg-dim: oklch(0.63 0.018 118);
+  --signal: oklch(0.88 0.2 128);
+  --signal-fg: oklch(0.135 0.008 135);
+  --signal-soft: oklch(0.88 0.2 128 / 0.14);
+  --signal-bright: oklch(0.88 0.2 128);
+  --panel-shadow: 0 1px 2px oklch(0 0 0 / 0.3), 0 12px 32px -16px oklch(0 0 0 / 0.5);
 }

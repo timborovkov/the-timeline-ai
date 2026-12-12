@@ -95,10 +95,9 @@
 
 .asOf > span {
   color: var(--home-dim);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .asOfSteps {
@@ -141,8 +140,7 @@
 }
 
 .asOfSteps button span {
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .asOfSteps button:hover {
@@ -234,4 +232,14 @@
   to {
     transform: rotate(-360deg);
   }
+}
+
+.asOfSteps {
+  overflow: clip;
+  border-radius: 8px;
+}
+
+/* The group clips its corners, so the focus ring sits inside each button. */
+.asOfSteps button:focus-visible {
+  outline-offset: -2px;
 }

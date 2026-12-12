@@ -222,8 +222,7 @@
 .exampleTable thead th {
   font-size: 0.82rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   background: var(--surface);
   color: var(--fg);
 }
