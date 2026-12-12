@@ -1,7 +1,8 @@
 import type * as PostHogNodeAnalytics from '@timeline/shared/analytics/posthog-node';
+import { resetEnvForTests } from '@timeline/shared/env';
 import { expect } from '@timeline/test-support';
 import { vi, freshModuleUrl } from '@timeline/test-support';
-import { afterEach, describe, it } from 'bun:test';
+import { afterEach, beforeEach, describe, it } from 'bun:test';
 
 import type * as TestModule1 from '@/lib/analytics';
 const capturePostHogProductEvent = vi.fn();
@@ -26,8 +27,13 @@ await vi.mock(
 
 const ENV_BACKUP = { ...process.env };
 
+beforeEach(() => {
+  resetEnvForTests();
+});
+
 afterEach(() => {
   process.env = { ...ENV_BACKUP };
+  resetEnvForTests();
   vi.clearAllMocks();
   vi.resetModules();
 });
@@ -159,6 +165,23 @@ describe('server analytics helper', () => {
 
     expect(capturePostHogPersonlessSurfaceRequest).toHaveBeenCalledWith(
       { key: undefined, host: 'https://eu.i.posthog.com' },
+      'public',
+      'home',
+    );
+  });
+
+  it('treats placeholder "undefined" values as unset', async () => {
+    process.env.POSTHOG_PROJECT_KEY = 'ph-server';
+    process.env.POSTHOG_HOST = 'undefined';
+    process.env.ANALYTICS_PSEUDONYMIZATION_KEY = 'undefined';
+    const analytics = await (import(
+      freshModuleUrl(import.meta.resolve('@/lib/analytics'))
+    ) as Promise<typeof TestModule1>);
+
+    await analytics.capturePersonlessSurfaceRequest('public', 'home');
+
+    expect(capturePostHogPersonlessSurfaceRequest).toHaveBeenCalledWith(
+      { key: 'ph-server', host: 'https://eu.i.posthog.com' },
       'public',
       'home',
     );

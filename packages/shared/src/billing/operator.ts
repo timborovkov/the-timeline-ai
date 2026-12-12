@@ -70,20 +70,6 @@ export interface ResolvedCommercialTerms {
   maxActiveMembers: number | null;
 }
 
-export function platformAdminEmails(raw: string | undefined): string[] {
-  return (raw ?? '')
-    .split(',')
-    .map((email) => email.trim().toLowerCase())
-    .filter((email) => email.length > 0);
-}
-
-/** Allowlist match. Team owner/admin is never enough. */
-export function isPlatformAdminEmail(email: string, raw: string | undefined): boolean {
-  const normalized = email.trim().toLowerCase();
-  if (!normalized) return false;
-  return platformAdminEmails(raw).includes(normalized);
-}
-
 function timestampExpired(expiresAt: Date | null | undefined, now: Date): boolean {
   return (
     expiresAt instanceof Date &&

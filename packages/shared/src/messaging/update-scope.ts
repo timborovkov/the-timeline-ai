@@ -26,7 +26,7 @@ import {
   type UpdateSettings,
 } from '#src/messaging/update-settings.js';
 import { activeWorkspaceCondition } from '#src/platform-admin/runtime.js';
-import { assertValidTimezone } from '#src/time/index.js';
+import { timezoneOrUtc } from '#src/time/index.js';
 
 const workspaceSchedule = alias(updateSchedules, 'workspace_update_default');
 const memberDefault = alias(updateSchedules, 'member_update_default');
@@ -113,7 +113,7 @@ export function createUpdateScope({
       )
       .limit(1);
     if (!row) throw new Error('Update membership is no longer active');
-    return { ...row, timezone: assertValidTimezone(row.timezone ?? DEFAULT_TIMEZONE) };
+    return { ...row, timezone: timezoneOrUtc(row.timezone ?? DEFAULT_TIMEZONE) };
   }
 
   async function list() {
@@ -460,7 +460,7 @@ export async function listUpdateDispatchCandidates(db: Db) {
 
   const seen = new Set<string>();
   return rows.flatMap((row) => {
-    const timezone = assertValidTimezone(row.timezone ?? DEFAULT_TIMEZONE);
+    const timezone = timezoneOrUtc(row.timezone ?? DEFAULT_TIMEZONE);
     const { teamId, userId, joinedAt, epoch } = row;
     const base = { teamId, userId, timezone, joinedAt };
     const identity = `${teamId}/${userId}`;

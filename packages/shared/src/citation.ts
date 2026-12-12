@@ -26,6 +26,8 @@
 
 const UUID_SOURCE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const ROUTE_ID_SOURCE = '[a-z][a-z0-9_/-]{0,80}';
+/** A whole `[route:...]` id. */
+export const ARTIFACT_ROUTE_ID_RE = new RegExp(`^${ROUTE_ID_SOURCE}$`);
 const UUID_CITATION_KINDS_SOURCE = 'ev|ent|note|cal|board|board-item|task|fact|rel|chg';
 
 const UUID_REF_RE = new RegExp(`\\[(${UUID_CITATION_KINDS_SOURCE}):(${UUID_SOURCE})\\]`, 'gi');
@@ -281,8 +283,6 @@ export function artifactRefCitation(ref: ArtifactRef): string {
   }
 }
 
-const SUPERSCRIPT_DIGITS = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'] as const;
-
 export function citationQuote(text: string | null | undefined, max = 140): string | null {
   const line = text?.replace(/\s+/g, ' ').trim();
   if (!line) return null;
@@ -291,14 +291,6 @@ export function citationQuote(text: string | null | undefined, max = 140): strin
   const lastSpace = clipped.lastIndexOf(' ');
   const base = (lastSpace > max / 2 ? clipped.slice(0, lastSpace) : clipped).trimEnd();
   return `${base}…`;
-}
-
-export function citationSuperscript(n: number): string {
-  if (!Number.isInteger(n) || n < 1) return '';
-  return String(n)
-    .split('')
-    .map((digit) => SUPERSCRIPT_DIGITS[Number(digit)] ?? digit)
-    .join('');
 }
 
 export function numberArtifactRefs(refs: Iterable<ArtifactRef>): Map<string, number> {

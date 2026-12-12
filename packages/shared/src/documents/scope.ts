@@ -53,6 +53,7 @@ import {
 } from '#src/retrieval/ranking.js';
 import { getDocumentsBucket, getS3Client } from '#src/s3/client.js';
 import { deleteObject } from '#src/s3/objects.js';
+import { escapeLike } from '#src/sql-like.js';
 import { rawEventVisibleToUser, validateVisibilityUserIds } from '#src/visibility.js';
 import { obsoleteWebsiteEventIds } from '#src/websites/retrieval.js';
 
@@ -890,14 +891,10 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
 
   const semanticSearch = createSemanticSearch({ db, teamId, userId }, deps);
 
-  function escapeSqlLike(value: string): string {
-    return value.replace(/[\\%_]/g, (match) => `\\${match}`);
-  }
-
   async function matchingDocumentIds(input: SearchDocumentChunksInput): Promise<string[]> {
     const name = input.name?.trim();
     if (!name) return [];
-    const needle = `%${escapeSqlLike(name.toLowerCase())}%`;
+    const needle = `%${escapeLike(name.toLowerCase())}%`;
     const fileKinds = input.fileKinds ?? ['document'];
     const conditions: SQL[] = [
       eq(documents.teamId, teamId),
@@ -926,7 +923,7 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     const keyword = input.query.trim().toLowerCase();
     const fileName = sql<string>`split_part(${documentVersions.objectKey}, '/', -1)`;
     const safeFilename = sanitiseFilename(keyword);
-    const needle = '%' + escapeSqlLike(keyword) + '%';
+    const needle = '%' + escapeLike(keyword) + '%';
     const matches = keyword
       ? sql`(
           lower(${documents.name}) LIKE ${needle} ESCAPE '\\'

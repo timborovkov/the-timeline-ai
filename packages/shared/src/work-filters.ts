@@ -8,8 +8,14 @@ import {
   type TaskCategory,
   type TaskCategoryFilterKey,
 } from '#src/task-categories/types.js';
-import { TASK_OPEN_STATUSES_EXCLUDED, taskStatusFilterValues } from '#src/task-statuses.js';
-import { workspaceDueDateBoundaries } from '#src/time/index.js';
+import {
+  canonicalCancelledStatus,
+  TASK_OPEN_STATUSES_EXCLUDED,
+  taskStatusFilterValues,
+  withCancelledStatusAliases,
+} from '#src/task-statuses.js';
+import { isLocalDateString, workspaceDueDateBoundaries } from '#src/time/index.js';
+import { WORK_FILTER_PARAM_KEYS, type WorkFilterParamKey } from '#src/work-filter-params.js';
 
 export { WORK_FILTER_PARAM_KEYS } from '#src/work-filter-params.js';
 
@@ -30,26 +36,9 @@ export interface MemberFilterOption {
   label: string;
 }
 
-export interface WorkFilterState {
-  q: string;
-  type: string;
-  status: string;
-  category: string;
-  project: string;
-  stage: string;
-  owner: string;
-  assignee: string;
-  responsible: string;
-  lane: string;
-  priority: string;
+export type WorkFilterState = Omit<Record<WorkFilterParamKey, string>, 'due'> & {
   due: DuePreset | '';
-  dueFrom: string;
-  dueTo: string;
-  createdFrom: string;
-  createdTo: string;
-  updatedFrom: string;
-  updatedTo: string;
-}
+};
 
 interface WorkFilterTimeContext {
   now?: Date;
@@ -78,7 +67,7 @@ export function parseWorkFilters(
   return {
     q: firstParam(params.q),
     type,
-    status: validCsvValues(params.status, () => true, canonicalStatusValue),
+    status: validCsvValues(params.status, () => true, canonicalCancelledStatus),
     category,
     project: validCsvValues(params.project, (value) => UUID_RE.test(value)),
     stage: validCsvValues(params.stage),
@@ -104,13 +93,7 @@ export function objectListFilterFromWorkFilters(
   const due = dueFilter(filters, timeContext(time));
   return {
     ...(filters.q.trim() ? { query: filters.q.trim() } : {}),
-    ...(filters.type ? { type: objectTypeFilter(filters.type) } : {}),
-    ...statusFilter(filters.status),
-    ...categoryFilter(filters.category),
-    ...(filters.project ? { primaryProjectId: csvValues(filters.project) } : {}),
-    ...(filters.stage.trim() ? { stage: csvValues(filters.stage) } : {}),
-    ...personFilter('ownerUserId', filters.owner),
-    ...personFilter('assigneeUserId', filters.assignee),
+    ...objectAttributeFilter(filters),
     ...priorityFilter(filters.priority),
     ...due,
     ...dateRangeFilter('created', filters.createdFrom, filters.createdTo),
@@ -155,45 +138,30 @@ export function boardItemFilterFromWorkFilters(
       : filters.lane
         ? { laneId: filters.lane }
         : {}),
-    ...boardResponsibleFilter(filters.responsible),
+    ...personFilter('responsibleUserId', filters.responsible),
     ...priorityFilter(filters.priority),
     ...dueFilter(filters, timeContext(time)),
     ...dateRangeFilter('created', filters.createdFrom, filters.createdTo),
     ...dateRangeFilter('updated', filters.updatedFrom, filters.updatedTo),
-    object: {
-      ...(filters.type ? { type: objectTypeFilter(filters.type) } : {}),
-      ...statusFilter(filters.status),
-      ...categoryFilter(filters.category),
-      ...(filters.project ? { primaryProjectId: csvValues(filters.project) } : {}),
-      ...(filters.stage.trim() ? { stage: csvValues(filters.stage) } : {}),
-      ...personFilter('ownerUserId', filters.owner),
-      ...personFilter('assigneeUserId', filters.assignee),
-      archived: false,
-    },
+    object: { ...objectAttributeFilter(filters), archived: false },
   };
 }
 
 export function hasActiveWorkFilters(filters: WorkFilterState): boolean {
-  return Boolean(
-    filters.q.trim() ||
-    filters.type ||
-    filters.status.trim() ||
-    filters.category ||
-    filters.project ||
-    filters.stage.trim() ||
-    filters.owner ||
-    filters.assignee ||
-    filters.responsible ||
-    filters.lane ||
-    filters.priority ||
-    filters.due ||
-    filters.dueFrom ||
-    filters.dueTo ||
-    filters.createdFrom ||
-    filters.createdTo ||
-    filters.updatedFrom ||
-    filters.updatedTo,
-  );
+  return WORK_FILTER_PARAM_KEYS.some((key) => filters[key].trim() !== '');
+}
+
+/** Object fields shared by object lists and the object side of board-item filters. */
+function objectAttributeFilter(filters: WorkFilterState): ObjectListFilter {
+  return {
+    ...(filters.type ? { type: objectTypeFilter(filters.type) } : {}),
+    ...statusFilter(filters.status),
+    ...categoryFilter(filters.category),
+    ...(filters.project ? { primaryProjectId: csvValues(filters.project) } : {}),
+    ...(filters.stage.trim() ? { stage: csvValues(filters.stage) } : {}),
+    ...personFilter('ownerUserId', filters.owner),
+    ...personFilter('assigneeUserId', filters.assignee),
+  };
 }
 
 function categoryFilter(
@@ -259,10 +227,6 @@ function validCsvValues(
   return out.join(',');
 }
 
-function canonicalStatusValue(value: string): string {
-  return value === 'canceled' ? 'cancelled' : value;
-}
-
 function paramValues(value: string | string[] | undefined): string[] {
   if (Array.isArray(value)) {
     const out: string[] = [];
@@ -276,19 +240,19 @@ function paramValues(value: string | string[] | undefined): string[] {
   return first ? [first] : [];
 }
 
-function personFilter<K extends 'ownerUserId' | 'assigneeUserId'>(
+/** `unassigned` filters for a null person; several values become an any-of list. */
+function personFilter<K extends string>(
   key: K,
   value: string,
-): Partial<Pick<ObjectListFilter, K>> {
-  const people = csvValues(value);
+): Partial<Record<K, string | null | (string | null)[]>> {
+  const people = csvValues(value).map((person) =>
+    person === UNASSIGNED_FILTER_VALUE ? null : person,
+  );
   if (people.length === 0) return {};
-  if (people.length === 1 && people[0] === UNASSIGNED_FILTER_VALUE) {
-    return { [key]: null } as Pick<ObjectListFilter, K>;
-  }
-  if (people.length === 1) return { [key]: people[0] } as Pick<ObjectListFilter, K>;
-  return {
-    [key]: people.map((person) => (person === UNASSIGNED_FILTER_VALUE ? null : person)),
-  } as Pick<ObjectListFilter, K>;
+  const only = people.length === 1 ? people[0] : undefined;
+  return { [key]: only !== undefined ? only : people } as Partial<
+    Record<K, string | null | (string | null)[]>
+  >;
 }
 
 function objectTypeFilter(value: string): ObjectType | ObjectType[] {
@@ -298,24 +262,8 @@ function objectTypeFilter(value: string): ObjectType | ObjectType[] {
 }
 
 function statusFilter(value: string): Pick<ObjectListFilter, 'status'> | Record<string, never> {
-  const statuses = csvValues(value).flatMap((status) =>
-    status === 'cancelled' ? ['cancelled', 'canceled'] : [status],
-  );
-  const uniqueStatuses = Array.from(new Set(statuses));
-  return uniqueStatuses.length > 0 ? { status: uniqueStatuses } : {};
-}
-
-function boardResponsibleFilter(
-  value: string,
-): Pick<BoardItemFilter, 'responsibleUserId'> | Record<string, never> {
-  const people = csvValues(value);
-  if (people.length === 0) return {};
-  if (people.length === 1 && people[0] === UNASSIGNED_FILTER_VALUE)
-    return { responsibleUserId: null };
-  if (people.length === 1 && people[0]) return { responsibleUserId: people[0] };
-  return {
-    responsibleUserId: people.map((person) => (person === UNASSIGNED_FILTER_VALUE ? null : person)),
-  };
+  const statuses = withCancelledStatusAliases(csvValues(value));
+  return statuses.length > 0 ? { status: statuses } : {};
 }
 
 function priorityFilter(value: string): Pick<ObjectListFilter, 'priority' | 'priorityNull'> {
@@ -387,7 +335,7 @@ function dateRangeFilter(
 }
 
 function validDateValue(value: string): string {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
+  return isLocalDateString(value) ? value : '';
 }
 
 function dateValueToUtc(value: string): Date {

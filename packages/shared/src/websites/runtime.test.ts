@@ -3,15 +3,15 @@ import type { Db } from '@timeline/db';
 import { expect, vi } from '@timeline/test-support';
 import { afterEach, beforeEach, it } from 'bun:test';
 
-import type * as ScanModule from '#src/onboarding/website-scan.js';
 import type * as QueueModule from '#src/queue/queues.js';
+import type * as ScanModule from '#src/websites/scan.js';
 
 const scan = vi.hoisted(() => vi.fn<typeof ScanModule.scanPublicWebsite>());
 const queued = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 await vi.mock(
-  import.meta.resolve('#src/onboarding/website-scan.js'),
+  import.meta.resolve('#src/websites/scan.js'),
   async (original) => ({ ...(await original<typeof ScanModule>()), scanPublicWebsite: scan }),
-  () => import('#src/onboarding/website-scan.js'),
+  () => import('#src/websites/scan.js'),
 );
 await vi.mock(
   import.meta.resolve('#src/queue/queues.js'),
@@ -195,7 +195,7 @@ it('cleans up billing and onboarding after the actor is removed and the workspac
 });
 
 it('waits for a completion notification, deduplicates it, and resumes the existing crawl', async () => {
-  const { WebsiteCrawlPending } = await import('#src/onboarding/website-scan.js');
+  const { WebsiteCrawlPending } = await import('#src/websites/scan.js');
   const { acceptFirecrawlWebhook } = await import('#src/websites/webhook.js');
   const { scope, run } = await fixture();
   scan.mockImplementationOnce(async (_url, deps?: ScanModule.WebsiteScanDeps) => {
@@ -238,7 +238,7 @@ it('waits for a completion notification, deduplicates it, and resumes the existi
 });
 
 it('recovers a missed completion notification through the scheduler without starting another crawl', async () => {
-  const { WebsiteCrawlPending } = await import('#src/onboarding/website-scan.js');
+  const { WebsiteCrawlPending } = await import('#src/websites/scan.js');
   const { tickWebsiteSchedules } = await import('#src/websites/scheduler.js');
   const { scope, run } = await fixture();
   scan.mockImplementationOnce(async (_url, deps?: ScanModule.WebsiteScanDeps) => {

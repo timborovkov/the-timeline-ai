@@ -10,7 +10,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { listChargeCentsForMeter } from '#src/billing/charge.js';
 import { systemBillingScope } from '#src/billing/system-scope.js';
 import { getEnv, isFirecrawlConfigured } from '#src/env.js';
-import { cancelWebsiteCrawl } from '#src/onboarding/firecrawl-website-scan.js';
+import { cancelWebsiteCrawl } from '#src/websites/firecrawl.js';
 import { websiteSourceUnits } from '#src/websites/usage.js';
 
 /** Settle only already-persisted, validated outcomes, even after actor revocation.

@@ -1,4 +1,6 @@
-import { DEFAULT_TIMEZONE, isValidTimezone } from '@/lib/timezones';
+import { isValidTimezone } from '@timeline/shared/time';
+
+import { DEFAULT_TIMEZONE } from '@/lib/timezones';
 
 export const DEFAULT_DISPLAY_LOCALE = 'en-US';
 

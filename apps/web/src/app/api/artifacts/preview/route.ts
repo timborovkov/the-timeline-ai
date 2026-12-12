@@ -1,10 +1,11 @@
+import { artifactRefSchema } from '@timeline/shared/artifact-ref-schema';
 import type { ArtifactPreview } from '@timeline/shared/citation';
 import { withTeam } from '@timeline/shared/team-scope';
 import { z } from 'zod';
 
 import { resolveActiveTeam } from '@/lib/active-team';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { artifactRefSchema, hydrateArtifactPreview } from '@/lib/artifact-preview';
+import { hydrateArtifactPreview } from '@/lib/artifact-preview';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 

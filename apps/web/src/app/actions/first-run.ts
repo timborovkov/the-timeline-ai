@@ -9,6 +9,7 @@ import { childLogger } from '@timeline/shared/logger';
 import { sendMessage } from '@timeline/shared/messaging';
 import {
   FIRST_RUN_PATHS,
+  GO_LIVE_CHANNELS,
   WEBSITE_SUBJECTS,
   type WebsiteSubject,
   TEAM_WORK_STYLES,
@@ -500,7 +501,7 @@ export async function recordAgentDeployedAction(channel: GoLiveChannel): Promise
   return runSentryServerAction('record_agent_deployed', async () => {
     const got = await resolveScope();
     if (!got.ok) return { ok: false, error: got.error };
-    const parsed = z.enum(['slack', 'telegram', 'email', 'digest', 'meeting']).safeParse(channel);
+    const parsed = z.enum(GO_LIVE_CHANNELS).safeParse(channel);
     if (!parsed.success) return { ok: false, error: 'Invalid channel' };
     trackProductEventBestEffort(actor(got.userId, got.teamId), 'agent_deployed_on_channel', {
       channel: parsed.data,

@@ -80,7 +80,8 @@ export type FirstRunScanFailureReason =
   | 'rate_limited'
   | 'billing_limited';
 
-export type GoLiveChannel = 'slack' | 'telegram' | 'email' | 'digest' | 'meeting';
+export const GO_LIVE_CHANNELS = ['slack', 'telegram', 'email', 'digest', 'meeting'] as const;
+export type GoLiveChannel = (typeof GO_LIVE_CHANNELS)[number];
 
 export const GETTING_STARTED_STEPS = ['capture', 'ask', 'approve', 'live'] as const;
 export type GettingStartedStep = (typeof GETTING_STARTED_STEPS)[number];

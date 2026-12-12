@@ -1,5 +1,6 @@
 import { getEnv } from '#src/env.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
+import { recordFromUnknown } from '#src/objects/row.js';
 import {
   buildTaskCategoryPacket,
   classifyTaskCategories,
@@ -22,12 +23,6 @@ export type TaskProposalClassifier = (
 export type TaskProposalBatchClassifier = (
   items: readonly TaskCategoryBatchItem[],
 ) => Promise<readonly TaskCategoryBatchPrediction[]>;
-
-function recordFromUnknown(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
 
 function stampTaskProposal(
   payload: Record<string, unknown>,

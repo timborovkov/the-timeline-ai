@@ -7,7 +7,24 @@ export const TASK_STATUS_COLUMNS = [
   'cancelled',
 ] as const;
 
+/** Closed work statuses (lower-case). `canceled` is the US spelling some sources import. */
 export const TASK_OPEN_STATUSES_EXCLUDED = ['done', 'cancelled', 'canceled', 'shipped'] as const;
+
+const CANCELLED_STATUS_ALIASES = ['cancelled', 'canceled'] as const;
+
+/** Store and display the British spelling; `canceled` is accepted as input. */
+export function canonicalCancelledStatus(status: string): string {
+  return status === 'canceled' ? 'cancelled' : status;
+}
+
+/** Expand `cancelled` so filters keep matching rows stored with either spelling. */
+export function withCancelledStatusAliases(statuses: readonly string[]): string[] {
+  return [
+    ...new Set(
+      statuses.flatMap((status) => (status === 'cancelled' ? CANCELLED_STATUS_ALIASES : [status])),
+    ),
+  ];
+}
 
 const TASK_STATUS_DISPLAY_ALIASES = {
   backlog: ['backlog', 'suggested', 'proposed'],
@@ -20,7 +37,7 @@ const TASK_STATUS_DISPLAY_ALIASES = {
 
 const TASK_STATUS_FILTER_ALIASES: Readonly<Record<string, readonly string[] | undefined>> = {
   ...TASK_STATUS_DISPLAY_ALIASES,
-  cancelled: ['cancelled', 'canceled'],
+  cancelled: CANCELLED_STATUS_ALIASES,
 };
 
 const DISPLAY_STATUS_BY_ALIAS = new Map<string, string>(

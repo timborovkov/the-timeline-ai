@@ -1927,9 +1927,6 @@
   "packages/shared/src/extract/prompt.test.ts": {
     "group": "unit"
   },
-  "packages/shared/src/extract/resolve.test.ts": {
-    "group": "integration"
-  },
   "packages/shared/src/extract/schema.test.ts": {
     "group": "unit"
   },
@@ -2215,9 +2212,6 @@
     "group": "integration"
   },
   "packages/shared/src/onboarding/website-scan-job.test.ts": {
-    "group": "unit"
-  },
-  "packages/shared/src/onboarding/website-scan.test.ts": {
     "group": "unit"
   },
   "packages/shared/src/pagination.test.ts": {
@@ -2586,6 +2580,18 @@
     "group": "unit"
   },
   "apps/web/src/app/api/cron/reconcile/reconcile-jobs.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/websites/scan.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/agent/read-serialization.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/platform-admin/identity.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/timeline-captured-files.test.ts": {
     "group": "unit"
   }
 }

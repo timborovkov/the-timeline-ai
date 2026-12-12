@@ -22,9 +22,9 @@ import { encryptJson } from '#src/crypto/secrets.js';
 import { getEnv, isFirecrawlConfigured } from '#src/env.js';
 import { NIL_UUID } from '#src/identifiers.js';
 import type { McpAuthPrincipal } from '#src/mcp-server/oauth-core.js';
-import { cancelWebsiteCrawl } from '#src/onboarding/firecrawl-website-scan.js';
 import { operatorContext } from '#src/platform-admin/runtime.js';
 import { authorizeWebsitePrincipal } from '#src/websites/authorization.js';
+import { cancelWebsiteCrawl } from '#src/websites/firecrawl.js';
 import {
   DEFAULT_WEBSITE_SCHEDULE,
   websiteLimits,

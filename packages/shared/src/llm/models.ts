@@ -126,16 +126,6 @@ export function timelineModelEntries(): readonly [TimelineModelRole, TimelineMod
   return Object.entries(TIMELINE_MODELS) as [TimelineModelRole, TimelineModelConfig][];
 }
 
-export function uniqueTimelineModelsByPrivacyMode(
-  privacyMode: ModelPrivacyMode,
-): readonly TimelineModelConfig[] {
-  const models = new Map<string, TimelineModelConfig>();
-  for (const [, model] of timelineModelEntries()) {
-    if (model.privacyMode === privacyMode) models.set(model.id, model);
-  }
-  return [...models.values()];
-}
-
 export const DEFAULT_CHAT_MEMORY = {
   triggerFraction: 0.8,
   keepFraction: 0.3,

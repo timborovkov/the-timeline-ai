@@ -1,12 +1,18 @@
 import { NATIVE_PROVIDER_IDS } from '@timeline/db/integration-providers';
 import { z } from 'zod';
 
+import { REVIEWED_POSTHOG_EU_ORIGIN, reviewedPostHogHost } from '#src/analytics/posthog-host.js';
 import {
   isCurrentOpenRouterPrivacyAttestation,
   isValidOpenRouterGuardrailId,
 } from '#src/llm/privacy-attestation.js';
 import { OPENROUTER_OFFICIAL_BASE_URL, isOfficialOpenRouterBaseUrl } from '#src/llm/privacy.js';
 import { isValidRecallWebhookSecret } from '#src/meeting-bots/svix.js';
+
+// Deploy templates can render an unset reference as the literal string "undefined".
+function unsetPlaceholder(value: unknown): unknown {
+  return value === '' || value === 'undefined' ? undefined : value;
+}
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
@@ -127,17 +133,19 @@ const recallWebhookSecretSchema = z.preprocess(
     .optional(),
 );
 
-const reviewedPostHogServerHost = z.url().refine((value) => {
-  const url = new URL(value);
-  return !url.username && !url.password && url.origin === 'https://eu.i.posthog.com';
-}, 'POSTHOG_HOST must use the reviewed EU PostHog ingestion origin');
+const reviewedPostHogServerHost = z
+  .url()
+  .refine(
+    (value) => reviewedPostHogHost(value) !== undefined,
+    'POSTHOG_HOST must use the reviewed EU PostHog ingestion origin',
+  );
 
 const reviewedPostHogBrowserHost = z.url().refine((value) => {
   const url = new URL(value);
   return (
     !url.username &&
     !url.password &&
-    ['https://m.thetimeline.cc', 'https://eu.i.posthog.com'].includes(url.origin)
+    ['https://m.thetimeline.cc', REVIEWED_POSTHOG_EU_ORIGIN].includes(url.origin)
   );
 }, 'NEXT_PUBLIC_POSTHOG_HOST must use the managed proxy or reviewed EU PostHog ingestion origin');
 
@@ -562,12 +570,12 @@ const baseSchema = z.object({
 
   // PostHog product analytics. Server and browser keys are deliberately
   // separate so private product events never depend on a browser-visible key.
-  POSTHOG_PROJECT_KEY: z.preprocess(emptyStringAsUnset, z.string().optional()),
+  POSTHOG_PROJECT_KEY: z.preprocess(unsetPlaceholder, z.string().optional()),
   POSTHOG_HOST: z.preprocess(
-    emptyStringAsUnset,
-    reviewedPostHogServerHost.default('https://eu.i.posthog.com'),
+    unsetPlaceholder,
+    reviewedPostHogServerHost.default(REVIEWED_POSTHOG_EU_ORIGIN),
   ),
-  ANALYTICS_PSEUDONYMIZATION_KEY: z.preprocess(emptyStringAsUnset, z.string().min(32).optional()),
+  ANALYTICS_PSEUDONYMIZATION_KEY: z.preprocess(unsetPlaceholder, z.string().min(32).optional()),
   // These public values are used only by the affirmative-consent public-site
   // client. Authenticated routes must not import or initialize that client.
   NEXT_PUBLIC_POSTHOG_KEY: z.preprocess(emptyStringAsUnset, z.string().optional()),
@@ -900,10 +908,12 @@ export function isFirecrawlConfigured(
 }
 
 let _env: Env | undefined;
+let _authUrlConfigured = false;
 
 export function getEnv(): Env {
   if (_env) return _env;
-  const parsed = schema.safeParse(applyAuthAliases(process.env));
+  const raw = applyAuthAliases(process.env);
+  const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((i) => `  - ${i.path.join('.')}: ${i.message}`)
@@ -911,6 +921,7 @@ export function getEnv(): Env {
     throw new Error(`Invalid environment variables:\n${issues}`);
   }
   _env = parsed.data;
+  _authUrlConfigured = raw.AUTH_URL !== undefined;
   return _env;
 }
 
@@ -920,6 +931,22 @@ export function getEnv(): Env {
  */
 export function resetEnvForTests(): void {
   _env = undefined;
+  _authUrlConfigured = false;
+}
+
+const HOSTED_APP_ORIGIN = 'https://thetimeline.cc';
+
+/**
+ * Absolute app URL for links leaving the request (emails, OAuth redirects,
+ * webhooks). AUTH_URL's schema default is a development origin, so a
+ * production process without AUTH_URL links to the hosted origin instead of
+ * localhost.
+ */
+export function appUrl(path = ''): string {
+  const env = getEnv();
+  const origin =
+    !_authUrlConfigured && env.NODE_ENV === 'production' ? HOSTED_APP_ORIGIN : env.AUTH_URL;
+  return `${origin.replace(/\/+$/u, '')}${path}`;
 }
 
 /**

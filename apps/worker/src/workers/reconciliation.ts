@@ -26,6 +26,7 @@ import {
 } from '@timeline/shared/reconciliation/backfill';
 import { normalizeRawEventsToEvidence } from '@timeline/shared/reconciliation/normalization';
 import { resolveEvidenceAssociations } from '@timeline/shared/reconciliation/resolver';
+import { likePattern } from '@timeline/shared/sql-like';
 import { rawEventVisibleToUser } from '@timeline/shared/visibility';
 import type { Worker } from 'bullmq';
 import { and, count, desc, eq, gte, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
@@ -805,10 +806,6 @@ function mentionConditions(column: SQL, names: readonly string[]): SQL[] {
   return names.map(
     (name) => sql`lower(${column}) LIKE ${likePattern(name.toLowerCase())} ESCAPE '\\'`,
   );
-}
-
-function likePattern(value: string): string {
-  return `%${value.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
 }
 
 function stringArrayFromUnknown(value: unknown): string[] {

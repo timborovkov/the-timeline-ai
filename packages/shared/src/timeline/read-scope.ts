@@ -11,6 +11,7 @@ import {
 import { and, desc, eq, gte, inArray, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
 
 import { decodeCursor, encodeCursor, pageWindow } from '#src/pagination.js';
+import { likePattern } from '#src/sql-like.js';
 import type {
   EventListFilters,
   ListIntegrationSearchEventIdsInput,
@@ -203,7 +204,7 @@ export function createTimelineReadScope({
     }
     const keyword = filters.keyword?.trim().toLowerCase();
     if (keyword) {
-      const needle = '%' + keyword.replace(/[\\%_]/g, (match) => '\\' + match) + '%';
+      const needle = likePattern(keyword);
       conditions.push(sql`(
         lower(concat_ws(' ', ${rawEvents.contentText}, ${rawEvents.sourceMetadata} ->> 'title',
           ${rawEvents.sourceMetadata} ->> 'subject')) LIKE ${needle} ESCAPE '\\'

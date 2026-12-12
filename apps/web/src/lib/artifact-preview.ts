@@ -19,13 +19,13 @@ import {
   type ArtifactPreviewSection,
   type ArtifactRef,
 } from '@timeline/shared/citation';
+import { UUID_RE } from '@timeline/shared/identifiers';
 import { EVENT_SOURCE_LABELS } from '@timeline/shared/integrations/provider-labels';
 import { getAudioBucket, getS3PresignClient, getSignedGetObjectUrl } from '@timeline/shared/s3';
 import type { TeamScope } from '@timeline/shared/team-scope';
 import { localDateFromInstant, presentDueDate } from '@timeline/shared/time';
 import { timelineMomentLookupPlan } from '@timeline/shared/timeline-moments';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { z } from 'zod';
 
 import { getArtifactRoutePreview } from '@/lib/artifact-routes';
 import { citationAuthorHint, citationLogoSrc, citationSourceLabel } from '@/lib/citation-source';
@@ -41,32 +41,6 @@ import {
   type RegionalFormat,
 } from '@/lib/regional-format';
 import { hasSourceOriginal, sourceOriginalFromEvent } from '@/lib/source-original';
-
-const UUID_SOURCE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const UUID_RE = new RegExp(`^${UUID_SOURCE}$`, 'i');
-const uuid = z.string().regex(UUID_RE);
-const routeId = z.string().regex(/^[a-z][a-z0-9_/-]{0,80}$/);
-
-export const artifactRefSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('timeline_event'), id: uuid }),
-  z.object({ kind: z.literal('object'), id: uuid }),
-  z.object({ kind: z.literal('object_note'), id: uuid }),
-  z.object({
-    kind: z.literal('document_chunk'),
-    id: uuid,
-    documentId: uuid,
-    version: z.number().int().min(0).max(100_000),
-    chunkId: uuid,
-  }),
-  z.object({ kind: z.literal('calendar_event'), id: uuid }),
-  z.object({ kind: z.literal('board'), id: uuid }),
-  z.object({ kind: z.literal('board_item'), id: uuid }),
-  z.object({ kind: z.literal('task'), id: uuid }),
-  z.object({ kind: z.literal('fact'), id: uuid }),
-  z.object({ kind: z.literal('relationship'), id: uuid }),
-  z.object({ kind: z.literal('object_change'), id: uuid }),
-  z.object({ kind: z.literal('route'), id: routeId }),
-]);
 
 function compact(value: string | null | undefined, max = 900): string | null {
   const text = value?.trim();

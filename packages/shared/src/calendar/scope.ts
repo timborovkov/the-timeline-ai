@@ -49,7 +49,8 @@ import { displayObjectTitle } from '#src/objects/types.js';
 import { principalIsActive } from '#src/platform-admin/runtime.js';
 import { deleteSourcePoints } from '#src/qdrant/source-points.js';
 import { enqueueCalendarEventEmbedJob } from '#src/queue/queues.js';
-import { assertValidTimezone } from '#src/time/index.js';
+import { escapeLike } from '#src/sql-like.js';
+import { timezoneOrUtc } from '#src/time/index.js';
 import { validateVisibilityUserIds } from '#src/visibility.js';
 
 type CalendarEventSource = 'internal' | 'google' | 'caldav';
@@ -259,10 +260,6 @@ function calendarAllDayDate(
 
 function sqlAllDayOverlap(timed: SQL, allDay: SQL): SQL {
   return sql`(CASE WHEN ${calendarEvents.allDay} THEN ${allDay} ELSE ${timed} END)`;
-}
-
-function escapeSqlLike(value: string): string {
-  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
 function uniqueIds(ids: string[]): string[] {
@@ -978,7 +975,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
       }
       const search = opts.search?.trim();
       if (search) {
-        const needle = `%${escapeSqlLike(search.toLowerCase())}%`;
+        const needle = `%${escapeLike(search.toLowerCase())}%`;
         conditions.push(sql`lower(
           CASE
             WHEN ${calendarEvents.visibility} = 'private'
@@ -2017,7 +2014,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
         insertValues.defaultVisibility = patch.defaultVisibility;
       }
       if (patch.defaultTimezone !== undefined) {
-        if (assertValidTimezone(patch.defaultTimezone) !== patch.defaultTimezone) {
+        if (timezoneOrUtc(patch.defaultTimezone) !== patch.defaultTimezone) {
           throw new Error(`Invalid calendar timezone: ${patch.defaultTimezone}`);
         }
         insertValues.defaultTimezone = patch.defaultTimezone;

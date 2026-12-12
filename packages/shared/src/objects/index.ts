@@ -157,7 +157,12 @@ import {
   directWriteSourceEnvelope,
 } from '#src/reconciliation/direct-write-source.js';
 import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
-import { likeMentionCondition, likePattern, textMentionsAnyValue } from '#src/sql-like.js';
+import {
+  escapeLike,
+  likeMentionCondition,
+  likePattern,
+  textMentionsAnyValue,
+} from '#src/sql-like.js';
 import {
   readTaskCategoryFilterRefreshState,
   type TaskCategoryFilterRefreshState,
@@ -1299,7 +1304,7 @@ function objectSearchTokens(query: string): string[] {
 
 function objectTokenSearchCondition(token: string): SQL {
   const exact = token.toLowerCase();
-  const prefix = `${exact.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+  const prefix = `${escapeLike(exact)}%`;
   const contains = likePattern(exact);
   const tsPrefix = `${exact}:*`;
   return sql`(
@@ -1570,7 +1575,7 @@ export async function searchObjects(
 
   const limit = Math.min(Math.max(filter.limit ?? 100, 1), OBJECT_QUERY_LIMIT_MAX);
   const exact = searchText.toLowerCase();
-  const prefix = `${exact.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+  const prefix = `${escapeLike(exact)}%`;
   const rows = await db
     .select()
     .from(entities)

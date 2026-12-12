@@ -28,8 +28,10 @@ import {
 import type { IntegrationEvent, ObjectMapping } from '#src/integrations/types.js';
 import { childLogger } from '#src/logger.js';
 import { enqueueSuggestionJob } from '#src/queue/queues.js';
+import { escapeLike } from '#src/sql-like.js';
 import { suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';
 import { qualifyWorkspaceHubs } from '#src/suggestions/hub-context.js';
+import { TASK_OPEN_STATUSES_EXCLUDED } from '#src/task-statuses.js';
 import type { TeamScope } from '#src/team-scope.js';
 import { rawEventIsActive } from '#src/visibility.js';
 
@@ -37,7 +39,6 @@ const log = childLogger('integrations:github-task-proposals');
 /** Proposals are written by the system principal (NIL_UUID with `skipMembershipCheck`), so
  * they only read team-visible objects and evidence. */
 export type GithubProposalScope = Pick<TeamScope, 'boardImports' | 'objects' | 'suggestions'>;
-const OPEN_TASK_STATUSES_EXCLUDED = ['done', 'cancelled', 'canceled', 'shipped'] as const;
 const GITHUB_DISPLAY_NAME_LOGIN = /^GitHub\s+[—–-]\s+(\S+)$/u;
 const GITHUB_PULL_REQUEST_EVENT_TYPES = new Set([
   'pr.merged',
@@ -1548,7 +1549,7 @@ async function loadOpenTaskCandidates(
     );
   return rows.filter(
     (row) =>
-      includeClosed || !OPEN_TASK_STATUSES_EXCLUDED.includes(row.status.toLowerCase() as never),
+      includeClosed || !TASK_OPEN_STATUSES_EXCLUDED.includes(row.status.toLowerCase() as never),
   );
 }
 
@@ -1843,10 +1844,6 @@ function stringArray(value: unknown): string[] {
   return value.filter(
     (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
   );
-}
-
-function escapeLike(value: string): string {
-  return value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
 }
 
 function truncate(value: string, max: number): string {
