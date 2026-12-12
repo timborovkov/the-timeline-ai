@@ -60,7 +60,7 @@ export function MarketingProductScreenshot({
 
   return (
     <figure
-      className="overflow-hidden rounded-md border border-border bg-surface"
+      className="overflow-hidden rounded-[14px] border border-border bg-surface"
       data-screenshot-file={file}
       data-screenshot-frame={frame}
       data-screenshot-present={present ? 'true' : 'false'}

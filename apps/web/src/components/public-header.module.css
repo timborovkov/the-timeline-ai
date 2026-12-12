@@ -7,15 +7,16 @@
   align-items: center;
   min-height: 4rem;
   padding-inline: clamp(1rem, 3vw, 3rem);
-  border-bottom: 1px solid color-mix(in oklch, var(--border-strong) 65%, transparent);
-  background: var(--bg);
+  border-bottom: 1px solid color-mix(in oklch, var(--border) 70%, transparent);
+  background: color-mix(in oklch, var(--bg) 86%, transparent);
+  backdrop-filter: blur(12px) saturate(1.2);
 }
 
 .brandLink,
 .navLink,
 .navCta,
 .desktopNav a {
-  border-radius: 2px;
+  border-radius: var(--control-radius);
   outline-offset: 4px;
 }
 
@@ -63,7 +64,7 @@
 }
 
 .navLinkActive {
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--fg);
 }
 
@@ -90,15 +91,15 @@
 
 .navCta {
   display: inline-flex;
-  min-height: 2.75rem;
+  min-height: 2.5rem;
   align-items: center;
   justify-content: center;
-  padding-inline: 0.9rem;
+  padding-inline: 1rem;
   border: 1px solid var(--signal);
   background: var(--signal);
   color: var(--signal-fg);
   font-size: 0.875rem;
-  font-weight: 650;
+  font-weight: 600;
   text-decoration: none;
   transition-property: transform;
   transition-duration: 120ms;
