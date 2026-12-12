@@ -1,5 +1,5 @@
-import type { ArtifactKind } from '@timeline/shared/citation';
 import { isNativeProviderId } from '@timeline/db/integration-providers';
+import type { ArtifactKind } from '@timeline/shared/citation';
 import { NATIVE_PROVIDER_DESCRIPTORS } from '@timeline/shared/integrations/provider-descriptors';
 import {
   EVENT_SOURCE_LABELS,

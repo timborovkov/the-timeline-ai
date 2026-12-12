@@ -37,8 +37,8 @@ import {
   sql,
 } from 'drizzle-orm';
 
-import { captureWorkerException } from '#src/monitoring.js';
 import { startQueueWorker } from '#src/job-runner.js';
+import { captureWorkerException } from '#src/monitoring.js';
 
 const log = childLogger('worker:meeting-scheduler');
 const PSEUDO_USER = NIL_UUID;

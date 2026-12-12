@@ -29,8 +29,8 @@ import type { Worker } from 'bullmq';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { createDriveCaptureServices } from '#src/integrations/drive-capture-services.js';
-import { captureWorkerException } from '#src/monitoring.js';
 import { startQueueWorker } from '#src/job-runner.js';
+import { captureWorkerException } from '#src/monitoring.js';
 
 // Phase 11 — Integration sync worker.
 //

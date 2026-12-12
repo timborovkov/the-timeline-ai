@@ -2,8 +2,8 @@ import { getEnv, queue } from '@timeline/shared';
 import { childLogger } from '@timeline/shared/logger';
 
 import { ensureDocumentExtractSnapshot } from '#src/document-ingestion/document-extract-snapshot.js';
-import { startDocumentExtractWorker } from '#src/workers/documentExtract.js';
 import { runWorkerProcess } from '#src/worker-process.js';
+import { startDocumentExtractWorker } from '#src/workers/documentExtract.js';
 
 /**
  * Credential-thin extract service entrypoint (ADR 0013).

@@ -4,6 +4,7 @@ import {
   assertProductionFullWorkerSkipsDocumentExtract,
   shouldStartDocumentExtractOnFullWorker,
 } from '#src/document-ingestion/full-worker-extract-gate.js';
+import { runWorkerProcess } from '#src/worker-process.js';
 import { startBoardQualificationWorker } from '#src/workers/boardQualification.js';
 import { startGoogleCalendarWorker } from '#src/workers/calendarMaintenance.js';
 import { startCalendarRecurrenceWorker } from '#src/workers/calendarRecurrence.js';
@@ -31,7 +32,6 @@ import { startTimelineMomentPresentationWorker } from '#src/workers/timelineMome
 import { startTranscribeWorker } from '#src/workers/transcribe.js';
 import { startWebhookDeliveryWorker } from '#src/workers/webhookDelivery.js';
 import { startWebsiteScanWorker, startWebsiteSchedulerWorker } from '#src/workers/websiteScan.js';
-import { runWorkerProcess } from '#src/worker-process.js';
 
 const log = childLogger('worker');
 

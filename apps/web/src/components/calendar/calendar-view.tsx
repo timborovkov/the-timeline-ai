@@ -80,12 +80,12 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
+import { useSaveIndicator } from '@/hooks/use-save-indicator';
 import { chatViewLabel } from '@/lib/chat-view';
 import { formatDisplayDateParts } from '@/lib/display-dates';
 import { notifyAction } from '@/lib/notify';
 import { formatDisplayNumber } from '@/lib/regional-format';
 import { statusLabel } from '@/lib/status-labels';
-import { useSaveIndicator } from '@/hooks/use-save-indicator';
 
 type CalendarViewMode = 'month' | 'week' | 'day';
 

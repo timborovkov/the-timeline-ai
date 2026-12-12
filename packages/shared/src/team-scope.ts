@@ -93,10 +93,10 @@ import {
   type SourceKind,
 } from '#src/qdrant/client.js';
 import type { QdrantOperationContext } from '#src/qdrant/operation.js';
-import { isBillingEnrichmentDeferred } from '#src/raw-events/billing-deferral.js';
-import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
 import { createSemanticSearch, type QdrantSearchFn } from '#src/qdrant/search.js';
 import { deleteSourcePoints } from '#src/qdrant/source-points.js';
+import { isBillingEnrichmentDeferred } from '#src/raw-events/billing-deferral.js';
+import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
 import { createReconciliationScope } from '#src/reconciliation/scope.js';
 import {
   inlineSourceSnapshotMetadata,

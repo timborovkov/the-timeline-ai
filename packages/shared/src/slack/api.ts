@@ -1,7 +1,7 @@
 import { deferChatDelivery } from '#src/conversation-surfaces/deferred-delivery.js';
 import { getEnv } from '#src/env.js';
-import { providerApplicationKey } from '#src/integrations/provider-descriptors.js';
 import { retryAtFromHeaders } from '#src/http/request-budget.js';
+import { providerApplicationKey } from '#src/integrations/provider-descriptors.js';
 import {
   currentProviderRequestContext,
   providerFetch,

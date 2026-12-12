@@ -20,8 +20,8 @@ import { UnrecoverableError, type Worker } from 'bullmq';
 import { and, eq, sql } from 'drizzle-orm';
 import ffmpegPath from 'ffmpeg-static';
 
-import { captureWorkerException } from '#src/monitoring.js';
 import { startQueueWorker } from '#src/job-runner.js';
+import { captureWorkerException } from '#src/monitoring.js';
 
 const log = childLogger('worker:transcribe');
 

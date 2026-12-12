@@ -21,8 +21,8 @@ import { withTeam } from '@timeline/shared/team-scope';
 import { UnrecoverableError, type Worker, type Job } from 'bullmq';
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 
-import { captureWorkerException } from '#src/monitoring.js';
 import { startQueueWorker } from '#src/job-runner.js';
+import { captureWorkerException } from '#src/monitoring.js';
 
 const log = childLogger('worker:extract');
 

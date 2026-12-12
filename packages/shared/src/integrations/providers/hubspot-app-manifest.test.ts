@@ -12,8 +12,8 @@ import {
 
 const appDir = join(import.meta.dir, '../../../../../integrations/hubspot/src/app');
 
-function readJson<T>(path: string): T {
-  return JSON.parse(readFileSync(join(appDir, path), 'utf8')) as T;
+function readJson(path: string): unknown {
+  return JSON.parse(readFileSync(join(appDir, path), 'utf8'));
 }
 
 interface CrmSubscription {
@@ -31,14 +31,14 @@ function propertySubscriptions(subscriptions: CrmSubscription[], objectType: str
 
 describe('HubSpot app project manifest', () => {
   it('requests exactly the scopes the adapter requires', () => {
-    const app = readJson<{ config: { auth: { requiredScopes: string[] } } }>('app-hsmeta.json');
+    const app = readJson('app-hsmeta.json') as { config: { auth: { requiredScopes: string[] } } };
     expect([...app.config.auth.requiredScopes].sort()).toEqual([...HUBSPOT_SCOPES].sort());
   });
 
   it('subscribes to changes in the properties the adapter reads', () => {
-    const webhooks = readJson<{ config: { subscriptions: { crmObjects: CrmSubscription[] } } }>(
-      'webhooks/webhooks-hsmeta.json',
-    );
+    const webhooks = readJson('webhooks/webhooks-hsmeta.json') as {
+      config: { subscriptions: { crmObjects: CrmSubscription[] } };
+    };
     const subscriptions = webhooks.config.subscriptions.crmObjects;
     expect(propertySubscriptions(subscriptions, 'deal')).toEqual(
       [...HUBSPOT_DEAL_PROPERTIES].sort(),

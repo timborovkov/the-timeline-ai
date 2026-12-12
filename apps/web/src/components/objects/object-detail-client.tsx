@@ -93,24 +93,24 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions';
 import { ShowMoreList } from '@/components/ui/show-more-list';
 import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useSaveIndicator } from '@/hooks/use-save-indicator';
 import { readJson } from '@/lib/api-response';
 import { displayText, formatDisplayDate } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
 import { capitalizeLabel } from '@/lib/humanize';
 import { notifyAction } from '@/lib/notify';
-import { displayStatusForType, statusOptionsForType } from '@/lib/object-status-options';
 import {
   changeFieldLabel,
   formatChangeValue,
   normalizeAliases,
   parseAliases,
 } from '@/lib/object-change-format';
+import { displayStatusForType, statusOptionsForType } from '@/lib/object-status-options';
 import { displayObjectTitle } from '@/lib/object-title';
 import { queryKeys } from '@/lib/query-keys';
 import { formatDisplayNumber } from '@/lib/regional-format';
 import { relationshipDisplayLabel } from '@/lib/relationship-display-label';
 import { statusLabel } from '@/lib/status-labels';
-import { useSaveIndicator } from '@/hooks/use-save-indicator';
 import { cn } from '@/lib/utils';
 
 const relationshipOptions = [
