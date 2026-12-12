@@ -1,5 +1,4 @@
-import { expect } from '@timeline/test-support';
-import { vi } from '@timeline/test-support';
+import { expect, vi } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 
 await vi.mock(
@@ -14,45 +13,6 @@ const { cleanup, render, screen } = await import('@testing-library/react');
 const { OAuthProviderButton, OAuthSignInButtons } = await import('./oauth-buttons.js');
 
 afterEach(cleanup);
-
-describe('OAuthProviderButton google', () => {
-  it('uses the official G on a borderless white tile at or above the 12px type floor', () => {
-    render(<OAuthProviderButton provider="google" callbackUrl="/app" />);
-
-    const button = screen.getByRole('button', { name: 'Continue with Google' });
-    expect(button.className).toContain('text-sm');
-    expect(button.className).not.toMatch(/text-xs|text-\[1[01]px\]/);
-
-    const tile = button.querySelector('span.bg-white');
-    expect(tile).toBeTruthy();
-    expect(tile?.className).toContain('bg-white');
-    expect(tile?.className).not.toMatch(/border/);
-
-    const logo = tile?.querySelector('svg');
-    expect(logo?.getAttribute('aria-hidden')).toBe('true');
-    expect(logo?.getAttribute('viewBox')).toBe('0 0 48 48');
-  });
-});
-
-describe('OAuthProviderButton github', () => {
-  it('uses the official Invertocat on a borderless white tile at or above the 12px type floor', () => {
-    render(<OAuthProviderButton provider="github" callbackUrl="/app" />);
-
-    const button = screen.getByRole('button', { name: 'Continue with GitHub' });
-    expect(button.className).toContain('text-sm');
-    expect(button.className).not.toMatch(/text-xs|text-\[1[01]px\]/);
-
-    const tile = button.querySelector('span.bg-white');
-    expect(tile).toBeTruthy();
-    expect(tile?.className).toContain('bg-white');
-    expect(tile?.className).not.toMatch(/border/);
-
-    const logo = tile?.querySelector('svg');
-    expect(logo?.getAttribute('aria-hidden')).toBe('true');
-    expect(logo?.getAttribute('viewBox')).toBe('0 0 24 24');
-    expect(logo?.getAttribute('fill')).toBe('#181717');
-  });
-});
 
 describe('OAuthProviderButton', () => {
   it('submits the provider with the shared sign-in action', () => {

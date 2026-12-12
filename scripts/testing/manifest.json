@@ -1927,6 +1927,9 @@
   "packages/shared/src/evidence-pack/index.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/extract/lookup.test.ts": {
+    "group": "integration"
+  },
   "packages/shared/src/extract/noise.test.ts": {
     "group": "unit"
   },

@@ -298,3 +298,9 @@ it('loads the next audit page without changing the access gate', async () => {
   expect(html).toContain('Newer entries');
   expect(html).not.toContain('Older entries');
 });
+
+it('sends members away before reading the audit log', async () => {
+  fakes.requireMembership.mockResolvedValue('member');
+  await expect(TrustAuditPage({})).rejects.toThrow('redirect:/app/team');
+  expect(fakes.auditList).not.toHaveBeenCalled();
+});
