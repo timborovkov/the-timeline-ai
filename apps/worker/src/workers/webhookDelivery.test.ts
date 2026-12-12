@@ -68,7 +68,7 @@ await vi.mock(
 );
 
 const { PlatformAccessError } = await import('@timeline/shared/platform-admin');
-const { deadLetterWebhookDelivery, processWebhookDeliveryJob } =
+const { deadLetterWebhookDeliveryJobIfExhausted, processWebhookDeliveryJob } =
   await import('#src/workers/webhookDelivery.js');
 
 const DELIVERY_ID = '11111111-1111-4111-8111-111111111111';
@@ -563,9 +563,9 @@ describe('webhook delivery worker', () => {
       targets: [{ target, integration }],
     });
 
-    await deadLetterWebhookDelivery(
+    await deadLetterWebhookDeliveryJobIfExhausted(
       { db: {} as never, assertActive: fakes.assertActive },
-      { data: { deliveryId: DELIVERY_ID } } as never,
+      { data: { deliveryId: DELIVERY_ID }, attemptsMade: 5, opts: { attempts: 5 } } as never,
       new Error('provider parse failed'),
     );
 
@@ -581,6 +581,22 @@ describe('webhook delivery worker', () => {
       summary:
         'linear webhook delivery could not be processed after repeated retries. Reconciliation remains active while webhook delivery is repaired.',
     });
+  });
+
+  it('does not dead-letter before BullMQ attempts are exhausted', async () => {
+    await deadLetterWebhookDeliveryJobIfExhausted(
+      { db: {} as never, assertActive: fakes.assertActive },
+      {
+        data: { deliveryId: DELIVERY_ID },
+        attemptsMade: 2,
+        opts: { attempts: 5 },
+      } as never,
+      new Error('provider parse failed'),
+    );
+
+    expect(fakes.loadWebhookDeliveryWork).not.toHaveBeenCalled();
+    expect(fakes.markWebhookDeliveryDeadLettered).not.toHaveBeenCalled();
+    expect(fakes.adminRecordConnectionAttention).not.toHaveBeenCalled();
   });
 });
 

@@ -137,7 +137,8 @@ export function startTaskCategoryWorker(
         return result;
       } catch (error) {
         // Billing wraps this processor and defers busy-worker rejections itself.
-        if (error instanceof DelayedError || isBillingAdmissionError(error)) throw error;
+        const busy = isBillingAdmissionError(error) && error.code === 'costly_worker_busy';
+        if (error instanceof DelayedError || busy) throw error;
         // Inside the processor attemptsMade has not counted this attempt yet.
         const attempts = job.opts.attempts ?? 1;
         if (job.data.kind !== 'project_fanout' && job.attemptsMade + 1 >= attempts) {

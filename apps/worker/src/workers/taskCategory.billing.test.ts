@@ -87,6 +87,15 @@ describe('task category worker on its last attempt', () => {
     expect(fakes.fail).not.toHaveBeenCalled();
   });
 
+  it('marks the classification failed when billing refuses the work outright', async () => {
+    fakes.classify.mockRejectedValue(new BillingAdmissionError('usage_limit_reached'));
+
+    await expect(fakes.definition.process?.(LAST_ATTEMPT, { defer: vi.fn() })).rejects.toThrow();
+    expect(fakes.fail).toHaveBeenCalledWith(
+      expect.objectContaining({ taskId: 'task-1', inputHash: 'hash-1' }),
+    );
+  });
+
   it('marks the classification failed when the model itself fails', async () => {
     fakes.classify.mockRejectedValue(new Error('model unavailable'));
 

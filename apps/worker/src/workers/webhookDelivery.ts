@@ -281,11 +281,13 @@ export async function processWebhookDeliveryJob(
   };
 }
 
-export async function deadLetterWebhookDelivery(
+export async function deadLetterWebhookDeliveryJobIfExhausted(
   deps: WebhookDeliveryWorkerDeps,
-  job: Pick<Job<queue.WebhookDeliveryJobData>, 'data'>,
+  job: Pick<Job<queue.WebhookDeliveryJobData>, 'data' | 'attemptsMade' | 'opts'>,
   err: Error,
 ): Promise<void> {
+  // Dead-letter only once attempts run out, never on the first unrecoverable error.
+  if (job.attemptsMade < (job.opts.attempts ?? 1)) return;
   const work = await integrationsLib.loadWebhookDeliveryWork(deps.db, job.data.deliveryId);
   await integrationsLib.markWebhookDeliveryDeadLettered(deps.db, job.data.deliveryId, err.message);
 
@@ -337,10 +339,6 @@ export function startWebhookDeliveryWorker(
       );
       return result;
     },
-    onTerminalFailure: async (job, err) => {
-      // Dead-letter only once attempts run out, never on the first unrecoverable error.
-      if (job.attemptsMade < (job.opts.attempts ?? 1)) return;
-      await deadLetterWebhookDelivery(deps, job, err);
-    },
+    onTerminalFailure: (job, err) => deadLetterWebhookDeliveryJobIfExhausted(deps, job, err),
   });
 }

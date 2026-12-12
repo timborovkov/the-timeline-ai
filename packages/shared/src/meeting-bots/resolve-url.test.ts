@@ -55,7 +55,9 @@ describe('resolveTranscriptWebhookUrl', () => {
     delete process.env.AUTH_URL;
     process.env.NODE_ENV = 'production';
     resetEnvForTests();
-    expect(resolveTranscriptWebhookUrl()).not.toContain('thetimeline.cc');
+    expect(resolveTranscriptWebhookUrl()).toBe(
+      'http://localhost:3000/api/webhooks/recall/transcript',
+    );
   });
 });
 
