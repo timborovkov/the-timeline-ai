@@ -6,7 +6,7 @@ import { processTeamLifecycle } from '@timeline/shared/team-lifecycle/processor'
 import { eq } from 'drizzle-orm';
 
 import { withE2eDataTransaction } from './cleanup.js';
-import { signIn } from './helpers.js';
+import { setActiveTeam, signIn } from './helpers.js';
 import { E2E_PREFIX, e2eUsers } from './test-data.js';
 
 /** Real sessions and UI actions must hide paused content, restore it intact, and erase it permanently. */
@@ -27,15 +27,7 @@ test('owner requests deletion; operator restores, retries and verifies permanent
   });
   try {
     await signIn(page, e2eUsers.owner.email);
-    await page.context().addCookies([
-      {
-        name: 'tl_active_team',
-        value: teamId,
-        url: new URL('/', page.url()).toString(),
-        httpOnly: true,
-        sameSite: 'Lax',
-      },
-    ]);
+    await setActiveTeam(page, teamId);
     ownerContext = await browser.newContext({
       baseURL,
       storageState: await page.context().storageState(),

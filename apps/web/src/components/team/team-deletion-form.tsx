@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useActionState } from 'react';
 
 import { deleteTeamAction, requestTeamDeletionAction } from '@/app/actions/team-lifecycle';
+import { useHydrated } from '@/hooks/use-hydrated';
 
 export function TeamDeletionForm({
   teamId,
@@ -30,6 +31,8 @@ export function TeamDeletionForm({
     }
     return '';
   }, '');
+  // Before hydration React cannot run this client action and drops the submit silently.
+  const hydrated = useHydrated();
   return (
     <details className="rounded-md border border-danger p-4">
       <summary className="cursor-pointer font-medium text-danger">
@@ -87,7 +90,7 @@ export function TeamDeletionForm({
         )}
         <button
           type="submit"
-          disabled={pending}
+          disabled={pending || !hydrated}
           className="min-h-11 rounded-sm border border-danger px-4 text-sm text-danger"
         >
           {pending
