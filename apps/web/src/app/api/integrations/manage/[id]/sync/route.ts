@@ -49,8 +49,7 @@ export async function POST(
   _req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const { id } = await ctx.params;
-  const got = await withRouteScope({ role: 'admin' });
+  const [{ id }, got] = await Promise.all([ctx.params, withRouteScope({ role: 'admin' })]);
   if (got instanceof Response) return got;
   const { scope, teamId, userId } = got;
   const integration = await scope.integrations.getIntegration(id);

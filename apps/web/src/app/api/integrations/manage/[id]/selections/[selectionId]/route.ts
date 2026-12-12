@@ -15,8 +15,7 @@ export async function PATCH(
   req: Request,
   ctx: { params: Promise<{ id: string; selectionId: string }> },
 ): Promise<Response> {
-  const { id, selectionId } = await ctx.params;
-  const got = await withRouteScope();
+  const [{ id, selectionId }, got] = await Promise.all([ctx.params, withRouteScope()]);
   if (got instanceof Response) return got;
   const parsed = bodySchema.safeParse(await req.json());
   if (!parsed.success) {

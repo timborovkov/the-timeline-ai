@@ -51,8 +51,7 @@ export async function GET(
   req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const { id } = await ctx.params;
-  const got = await withRouteScope();
+  const [{ id }, got] = await Promise.all([ctx.params, withRouteScope()]);
   if (got instanceof Response) return got;
   const { scope } = got;
   const connection = await scope.integrations.getOwnedProviderConnection(id);
@@ -108,8 +107,7 @@ export async function PUT(
   req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const { id } = await ctx.params;
-  const got = await withRouteScope();
+  const [{ id }, got] = await Promise.all([ctx.params, withRouteScope()]);
   if (got instanceof Response) return got;
   const { scope } = got;
   const connection = await scope.integrations.getOwnedProviderConnection(id);
