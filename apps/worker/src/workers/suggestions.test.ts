@@ -9437,7 +9437,7 @@ describe('processSuggestionJob', () => {
     await seedRawEvent(db as never, {
       id: replyId,
       source: 'slack',
-      text: '',
+      text: '\n\t ',
       occurredAt: new Date('2026-05-27T10:01:00.000Z'),
       sourceMetadata: {
         slack_workspace_id: 'T1',
