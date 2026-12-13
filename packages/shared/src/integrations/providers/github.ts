@@ -2268,7 +2268,7 @@ async function syncRepo(
   options: {
     mode: 'backfill' | 'incremental';
     legacyCursor?: RepoCursor;
-    surface?: GithubConversationSurface | 'commits';
+    surface?: GithubRepoSurface;
   },
   budget?: GithubRequestBudget,
 ): Promise<{ failures: GithubSurfaceFailure[]; continuations: SyncContinuation[] }> {
@@ -2289,7 +2289,19 @@ async function syncRepo(
         : [],
     );
   try {
-    if (options.surface === 'commits') {
+    if (options.surface === 'prs') {
+      failures.push(...(await syncPullRequestsSurface(tokens, repo, ctx, legacyCursor, budget)));
+    } else if (options.surface === 'issues') {
+      failures.push(...(await syncIssuesSurface(tokens, repo, ctx, legacyCursor, budget)));
+    } else if (options.surface === 'releases') {
+      failures.push(
+        ...(await syncReleasesSurface(tokens, repo, ctx, legacyCursor, options.mode, budget)),
+      );
+    } else if (options.surface === 'workflow_runs') {
+      failures.push(
+        ...(await syncWorkflowRunsSurface(tokens, repo, ctx, legacyCursor, options.mode, budget)),
+      );
+    } else if (options.surface === 'commits') {
       failures.push(...(await syncCommitsSurface(tokens, repo, ctx, legacyCursor, budget)));
     } else if (options.surface === 'issue_comments') {
       conversations.push(await syncIssueCommentsSurface(tokens, repo, ctx, legacyCursor, budget));
@@ -2542,10 +2554,36 @@ type GithubConversationCursorKey = 'issue_comments_since' | 'pr_review_comments_
 type GithubConversationContinuationKey =
   'issue_comments_continuation' | 'pr_review_comments_continuation';
 
-function githubConversationSurface(
-  value: string | undefined,
-): GithubConversationSurface | undefined {
-  return value === 'issue_comments' || value === 'pr_review_comments' ? value : undefined;
+const GITHUB_REPO_SURFACES: readonly GithubRepoSurface[] = [
+  'prs',
+  'issues',
+  'issue_comments',
+  'pr_review_comments',
+  'releases',
+  'commits',
+  'workflow_runs',
+];
+
+function githubRepoSurface(value: string | undefined): GithubRepoSurface | undefined {
+  return GITHUB_REPO_SURFACES.find((surface) => surface === value);
+}
+
+/**
+ * The repo surface a webhook payload's event type changes. GitHub's event name
+ * only travels in a header, so infer it from the payload's own resource keys.
+ * Unknown shapes return undefined and keep the all-surface catch-up.
+ */
+function githubWebhookSurface(record: Record<string, unknown>): GithubRepoSurface | undefined {
+  if (record.workflow_run || record.workflow_job) return 'workflow_runs';
+  if (record.release) return 'releases';
+  if (record.pull_request) {
+    // pull_request_review_comment carries `comment`; pull_request_review carries
+    // `review` and is polled with its PR.
+    return record.comment && !record.review ? 'pr_review_comments' : 'prs';
+  }
+  if (record.issue) return record.comment ? 'issue_comments' : 'issues';
+  if (Array.isArray(record.commits)) return 'commits';
+  return undefined;
 }
 
 function githubConversationContinuation(
@@ -3463,11 +3501,7 @@ export const githubProvider: OAuthIntegrationProvider = {
     const failures: GithubSurfaceFailure[] = [];
     const continuations: SyncContinuation[] = [];
     const targetSurface =
-      target?.resourceType === 'github.repo'
-        ? target.surface === 'commits'
-          ? 'commits'
-          : githubConversationSurface(target.surface)
-        : undefined;
+      target?.resourceType === 'github.repo' ? githubRepoSurface(target.surface) : undefined;
     const logContext = {
       integrationId: integration.id,
       installationId: fresh.github_installation_id,
@@ -3518,6 +3552,7 @@ export const githubProvider: OAuthIntegrationProvider = {
     const events = githubWebhookEvents(payload);
     const record = recordValue(payload);
     const repo = record ? repoFromWebhookPayload(record) : null;
+    const surface = record ? githubWebhookSurface(record) : undefined;
     return {
       events,
       syncTasks: repo
@@ -3528,6 +3563,7 @@ export const githubProvider: OAuthIntegrationProvider = {
               triggeredBy: 'webhook' as const,
               resourceType: 'github.repo',
               externalId: repo,
+              ...(surface ? { surface } : {}),
               reason: 'github_repo_webhook',
             },
           ]

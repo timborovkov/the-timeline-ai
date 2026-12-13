@@ -1609,6 +1609,62 @@ describe('processSuggestionJob', () => {
     });
   });
 
+  it('routes communication-class integration events to LLM proposals but keeps pulse and private rows out', async () => {
+    const communicationId = '99999999-4444-4444-8444-444444444460';
+    const pulseId = '99999999-4444-4444-8444-444444444461';
+    const privateId = '99999999-4444-4444-8444-444444444462';
+    const meetingNote = 'Granola notes: Priya will send the vendor contract to legal by Friday.';
+    await seedRawEvent(db as never, {
+      id: communicationId,
+      source: 'integration',
+      text: meetingNote,
+      sourceMetadata: { provider: 'granola', signal_class: 'communication' },
+    });
+    await seedRawEvent(db as never, {
+      id: pulseId,
+      source: 'integration',
+      text: 'Drive file renamed: Vendor contract v3',
+      sourceMetadata: { provider: 'google_drive', signal_class: 'pulse' },
+    });
+    await seedRawEvent(db as never, {
+      id: privateId,
+      source: 'integration',
+      text: meetingNote,
+      visibility: 'private',
+      sourceMetadata: { provider: 'granola', signal_class: 'communication' },
+    });
+    const chat = emptyModel();
+
+    for (const rawEventId of [pulseId, privateId]) {
+      await processSuggestionJob(
+        { db: db as never },
+        { rawEventId, teamId: TEAM_ID },
+        { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      );
+    }
+    expect(chat).not.toHaveBeenCalled();
+
+    await processSuggestionJob(
+      { db: db as never },
+      { rawEventId: communicationId, teamId: TEAM_ID },
+      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+    );
+    expect(chat).toHaveBeenCalled();
+    expect(String(chat.mock.calls[0]?.[0]?.prompt ?? '')).toContain('vendor contract to legal');
+
+    const rows = await db
+      .select({ id: rawEvents.id, sourceMetadata: rawEvents.sourceMetadata })
+      .from(rawEvents);
+    const metadataFor = (id: string) => rows.find((row) => row.id === id)?.sourceMetadata;
+    expect(metadataFor(pulseId)).toMatchObject({
+      suggestions_skipped_reason: 'integration_pulse_source',
+    });
+    expect(metadataFor(privateId)).toMatchObject({
+      suggestions_skipped_reason: 'visibility=private',
+    });
+    expect(metadataFor(communicationId)).not.toHaveProperty('suggestions_skipped_reason');
+  });
+
   it('skips queued ingest webhook proposals when the source setting is disabled before processing', async () => {
     const webhookId = '99999999-1111-4111-8111-111111111111';
     const rawEventId = '99999999-2222-4222-8222-222222222222';
@@ -9106,7 +9162,7 @@ describe('processSuggestionJob', () => {
     expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
   });
 
-  it('supersedes a Slack channel review after an unthreaded message advances the anchor', async () => {
+  it('keeps a Slack channel review when an unrelated top-level message is still unreviewed', async () => {
     const rootId = '6d3be99a-ee4e-5282-adcb-ddfa2dfa21d3';
     const unthreadedId = '22ecc294-de83-5fe0-ad00-3de694a0110e';
     const replyId = 'd4516481-a15e-5a6f-9f27-86ea42f83a14';
@@ -9160,41 +9216,20 @@ describe('processSuggestionJob', () => {
       review.conversationKey.endsWith(':C5:thread:1716810000.000100'),
     );
     expect(channelReview).toMatchObject({
-      status: 'completed',
+      status: 'pending',
       lastRawEventId: unthreadedId,
     });
-    expect(channelReview?.metadata).toMatchObject({
-      review_outcome: 'superseded_by_thread_review',
-      superseded_by_conversation_key: threadReview?.conversationKey,
-    });
+    expect(channelReview?.metadata).not.toHaveProperty('review_outcome');
     expect(threadReview).toMatchObject({
       status: 'pending',
       lastRawEventId: replyId,
     });
 
-    const chat = vi.fn().mockResolvedValue({
-      model: MODEL_ID,
-      object: {
-        bundles: [
-          {
-            title: 'Draft weekly recap',
-            summary: 'Should not be created by the superseded channel review.',
-            reason: 'The moved channel anchor looked actionable.',
-            confidence: 'high',
-            quote: 'Alex should draft the weekly recap.',
-            items: [
-              {
-                operation: 'create',
-                targetKind: 'task',
-                title: 'Draft weekly recap',
-                proposedPayload: { canonicalName: 'Draft weekly recap' },
-              },
-            ],
-          },
-        ],
-      },
-    });
-
+    await db
+      .update(conversationReviews)
+      .set({ quietUntil: new Date('2026-05-27T09:00:00.000Z') })
+      .where(eq(conversationReviews.id, channelReview?.id ?? ''));
+    const chat = emptyModel();
     await processSuggestionJob(
       { db: db as never },
       {
@@ -9205,16 +9240,26 @@ describe('processSuggestionJob', () => {
       { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
     );
 
-    expect(chat).not.toHaveBeenCalled();
-    expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
+    expect(chat).toHaveBeenCalled();
+    expect(String(chat.mock.calls[0]?.[0]?.prompt ?? '')).toContain(
+      'Alex should draft the weekly recap',
+    );
+    const [reviewed] = await db
+      .select()
+      .from(conversationReviews)
+      .where(eq(conversationReviews.id, channelReview?.id ?? ''));
+    expect(reviewed).toMatchObject({
+      status: 'completed',
+      reviewedThroughRawEventId: unthreadedId,
+    });
+    expect(reviewed?.metadata).toMatchObject({ review_outcome: 'no_action' });
   });
 
-  it('does not reopen a Slack channel review after a thread review superseded it', async () => {
+  it('reviews a later top-level Slack message after a thread review superseded the channel', async () => {
     const rootId = 'ed5fba9b-9448-5cd3-af65-f2dca391dbee';
+    const replyId = '0f6a43d2-6f0e-5b56-9a51-2b3c3c4f7a10';
     const laterId = 'fd56c746-6d6b-5a14-a6da-c2ac623a2c1c';
-    const reviewId = 'd4d5b4ff-cea2-535d-b578-26c07a1ddfc7';
     const channelKey = `slack:${TEAM_ID}:T1:C6`;
-    const threadKey = `slack:${TEAM_ID}:T1:C6:thread:1716810000.000100`;
     const enqueueSuggestionJob = vi.fn().mockResolvedValue(undefined);
     await seedRawEvent(db as never, {
       id: rootId,
@@ -9228,14 +9273,101 @@ describe('processSuggestionJob', () => {
       },
     });
     await seedRawEvent(db as never, {
+      id: replyId,
+      source: 'slack',
+      text: 'Actually wait for legal before sending anything.',
+      occurredAt: new Date('2026-05-27T10:02:00.000Z'),
+      sourceMetadata: {
+        slack_workspace_id: 'T1',
+        slack_channel_id: 'C6',
+        slack_message_ts: '1716810120.000200',
+        slack_thread_ts: '1716810000.000100',
+      },
+    });
+    await seedRawEvent(db as never, {
       id: laterId,
       source: 'slack',
-      text: 'Separate channel note after the thread moved proposal review.',
+      text: 'Separately, Jordan will book the offsite venue next week.',
       occurredAt: new Date('2026-05-27T10:05:00.000Z'),
       sourceMetadata: {
         slack_workspace_id: 'T1',
         slack_channel_id: 'C6',
         slack_message_ts: '1716810300.000200',
+      },
+    });
+
+    for (const rawEventId of [rootId, replyId]) {
+      await processSuggestionJob(
+        { db: db as never },
+        { rawEventId, teamId: TEAM_ID },
+        { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+      );
+    }
+    const channelReviewFor = async () =>
+      (await db.select().from(conversationReviews)).find(
+        (review) => review.conversationKey === channelKey,
+      );
+    expect((await channelReviewFor())?.metadata).toMatchObject({
+      review_outcome: 'superseded_by_thread_review',
+    });
+
+    enqueueSuggestionJob.mockClear();
+    await processSuggestionJob(
+      { db: db as never },
+      { rawEventId: laterId, teamId: TEAM_ID },
+      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+    );
+
+    const reopened = await channelReviewFor();
+    expect(reopened).toMatchObject({ status: 'pending', lastRawEventId: laterId });
+    expect(reopened?.metadata).not.toHaveProperty('review_outcome');
+    expect(enqueueSuggestionJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scope: 'conversation_review',
+        conversationReviewId: reopened?.id,
+      }),
+      expect.anything(),
+    );
+
+    await db
+      .update(conversationReviews)
+      .set({ quietUntil: new Date('2026-05-27T09:00:00.000Z') })
+      .where(eq(conversationReviews.id, reopened?.id ?? ''));
+    const chat = emptyModel();
+    await processSuggestionJob(
+      { db: db as never },
+      {
+        scope: 'conversation_review',
+        conversationReviewId: reopened?.id ?? '00000000-0000-0000-0000-000000000000',
+        teamId: TEAM_ID,
+      },
+      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+    );
+
+    expect(chat).toHaveBeenCalled();
+    expect(String(chat.mock.calls[0]?.[0]?.prompt ?? '')).toContain(
+      'Jordan will book the offsite venue',
+    );
+    expect(await channelReviewFor()).toMatchObject({
+      status: 'completed',
+      reviewedThroughRawEventId: laterId,
+    });
+  });
+
+  it('does not reopen a superseded Slack channel review for a replayed parent anchor', async () => {
+    const rootId = '3c1b7f4e-0d5a-5f8e-9b2c-7a6d5e4f3a21';
+    const reviewId = 'd4d5b4ff-cea2-535d-b578-26c07a1ddfc7';
+    const channelKey = `slack:${TEAM_ID}:T1:C7`;
+    const enqueueSuggestionJob = vi.fn().mockResolvedValue(undefined);
+    await seedRawEvent(db as never, {
+      id: rootId,
+      source: 'slack',
+      text: 'Sarah can send the Acme deck Friday.',
+      occurredAt: new Date('2026-05-27T10:00:00.000Z'),
+      sourceMetadata: {
+        slack_workspace_id: 'T1',
+        slack_channel_id: 'C7',
+        slack_message_ts: '1716810000.000100',
       },
     });
     await seedConversationReview(db as never, {
@@ -9245,13 +9377,13 @@ describe('processSuggestionJob', () => {
       status: 'completed',
       metadata: {
         review_outcome: 'superseded_by_thread_review',
-        superseded_by_conversation_key: threadKey,
+        superseded_by_conversation_key: `${channelKey}:thread:1716810000.000100`,
       },
     });
 
     await processSuggestionJob(
       { db: db as never },
-      { rawEventId: laterId, teamId: TEAM_ID },
+      { rawEventId: rootId, teamId: TEAM_ID },
       { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
     );
 
@@ -9259,14 +9391,8 @@ describe('processSuggestionJob', () => {
       .select()
       .from(conversationReviews)
       .where(eq(conversationReviews.id, reviewId));
-    expect(review).toMatchObject({
-      status: 'completed',
-      lastRawEventId: rootId,
-    });
-    expect(review?.metadata).toMatchObject({
-      review_outcome: 'superseded_by_thread_review',
-      superseded_by_conversation_key: threadKey,
-    });
+    expect(review).toMatchObject({ status: 'completed', lastRawEventId: rootId });
+    expect(review?.metadata).toMatchObject({ review_outcome: 'superseded_by_thread_review' });
     expect(enqueueSuggestionJob).not.toHaveBeenCalled();
   });
 

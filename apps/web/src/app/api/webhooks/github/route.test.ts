@@ -73,6 +73,8 @@ await vi.mock(
 );
 
 const { createHmac } = await import('node:crypto');
+const rateLimitModule = await import('@timeline/shared/rate-limit');
+const checkRateLimitMock = rateLimitModule.checkRateLimit as unknown as ReturnType<typeof vi.fn>;
 const { resetEnvForTests } = await import('@timeline/shared/env');
 
 const { POST } = await import('./route.js');
@@ -207,6 +209,26 @@ describe('POST /api/webhooks/github', () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ ok: true, reason: 'enqueue_failed' });
     expect(fakes.recordWebhookDeliveryTargets).toHaveBeenCalled();
+    expect(fakes.enqueueWebhookDeliveryJob).not.toHaveBeenCalled();
+  });
+
+  it('returns 429 with Retry-After when the hook target is rate limited', async () => {
+    checkRateLimitMock.mockResolvedValueOnce({ ok: false, retryAfterMs: 2_500, remaining: 0 });
+    const request = signedRequest({ action: 'opened', repository: { full_name: 'acme/app' } });
+    request.headers.set('x-github-hook-installation-target-id', '123456');
+    request.headers.set('x-github-hook-installation-target-type', 'repository');
+
+    const response = await POST(request);
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('3');
+    await expect(response.json()).resolves.toMatchObject({ reason: 'rate_limited' });
+    expect(checkRateLimitMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: rateLimitModule.rateLimitKey('integration', 'github_target', 'repository:123456'),
+      }),
+    );
+    expect(fakes.recordWebhookDeliveryTargets).not.toHaveBeenCalled();
     expect(fakes.enqueueWebhookDeliveryJob).not.toHaveBeenCalled();
   });
 

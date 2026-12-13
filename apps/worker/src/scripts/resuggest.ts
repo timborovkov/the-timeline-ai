@@ -91,22 +91,31 @@ function isNewer(a: Candidate, b: Candidate): boolean {
 }
 
 function recoverableAnchorCondition(candidate: ConversationCandidate): SQL {
-  return sql`COALESCE(${conversationReviews.metadata} ->> 'review_outcome', '') <> 'superseded_by_thread_review'
-    AND (
-      COALESCE(
-        (SELECT ${rawEvents.occurredAt} FROM ${rawEvents} WHERE ${rawEvents.id} = ${conversationReviews.lastRawEventId}),
-        (${conversationReviews.metadata} ->> 'last_anchor_occurred_at')::timestamptz
-      ) IS NULL OR (
-        COALESCE(
-          (SELECT ${rawEvents.occurredAt} FROM ${rawEvents} WHERE ${rawEvents.id} = ${conversationReviews.lastRawEventId}),
-          (${conversationReviews.metadata} ->> 'last_anchor_occurred_at')::timestamptz
-        ),
-        COALESCE(
-          ${conversationReviews.lastRawEventId},
-          (${conversationReviews.metadata} ->> 'last_anchor_raw_event_id')::uuid
-        )
-      ) <= (${candidate.occurredAt.toISOString()}::timestamptz, ${candidate.id}::uuid)
-    )`;
+  const anchor = sql`(
+    COALESCE(
+      (SELECT ${rawEvents.occurredAt} FROM ${rawEvents} WHERE ${rawEvents.id} = ${conversationReviews.lastRawEventId}),
+      (${conversationReviews.metadata} ->> 'last_anchor_occurred_at')::timestamptz
+    ),
+    COALESCE(
+      ${conversationReviews.lastRawEventId},
+      (${conversationReviews.metadata} ->> 'last_anchor_raw_event_id')::uuid
+    )
+  )`;
+  const candidateKey = sql`(${candidate.occurredAt.toISOString()}::timestamptz, ${candidate.id}::uuid)`;
+  // A thread-review supersession covers only its own parent anchor: re-running
+  // that anchor would duplicate the thread review, but a newer top-level
+  // message in the channel must stay recoverable.
+  return sql`(
+    COALESCE(
+      (SELECT ${rawEvents.occurredAt} FROM ${rawEvents} WHERE ${rawEvents.id} = ${conversationReviews.lastRawEventId}),
+      (${conversationReviews.metadata} ->> 'last_anchor_occurred_at')::timestamptz
+    ) IS NULL
+    OR (
+      COALESCE(${conversationReviews.metadata} ->> 'review_outcome', '') <> 'superseded_by_thread_review'
+      AND ${anchor} <= ${candidateKey}
+    )
+    OR ${anchor} < ${candidateKey}
+  )`;
 }
 
 async function recoverConversationReview(
@@ -157,7 +166,7 @@ async function recoverConversationReview(
         reviewedThroughRawEventId: null,
         reviewedThroughOccurredAt: null,
         quietUntil: args.requestedAt,
-        metadata: sql`${conversationReviews.metadata} || ${JSON.stringify(anchorMetadata)}::jsonb`,
+        metadata: sql`(${conversationReviews.metadata} - 'review_outcome' - 'superseded_by_conversation_key') || ${JSON.stringify(anchorMetadata)}::jsonb`,
         updatedAt: args.requestedAt,
       },
       setWhere: recoverableAnchorCondition(candidate),
