@@ -907,7 +907,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         and(eq(rawEvents.id, associationRawEventId), eq(rawEvents.teamId, teamId)),
       )
       .where(memberWhere)
-      .as('artifact_cluster_members');
+      .as('cluster_member_rows');
     const ranked = db
       .select({
         clusterId: deduped.clusterId,
@@ -930,7 +930,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
       })
       .from(deduped)
       .where(eq(deduped.dedupeRank, 1))
-      .as('ranked_artifact_cluster_members');
+      .as('ranked_cluster_member_rows');
     const rows = await db
       .select({
         clusterId: ranked.clusterId,
