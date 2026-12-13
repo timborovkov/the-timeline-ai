@@ -53,7 +53,6 @@ import { createBillingScope } from '#src/billing/scope.js';
 import { createBoardScope } from '#src/boards/index.js';
 import { createBoardQualificationScope } from '#src/boards/qualification.js';
 import { createCalendarScope } from '#src/calendar/scope.js';
-import { calendarEventDetailsVisibleToUser } from '#src/calendar/visibility.js';
 import { createConversationSurfaceScope } from '#src/conversation-surfaces/scope.js';
 import { sourceMetadataWithConversationArtifacts } from '#src/conversational/contact-artifacts.js';
 import { reconcileLinkArtifactsForRawEvent } from '#src/conversational/link-artifacts.js';
@@ -2836,8 +2835,8 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         const accessibleEvents = await getEventsByIdsImpl(orderedEventIds);
         // A calendar creator keeps access to an event shared only with others
         // (calendar visibility admits the creator; the linked raw events list
-        // just the recipients). Admit those raw events through the calendar
-        // row's own check, never for other restricted sources.
+        // just the recipients). Admit only the creator here: the calendar row's
+        // broader team branch must not override a narrower raw-event audience.
         const hydratedIds = new Set(accessibleEvents.map((event) => event.id));
         const calendarOnlyEventIds = orderedEventIds.filter(
           (eventId) => !hydratedIds.has(eventId) && calendarEventIdsByEvent.has(eventId),
@@ -2861,7 +2860,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
                     AND ${calendarEvents.deletedAt} IS NULL
                     AND (${calendarEvents.startAtRawEventId} = ${rawEvents.id}
                       OR ${calendarEvents.scheduledRawEventId} = ${rawEvents.id})
-                    AND ${calendarEventDetailsVisibleToUser(userId)}
+                    AND ${calendarEvents.createdByUserId} = ${userId}::uuid
                 )`,
               ),
             );

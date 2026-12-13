@@ -314,6 +314,16 @@ describe('workspace follow-through', () => {
       visibility: 'private',
       visibilityOwnerUserId: MEMBER,
     });
+    // A note still awaiting accepted-source admission is not repaired: repair
+    // would embed it before billing admits the source.
+    await db.insert(rawEvents).values({
+      teamId: TEAM,
+      source: 'web',
+      contentText: 'Owner deferred private note',
+      visibility: 'private',
+      visibilityOwnerUserId: OWNER,
+      sourceMetadata: { billing_enrichment_deferred: true },
+    });
     const scope = withTeam(db, TEAM, OWNER).sourceHealth;
     expect((await scope.read()).sources).toMatchObject([{ key: 'web', total: 1, indexed: 0 }]);
     expect(await scope.indexJobs('source', 'web')).toEqual([
