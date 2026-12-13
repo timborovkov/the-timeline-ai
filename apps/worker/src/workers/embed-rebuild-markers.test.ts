@@ -1,6 +1,7 @@
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
+import { unfinishedTargetCollectionJobs } from '#src/scripts/reembed-pages.js';
 import {
   incompleteRebuilds,
   markRebuildComplete,
@@ -11,6 +12,7 @@ import {
 } from '#src/workers/embed-rebuild-markers.js';
 
 const TEAM = '40000000-0000-4000-8000-000000000001';
+const neverDeferred = () => Promise.reject(new Error('unexpected deferral'));
 
 function memoryStore(): RebuildMarkerStore {
   const sets = new Map<string, Set<string>>();
@@ -70,14 +72,20 @@ describe('embed rebuild markers', () => {
     };
 
     await expect(
-      trackRebuild(store, 'events_v2', data, () => Promise.reject(new Error('qdrant down'))),
+      trackRebuild(
+        store,
+        'events_v2',
+        data,
+        () => Promise.reject(new Error('qdrant down')),
+        neverDeferred,
+      ),
     ).rejects.toThrow('qdrant down');
     // No terminal-failure hook ran, yet the gate still sees the source.
     await expect(incompleteRebuilds(store, 'events_v2', TEAM)).resolves.toMatchObject({ count: 1 });
 
-    await expect(trackRebuild(store, 'events_v2', data, () => Promise.resolve('ok'))).resolves.toBe(
-      'ok',
-    );
+    await expect(
+      trackRebuild(store, 'events_v2', data, () => Promise.resolve('ok'), neverDeferred),
+    ).resolves.toBe('ok');
     await expect(incompleteRebuilds(store, 'events_v2', TEAM)).resolves.toMatchObject({ count: 0 });
   });
 
@@ -90,10 +98,16 @@ describe('embed rebuild markers', () => {
       targetCollection: 'events_v2',
     };
 
-    await trackRebuild(store, 'events_v2', data, (handOff) => {
-      handOff();
-      return Promise.resolve();
-    });
+    await trackRebuild(
+      store,
+      'events_v2',
+      data,
+      (handOff) => {
+        handOff();
+        return Promise.resolve();
+      },
+      neverDeferred,
+    );
     // The continuation has not run, so the source is still incomplete.
     await expect(incompleteRebuilds(store, 'events_v2', TEAM)).resolves.toMatchObject({ count: 1 });
 
@@ -102,25 +116,55 @@ describe('embed rebuild markers', () => {
       'events_v2',
       { ...data, embeddingStartChunk: 16, embeddingSourceHash: 'hash' },
       () => Promise.resolve(),
+      neverDeferred,
     );
     await expect(incompleteRebuilds(store, 'events_v2', TEAM)).resolves.toMatchObject({ count: 0 });
   });
 
-  it('does not run a rebuild job whose mark cannot be written', async () => {
-    const store = { ...memoryStore(), sadd: () => Promise.reject(new Error('redis down')) };
-    let ran = false;
-    await expect(
-      trackRebuild(
-        store,
-        'events_v2',
-        { scope: 'raw_event', teamId: TEAM, rawEventId: 'raw-1', targetCollection: 'events_v2' },
-        () => {
-          ran = true;
-          return Promise.resolve();
-        },
-      ),
-    ).rejects.toThrow('redis down');
-    expect(ran).toBe(false);
+  it('keeps the gate closed when a rebuild job cannot write its mark', async () => {
+    const store = memoryStore();
+    const redisUp = { value: false };
+    const unreliable: RebuildMarkerStore = {
+      ...store,
+      sadd: (key, member) =>
+        redisUp.value ? store.sadd(key, member) : Promise.reject(new Error('redis down')),
+    };
+    const data = {
+      scope: 'calendar_event' as const,
+      teamId: TEAM,
+      calendarEventId: 'cal-1',
+      targetCollection: 'events_v2',
+    };
+    // The queue as the gate reads it; an earlier rebuild already left a point
+    // for cal-1 in events_v2, so only these two signals can hold the gate.
+    let state: 'active' | 'delayed' | 'failed' = 'active';
+    const queue = {
+      getJobs: (types: string[]) => Promise.resolve(types.includes(state) ? [{ data }] : []),
+    };
+    const gateOpen = async () =>
+      (await unfinishedTargetCollectionJobs(queue, TEAM, 'events_v2')) === 0 &&
+      (await incompleteRebuilds(store, 'events_v2', TEAM)).count === 0;
+    const failingRun = () => Promise.reject(new Error('embedding provider down'));
+    const defer = () => {
+      state = 'delayed';
+      return Promise.resolve('deferred');
+    };
+
+    // Redis rejects the mark: the job is deferred, not failed, and does no work.
+    await expect(trackRebuild(unreliable, 'events_v2', data, failingRun, defer)).resolves.toBe(
+      'deferred',
+    );
+    expect(state).toBe('delayed');
+    expect(await gateOpen()).toBe(false);
+
+    // Redis recovers; the retry marks, then fails for good and leaves the queue.
+    redisUp.value = true;
+    state = 'active';
+    await expect(trackRebuild(unreliable, 'events_v2', data, failingRun, defer)).rejects.toThrow(
+      'embedding provider down',
+    );
+    state = 'failed';
+    expect(await gateOpen()).toBe(false);
   });
 
   it('treats only a non-active target as a rebuild collection', () => {

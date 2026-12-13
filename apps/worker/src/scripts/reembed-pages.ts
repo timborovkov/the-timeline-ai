@@ -355,8 +355,8 @@ const JOB_PAGE = 1000;
 
 /**
  * Rebuild jobs for one team and target collection still queued or running.
- * Failures are read from the durable rebuild-failure record instead: BullMQ
- * drops failed jobs after a day, which a long rebuild can outlast.
+ * Failures are read from the rebuild markers instead: BullMQ drops failed jobs
+ * after a day, which a long rebuild can outlast.
  */
 export async function unfinishedTargetCollectionJobs(
   queue: EmbedJobsLike,
