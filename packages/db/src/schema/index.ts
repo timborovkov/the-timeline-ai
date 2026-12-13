@@ -43,6 +43,7 @@ export * from '#src/schema/diagnostic-reports.js';
 export * from '#src/schema/support.js';
 export * from '#src/schema/messaging.js';
 export * from '#src/schema/timeline-moment-presentations.js';
+export * from '#src/schema/timeline-moments.js';
 export * from '#src/schema/task-category-assignments.js';
 export * from '#src/schema/pins.js';
 export * from '#src/schema/billing.js';

@@ -2608,5 +2608,8 @@
   },
   "apps/web/src/lib/timeline-captured-files.test.ts": {
     "group": "unit"
+  },
+  "packages/shared/src/timeline-moments/materialize.test.ts": {
+    "group": "db"
   }
 }

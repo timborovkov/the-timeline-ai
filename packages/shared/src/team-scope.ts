@@ -565,8 +565,13 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     listIntegrationSearchEventIds: listIntegrationSearchEventIdsImpl,
     listSourceFacets,
     listEventsForMomentLookup,
-    listEventsForMomentLookups,
-    listTeamEventsForMomentLookup,
+    listMomentsPage,
+    getMomentsByPublicIds,
+    teamMomentPublicIdsExisting,
+    getMoment,
+    getMomentForEvent,
+    listMomentEvents,
+    listMomentsForEvents,
   } = createTimelineReadScope({ db, teamId, userId, ensureMember, senderFilterCondition });
   function displayNameForVisibleArtifactEvidence(row: {
     artifactType: EntityType;
@@ -1616,9 +1621,8 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     db,
     scope: core,
     calendar: calendarScope,
-    listEventsForMomentLookups,
-    listTeamEventsForMomentLookup,
-    getTimezone: async () => (await calendarScope.getCalendarSettings()).defaultTimezone,
+    getMomentsByPublicIds,
+    teamMomentPublicIdsExisting,
   });
 
   const guardedScope = {
@@ -2020,6 +2024,13 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
       listSourceFacets,
 
       listEventsForMomentLookup,
+
+      listMomentsPage,
+      getMomentsByPublicIds,
+      getMoment,
+      getMomentForEvent,
+      listMomentEvents,
+      listMomentsForEvents,
 
       listMomentPresentations: listTimelineMomentPresentations,
 

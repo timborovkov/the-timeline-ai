@@ -975,6 +975,54 @@ describe('githubProvider.handleWebhook', () => {
     expect(edited?.contentText).toContain('fixed notes');
   });
 
+  it('stores only completed workflow runs and records the run, workflow and triggering PRs', async () => {
+    const integration = { id: 'integration-1', teamId: 'team-1' } as never;
+    const handle = githubProvider.handleWebhook?.bind(githubProvider);
+    if (!handle) throw new Error('no handleWebhook');
+    const eventsFor = async (run: Record<string, unknown>) => {
+      const result = await handle({
+        integration,
+        payload: {
+          repository: { id: 1, full_name: 'acme/app', name: 'app', private: false },
+          action: run.status === 'completed' ? 'completed' : 'in_progress',
+          workflow_run: {
+            id: 21,
+            name: 'Nightly E2E',
+            workflow_id: 4,
+            run_number: 310,
+            run_attempt: 1,
+            html_url: 'https://github.com/acme/app/actions/runs/21',
+            created_at: '2026-06-25T13:00:00Z',
+            updated_at: '2026-06-25T13:05:00Z',
+            head_branch: 'feature/auth',
+            head_sha: 'sha-021',
+            event: 'pull_request',
+            actor: { login: 'alice' },
+            pull_requests: [{ number: 42 }, { number: 42 }],
+            ...run,
+          },
+        },
+      });
+      return Array.isArray(result) ? result : result.events;
+    };
+
+    await expect(eventsFor({ status: 'queued', conclusion: null })).resolves.toEqual([]);
+    await expect(eventsFor({ status: 'in_progress', conclusion: null })).resolves.toEqual([]);
+    const completed = await eventsFor({ status: 'completed', conclusion: 'failure' });
+    expect(completed).toHaveLength(1);
+    expect(completed[0]?.extra).toMatchObject({
+      github: {
+        type: 'workflow_run',
+        workflow_name: 'Nightly E2E',
+        conclusion: 'failure',
+        run_number: 310,
+        run_attempt: 1,
+        head_branch: 'feature/auth',
+        pull_requests: [42],
+      },
+    });
+  });
+
   it('mints a new workflow-run dedup key for each run_attempt with the same conclusion', async () => {
     const integration = { id: 'integration-1', teamId: 'team-1' } as never;
     const handle = githubProvider.handleWebhook?.bind(githubProvider);

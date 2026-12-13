@@ -963,6 +963,8 @@ interface GhWorkflowRun {
   created_at: string;
   updated_at: string;
   actor: { login: string } | null;
+  /** PRs whose head triggered the run; empty for pushes to the default branch and schedules. */
+  pull_requests?: { number: number }[] | undefined;
 }
 
 interface RepoCursor {
@@ -1914,9 +1916,28 @@ function commitToEvent(repo: string, commit: GhCommit): IntegrationEvent {
   };
 }
 
+/**
+ * Only a finished run is evidence: queued and in-progress deliveries would turn
+ * one run into several stored, billed and embedded events.
+ */
+export function isCompletedWorkflowRun(run: Pick<GhWorkflowRun, 'status' | 'conclusion'>): boolean {
+  return run.status === 'completed' || run.conclusion !== null;
+}
+
+function workflowRunPullRequestNumbers(run: GhWorkflowRun): number[] {
+  return [
+    ...new Set(
+      (run.pull_requests ?? [])
+        .map((pr) => pr.number)
+        .filter((value) => Number.isInteger(value) && value > 0),
+    ),
+  ].sort((a, b) => a - b);
+}
+
 function workflowRunToEvent(repo: string, run: GhWorkflowRun): IntegrationEvent {
   const lifecycle = run.conclusion ?? run.status ?? 'updated';
   const attempt = Number.isFinite(run.run_attempt) && run.run_attempt > 0 ? run.run_attempt : 1;
+  const workflowName = run.name ?? String(run.workflow_id);
   return githubEnvelope({
     dedupKey: `github:workflow_run:${String(run.id)}:${lifecycle}:${String(attempt)}`,
     provider: 'github',
@@ -1927,7 +1948,7 @@ function workflowRunToEvent(repo: string, run: GhWorkflowRun): IntegrationEvent 
       : `workflow_run.${run.status ?? 'updated'}`,
     occurredAt: new Date(run.updated_at),
     actor: run.actor ? { externalId: run.actor.login, name: run.actor.login } : null,
-    contentText: `GitHub workflow "${run.name ?? String(run.workflow_id)}" #${String(run.run_number)} attempt ${String(attempt)} on ${repo} ${run.conclusion ?? run.status ?? 'updated'}`,
+    contentText: `GitHub workflow "${workflowName}" #${String(run.run_number)} attempt ${String(attempt)} on ${repo} ${run.conclusion ?? run.status ?? 'updated'}`,
     extra: {
       github: {
         type: 'workflow_run',
@@ -1935,10 +1956,13 @@ function workflowRunToEvent(repo: string, run: GhWorkflowRun): IntegrationEvent 
         url: run.html_url,
         status: run.status,
         conclusion: run.conclusion,
+        workflow_name: workflowName,
+        run_number: run.run_number,
         run_attempt: attempt,
         head_branch: run.head_branch,
         head_sha: run.head_sha,
         event: run.event,
+        pull_requests: workflowRunPullRequestNumbers(run),
       },
     },
   });
@@ -2153,6 +2177,12 @@ function ghWorkflowRunFromWebhook(record: Record<string, unknown>): GhWorkflowRu
     created_at: stringValue(record.created_at) ?? updatedAt,
     updated_at: updatedAt,
     actor: userValue(record.actor),
+    pull_requests: Array.isArray(record.pull_requests)
+      ? record.pull_requests.flatMap((pr) => {
+          const number = numberValue(recordValue(pr)?.number);
+          return number ? [{ number }] : [];
+        })
+      : [],
   };
 }
 
@@ -2243,7 +2273,7 @@ function githubWebhookEvents(payload: unknown): IntegrationEvent[] {
   }
   if (workflowRun) {
     const event = ghWorkflowRunFromWebhook(workflowRun);
-    if (event) events.push(workflowRunToEvent(repo, event));
+    if (event && isCompletedWorkflowRun(event)) events.push(workflowRunToEvent(repo, event));
   }
   const commits = Array.isArray(record.commits) ? record.commits : [];
   for (const commit of commits) {
@@ -3166,7 +3196,11 @@ async function syncWorkflowRunsSurface(
         (r) => Date.parse(r.updated_at) > Date.parse(workflowRunsSince),
       );
       if (filtered.length > 0) {
-        await ctx.writeEvents(filtered.map((r) => workflowRunToEvent(repo, r)));
+        // The cursor still advances past an unfinished run: completion bumps
+        // `updated_at`, so the next poll sees it again.
+        const completed = filtered.filter(isCompletedWorkflowRun);
+        if (completed.length > 0)
+          await ctx.writeEvents(completed.map((r) => workflowRunToEvent(repo, r)));
         for (const r of filtered) {
           next.workflow_runs_since = maxIso(next.workflow_runs_since, r.updated_at);
           next.since = maxIso(next.since, r.updated_at);

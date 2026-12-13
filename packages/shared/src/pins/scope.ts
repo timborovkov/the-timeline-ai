@@ -20,12 +20,8 @@ import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import { childLogger } from '#src/logger.js';
 import { meetingVisibleToUser, savedMeetingVisibleToUser } from '#src/meetings/visibility.js';
 import type { TeamScopeCore } from '#src/team-scope-core.js';
-import {
-  buildTimelineMoments,
-  timelineMomentAnchorId,
-  timelineMomentLookupPlan,
-} from '#src/timeline-moments/index.js';
-import type { TimelineMomentEvent } from '#src/timeline-moments/index.js';
+import type { TimelineMomentHeaderRow } from '#src/timeline-moments/header.js';
+import { timelineMomentAnchorId } from '#src/timeline-moments/index.js';
 
 export const PIN_TARGET_KINDS = pinTargetKind.enumValues;
 
@@ -59,13 +55,36 @@ interface PinScopeDeps {
   db: Db;
   scope: TeamScopeCore;
   calendar: CalendarScope;
-  listEventsForMomentLookups: (
-    plans: NonNullable<ReturnType<typeof timelineMomentLookupPlan>>[],
-  ) => Promise<TimelineMomentEvent[]>;
-  listTeamEventsForMomentLookup: (
-    plan: NonNullable<ReturnType<typeof timelineMomentLookupPlan>>,
-  ) => Promise<TimelineMomentEvent[]>;
-  getTimezone: () => Promise<string>;
+  /** Visible materialized moments by public id or legacy alias. */
+  getMomentsByPublicIds: (
+    publicIds: string[],
+  ) => Promise<(TimelineMomentHeaderRow & { legacyKeys: string[] })[]>;
+  /** Team-wide: which ids still name a moment, whoever can see it. */
+  teamMomentPublicIdsExisting: (publicIds: string[]) => Promise<Set<string>>;
+}
+
+type ResolvedMoment = TimelineMomentHeaderRow & { legacyKeys: string[] };
+
+/**
+ * Resolves public ids to moments. A current key wins; a legacy alias that
+ * several moments inherited (a split old group) resolves to the newest one,
+ * so one old pin never pins every resulting moment.
+ */
+function resolveMomentIds(ids: string[], moments: ResolvedMoment[]): Map<string, ResolvedMoment> {
+  const byKey = new Map(moments.map((moment) => [`moment:${moment.momentKey}`, moment]));
+  const resolved = new Map<string, ResolvedMoment>();
+  for (const id of ids) {
+    const direct = byKey.get(id);
+    if (direct) {
+      resolved.set(id, direct);
+      continue;
+    }
+    const alias = moments
+      .filter((moment) => moment.legacyKeys.includes(id))
+      .sort((a, b) => b.endedAt.getTime() - a.endedAt.getTime() || b.id.localeCompare(a.id))[0];
+    if (alias) resolved.set(id, alias);
+  }
+  return resolved;
 }
 
 interface PinCursor {
@@ -79,8 +98,6 @@ type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const SORT_GAP = 1024n;
 const SORT_SAFETY_MIN = -9_000_000_000_000_000_000n;
 const PIN_LIST_BATCH = 100;
-// Mirrors the row cap of the combined lookup in timeline/read-scope.ts.
-const COMBINED_MOMENT_LOOKUP_CAP = 5_000;
 const log = childLogger('pins');
 
 function encodePinCursor(cursor: PinCursor): string {
@@ -114,7 +131,7 @@ function assertRef(ref: PinTargetRef): void {
   if (ref.kind !== 'timeline_moment' && !UUID_RE.test(ref.key)) {
     throw new Error('Pinned item not available');
   }
-  if (ref.kind === 'timeline_moment' && !timelineMomentLookupPlan(ref.key)) {
+  if (ref.kind === 'timeline_moment' && !/^moment:./.test(ref.key)) {
     throw new Error('Pinned item not available');
   }
 }
@@ -177,14 +194,13 @@ async function rebalancePins(tx: DbTx, scope: TeamScopeCore): Promise<void> {
 }
 
 export function createPinScope(deps: PinScopeDeps) {
-  const {
-    db,
-    scope,
-    calendar,
-    listEventsForMomentLookups,
-    listTeamEventsForMomentLookup,
-    getTimezone,
-  } = deps;
+  const { db, scope, calendar, getMomentsByPublicIds, teamMomentPublicIdsExisting } = deps;
+
+  async function resolveMoments(ids: string[]): Promise<Map<string, ResolvedMoment>> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Map();
+    return resolveMomentIds(unique, await getMomentsByPublicIds(unique));
+  }
 
   const documentVisibility = documentVisibleToUser(scope.userId);
   const meetingVisibility = meetingVisibleToUser(scope.userId);
@@ -214,62 +230,38 @@ export function createPinScope(deps: PinScopeDeps) {
       calendarKeys.length > 0
         ? await calendar.resolveVisibleCalendarSeries(calendarKeys)
         : new Map<string, string>();
-    const momentRefs = normalized.filter(
-      (ref): ref is PinTargetRef => ref?.kind === 'timeline_moment',
+    const moments = await resolveMoments(
+      normalized.flatMap((ref) => (ref?.kind === 'timeline_moment' ? [ref.key] : [])),
     );
-    const plans = momentRefs.flatMap((ref) => {
-      const plan = timelineMomentLookupPlan(ref.key);
-      return plan ? [plan] : [];
-    });
-    const moments =
-      plans.length > 0
-        ? buildTimelineMoments(await listEventsForMomentLookups(plans), new Map(), {
-            timezone: await getTimezone(),
-          })
-        : [];
     return normalized.map((ref) => {
       if (ref?.kind === 'calendar_event') {
         const key = series.get(ref.key);
         return key ? { kind: 'calendar_event' as const, key } : null;
       }
       if (ref?.kind === 'timeline_moment') {
-        const moment =
-          moments.find((candidate) => candidate.id === ref.key) ??
-          moments.find((candidate) => candidate.legacyIds?.includes(ref.key));
-        return moment ? { kind: 'timeline_moment' as const, key: moment.id } : null;
+        const moment = moments.get(ref.key);
+        return moment
+          ? { kind: 'timeline_moment' as const, key: `moment:${moment.momentKey}` }
+          : null;
       }
       return ref;
     });
   }
 
   async function equivalentTargetKeysMany(refs: PinTargetRef[]): Promise<Map<string, string[]>> {
-    const plans = refs.flatMap((ref) =>
-      ref.kind === 'timeline_moment'
-        ? [timelineMomentLookupPlan(ref.key)].filter((plan) => plan !== null)
-        : [],
-    );
-    const moments =
-      plans.length > 0
-        ? buildTimelineMoments(await listEventsForMomentLookups(plans), new Map(), {
-            timezone: await getTimezone(),
-          })
-        : [];
-    // Resolve each old reference exactly as Home does. A split legacy group
-    // belongs to one current moment; it must not pin every resulting group.
-    const aliases = unique(moments.flatMap((moment) => moment.legacyIds ?? []));
-    const canonicalAliases = await canonicalizeMany(
-      aliases.map((key) => ({ kind: 'timeline_moment', key })),
-    );
-    const aliasTargets = new Map(aliases.map((id, index) => [id, canonicalAliases[index]?.key]));
+    const momentKeys = refs.flatMap((ref) => (ref.kind === 'timeline_moment' ? [ref.key] : []));
+    const moments = await resolveMoments(momentKeys);
+    // A legacy alias is equivalent only when it resolves back to this moment.
+    const aliases = [...new Set([...moments.values()].flatMap((moment) => moment.legacyKeys))];
+    const aliasTargets = await resolveMoments(aliases);
     return new Map(
       refs.map((ref) => {
-        const moment =
-          ref.kind === 'timeline_moment' ? moments.find((item) => item.id === ref.key) : undefined;
+        const moment = ref.kind === 'timeline_moment' ? moments.get(ref.key) : undefined;
         return [
           `${ref.kind}:${ref.key}`,
           unique([
             ref.key,
-            ...(moment?.legacyIds ?? []).filter((id) => aliasTargets.get(id) === ref.key),
+            ...(moment?.legacyKeys ?? []).filter((id) => aliasTargets.get(id)?.id === moment?.id),
           ]),
         ];
       }),
@@ -489,34 +481,22 @@ export function createPinScope(deps: PinScopeDeps) {
         }
       },
       timeline_moment: async (momentPinRows: PinRow[]) => {
-        if (momentPinRows.length > 0) {
-          const timezone = await getTimezone();
-          const plans = momentPinRows.flatMap((pin) => {
-            const plan = timelineMomentLookupPlan(pin.targetKey);
-            return plan ? [plan] : [];
-          });
-          const events = await listEventsForMomentLookups(plans);
-          const moments = buildTimelineMoments(events, new Map(), { timezone });
-          const momentsById = new Map(moments.map((moment) => [moment.id, moment]));
-          for (const moment of moments) {
-            for (const legacyId of moment.legacyIds ?? []) {
-              if (!momentsById.has(legacyId)) momentsById.set(legacyId, moment);
-            }
-          }
-          for (const pin of momentPinRows) {
-            const moment = momentsById.get(pin.targetKey);
-            if (!moment) continue;
-            resolved.set(
-              pin.id,
-              itemFromRow(pin, {
-                title: moment.title,
-                subtitle: `${moment.sourceLabel} · ${moment.evidenceSummary.rawEventCount} signal${moment.evidenceSummary.rawEventCount === 1 ? '' : 's'}`,
-                href: `/app/timeline?moment=${encodeURIComponent(moment.id)}#${timelineMomentAnchorId(moment.id)}`,
-                iconKind: `timeline_${moment.kind}`,
-                timestamp: new Date(moment.rawEvents[0]?.occurredAt ?? 0).toISOString(),
-              }),
-            );
-          }
+        if (momentPinRows.length === 0) return;
+        const moments = await resolveMoments(momentPinRows.map((pin) => pin.targetKey));
+        for (const pin of momentPinRows) {
+          const moment = moments.get(pin.targetKey);
+          if (!moment) continue;
+          const id = `moment:${moment.momentKey}`;
+          resolved.set(
+            pin.id,
+            itemFromRow(pin, {
+              title: moment.aiTitle?.trim() || moment.deterministicTitle,
+              subtitle: `${moment.sourceLabel} · ${String(moment.eventCount)} signal${moment.eventCount === 1 ? '' : 's'}`,
+              href: `/app/timeline?moment=${encodeURIComponent(id)}#${timelineMomentAnchorId(id)}`,
+              iconKind: `timeline_${moment.kind}`,
+              timestamp: moment.endedAt.toISOString(),
+            }),
+          );
         }
       },
     } satisfies Record<PinTargetKind, (pins: PinRow[]) => Promise<void>>;
@@ -713,49 +693,17 @@ export function createPinScope(deps: PinScopeDeps) {
     const pinned = new Set(stored.map((row) => `${row.kind}:${row.key}`));
     const storedKinds = new Set(stored.map((row) => row.kind));
 
+    // A stored moment pin is reachable through its own id and every alias
+    // that resolves to the same moment; only those requests can match.
     const storedMomentKeys = stored.flatMap((row) =>
       row.kind === 'timeline_moment' ? [row.key] : [],
     );
+    const storedMoments = await resolveMoments(storedMomentKeys);
     const reachableMomentKeys = new Set(storedMomentKeys);
-    // Find legacy aliases from whichever side needs fewer lookups. Stored keys
-    // resolve even when requested themselves: a requested legacy key can
-    // resolve to another requested current moment. Once the stored side is
-    // larger, resolving the requested refs instead keeps the work bounded by
-    // the page, not by how many moments the user has pinned.
-    const storedPlans = storedMomentKeys.flatMap((key) => {
-      const plan = timelineMomentLookupPlan(key);
-      return plan ? [plan] : [];
-    });
-    const unpinnedRequestedMoments = new Set(
-      normalized.flatMap((ref) =>
-        ref?.kind === 'timeline_moment' && !pinned.has(`${ref.kind}:${ref.key}`) ? [ref.key] : [],
-      ),
-    ).size;
-    const resolveRequestedMoments = storedPlans.length > unpinnedRequestedMoments;
-    if (storedPlans.length > 0 && !resolveRequestedMoments) {
-      let storedEvents = await listEventsForMomentLookups(storedPlans);
-      // The combined lookup is capped and ordered by time, so a full result can
-      // drop an older pin's events entirely. Only then read each plan alone, so
-      // every stored pin still resolves the way single-item isPinned sees it.
-      const combinedLimit = Math.min(
-        storedPlans.reduce((sum, plan) => sum + plan.limit, 0),
-        COMBINED_MOMENT_LOOKUP_CAP,
-      );
-      if (storedPlans.length > 1 && storedEvents.length >= combinedLimit) {
-        const perPlan = await Promise.all(
-          storedPlans.map((plan) => listEventsForMomentLookups([plan])),
-        );
-        storedEvents = [...new Map(perPlan.flat().map((row) => [row.id, row])).values()];
-      }
-      const storedMoments = buildTimelineMoments(storedEvents, new Map(), {
-        timezone: await getTimezone(),
-      });
-      for (const moment of storedMoments) {
-        reachableMomentKeys.add(moment.id);
-        for (const legacyId of moment.legacyIds ?? []) reachableMomentKeys.add(legacyId);
-      }
+    for (const moment of storedMoments.values()) {
+      reachableMomentKeys.add(`moment:${moment.momentKey}`);
+      for (const legacyId of moment.legacyKeys) reachableMomentKeys.add(legacyId);
     }
-
     // Calendar refs canonicalize to their series key, so they cannot be
     // filtered by stored key; they resolve in one batched lookup.
     const candidates = refs.flatMap((ref, index) => {
@@ -763,7 +711,7 @@ export function createPinScope(deps: PinScopeDeps) {
       if (!current || !storedKinds.has(current.kind)) return [];
       if (current.kind === 'calendar_event') return [ref];
       if (current.kind === 'timeline_moment') {
-        return resolveRequestedMoments || reachableMomentKeys.has(current.key) ? [ref] : [];
+        return reachableMomentKeys.has(current.key) ? [ref] : [];
       }
       return pinned.has(`${current.kind}:${current.key}`) ? [ref] : [];
     });
@@ -954,7 +902,6 @@ export function createPinScope(deps: PinScopeDeps) {
 
   async function pruneDeletedTimelineMomentPins(limit = 100): Promise<number> {
     const pageSize = Math.min(Math.max(limit, 1), 500);
-    const timezone = await getTimezone();
     let deleted = 0;
     let afterKey: string | null = null;
     for (;;) {
@@ -971,14 +918,9 @@ export function createPinScope(deps: PinScopeDeps) {
         .groupBy(userPins.targetKey)
         .orderBy(asc(userPins.targetKey))
         .limit(pageSize);
+      const existing = await teamMomentPublicIdsExisting(rows.map((row) => row.key));
       for (const row of rows) {
-        const plan = timelineMomentLookupPlan(row.key);
-        if (!plan) continue;
-        const events = await listTeamEventsForMomentLookup(plan);
-        const stillExists = buildTimelineMoments(events, new Map(), { timezone }).some(
-          (moment) => moment.id === row.key || Boolean(moment.legacyIds?.includes(row.key)),
-        );
-        if (!stillExists) {
+        if (!existing.has(row.key)) {
           deleted += await deleteForTarget({ kind: 'timeline_moment', key: row.key });
         }
       }
