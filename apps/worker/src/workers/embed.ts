@@ -767,23 +767,31 @@ export function startEmbedWorker(deps: EmbedWorkerDeps): Worker<queue.EmbedJobDa
     concurrency: 4,
     billing: { operationClass: 'embedding', teamId: (data) => data.teamId },
     process: async (job) => {
-      const run = () =>
+      const attempt = { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 };
+      const rebuild = rebuildCollection(job.data, getEnv().QDRANT_COLLECTION);
+      if (!rebuild) return processEmbedJob(deps, job.data, {}, attempt);
+      return trackRebuild(getRedisConnection('queue'), rebuild, job.data, (handOff) =>
         processEmbedJob(
           deps,
           job.data,
-          {},
-          { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 },
-        );
-      const rebuild = rebuildCollection(job.data, getEnv().QDRANT_COLLECTION);
-      return rebuild ? trackRebuild(getRedisConnection('queue'), rebuild, job.data, run) : run();
+          {
+            // Every follow-up this job enqueues continues the same source.
+            enqueueEmbedJob: async (next) => {
+              await queue.enqueueEmbedJob(next);
+              handOff();
+            },
+          },
+          attempt,
+        ),
+      );
     },
     failure: { tags: embedFailureTags },
     onTerminalFailure: async (job, err) => {
       const rebuild = rebuildCollection(job.data, getEnv().QDRANT_COLLECTION);
       if (rebuild) {
         // Shared markers describe the active collection; the rebuild's own
-        // mark stays set instead. Re-mark in case a sibling job for the same
-        // source cleared it while this one was running.
+        // mark, set before the job ran, stays set instead. Re-marking covers
+        // a duplicate job for the same source that succeeded meanwhile.
         await markRebuildIncomplete(getRedisConnection('queue'), rebuild, job.data);
         return;
       }
