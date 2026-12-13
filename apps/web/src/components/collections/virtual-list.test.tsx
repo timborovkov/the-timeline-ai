@@ -214,6 +214,74 @@ describe('VirtualList', () => {
     vi.unstubAllGlobals();
   });
 
+  it('re-measures its offset when content is inserted before it after mount', async () => {
+    const root = document.createElement('div');
+    const host = document.createElement('div');
+    root.append(host);
+    document.body.append(root);
+    let listTop = 100;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const top = this === root ? 0 : listTop;
+      return {
+        top,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: 0,
+        height: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      };
+    });
+    const targets = new Set<Element>();
+    let resize: ResizeObserverCallback | undefined;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resize = callback;
+        }
+        observe(target: Element) {
+          targets.add(target);
+        }
+        disconnect() {
+          targets.clear();
+        }
+      },
+    );
+    render(
+      <VirtualList
+        items={['one', 'two']}
+        getItemKey={(item) => item}
+        estimateSize={40}
+        getScrollElement={() => root}
+        offsetWithinScrollElement
+        renderItem={(item) => <p>{item}</p>}
+      />,
+      { container: host },
+    );
+    expect(virtualizerOptions.current?.scrollMargin).toBe(100);
+
+    const bar = document.createElement('div');
+    listTop = 148;
+    await act(async () => {
+      root.insertBefore(bar, host);
+      await Promise.resolve();
+    });
+    expect(virtualizerOptions.current?.scrollMargin).toBe(148);
+
+    listTop = 172;
+    act(() => {
+      if (targets.has(bar)) resize?.([], {} as ResizeObserver);
+    });
+    expect(virtualizerOptions.current?.scrollMargin).toBe(172);
+    root.remove();
+    vi.unstubAllGlobals();
+  });
+
   it('reserves space outside the rendered window without fixing row heights', () => {
     virtualizerOptions.window = [2, 5];
     const { container } = render(

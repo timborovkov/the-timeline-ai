@@ -84,12 +84,25 @@ function isRetainedWebhookTarget(
   return driveSyncIntentKind(target) !== null || isNotionWebhookTarget(target);
 }
 
+// A GitHub delivery names one surface, so the run holding the lock may be
+// syncing a different one and cannot stand in for this delivery.
+function isGithubSurfaceWebhookTarget(
+  target: TargetedIntegrationSyncJob | undefined,
+): target is TargetedIntegrationSyncJob {
+  return (
+    target?.resourceType === 'github.repo' &&
+    target.reason === 'github_repo_webhook' &&
+    target.surface !== undefined
+  );
+}
+
 async function rescheduleLockBlockedTarget(
   db: Db,
   integrationId: string,
   target: TargetedIntegrationSyncJob | undefined,
 ): Promise<void> {
-  if (!isProviderPaginationContinuation(target) && !isRetainedWebhookTarget(target)) return;
+  const retainedWebhook = isRetainedWebhookTarget(target) || isGithubSurfaceWebhookTarget(target);
+  if (!isProviderPaginationContinuation(target) && !retainedWebhook) return;
   const attempt = target.continuationAttempt ?? 0;
   const continuationAttempt = attempt < MAX_PAGINATION_LOCK_RETRY_ATTEMPTS ? attempt + 1 : attempt;
   const retryDelayMs =
@@ -122,7 +135,7 @@ async function rescheduleLockBlockedTarget(
         claim.continuation.retryAt,
         claim,
       );
-      if (isRetainedWebhookTarget(target) && isMatchingContinuation(target, claim.continuation)) {
+      if (retainedWebhook && isMatchingContinuation(target, claim.continuation)) {
         return {
           ...job,
           data: {

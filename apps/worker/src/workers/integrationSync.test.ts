@@ -1375,6 +1375,7 @@ describe('runOneIntegration attention classification', () => {
   it.each([
     { resourceType: 'drive.changes', reason: 'drive_watch' },
     { resourceType: 'notion.changed_page', surface: 'notion.webhook/workspace/delivery/' },
+    { resourceType: 'github.repo', surface: 'workflow_runs', reason: 'github_repo_webhook' },
   ])('retains a blocked $resourceType webhook until the lock clears', async (intent) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-25T03:00:00.000Z'));
