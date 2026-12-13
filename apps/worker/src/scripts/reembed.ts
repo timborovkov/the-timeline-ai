@@ -2,8 +2,10 @@
  * Re-embed script (Phase 5 + Phase 8 follow-ups).
  *
  * Walks every source kind for a team and enqueues embed jobs:
- *   - raw_events (event-body scope)
- *   - facts (statement scope)
+ *   - raw_events (event-body scope), every audience the worker indexes —
+ *     team, private and specific_users — including rows stamped with the
+ *     legacy visibility skip marker
+ *   - facts (statement scope), every audience of their parent raw event
  *   - entities (canonical name + aliases — Phase 8)
  *   - workspace objects (narrative — Phase 8)
  *   - object_notes (body — Phase 8)
@@ -16,6 +18,8 @@
  *   - --dry-run prints what would happen without enqueueing
  *   - --target-collection writes points into a named collection
  *   - --skip-* flags omit a specific kind
+ *
+ * Document, meeting-chunk and calendar-event points are not walked here.
  *
  * Idempotency comes from deterministic Qdrant point ids
  * (sha256(scope:sourceId:model)). Re-running this script is safe.
@@ -30,21 +34,24 @@
  *     [--skip-facts] [--skip-objects] [--skip-notes] [--skip-changes] [--skip-entities]
  */
 import {
-  facts as factsTable,
   getDb,
   objectChanges as objectChangesTable,
   objectNotes as objectNotesTable,
-  rawEvents,
 } from '@timeline/db';
 import { queue } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
-import { and, asc, eq, gt, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import { cliOptions, exitWithUsage, positiveInt, runScript } from '#src/scripts/cli.js';
 import {
-  PAGE_SIZE,
+  type AudienceCounts,
+  emptyAudienceCounts,
   enqueueByUpdatedAt,
+  formatAudienceCounts,
   listReembedEntitiesPage,
+  listReembedFactsPage,
+  listReembedRawEventsPage,
+  PAGE_SIZE,
 } from '#src/scripts/reembed-pages.js';
 
 interface Args {
@@ -106,38 +113,20 @@ interface PhaseResult {
   enqueued: number;
 }
 
-async function enqueueEvents(args: Args, budget: number): Promise<PhaseResult> {
-  if (budget <= 0) return { scanned: 0, enqueued: 0 };
+interface AudiencePhaseResult extends PhaseResult {
+  byAudience: AudienceCounts;
+}
+
+async function enqueueEvents(args: Args, budget: number): Promise<AudiencePhaseResult> {
+  const byAudience = emptyAudienceCounts();
+  if (budget <= 0) return { scanned: 0, enqueued: 0, byAudience };
   const db = getDb();
   let cursor: { occurredAt: Date; id: string } | null = null;
   let enqueued = 0;
   let scanned = 0;
 
   while (enqueued < budget) {
-    const conditions: SQL[] = [
-      eq(rawEvents.teamId, args.teamId),
-      eq(rawEvents.visibility, 'team'),
-      isNotNull(rawEvents.contentText),
-      sql`COALESCE(${rawEvents.sourceMetadata} ->> 'billing_enrichment_deferred', '') <> 'true'`,
-    ];
-    if (cursor) {
-      const cursorClause = or(
-        sql`${rawEvents.occurredAt} > ${cursor.occurredAt.toISOString()}::timestamptz`,
-        and(
-          sql`${rawEvents.occurredAt} = ${cursor.occurredAt.toISOString()}::timestamptz`,
-          gt(rawEvents.id, cursor.id),
-        ),
-      );
-      if (cursorClause) conditions.push(cursorClause);
-    }
-
-    const page: { id: string; occurredAt: Date }[] = await db
-      .select({ id: rawEvents.id, occurredAt: rawEvents.occurredAt })
-      .from(rawEvents)
-      .where(and(...conditions))
-      .orderBy(asc(rawEvents.occurredAt), asc(rawEvents.id))
-      .limit(PAGE_SIZE);
-
+    const page = await listReembedRawEventsPage(db, args.teamId, cursor);
     if (page.length === 0) break;
 
     for (const row of page) {
@@ -152,6 +141,7 @@ async function enqueueEvents(args: Args, budget: number): Promise<PhaseResult> {
         await queue.enqueueEmbedJob(job);
       }
       enqueued += 1;
+      byAudience[row.visibility] += 1;
       if (enqueued >= budget) break;
     }
     const last = page[page.length - 1];
@@ -159,28 +149,19 @@ async function enqueueEvents(args: Args, budget: number): Promise<PhaseResult> {
     cursor = { occurredAt: last.occurredAt, id: last.id };
     if (page.length < PAGE_SIZE) break;
   }
-  return { scanned, enqueued };
+  return { scanned, enqueued, byAudience };
 }
 
-async function enqueueFacts(args: Args, budget: number): Promise<PhaseResult> {
-  if (budget <= 0) return { scanned: 0, enqueued: 0 };
+async function enqueueFacts(args: Args, budget: number): Promise<AudiencePhaseResult> {
+  const byAudience = emptyAudienceCounts();
+  if (budget <= 0) return { scanned: 0, enqueued: 0, byAudience };
   const db = getDb();
   let cursor: string | null = null;
   let enqueued = 0;
   let scanned = 0;
 
   while (enqueued < budget) {
-    const conditions: SQL[] = [eq(factsTable.teamId, args.teamId)];
-    if (cursor) conditions.push(gt(factsTable.id, cursor));
-
-    const page: { id: string; rawEventId: string }[] = await db
-      .select({ id: factsTable.id, rawEventId: factsTable.rawEventId })
-      .from(factsTable)
-      .innerJoin(rawEvents, eq(factsTable.rawEventId, rawEvents.id))
-      .where(and(...conditions, eq(rawEvents.visibility, 'team')))
-      .orderBy(asc(factsTable.id))
-      .limit(PAGE_SIZE);
-
+    const page = await listReembedFactsPage(db, args.teamId, cursor);
     if (page.length === 0) break;
 
     for (const row of page) {
@@ -196,6 +177,7 @@ async function enqueueFacts(args: Args, budget: number): Promise<PhaseResult> {
         await queue.enqueueEmbedJob(job);
       }
       enqueued += 1;
+      byAudience[row.visibility] += 1;
       if (enqueued >= budget) break;
     }
     const last = page[page.length - 1];
@@ -203,7 +185,7 @@ async function enqueueFacts(args: Args, budget: number): Promise<PhaseResult> {
     cursor = last.id;
     if (page.length < PAGE_SIZE) break;
   }
-  return { scanned, enqueued };
+  return { scanned, enqueued, byAudience };
 }
 
 async function enqueueObjects(args: Args, budget: number): Promise<PhaseResult> {
@@ -339,13 +321,17 @@ async function main(): Promise<void> {
 
   const events = await enqueueEvents(args, remaining(totalEnqueued));
   totalEnqueued += events.enqueued;
-  console.log(`[reembed] events scanned=${events.scanned} enqueued=${events.enqueued}`);
+  console.log(
+    `[reembed] events scanned=${events.scanned} enqueued=${events.enqueued} by audience: ${formatAudienceCounts(events.byAudience)}`,
+  );
 
   const facts = args.skipFacts
-    ? { scanned: 0, enqueued: 0 }
+    ? { scanned: 0, enqueued: 0, byAudience: emptyAudienceCounts() }
     : await enqueueFacts(args, remaining(totalEnqueued));
   totalEnqueued += facts.enqueued;
-  console.log(`[reembed] facts scanned=${facts.scanned} enqueued=${facts.enqueued}`);
+  console.log(
+    `[reembed] facts scanned=${facts.scanned} enqueued=${facts.enqueued} by audience: ${formatAudienceCounts(facts.byAudience)}`,
+  );
 
   const objs = args.skipObjects
     ? { scanned: 0, enqueued: 0 }

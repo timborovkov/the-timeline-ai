@@ -41,6 +41,8 @@ Use this same procedure if production reports a vector-size mismatch, for exampl
           --team=<teamId> \
           --target-collection=events_v2
 
+    Raw events and facts are selected in every audience the worker indexes (`team`, `private`, `specific_users`), including rows stamped with the legacy visibility `embedding_skipped_reason`; the command prints counts per audience, and `--dry-run` previews them without enqueuing. The same command, without `--target-collection`, backfills those legacy private rows into the active collection. It does not enqueue document, meeting-chunk or calendar-event points. Once the embed queue drains, `embed-coverage --team=<teamId>` fails while any raw event still carries the legacy skip marker or a terminal embed failure, and lists raw-event coverage per audience.
+
     Re-running is idempotent — point ids derived from `(scope, sourceId, embedding_model, chunk_index)` are deterministic, so the same source chunk maps to the same point id and Qdrant upserts naturally. Upserts use Qdrant's synchronous `wait=true` mode, so worker completion metadata is written only after the vector change is applied. After the final chunk batch lands, the worker deletes stale tail points for the same `(team, scope, source, model)` where `chunk_index` is beyond the new chunk count, so shorter re-embeds do not leave obsolete tail chunks.
 
 4.  **Verify** spot-checks against the new collection by overriding `QDRANT_COLLECTION` in a single shell before flipping production:
