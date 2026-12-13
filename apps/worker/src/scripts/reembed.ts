@@ -47,6 +47,7 @@ import { and, asc, eq, gt, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import { cliOptions, exitWithUsage, positiveInt, runScript } from '#src/scripts/cli.js';
 import {
+  assertRebuildDrained,
   type AudienceCounts,
   emptyAudienceCounts,
   enqueueById,
@@ -392,6 +393,9 @@ async function main(): Promise<void> {
       Number.isFinite(args.limit) ? args.limit : 'unbounded'
     } skip={facts:${args.skipFacts},objects:${args.skipObjects},notes:${args.skipNotes},changes:${args.skipChanges},entities:${args.skipEntities},calendar:${args.skipCalendar},documents:${args.skipDocuments},meetings:${args.skipMeetings}} dryRun=${args.dryRun}`,
   );
+  if (args.targetCollection && !args.dryRun) {
+    await assertRebuildDrained(queue.getEmbedQueue(), args.teamId, args.targetCollection);
+  }
 
   function remaining(used: number): number {
     if (!Number.isFinite(args.limit)) return Number.POSITIVE_INFINITY;

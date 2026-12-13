@@ -122,7 +122,7 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
       .where(
         and(
           eq(rawEvents.teamId, teamId),
-          isNotNull(rawEvents.contentText),
+          sql`length(trim(${rawEvents.contentText})) > 0`,
           ne(rawEvents.source, 'integration'),
           billingAdmitted,
         ),
@@ -190,7 +190,7 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
       .where(
         and(
           eq(rawEvents.teamId, teamId),
-          isNotNull(rawEvents.contentText),
+          sql`length(trim(${rawEvents.contentText})) > 0`,
           eq(rawEvents.source, 'integration'),
           billingAdmitted,
         ),

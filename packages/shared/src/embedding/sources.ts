@@ -424,7 +424,8 @@ async function buildDocChunkPlan(db: Db, data: EmbedJobData): Promise<EmbeddingP
     .where(eq(documentChunks.id, data.documentChunkId))
     .limit(1);
   const hit = rows[0];
-  if (!hit) throw new UnrecoverableError(`document chunk ${data.documentChunkId} not found`);
+  // Re-extraction deletes replaced chunks; the job then withdraws their points.
+  if (!hit) return null;
   if (hit.chunk.teamId !== data.teamId) {
     throw new UnrecoverableError(
       `chunk ${data.documentChunkId} team mismatch (job=${data.teamId}, row=${hit.chunk.teamId})`,
@@ -507,7 +508,8 @@ async function buildMeetingChunkPlan(db: Db, data: EmbedJobData): Promise<Embedd
     .where(eq(meetingTranscriptChunks.id, data.meetingChunkId))
     .limit(1);
   const hit = rows[0];
-  if (!hit) throw new UnrecoverableError(`meeting chunk ${data.meetingChunkId} not found`);
+  // A deleted chunk has nothing to publish; the job withdraws its points.
+  if (!hit) return null;
   if (hit.chunk.teamId !== data.teamId) {
     throw new UnrecoverableError(
       `meeting chunk ${data.meetingChunkId} team mismatch (job=${data.teamId}, row=${hit.chunk.teamId})`,
