@@ -207,6 +207,36 @@ describe('materialized timeline moments', () => {
     expect(rows).toHaveLength(2);
   });
 
+  it("rolls other providers' item activity up per day and keeps the old id resolvable", async () => {
+    const linear = (at: Date): EventInput => ({
+      source: 'integration',
+      occurredAt: at,
+      contentText: 'Linear comment created',
+      sourceMetadata: {
+        provider: 'linear',
+        event_type: 'comment.created',
+        external_object_id: 'NORTH-42',
+      },
+    });
+    await insert([linear(minutes(0)), linear(minutes(5)), linear(minutes(24 * 60))]);
+    await drain();
+
+    const rows = await moments();
+    expect(rows.map((row) => row.eventCount).sort()).toEqual([1, 2]);
+    const legacy = 'moment:integration:linear:NORTH-42';
+    await db.insert(userPins).values({
+      teamId: TEAM,
+      userId: OWNER,
+      targetKind: 'timeline_moment',
+      targetKey: legacy,
+      sortKey: 1024n,
+    });
+    const newest = `moment:${rows[0]?.momentKey ?? ''}`;
+    await expect(
+      withTeam(db, TEAM, OWNER).pins.isPinnedMany([{ kind: 'timeline_moment', key: newest }]),
+    ).resolves.toEqual({ [`timeline_moment:${newest}`]: true });
+  });
+
   it('titles a single standalone run by its workflow', async () => {
     await insert([workflowRun(1, minutes(0), 'success')]);
     await drain();
