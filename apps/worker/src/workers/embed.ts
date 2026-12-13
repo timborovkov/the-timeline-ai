@@ -19,6 +19,7 @@ import {
 const EMBEDDING_OVERLAP_TOKENS = 120;
 const EMBEDDING_CHUNKS_PER_JOB = 16;
 const EMBEDDING_CHUNKING_VERSION = 'exact-token-v1';
+const REBUILD_MARK_RETRY_MS = 30_000;
 
 interface EmbedWorkerDeps {
   db: Db;
@@ -787,23 +788,30 @@ export function startEmbedWorker(deps: EmbedWorkerDeps): Worker<queue.EmbedJobDa
     // hammering the embedding provider.
     concurrency: 4,
     billing: { operationClass: 'embedding', teamId: (data) => data.teamId },
-    process: async (job) => {
+    process: async (job, context) => {
       const attempt = { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 };
       const rebuild = rebuildCollection(job.data, getEnv().QDRANT_COLLECTION);
       if (!rebuild) return processEmbedJob(deps, job.data, {}, attempt);
-      return trackRebuild(getRedisConnection('queue'), rebuild, job.data, (handOff) =>
-        processEmbedJob(
-          deps,
-          job.data,
-          {
-            // Every follow-up this job enqueues continues the same source.
-            enqueueEmbedJob: async (next) => {
-              await queue.enqueueEmbedJob(next);
-              handOff();
+      return trackRebuild(
+        getRedisConnection('queue'),
+        rebuild,
+        job.data,
+        (handOff) =>
+          processEmbedJob(
+            deps,
+            job.data,
+            {
+              // Every follow-up this job enqueues continues the same source.
+              enqueueEmbedJob: async (next) => {
+                await queue.enqueueEmbedJob(next);
+                handOff();
+              },
             },
-          },
-          attempt,
-        ),
+            attempt,
+          ),
+        // Deferral keeps the attempt and leaves the job queued, so the
+        // cutover gate stays closed until the mark can be written.
+        () => context.defer(REBUILD_MARK_RETRY_MS),
       );
     },
     failure: { tags: embedFailureTags },
