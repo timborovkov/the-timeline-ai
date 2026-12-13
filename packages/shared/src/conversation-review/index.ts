@@ -146,7 +146,9 @@ function teamVisibleSlackReplyExists(
       AND reply.visibility = 'team'
       -- Only a reply that schedules its own thread review takes the root:
       -- textless and billing-deferred replies never reach extraction.
-      AND nullif(trim(reply.content_text), '') IS NOT NULL
+      -- \S, not trim(): trim() strips only spaces, while the dispatcher's
+      -- text.trim() also drops newline/tab-only text.
+      AND reply.content_text ~ '\\S'
       AND coalesce(reply.source_metadata ->> 'billing_enrichment_deferred', '') <> 'true'
       AND reply.occurred_at >= ${rawEvents.occurredAt}
       AND reply.source_metadata ->> 'slack_workspace_id' = ${workspaceId}
