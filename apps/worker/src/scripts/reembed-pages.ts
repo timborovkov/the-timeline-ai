@@ -10,7 +10,7 @@ import {
   rawEvents,
 } from '@timeline/db';
 import { EVENT_VISIBILITIES, type EventVisibility } from '@timeline/db/contracts/workspace-access';
-import { and, asc, count, eq, gt, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import { incompleteRebuilds, type RebuildMarkerStore } from '#src/workers/embed-rebuild-markers.js';
 
@@ -83,7 +83,9 @@ interface OccurredAtCursor {
 function reembedRawEventConditions(teamId: string): SQL[] {
   return [
     eq(rawEvents.teamId, teamId),
-    isNotNull(rawEvents.contentText),
+    // The renderer embeds nothing for blank text, such as an audio capture
+    // still waiting for its transcript.
+    sql`length(trim(${rawEvents.contentText})) > 0`,
     sql`COALESCE(${rawEvents.sourceMetadata} ->> 'billing_enrichment_deferred', '') <> 'true'`,
   ];
 }
@@ -452,6 +454,24 @@ export async function unfinishedTargetCollectionJobs(
       if (data?.teamId === teamId && data.targetCollection === collection) total += 1;
     }
     if (jobs.length < JOB_PAGE) return total;
+  }
+}
+
+/**
+ * A rebuild pass must start on a drained queue. Marks are per source, so an
+ * older job for a source still running when a later pass re-marks it would
+ * clear the later mark when it finishes, even if the later job never runs.
+ */
+export async function assertRebuildDrained(
+  queue: EmbedJobsLike,
+  teamId: string,
+  collection: string,
+): Promise<void> {
+  const unfinished = await unfinishedTargetCollectionJobs(queue, teamId, collection);
+  if (unfinished > 0) {
+    throw new Error(
+      `${String(unfinished)} rebuild jobs for this team and ${collection} are still queued or running; rerun once they finish`,
+    );
   }
 }
 

@@ -226,6 +226,13 @@ function withdrawnSourceId(data: queue.EmbedJobData, scope: qdrant.PointScope): 
   if (scope === 'calendar_event' && 'calendarEventId' in data && data.calendarEventId) {
     return data.calendarEventId;
   }
+  // A deleted chunk, or one whose document was deleted, keeps no points.
+  if (scope === 'doc_chunk' && 'documentChunkId' in data && data.documentChunkId) {
+    return data.documentChunkId;
+  }
+  if (scope === 'meeting_chunk' && 'meetingChunkId' in data && data.meetingChunkId) {
+    return data.meetingChunkId;
+  }
   return null;
 }
 
@@ -479,7 +486,7 @@ async function finalizeSourceEmbedding(input: {
       embedding_model: input.model,
       embedding_chunks: input.chunkCount,
     });
-    await input.db
+    const marked = await input.db
       .update(rawEvents)
       .set({
         // A legacy visibility skip no longer applies once the event is indexed.
@@ -494,7 +501,11 @@ async function finalizeSourceEmbedding(input: {
           sql`(${rawEvents.sourceMetadata} ->> 'visibility_changed_at') IS NOT DISTINCT FROM ${visibilityStamp}::text`,
           sql`COALESCE(${rawEvents.visibilityUserIds}, '{}'::uuid[]) = ${`{${(input.audience.visibility_user_ids ?? []).join(',')}}`}::uuid[]`,
         ),
-      );
+      )
+      .returning({ id: rawEvents.id });
+    // An audience change since the publish check matched no row: the change
+    // re-embeds the event, so this job did not leave it indexed.
+    if (marked.length === 0) return false;
   }
   if (input.scope === 'event')
     trackProductEventBestEffort({ kind: 'team', teamId: input.data.teamId }, 'source_indexed', {
@@ -532,10 +543,9 @@ export async function processEmbedJob(
     return 'restored_during_withdrawal';
   };
   if (!plan) {
-    // No-op (e.g. object_change with empty summary, or doc-chunk whose parent
-    // document was soft-deleted between enqueue and process). A deleted
-    // calendar event also drops its points: deletion cleanup is best-effort,
-    // and this job is how a failed cleanup converges.
+    // No-op (e.g. object_change with empty summary). A deleted calendar event
+    // or chunk also drops its points: deletion cleanup is best-effort, and
+    // this job is how a failed cleanup converges.
     const withdrawnId = withdrawnSourceId(data, scope);
     if (withdrawnId) {
       const getQdrantClient = io.getQdrantClient ?? qdrant.getQdrantClient;

@@ -6,6 +6,7 @@ import { describe, it } from 'bun:test';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import {
+  assertRebuildDrained,
   audienceSourceDrift,
   enqueueById,
   enqueueByUpdatedAt,
@@ -162,6 +163,8 @@ describe('reembed candidate pages', () => {
       );
       await insertEvent(rowId(4), teamId, 'private', '{}');
       await insertEvent(rowId(5), teamId, 'private', '{}', null);
+      // A private audio capture waiting for its transcript has nothing to embed.
+      await insertEvent(rowId(8), teamId, 'private', '{}', '  ');
       await insertEvent(
         rowId(6),
         teamId,
@@ -425,6 +428,17 @@ describe('reembed candidate pages', () => {
     } finally {
       await pg.close();
     }
+  });
+
+  it('refuses a rebuild pass while an earlier pass still has jobs for the collection', async () => {
+    const job = { data: { teamId, targetCollection: 'events_v2', scope: 'calendar_event' } };
+    const busy = { getJobs: () => Promise.resolve([job]) };
+    await expect(assertRebuildDrained(busy, teamId, 'events_v2')).rejects.toThrow(
+      '1 rebuild jobs for this team and events_v2 are still queued or running',
+    );
+    // Another team's or collection's jobs do not hold this pass back.
+    await expect(assertRebuildDrained(busy, otherTeamId, 'events_v2')).resolves.toBeUndefined();
+    await expect(assertRebuildDrained(busy, teamId, 'events_v3')).resolves.toBeUndefined();
   });
 
   it('counts unfinished rebuild jobs for one team and collection only', async () => {

@@ -1912,7 +1912,7 @@ describe('processEmbedJob', () => {
     const stored = new Set<string>();
     let pointChecks = 0;
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
-    await processEmbedJob(
+    const result = await processEmbedJob(
       { db: db as never },
       { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
       {
@@ -1949,6 +1949,8 @@ describe('processEmbedJob', () => {
     );
 
     expect(pointChecks).toBe(2);
+    // The marker write matched no row, so the job does not report the event indexed.
+    expect(result).toMatchObject({ skipped: true, reason: 'superseded_during_finalize' });
     const row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
     expect(row?.visibility).toBe('private');
     expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
@@ -2511,5 +2513,30 @@ describe('processEmbedJob', () => {
       sourceId: CALENDAR_EVENT_ID,
       model: llm.TIMELINE_MODELS.embedding.id,
     });
+  });
+
+  it('withdraws the points of a chunk that re-extraction already replaced', async () => {
+    const fakes = qdrantFakes();
+    const embed = vi.fn();
+    const goneChunkId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+    for (const job of [
+      { scope: 'doc_chunk' as const, teamId: TEAM_ID, documentChunkId: goneChunkId },
+      { scope: 'meeting_chunk' as const, teamId: TEAM_ID, meetingChunkId: goneChunkId },
+    ]) {
+      const result = await processEmbedJob({ db: db as never }, job, {
+        getEnv: testEnv,
+        embed,
+        getQdrantClient: vi.fn(() => fakes as never),
+      });
+      expect(result).toEqual({ skipped: true, reason: 'source_withdrawn' });
+      expect(fakes.deletePointsForSource).toHaveBeenCalledWith({
+        teamId: TEAM_ID,
+        scope: job.scope,
+        sourceId: goneChunkId,
+        model: llm.TIMELINE_MODELS.embedding.id,
+      });
+    }
+    expect(embed).not.toHaveBeenCalled();
   });
 });
