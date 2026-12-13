@@ -6,6 +6,7 @@ import {
   materializeTeamTimelineMoments,
   queueTeamTimelineMomentRebuild,
   resetTeamTimelineMoments,
+  restoreTimelineMomentAliases,
 } from '@timeline/shared/timeline-moments/materialize';
 import { asc } from 'drizzle-orm';
 
@@ -22,15 +23,16 @@ function argument(name: string): string | null {
 /**
  * Rebuilds one team's materialized moments from raw events. Queues every
  * event oldest first, then drains in time order, so chat sessions and their
- * keys come out the same on every run. `reset` drops the projection first;
- * without it, existing moments keep their ids, legacy aliases and headlines.
+ * keys come out the same on every run. `reset` drops the projection first
+ * and hands the dropped moments' ids on to the rebuilt moments holding their
+ * events; without it, existing moments keep their ids, aliases and headlines.
  */
 export async function backfillTeamTimelineMoments(
   db: Db,
   teamId: string,
   options: { reset?: boolean } = {},
 ): Promise<{ teamId: string; queued: number; processed: number }> {
-  if (options.reset) await resetTeamTimelineMoments(db, teamId);
+  const aliases = options.reset ? await resetTeamTimelineMoments(db, teamId) : null;
   let queued = 0;
   let afterId: string | null = null;
   let processed = 0;
@@ -52,6 +54,7 @@ export async function backfillTeamTimelineMoments(
     }
     if (page.done) break;
   }
+  if (aliases) await restoreTimelineMomentAliases(db, teamId, aliases);
   return { teamId, queued, processed };
 }
 

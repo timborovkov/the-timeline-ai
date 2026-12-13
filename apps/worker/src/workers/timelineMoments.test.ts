@@ -2,12 +2,15 @@ import { PGlite } from '@electric-sql/pglite';
 import { type Db, rawEvents, timelineMoments } from '@timeline/db';
 import { expect } from '@timeline/test-support';
 import { afterAll, beforeAll, describe, it } from 'bun:test';
-import { asc } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { backfillTeamTimelineMoments } from '#src/scripts/backfill-timeline-moments.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
-import { drainTimelineMoments } from '#src/workers/timelineMoments.js';
+import {
+  drainTimelineMoments,
+  type TimelineMomentsWorkerDeps,
+} from '#src/workers/timelineMoments.js';
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
 const OWNER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -73,30 +76,49 @@ async function snapshot() {
 }
 
 describe('timeline moments worker', () => {
-  it('drains new events into moments and schedules headlines only for AI-titled families', async () => {
+  it('drains new events into moments and delivers headlines once the conversation settles', async () => {
     const jobs: { momentId: string; delayMs: number }[] = [];
-    const result = await drainTimelineMoments({
-      db,
-      enqueueHeadline: (data, options) => {
-        jobs.push({ momentId: data.momentId, delayMs: options.delayMs });
-        return Promise.resolve({ enqueued: true, jobId: data.momentId });
-      },
-    });
+    const enqueueHeadline: NonNullable<TimelineMomentsWorkerDeps['enqueueHeadline']> = (
+      data,
+      options,
+    ) => {
+      jobs.push({ momentId: data.momentId, delayMs: options.delayMs });
+      return Promise.resolve({ enqueued: true, jobId: data.momentId });
+    };
+    const result = await drainTimelineMoments({ db, enqueueHeadline });
 
-    expect(result).toEqual({ teams: 1, processed: 4 });
+    expect(result).toEqual({ teams: 1, processed: 4, headlines: 0 });
     const rows = await db
-      .select({ id: timelineMoments.id, kind: timelineMoments.kind })
+      .select({
+        id: timelineMoments.id,
+        kind: timelineMoments.kind,
+        requestedAt: timelineMoments.headlineRequestedAt,
+      })
       .from(timelineMoments);
     expect(rows.map((row) => row.kind).sort()).toEqual(['ci_deploy', 'conversation']);
     const chat = rows.find((row) => row.kind === 'conversation');
-    // Conversations wait out the session window; CI rollups keep deterministic titles.
-    expect(jobs).toEqual([{ momentId: chat?.id ?? '', delayMs: 10 * 60_000 }]);
+    // The request is stored, so a drain on the read path cannot lose it; CI
+    // rollups keep deterministic titles and ask for none.
+    expect(chat?.requestedAt).toBeInstanceOf(Date);
+    expect(rows.find((row) => row.kind === 'ci_deploy')?.requestedAt).toBeNull();
+    // Conversations wait out the quiet window before a headline is written.
+    expect(jobs).toEqual([]);
 
-    const idle = await drainTimelineMoments({
-      db,
-      enqueueHeadline: () => Promise.resolve({ enqueued: false, jobId: '' }),
+    await db
+      .update(timelineMoments)
+      .set({ headlineRequestedAt: new Date(Date.now() - 11 * 60_000) })
+      .where(eq(timelineMoments.id, chat?.id ?? ''));
+    expect(await drainTimelineMoments({ db, enqueueHeadline })).toEqual({
+      teams: 0,
+      processed: 0,
+      headlines: 1,
     });
-    expect(idle).toEqual({ teams: 0, processed: 0 });
+    expect(jobs).toEqual([{ momentId: chat?.id ?? '', delayMs: 0 }]);
+    expect(await drainTimelineMoments({ db, enqueueHeadline })).toEqual({
+      teams: 0,
+      processed: 0,
+      headlines: 0,
+    });
   });
 
   it('backfills to the same moments with or without a reset', async () => {

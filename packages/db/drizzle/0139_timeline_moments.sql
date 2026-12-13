@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS "timeline_moments" (
   "ai_generated_at" timestamp with time zone,
   "ai_source_fingerprint" text,
   "source_fingerprint" text NOT NULL,
+  "headline_requested_at" timestamp with time zone,
   "metadata" jsonb DEFAULT '{}'::jsonb NOT NULL,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -49,6 +50,9 @@ CREATE INDEX IF NOT EXISTS "timeline_moments_team_source_ended_idx"
 CREATE INDEX IF NOT EXISTS "timeline_moments_legacy_keys_idx"
   ON "timeline_moments" USING gin ("legacy_keys");
 --> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "timeline_moments_headline_requested_idx"
+  ON "timeline_moments" USING btree ("headline_requested_at") WHERE "headline_requested_at" IS NOT NULL;
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "timeline_moment_events" (
   "team_id" uuid NOT NULL,
   "moment_id" uuid NOT NULL REFERENCES "timeline_moments"("id") ON DELETE CASCADE,
@@ -68,6 +72,7 @@ CREATE TABLE IF NOT EXISTS "timeline_moment_refresh_queue" (
   "team_id" uuid NOT NULL,
   "raw_event_id" uuid,
   "moment_id" uuid,
+  "generation" integer DEFAULT 1 NOT NULL,
   "queued_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -92,12 +97,16 @@ BEGIN
     INSERT INTO timeline_moment_refresh_queue (team_id, moment_id)
       SELECT team_id, moment_id FROM timeline_moment_events
       WHERE team_id = OLD.team_id AND raw_event_id = OLD.id
-    ON CONFLICT DO NOTHING;
+    ON CONFLICT (moment_id) WHERE moment_id IS NOT NULL
+      DO UPDATE SET generation = timeline_moment_refresh_queue.generation + 1;
     RETURN OLD;
   END IF;
+  -- A change that lands while a drain holds the earlier version bumps the
+  -- generation, so that drain leaves the row for the next one.
   INSERT INTO timeline_moment_refresh_queue (team_id, raw_event_id)
     VALUES (NEW.team_id, NEW.id)
-  ON CONFLICT DO NOTHING;
+  ON CONFLICT (raw_event_id) WHERE raw_event_id IS NOT NULL
+    DO UPDATE SET generation = timeline_moment_refresh_queue.generation + 1;
   RETURN NEW;
 END;
 $$;

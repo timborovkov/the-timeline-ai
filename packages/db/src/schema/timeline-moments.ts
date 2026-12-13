@@ -61,6 +61,8 @@ export const timelineMoments = pgTable(
     aiSourceFingerprint: text('ai_source_fingerprint'),
     /** Fingerprint of the member evidence, refreshed with every recompute. */
     sourceFingerprint: text('source_fingerprint').notNull(),
+    /** Set when changed evidence needs a generated headline; the worker delivers it. */
+    headlineRequestedAt: timestamp('headline_requested_at', { withTimezone: true }),
     metadata: jsonb('metadata').notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -83,6 +85,9 @@ export const timelineMoments = pgTable(
       table.endedAt.desc(),
     ),
     index('timeline_moments_legacy_keys_idx').using('gin', table.legacyKeys),
+    index('timeline_moments_headline_requested_idx')
+      .on(table.headlineRequestedAt)
+      .where(sql`${table.headlineRequestedAt} IS NOT NULL`),
   ],
 );
 
@@ -118,6 +123,8 @@ export const timelineMomentRefreshQueue = pgTable(
     teamId: uuid('team_id').notNull(),
     rawEventId: uuid('raw_event_id'),
     momentId: uuid('moment_id'),
+    /** Bumped by each source change; a drain acknowledges only the generation it read. */
+    generation: integer('generation').notNull().default(1),
     queuedAt: timestamp('queued_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

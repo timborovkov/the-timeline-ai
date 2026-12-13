@@ -1,8 +1,8 @@
 import { type Db, rawEvents, timelineMomentEvents, timelineMoments, users } from '@timeline/db';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 
-import { CONVERSATION_REVIEW_DEBOUNCE_MS } from '#src/conversation-review/index.js';
 import type { TimelineMomentFamily } from '#src/timeline-moments/assignment.js';
+import { timelineMomentHeadlineDelayMs } from '#src/timeline-moments/headline-schedule.js';
 import {
   buildTimelineMomentFromGroup,
   type TimelineMomentEvent,
@@ -16,17 +16,59 @@ import { rawEventIsActive } from '#src/visibility.js';
 
 /** The newest events a headline reads; the prompt stays bounded on long rollups. */
 const HEADLINE_EVENT_LIMIT = 50;
-/** Work moments settle quickly; chat sessions wait out the conversation quiet window. */
-const WORK_HEADLINE_DELAY_MS = 60_000;
+export interface DueTimelineMomentHeadline {
+  teamId: string;
+  momentId: string;
+  requestedAt: Date;
+}
 
-/** Families whose deterministic titles already state the outcome exactly. */
-const DETERMINISTIC_FAMILIES = new Set<TimelineMomentFamily>(['github_ci', 'github_commits']);
+/**
+ * Moments whose last evidence change has waited out its family's delay. A
+ * later change pushes `headline_requested_at` forward, which debounces
+ * busy conversations.
+ */
+export async function listDueTimelineMomentHeadlines(
+  db: Db,
+  options: { now?: Date; limit?: number } = {},
+): Promise<DueTimelineMomentHeadline[]> {
+  const now = (options.now ?? new Date()).getTime();
+  const conversationDue = new Date(now - (timelineMomentHeadlineDelayMs('chat_session') ?? 0));
+  const workDue = new Date(now - (timelineMomentHeadlineDelayMs('other') ?? 0));
+  const rows = await db
+    .select({
+      teamId: timelineMoments.teamId,
+      momentId: timelineMoments.id,
+      requestedAt: timelineMoments.headlineRequestedAt,
+    })
+    .from(timelineMoments)
+    .where(
+      and(
+        isNotNull(timelineMoments.headlineRequestedAt),
+        lte(timelineMoments.headlineRequestedAt, workDue),
+        sql`(${timelineMoments.metadata}->>'family' NOT IN ('chat_session', 'slack_thread')
+          OR ${timelineMoments.headlineRequestedAt} <= ${conversationDue.toISOString()}::timestamptz)`,
+      ),
+    )
+    .orderBy(asc(timelineMoments.headlineRequestedAt))
+    .limit(options.limit ?? 200);
+  return rows.flatMap((row) => (row.requestedAt ? [{ ...row, requestedAt: row.requestedAt }] : []));
+}
 
-export function timelineMomentHeadlineDelayMs(family: TimelineMomentFamily): number | null {
-  if (DETERMINISTIC_FAMILIES.has(family)) return null;
-  return family === 'chat_session' || family === 'slack_thread'
-    ? CONVERSATION_REVIEW_DEBOUNCE_MS
-    : WORK_HEADLINE_DELAY_MS;
+/** Clears a delivered request unless newer evidence asked again meanwhile. */
+export async function clearTimelineMomentHeadlineRequest(
+  db: Db,
+  request: DueTimelineMomentHeadline,
+): Promise<void> {
+  await db
+    .update(timelineMoments)
+    .set({ headlineRequestedAt: null })
+    .where(
+      and(
+        eq(timelineMoments.teamId, request.teamId),
+        eq(timelineMoments.id, request.momentId),
+        lte(timelineMoments.headlineRequestedAt, request.requestedAt),
+      ),
+    );
 }
 
 export type TimelineMomentHeadlineResult =
@@ -52,7 +94,9 @@ export async function generateTimelineMomentHeadline(
     return { status: 'skipped', reason: 'current' };
   }
   const family = (moment.metadata as { family?: TimelineMomentFamily } | null)?.family ?? 'other';
-  if (DETERMINISTIC_FAMILIES.has(family)) return { status: 'skipped', reason: 'deterministic' };
+  if (timelineMomentHeadlineDelayMs(family) === null) {
+    return { status: 'skipped', reason: 'deterministic' };
+  }
 
   const rows = await db
     .select({ event: rawEvents })

@@ -14,11 +14,15 @@ import {
   chatSessionKey,
   chooseChatSession,
   momentVisibilityScope,
+  slackReplyRootAt,
+  slackThreadRootKey,
   timelineMomentAssignment,
+  type TimelineMomentAssignment,
   visibilityScopeToken,
   type MomentVisibilityScope,
   type TimelineMomentFamily,
 } from '#src/timeline-moments/assignment.js';
+import { timelineMomentHeadlineDelayMs } from '#src/timeline-moments/headline-schedule.js';
 import { parentRawEventId, type TimelineMomentEvent } from '#src/timeline-moments/index.js';
 import {
   presentMaterializedMoment,
@@ -32,6 +36,8 @@ type RawEventRow = typeof rawEvents.$inferSelect;
 /** Presentation reads only the newest members of a very large moment. */
 const PRESENTATION_EVENT_LIMIT = 200;
 const SESSION_GAP_SQL_MS = 10 * 60 * 1000;
+/** Slack stamps a reply's thread with the root's send time; ingest clocks may drift slightly. */
+const SLACK_ROOT_WINDOW_MS = 60_000;
 
 export interface ChangedTimelineMoment {
   id: string;
@@ -95,6 +101,15 @@ async function teamTimezone(tx: Executor, teamId: string): Promise<string> {
 
 function createMaterializer(tx: Executor, teamId: string, timezone: string) {
   const dirty = new Set<string>();
+  /** Moments that lost evidence; generated text may describe what left. */
+  const shrunk = new Set<string>();
+  /** Moments whose existing members were requeued, so their content may have been edited. */
+  const revised = new Set<string>();
+
+  function keep(momentId: string): void {
+    dirty.add(momentId);
+    revised.add(momentId);
+  }
   /** Where events left each moment for; an emptied moment hands its keys on. */
   const movedTo = new Map<string, Set<string>>();
 
@@ -128,6 +143,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
         and(eq(timelineMomentEvents.teamId, teamId), eq(timelineMomentEvents.rawEventId, eventId)),
       );
     dirty.add(momentId);
+    shrunk.add(momentId);
   }
 
   async function attach(momentId: string, event: RawEventRow): Promise<void> {
@@ -188,7 +204,11 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
   async function mergeSessions(survivorId: string, mergedIds: string[]): Promise<void> {
     if (mergedIds.length === 0) return;
     const merged = await tx
-      .select({ id: timelineMoments.id, key: timelineMoments.momentKey })
+      .select({
+        id: timelineMoments.id,
+        key: timelineMoments.momentKey,
+        legacyKeys: timelineMoments.legacyKeys,
+      })
       .from(timelineMoments)
       .where(and(eq(timelineMoments.teamId, teamId), inArray(timelineMoments.id, mergedIds)));
     await tx
@@ -200,7 +220,8 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
           inArray(timelineMomentEvents.momentId, mergedIds),
         ),
       );
-    const mergedKeys = merged.map((row) => `moment:${row.key}`);
+    // Pins on a merged session, or on anything it had absorbed, follow the survivor.
+    const mergedKeys = merged.flatMap((row) => [`moment:${row.key}`, ...row.legacyKeys]);
     await tx
       .update(timelineMoments)
       .set({
@@ -213,7 +234,10 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
     await tx
       .delete(timelineMoments)
       .where(and(eq(timelineMoments.teamId, teamId), inArray(timelineMoments.id, mergedIds)));
-    for (const id of mergedIds) dirty.delete(id);
+    for (const id of mergedIds) {
+      dirty.delete(id);
+      shrunk.delete(id);
+    }
     dirty.add(survivorId);
   }
 
@@ -238,6 +262,46 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
     return row && visibilityScopeToken(scopeOfMoment(row)) === scopeToken ? row.id : null;
   }
 
+  async function momentIdByKey(key: string): Promise<string | null> {
+    const [row] = await tx
+      .select({ id: timelineMoments.id })
+      .from(timelineMoments)
+      .where(and(eq(timelineMoments.teamId, teamId), eq(timelineMoments.momentKey, key)))
+      .limit(1);
+    return row?.id ?? null;
+  }
+
+  /** A Slack root joins its thread's moment once a same-day reply has opened it. */
+  async function slackRootAssignment(
+    event: TimelineMomentEvent,
+  ): Promise<TimelineMomentAssignment | null> {
+    const key = slackThreadRootKey(event, timezone);
+    if (!key || !(await momentIdByKey(key))) return null;
+    return { strategy: 'keyed', family: 'slack_thread', groupScope: key, key };
+  }
+
+  /** Pulls a reply's root into the thread moment when the root sits in the channel session. */
+  async function adoptSlackRoot(reply: TimelineMomentEvent, threadKey: string): Promise<void> {
+    const rootAt = slackReplyRootAt(reply);
+    if (rootAt === null) return;
+    const candidates = await tx
+      .select()
+      .from(rawEvents)
+      .where(
+        and(
+          eq(rawEvents.teamId, teamId),
+          eq(rawEvents.source, 'slack'),
+          gte(rawEvents.occurredAt, new Date(rootAt - SLACK_ROOT_WINDOW_MS)),
+          lte(rawEvents.occurredAt, new Date(rootAt + SLACK_ROOT_WINDOW_MS)),
+        ),
+      );
+    for (const root of candidates) {
+      if (slackThreadRootKey(toMomentEvent(root), timezone) !== threadKey) continue;
+      const link = await currentLink(root.id);
+      if (link?.momentKey !== threadKey) await assign(root);
+    }
+  }
+
   async function assign(event: RawEventRow): Promise<void> {
     const current = await currentLink(event.id);
     if (!isActive(event)) {
@@ -249,7 +313,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
     const parent = await parentMoment(event, scopeToken);
     if (parent) {
       if (current?.momentId === parent) {
-        dirty.add(parent);
+        keep(parent);
         return;
       }
       if (current) await unlink(event.id, current.momentId);
@@ -257,20 +321,22 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       recordMove(current?.momentId, parent);
       return;
     }
-    const assignment = timelineMomentAssignment(momentEvent, timezone);
+    const assignment =
+      (await slackRootAssignment(momentEvent)) ?? timelineMomentAssignment(momentEvent, timezone);
     if (assignment.strategy === 'keyed') {
       if (current?.momentKey === assignment.key) {
-        dirty.add(current.momentId);
+        keep(current.momentId);
         return;
       }
       if (current) await unlink(event.id, current.momentId);
       const momentId = await ensureMoment({ ...assignment, event });
       await attach(momentId, event);
       recordMove(current?.momentId, momentId);
+      if (assignment.family === 'slack_thread') await adoptSlackRoot(momentEvent, assignment.key);
       return;
     }
     if (current?.groupScope === assignment.groupScope) {
-      dirty.add(current.momentId);
+      keep(current.momentId);
       return;
     }
     if (current) await unlink(event.id, current.momentId);
@@ -376,9 +442,26 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       previousLegacyKeys: moment.legacyKeys,
     });
     if (!presentation) return null;
+    const changed = moment.sourceFingerprint !== presentation.sourceFingerprint;
+    const headlineDelay = timelineMomentHeadlineDelayMs(family);
     await tx
       .update(timelineMoments)
       .set({
+        // Generated text read evidence that has since left or changed (withdrawn,
+        // deleted, edited, narrowed audience); drop it rather than show a stale summary.
+        ...(shrunk.has(momentId) || (changed && revised.has(momentId))
+          ? {
+              aiTitle: null,
+              aiSummary: null,
+              aiTopicLabels: null,
+              aiModel: null,
+              aiPromptVersion: null,
+              aiGeneratedAt: null,
+              aiSourceFingerprint: null,
+            }
+          : {}),
+        // Persisted so a drain on the read path cannot lose the headline request.
+        ...(changed && headlineDelay !== null ? { headlineRequestedAt: new Date() } : {}),
         ...momentVisibilityScope(lead),
         legacyKeys: presentation.legacyKeys,
         kind: presentation.kind,
@@ -399,12 +482,12 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
         updatedAt: new Date(),
       })
       .where(eq(timelineMoments.id, momentId));
-    return moment.sourceFingerprint === presentation.sourceFingerprint
-      ? null
-      : { id: momentId, family, eventCount: aggregate.total, endedAt: aggregate.endedAt };
+    return changed
+      ? { id: momentId, family, eventCount: aggregate.total, endedAt: aggregate.endedAt }
+      : null;
   }
 
-  return { assign, recompute, dirty };
+  return { assign, recompute, dirty, shrunk };
 }
 
 /**
@@ -434,6 +517,7 @@ export async function materializeTeamTimelineMoments(
         id: timelineMomentRefreshQueue.id,
         rawEventId: timelineMomentRefreshQueue.rawEventId,
         momentId: timelineMomentRefreshQueue.momentId,
+        generation: timelineMomentRefreshQueue.generation,
       })
       .from(timelineMomentRefreshQueue)
       .leftJoin(
@@ -465,18 +549,23 @@ export async function materializeTeamTimelineMoments(
     events.sort(
       (a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || a.id.localeCompare(b.id),
     );
-    for (const row of batch) if (row.momentId) materializer.dirty.add(row.momentId);
+    for (const row of batch) {
+      if (!row.momentId) continue;
+      // A queued moment lost a hard-deleted member.
+      materializer.dirty.add(row.momentId);
+      materializer.shrunk.add(row.momentId);
+    }
     for (const event of events) await materializer.assign(event);
     const changed: ChangedTimelineMoment[] = [];
     for (const momentId of materializer.dirty) {
       const result = await materializer.recompute(momentId);
       if (result) changed.push(result);
     }
+    // Acknowledge only the generation read: a change committed meanwhile stays queued.
     await tx.delete(timelineMomentRefreshQueue).where(
-      inArray(
-        timelineMomentRefreshQueue.id,
-        batch.map((row) => row.id),
-      ),
+      sql`(${timelineMomentRefreshQueue.id}, ${timelineMomentRefreshQueue.generation}) IN (
+          SELECT * FROM unnest(${sql.param(batch.map((row) => row.id))}::uuid[], ${sql.param(batch.map((row) => row.generation))}::int[])
+        )`,
     );
     return { locked: true, processed: batch.length, remaining: queued.length > limit, changed };
   });
@@ -528,13 +617,92 @@ export async function queueTeamTimelineMomentRebuild(
   if (rows.length > 0) {
     await db
       .insert(timelineMomentRefreshQueue)
-      .values(rows.map((row) => ({ teamId, rawEventId: row.id })))
+      // Generation 0 marks a rebuild rather than a source change, so reads keep
+      // showing the current headers while it drains.
+      .values(rows.map((row) => ({ teamId, rawEventId: row.id, generation: 0 })))
       .onConflictDoNothing();
   }
   return { queued: rows.length, lastId: rows.at(-1)?.id ?? null, done: rows.length < limit };
 }
 
-/** Drops a team's projection; the next rebuild recreates it from `raw_events`. */
-export async function resetTeamTimelineMoments(db: Db, teamId: string): Promise<void> {
-  await db.delete(timelineMoments).where(eq(timelineMoments.teamId, teamId));
+/** Every public id each dropped moment answered to, by member event. */
+export type TimelineMomentAliasSnapshot = Map<string, readonly string[]>;
+
+/**
+ * Drops a team's projection; the next rebuild recreates it from `raw_events`.
+ * Returns the ids the dropped moments answered to, for
+ * `restoreTimelineMomentAliases` once the rebuild has drained.
+ */
+export async function resetTeamTimelineMoments(
+  db: Db,
+  teamId: string,
+): Promise<TimelineMomentAliasSnapshot> {
+  return db.transaction(async (tx) => {
+    const moments = await tx
+      .select({
+        id: timelineMoments.id,
+        key: timelineMoments.momentKey,
+        legacyKeys: timelineMoments.legacyKeys,
+      })
+      .from(timelineMoments)
+      .where(eq(timelineMoments.teamId, teamId));
+    const keysByMoment = new Map(
+      moments.map((row) => [row.id, [`moment:${row.key}`, ...row.legacyKeys]] as const),
+    );
+    const links = await tx
+      .select({
+        momentId: timelineMomentEvents.momentId,
+        rawEventId: timelineMomentEvents.rawEventId,
+      })
+      .from(timelineMomentEvents)
+      .where(eq(timelineMomentEvents.teamId, teamId));
+    const snapshot: TimelineMomentAliasSnapshot = new Map();
+    for (const link of links) {
+      const keys = keysByMoment.get(link.momentId);
+      if (keys) snapshot.set(link.rawEventId, keys);
+    }
+    await tx.delete(timelineMoments).where(eq(timelineMoments.teamId, teamId));
+    return snapshot;
+  });
+}
+
+/**
+ * Gives each rebuilt moment the ids of every dropped moment it took events
+ * from, so pins and links saved before a reset keep resolving.
+ */
+export async function restoreTimelineMomentAliases(
+  db: Db,
+  teamId: string,
+  snapshot: TimelineMomentAliasSnapshot,
+): Promise<number> {
+  if (snapshot.size === 0) return 0;
+  const links = await db
+    .select({
+      momentId: timelineMomentEvents.momentId,
+      rawEventId: timelineMomentEvents.rawEventId,
+      key: timelineMoments.momentKey,
+    })
+    .from(timelineMomentEvents)
+    .innerJoin(timelineMoments, eq(timelineMoments.id, timelineMomentEvents.momentId))
+    .where(eq(timelineMomentEvents.teamId, teamId));
+  // An id a rebuilt moment still owns stays its own; it is never an alias.
+  const ownIds = new Set(links.map((link) => `moment:${link.key}`));
+  const aliases = new Map<string, Set<string>>();
+  for (const link of links) {
+    const keys = snapshot.get(link.rawEventId);
+    if (!keys) continue;
+    const target = aliases.get(link.momentId) ?? new Set<string>();
+    for (const key of keys) if (!ownIds.has(key)) target.add(key);
+    aliases.set(link.momentId, target);
+  }
+  for (const [momentId, keys] of aliases) {
+    if (keys.size === 0) continue;
+    await db
+      .update(timelineMoments)
+      .set({
+        legacyKeys: sql`ARRAY(SELECT DISTINCT unnest(${timelineMoments.legacyKeys} || ${sql.param([...keys])}::text[]))`,
+      })
+      .where(and(eq(timelineMoments.teamId, teamId), eq(timelineMoments.id, momentId)));
+  }
+  return aliases.size;
 }

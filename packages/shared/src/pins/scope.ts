@@ -59,8 +59,8 @@ interface PinScopeDeps {
   getMomentsByPublicIds: (
     publicIds: string[],
   ) => Promise<(TimelineMomentHeaderRow & { legacyKeys: string[] })[]>;
-  /** Team-wide: which ids still name a moment, whoever can see it. */
-  teamMomentPublicIdsExisting: (publicIds: string[]) => Promise<Set<string>>;
+  /** Team-wide: which ids still name a moment, whoever can see it; null while that is unknowable. */
+  teamMomentPublicIdsExisting: (publicIds: string[]) => Promise<Set<string> | null>;
 }
 
 type ResolvedMoment = TimelineMomentHeaderRow & { legacyKeys: string[] };
@@ -927,6 +927,8 @@ export function createPinScope(deps: PinScopeDeps) {
         .orderBy(asc(userPins.targetKey))
         .limit(pageSize);
       const existing = await teamMomentPublicIdsExisting(rows.map((row) => row.key));
+      // An unfinished projection (no backfill yet, refreshes queued) proves no deletion.
+      if (!existing) return deleted;
       for (const row of rows) {
         if (!existing.has(row.key)) {
           deleted += await deleteForTarget({ kind: 'timeline_moment', key: row.key });

@@ -2188,6 +2188,9 @@
   "packages/shared/src/messaging/digest.mapreduce.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/messaging/digest.moments.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/messaging/digest.suppression.test.ts": {
     "group": "unit"
   },
