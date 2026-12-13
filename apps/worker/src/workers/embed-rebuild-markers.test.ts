@@ -1,9 +1,15 @@
-import type { queue } from '@timeline/shared';
+import { PGlite } from '@electric-sql/pglite';
+import { type Db } from '@timeline/db';
+import { integrations, type queue } from '@timeline/shared';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
+import { type Job } from 'bullmq';
 import { describe, it } from 'bun:test';
+import { drizzle } from 'drizzle-orm/pglite';
 
+import { guardWorkerProcessor } from '#src/job-runner.js';
 import { rebuildJobStatus } from '#src/scripts/reembed-pages.js';
+import { applyDbMigrations } from '#src/test/pglite.js';
 import {
   enqueueRebuildJob,
   incompleteRebuilds,
@@ -143,6 +149,52 @@ describe('embed rebuild markers', () => {
     );
     // If the retry is later skipped before it can mark, the gate still sees it.
     await expect(incompleteRebuilds(store, 'events_v2', TEAM)).resolves.toMatchObject({ count: 1 });
+  });
+
+  it('keeps the gate closed when a rate-limited rebuild job is later skipped by the workspace guard', async () => {
+    const pg = new PGlite();
+    try {
+      await applyDbMigrations(pg);
+      await pg.exec(`INSERT INTO teams (id, slug, name) VALUES ('${TEAM}', 'rebuild', 'Rebuild')`);
+      const db = drizzle(pg) as unknown as Db;
+      const store = memoryStore();
+      const data = {
+        scope: 'raw_event' as const,
+        teamId: TEAM,
+        rawEventId: 'raw-1',
+        targetCollection: 'events_v2',
+      };
+      // The worker's rebuild path behind the job runner's workspace guard.
+      const embed = vi.fn(() => Promise.resolve({ delayed: true as const, retryAfterMs: 1000 }));
+      const worker = guardWorkerProcessor(db, (job: Job<typeof data>) =>
+        trackRebuild(
+          store,
+          'events_v2',
+          job.data,
+          () => embed(),
+          neverDeferred,
+          integrations.isDelayedIngestResult,
+        ),
+      );
+      const job = { data } as Job<typeof data>;
+      const drained = { getJobs: () => Promise.resolve([]) };
+
+      // The integration rate limiter delays the first attempt.
+      await expect(worker(job)).resolves.toMatchObject({ delayed: true });
+      // The workspace is then disabled; its retry ends before the processor.
+      await pg.exec(`UPDATE teams SET disabled_at = now() WHERE id = '${TEAM}'`);
+      await expect(worker(job)).resolves.toEqual({ skipped: true, reason: 'workspace_inactive' });
+      expect(embed).toHaveBeenCalledTimes(1);
+
+      // The queue has drained and nothing republished the source.
+      await expect(rebuildJobStatus(drained, store, TEAM, 'events_v2')).resolves.toMatchObject({
+        unfinished: 0,
+        incomplete: 1,
+        passes: false,
+      });
+    } finally {
+      await pg.close();
+    }
   });
 
   it('keeps the gate closed when a rebuild job cannot write its mark', async () => {
