@@ -40,15 +40,6 @@ await vi.mock(
 );
 
 await vi.mock(
-  import.meta.resolve('@timeline/shared/email'),
-  async () => {
-    const actual = await import('@timeline/shared/email');
-    return { ...actual, clientIpFromHeaders: () => null };
-  },
-  () => import('@timeline/shared/email'),
-);
-
-await vi.mock(
   import.meta.resolve('@timeline/shared/integrations'),
   async () => {
     const actual = await import('@timeline/shared/integrations');
@@ -266,6 +257,39 @@ describe('POST /api/webhooks/github', () => {
         ),
       );
       expect(otherRepo.status).toBe(200);
+    });
+
+    it('lets one GitHub IP deliver for many repositories beyond a single repository quota', async () => {
+      for (let index = 0; index <= repoCapacity; index++) {
+        const response = await POST(
+          fromGithubIp(
+            signedRequest({ action: 'opened', repository: { full_name: `acme/repo-${index}` } }),
+            '192.30.252.1',
+          ),
+        );
+        expect(response.status).toBe(200);
+      }
+    });
+
+    it('returns 429 before persisting once the shared per-IP cap is spent', async () => {
+      const sharedCap = repoCapacity * 20;
+      for (let index = 0; index < sharedCap; index++) {
+        const forged = fromGithubIp(
+          signedRequest({ action: 'opened' }, { signature: false }),
+          '203.0.113.7',
+        );
+        expect((await POST(forged)).status).toBe(200);
+      }
+
+      const limited = await POST(
+        fromGithubIp(
+          signedRequest({ action: 'opened', repository: { full_name: 'acme/app' } }),
+          '203.0.113.7',
+        ),
+      );
+
+      expect(limited.status).toBe(429);
+      expect(fakes.recordWebhookDeliveryTargets).not.toHaveBeenCalled();
     });
 
     it('does not let unsigned requests naming a repository spend its quota', async () => {
