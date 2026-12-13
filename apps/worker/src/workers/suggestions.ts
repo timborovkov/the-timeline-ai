@@ -1073,6 +1073,24 @@ async function stampEvidencePackFailure(
   });
 }
 
+/**
+ * Integration rows reach the LLM proposal path only when the writer stamped
+ * them `signal_class=communication` (Granola notes, Notion pages, judged Drive
+ * diffs, synced Slack). Rows without a stored class stay on the structured
+ * path: the resolver's legacy fallback is `communication`, which would
+ * silently widen proposal origination for already-ingested provider rows.
+ */
+function isCommunicationIntegrationEvent(
+  row: Pick<RawEventRow, 'source' | 'sourceMetadata'>,
+): boolean {
+  if (row.source !== 'integration') return false;
+  const metadata = recordFromUnknown(row.sourceMetadata);
+  return (
+    metadata.signal_class === 'communication' &&
+    integrations.integrationExtractSkipReason({ sourceMetadata: row.sourceMetadata }) === null
+  );
+}
+
 async function ingestWebhookProposalsDisabled(db: Db, row: RawEventRow): Promise<boolean> {
   if (row.source !== 'ingest_webhook') return false;
   const metadata = (row.sourceMetadata ?? {}) as Record<string, unknown>;
@@ -1591,7 +1609,7 @@ export async function processSuggestionJob(
     });
     return;
   }
-  if (row.source === 'integration') {
+  if (row.source === 'integration' && !isCommunicationIntegrationEvent(row)) {
     await stampSuggestionMetadata(deps.db, rawEventId, {
       suggestions_skipped_at: new Date().toISOString(),
       suggestions_skipped_reason:
@@ -4327,7 +4345,7 @@ async function runSuggestionExtraction(
     });
     return 0;
   }
-  if (row.source === 'integration') {
+  if (row.source === 'integration' && (args.document || !isCommunicationIntegrationEvent(row))) {
     if (args.document) throw new Error('Document extraction requires a document lifecycle anchor');
     await stampSuggestionMetadata(deps.db, rawEventId, {
       suggestions_skipped_at: new Date().toISOString(),
@@ -6144,11 +6162,14 @@ async function scheduleConversationReview(
         status: 'pending',
         lastRawEventId: sql`CASE WHEN ${isNewerAnchor} THEN ${row.id}::uuid ELSE COALESCE(${conversationReviews.lastRawEventId}, ${row.id}::uuid) END`,
         quietUntil,
-        metadata: sql`CASE WHEN ${isNewerAnchor} THEN ${conversationReviews.metadata} || ${JSON.stringify(anchorMetadata)}::jsonb ELSE ${conversationReviews.metadata} END`,
+        // A newer anchor opens a fresh review, so a prior outcome (including a
+        // thread-review supersession of an older parent) no longer applies.
+        metadata: sql`CASE WHEN ${isNewerAnchor} THEN (${conversationReviews.metadata} - 'review_outcome' - 'superseded_by_conversation_key') || ${JSON.stringify(anchorMetadata)}::jsonb ELSE ${conversationReviews.metadata} END`,
         updatedAt: new Date(),
       },
-      setWhere: sql`COALESCE(${conversationReviews.metadata} ->> 'review_outcome', '') <> 'superseded_by_thread_review'
-        AND (${isNewerAnchor} OR ${identity.source === 'email'})`,
+      // Supersession only covers the parent anchor it was recorded for; a
+      // replayed or older anchor must not reopen it, a newer one always may.
+      setWhere: sql`${isNewerAnchor} OR ${identity.source === 'email'}`,
     })
     .returning({
       id: conversationReviews.id,
@@ -6484,10 +6505,20 @@ async function supersedePendingSlackChannelReviewForThreadReply(
   });
   const threadKey = `slack:${row.teamId}:${thread.workspaceId}:${thread.channelId}:thread:${thread.threadTs}`;
 
+  const topLevelInChannel = sql`${rawEvents.teamId} = ${row.teamId}
+            AND ${rawEvents.source} = 'slack'
+            AND ${rawEvents.sourceMetadata} ->> 'slack_workspace_id' = ${thread.workspaceId}
+            AND ${rawEvents.sourceMetadata} ->> 'slack_channel_id' = ${thread.channelId}
+            AND ${rawEvents.sourceMetadata} ->> 'slack_thread_ts' IS NULL`;
+  // The thread review covers its root, so a pending channel review is only
+  // redundant when that root is the sole top-level message it has not yet
+  // reviewed. Any other unreviewed top-level message keeps the channel review.
   await db
     .update(conversationReviews)
     .set({
       status: 'completed',
+      reviewedThroughRawEventId: sql`${conversationReviews.lastRawEventId}`,
+      reviewedThroughOccurredAt: sql`(SELECT parent.occurred_at FROM raw_events AS parent WHERE parent.id = ${conversationReviews.lastRawEventId})`,
       metadata: sql`${conversationReviews.metadata} || ${JSON.stringify({
         review_outcome: 'superseded_by_thread_review',
         superseded_by_conversation_key: threadKey,
@@ -6500,15 +6531,30 @@ async function supersedePendingSlackChannelReviewForThreadReply(
         eq(conversationReviews.teamId, row.teamId),
         eq(conversationReviews.conversationKey, channelKey),
         eq(conversationReviews.status, 'pending'),
-        sql`${conversationReviews.lastRawEventId} IN (
-          SELECT ${rawEvents.id}
-          FROM ${rawEvents}
-          WHERE ${rawEvents.teamId} = ${row.teamId}
-            AND ${rawEvents.source} = 'slack'
-            AND ${rawEvents.sourceMetadata} ->> 'slack_workspace_id' = ${thread.workspaceId}
-            AND ${rawEvents.sourceMetadata} ->> 'slack_channel_id' = ${thread.channelId}
-            AND ${rawEvents.sourceMetadata} ->> 'slack_thread_ts' IS NULL
-            AND (${rawEvents.occurredAt}, ${rawEvents.id}) <= (${row.occurredAt.toISOString()}::timestamptz, ${row.id}::uuid)
+        sql`EXISTS (
+          SELECT 1
+          FROM raw_events AS parent
+          WHERE parent.id = ${conversationReviews.lastRawEventId}
+            AND parent.team_id = ${row.teamId}
+            AND parent.source = 'slack'
+            AND parent.source_metadata ->> 'slack_workspace_id' = ${thread.workspaceId}
+            AND parent.source_metadata ->> 'slack_channel_id' = ${thread.channelId}
+            AND parent.source_metadata ->> 'slack_thread_ts' IS NULL
+            AND parent.source_metadata ->> 'slack_message_ts' = ${thread.threadTs}
+            AND NOT EXISTS (
+              SELECT 1
+              FROM ${rawEvents}
+              WHERE ${topLevelInChannel}
+                AND ${rawEvents.id} <> parent.id
+                AND COALESCE(${rawEvents.sourceMetadata} ->> 'slack_message_ts', '') <> ${thread.threadTs}
+                AND (${rawEvents.occurredAt}, ${rawEvents.id}) <= (parent.occurred_at, parent.id)
+                AND CASE
+                  WHEN ${conversationReviews.reviewedThroughRawEventId} IS NULL
+                    OR ${conversationReviews.reviewedThroughOccurredAt} IS NULL
+                  THEN ${rawEvents.occurredAt} > parent.occurred_at - ${sql.raw(`interval '${conversationReview.CONVERSATION_WINDOW_DAYS} days'`)}
+                  ELSE (${rawEvents.occurredAt}, ${rawEvents.id}) > (${conversationReviews.reviewedThroughOccurredAt}, ${conversationReviews.reviewedThroughRawEventId})
+                END
+            )
         )`,
       ),
     );

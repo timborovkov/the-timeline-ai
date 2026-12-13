@@ -69,16 +69,58 @@ async function loadGithubTargets(
     );
 }
 
-export async function POST(req: Request): Promise<Response> {
-  const clientIp = email.clientIpFromHeaders(req.headers);
+// GitHub sends every hook from a small shared egress pool, so a per-IP bucket
+// lets one busy installation starve every other tenant. Key the bucket by the
+// hook target instead. The header is unsigned: it only chooses a bucket, the
+// signature still gates processing, and a wider per-IP bucket stays as a cap
+// so rotating spoofed target ids cannot bypass the limit.
+const GITHUB_SHARED_IP_MULTIPLIER = 20;
+
+function hookTargetFromHeaders(headers: Headers): string | null {
+  const id = headers.get('x-github-hook-installation-target-id')?.trim();
+  if (!id || !/^[0-9]{1,20}$/.test(id)) return null;
+  const type = headers.get('x-github-hook-installation-target-type')?.trim() ?? '';
+  return `${/^[a-z_]{1,32}$/.test(type) ? type : 'unknown'}:${id}`;
+}
+
+async function githubWebhookRateLimit(headers: Headers): Promise<{ retryAfterMs: number } | null> {
+  const target = hookTargetFromHeaders(headers);
+  const clientIp = email.clientIpFromHeaders(headers);
+  const bucket = rateLimit.RATE_LIMITS.integrationWebhook;
+  const checks: Parameters<typeof rateLimit.checkRateLimit>[0][] = [];
+  if (target) {
+    checks.push({ key: rateLimit.rateLimitKey('integration', 'github_target', target), ...bucket });
+  }
   if (clientIp) {
-    const rl = await rateLimit.checkRateLimit({
+    checks.push({
       key: rateLimit.rateLimitKey('integration', 'github_ip', clientIp),
-      ...rateLimit.RATE_LIMITS.integrationWebhook,
+      ...(target
+        ? {
+            capacity: bucket.capacity * GITHUB_SHARED_IP_MULTIPLIER,
+            refillPerSec: bucket.refillPerSec * GITHUB_SHARED_IP_MULTIPLIER,
+          }
+        : bucket),
     });
-    if (!rl.ok) {
-      return NextResponse.json({ ok: true, reason: 'rate_limited' }, { status: 200 });
-    }
+  }
+  for (const check of checks) {
+    const result = await rateLimit.checkRateLimit(check);
+    if (!result.ok) return { retryAfterMs: result.retryAfterMs };
+  }
+  return null;
+}
+
+export async function POST(req: Request): Promise<Response> {
+  const limited = await githubWebhookRateLimit(req.headers);
+  if (limited) {
+    // A non-2xx marks the delivery failed in GitHub's log so it can be
+    // redelivered; a 200 would silently drop the event.
+    return NextResponse.json(
+      { ok: false, reason: 'rate_limited' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(Math.max(1, Math.ceil(limited.retryAfterMs / 1000))) },
+      },
+    );
   }
 
   const bodyResult = await readCappedTextBody(req, REQUEST_BODY_LIMITS.integrationWebhook);
