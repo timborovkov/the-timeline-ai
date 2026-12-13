@@ -189,6 +189,12 @@ describe('withTeam timeline semantic search', () => {
     expect(await scope.pins.isPinnedMany([ref])).toEqual({
       [`timeline_moment:${current.id}`]: true,
     });
+    const legacyRef = { kind: 'timeline_moment' as const, key: legacy };
+    expect(await scope.pins.isPinned(legacyRef)).toBe(true);
+    expect(await scope.pins.isPinnedMany([legacyRef, ref])).toEqual({
+      [`timeline_moment:${legacy}`]: true,
+      [`timeline_moment:${current.id}`]: true,
+    });
     await scope.pins.pin(ref);
     expect((await scope.pins.list()).items).toHaveLength(1);
     expect(await scope.pins.unpin(ref)).toBe(true);
@@ -300,6 +306,99 @@ describe('withTeam timeline semantic search', () => {
       [`timeline_moment:${first.key}`]: false,
       [`timeline_moment:${second.key}`]: true,
     });
+  });
+
+  it('finds an older legacy workflow pin when newer pinned workflows fill the shared lookup', async () => {
+    await pg.query(
+      `UPDATE raw_events SET source='integration', content_text='Workflow succeeded', occurred_at='2026-06-27T01:00:00Z', source_metadata=$2::jsonb WHERE id=$1`,
+      [
+        TEAM_EVENT,
+        JSON.stringify({
+          provider: 'github',
+          external_object_id: 'run-oldest',
+          github: { type: 'workflow_run', repo: 'fixture/oldest', head_branch: 'main' },
+        }),
+      ],
+    );
+    // Seventeen newer pinned workflows with 300 runs each exceed the shared
+    // lookup's row cap and would crowd the oldest pin's single run out.
+    await pg.query(
+      `INSERT INTO raw_events (team_id, author_user_id, source, content_text, occurred_at, visibility, source_metadata)
+      SELECT $1::uuid, $2::uuid, 'integration', 'Workflow succeeded',
+        '2026-06-27T10:00:00Z'::timestamptz + (n * interval '1 second'), 'team',
+        jsonb_build_object('provider','github','external_object_id','run-' || r || '-' || n,
+          'github', jsonb_build_object('type','workflow_run','repo','fixture/repo-' || r,'head_branch','main'))
+      FROM generate_series(1, 17) r, generate_series(1, 300) n`,
+      [TEAM_A, OWNER],
+    );
+    const scope = scopeFor(OWNER);
+    const current = buildTimelineMoments(
+      await scope.timeline.getEventsByIds([TEAM_EVENT]),
+      new Map(),
+    )[0];
+    const legacy = current?.legacyIds?.find((id) => id.includes('fixture/oldest'));
+    if (!current || !legacy) throw new Error('Expected a legacy workflow moment');
+    const keys = [
+      legacy,
+      ...Array.from(
+        { length: 17 },
+        (_, index) =>
+          `moment:integration:github:workflow_run:fixture/repo-${String(index + 1)}:workflow:main:2026-06-27`,
+      ),
+    ];
+    for (const [index, key] of keys.entries()) {
+      await pg.query(
+        `INSERT INTO user_pins (team_id,user_id,target_kind,target_key,sort_key) VALUES ($1,$2,'timeline_moment',$3,$4)`,
+        [TEAM_A, OWNER, key, index],
+      );
+    }
+    const ref = { kind: 'timeline_moment' as const, key: current.id };
+    // A page at least as large as the pin list resolves through the stored pins.
+    const page = [
+      ref,
+      ...Array.from({ length: 17 }, (_, index) => ({
+        kind: 'timeline_moment' as const,
+        key: `moment:email:unpinned-${String(index)}`,
+      })),
+    ];
+    expect(await scope.pins.isPinned(ref)).toBe(true);
+    expect(await scope.pins.isPinnedMany(page)).toEqual(
+      Object.fromEntries(page.map((item) => [`timeline_moment:${item.key}`, item === ref])),
+    );
+  });
+
+  it('bounds alias lookups by the page when many moments are pinned elsewhere', async () => {
+    await pg.query(
+      `UPDATE raw_events SET source='calendar', content_text='Scheduled: Digest', source_metadata='{"action":"scheduled","calendar_event_id":"calendar-a"}'::jsonb WHERE id=$1`,
+      [TEAM_EVENT],
+    );
+    await pg.query(
+      `INSERT INTO user_pins (team_id,user_id,target_kind,target_key,sort_key)
+      SELECT $1::uuid, $2::uuid, 'timeline_moment', 'moment:calendar:' || key, sort
+      FROM (SELECT 'off-page-' || n AS key, n AS sort FROM generate_series(1, 40) n
+        UNION ALL SELECT 'calendar-a', 0) pins`,
+      [TEAM_A, OWNER],
+    );
+    const scope = scopeFor(OWNER);
+    const current = buildTimelineMoments(
+      await scope.timeline.getEventsByIds([TEAM_EVENT]),
+      new Map(),
+    )[0];
+    if (!current) throw new Error('Expected notice');
+    const ref = { kind: 'timeline_moment' as const, key: current.id };
+    const query = vi.spyOn(pg, 'query');
+    try {
+      expect(await scope.pins.isPinnedMany([ref])).toEqual({
+        [`timeline_moment:${current.id}`]: true,
+      });
+      const rawEventReads = query.mock.calls.filter(([text]) =>
+        text.includes('"raw_events"'),
+      ).length;
+      expect(rawEventReads).toBeLessThan(10);
+    } finally {
+      query.mockRestore();
+    }
+    expect(await scope.pins.isPinned(ref)).toBe(true);
   });
 
   it('finds and preserves a pinned notice beyond unrelated lookup candidates', async () => {
