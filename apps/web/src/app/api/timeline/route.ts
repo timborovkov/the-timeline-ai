@@ -1,14 +1,13 @@
 import { users } from '@timeline/db';
 import { cacheKey, cachedJson } from '@timeline/shared/cache';
 import { UUID_RE } from '@timeline/shared/identifiers';
-import { getAudioBucket, getS3PresignClient, getSignedGetObjectUrl } from '@timeline/shared/s3';
 import { withTeam } from '@timeline/shared/team-scope';
 import { inArray } from 'drizzle-orm';
 
 import { resolveActiveTeam } from '@/lib/active-team';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { requireRedisQueue } from '@/lib/queue';
+import { signTimelineAudioUrls } from '@/lib/timeline-audio';
 import { listTimelineCapturedFilesByEventId } from '@/lib/timeline-captured-files';
 import {
   parseTimelineImpacts,
@@ -18,17 +17,8 @@ import {
   timelineOriginValue,
   timelineSourceValues,
 } from '@/lib/timeline-controls';
-import {
-  buildTimelineMoments,
-  timelineMomentLookupPlan,
-  toTimelineMomentDto,
-} from '@/lib/timeline-moments';
-import {
-  applyCachedTimelineMomentPresentations,
-  collectTimelinePage,
-  focusedRelatedEventWindow,
-  serializeTimelineEvent,
-} from '@/lib/timeline-page';
+import { collectTimelineMomentHeaderPage } from '@/lib/timeline-moment-header-page';
+import { collectTimelinePage, serializeTimelineEvent } from '@/lib/timeline-page';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -54,32 +44,6 @@ function parseUuids(input: string | null): string[] {
     }
   }
   return out;
-}
-
-async function signAudio(events: { id: string; contentAudioUrl: string | null }[]) {
-  const audioEvents = events.filter((e) => e.contentAudioUrl);
-  const audioUrls: Record<string, string> = {};
-  if (audioEvents.length === 0) return audioUrls;
-  try {
-    const s3 = getS3PresignClient();
-    const bucket = getAudioBucket();
-    const pairs = await Promise.all(
-      audioEvents.map(async (event) => {
-        try {
-          return [
-            event.id,
-            await getSignedGetObjectUrl(s3, bucket, event.contentAudioUrl ?? '', 3600),
-          ] as const;
-        } catch {
-          return [event.id, ''] as const;
-        }
-      }),
-    );
-    for (const [id, url] of pairs) if (url) audioUrls[id] = url;
-  } catch {
-    return audioUrls;
-  }
-  return audioUrls;
 }
 
 export async function GET(req: Request): Promise<Response> {
@@ -119,7 +83,7 @@ export async function GET(req: Request): Promise<Response> {
   const to = dateWindow.to;
 
   const key = cacheKey([
-    'timeline-page',
+    'timeline-page.v2',
     active.teamId,
     session.user.id,
     authorUserIds.join(','),
@@ -135,12 +99,65 @@ export async function GET(req: Request): Promise<Response> {
     cursor,
     includeMomentDiagnostics,
   ]);
+  if (mode === 'moments') {
+    const page = await cachedJson(key, 30, async () => {
+      const result = await collectTimelineMomentHeaderPage({
+        cursor,
+        impact,
+        focusEventId,
+        focusMomentId,
+        timezone,
+        fetchMoments: ({ cursor: pageCursor, limit }) =>
+          scope.timeline.listMomentsPage({
+            authorUserId,
+            from,
+            to,
+            source: sourceValues,
+            origins,
+            cursor: pageCursor ?? undefined,
+            limit,
+          }),
+        fetchMomentEventIds: (momentIds) => scope.timeline.listMomentEventIds(momentIds),
+        hydrateImpact: (eventIds) => scope.timeline.listImpactItems(eventIds),
+        fetchMomentByPublicId: async (publicId) =>
+          (await scope.timeline.getMomentsByPublicIds([publicId]))[0] ?? null,
+        fetchMomentForEvent: (eventId) => scope.timeline.getMomentForEvent(eventId),
+      });
+      const pinState: Record<string, boolean> =
+        result.headers.length > 0
+          ? await scope.pins.isPinnedMany(
+              result.headers.map((header) => ({
+                kind: 'timeline_moment' as const,
+                key: header.id,
+              })),
+            )
+          : {};
+      return {
+        version: 'timeline_moments_page.v1' as const,
+        groupingVersion: 'timeline_grouping.v1' as const,
+        mode,
+        headers: result.headers,
+        focusedMomentId: result.focusedMomentId,
+        pinnedMomentIds: result.headers.flatMap((header) =>
+          pinState[`timeline_moment:${header.id}`] ? [header.id] : [],
+        ),
+        items: [],
+        nextCursor: result.nextCursor,
+        authors: {},
+        audioUrls: {},
+        impactItems: {},
+        artifactClusters: {},
+        capturedFiles: {},
+      };
+    });
+    return Response.json(page);
+  }
+
   const page = await cachedJson(key, 30, async () => {
     const result = await collectTimelinePage({
       cursor,
       impact,
       focusEventId: cursor ? null : focusEventId,
-      focusMomentId: cursor ? null : focusMomentId,
       mode,
       timezone,
       includeProviderMetadataDiagnostics: includeMomentDiagnostics,
@@ -161,22 +178,6 @@ export async function GET(req: Request): Promise<Response> {
       },
       fetchEventsByIds: async (eventIds) =>
         (await scope.timeline.getEventsByIds(eventIds)).map(serializeTimelineEvent),
-      fetchRelatedEventsForFocus: async (focusedEvent) => {
-        const window = focusedRelatedEventWindow(focusedEvent);
-        const events = await scope.timeline.listEvents({
-          from: window.from,
-          to: window.to,
-          source: focusedEvent.source,
-          limit: 100,
-        });
-        return events.map(serializeTimelineEvent);
-      },
-      fetchEventsForMoment: async (momentId) => {
-        const plan = timelineMomentLookupPlan(momentId);
-        if (!plan) return [];
-        const events = await scope.timeline.listEventsForMomentLookup(plan);
-        return events.map(serializeTimelineEvent);
-      },
       hydrateImpact: (eventIds) => scope.timeline.listImpactItems(eventIds),
     });
     const authorIds = Array.from(
@@ -194,47 +195,10 @@ export async function GET(req: Request): Promise<Response> {
       scope.timeline.listArtifactClusters(eventIds),
       listTimelineCapturedFilesByEventId(scope, eventIds),
     ]);
-    const authorMap = new Map(authorRows.map((row) => [row.id, row] as const));
-    const moments =
-      mode === 'moments'
-        ? (
-            await applyCachedTimelineMomentPresentations(
-              buildTimelineMoments(result.items, authorMap, {
-                impactItemsByEventId: result.impactItems,
-                artifactClustersByEventId: artifactClusters,
-                timezone,
-              }),
-              {
-                teamId: active.teamId,
-                listMomentPresentations: (cacheKeys) =>
-                  scope.timeline.listMomentPresentations(cacheKeys),
-                enqueueMissingPresentation: async ({ cacheKey, rawEventIds }) => {
-                  const q = await requireRedisQueue();
-                  await q.enqueueTimelineMomentPresentationJob({
-                    teamId: active.teamId,
-                    userId: session.user.id,
-                    cacheKey,
-                    rawEventIds,
-                  });
-                },
-              },
-            )
-          ).map(toTimelineMomentDto)
-        : [];
-    const momentPinState: Record<string, boolean> =
-      moments.length > 0
-        ? await scope.pins.isPinnedMany(
-            moments.map((moment) => ({ kind: 'timeline_moment' as const, key: moment.id })),
-          )
-        : {};
     return {
       version: 'timeline_moments_page.v1' as const,
       groupingVersion: 'timeline_grouping.v1' as const,
       mode,
-      moments,
-      pinnedMomentIds: moments.flatMap((moment) =>
-        momentPinState[`timeline_moment:${moment.id}`] ? [moment.id] : [],
-      ),
       ...(includeMomentDiagnostics ? { diagnostics: result.diagnostics } : {}),
       items: result.items,
       nextCursor: result.nextCursor,
@@ -247,6 +211,6 @@ export async function GET(req: Request): Promise<Response> {
 
   return Response.json({
     ...page,
-    audioUrls: await signAudio(page.items),
+    audioUrls: await signTimelineAudioUrls(page.items),
   });
 }

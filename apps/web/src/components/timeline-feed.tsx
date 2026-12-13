@@ -5,6 +5,9 @@ import { useMemo } from 'react';
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { InlineError } from '@/components/inline-error';
 import { TimelineList } from '@/components/timeline-list';
+import { useTimelineMode } from '@/components/timeline-mode';
+import { TimelineMomentList } from '@/components/timeline-moment-list';
+import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
 import { useTimelineInfiniteQuery } from '@/hooks/use-paginated-queries';
 import type {
   ImpactKind,
@@ -34,6 +37,11 @@ interface Props {
   maxMoments?: number;
   emptyLabel?: string;
   emptyAction?: { href: string; label: string; body: string };
+  /** Per-view empty states, for pages that switch views on the client. */
+  emptyStates?: Record<
+    'moments' | 'events',
+    { emptyLabel: string; emptyAction: { href: string; label: string; body: string } }
+  >;
   impactFilter?: ImpactKind | ImpactKind[] | 'all';
   focusEventId?: string | null;
   focusMomentId?: string | null;
@@ -41,6 +49,8 @@ interface Props {
   timezone?: string;
   mode?: 'moments' | 'events';
 }
+
+const EMPTY_PAGES: TimelinePage[] = [];
 
 function hydrateServerMoment(
   moment: WebTimelineMomentDto,
@@ -93,20 +103,25 @@ export function TimelineFeed({
   members,
   compact = false,
   maxMoments,
-  emptyLabel,
-  emptyAction,
+  emptyLabel: emptyLabelProp,
+  emptyAction: emptyActionProp,
+  emptyStates,
   impactFilter = 'all',
   focusEventId = null,
   focusMomentId = null,
   live = true,
   timezone,
-  mode = 'moments',
+  mode: modeProp = 'moments',
 }: Props) {
+  const mode = useTimelineMode()?.mode ?? modeProp;
+  const workspaceTimezone = useWorkspaceTimezone();
+  const emptyLabel = emptyStates?.[mode].emptyLabel ?? emptyLabelProp;
+  const emptyAction = emptyStates?.[mode].emptyAction ?? emptyActionProp;
   const query = useTimelineInfiniteQuery({ ...filters, mode }, initialPage, {
     enabled: live,
     timezone,
   });
-  const pages = query.data.pages;
+  const pages = query.data?.pages ?? EMPTY_PAGES;
   const events = useMemo(() => {
     const seen = new Set<string>();
     return pages.flatMap((page) =>
@@ -152,48 +167,90 @@ export function TimelineFeed({
       ) as TimelinePage['capturedFiles'],
     [pages],
   );
-  const serverMoments = useMemo(() => hydrateServerMoments(pages, mode), [pages, mode]);
+  const headers = useMemo(() => {
+    if (mode !== 'moments' || !pages.every((page) => Array.isArray(page.headers))) return null;
+    const seen = new Set<string>();
+    return pages.flatMap((page) =>
+      (page.headers ?? []).filter((header) => {
+        if (seen.has(header.id)) return false;
+        seen.add(header.id);
+        return true;
+      }),
+    );
+  }, [pages, mode]);
+  const focusedHeaderId = pages[0]?.focusedMomentId ?? null;
+  const serverMoments = useMemo(
+    () => (headers ? undefined : hydrateServerMoments(pages, mode)),
+    [headers, pages, mode],
+  );
   const pinnedMomentIds = useMemo(
     () => new Set(pages.flatMap((page) => page.pinnedMomentIds ?? [])),
     [pages],
   );
   const queryErrorDetails = query.error instanceof Error ? query.error.message : undefined;
-  const hasTimelineContent = events.length > 0 || (serverMoments?.length ?? 0) > 0;
+  const hasTimelineContent =
+    events.length > 0 || (serverMoments?.length ?? 0) > 0 || (headers?.length ?? 0) > 0;
+  const loadMore = compact
+    ? undefined
+    : () => {
+        // The virtualizer reports the end on every scroll frame near the bottom.
+        if (!query.hasNextPage || query.isFetchingNextPage) return;
+        void query.fetchNextPage();
+      };
   const hasLoadMoreError = query.isFetchNextPageError && hasTimelineContent;
 
   return (
     <div className="space-y-3">
-      <TimelineList
-        events={events}
-        authorMap={authorMap}
-        audioUrlMap={audioUrlMap}
-        currentUserId={currentUserId}
-        isAdmin={isAdmin}
-        members={members}
-        compact={compact}
-        maxMoments={maxMoments}
-        serverMoments={serverMoments}
-        pinnedMomentIds={pinnedMomentIds}
-        emptyLabel={emptyLabel}
-        emptyAction={emptyAction}
-        impactFilter={impactFilter}
-        impactItemsByEventId={impactItemsByEventId}
-        artifactClustersByEventId={artifactClustersByEventId}
-        capturedFilesByEventId={capturedFilesByEventId}
-        focusEventId={focusEventId}
-        focusMomentId={focusMomentId}
-        timezone={timezone}
-        mode={mode}
-        onEndReached={
-          compact
-            ? undefined
-            : () => {
-                // The virtualizer reports the end on every scroll frame near the bottom.
-                if (!query.hasNextPage || query.isFetchingNextPage) return;
-                void query.fetchNextPage();
-              }
-        }
-      />
+      {headers ? (
+        headers.length === 0 && !query.isFetching ? (
+          <TimelineList
+            events={[]}
+            authorMap={authorMap}
+            currentUserId={currentUserId}
+            isAdmin={isAdmin}
+            serverMoments={[]}
+            emptyLabel={emptyLabel}
+            emptyAction={emptyAction}
+            mode="moments"
+          />
+        ) : (
+          <TimelineMomentList
+            headers={typeof maxMoments === 'number' ? headers.slice(0, maxMoments) : headers}
+            pinnedMomentIds={pinnedMomentIds}
+            focusedMomentId={focusedHeaderId}
+            compact={compact}
+            onEndReached={loadMore}
+            currentUserId={currentUserId}
+            isAdmin={isAdmin}
+            members={members}
+            timezone={timezone ?? workspaceTimezone}
+          />
+        )
+      ) : (
+        <TimelineList
+          events={events}
+          authorMap={authorMap}
+          audioUrlMap={audioUrlMap}
+          currentUserId={currentUserId}
+          isAdmin={isAdmin}
+          members={members}
+          compact={compact}
+          maxMoments={maxMoments}
+          serverMoments={serverMoments}
+          pinnedMomentIds={pinnedMomentIds}
+          emptyLabel={emptyLabel}
+          emptyAction={emptyAction}
+          impactFilter={impactFilter}
+          impactItemsByEventId={impactItemsByEventId}
+          artifactClustersByEventId={artifactClustersByEventId}
+          capturedFilesByEventId={capturedFilesByEventId}
+          focusEventId={focusEventId}
+          focusMomentId={focusMomentId}
+          timezone={timezone}
+          mode={mode}
+          onEndReached={loadMore}
+        />
+      )}
       {query.isError ? (
         <TimelineLoadError
           hasLoadMoreError={hasLoadMoreError}

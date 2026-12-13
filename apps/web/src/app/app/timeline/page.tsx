@@ -1,10 +1,9 @@
 import { users } from '@timeline/db';
 import { UUID_RE } from '@timeline/shared/identifiers';
-import { getAudioBucket, getS3PresignClient, getSignedGetObjectUrl } from '@timeline/shared/s3';
 import { withTeam } from '@timeline/shared/team-scope';
+import type { TimelineMomentHeader } from '@timeline/shared/timeline-moments/header';
 import { inArray } from 'drizzle-orm';
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { ComponentProps } from 'react';
 
@@ -13,13 +12,19 @@ import { DebouncedFilterForm } from '@/components/debounced-filter-form';
 import { FilterMultiSelect } from '@/components/filter-multi-select';
 import { ScrollableNav } from '@/components/scrollable-nav';
 import { TimelineFeed } from '@/components/timeline-feed';
+import {
+  TimelineModeInput,
+  TimelineModeLink,
+  TimelineModeProvider,
+  TimelineModeToggle,
+} from '@/components/timeline-mode';
 import { TimelineSearchField } from '@/components/timeline-search-field';
 import { TimelineSourceFilterControls } from '@/components/timeline-source-filter-controls';
 import { TimelineToolbarFrame } from '@/components/timeline-toolbar-frame';
 import { requirePageScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
-import { requireRedisQueue } from '@/lib/queue';
+import { signTimelineAudioUrls } from '@/lib/timeline-audio';
 import { listTimelineCapturedFilesByEventId } from '@/lib/timeline-captured-files';
 import {
   TIMELINE_IMPACT_FILTERS,
@@ -35,17 +40,8 @@ import {
   timelineOriginValue,
   timelineSourceValues,
 } from '@/lib/timeline-controls';
-import {
-  buildTimelineMoments,
-  timelineMomentLookupPlan,
-  toTimelineMomentDto,
-} from '@/lib/timeline-moments';
-import {
-  applyCachedTimelineMomentPresentations,
-  collectTimelinePage,
-  focusedRelatedEventWindow,
-  serializeTimelineEvent,
-} from '@/lib/timeline-page';
+import { collectTimelineMomentHeaderPage } from '@/lib/timeline-moment-header-page';
+import { collectTimelinePage, serializeTimelineEvent } from '@/lib/timeline-page';
 
 export const metadata: Metadata = {
   title: 'Timeline',
@@ -134,7 +130,8 @@ export default async function TimelinePage({ searchParams }: Props) {
     focusMomentId,
     authorFilterValue,
     events,
-    initialMoments,
+    headers,
+    focusedMomentId,
     pinnedMomentIds,
     timelinePage,
     userRows,
@@ -167,7 +164,8 @@ export default async function TimelinePage({ searchParams }: Props) {
         focusMomentId={focusMomentId}
         authorFilterValue={authorFilterValue}
         events={events}
-        moments={initialMoments}
+        headers={headers}
+        focusedMomentId={focusedMomentId}
         pinnedMomentIds={pinnedMomentIds}
         nextCursor={timelinePage.nextCursor}
         userRows={userRows}
@@ -203,7 +201,8 @@ function TimelineBrowserSection({
   focusMomentId,
   authorFilterValue,
   events,
-  moments,
+  headers,
+  focusedMomentId,
   pinnedMomentIds,
   nextCursor,
   userRows,
@@ -234,7 +233,8 @@ function TimelineBrowserSection({
   focusMomentId: string | undefined;
   authorFilterValue: string;
   events: TimelineFeedProps['initialPage']['items'];
-  moments: TimelineFeedProps['initialPage']['moments'];
+  headers: TimelineMomentHeader[];
+  focusedMomentId: string | null;
   pinnedMomentIds: string[];
   nextCursor: TimelineFeedProps['initialPage']['nextCursor'];
   userRows: { id: string; name: string | null; email: string }[];
@@ -250,67 +250,71 @@ function TimelineBrowserSection({
   maxUpcomingInput: string;
 }) {
   return (
-    <section>
-      <TimelineToolbarFrame>
-        <TimelineFilterPanel
-          members={members}
-          userMap={userMap}
-          baseParams={baseParams}
-          hasPanelFilters={hasPanelFilters}
-          sourceFilterValue={sourceFilterValue}
-          originFilterValue={originFilterValue}
-          originOptions={originOptions}
-          impactFilterValue={impactFilterValue}
-          authorFilterValue={authorFilterValue}
-          fromValue={toDateInputValue(sp.from)}
-          toValue={toDateInputValue(sp.to)}
-          todayInput={todayInput}
-          maxUpcomingInput={maxUpcomingInput}
+    <TimelineModeProvider initialMode={mode}>
+      <section>
+        <TimelineToolbarFrame>
+          <TimelineFilterPanel
+            members={members}
+            userMap={userMap}
+            baseParams={baseParams}
+            hasPanelFilters={hasPanelFilters}
+            sourceFilterValue={sourceFilterValue}
+            originFilterValue={originFilterValue}
+            originOptions={originOptions}
+            impactFilterValue={impactFilterValue}
+            authorFilterValue={authorFilterValue}
+            fromValue={toDateInputValue(sp.from)}
+            toValue={toDateInputValue(sp.to)}
+            todayInput={todayInput}
+            maxUpcomingInput={maxUpcomingInput}
+            sourceFilters={sourceFilters}
+            impactFilters={impactFilters}
+            hasOriginFilter={Boolean(originFilterValue)}
+          />
+        </TimelineToolbarFrame>
+        <TimelineFeed
+          initialPage={{
+            version: 'timeline_moments_page.v1',
+            groupingVersion: 'timeline_grouping.v1',
+            mode,
+            ...(mode === 'moments' ? { headers, focusedMomentId } : {}),
+            pinnedMomentIds,
+            items: events,
+            nextCursor,
+            authors: Object.fromEntries(userRows.map((row) => [row.id, row])),
+            audioUrls: Object.fromEntries(audioUrlMap),
+            impactItems,
+            artifactClusters,
+            capturedFiles,
+          }}
+          filters={{
+            author: authorFilterValue || null,
+            from: sp.from ?? null,
+            to: sp.to ?? null,
+            source: sourceFilterValue || null,
+            origin: originFilterValue || null,
+            impact: impactFilterValue || null,
+            event: focusEventId ?? null,
+            moment: focusMomentId ?? null,
+          }}
+          currentUserId={currentUserId}
+          isAdmin={isAdmin}
+          members={members.map((member) => {
+            const user = userMap.get(member.userId);
+            return { id: member.userId, label: displayMemberLabel(user) };
+          })}
+          impactFilter={impactFilters}
+          focusEventId={focusEventId ?? null}
+          focusMomentId={focusMomentId ?? null}
+          timezone={timezone}
           mode={mode}
-          sourceFilters={sourceFilters}
-          impactFilters={impactFilters}
-          hasOriginFilter={Boolean(originFilterValue)}
+          emptyStates={{
+            moments: timelineEmptyState(hasFilters, 'moments'),
+            events: timelineEmptyState(hasFilters, 'events'),
+          }}
         />
-      </TimelineToolbarFrame>
-      <TimelineFeed
-        initialPage={{
-          version: 'timeline_moments_page.v1',
-          groupingVersion: 'timeline_grouping.v1',
-          mode,
-          moments,
-          pinnedMomentIds,
-          items: events,
-          nextCursor,
-          authors: Object.fromEntries(userRows.map((row) => [row.id, row])),
-          audioUrls: Object.fromEntries(audioUrlMap),
-          impactItems,
-          artifactClusters,
-          capturedFiles,
-        }}
-        filters={{
-          author: authorFilterValue || null,
-          from: sp.from ?? null,
-          to: sp.to ?? null,
-          source: sourceFilterValue || null,
-          origin: originFilterValue || null,
-          impact: impactFilterValue || null,
-          event: focusEventId ?? null,
-          moment: focusMomentId ?? null,
-        }}
-        currentUserId={currentUserId}
-        isAdmin={isAdmin}
-        members={members.map((member) => {
-          const user = userMap.get(member.userId);
-          return { id: member.userId, label: displayMemberLabel(user) };
-        })}
-        impactFilter={impactFilters}
-        focusEventId={focusEventId ?? null}
-        focusMomentId={focusMomentId ?? null}
-        timezone={timezone}
-        mode={mode}
-        {...timelineEmptyState(hasFilters, mode)}
-      />
-    </section>
+      </section>
+    </TimelineModeProvider>
   );
 }
 
@@ -328,7 +332,6 @@ function TimelineFilterPanel({
   toValue,
   todayInput,
   maxUpcomingInput,
-  mode,
   sourceFilters,
   impactFilters,
   hasOriginFilter,
@@ -346,7 +349,6 @@ function TimelineFilterPanel({
   toValue: string;
   todayInput: string;
   maxUpcomingInput: string;
-  mode: TimelineMode;
   sourceFilters: ReturnType<typeof parseTimelineSources>;
   impactFilters: ReturnType<typeof parseTimelineImpacts>;
   hasOriginFilter: boolean;
@@ -369,7 +371,7 @@ function TimelineFilterPanel({
   const upcomingClassName = `inline-flex min-h-9 items-center rounded-sm px-2.5 text-xs font-medium transition-colors ${upcomingActive ? 'bg-signal-soft text-signal' : 'text-fg-muted hover:bg-surface hover:text-fg'}`;
   return (
     <DebouncedFilterForm id={formId} basePath="/app/timeline">
-      {baseParams.mode ? <input type="hidden" name="mode" value={baseParams.mode} /> : null}
+      <TimelineModeInput />
       <CollectionToolbar
         activeFilters={
           hasPanelFilters
@@ -441,43 +443,18 @@ function TimelineFilterPanel({
               form={formId}
               max={maxUpcomingInput}
             />
-            <Link
+            <TimelineModeLink
               href={upcomingHref}
               aria-current={upcomingActive ? 'page' : undefined}
               className={upcomingClassName}
             >
               Upcoming · {TIMELINE_UPCOMING_DAYS} days
-            </Link>
+            </TimelineModeLink>
           </div>
         </CollectionToolbar.Filters>
 
         <CollectionToolbar.View>
-          <nav aria-label="Timeline view" className="flex rounded-sm bg-surface p-0.5">
-            {(
-              [
-                ['moments', 'Moments'],
-                ['events', 'All events'],
-              ] as const
-            ).map(([value, label]) => {
-              const active = mode === value;
-              const description =
-                value === 'moments'
-                  ? 'Moments, grouped related activity'
-                  : 'All events, every captured source event';
-              return (
-                <Link
-                  key={value}
-                  href={timelineHref(baseParams, { mode: value === 'events' ? value : null })}
-                  aria-current={active ? 'page' : undefined}
-                  aria-label={description}
-                  title={description}
-                  className={`inline-flex min-h-8 items-center rounded-[3px] px-2.5 text-xs transition-colors ${active ? 'bg-bg text-fg shadow-sm' : 'text-fg-muted hover:text-fg'}`}
-                >
-                  {label}
-                </Link>
-              );
-            })}
-          </nav>
+          <TimelineModeToggle />
         </CollectionToolbar.View>
       </CollectionToolbar>
       <ScrollableNav
@@ -487,13 +464,13 @@ function TimelineFilterPanel({
         className="border-b border-border py-1"
         itemsClassName="gap-1.5"
       >
-        <Link
+        <TimelineModeLink
           href={upcomingHref}
           aria-current={upcomingCurrent ? 'page' : undefined}
           className={upcomingClassName}
         >
           Upcoming · {TIMELINE_UPCOMING_DAYS} days
-        </Link>
+        </TimelineModeLink>
         {TIMELINE_PRESETS.map((preset) => {
           const href =
             'all' in preset
@@ -501,20 +478,20 @@ function TimelineFilterPanel({
               : timelineHref(baseParams, { source: preset.source, origin: null, impact: null });
           const active = preset === activePreset;
           return (
-            <Link
+            <TimelineModeLink
               key={preset.label}
               href={href}
               aria-current={preset.label === currentPreset ? 'page' : undefined}
               className={`inline-flex min-h-11 items-center rounded-sm px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-9 ${active ? 'bg-signal-soft text-signal' : 'text-fg-muted hover:bg-surface hover:text-fg'}`}
             >
               {preset.label}
-            </Link>
+            </TimelineModeLink>
           );
         })}
       </ScrollableNav>
       <div className="sr-only">
         {hasPanelFilters ? (
-          <Link
+          <TimelineModeLink
             href={timelineHref(baseParams, {
               author: null,
               from: null,
@@ -526,7 +503,7 @@ function TimelineFilterPanel({
             className="inline-flex h-9 items-center rounded-sm border border-border bg-bg px-3 text-sm text-fg-muted transition-colors hover:border-border-strong hover:text-fg"
           >
             Clear
-          </Link>
+          </TimelineModeLink>
         ) : null}
       </div>
     </DebouncedFilterForm>
@@ -559,31 +536,6 @@ function TimelineDateField({
       />
     </label>
   );
-}
-
-async function presignTimelineAudio(
-  audioEvents: { id: string; contentAudioUrl: string | null }[],
-): Promise<Map<string, string>> {
-  const audioUrlMap = new Map<string, string>();
-  if (audioEvents.length === 0) return audioUrlMap;
-  try {
-    const s3 = getS3PresignClient();
-    const bucket = getAudioBucket();
-    const pairs = await Promise.all(
-      audioEvents.map(async (e) => {
-        try {
-          const url = await getSignedGetObjectUrl(s3, bucket, e.contentAudioUrl ?? '', 3600);
-          return [e.id, url] as const;
-        } catch {
-          return [e.id, ''] as const;
-        }
-      }),
-    );
-    for (const [id, url] of pairs) if (url) audioUrlMap.set(id, url);
-  } catch (err) {
-    console.error('[timeline] audio playback unavailable; S3 is not configured', err);
-  }
-  return audioUrlMap;
 }
 
 async function loadTimelinePage({ searchParams }: Props) {
@@ -628,51 +580,66 @@ async function loadTimelinePage({ searchParams }: Props) {
   const fromFilter = dateWindow.from;
   const toQueryFilter = dateWindow.to;
 
-  const [timelinePage, members, sourceFacets] = await Promise.all([
-    collectTimelinePage({
-      impact: impactFilters,
-      focusEventId,
-      focusMomentId,
-      mode,
-      timezone,
-      fetchPage: async ({ cursor, limit }) => {
-        const page = await scope.timeline.listEventsPage({
-          authorUserId: authorFilters.length > 0 ? authorFilters : undefined,
-          from: fromFilter,
-          to: toQueryFilter,
-          source: sourceValues,
-          origins: originFilters,
-          cursor: cursor ?? undefined,
-          limit,
-        });
-        return {
-          items: page.items.map(serializeTimelineEvent),
-          nextCursor: page.nextCursor,
-        };
-      },
-      fetchEventsByIds: async (eventIds) =>
-        (await scope.timeline.getEventsByIds(eventIds)).map(serializeTimelineEvent),
-      fetchRelatedEventsForFocus: async (focusedEvent) => {
-        const window = focusedRelatedEventWindow(focusedEvent);
-        const events = await scope.timeline.listEvents({
-          from: window.from,
-          to: window.to,
-          source: focusedEvent.source,
-          limit: 100,
-        });
-        return events.map(serializeTimelineEvent);
-      },
-      fetchEventsForMoment: async (momentId) => {
-        const plan = timelineMomentLookupPlan(momentId);
-        if (!plan) return [];
-        const events = await scope.timeline.listEventsForMomentLookup(plan);
-        return events.map(serializeTimelineEvent);
-      },
-      hydrateImpact: (eventIds) => scope.timeline.listImpactItems(eventIds),
-    }),
+  const [headerPage, eventsPage, members, sourceFacets] = await Promise.all([
+    mode === 'moments'
+      ? collectTimelineMomentHeaderPage({
+          impact: impactFilters,
+          focusEventId,
+          focusMomentId,
+          timezone,
+          fetchMoments: ({ cursor, limit }) =>
+            scope.timeline.listMomentsPage({
+              authorUserId: authorFilters.length > 0 ? authorFilters : undefined,
+              from: fromFilter,
+              to: toQueryFilter,
+              source: sourceValues,
+              origins: originFilters,
+              cursor: cursor ?? undefined,
+              limit,
+            }),
+          fetchMomentEventIds: (momentIds) => scope.timeline.listMomentEventIds(momentIds),
+          hydrateImpact: (eventIds) => scope.timeline.listImpactItems(eventIds),
+          fetchMomentByPublicId: async (publicId) =>
+            (await scope.timeline.getMomentsByPublicIds([publicId]))[0] ?? null,
+          fetchMomentForEvent: (eventId) => scope.timeline.getMomentForEvent(eventId),
+        })
+      : null,
+    mode === 'events'
+      ? collectTimelinePage({
+          impact: impactFilters,
+          focusEventId,
+          mode,
+          timezone,
+          fetchPage: async ({ cursor, limit }) => {
+            const page = await scope.timeline.listEventsPage({
+              authorUserId: authorFilters.length > 0 ? authorFilters : undefined,
+              from: fromFilter,
+              to: toQueryFilter,
+              source: sourceValues,
+              origins: originFilters,
+              cursor: cursor ?? undefined,
+              limit,
+            });
+            return {
+              items: page.items.map(serializeTimelineEvent),
+              nextCursor: page.nextCursor,
+            };
+          },
+          fetchEventsByIds: async (eventIds) =>
+            (await scope.timeline.getEventsByIds(eventIds)).map(serializeTimelineEvent),
+          hydrateImpact: (eventIds) => scope.timeline.listImpactItems(eventIds),
+        })
+      : null,
     scope.timeline.listMembers(),
     scope.timeline.listSourceFacets(),
   ]);
+  const timelinePage = eventsPage ?? {
+    items: [],
+    nextCursor: headerPage?.nextCursor ?? null,
+    impactItems: {},
+  };
+  const headers = headerPage?.headers ?? [];
+  const focusedMomentId = headerPage?.focusedMomentId ?? null;
   const events = timelinePage.items;
   const eventIds = events.map((event) => event.id);
 
@@ -682,19 +649,19 @@ async function loadTimelinePage({ searchParams }: Props) {
       ...members.map((m) => m.userId),
     ]),
   );
-  const audioEvents = events.filter((e) => e.contentAudioUrl);
-  const [userRows, audioUrlMap, capturedFiles, artifactClusters] = await Promise.all([
+  const [userRows, audioUrls, capturedFiles, artifactClusters] = await Promise.all([
     userIds.length > 0
       ? db
           .select({ id: users.id, name: users.name, email: users.email })
           .from(users)
           .where(inArray(users.id, userIds))
       : Promise.resolve([]),
-    presignTimelineAudio(audioEvents),
+    signTimelineAudioUrls(events),
     listTimelineCapturedFilesByEventId(scope, eventIds),
     scope.timeline.listArtifactClusters(eventIds),
   ]);
   const userMap = new Map(userRows.map((m) => [m.id, m] as const));
+  const audioUrlMap = new Map(Object.entries(audioUrls));
 
   const hasPanelFilters =
     authorFilters.length > 0 ||
@@ -705,40 +672,14 @@ async function loadTimelinePage({ searchParams }: Props) {
     impactFilters.length > 0;
   const hasFilters = hasPanelFilters;
   const originOptions = timelineOriginOptions(sourceFacets);
-  const initialMoments =
-    mode === 'moments'
-      ? (
-          await applyCachedTimelineMomentPresentations(
-            buildTimelineMoments(events, userMap, {
-              impactItemsByEventId: timelinePage.impactItems,
-              artifactClustersByEventId: artifactClusters,
-              timezone,
-            }),
-            {
-              teamId: active.teamId,
-              listMomentPresentations: (cacheKeys) =>
-                scope.timeline.listMomentPresentations(cacheKeys),
-              enqueueMissingPresentation: async ({ cacheKey, rawEventIds }) => {
-                const q = await requireRedisQueue();
-                await q.enqueueTimelineMomentPresentationJob({
-                  teamId: active.teamId,
-                  userId: session.user.id,
-                  cacheKey,
-                  rawEventIds,
-                });
-              },
-            },
-          )
-        ).map(toTimelineMomentDto)
-      : [];
   const momentPinState: Record<string, boolean> =
-    initialMoments.length > 0
+    headers.length > 0
       ? await scope.pins.isPinnedMany(
-          initialMoments.map((moment) => ({ kind: 'timeline_moment' as const, key: moment.id })),
+          headers.map((header) => ({ kind: 'timeline_moment' as const, key: header.id })),
         )
       : {};
-  const pinnedMomentIds = initialMoments.flatMap((moment) =>
-    momentPinState[`timeline_moment:${moment.id}`] ? [moment.id] : [],
+  const pinnedMomentIds = headers.flatMap((header) =>
+    momentPinState[`timeline_moment:${header.id}`] ? [header.id] : [],
   );
   const baseParams = {
     author: authorFilterValue || null,
@@ -769,7 +710,8 @@ async function loadTimelinePage({ searchParams }: Props) {
     focusMomentId,
     authorFilterValue,
     events,
-    initialMoments,
+    headers,
+    focusedMomentId,
     pinnedMomentIds,
     timelinePage,
     userRows,

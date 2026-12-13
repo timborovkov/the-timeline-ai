@@ -95,6 +95,15 @@ async function teamTimezone(tx: Executor, teamId: string): Promise<string> {
 
 function createMaterializer(tx: Executor, teamId: string, timezone: string) {
   const dirty = new Set<string>();
+  /** Where events left each moment for; an emptied moment hands its keys on. */
+  const movedTo = new Map<string, Set<string>>();
+
+  function recordMove(from: string | undefined, to: string): void {
+    if (!from || from === to) return;
+    const targets = movedTo.get(from) ?? new Set<string>();
+    targets.add(to);
+    movedTo.set(from, targets);
+  }
 
   async function currentLink(eventId: string) {
     const [row] = await tx
@@ -245,6 +254,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       }
       if (current) await unlink(event.id, current.momentId);
       await attach(parent, event);
+      recordMove(current?.momentId, parent);
       return;
     }
     const assignment = timelineMomentAssignment(momentEvent, timezone);
@@ -256,6 +266,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       if (current) await unlink(event.id, current.momentId);
       const momentId = await ensureMoment({ ...assignment, event });
       await attach(momentId, event);
+      recordMove(current?.momentId, momentId);
       return;
     }
     if (current?.groupScope === assignment.groupScope) {
@@ -291,6 +302,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
         event,
       });
       await attach(momentId, event);
+      recordMove(current?.momentId, momentId);
       return;
     }
     await mergeSessions(
@@ -298,6 +310,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       merged.map((item) => item.id),
     );
     await attach(survivor.id, event);
+    recordMove(current?.momentId, survivor.id);
   }
 
   async function recompute(momentId: string): Promise<ChangedTimelineMoment | null> {
@@ -316,6 +329,17 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       .from(timelineMomentEvents)
       .where(eq(timelineMomentEvents.momentId, momentId));
     if (!aggregate || aggregate.total === 0 || !aggregate.startedAt || !aggregate.endedAt) {
+      // Links and pins saved against an emptied moment follow its events.
+      const targets = [...(movedTo.get(momentId) ?? [])];
+      if (targets.length > 0) {
+        const keys = [`moment:${moment.momentKey}`, ...moment.legacyKeys];
+        await tx
+          .update(timelineMoments)
+          .set({
+            legacyKeys: sql`ARRAY(SELECT DISTINCT unnest(${timelineMoments.legacyKeys} || ${sql.param(keys)}::text[]))`,
+          })
+          .where(and(eq(timelineMoments.teamId, teamId), inArray(timelineMoments.id, targets)));
+      }
       await tx.delete(timelineMoments).where(eq(timelineMoments.id, momentId));
       return null;
     }

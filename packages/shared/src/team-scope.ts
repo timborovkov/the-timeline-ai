@@ -586,6 +586,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     getMoment,
     getMomentForEvent,
     listMomentEvents,
+    listMomentEventIds,
     listMomentsForEvents,
   } = createTimelineReadScope({ db, teamId, userId, ensureMember, senderFilterCondition });
   function displayNameForVisibleArtifactEvidence(row: {
@@ -2068,6 +2069,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
       getMoment,
       getMomentForEvent,
       listMomentEvents,
+      listMomentEventIds,
       listMomentsForEvents,
 
       listMomentPresentations: listTimelineMomentPresentations,
