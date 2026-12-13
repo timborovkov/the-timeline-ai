@@ -584,6 +584,27 @@ export async function processEmbedJob(
   const client = getQdrantClient(
     data.targetCollection ? { collection: data.targetCollection, requireExisting: true } : {},
   );
+  // Any audience change deletes every point for the source, even one that
+  // later returns to the original audience. The previous batch's last point
+  // shows whether the earlier batches survived; that batch wrote it under the
+  // model this continuation carries.
+  if (startChunk > 0) {
+    const previous = qdrant.buildChunkedPointId(
+      plan.scope,
+      plan.sourceId,
+      embeddingModel(data),
+      Math.min(startChunk, chunks.length) - 1,
+    );
+    if (!(await client.pointsExist([previous])).has(previous)) {
+      await (io.enqueueEmbedJob ?? queue.enqueueEmbedJob)(restartJob(data));
+      return {
+        skipped: true,
+        reason: 'stale_continuation',
+        scope: plan.scope,
+        sourceId: plan.sourceId,
+      };
+    }
+  }
   const publishedVersion = publicationVersion(plan);
   const stillPublished = async (model: string): Promise<boolean> => {
     const latest = await currentEmbeddingPlan(deps.db, data, scope);
