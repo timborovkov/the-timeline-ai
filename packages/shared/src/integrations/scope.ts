@@ -977,6 +977,9 @@ export function createIntegrationScope(deps: {
         .returning();
       const row = rows[0];
       if (!row) throw new Error('Failed to create integration');
+      // A reconnect can change the connector, and with it who sees a
+      // restricted integration in source facets.
+      await invalidateTimelineSourceFacets(tx, teamId);
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -2034,6 +2037,8 @@ export function createIntegrationScope(deps: {
         .returning();
       const integration = integrationRows[0];
       if (!integration) throw new Error('Failed to activate sources');
+      // Activation can replace the connector of a restricted integration.
+      await invalidateTimelineSourceFacets(tx, teamId);
       let historyExpanded = false;
       if (supportsTeamHistory(connection.provider) && shares.length > 0) {
         const [state] = await tx

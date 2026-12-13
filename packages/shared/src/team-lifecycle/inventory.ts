@@ -36,6 +36,7 @@ export const RETAINED_TEAM_TABLES = [
   'team_billing_accounts',
 ] as const;
 export const PURGED_TEAM_TABLES = [
+  'timeline_source_facet_generations',
   'calendar_reminder_preferences',
   'calendar_reminder_blocks',
   'document_extraction_attempts',

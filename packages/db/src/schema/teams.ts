@@ -124,10 +124,18 @@ export const teams = pgTable('teams', {
     .default(true),
   // Additional addresses; active member account emails are allowed dynamically.
   inboundSenderWhitelist: jsonb('inbound_sender_whitelist').$type<string[]>().notNull().default([]),
-  // Bumped in the same transaction as an audience change so cached timeline
-  // source facets cannot outlive it, even when Redis is unreachable.
-  sourceFacetGeneration: bigint('source_facet_generation', { mode: 'number' }).notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// Bumped in the same transaction as an audience change so cached timeline
+// source facets cannot outlive it, even when Redis is unreachable. Kept off
+// `teams`: writes there would upgrade the lifecycle trigger's shared lock and
+// deadlock concurrent visibility changes.
+export const timelineSourceFacetGenerations = pgTable('timeline_source_facet_generations', {
+  teamId: uuid('team_id')
+    .primaryKey()
+    .references(() => teams.id, { onDelete: 'cascade' }),
+  generation: bigint('generation', { mode: 'number' }).notNull().default(0),
 });
 
 export const teamMembers = pgTable(
