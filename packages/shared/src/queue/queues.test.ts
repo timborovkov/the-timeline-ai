@@ -1551,6 +1551,30 @@ describe('queue wrappers', () => {
     expect(fakes.queues[0]?.close).toHaveBeenCalledTimes(1);
   });
 
+  it('reports a timeline moment headline as not queued when the stale job cannot be removed', async () => {
+    const queues = await importQueues();
+    const data = {
+      teamId: '22222222-2222-4222-8222-222222222222',
+      momentId: '88888888-8888-4888-8888-888888888888',
+    };
+    const first = await queues.enqueueTimelineMomentHeadlineJob(data, { delayMs: 60_000 });
+    expect(first.enqueued).toBe(true);
+    const fakeQueue = fakes.queues[0];
+    fakeQueue?.removeFailures.add(first.jobId);
+
+    await expect(queues.enqueueTimelineMomentHeadlineJob(data, { delayMs: 0 })).resolves.toEqual({
+      enqueued: false,
+      jobId: first.jobId,
+    });
+    expect(fakeQueue?.addCalls).toHaveLength(1);
+
+    fakeQueue?.removeFailures.delete(first.jobId);
+    await expect(
+      queues.enqueueTimelineMomentHeadlineJob(data, { delayMs: 0 }),
+    ).resolves.toMatchObject({ enqueued: true });
+    expect(fakeQueue?.addCalls.at(-1)?.opts).toMatchObject({ jobId: first.jobId, delay: 0 });
+  });
+
   it('enqueues an immediate meeting scheduler tick for recovery work', async () => {
     const queues = await importQueues();
 

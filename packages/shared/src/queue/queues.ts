@@ -1555,7 +1555,13 @@ export async function enqueueTimelineMomentHeadlineJob(
   if (existing) {
     const state = await existing.getState?.().catch(() => null);
     if (state === 'active' || !existing.remove) return { enqueued: false, jobId };
-    await existing.remove().catch(() => undefined);
+    // BullMQ ignores an add whose job id still exists, so a failed removal
+    // means nothing was queued; the caller keeps its request and retries.
+    const removed = await existing.remove().then(
+      () => true,
+      () => false,
+    );
+    if (!removed) return { enqueued: false, jobId };
   }
   await q.add('headline', { type: 'headline', ...data }, { jobId, delay: opts.delayMs });
   return { enqueued: true, jobId };
