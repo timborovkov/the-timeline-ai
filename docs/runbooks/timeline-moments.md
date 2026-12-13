@@ -17,10 +17,10 @@ The command is idempotent: it queues the team's events oldest first and drains
 them in time order, so chat sessions come out the same on every run. Without
 `--reset`, existing moments keep their ids, legacy aliases and generated
 headlines. Add `--reset` only when the grouping rules changed in a way that
-existing moments cannot follow. A reset regenerates headlines and recomputes
-legacy aliases from the events, so pins to current and pre-materialization ids
-still resolve, but aliases a moment had collected from earlier regrouping are
-dropped and pins that relied on them can stop resolving.
+existing moments cannot follow. A reset regenerates headlines; each rebuilt
+moment inherits the ids of the dropped moments whose events it took, so pins
+and links saved before the reset keep resolving. Events deleted before the
+reset carry no ids forward.
 
 Generated headlines are queued as moments change and run through the shared
 inference layer, so a large backfill produces model spend for conversation,

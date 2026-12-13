@@ -8,10 +8,11 @@ import {
   slackWorkspaces,
   telegramChatBindings,
   timelineMomentEvents,
+  timelineMomentRefreshQueue,
   timelineMoments,
   timelineSourceFacetGenerations,
 } from '@timeline/db';
-import { and, desc, eq, gte, inArray, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
 
 import { cachedJson, cacheKey } from '#src/cache.js';
 import { calendarCreatorRawEventAccess } from '#src/calendar/visibility.js';
@@ -938,6 +939,23 @@ export function createTimelineReadScope({
     timelineMoments.visibilityAuthorUserId,
   );
 
+  /**
+   * Hides a header while a change to one of its members is still queued: an
+   * edit, deletion or narrowed audience must not stay readable through the
+   * stored title until a drain catches up. Rebuild rows (generation 0) and new
+   * events change no existing member, so they never hide anything.
+   */
+  const momentSettledFilter = sql`${timelineMoments.id} NOT IN (
+    SELECT pending.moment_id FROM ${timelineMomentRefreshQueue} AS pending
+    WHERE pending.team_id = ${teamId}::uuid AND pending.moment_id IS NOT NULL
+    UNION ALL
+    SELECT member.moment_id FROM ${timelineMomentRefreshQueue} AS pending
+    INNER JOIN ${timelineMomentEvents} AS member
+      ON member.team_id = pending.team_id AND member.raw_event_id = pending.raw_event_id
+    WHERE pending.team_id = ${teamId}::uuid AND pending.generation > 0
+  )`;
+  const momentReadableFilter = and(momentVisibilityFilter, momentSettledFilter);
+
   const momentHeaderColumns = {
     id: timelineMoments.id,
     momentKey: timelineMoments.momentKey,
@@ -982,7 +1000,7 @@ export function createTimelineReadScope({
     const { from, to, rawEventIds, cursor: _cursor, limit: _limit, ...eventFilters } = filters;
     const conditions: (SQL | undefined)[] = [
       eq(timelineMoments.teamId, teamId),
-      momentVisibilityFilter,
+      momentReadableFilter,
       // A moment spans a window when its activity overlaps it.
       from ? gte(timelineMoments.endedAt, from) : undefined,
       to ? lt(timelineMoments.startedAt, to) : undefined,
@@ -1053,7 +1071,7 @@ export function createTimelineReadScope({
       .where(
         and(
           eq(timelineMoments.teamId, teamId),
-          momentVisibilityFilter,
+          momentReadableFilter,
           or(
             inArray(
               timelineMoments.momentKey,
@@ -1066,11 +1084,37 @@ export function createTimelineReadScope({
       .orderBy(desc(timelineMoments.endedAt), desc(timelineMoments.id));
   }
 
-  /** Team-wide existence check for pin cleanup; distinguishes deleted from hidden. */
-  async function teamMomentPublicIdsExisting(publicIds: string[]): Promise<Set<string>> {
+  /** Whether every active event is projected; until then a missing moment proves nothing. */
+  async function momentProjectionComplete(): Promise<boolean> {
+    const [pending] = await db
+      .select({ id: timelineMomentRefreshQueue.id })
+      .from(timelineMomentRefreshQueue)
+      .where(eq(timelineMomentRefreshQueue.teamId, teamId))
+      .limit(1);
+    if (pending) return false;
+    const [[projected], [active]] = await Promise.all([
+      db
+        .select({ total: count() })
+        .from(timelineMomentEvents)
+        .where(eq(timelineMomentEvents.teamId, teamId)),
+      db
+        .select({ total: count() })
+        .from(rawEvents)
+        .where(and(eq(rawEvents.teamId, teamId), activeRawEventFilter)),
+    ]);
+    return (projected?.total ?? 0) === (active?.total ?? 0);
+  }
+
+  /**
+   * Team-wide existence check for pin cleanup; distinguishes deleted from
+   * hidden. Null while the projection is incomplete (before a backfill, or
+   * with refreshes queued), when absence cannot mean deletion.
+   */
+  async function teamMomentPublicIdsExisting(publicIds: string[]): Promise<Set<string> | null> {
     const ids = [...new Set(publicIds.filter((id) => id.startsWith('moment:')))];
     if (ids.length === 0) return new Set();
     await drainMomentQueue();
+    if (!(await momentProjectionComplete())) return null;
     const rows = await db
       .select({ momentKey: timelineMoments.momentKey, legacyKeys: timelineMoments.legacyKeys })
       .from(timelineMoments)
@@ -1103,11 +1147,27 @@ export function createTimelineReadScope({
         and(
           eq(timelineMoments.teamId, teamId),
           eq(timelineMoments.id, momentId),
-          momentVisibilityFilter,
+          momentReadableFilter,
         ),
       )
       .limit(1);
     return row ?? null;
+  }
+
+  async function momentVisible(momentId: string): Promise<boolean> {
+    await ensureMember();
+    const [row] = await db
+      .select({ id: timelineMoments.id })
+      .from(timelineMoments)
+      .where(
+        and(
+          eq(timelineMoments.teamId, teamId),
+          eq(timelineMoments.id, momentId),
+          momentVisibilityFilter,
+        ),
+      )
+      .limit(1);
+    return !!row;
   }
 
   /** The visible moment that holds a visible event. */
@@ -1122,7 +1182,7 @@ export function createTimelineReadScope({
         and(
           eq(timelineMomentEvents.teamId, teamId),
           eq(timelineMomentEvents.rawEventId, eventId),
-          momentVisibilityFilter,
+          momentReadableFilter,
         ),
       )
       .limit(1);
@@ -1137,8 +1197,8 @@ export function createTimelineReadScope({
     momentId: string,
     options: { limit?: number } = {},
   ): Promise<(typeof rawEvents.$inferSelect)[] | null> {
-    const moment = await getMoment(momentId);
-    if (!moment) return null;
+    // Members are filtered live, so they stay listable while the header is held back.
+    if (!(await momentVisible(momentId))) return null;
     const limit = Math.min(Math.max(options.limit ?? 200, 1), 500);
     const rows = await db
       .select({ event: rawEvents })
@@ -1203,7 +1263,7 @@ export function createTimelineReadScope({
         and(
           eq(timelineMomentEvents.teamId, teamId),
           inArray(timelineMomentEvents.rawEventId, ids),
-          momentVisibilityFilter,
+          momentReadableFilter,
         ),
       );
     const moments = new Map<string, TimelineMomentHeaderRow>();

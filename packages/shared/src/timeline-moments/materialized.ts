@@ -272,12 +272,11 @@ export function presentMaterializedMoment(input: {
   } else if (input.family === 'github_commits') {
     const branch = parts.slice(3, -1).join(':').replace(/~.*$/, '');
     kind = 'code_review';
-    title =
-      input.eventCount === 1
-        ? `Commit pushed to ${branch} on ${repo}`
-        : `${plural(input.eventCount, 'commit')} pushed to ${branch} on ${repo}`;
-    subtitle = [repo, branch].join(' · ');
-    Object.assign(metadata, { repo, branch, commits: input.eventCount });
+    const pushed =
+      input.eventCount === 1 ? 'Commit pushed' : `${plural(input.eventCount, 'commit')} pushed`;
+    title = branch ? `${pushed} to ${branch} on ${repo}` : `${pushed} to ${repo}`;
+    subtitle = [repo, branch].filter(Boolean).join(' · ');
+    Object.assign(metadata, { repo, ...(branch ? { branch } : {}), commits: input.eventCount });
   } else if (input.family === 'chat_session' || input.family === 'slack_thread') {
     // A session reads best by how it opened; the AI headline replaces it once settled.
     const opener = [...base.rawEvents].reverse().find((event) => event.contentText?.trim());
@@ -315,14 +314,15 @@ export function presentMaterializedMoment(input: {
   ) {
     metadata.transcriptionPending = true;
   }
+  // Uncapped: aliases accumulate across recomputes, and a dropped one orphans a
+  // saved pin or link. Presentation reads only the newest members, so older
+  // members' aliases survive only through `previousLegacyKeys`.
   const legacyKeys = [
     ...new Set([
       ...(input.previousLegacyKeys ?? []),
       ...input.events.flatMap((event) => timelineLegacyMomentIds(event, input.timezone)),
     ]),
-  ]
-    .filter((key) => key !== `moment:${input.key}`)
-    .slice(0, 200);
+  ].filter((key) => key !== `moment:${input.key}`);
   return {
     kind,
     eventClass,

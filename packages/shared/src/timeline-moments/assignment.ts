@@ -128,8 +128,9 @@ function githubAssignment(
     return { family: 'github_ci', key: `github:ci:${repo}:${dateKey}` };
   }
   if (type === 'commit') {
-    const branch =
-      text(github.branch) ?? text(github.ref)?.replace(/^refs\/heads\//, '') ?? 'default';
+    // Empty when unknown: git forbids an empty branch name, so it cannot collide
+    // with a real branch, and the headline omits it.
+    const branch = text(github.branch) ?? text(github.ref)?.replace(/^refs\/heads\//, '') ?? '';
     return { family: 'github_commits', key: `github:commits:${repo}:${branch}:${dateKey}` };
   }
   return null;
@@ -182,6 +183,12 @@ export function timelineMomentAssignment(
     const github = githubAssignment(record(metadata.github), day);
     if (github) return keyed(github.family, github.key);
   }
+  if (event.source === 'integration' && text(metadata.provider) === 'linear') {
+    // Comments carry `issue#comment:id` identities; they belong with their issue.
+    const linear = record(metadata.linear);
+    const issue = text(linear.kind) === 'comment' ? text(record(linear.issue).id) : null;
+    if (issue) return keyed('other', `integration:linear:${issue}:${day}`);
+  }
   const fallback = timelineGroupKey(event, timezone);
   // Other providers' items (Linear issues, Drive files, Sentry issues) roll up per
   // day like GitHub items; a stored projection would otherwise span months.
@@ -189,6 +196,36 @@ export function timelineMomentAssignment(
     return keyed('other', `${fallback}:${day}`);
   }
   return keyed('other', fallback);
+}
+
+function slackParts(event: TimelineMomentEvent) {
+  if (event.source !== 'slack') return null;
+  const metadata = meta(event);
+  const channel = text(metadata.slack_channel_id) ?? text(metadata.slack_channel_name);
+  const message = text(metadata.slack_message_ts);
+  if (!channel || !message) return null;
+  return { channel, message, thread: text(metadata.slack_thread_ts) };
+}
+
+/**
+ * The thread moment a Slack top-level message would anchor on its own day.
+ * The root joins it once a same-day reply has started the thread, so the
+ * question and its answers read as one moment.
+ */
+export function slackThreadRootKey(event: TimelineMomentEvent, timezone: string): string | null {
+  const parts = slackParts(event);
+  if (!parts || (parts.thread && parts.thread !== parts.message)) return null;
+  const scope = visibilityScopeToken(momentVisibilityScope(event));
+  const day = timelineDateKey(event.occurredAt, timezone);
+  return `slack:thread:${parts.channel}:${parts.message}:${day}${scope}`;
+}
+
+/** A Slack reply's root message timestamp, in epoch milliseconds, for finding the root. */
+export function slackReplyRootAt(event: TimelineMomentEvent): number | null {
+  const parts = slackParts(event);
+  if (!parts?.thread || parts.thread === parts.message) return null;
+  const seconds = Number(parts.thread);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
 }
 
 export function chatSessionKey(groupScope: string, firstEventId: string): string {

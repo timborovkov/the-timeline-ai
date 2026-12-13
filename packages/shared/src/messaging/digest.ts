@@ -49,6 +49,7 @@ import type { TeamScope } from '#src/team-scope.js';
 import { presentText } from '#src/timeline-moments/header.js';
 import {
   buildTimelineMomentFromGroup,
+  buildTimelineMoments,
   type TimelineMoment,
   type TimelineMomentEvent,
 } from '#src/timeline-moments/index.js';
@@ -772,9 +773,15 @@ async function materializedDigestMoments<TEvent extends TimelineMomentEvent>(
     events.map((event) => event.id),
   );
   const eventsByMoment = new Map<string, TEvent[]>();
+  // Events not yet projected, or whose moment is held back for a pending
+  // change, are still digested; they group live as the timeline once did.
+  const unmapped: TEvent[] = [];
   for (const event of events) {
     const momentId = momentIdByEventId[event.id];
-    if (!momentId) continue;
+    if (!momentId) {
+      unmapped.push(event);
+      continue;
+    }
     const group = eventsByMoment.get(momentId);
     if (group) group.push(event);
     else eventsByMoment.set(momentId, [event]);
@@ -787,14 +794,13 @@ async function materializedDigestMoments<TEvent extends TimelineMomentEvent>(
     groupingMode: 'moments' as const,
     hasAuthoritativeHydration: false,
   };
-  return moments.flatMap((row) => {
-    const built = buildTimelineMomentFromGroup(
-      row.momentKey,
-      eventsByMoment.get(row.id) ?? [],
-      new Map(),
-      context,
-    );
+  const stored = moments.flatMap((row) => {
+    const group = eventsByMoment.get(row.id) ?? [];
+    const built = buildTimelineMomentFromGroup(row.momentKey, group, new Map(), context);
     if (!built) return [];
+    // Stored headlines describe the whole moment; one that reaches outside the
+    // window would report activity the digest did not cover.
+    if (group.length !== row.eventCount) return [built];
     return [
       {
         ...built,
@@ -803,6 +809,12 @@ async function materializedDigestMoments<TEvent extends TimelineMomentEvent>(
       },
     ];
   });
+  const live = buildTimelineMoments(unmapped, new Map(), { now: context.now, timezone });
+  return [...stored, ...live].sort((a, b) => momentLatestAt(b) - momentLatestAt(a));
+}
+
+function momentLatestAt(moment: TimelineMoment): number {
+  return Math.max(...moment.rawEvents.map((event) => new Date(event.occurredAt).getTime()));
 }
 
 function sanitizeMomentBriefForPrompt(brief: MomentBrief): MomentBrief {

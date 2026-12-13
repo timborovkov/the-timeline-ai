@@ -2,8 +2,9 @@ import type { Db } from '@timeline/db';
 import { queue } from '@timeline/shared';
 import { childLogger } from '@timeline/shared/logger';
 import {
+  clearTimelineMomentHeadlineRequest,
   generateTimelineMomentHeadline,
-  timelineMomentHeadlineDelayMs,
+  listDueTimelineMomentHeadlines,
 } from '@timeline/shared/timeline-moments/headlines';
 import {
   listTeamsWithPendingTimelineMoments,
@@ -31,19 +32,30 @@ export async function drainTimelineMoments(deps: TimelineMomentsWorkerDeps) {
     for (let batch = 0; batch < BATCHES_PER_TEAM; batch++) {
       const result = await materializeTeamTimelineMoments(deps.db, teamId);
       processed += result.processed;
-      for (const moment of result.changed) {
-        const delayMs = timelineMomentHeadlineDelayMs(moment.family);
-        if (delayMs === null) continue;
-        await enqueueHeadline({ teamId, momentId: moment.id }, { delayMs }).catch(
-          (err: unknown) => {
-            log.warn({ err, teamId, momentId: moment.id }, 'moment headline enqueue failed');
-          },
-        );
-      }
       if (!result.locked || !result.remaining) break;
     }
   }
-  return { teams: teamIds.length, processed };
+  // Any drain, including one on the read path, records headline requests on
+  // the moment; this tick delivers the ones that have settled.
+  let headlines = 0;
+  for (const request of await listDueTimelineMomentHeadlines(deps.db)) {
+    try {
+      const job = await enqueueHeadline(
+        { teamId: request.teamId, momentId: request.momentId },
+        { delayMs: 0 },
+      );
+      // A headline already running read older evidence; ask again next tick.
+      if (!job.enqueued) continue;
+      await clearTimelineMomentHeadlineRequest(deps.db, request);
+      headlines++;
+    } catch (err) {
+      log.warn(
+        { err, teamId: request.teamId, momentId: request.momentId },
+        'moment headline enqueue failed',
+      );
+    }
+  }
+  return { teams: teamIds.length, processed, headlines };
 }
 
 export function startTimelineMomentsWorker(

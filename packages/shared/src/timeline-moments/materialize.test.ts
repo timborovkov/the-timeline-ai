@@ -1,8 +1,14 @@
 // Real SQL: the raw_events trigger, per-audience partitioning and the keyset read path.
-import { type Db, rawEvents, timelineMoments, userPins } from '@timeline/db';
+import {
+  type Db,
+  rawEvents,
+  timelineMomentRefreshQueue,
+  timelineMoments,
+  userPins,
+} from '@timeline/db';
 import { expect } from '@timeline/test-support';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'bun:test';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { withTeam } from '#src/team-scope.js';
@@ -10,6 +16,8 @@ import { createResettablePGliteTestDb, type ResettablePGliteTestDb } from '#src/
 import {
   materializeTeamTimelineMoments,
   queueTeamTimelineMomentRebuild,
+  resetTeamTimelineMoments,
+  restoreTimelineMomentAliases,
 } from '#src/timeline-moments/materialize.js';
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
@@ -100,6 +108,16 @@ async function drain(): Promise<void> {
   for (;;) {
     const result = await materializeTeamTimelineMoments(db, TEAM, { wait: true });
     if (!result.remaining) return;
+  }
+}
+
+async function rebuild(): Promise<void> {
+  let afterId: string | null = null;
+  for (;;) {
+    const page = await queueTeamTimelineMomentRebuild(db, TEAM, { afterId });
+    afterId = page.lastId;
+    await drain();
+    if (page.done) return;
   }
 }
 
@@ -208,22 +226,30 @@ describe('materialized timeline moments', () => {
   });
 
   it("rolls other providers' item activity up per day and keeps the old id resolvable", async () => {
-    const linear = (at: Date): EventInput => ({
+    const issue = { id: 'issue-1', identifier: 'NORTH-42' };
+    const linear = (at: Date, comment: string | null): EventInput => ({
       source: 'integration',
       occurredAt: at,
-      contentText: 'Linear comment created',
+      contentText: comment ? `Linear NORTH-42 comment: ${comment}` : 'Linear NORTH-42 updated',
       sourceMetadata: {
         provider: 'linear',
-        event_type: 'comment.created',
-        external_object_id: 'NORTH-42',
+        event_type: comment ? 'comment.updated' : 'issue.updated',
+        external_object_id: comment ? `issue-1#comment:${comment}` : 'issue-1',
+        linear: comment ? { kind: 'comment', issue } : { kind: 'issue' },
       },
     });
-    await insert([linear(minutes(0)), linear(minutes(5)), linear(minutes(24 * 60))]);
+    await insert([
+      linear(minutes(0), null),
+      linear(minutes(5), 'c1'),
+      linear(minutes(9), 'c2'),
+      linear(minutes(24 * 60), 'c3'),
+    ]);
     await drain();
 
+    // The issue and its comments share a moment per day.
     const rows = await moments();
-    expect(rows.map((row) => row.eventCount).sort()).toEqual([1, 2]);
-    const legacy = 'moment:integration:linear:NORTH-42';
+    expect(rows.map((row) => row.eventCount)).toEqual([1, 3]);
+    const legacy = 'moment:integration:linear:issue-1';
     await db.insert(userPins).values({
       teamId: TEAM,
       userId: OWNER,
@@ -231,10 +257,27 @@ describe('materialized timeline moments', () => {
       targetKey: legacy,
       sortKey: 1024n,
     });
-    const newest = `moment:${rows[0]?.momentKey ?? ''}`;
+    const firstDay = `moment:${rows[1]?.momentKey ?? ''}`;
     await expect(
-      withTeam(db, TEAM, OWNER).pins.isPinnedMany([{ kind: 'timeline_moment', key: newest }]),
-    ).resolves.toEqual({ [`timeline_moment:${newest}`]: true });
+      withTeam(db, TEAM, OWNER).pins.isPinnedMany([{ kind: 'timeline_moment', key: firstDay }]),
+    ).resolves.toEqual({ [`timeline_moment:${firstDay}`]: true });
+  });
+
+  it('names a commit rollup without inventing a branch', async () => {
+    await insert([
+      {
+        source: 'integration',
+        occurredAt: minutes(0),
+        contentText: 'Commit abc123 to acme/app: fix login',
+        sourceMetadata: {
+          provider: 'github',
+          external_object_id: 'acme/app#commit:abc123',
+          github: { type: 'commit', repo: 'acme/app', sha: 'abc123' },
+        },
+      },
+    ]);
+    await drain();
+    expect((await moments())[0]?.deterministicTitle).toBe('Commit pushed to acme/app');
   });
 
   it('titles a single standalone run by its workflow', async () => {
@@ -318,5 +361,138 @@ describe('materialized timeline moments', () => {
       [`timeline_moment:${current}`]: true,
     });
     await expect(pins.pruneDeletedTimelineMomentPins()).resolves.toBe(0);
+  });
+  it("pulls a Slack thread's root into its same-day thread moment, also on a rebuild", async () => {
+    const rootTs = (base / 1000).toFixed(6);
+    const slack = (at: Date, meta: Record<string, unknown>): EventInput => ({
+      source: 'slack',
+      occurredAt: at,
+      contentText: 'slack message',
+      sourceMetadata: { slack_channel_id: 'C1', slack_channel_name: 'eng', ...meta },
+    });
+    await insert([
+      slack(minutes(0), { slack_message_ts: rootTs }),
+      slack(minutes(2), { slack_message_ts: '2.0' }),
+    ]);
+    await drain();
+    expect((await moments()).map((row) => row.eventCount)).toEqual([2]);
+
+    await insert([slack(minutes(5), { slack_message_ts: '3.0', slack_thread_ts: rootTs })]);
+    await drain();
+    const counts = async () =>
+      Object.fromEntries(
+        (await moments()).map((row) => [
+          row.momentKey.split(':').slice(0, 2).join(':'),
+          row.eventCount,
+        ]),
+      );
+    const expected = { 'chat:slack': 1, 'slack:thread': 2 };
+    expect(await counts()).toEqual(expected);
+
+    await resetTeamTimelineMoments(db, TEAM);
+    await rebuild();
+    expect(await counts()).toEqual(expected);
+  });
+
+  it('keeps a queued change that lands while a drain is running', async () => {
+    const [id] = await insert([telegram(minutes(0), 'draft')]);
+    // Edits the event from inside the drain, after the drain read the queue.
+    await db.execute(sql`
+      CREATE FUNCTION test_edit_during_drain() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        UPDATE raw_events SET content_text = 'edited mid-drain'
+        WHERE id = NEW.raw_event_id AND content_text <> 'edited mid-drain';
+        RETURN NEW;
+      END $$`);
+    await db.execute(sql`
+      CREATE TRIGGER test_edit_during_drain AFTER INSERT ON timeline_moment_events
+      FOR EACH ROW EXECUTE FUNCTION test_edit_during_drain()`);
+    try {
+      await materializeTeamTimelineMoments(db, TEAM, { wait: true });
+    } finally {
+      await db.execute(sql`DROP TRIGGER test_edit_during_drain ON timeline_moment_events`);
+      await db.execute(sql`DROP FUNCTION test_edit_during_drain()`);
+    }
+    const queued = await db
+      .select({ rawEventId: timelineMomentRefreshQueue.rawEventId })
+      .from(timelineMomentRefreshQueue);
+    expect(queued).toEqual([{ rawEventId: id }]);
+    await drain();
+    expect(await db.select().from(timelineMomentRefreshQueue)).toEqual([]);
+  });
+
+  it('holds back a header while a member change is pending and then drops its generated text', async () => {
+    const [, second] = await insert([
+      telegram(minutes(0), 'launch plan'),
+      telegram(minutes(1), 'salary details for Ada'),
+    ]);
+    await drain();
+    const [moment] = await db.select().from(timelineMoments);
+    await db
+      .update(timelineMoments)
+      .set({
+        aiTitle: 'Launch plan and Ada salary',
+        aiSourceFingerprint: moment?.sourceFingerprint,
+      })
+      .where(eq(timelineMoments.id, moment?.id ?? ''));
+    const timeline = withTeam(db, TEAM, OWNER).timeline;
+    expect((await timeline.getMoment(moment?.id ?? ''))?.aiTitle).toBe(
+      'Launch plan and Ada salary',
+    );
+
+    await db
+      .update(rawEvents)
+      .set({ visibility: 'private', visibilityOwnerUserId: MEMBER, authorUserId: MEMBER })
+      .where(eq(rawEvents.id, second ?? ''));
+    // getMoment does not drain: the withdrawn message must not stay readable through the header.
+    await expect(timeline.getMoment(moment?.id ?? '')).resolves.toBeNull();
+
+    await drain();
+    const [after] = await moments(OWNER);
+    expect(after?.eventCount).toBe(1);
+    expect(after?.aiTitle).toBeNull();
+  });
+
+  it('keeps pins on merged sessions and through a reset', async () => {
+    await insert([telegram(minutes(0), 'first'), telegram(minutes(16), 'third')]);
+    await drain();
+    const later = (await moments()).find(
+      (row) => row.startedAt.getTime() === minutes(16).getTime(),
+    );
+    await db
+      .update(timelineMoments)
+      .set({ legacyKeys: ['moment:saved-before-merge'] })
+      .where(eq(timelineMoments.id, later?.id ?? ''));
+    await insert([telegram(minutes(8), 'second, delivered late')]);
+    await drain();
+    const [merged] = await db.select().from(timelineMoments);
+    expect(merged?.legacyKeys).toEqual(
+      expect.arrayContaining(['moment:saved-before-merge', `moment:${later?.momentKey ?? ''}`]),
+    );
+
+    const snapshot = await resetTeamTimelineMoments(db, TEAM);
+    await rebuild();
+    await restoreTimelineMomentAliases(db, TEAM, snapshot);
+    const [rebuilt] = await db.select().from(timelineMoments);
+    expect(rebuilt?.legacyKeys).toEqual(
+      expect.arrayContaining(['moment:saved-before-merge', `moment:${later?.momentKey ?? ''}`]),
+    );
+  });
+
+  it('prunes no moment pin until every event is projected', async () => {
+    await insert([telegram(minutes(0), 'captured before the projection existed')]);
+    // Events captured before the migration were never queued.
+    await db.delete(timelineMomentRefreshQueue);
+    await db.insert(userPins).values({
+      teamId: TEAM,
+      userId: OWNER,
+      targetKind: 'timeline_moment',
+      targetKey: 'moment:deleted-long-ago',
+      sortKey: 1024n,
+    });
+    const pins = withTeam(db, TEAM, OWNER).pins;
+    await expect(pins.pruneDeletedTimelineMomentPins()).resolves.toBe(0);
+    await rebuild();
+    await expect(pins.pruneDeletedTimelineMomentPins()).resolves.toBe(1);
   });
 });
