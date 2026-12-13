@@ -4,6 +4,7 @@ import type { TimelineArtifactCluster, TimelineEvent } from '@/lib/timeline-type
 
 export {
   actorLabelsByTelegramUserId,
+  buildTimelineMomentFromGroup,
   buildTimelineMoments,
   displayMeta,
   filterTimelineMomentsByImpact,

@@ -7,6 +7,7 @@ import type {
   TimelineMomentsPageVersion,
   TimelineMomentDto,
 } from '@timeline/shared/timeline-moments';
+import type { TimelineMomentHeader } from '@timeline/shared/timeline-moments/header';
 
 import type { TimelineCapturedFile } from '@/lib/timeline-captured-files';
 
@@ -18,6 +19,10 @@ export interface TimelinePage {
   groupingVersion?: TimelineGroupingVersion;
   mode?: 'moments' | 'events';
   moments?: WebTimelineMomentDto[];
+  /** Materialized moment headers; Moments mode loads each moment's events on expand. */
+  headers?: TimelineMomentHeader[];
+  /** The deep-linked moment, when it is visible to the viewer. */
+  focusedMomentId?: string | null;
   pinnedMomentIds?: string[];
   diagnostics?: {
     mode: 'moments' | 'events';
@@ -56,4 +61,17 @@ export interface TimelineEvent {
   visibilityUserIds: string[] | null;
   visibilityOwnerUserId: string | null;
   sourceMetadata: unknown;
+}
+
+/** A moment's member events, loaded when its row expands. */
+export interface TimelineMomentEventsPayload {
+  momentId: string;
+  items: TimelineEvent[];
+  /** True when the moment holds more events than were returned. */
+  truncated: boolean;
+  authors: Record<string, { id: string; name: string | null; email: string }>;
+  audioUrls: Record<string, string>;
+  impactItems: Record<string, ImpactItem[]>;
+  artifactClusters: Record<string, TimelineArtifactCluster>;
+  capturedFiles: Record<string, TimelineCapturedFile[]>;
 }

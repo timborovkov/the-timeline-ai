@@ -1158,6 +1158,34 @@ export function createTimelineReadScope({
     return rows.map((row) => row.event).reverse();
   }
 
+  /** Visible member event ids per visible moment, for filters that need member facts. */
+  async function listMomentEventIds(momentIds: string[]): Promise<Record<string, string[]>> {
+    const ids = [...new Set(momentIds)];
+    if (ids.length === 0) return {};
+    await ensureMember();
+    const rows = await db
+      .select({
+        momentId: timelineMomentEvents.momentId,
+        rawEventId: timelineMomentEvents.rawEventId,
+      })
+      .from(timelineMomentEvents)
+      .innerJoin(timelineMoments, eq(timelineMoments.id, timelineMomentEvents.momentId))
+      .innerJoin(rawEvents, eq(rawEvents.id, timelineMomentEvents.rawEventId))
+      .where(
+        and(
+          eq(timelineMomentEvents.teamId, teamId),
+          inArray(timelineMomentEvents.momentId, ids),
+          momentVisibilityFilter,
+          eq(rawEvents.teamId, teamId),
+          visibilityFilter,
+          activeRawEventFilter,
+        ),
+      );
+    const out: Record<string, string[]> = {};
+    for (const row of rows) (out[row.momentId] ??= []).push(row.rawEventId);
+    return out;
+  }
+
   /** Which visible moment each visible event belongs to. */
   async function listMomentsForEvents(eventIds: string[]): Promise<{
     moments: TimelineMomentHeaderRow[];
@@ -1211,6 +1239,7 @@ export function createTimelineReadScope({
     getMoment,
     getMomentForEvent,
     listMomentEvents,
+    listMomentEventIds,
     listMomentsForEvents,
   };
 }

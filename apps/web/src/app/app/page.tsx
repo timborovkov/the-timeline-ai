@@ -13,7 +13,7 @@ import {
   isConnectorStarterPath,
   type FirstRunState,
 } from '@timeline/shared/onboarding/first-run';
-import { getAudioBucket, getS3PresignClient, getSignedGetObjectUrl } from '@timeline/shared/s3';
+import { toTimelineMomentHeader } from '@timeline/shared/timeline-moments/header';
 import { type TeamScope } from '@timeline/shared/team-scope';
 import { eq, inArray } from 'drizzle-orm';
 import { Boxes, CircleAlert, CircleCheckBig, ListTodo } from 'lucide-react';
@@ -56,8 +56,6 @@ import {
 } from '@/lib/hub-status';
 import { loadOnboardingChecklistView } from '@/lib/onboarding-checklist';
 import { reportCaughtError } from '@/lib/sentry-report';
-import { listTimelineCapturedFilesByEventId } from '@/lib/timeline-captured-files';
-import { buildTimelineMoments } from '@/lib/timeline-moments';
 
 export const metadata: Metadata = {
   title: 'Home',
@@ -66,30 +64,6 @@ export const metadata: Metadata = {
 
 const HOME_TIMELINE_EVENT_LIMIT = 16;
 const HOME_TIMELINE_MOMENT_LIMIT = 4;
-
-async function signAudio(events: { id: string; contentAudioUrl: string | null }[]) {
-  const audioEvents = events.filter((event) => event.contentAudioUrl);
-  const audioUrls = new Map<string, string>();
-  if (audioEvents.length === 0) return audioUrls;
-  try {
-    const s3 = getS3PresignClient();
-    const bucket = getAudioBucket();
-    const pairs = await Promise.all(
-      audioEvents.map(async (event) => {
-        try {
-          const url = await getSignedGetObjectUrl(s3, bucket, event.contentAudioUrl ?? '', 3600);
-          return [event.id, url] as const;
-        } catch {
-          return [event.id, ''] as const;
-        }
-      }),
-    );
-    for (const [id, url] of pairs) if (url) audioUrls.set(id, url);
-  } catch (error) {
-    console.error('[home] audio playback unavailable; S3 is not configured', error);
-  }
-  return audioUrls;
-}
 
 async function shouldShowTeamSuggestion(input: {
   isAdmin: boolean;
@@ -277,59 +251,39 @@ async function loadRecentActivity(
   eventsPage: HomeEvents,
   calendar: HomeTimezone,
 ) {
-  const [{ items: events }, members, { defaultTimezone: timezone }, role] = await Promise.all([
-    eventsPage,
-    scope.timeline.listMembers(),
-    calendar,
-    scope.requireMembership(),
-  ]);
+  const [{ items: events }, members, { defaultTimezone: timezone }, role, momentsPage] =
+    await Promise.all([
+      eventsPage,
+      scope.timeline.listMembers(),
+      calendar,
+      scope.requireMembership(),
+      scope.timeline.listMomentsPage({ to: new Date(), limit: HOME_TIMELINE_MOMENT_LIMIT }),
+    ]);
   const isAdmin = role === 'owner' || role === 'admin';
-  const [impactItems, artifactClusters, audioUrlMap, capturedFiles] = await Promise.all([
-    scope.timeline.listImpactItems(events.map((event) => event.id)),
-    scope.timeline.listArtifactClusters(events.map((event) => event.id)),
-    signAudio(events),
-    listTimelineCapturedFilesByEventId(
-      scope,
-      events.map((event) => event.id),
-    ),
-  ]);
-
-  const userIds = Array.from(
-    new Set([
-      ...events.map((event) => event.authorUserId).filter((id): id is string => id !== null),
-      ...members.map((member) => member.userId),
-    ]),
-  );
-  const userRows =
+  const headers = momentsPage.items.map((row) => toTimelineMomentHeader(row, timezone));
+  const userIds = members.map((member) => member.userId);
+  const [userRows, pinState] = await Promise.all([
     userIds.length > 0
-      ? await db
+      ? db
           .select({ id: users.id, name: users.name, email: users.email })
           .from(users)
           .where(inArray(users.id, userIds))
-      : [];
+      : Promise.resolve([]),
+    scope.pins.isPinnedMany(
+      headers.map((header) => ({ kind: 'timeline_moment' as const, key: header.id })),
+    ),
+  ]);
   const userMap = new Map(userRows.map((row) => [row.id, row] as const));
-  const homeMoments = buildTimelineMoments(events, userMap, {
-    impactItemsByEventId: impactItems,
-    artifactClustersByEventId: artifactClusters,
-    timezone: timezone,
-  });
-  const homeMomentPinState = await scope.pins.isPinnedMany(
-    homeMoments.map((moment) => ({ kind: 'timeline_moment' as const, key: moment.id })),
-  );
-
   return {
-    events,
+    hasEvents: events.length > 0,
     members,
     timezone,
     isAdmin,
-    impactItems,
-    artifactClusters,
-    audioUrlMap,
-    capturedFiles,
-    userRows,
     userMap,
-    homeMoments,
-    homeMomentPinState,
+    headers,
+    pinnedMomentIds: headers.flatMap((header) =>
+      pinState[`timeline_moment:${header.id}`] ? [header.id] : [],
+    ),
   };
 }
 
@@ -346,21 +300,8 @@ async function HomeRecentActivity({
     loadRecentActivity(scope, eventsPage, calendar),
   );
   if (!result) return null;
-  const {
-    events,
-    members,
-    timezone,
-    isAdmin,
-    impactItems,
-    artifactClusters,
-    audioUrlMap,
-    capturedFiles,
-    userRows,
-    userMap,
-    homeMoments,
-    homeMomentPinState,
-  } = result;
-  const emptyTimeline = homeEmptyTimelineCopy(events.length === 0);
+  const { hasEvents, members, timezone, isAdmin, userMap, headers, pinnedMomentIds } = result;
+  const emptyTimeline = homeEmptyTimelineCopy(!hasEvents);
   return (
     <section className="space-y-4 border-t border-border pt-6" aria-label="Recent moments">
       <div className="flex items-center justify-between">
@@ -374,20 +315,16 @@ async function HomeRecentActivity({
       </div>
       <TimelineFeed
         initialPage={{
-          items: events.map((event) => ({
-            ...event,
-            occurredAt: event.occurredAt.toISOString(),
-            createdAt: event.createdAt.toISOString(),
-          })),
+          mode: 'moments',
+          headers,
+          items: [],
           nextCursor: null,
-          pinnedMomentIds: homeMoments.flatMap((moment) =>
-            homeMomentPinState[`timeline_moment:${moment.id}`] ? [moment.id] : [],
-          ),
-          authors: Object.fromEntries(userRows.map((row) => [row.id, row])),
-          audioUrls: Object.fromEntries(audioUrlMap),
-          impactItems,
-          artifactClusters,
-          capturedFiles,
+          pinnedMomentIds,
+          authors: {},
+          audioUrls: {},
+          impactItems: {},
+          artifactClusters: {},
+          capturedFiles: {},
         }}
         filters={{}}
         currentUserId={scope.userId}

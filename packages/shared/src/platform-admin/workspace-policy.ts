@@ -77,6 +77,7 @@ export const WORKSPACE_OPERATOR_POLICY = {
   'timeline.getMoment': read,
   'timeline.getMomentForEvent': read,
   'timeline.listMomentEvents': read,
+  'timeline.listMomentEventIds': read,
   'timeline.listMomentsForEvents': read,
   'timeline.listMomentPresentations': read,
   'timeline.upsertMomentPresentation': write,
