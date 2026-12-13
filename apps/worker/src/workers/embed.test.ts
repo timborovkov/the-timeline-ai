@@ -1720,4 +1720,144 @@ describe('processEmbedJob', () => {
     expect(row?.sourceMetadata).toHaveProperty('embedded_at');
     expect(row?.sourceMetadata).not.toHaveProperty('embedding_skipped_reason');
   });
+
+  function qdrantFakes() {
+    return {
+      upsertVector: vi.fn().mockResolvedValue(undefined),
+      deletePointsForSource: vi.fn().mockResolvedValue(undefined),
+      deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
+    };
+  }
+
+  const testEnv = () =>
+    ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never;
+
+  it('withdraws points and re-embeds when the audience changes during the provider call', async () => {
+    const rawEventId = 'ffffffff-ffff-4fff-8fff-fffffffffff1';
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'Shared note',
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'team',
+      visibilityOwnerUserId: USER_ID,
+    });
+    const fakes = qdrantFakes();
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    // The owner narrows the audience while this job waits on the provider.
+    const embed = vi.fn(async () => {
+      await db
+        .update(rawEvents)
+        .set({ visibility: 'specific_users', visibilityUserIds: [USER_ID] })
+        .where(eq(rawEvents.id, rawEventId));
+      return { vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' };
+    });
+
+    const stale = await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      { getEnv: testEnv, embed, enqueueEmbedJob, getQdrantClient: vi.fn(() => fakes as never) },
+    );
+
+    expect(stale).toMatchObject({ skipped: true, reason: 'audience_changed' });
+    expect(fakes.deletePointsForSource).toHaveBeenCalledWith({
+      teamId: TEAM_ID,
+      scope: 'event',
+      sourceId: rawEventId,
+      model: 'test-embed-model',
+    });
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+    let row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+
+    // The re-embed publishes the current audience and marks the row indexed.
+    const fresh = qdrantFakes();
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      {
+        getEnv: testEnv,
+        embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+        getQdrantClient: vi.fn(() => fresh as never),
+      },
+    );
+    expect(fresh.upsertVector).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Array),
+      expect.objectContaining({ visibility: 'specific_users', visibility_user_ids: [USER_ID] }),
+    );
+    expect(fresh.deletePointsForSource).not.toHaveBeenCalled();
+    row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
+    expect(row?.sourceMetadata).toHaveProperty('embedded_at');
+  });
+
+  async function insertPrivateCalendarEvent(deletedAt: Date | null = null): Promise<void> {
+    await db.insert(calendarEvents).values({
+      id: CALENDAR_EVENT_ID,
+      teamId: TEAM_ID,
+      createdByUserId: USER_ID,
+      title: 'Private review',
+      startAt: new Date('2026-05-27T09:00:00Z'),
+      endAt: new Date('2026-05-27T10:00:00Z'),
+      timezone: 'UTC',
+      visibility: 'private',
+      metadata: {},
+      deletedAt,
+    });
+  }
+
+  it('removes the points a stale job wrote when the calendar event was deleted mid-job', async () => {
+    await insertPrivateCalendarEvent();
+    const fakes = qdrantFakes();
+    const embed = vi.fn(async () => {
+      await db
+        .update(calendarEvents)
+        .set({ deletedAt: new Date() })
+        .where(eq(calendarEvents.id, CALENDAR_EVENT_ID));
+      return { vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' };
+    });
+
+    const result = await processEmbedJob(
+      { db: db as never },
+      { scope: 'calendar_event', teamId: TEAM_ID, calendarEventId: CALENDAR_EVENT_ID },
+      { getEnv: testEnv, embed, getQdrantClient: vi.fn(() => fakes as never) },
+    );
+
+    expect(result).toEqual({ skipped: true, reason: 'source_withdrawn' });
+    expect(fakes.upsertVector).toHaveBeenCalled();
+    expect(fakes.deletePointsForSource).toHaveBeenCalledWith({
+      teamId: TEAM_ID,
+      scope: 'calendar_event',
+      sourceId: CALENDAR_EVENT_ID,
+      model: 'test-embed-model',
+    });
+  });
+
+  it('removes leftover points for a calendar event that is already deleted', async () => {
+    await insertPrivateCalendarEvent(new Date('2026-05-28T00:00:00Z'));
+    const fakes = qdrantFakes();
+    const embed = vi.fn();
+
+    const result = await processEmbedJob(
+      { db: db as never },
+      { scope: 'calendar_event', teamId: TEAM_ID, calendarEventId: CALENDAR_EVENT_ID },
+      { getEnv: testEnv, embed, getQdrantClient: vi.fn(() => fakes as never) },
+    );
+
+    expect(result).toEqual({ skipped: true, reason: 'source_withdrawn' });
+    expect(embed).not.toHaveBeenCalled();
+    expect(fakes.upsertVector).not.toHaveBeenCalled();
+    expect(fakes.deletePointsForSource).toHaveBeenCalledWith({
+      teamId: TEAM_ID,
+      scope: 'calendar_event',
+      sourceId: CALENDAR_EVENT_ID,
+      model: llm.TIMELINE_MODELS.embedding.id,
+    });
+  });
 });

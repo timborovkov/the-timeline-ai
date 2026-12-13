@@ -291,6 +291,36 @@ describe('workspace follow-through', () => {
     ]);
   });
 
+  it('offers repair for the reader’s own restricted note whose audience changed', async () => {
+    const [own] = await db
+      .insert(rawEvents)
+      .values({
+        teamId: TEAM,
+        source: 'web',
+        contentText: 'Owner private note',
+        visibility: 'private',
+        visibilityOwnerUserId: OWNER,
+        sourceMetadata: {
+          embedded_at: '2025-01-01T00:00:00.000Z',
+          visibility_changed_at: '2025-01-02T00:00:00.000Z',
+          embedding_model: TIMELINE_MODELS.embedding.id,
+        },
+      })
+      .returning({ id: rawEvents.id });
+    await db.insert(rawEvents).values({
+      teamId: TEAM,
+      source: 'web',
+      contentText: 'Member private note',
+      visibility: 'private',
+      visibilityOwnerUserId: MEMBER,
+    });
+    const scope = withTeam(db, TEAM, OWNER).sourceHealth;
+    expect((await scope.read()).sources).toMatchObject([{ key: 'web', total: 1, indexed: 0 }]);
+    expect(await scope.indexJobs('source', 'web')).toEqual([
+      { scope: 'raw_event', teamId: TEAM, rawEventId: own?.id },
+    ]);
+  });
+
   it('reserves OCR budget only once across concurrent candidates', async () => {
     const scope = withTeam(db, TEAM, OWNER);
     await expect(withTeam(db, TEAM, MEMBER).billing.setVisionBudget(0)).rejects.toThrow();

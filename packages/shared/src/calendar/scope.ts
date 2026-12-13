@@ -361,10 +361,12 @@ function mergeMetadata(
 async function deleteCalendarEventPoints(teamId: string, eventId: string): Promise<void> {
   try {
     await deleteSourcePoints(teamId, [{ scope: 'calendar_event', sourceId: eventId }]);
-  } catch {
+  } catch (err) {
     // Calendar deletion should not fail just because semantic search cleanup
-    // is temporarily unavailable. The embed coverage/reembed scripts can
-    // reconcile stale points later.
+    // is temporarily unavailable. An embed job for a deleted event removes its
+    // points, so queue one to retry the cleanup.
+    log.warn({ err, teamId, eventId }, 'calendar point cleanup failed; queueing retry');
+    await enqueueCalendarEventEmbedding(teamId, eventId);
   }
 }
 

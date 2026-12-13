@@ -120,20 +120,9 @@ export async function createTextEventAction(
       });
     }
 
-    if (parsed.data.visibility === 'private') {
-      // Private notes are embedded for the author's own Ask/Search only. The
-      // payload carries the audience; team extraction and proposals stay off.
-      try {
-        const queue = await requireRedisQueue();
-        await queue.enqueueEmbedJob({ rawEventId: event.id, teamId: event.teamId });
-      } catch (err) {
-        log.error({ err }, 'failed to enqueue private embed job');
-      }
-      revalidatePath('/app');
-      revalidatePath('/app/timeline');
-      return { ok: true, at: Date.now() };
-    }
-
+    // Embedding is paid enrichment for every audience, so admission comes
+    // first. A denial keeps the note and marks it deferred; the accepted-source
+    // flush embeds it later.
     const admitted = await admitAcceptedSourceEnrichment({
       db,
       teamId: event.teamId,
@@ -148,6 +137,21 @@ export async function createTextEventAction(
         at: Date.now(),
         warning: 'Saved. Enrichment is paused until this workspace has accepted-source allowance.',
       };
+    }
+
+    if (parsed.data.visibility === 'private') {
+      // Private notes are embedded for the author's own Ask/Search only. The
+      // payload carries the audience; team extraction and proposals stay off.
+      // An enqueue miss leaves no `embedded_at`, which the reconciler recovers.
+      try {
+        const queue = await requireRedisQueue();
+        await queue.enqueueEmbedJob({ rawEventId: event.id, teamId: event.teamId });
+      } catch (err) {
+        log.error({ err }, 'failed to enqueue private embed job');
+      }
+      revalidatePath('/app');
+      revalidatePath('/app/timeline');
+      return { ok: true, at: Date.now() };
     }
 
     const processingWarnings: string[] = [];

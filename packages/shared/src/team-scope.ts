@@ -8,6 +8,7 @@ import {
   agentSuggestionEvidence,
   agentSuggestionItems,
   boardImportLinks,
+  calendarEvents,
   documentChunks,
   documents,
   entities,
@@ -52,6 +53,7 @@ import { createBillingScope } from '#src/billing/scope.js';
 import { createBoardScope } from '#src/boards/index.js';
 import { createBoardQualificationScope } from '#src/boards/qualification.js';
 import { createCalendarScope } from '#src/calendar/scope.js';
+import { calendarEventDetailsVisibleToUser } from '#src/calendar/visibility.js';
 import { createConversationSurfaceScope } from '#src/conversation-surfaces/scope.js';
 import { sourceMetadataWithConversationArtifacts } from '#src/conversational/contact-artifacts.js';
 import { reconcileLinkArtifactsForRawEvent } from '#src/conversational/link-artifacts.js';
@@ -143,7 +145,10 @@ import { createTeamLifecycleScope } from '#src/team-lifecycle/scope.js';
 import type { TeamScopeCore } from '#src/team-scope-core.js';
 import { createTelegramScope } from '#src/telegram/scope.js';
 import { listTimelineImpactItems } from '#src/timeline/impact.js';
-import { createTimelineReadScope } from '#src/timeline/read-scope.js';
+import {
+  createTimelineReadScope,
+  invalidateTimelineSourceFacets,
+} from '#src/timeline/read-scope.js';
 import {
   emailSenderAddressSql,
   resolveSenderContexts,
@@ -1738,11 +1743,17 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
             .set({
               visibility: input.visibility,
               visibilityUserIds,
-              sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${JSON.stringify(
-                {
-                  visibility_changed_at: new Date().toISOString(),
-                },
-              )}::jsonb`,
+              // The stored points carry the old audience, so the row is no
+              // longer indexed until the re-embed lands. Dropping the marker
+              // (and a legacy visibility skip) keeps a failed re-embed in the
+              // orphan reconciler's recovery set.
+              sourceMetadata: sql`(CASE
+                WHEN COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ->> 'embedding_skipped_reason' LIKE 'visibility=%'
+                  THEN COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'embedding_skipped_at' - 'embedding_skipped_reason'
+                ELSE COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb)
+              END - 'embedded_at') || ${JSON.stringify({
+                visibility_changed_at: new Date().toISOString(),
+              })}::jsonb`,
             })
             .where(and(eq(rawEvents.id, id), eq(rawEvents.teamId, teamId)))
             .returning();
@@ -1786,6 +1797,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
           return row;
         });
         if (!updated) return null;
+        await invalidateTimelineSourceFacets(teamId);
 
         // Vector payloads carry the audience. A narrowed or re-targeted audience
         // drops the old points now so a permissive payload cannot outlive the
@@ -1796,9 +1808,9 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
             teamId,
             rawEventId: id,
           }).catch(() => {
-            // Postgres visibility still gates hydrated results. The
-            // accepted-source flush embeds it after admission, and a Redis miss
-            // on an already-admitted row is recovered by the orphan reconciler.
+            // Postgres visibility still gates hydrated results. The update
+            // above cleared `embedded_at`, so the orphan reconciler re-embeds
+            // an admitted row; deferred rows wait for the accepted-source flush.
           });
         }
         if (existing.visibility === 'team' && updated.visibility !== 'team') {
@@ -2746,6 +2758,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         const dedup = new Map<string, SearchEventResult>();
         const docChunkIdsByEvent = new Map<string, string[]>();
         const meetingChunkIdsByEvent = new Map<string, string[]>();
+        const calendarEventIdsByEvent = new Map<string, string[]>();
         for (const hit of hits) {
           // Defense in depth: Qdrant's wrapper already filters team_id, but
           // verify here so a misconfigured payload can't leak across teams.
@@ -2765,6 +2778,13 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
             hit.payload.source_kind === 'doc_chunk' ? hit.payload.document_chunk_id : null;
           const meetingChunkId =
             hit.payload.source_kind === 'meeting_chunk' ? hit.payload.meeting_chunk_id : null;
+          if (hit.payload.source_kind === 'calendar_event' && hit.payload.source_id) {
+            const calendarIds = calendarEventIdsByEvent.get(hit.payload.event_id) ?? [];
+            if (!calendarIds.includes(hit.payload.source_id)) {
+              calendarIds.push(hit.payload.source_id);
+              calendarEventIdsByEvent.set(hit.payload.event_id, calendarIds);
+            }
+          }
           const existing = dedup.get(hit.payload.event_id);
           if (existing) {
             if (hit.score > existing.score) existing.score = hit.score;
@@ -2814,6 +2834,39 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         // method runs, so the visibility filter can't drift across the two
         // call sites.
         const accessibleEvents = await getEventsByIdsImpl(orderedEventIds);
+        // A calendar creator keeps access to an event shared only with others
+        // (calendar visibility admits the creator; the linked raw events list
+        // just the recipients). Admit those raw events through the calendar
+        // row's own check, never for other restricted sources.
+        const hydratedIds = new Set(accessibleEvents.map((event) => event.id));
+        const calendarOnlyEventIds = orderedEventIds.filter(
+          (eventId) => !hydratedIds.has(eventId) && calendarEventIdsByEvent.has(eventId),
+        );
+        if (calendarOnlyEventIds.length > 0) {
+          const calendarIds = calendarOnlyEventIds.flatMap(
+            (eventId) => calendarEventIdsByEvent.get(eventId) ?? [],
+          );
+          const calendarAdmitted = await db
+            .select()
+            .from(rawEvents)
+            .where(
+              and(
+                inArray(rawEvents.id, calendarOnlyEventIds),
+                eq(rawEvents.teamId, teamId),
+                activeRawEventFilter,
+                sql`EXISTS (
+                  SELECT 1 FROM ${calendarEvents}
+                  WHERE ${calendarEvents.teamId} = ${teamId}
+                    AND ${inArray(calendarEvents.id, calendarIds)}
+                    AND ${calendarEvents.deletedAt} IS NULL
+                    AND (${calendarEvents.startAtRawEventId} = ${rawEvents.id}
+                      OR ${calendarEvents.scheduledRawEventId} = ${rawEvents.id})
+                    AND ${calendarEventDetailsVisibleToUser(userId)}
+                )`,
+              ),
+            );
+          accessibleEvents.push(...calendarAdmitted);
+        }
         const senderMap = await resolveSenderContexts(db, teamId, accessibleEvents);
         const eventMap = new Map<string, (typeof accessibleEvents)[number]>();
         for (const ev of accessibleEvents) eventMap.set(ev.id, ev);

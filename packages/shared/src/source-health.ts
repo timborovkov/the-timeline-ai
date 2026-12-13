@@ -15,6 +15,7 @@ import {
 } from '@timeline/db';
 import { and, asc, eq, gte, isNull, ne, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 
+import { calendarEventDetailsVisibleToUser } from '#src/calendar/visibility.js';
 import { documentVisibleToUser } from '#src/documents/visibility.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import type { EmbedJobData } from '#src/queue/queues.js';
@@ -45,9 +46,11 @@ export function createSourceHealthScope(
     isNull(entities.archivedAt),
     isNull(entities.mergedIntoId),
   );
+  // Every audience is embedded with viewer-scoped payloads, so coverage counts
+  // each row the reader can see, restricted ones included.
   const calendarCondition = and(
     eq(calendarEvents.teamId, teamId),
-    eq(calendarEvents.visibility, 'team'),
+    calendarEventDetailsVisibleToUser(userId),
     isNull(calendarEvents.deletedAt),
   );
   const receipt = (kind: string, id: SQLWrapper, updatedAt: SQLWrapper) =>
@@ -63,7 +66,7 @@ export function createSourceHealthScope(
   const chunkReceipt = receipt('doc_chunk', documentChunks.id, documentChunks.createdAt);
   const complete = sql`${sourceIndexReceipts.sourceId} IS NOT NULL`;
   const rawIndexed = sql`coalesce(${rawEvents.sourceMetadata}->>'embedded_at', '') >= coalesce(${rawEvents.sourceMetadata}->>'visibility_changed_at', '') AND ${rawEvents.sourceMetadata} ? 'embedded_at' AND ${rawEvents.sourceMetadata}->>'embedding_model' = ${TIMELINE_MODELS.embedding.id}`;
-  const rawEligible = sql`${rawEvents.visibility} = 'team' AND nullif(trim(${rawEvents.contentText}), '') IS NOT NULL`;
+  const rawEligible = sql`nullif(trim(${rawEvents.contentText}), '') IS NOT NULL`;
   const providerKey = sql<string>`coalesce(nullif(${rawEvents.sourceMetadata}->>'integration_id', ''), ${rawEvents.source}::text)`;
   const totals = (indexed: SQL) => ({
     total: sql<number>`count(*)::int`,

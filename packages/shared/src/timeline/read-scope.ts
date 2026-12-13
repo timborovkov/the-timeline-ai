@@ -10,7 +10,7 @@ import {
 } from '@timeline/db';
 import { and, desc, eq, gte, inArray, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
 
-import { cachedJson, cacheKey } from '#src/cache.js';
+import { bumpCacheGeneration, cachedJson, cacheKey, readCacheGeneration } from '#src/cache.js';
 import { decodeCursor, encodeCursor, pageWindow } from '#src/pagination.js';
 import { likePattern } from '#src/sql-like.js';
 import type {
@@ -28,6 +28,15 @@ import { obsoleteWebsiteEventIds } from '#src/websites/retrieval.js';
 
 const RECENT_SOURCE_FACET_EVENT_LIMIT = 2_000;
 const SOURCE_FACET_CACHE_TTL_SECONDS = 60;
+
+function sourceFacetGenerationKey(teamId: string): string {
+  return cacheKey(['timeline-source-facets-generation', teamId]);
+}
+
+/** Drop every viewer's cached source facets after an event's audience changes. */
+export async function invalidateTimelineSourceFacets(teamId: string): Promise<void> {
+  await bumpCacheGeneration(sourceFacetGenerationKey(teamId));
+}
 
 interface TimelineReadScopeDeps {
   db: Db;
@@ -395,9 +404,13 @@ export function createTimelineReadScope({
 
   async function listSourceFacets(): Promise<TimelineSourceFacet[]> {
     await ensureMember();
-    // Facets depend on per-viewer visibility, so the key carries the user.
+    // Facets depend on per-viewer visibility, so the key carries the user. The
+    // team generation lets a visibility change drop every viewer's copy; with
+    // no readable generation, the cache cannot be invalidated and is skipped.
+    const generation = await readCacheGeneration(sourceFacetGenerationKey(teamId));
+    if (generation === null) return loadSourceFacets();
     return cachedJson(
-      cacheKey(['timeline-source-facets', teamId, userId]),
+      cacheKey(['timeline-source-facets', teamId, generation, userId]),
       SOURCE_FACET_CACHE_TTL_SECONDS,
       loadSourceFacets,
     );
