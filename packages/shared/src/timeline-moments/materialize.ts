@@ -38,6 +38,12 @@ const PRESENTATION_EVENT_LIMIT = 200;
 const SESSION_GAP_SQL_MS = 10 * 60 * 1000;
 /** Slack stamps a reply's thread with the root's send time; ingest clocks may drift slightly. */
 const SLACK_ROOT_WINDOW_MS = 60_000;
+/**
+ * Queue generation of a reset marker: no drain consumes it, and while it is
+ * queued the projection reads as incomplete, so pin cleanup waits until the
+ * rebuilt moments have taken over the dropped moments' ids.
+ */
+const RESET_MARKER_GENERATION = -1;
 
 export interface ChangedTimelineMoment {
   id: string;
@@ -527,7 +533,12 @@ export async function materializeTeamTimelineMoments(
           eq(rawEvents.id, timelineMomentRefreshQueue.rawEventId),
         ),
       )
-      .where(eq(timelineMomentRefreshQueue.teamId, teamId))
+      .where(
+        and(
+          eq(timelineMomentRefreshQueue.teamId, teamId),
+          gte(timelineMomentRefreshQueue.generation, 0),
+        ),
+      )
       .orderBy(
         asc(timelineMomentRefreshQueue.queuedAt),
         asc(rawEvents.occurredAt),
@@ -579,6 +590,7 @@ export async function listTeamsWithPendingTimelineMoments(db: Db, limit = 25): P
       oldest: min(timelineMomentRefreshQueue.queuedAt),
     })
     .from(timelineMomentRefreshQueue)
+    .where(gte(timelineMomentRefreshQueue.generation, 0))
     .groupBy(timelineMomentRefreshQueue.teamId)
     .orderBy(asc(min(timelineMomentRefreshQueue.queuedAt)))
     .limit(limit);
@@ -661,6 +673,9 @@ export async function resetTeamTimelineMoments(
       const keys = keysByMoment.get(link.momentId);
       if (keys) snapshot.set(link.rawEventId, keys);
     }
+    await tx
+      .insert(timelineMomentRefreshQueue)
+      .values({ teamId, generation: RESET_MARKER_GENERATION });
     await tx.delete(timelineMoments).where(eq(timelineMoments.teamId, teamId));
     return snapshot;
   });
@@ -675,7 +690,19 @@ export async function restoreTimelineMomentAliases(
   teamId: string,
   snapshot: TimelineMomentAliasSnapshot,
 ): Promise<number> {
-  if (snapshot.size === 0) return 0;
+  const finish = () =>
+    db
+      .delete(timelineMomentRefreshQueue)
+      .where(
+        and(
+          eq(timelineMomentRefreshQueue.teamId, teamId),
+          eq(timelineMomentRefreshQueue.generation, RESET_MARKER_GENERATION),
+        ),
+      );
+  if (snapshot.size === 0) {
+    await finish();
+    return 0;
+  }
   const links = await db
     .select({
       momentId: timelineMomentEvents.momentId,
@@ -704,5 +731,6 @@ export async function restoreTimelineMomentAliases(
       })
       .where(and(eq(timelineMoments.teamId, teamId), eq(timelineMoments.id, momentId)));
   }
+  await finish();
   return aliases.size;
 }
