@@ -21,6 +21,7 @@ import {
   pruneWithdrawnChunkSources,
   rawEventAudienceCoverage,
   rebuildJobStatus,
+  reconcileWithdrawnChunkMarkers,
   sourceIdsByAudience,
 } from '#src/scripts/reembed-pages.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
@@ -327,6 +328,112 @@ describe('reembed candidate pages', () => {
     }
   });
 
+  it('clears the marks of chunks gone after their jobs failed, and only those', async () => {
+    const pg = new PGlite();
+    try {
+      await applyDbMigrations(pg);
+      await pg.exec(
+        `INSERT INTO teams (id, slug, name) VALUES ('${teamId}', 'reembed', 'Reembed')`,
+      );
+      const db = drizzle(pg) as unknown as Db;
+      const [document] = await db
+        .insert(documents)
+        .values({ teamId, fileKind: 'captured', name: 'Live.md', visibility: 'private' })
+        .returning();
+      if (!document) throw new Error('Missing document fixture');
+      const [version] = await db
+        .insert(documentVersions)
+        .values({ teamId, documentId: document.id, version: 1, objectKey: 'docs/live' })
+        .returning();
+      if (!version) throw new Error('Missing version fixture');
+      const [chunk] = await db
+        .insert(documentChunks)
+        .values({
+          teamId,
+          documentId: document.id,
+          documentVersionId: version.id,
+          chunkIndex: 0,
+          text: 'Live body',
+          tokenCount: 2,
+        })
+        .returning();
+      if (!chunk) throw new Error('Missing chunk fixture');
+      const sets = new Map<string, Set<string>>();
+      const set = (key: string) => sets.get(key) ?? sets.set(key, new Set()).get(key) ?? new Set();
+      const store: RebuildMarkerStore = {
+        sadd: (key, member) => Promise.resolve(set(key).add(member).size),
+        srem: (key, member) => Promise.resolve(set(key).delete(member) ? 1 : 0),
+        scard: (key) => Promise.resolve(set(key).size),
+        srandmember: (key, count) => Promise.resolve([...set(key)].slice(0, count)),
+        sscan: (key) => Promise.resolve(['0', [...set(key)]]),
+      };
+      const target = { targetCollection: 'events_v2' };
+      const liveJob = { scope: 'doc_chunk' as const, teamId, documentChunkId: chunk.id, ...target };
+      // Re-extraction replaced this chunk and its meeting's chunk while their
+      // jobs failed every attempt, so no later pass names them again. The
+      // meeting chunk never had a point.
+      const goneDocJob = {
+        scope: 'doc_chunk' as const,
+        teamId,
+        documentChunkId: rowId(910),
+        ...target,
+      };
+      const goneMeetingJob = {
+        scope: 'meeting_chunk' as const,
+        teamId,
+        meetingChunkId: rowId(911),
+        ...target,
+      };
+      const indexed = new Set([chunk.id, rowId(910)]);
+      for (const job of [liveJob, goneDocJob, goneMeetingJob]) {
+        await enqueueRebuildJob(store, 'events', job, () => Promise.resolve());
+        await trackRebuild(
+          store,
+          'events_v2',
+          job,
+          () => Promise.reject(new Error('qdrant unavailable')),
+          () => Promise.reject(new Error('unexpected deferral')),
+        ).catch(() => undefined);
+      }
+      const drained = { getJobs: () => Promise.resolve([]) };
+      const deleted: string[] = [];
+
+      const cleared = await reconcileWithdrawnChunkMarkers({
+        db,
+        store,
+        client: {
+          deletePointsForSource: (input) => {
+            deleted.push(`${input.scope}:${input.sourceId}`);
+            indexed.delete(input.sourceId);
+            return Promise.resolve();
+          },
+        },
+        teamId,
+        collection: 'events_v2',
+        model: 'embed-model',
+      });
+
+      expect(cleared).toBe(2);
+      expect(deleted.sort()).toEqual([`doc_chunk:${rowId(910)}`, `meeting_chunk:${rowId(911)}`]);
+      expect([...indexed]).toEqual([chunk.id]);
+      // The live chunk can still be rebuilt, so its failure still holds the gate.
+      expect(await rebuildJobStatus(drained, store, teamId, 'events_v2')).toMatchObject({
+        incomplete: 1,
+        passes: false,
+      });
+      await trackRebuild(
+        store,
+        'events_v2',
+        liveJob,
+        () => Promise.resolve(),
+        () => Promise.reject(new Error('unexpected deferral')),
+      );
+      expect((await rebuildJobStatus(drained, store, teamId, 'events_v2')).passes).toBe(true);
+    } finally {
+      await pg.close();
+    }
+  });
+
   it('keeps the cutover gate closed while an outdated point stands in for a skipped rebuild job', async () => {
     const pg = new PGlite();
     try {
@@ -360,6 +467,7 @@ describe('reembed candidate pages', () => {
         srem: (key, member) => Promise.resolve(set(key).delete(member) ? 1 : 0),
         scard: (key) => Promise.resolve(set(key).size),
         srandmember: (key, count) => Promise.resolve([...set(key)].slice(0, count)),
+        sscan: (key) => Promise.resolve(['0', [...set(key)]]),
       };
       const job = {
         scope: 'calendar_event' as const,

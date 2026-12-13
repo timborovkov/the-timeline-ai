@@ -15,6 +15,12 @@ export interface RebuildMarkerStore {
   srem(key: string, member: string): Promise<unknown>;
   scard(key: string): Promise<number>;
   srandmember(key: string, count: number): Promise<string[]>;
+  sscan(
+    key: string,
+    cursor: string,
+    countToken: 'COUNT',
+    count: number,
+  ): Promise<[cursor: string, members: string[]]>;
 }
 
 function rebuildMarkerKey(collection: string, teamId: string): string {
@@ -74,6 +80,25 @@ export async function incompleteRebuilds(
   const key = rebuildMarkerKey(collection, teamId);
   const count = await store.scard(key);
   return { count, examples: count > 0 ? await store.srandmember(key, 5) : [] };
+}
+
+/** Every incomplete source, as the job data that identifies it. */
+export async function* incompleteRebuildSources(
+  store: RebuildMarkerStore,
+  collection: string,
+  teamId: string,
+): AsyncGenerator<queue.EmbedJobData> {
+  const key = rebuildMarkerKey(collection, teamId);
+  let cursor = '0';
+  do {
+    const [next, members] = await store.sscan(key, cursor, 'COUNT', 500);
+    for (const member of members) {
+      yield Object.fromEntries(
+        JSON.parse(member) as [string, unknown][],
+      ) as unknown as queue.EmbedJobData;
+    }
+    cursor = next;
+  } while (cursor !== '0');
 }
 
 /**
