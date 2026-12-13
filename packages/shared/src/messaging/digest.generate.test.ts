@@ -1,6 +1,8 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
+
+import { fakeListMomentsForEvents } from '#src/test/timeline-moments.js';
 const fakes = vi.hoisted(() => ({
   withTeam: vi.fn(),
 }));
@@ -28,6 +30,20 @@ function chainResult(rows: unknown[]) {
   return { from: vi.fn(() => chain) };
 }
 
+const windowEvents = [
+  {
+    id: 'event-1',
+    teamId: 'team-1',
+    authorUserId: null,
+    source: 'slack' as const,
+    occurredAt: new Date('2026-06-14T10:00:00Z'),
+    createdAt: new Date('2026-06-14T10:00:00Z'),
+    sourceMetadata: { slack_channel_name: 'general' },
+    contentText: 'We decided to ship the pilot invite flow.',
+    contentAudioUrl: null,
+  },
+];
+
 function insertConflict() {
   return {
     values: vi.fn(() => ({
@@ -46,20 +62,8 @@ describe('generateDailyDigest conflict handling', () => {
       savedViews: { evaluate: vi.fn().mockResolvedValue([]) },
       timeline: {
         team: vi.fn().mockResolvedValue({ name: 'CedarAI' }),
-        listAllEventsInWindow: vi.fn().mockResolvedValue([
-          {
-            id: 'event-1',
-            teamId: 'team-1',
-            authorUserId: null,
-            source: 'slack',
-            occurredAt: new Date('2026-06-14T10:00:00Z'),
-            createdAt: new Date('2026-06-14T10:00:00Z'),
-            sourceMetadata: { slack_channel_name: 'general' },
-            contentText: 'We decided to ship the pilot invite flow.',
-            contentAudioUrl: null,
-          },
-        ]),
-        listMomentPresentations: vi.fn().mockResolvedValue({}),
+        listAllEventsInWindow: vi.fn().mockResolvedValue(windowEvents),
+        listMomentsForEvents: vi.fn(fakeListMomentsForEvents(windowEvents)),
       },
       suggestions: {
         getApprovalItemCounts: vi.fn().mockResolvedValue({ failed: 0, pending: 2 }),
@@ -228,7 +232,7 @@ describe('generateDailyDigest conflict handling', () => {
       timeline: {
         team: vi.fn().mockResolvedValue({ name: 'CedarAI' }),
         listAllEventsInWindow: vi.fn().mockResolvedValue([]),
-        listMomentPresentations: vi.fn().mockResolvedValue({}),
+        listMomentsForEvents: vi.fn(fakeListMomentsForEvents([])),
       },
       suggestions: {
         getApprovalItemCounts: vi.fn().mockResolvedValue({ failed: 0, pending: 3 }),

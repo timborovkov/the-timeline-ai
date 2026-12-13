@@ -20,6 +20,7 @@ const fakes = vi.hoisted(() => ({
   listArtifactClusters: vi.fn(),
   listConnectionAttention: vi.fn(),
   listEventsPage: vi.fn(),
+  listMomentsPage: vi.fn(),
   listImpactItems: vi.fn(),
   listMembers: vi.fn(),
   listPins: vi.fn(),
@@ -115,6 +116,7 @@ await vi.mock(
       timeline: {
         listArtifactClusters: fakes.listArtifactClusters,
         listEventsPage: fakes.listEventsPage,
+        listMomentsPage: fakes.listMomentsPage,
         listImpactItems: fakes.listImpactItems,
         listMembers: fakes.listMembers,
         resolveVisibilityDefault: fakes.resolveVisibilityDefault,
@@ -338,6 +340,7 @@ beforeEach(() => {
     deal: 0,
   });
   fakes.listEventsPage.mockResolvedValue({ items: [], nextCursor: null });
+  fakes.listMomentsPage.mockResolvedValue({ items: [], nextCursor: null });
   fakes.listMembers.mockResolvedValue([]);
   fakes.resolveVisibilityDefault.mockResolvedValue({ visibility: 'team' });
   fakes.listPins.mockResolvedValue({ items: [], nextCursor: null });
@@ -436,6 +439,10 @@ describe('HomeDashboardPage', () => {
     expect(eventFilters.limit).toBe(16);
     expect(eventFilters.to).toBeInstanceOf(Date);
     expect(eventFilters.to.getTime()).toBeLessThanOrEqual(Date.now());
+    // Recent activity reads only the newest materialized moments it shows.
+    expect(fakes.listMomentsPage).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: 4, to: expect.any(Date) as Date }),
+    );
     expect(fakes.timelineFeedProps).toMatchObject({
       compact: true,
       live: false,

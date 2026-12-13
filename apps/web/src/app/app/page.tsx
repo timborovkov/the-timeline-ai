@@ -13,8 +13,8 @@ import {
   isConnectorStarterPath,
   type FirstRunState,
 } from '@timeline/shared/onboarding/first-run';
-import { toTimelineMomentHeader } from '@timeline/shared/timeline-moments/header';
 import { type TeamScope } from '@timeline/shared/team-scope';
+import { toTimelineMomentHeader } from '@timeline/shared/timeline-moments/header';
 import { eq, inArray } from 'drizzle-orm';
 import { Boxes, CircleAlert, CircleCheckBig, ListTodo } from 'lucide-react';
 import type { Metadata } from 'next';

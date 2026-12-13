@@ -1920,7 +1920,7 @@ function commitToEvent(repo: string, commit: GhCommit): IntegrationEvent {
  * Only a finished run is evidence: queued and in-progress deliveries would turn
  * one run into several stored, billed and embedded events.
  */
-export function isCompletedWorkflowRun(run: Pick<GhWorkflowRun, 'status' | 'conclusion'>): boolean {
+function isCompletedWorkflowRun(run: Pick<GhWorkflowRun, 'status' | 'conclusion'>): boolean {
   return run.status === 'completed' || run.conclusion !== null;
 }
 

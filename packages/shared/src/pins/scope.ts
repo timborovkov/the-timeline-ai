@@ -20,7 +20,7 @@ import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import { childLogger } from '#src/logger.js';
 import { meetingVisibleToUser, savedMeetingVisibleToUser } from '#src/meetings/visibility.js';
 import type { TeamScopeCore } from '#src/team-scope-core.js';
-import type { TimelineMomentHeaderRow } from '#src/timeline-moments/header.js';
+import { presentText, type TimelineMomentHeaderRow } from '#src/timeline-moments/header.js';
 import { timelineMomentAnchorId } from '#src/timeline-moments/index.js';
 
 export const PIN_TARGET_KINDS = pinTargetKind.enumValues;
@@ -498,7 +498,7 @@ export function createPinScope(deps: PinScopeDeps) {
           resolved.set(
             pin.id,
             itemFromRow(pin, {
-              title: moment.aiTitle?.trim() || moment.deterministicTitle,
+              title: presentText(moment.aiTitle) ?? moment.deterministicTitle,
               subtitle: `${moment.sourceLabel} · ${String(moment.eventCount)} signal${moment.eventCount === 1 ? '' : 's'}`,
               href: `/app/timeline?moment=${encodeURIComponent(id)}#${timelineMomentAnchorId(id)}`,
               iconKind: `timeline_${moment.kind}`,

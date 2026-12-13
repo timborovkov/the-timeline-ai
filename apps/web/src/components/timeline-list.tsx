@@ -2,22 +2,7 @@
 
 import { truncateFilenameMiddle } from '@timeline/shared/documents/presentation';
 import { isMachineIdentityLabel } from '@timeline/shared/event-class';
-import {
-  Activity,
-  CalendarDays,
-  ExternalLink,
-  FileText,
-  GitPullRequest,
-  History,
-  Mail,
-  MessageSquareText,
-  Mic,
-  NotebookText,
-  Radio,
-  Trash2,
-  Webhook,
-  type LucideIcon,
-} from 'lucide-react';
+import { ExternalLink, History, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -68,6 +53,13 @@ import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format'
 import { authoredCaptureFromEvent } from '@/lib/source-original';
 import { statusLabel } from '@/lib/status-labels';
 import type { TimelineCapturedFile } from '@/lib/timeline-captured-files';
+import {
+  MOMENT_KIND_ICON,
+  displayMomentTitle,
+  metaObject,
+  momentInspectorTitle,
+  stringMeta,
+} from '@/lib/timeline-moment-display';
 import {
   buildTimelineMoments,
   actorLabelsByTelegramUserId,
@@ -130,21 +122,6 @@ const INSPECTOR_RAW_EVENT_LIMIT = 3;
 const SOURCE_EVIDENCE_BODY_CHARACTER_LIMIT = 240;
 const SOURCE_EVIDENCE_BODY_LINE_LIMIT = 3;
 
-export const MOMENT_KIND_ICON: Record<TimelineMoment['kind'], LucideIcon> = {
-  conversation: MessageSquareText,
-  meeting: Mic,
-  email_thread: Mail,
-  calendar: CalendarDays,
-  document: FileText,
-  code_review: GitPullRequest,
-  ci_deploy: Activity,
-  incident: Radio,
-  integration_activity: Activity,
-  webhook: Webhook,
-  system: Activity,
-  note: NotebookText,
-};
-
 function eventDate(input: Date | string): Date {
   if (input instanceof Date) return input;
   return new Date(input);
@@ -159,15 +136,6 @@ function formatMetadataValue(value: unknown, timezone: string): string {
   } catch {
     return '[unserializable]';
   }
-}
-
-function metaObject(meta: unknown): Record<string, unknown> {
-  return typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>) : {};
-}
-
-function stringMeta(meta: Record<string, unknown>, key: string): string | null {
-  const value = meta[key];
-  return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
 function positiveIntegerMeta(meta: Record<string, unknown>, key: string): number | null {
@@ -219,13 +187,6 @@ function isRepeatedContext(value: string, ...primary: (string | null | undefined
     const candidate = normalizedText(item);
     return ` ${candidate} `.includes(` ${normalized} `);
   });
-}
-
-export function displayMomentTitle(moment: TimelineMoment): string {
-  const audioNote = moment.rawEvents
-    .map((event) => stringMeta(metaObject(event.sourceMetadata), 'audio_note_text'))
-    .find(Boolean);
-  return audioNote ?? moment.title;
 }
 
 function supportingText(moment: TimelineMoment, fallback: string): string {
@@ -384,11 +345,6 @@ function evidenceStrengthLabel(
 function shouldCapSourceEvidenceBody(body: string): boolean {
   if (body.length > SOURCE_EVIDENCE_BODY_CHARACTER_LIMIT) return true;
   return body.split(/\r\n|\r|\n/).length > SOURCE_EVIDENCE_BODY_LINE_LIMIT;
-}
-
-function inspectorTitle(moment: TimelineMoment): string {
-  const event = moment.rawEvents.length === 1 ? moment.rawEvents[0] : undefined;
-  return (event ? authoredCaptureFromEvent(event)?.title : null) ?? displayMomentTitle(moment);
 }
 
 function rawEventBody(event: TimelineEvent, timezone: string): string {
@@ -1346,7 +1302,8 @@ function momentTranscriptionStatus(moment: TimelineMoment): string | null {
   return null;
 }
 
-export function momentInspectorContent({
+/** Inspector body for one moment; callers own the inspector entry around it. */
+export function MomentInspectorPanel({
   moment,
   audioUrlMap,
   currentUserId,
@@ -1354,7 +1311,24 @@ export function momentInspectorContent({
   members,
   capturedFilesByEventId,
   timezone,
-}: {
+}: MomentInspectorProps) {
+  return (
+    <div className="space-y-5">
+      <InspectorBody
+        moment={moment}
+        audioUrlMap={audioUrlMap}
+        currentUserId={currentUserId}
+        isAdmin={isAdmin}
+        members={members}
+        capturedFilesByEventId={capturedFilesByEventId}
+        timezone={timezone}
+      />
+      <InspectorTechnicalDetails moment={moment} timezone={timezone} />
+    </div>
+  );
+}
+
+interface MomentInspectorProps {
   moment: TimelineMoment;
   audioUrlMap?: Map<string, string>;
   currentUserId: string;
@@ -1362,25 +1336,14 @@ export function momentInspectorContent({
   members: { id: string; label: string }[];
   capturedFilesByEventId: Record<string, TimelineCapturedFile[]>;
   timezone: string;
-}) {
+}
+
+function momentInspectorContent(props: MomentInspectorProps) {
   return {
-    id: moment.id,
-    kind: moment.sourceLabel,
-    title: inspectorTitle(moment),
-    render: () => (
-      <div className="space-y-5">
-        <InspectorBody
-          moment={moment}
-          audioUrlMap={audioUrlMap}
-          currentUserId={currentUserId}
-          isAdmin={isAdmin}
-          members={members}
-          capturedFilesByEventId={capturedFilesByEventId}
-          timezone={timezone}
-        />
-        <InspectorTechnicalDetails moment={moment} timezone={timezone} />
-      </div>
-    ),
+    id: props.moment.id,
+    kind: props.moment.sourceLabel,
+    title: momentInspectorTitle(props.moment),
+    render: () => <MomentInspectorPanel {...props} />,
   };
 }
 

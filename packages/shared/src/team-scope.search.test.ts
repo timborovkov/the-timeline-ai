@@ -12,6 +12,7 @@ import { enrichEvidenceContext } from '#src/retrieval/context.js';
 import { withTeam } from '#src/team-scope.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 import { generateAndStoreTimelineMomentPresentation } from '#src/timeline-moments/generation.js';
+import { timelineMomentPublicId } from '#src/timeline-moments/header.js';
 import {
   buildTimelineMoments,
   timelineMomentLookupPlan,
@@ -201,7 +202,7 @@ describe('withTeam timeline semantic search', () => {
     expect((await scope.pins.list()).items).toHaveLength(0);
   });
 
-  it('assigns a split legacy workflow pin to only the run displayed on Home', async () => {
+  it('resolves legacy per-run workflow pins to the daily CI rollup that replaced them', async () => {
     for (const [id, run, time] of [
       [TEAM_EVENT, 'run-a', '2026-06-27T18:00:00Z'],
       [RELATED_EVENT, 'run-b', '2026-06-27T18:05:00Z'],
@@ -216,6 +217,7 @@ describe('withTeam timeline semantic search', () => {
             external_object_id: run,
             github: {
               type: 'workflow_run',
+              action: 'completed',
               repo: 'fixture/repo',
               workflow_name: 'CI',
               head_branch: 'main',
@@ -225,40 +227,42 @@ describe('withTeam timeline semantic search', () => {
       );
     }
     const scope = scopeFor(OWNER);
-    const moments = buildTimelineMoments(
+    // Ids a client built before CI runs rolled up per repository and day.
+    const legacyRuns = buildTimelineMoments(
       await scope.timeline.getEventsByIds([TEAM_EVENT, RELATED_EVENT]),
       new Map(),
     );
-    const current = moments[0];
-    const other = moments[1];
-    const legacy = current?.legacyIds?.find((id) => other?.legacyIds?.includes(id));
-    if (!current || !other || !legacy) throw new Error('Expected split legacy workflow group');
+    const sharedLegacy = legacyRuns[0]?.legacyIds?.find((id) =>
+      legacyRuns[1]?.legacyIds?.includes(id),
+    );
+    if (legacyRuns.length !== 2 || !sharedLegacy) throw new Error('Expected two legacy runs');
+    const { moments } = await scope.timeline.listMomentsForEvents([TEAM_EVENT, RELATED_EVENT]);
+    expect(moments).toHaveLength(1);
+    const rollup = timelineMomentPublicId(moments[0]?.momentKey ?? '');
     await pg.query(
       `INSERT INTO user_pins (team_id,user_id,target_kind,target_key,sort_key) VALUES ($1,$2,'timeline_moment',$3,0)`,
-      [TEAM_A, OWNER, legacy],
+      [TEAM_A, OWNER, sharedLegacy],
     );
-    expect((await scope.pins.list()).items[0]?.href).toContain(encodeURIComponent(current.id));
-    const currentRef = { kind: 'timeline_moment' as const, key: current.id };
-    const otherRef = { kind: 'timeline_moment' as const, key: other.id };
-    expect(await scope.pins.isPinnedMany([currentRef, otherRef])).toEqual({
-      [`timeline_moment:${current.id}`]: true,
-      [`timeline_moment:${other.id}`]: false,
-    });
-    expect(await scope.pins.isPinned(otherRef)).toBe(false);
-    expect(await scope.pins.unpin(otherRef)).toBe(false);
+
+    expect((await scope.pins.list()).items[0]?.href).toContain(encodeURIComponent(rollup));
+    const rollupRef = { kind: 'timeline_moment' as const, key: rollup };
+    const runRefs = legacyRuns.map((run) => ({ kind: 'timeline_moment' as const, key: run.id }));
+    expect(await scope.pins.isPinnedMany([rollupRef, ...runRefs])).toEqual(
+      Object.fromEntries(
+        [rollupRef, ...runRefs].map((ref) => [`timeline_moment:${ref.key}`, true]),
+      ),
+    );
+    await scope.pins.pin(rollupRef);
     expect((await scope.pins.list()).items).toHaveLength(1);
-    await scope.pins.pin(otherRef);
-    expect((await scope.pins.list()).items).toHaveLength(2);
-    expect(await scope.pins.unpin(otherRef)).toBe(true);
-    expect(await scope.pins.isPinned(currentRef)).toBe(true);
-    expect(await scope.pins.unpin(currentRef)).toBe(true);
+    expect(await scope.pins.unpin(rollupRef)).toBe(true);
     expect((await scope.pins.list()).items).toHaveLength(0);
   });
 
   it('answers pin checks without reading events when nothing on the page is pinned', async () => {
-    for (const [id, run, time] of [
-      [TEAM_EVENT, 'run-a', '2026-06-27T18:00:00Z'],
-      [RELATED_EVENT, 'run-b', '2026-06-27T18:05:00Z'],
+    // Separate repositories keep separate daily CI moments.
+    for (const [id, run, repo, time] of [
+      [TEAM_EVENT, 'run-a', 'fixture/repo', '2026-06-27T18:00:00Z'],
+      [RELATED_EVENT, 'run-b', 'fixture/other', '2026-06-27T18:05:00Z'],
     ]) {
       await pg.query(
         `UPDATE raw_events SET source='integration', content_text='Workflow CI succeeded', occurred_at=$2, source_metadata=$3::jsonb WHERE id=$1`,
@@ -268,16 +272,18 @@ describe('withTeam timeline semantic search', () => {
           JSON.stringify({
             provider: 'github',
             external_object_id: run,
-            github: { type: 'workflow_run', repo: 'fixture/repo', workflow_name: 'CI' },
+            github: { type: 'workflow_run', action: 'completed', repo, workflow_name: 'CI' },
           }),
         ],
       );
     }
     const scope = scopeFor(OWNER);
-    const refs = buildTimelineMoments(
-      await scope.timeline.getEventsByIds([TEAM_EVENT, RELATED_EVENT]),
-      new Map(),
-    ).map((moment) => ({ kind: 'timeline_moment' as const, key: moment.id }));
+    const refs = (
+      await scope.timeline.listMomentsForEvents([TEAM_EVENT, RELATED_EVENT])
+    ).moments.map((moment) => ({
+      kind: 'timeline_moment' as const,
+      key: timelineMomentPublicId(moment.momentKey),
+    }));
     const [first, second] = refs;
     if (!first || !second || refs.length !== 2) throw new Error('Expected two workflow moments');
     const query = vi.spyOn(pg, 'query');

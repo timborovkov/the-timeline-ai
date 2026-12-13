@@ -608,7 +608,6 @@ async function loadTimelinePage({ searchParams }: Props) {
       ? collectTimelinePage({
           impact: impactFilters,
           focusEventId,
-          mode,
           timezone,
           fetchPage: async ({ cursor, limit }) => {
             const page = await scope.timeline.listEventsPage({

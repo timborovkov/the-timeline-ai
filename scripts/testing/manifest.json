@@ -290,6 +290,9 @@
   "apps/web/src/app/api/timeline/route.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/app/api/timeline/moments/[momentId]/events/route.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/api/webhooks/github/route.test.ts": {
     "group": "unit"
   },
@@ -1667,6 +1670,9 @@
   },
   "apps/worker/src/workers/teamExport.test.ts": {
     "group": "integration"
+  },
+  "apps/worker/src/workers/timelineMoments.test.ts": {
+    "group": "db"
   },
   "apps/worker/src/workers/timelineMomentPresentation.test.ts": {
     "group": "unit"
