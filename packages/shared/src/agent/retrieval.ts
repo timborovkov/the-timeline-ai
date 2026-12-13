@@ -98,7 +98,7 @@ const OBJECT_NAME_STOPWORDS = new Set(
     'with you'
   ).split(' '),
 );
-const MAX_NAME_TOKEN_SEARCHES = 4;
+const MAX_NAME_TOKEN_SEARCHES = 8;
 
 function normalizedPhrase(value: string): string {
   return value
@@ -138,9 +138,12 @@ async function resolveNamedObjectId(
 
   // Object search ANDs every token, so a natural question rarely matches the
   // whole text. Look names up by their distinctive words instead.
-  const tokens = [...new Set(phrase.split(' '))]
-    .filter((token) => token.length >= 3 && !OBJECT_NAME_STOPWORDS.has(token))
-    .slice(0, MAX_NAME_TOKEN_SEARCHES);
+  const tokens = [...new Set(phrase.split(' '))].filter(
+    (token) => token.length >= 3 && !OBJECT_NAME_STOPWORDS.has(token),
+  );
+  // Uniqueness needs every name word looked up: an unsearched word could name
+  // a second object, so a question too long to search fully resolves nothing.
+  if (phrase.includes(' ') && tokens.length > MAX_NAME_TOKEN_SEARCHES) return undefined;
   const tokenCandidates = phrase.includes(' ')
     ? (
         await Promise.all(

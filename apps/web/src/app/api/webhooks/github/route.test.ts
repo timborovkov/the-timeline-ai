@@ -212,24 +212,85 @@ describe('POST /api/webhooks/github', () => {
     expect(fakes.enqueueWebhookDeliveryJob).not.toHaveBeenCalled();
   });
 
-  it('returns 429 with Retry-After when the hook target is rate limited', async () => {
-    checkRateLimitMock.mockResolvedValueOnce({ ok: false, retryAfterMs: 2_500, remaining: 0 });
-    const request = signedRequest({ action: 'opened', repository: { full_name: 'acme/app' } });
-    request.headers.set('x-github-hook-installation-target-id', '123456');
-    request.headers.set('x-github-hook-installation-target-type', 'repository');
+  describe('rate limiting', () => {
+    const repoCapacity = rateLimitModule.RATE_LIMITS.integrationWebhook.capacity;
 
-    const response = await POST(request);
+    // Token buckets without refill, so a test can drain one deterministically.
+    beforeEach(() => {
+      const spent = new Map<string, number>();
+      checkRateLimitMock.mockImplementation(
+        async (input: { key: string; capacity: number; cost?: number }) => {
+          const used = (spent.get(input.key) ?? 0) + (input.cost ?? 1);
+          if (used > input.capacity) return { ok: false, retryAfterMs: 2_500, remaining: 0 };
+          spent.set(input.key, used);
+          return { ok: true, remaining: input.capacity - used };
+        },
+      );
+    });
 
-    expect(response.status).toBe(429);
-    expect(response.headers.get('retry-after')).toBe('3');
-    await expect(response.json()).resolves.toMatchObject({ reason: 'rate_limited' });
-    expect(checkRateLimitMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        key: rateLimitModule.rateLimitKey('integration', 'github_target', 'repository:123456'),
-      }),
-    );
-    expect(fakes.recordWebhookDeliveryTargets).not.toHaveBeenCalled();
-    expect(fakes.enqueueWebhookDeliveryJob).not.toHaveBeenCalled();
+    function fromGithubIp(request: Request, ip: string): Request {
+      request.headers.set('x-forwarded-for', ip);
+      return request;
+    }
+
+    it('returns 429 with Retry-After once a repository spends its signed delivery quota', async () => {
+      for (let index = 0; index < repoCapacity; index++) {
+        const accepted = await POST(
+          fromGithubIp(
+            signedRequest({ action: 'opened', repository: { full_name: 'acme/app' } }),
+            '192.30.252.1',
+          ),
+        );
+        expect(accepted.status).toBe(200);
+      }
+      vi.clearAllMocks();
+
+      const limited = await POST(
+        fromGithubIp(
+          signedRequest({ action: 'opened', repository: { full_name: 'acme/app' } }),
+          '192.30.252.2',
+        ),
+      );
+
+      expect(limited.status).toBe(429);
+      expect(limited.headers.get('retry-after')).toBe('3');
+      await expect(limited.json()).resolves.toMatchObject({ reason: 'rate_limited' });
+      expect(fakes.recordWebhookDeliveryTargets).not.toHaveBeenCalled();
+
+      const otherRepo = await POST(
+        fromGithubIp(
+          signedRequest({ action: 'opened', repository: { full_name: 'acme/other' } }),
+          '192.30.252.2',
+        ),
+      );
+      expect(otherRepo.status).toBe(200);
+    });
+
+    it('does not let unsigned requests naming a repository spend its quota', async () => {
+      for (let index = 0; index < repoCapacity + 5; index++) {
+        const forged = fromGithubIp(
+          signedRequest(
+            { action: 'opened', repository: { full_name: 'acme/app' } },
+            { signature: false },
+          ),
+          '203.0.113.9',
+        );
+        forged.headers.set('x-github-hook-installation-target-id', '123456');
+        forged.headers.set('x-github-hook-installation-target-type', 'repository');
+        expect((await POST(forged)).status).toBe(200);
+      }
+
+      const genuineRequest = fromGithubIp(
+        signedRequest({ action: 'opened', repository: { full_name: 'acme/app' } }),
+        '192.30.252.1',
+      );
+      genuineRequest.headers.set('x-github-hook-installation-target-id', '123456');
+      genuineRequest.headers.set('x-github-hook-installation-target-type', 'repository');
+      const genuine = await POST(genuineRequest);
+
+      expect(genuine.status).toBe(200);
+      expect(fakes.recordWebhookDeliveryTargets).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('asks GitHub to retry when delivery persistence fails', async () => {
