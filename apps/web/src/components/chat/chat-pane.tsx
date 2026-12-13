@@ -164,18 +164,15 @@ function ChatSurfaceContent({
     setConsumedHandoff,
     teamId,
   });
-  useStickTranscriptToBottom(scrollRef, messages, status);
+  const stickToBottomOnNextMessage = useStickTranscriptToBottom(scrollRef, messages, status);
 
   function submit(text: string) {
     const t = text.trim();
     if (!t || isStreaming || history.saveBlocked) return;
     history.reset();
     setInput('');
+    stickToBottomOnNextMessage();
     void sendMessage({ text: t });
-    requestAnimationFrame(() => {
-      const el = scrollRef.current;
-      if (el) el.scrollTop = el.scrollHeight;
-    });
   }
 
   return (
@@ -279,14 +276,20 @@ function useStickTranscriptToBottom(
   messages: UIMessage[],
   status: string,
 ) {
+  const forceNext = useRef(false);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (distanceFromBottom < 80) {
+    if (forceNext.current || distanceFromBottom < 80) {
+      forceNext.current = false;
       el.scrollTop = el.scrollHeight;
     }
   }, [messages, scrollRef, status]);
+  // A user's own send always lands at the bottom, even when they had scrolled up.
+  return () => {
+    forceNext.current = true;
+  };
 }
 
 const chatFooterActionClassName =

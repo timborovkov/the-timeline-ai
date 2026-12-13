@@ -175,7 +175,7 @@ function buildDefaultModel(
 
 function deterministicEmbeddingsEnabled(): boolean {
   const env = getEnv();
-  return process.env.NODE_ENV !== 'production' && env.E2E_DETERMINISTIC_EMBEDDINGS;
+  return env.NODE_ENV !== 'production' && env.E2E_DETERMINISTIC_EMBEDDINGS;
 }
 
 function deterministicEmbeddingVector(text: string): number[] {

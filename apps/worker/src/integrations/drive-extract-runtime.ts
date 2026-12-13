@@ -14,6 +14,9 @@ import {
 import { NIL_UUID } from '@timeline/shared/identifiers';
 import { cleanupDriveExtract } from '@timeline/shared/integrations/drive-extract-lifecycle';
 import * as extractProtocol from '@timeline/shared/integrations/drive-extract-protocol';
+import { childLogger } from '@timeline/shared/logger';
+
+const log = childLogger('worker:drive-extract');
 
 interface DriveTransientExtractIO {
   getDocumentsBucket: () => string;
@@ -292,7 +295,11 @@ export async function readDriveTransientExtract(input: {
           input.fileId,
           publishedDriveExtractCursor({ ...cursor, enqueuedAt: now.toISOString() }),
         );
-      } catch {
+      } catch (err) {
+        log.warn(
+          { err, teamId: input.teamId, integrationId: input.integrationId },
+          'drive transient extract job publish failed',
+        );
         await saveDriveExtractCursor(input.integrations, input.integrationId, input.fileId, {
           ...cursor,
           jobPublished: false,

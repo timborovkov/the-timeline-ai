@@ -10,13 +10,17 @@ import { z } from 'zod';
 import { getRequestIdentity } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { withGuestErrorRedaction } from '@/lib/guest-access-errors';
-import { runSentryServerAction } from '@/lib/sentry-action';
+import { runSentryServerAction, type ServerActionOptions } from '@/lib/sentry-action';
 import { getSiteUrl } from '@/lib/site-url';
 
 const id = z.uuid();
 
-function runGuestAction<T>(operation: string, callback: () => Promise<T>): Promise<T> {
-  return runSentryServerAction(operation, () => withGuestErrorRedaction(callback));
+function runGuestAction<T>(
+  operation: string,
+  callback: () => Promise<T>,
+  options?: ServerActionOptions,
+): Promise<T> {
+  return runSentryServerAction(operation, () => withGuestErrorRedaction(callback), options);
 }
 
 async function guestScope(teamId: string) {
@@ -35,27 +39,37 @@ export async function inviteGuest(
   _previous: GuestInviteResult,
   form: FormData,
 ): Promise<GuestInviteResult> {
-  return runGuestAction('guest_invite_create', async () => {
-    const email = z.email().max(254).safeParse(form.get('email'));
-    if (!email.success) return { error: 'Enter a valid email address.' };
-    const { scope } = await guestScope(teamId);
-    const result = await scope.invite(email.data);
-    if (!result) return { error: 'This person already has access to the workspace.' };
-    revalidatePath('/app/team/guests');
-    return { url: `${getSiteUrl()}/guest/${teamId}/invite/${result.token}` };
-  });
+  return runGuestAction(
+    'guest_invite_create',
+    async () => {
+      const email = z.email().max(254).safeParse(form.get('email'));
+      if (!email.success) return { error: 'Enter a valid email address.' };
+      const { scope } = await guestScope(teamId);
+      const result = await scope.invite(email.data);
+      if (!result) return { error: 'This person already has access to the workspace.' };
+      revalidatePath('/app/team/guests');
+      return { url: `${getSiteUrl()}/guest/${teamId}/invite/${result.token}` };
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export async function acceptGuest(teamId: string, token: string): Promise<void> {
-  await runGuestAction('guest_invite_accept', async () => {
-    const parsed = z
-      .string()
-      .regex(/^[A-Za-z0-9_-]{43}$/)
-      .parse(token);
-    const { scope } = await guestScope(teamId);
-    const accepted = await scope.accept(parsed);
-    redirect(accepted ? `/guest/${teamId}` : `/guest/${teamId}/invite/${parsed}?error=unavailable`);
-  });
+  await runGuestAction(
+    'guest_invite_accept',
+    async () => {
+      const parsed = z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{43}$/)
+        .parse(token);
+      const { scope } = await guestScope(teamId);
+      const accepted = await scope.accept(parsed);
+      redirect(
+        accepted ? `/guest/${teamId}` : `/guest/${teamId}/invite/${parsed}?error=unavailable`,
+      );
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export async function changeGuestGrant(teamId: string, form: FormData): Promise<void> {

@@ -23,8 +23,7 @@ await vi.mock(
   () => ({
     signInAction: vi.fn(),
     signUpAction: vi.fn(),
-    signInWithGoogleAction: vi.fn(),
-    signInWithGitHubAction: vi.fn(),
+    signInWithOAuthProviderAction: vi.fn(),
   }),
   () => import('@/app/actions/auth'),
 );

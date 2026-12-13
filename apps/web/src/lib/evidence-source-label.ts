@@ -1,3 +1,8 @@
+import {
+  EVENT_SOURCE_LABELS,
+  NATIVE_PROVIDER_LABELS,
+} from '@timeline/shared/integrations/provider-labels';
+
 export interface EvidenceSourceContext {
   source?: string | null;
   senderName?: string | null;
@@ -10,18 +15,21 @@ function humanizeToken(value: string): string {
   return value.replace(/[_-]+/g, ' ').replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
+// Lowercase where the label reads mid-sentence ("Evidence from … on web capture").
+const LABELS: Record<string, string> = {
+  calendar: EVENT_SOURCE_LABELS.calendar,
+  email: EVENT_SOURCE_LABELS.email,
+  slack: EVENT_SOURCE_LABELS.slack,
+  telegram: EVENT_SOURCE_LABELS.telegram,
+  github: NATIVE_PROVIDER_LABELS.github,
+  hubspot: NATIVE_PROVIDER_LABELS.hubspot,
+  meeting: 'meeting transcript',
+  web: 'web capture',
+};
+
 export function evidenceSourceLabel(source: string | null | undefined): string {
   if (!source) return 'captured work';
-  const labels: Record<string, string> = {
-    calendar: 'Calendar',
-    email: 'Email',
-    github: 'GitHub',
-    meeting: 'meeting transcript',
-    slack: 'Slack',
-    telegram: 'Telegram',
-    web: 'web capture',
-  };
-  return labels[source.toLowerCase()] ?? humanizeToken(source);
+  return LABELS[source.toLowerCase()] ?? humanizeToken(source);
 }
 
 export function evidenceSourceContextLabel(evidence: EvidenceSourceContext): string {

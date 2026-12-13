@@ -17,12 +17,10 @@ import {
   tombstoneCalendarRawEventIds,
   updateCalendarRawEvents,
 } from '#src/calendar/raw-events.js';
-import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
-import { getQdrantClient } from '#src/qdrant/client.js';
-import { buildPointId } from '#src/qdrant/point-id.js';
+import { deleteSourcePoints } from '#src/qdrant/source-points.js';
 import { enqueueCalendarEventEmbedJob } from '#src/queue/queues.js';
-import { assertValidTimezone, dateOnlyEventRange, presentDueDate } from '#src/time/index.js';
+import { timezoneOrUtc, dateOnlyEventRange, presentDueDate } from '#src/time/index.js';
 
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type DbOrTx = Db | DbTx;
@@ -80,7 +78,7 @@ async function workspaceTimezone(db: DbOrTx, teamId: string): Promise<string> {
     .from(teamCalendarSettings)
     .where(eq(teamCalendarSettings.teamId, teamId))
     .limit(1);
-  return assertValidTimezone(settings?.timezone ?? DEFAULT_WORKSPACE_TIMEZONE);
+  return timezoneOrUtc(settings?.timezone ?? DEFAULT_WORKSPACE_TIMEZONE);
 }
 
 async function dueDateSchedule(
@@ -376,21 +374,7 @@ async function deleteDueDateCalendarEventEmbeddings(
   await Promise.all(
     [...new Set(eventIds)].map(async (eventId) => {
       try {
-        const client = getQdrantClient();
-        const models = [
-          ...new Set([TIMELINE_MODELS.embedding.id, 'openai/text-embedding-3-small']),
-        ];
-        for (const model of models) {
-          await client.deletePointsForSource({
-            teamId,
-            scope: 'calendar_event',
-            sourceId: eventId,
-            model,
-          });
-        }
-        await client.deletePoints(
-          models.map((model) => buildPointId('calendar_event', eventId, model)),
-        );
+        await deleteSourcePoints(teamId, [{ scope: 'calendar_event', sourceId: eventId }]);
       } catch (err) {
         log.warn({ err, teamId, eventId }, 'due-date calendar embed delete failed');
       }

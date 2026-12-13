@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 import { encryptJson } from '#src/crypto/secrets.js';
 import { getEnv } from '#src/env.js';
-import { requestBudgetIdentity } from '#src/integrations/request-budget.js';
+import { requestBudgetIdentity } from '#src/http/request-budget.js';
 
 interface ChatDeliveryPrincipal {
   teamId: string;

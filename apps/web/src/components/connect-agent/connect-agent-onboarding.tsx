@@ -4,11 +4,11 @@ import Link from 'next/link';
 import { useEffect, useRef, type ButtonHTMLAttributes, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { useHydrated } from '@/hooks/use-hydrated';
+import { useOnboardingChecklistQuery } from '@/hooks/use-paginated-queries';
 import { CONNECT_AGENT_HREF } from '@/lib/connect-agent-content';
 import { notifyError } from '@/lib/notify';
 import type { OnboardingChecklistView } from '@/lib/onboarding-checklist';
-import { useHydrated } from '@/lib/use-hydrated';
-import { useOnboardingChecklistQuery } from '@/lib/use-paginated-queries';
 import { cn } from '@/lib/utils';
 
 export function ConnectAgentOnboardingCard({

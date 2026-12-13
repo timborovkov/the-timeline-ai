@@ -36,12 +36,14 @@ import type { BoardLayout } from '@/lib/board-links';
 import { boardViewHref } from '@/lib/board-links';
 import { displayText, formatDisplayDateTime } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
+import { capitalizeLabel } from '@/lib/humanize';
 import { notifyAction } from '@/lib/notify';
 import { objectDetailHref } from '@/lib/object-links';
 import { displayObjectTitle } from '@/lib/object-title';
 import type { RegionalFormat } from '@/lib/regional-format';
 import { statusLabel } from '@/lib/status-labels';
 import { cn } from '@/lib/utils';
+import { EMPTY_FILTER_PARAMS } from '@/lib/work-href';
 
 interface Props {
   boardId: string;
@@ -66,7 +68,6 @@ interface Props {
 
 const EMPTY_LANES: boards.BoardLaneRow[] = [];
 const EMPTY_MEMBERS: BoardMemberOption[] = [];
-const EMPTY_FILTER_PARAMS: Record<string, string> = {};
 const EMPTY_NOTES: objects.ObjectDetail['notes'] = [];
 const EMPTY_RECENT_CHANGES: objects.ObjectDetail['recentChanges'] = [];
 const EMPTY_RELATIONSHIPS: objects.ObjectDetail['relationships'] = [];
@@ -892,10 +893,6 @@ function boardItemPatchLabel(patch: BoardItemOptimisticPatch): string {
   if (patch.nextStep !== undefined) return 'next step';
   if (patch.notes !== undefined) return 'notes';
   return 'card';
-}
-
-function capitalizeLabel(value: string): string {
-  return value.slice(0, 1).toUpperCase() + value.slice(1);
 }
 
 function dateInputValue(value: Date, timezone: string): string {

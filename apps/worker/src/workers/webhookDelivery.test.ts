@@ -1,3 +1,4 @@
+import { providerSyncPolicy } from '@timeline/shared/integrations/provider-descriptors';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
@@ -40,7 +41,7 @@ await vi.mock(
     },
     queue: {
       QUEUE_NAMES: { webhookDelivery: 'webhook-delivery' },
-      getRedisConnection: vi.fn(),
+      getQueueRedisConnection: vi.fn(),
       enqueueIntegrationSyncJob: fakes.enqueueIntegrationSyncJob,
     },
   }),
@@ -53,8 +54,16 @@ await vi.mock(
   () => import('bullmq'),
 );
 await vi.mock(
+  import.meta.resolve('@timeline/shared/queue'),
+  async () => ({ ...(await import('@timeline/shared/queue')), getQueueRedisConnection: vi.fn() }),
+  () => import('@timeline/shared/queue'),
+);
+await vi.mock(
   import.meta.resolve('#src/monitoring.js'),
-  () => ({ captureWorkerJobFailure: vi.fn() }),
+  async () => ({
+    ...(await import('#src/monitoring.js')),
+    captureWorkerJobFailure: vi.fn(),
+  }),
   () => import('#src/monitoring.js'),
 );
 
@@ -109,9 +118,12 @@ beforeEach(() => {
       },
     ]),
   });
-  fakes.providerSyncPolicy.mockReturnValue({
-    supportsTargetedSync: false,
-  });
+  fakes.providerSyncPolicy.mockImplementation(
+    (provider: Parameters<typeof providerSyncPolicy>[0]) => ({
+      supportsTargetedSync: false,
+      webhookPayloadIsComplete: providerSyncPolicy(provider).webhookPayloadIsComplete,
+    }),
+  );
 });
 
 describe('webhook delivery worker', () => {
@@ -545,7 +557,7 @@ describe('webhook delivery worker', () => {
     );
   });
 
-  it('dead-letters exhausted jobs and surfaces webhook degradation attention', async () => {
+  it('dead-letters terminal jobs and surfaces webhook degradation attention', async () => {
     fakes.loadWebhookDeliveryWork.mockResolvedValueOnce({
       delivery: { ...delivery, status: 'failed' },
       targets: [{ target, integration }],
@@ -553,11 +565,7 @@ describe('webhook delivery worker', () => {
 
     await deadLetterWebhookDeliveryJobIfExhausted(
       { db: {} as never, assertActive: fakes.assertActive },
-      {
-        data: { deliveryId: DELIVERY_ID },
-        attemptsMade: 5,
-        opts: { attempts: 5 },
-      } as never,
+      { data: { deliveryId: DELIVERY_ID }, attemptsMade: 5, opts: { attempts: 5 } } as never,
       new Error('provider parse failed'),
     );
 

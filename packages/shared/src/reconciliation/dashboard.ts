@@ -11,7 +11,7 @@ import {
   reconciliationProjectionOutbox,
   reconciliationRuns,
 } from '@timeline/db';
-import { and, count, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 
 import { listArtifactClusterEvidence } from '#src/artifacts/index.js';
 import { documentProposalEvidenceIsCurrent } from '#src/documents/visibility.js';
@@ -19,6 +19,7 @@ import {
   auditReconciliationEvidenceCoverage,
   type ReconciliationEvidenceCoverageReport,
 } from '#src/reconciliation/backfill.js';
+import { flooredVisibilityVisibleToUser } from '#src/visibility.js';
 
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type DbOrTx = Db | DbTx;
@@ -496,20 +497,8 @@ export async function getReconciliationClusterDetail(input: {
     clusterId: input.clusterId,
     viewerUserId: input.viewerUserId,
   });
-  const outputVisibility = visibilityEnvelopeVisibleToUser(
-    {
-      visibility: reconciliationOutputs.visibility,
-      visibilityOwnerUserId: reconciliationOutputs.visibilityOwnerUserId,
-      visibilityUserIds: reconciliationOutputs.visibilityUserIds,
-    },
-    input.viewerUserId,
-  );
-  const outputVisibilityFloor = visibilityEnvelopeVisibleToUser(
-    {
-      visibility: reconciliationOutputs.visibilityFloor,
-      visibilityOwnerUserId: reconciliationOutputs.visibilityFloorOwnerUserId,
-      visibilityUserIds: reconciliationOutputs.visibilityFloorUserIds,
-    },
+  const outputVisibility = flooredVisibilityVisibleToUser(
+    reconciliationOutputs,
     input.viewerUserId,
   );
   const outputs = await input.db
@@ -535,7 +524,6 @@ export async function getReconciliationClusterDetail(input: {
         eq(reconciliationOutputs.teamId, input.teamId),
         eq(reconciliationOutputs.clusterId, input.clusterId),
         outputVisibility,
-        outputVisibilityFloor,
         documentProposalEvidenceIsCurrent(
           input.teamId,
           sql`${reconciliationOutputs.payload}->'projection_metadata'`,
@@ -718,78 +706,14 @@ function reconciliationOutputVisibleToUser(userId: string): SQL {
       reconciliationOutputs.teamId,
       sql`${reconciliationOutputs.payload}->'projection_metadata'`,
     ),
-    visibilityEnvelopeVisibleToUser(
-      {
-        visibility: reconciliationOutputs.visibility,
-        visibilityOwnerUserId: reconciliationOutputs.visibilityOwnerUserId,
-        visibilityUserIds: reconciliationOutputs.visibilityUserIds,
-      },
-      userId,
-    ),
-    visibilityEnvelopeVisibleToUser(
-      {
-        visibility: reconciliationOutputs.visibilityFloor,
-        visibilityOwnerUserId: reconciliationOutputs.visibilityFloorOwnerUserId,
-        visibilityUserIds: reconciliationOutputs.visibilityFloorUserIds,
-      },
-      userId,
-    ),
+    flooredVisibilityVisibleToUser(reconciliationOutputs, userId),
   );
   if (!predicate) throw new Error('Expected reconciliation output visibility predicate');
   return predicate;
 }
 
 function associationVisibleToUser(userId: string): SQL {
-  const predicate = and(
-    visibilityEnvelopeVisibleToUser(
-      {
-        visibility: artifactEvidenceAssociations.visibility,
-        visibilityOwnerUserId: artifactEvidenceAssociations.visibilityOwnerUserId,
-        visibilityUserIds: artifactEvidenceAssociations.visibilityUserIds,
-      },
-      userId,
-    ),
-    visibilityEnvelopeVisibleToUser(
-      {
-        visibility: artifactEvidenceAssociations.visibilityFloor,
-        visibilityOwnerUserId: artifactEvidenceAssociations.visibilityFloorOwnerUserId,
-        visibilityUserIds: artifactEvidenceAssociations.visibilityFloorUserIds,
-      },
-      userId,
-    ),
-  );
-  if (!predicate) throw new Error('Expected association visibility predicate');
-  return predicate;
-}
-
-function visibilityEnvelopeVisibleToUser(
-  row: {
-    visibility:
-      | typeof reconciliationOutputs.visibility
-      | typeof reconciliationOutputs.visibilityFloor
-      | typeof artifactEvidenceAssociations.visibility
-      | typeof artifactEvidenceAssociations.visibilityFloor;
-    visibilityOwnerUserId:
-      | typeof reconciliationOutputs.visibilityOwnerUserId
-      | typeof reconciliationOutputs.visibilityFloorOwnerUserId
-      | typeof artifactEvidenceAssociations.visibilityOwnerUserId
-      | typeof artifactEvidenceAssociations.visibilityFloorOwnerUserId;
-    visibilityUserIds:
-      | typeof reconciliationOutputs.visibilityUserIds
-      | typeof reconciliationOutputs.visibilityFloorUserIds
-      | typeof artifactEvidenceAssociations.visibilityUserIds
-      | typeof artifactEvidenceAssociations.visibilityFloorUserIds;
-  },
-  userId: string,
-) {
-  return or(
-    eq(row.visibility, 'team'),
-    and(eq(row.visibility, 'private'), eq(row.visibilityOwnerUserId, userId)),
-    and(
-      eq(row.visibility, 'specific_users'),
-      sql`COALESCE(${userId}::uuid = ANY(${row.visibilityUserIds}), false)`,
-    ),
-  );
+  return flooredVisibilityVisibleToUser(artifactEvidenceAssociations, userId);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

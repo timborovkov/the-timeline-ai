@@ -60,6 +60,7 @@ await vi.mock(
       }
     },
     getProvider: fakes.getProvider,
+    adminIntegrationCredentialContext: () => ({}),
     adminReconcileIntegrationWebhookSubscriptions:
       fakes.adminReconcileIntegrationWebhookSubscriptions,
     adminRecordPendingIntegrationSyncContinuations:

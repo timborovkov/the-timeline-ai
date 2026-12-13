@@ -7,6 +7,7 @@ import {
 } from '@timeline/db';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
+import { sha256Hex } from '#src/crypto/hmac.js';
 import type { IntegrationRow, NativeProviderId } from '#src/integrations/types.js';
 
 type WebhookDeliveryRow = typeof integrationWebhookDeliveries.$inferSelect;
@@ -17,6 +18,16 @@ type WebhookDeliveryStatus =
 
 type WebhookDeliveryTargetStatus =
   'pending' | 'processing' | 'processed' | 'ignored' | 'failed' | 'dead_lettered';
+
+/** Provider delivery ids dedupe retries; without one, identical bodies are the same delivery. */
+export function webhookDeliveryDedupKey(
+  provider: NativeProviderId,
+  body: string,
+  externalDeliveryId: string | null,
+): string {
+  if (externalDeliveryId) return `${provider}:delivery:${externalDeliveryId}`;
+  return `${provider}:body:${sha256Hex(body)}`;
+}
 
 export interface WebhookDeliveryTargetInput {
   teamId: string;

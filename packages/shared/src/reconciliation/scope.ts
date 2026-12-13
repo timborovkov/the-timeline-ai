@@ -1,4 +1,5 @@
 import { reconciliationRuns, type Db } from '@timeline/db';
+import type { TeamRole } from '@timeline/db/contracts/workspace-access';
 
 import {
   getReconciliationClusterDetail,
@@ -13,7 +14,7 @@ import {
   productionSamplingRunMetrics,
   type RecordProductionSamplingEvalReportInput,
 } from '#src/reconciliation/production-sampling.js';
-import type { TeamRole, TeamScopeCore } from '#src/team-scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
 
 interface ReconciliationScopeDeps {
   db: Db;

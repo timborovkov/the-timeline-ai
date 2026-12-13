@@ -15,16 +15,24 @@ import { E2E_PASSWORD, E2E_RUN_ID, e2eTeam, e2eUsers } from './test-data.js';
 
 const ACTIVE_TEAM_COOKIE = 'tl_active_team';
 
-async function pinPrimaryTeam(page: Page): Promise<void> {
+/**
+ * Writes the current cookie format. A legacy raw id makes in-flight responses
+ * rewrite the cookie, and a late rewrite can replace a team set after it.
+ */
+export async function setActiveTeam(page: Page, teamId: string): Promise<void> {
   await page.context().addCookies([
     {
       name: ACTIVE_TEAM_COOKIE,
-      value: e2eTeam.id,
+      value: `v2:${teamId}`,
       url: new URL('/', page.url()).toString(),
       httpOnly: true,
       sameSite: 'Lax',
     },
   ]);
+}
+
+async function pinPrimaryTeam(page: Page): Promise<void> {
+  await setActiveTeam(page, e2eTeam.id);
 }
 
 export async function signIn(page: Page, email: string, timeoutMs = 30_000): Promise<void> {

@@ -9,6 +9,7 @@ import { childLogger } from '@timeline/shared/logger';
 import { sendMessage } from '@timeline/shared/messaging';
 import {
   FIRST_RUN_PATHS,
+  GO_LIVE_CHANNELS,
   WEBSITE_SUBJECTS,
   type WebsiteSubject,
   TEAM_WORK_STYLES,
@@ -28,6 +29,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
+import { resolveScope } from '@/lib/action-scope';
 import {
   ACTIVE_TEAM_COOKIE,
   activeTeamCookieOptions,
@@ -67,15 +69,6 @@ const phaseSchema = z.enum([
 interface ActionResult {
   ok: boolean;
   error?: string;
-}
-
-async function withFirstRunScope() {
-  const session = await auth();
-  if (!session?.user) return { error: 'Not signed in' as const };
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return { error: 'No active team' as const };
-  const scope = withTeam(db, active.teamId, session.user.id);
-  return { scope, teamId: active.teamId, userId: session.user.id };
 }
 
 async function limitFirstRun(userId: string): Promise<string | null> {
@@ -287,8 +280,8 @@ export async function selectStarterPathAction(input: {
   websitePermissionConfirmed?: boolean;
 }): Promise<ActionResult> {
   return runSentryServerAction('select_starter_path', async () => {
-    const got = await withFirstRunScope();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const limited = await limitFirstRun(got.userId);
     if (limited) return { ok: false, error: limited };
     const parsed = z
@@ -388,8 +381,8 @@ export async function attachOnboardingDocumentAction(input: {
   documentId: string;
 }): Promise<ActionResult> {
   return runSentryServerAction('attach_onboarding_document', async () => {
-    const got = await withFirstRunScope();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const parsed = z.object({ documentId: z.uuid() }).safeParse(input);
     if (!parsed.success) return { ok: false, error: 'Invalid document' };
     try {
@@ -417,8 +410,8 @@ export async function attachOnboardingDocumentAction(input: {
 
 export async function skipFirstRunAction(): Promise<ActionResult> {
   return runSentryServerAction('skip_first_run', async () => {
-    const got = await withFirstRunScope();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     try {
       await got.scope.onboarding.skipToEmptyHome();
     } catch (err) {
@@ -441,8 +434,8 @@ export async function skipFirstRunAction(): Promise<ActionResult> {
 
 export async function setFirstRunPhaseAction(phase: FirstRunPhase): Promise<ActionResult> {
   return runSentryServerAction('set_first_run_phase', async () => {
-    const got = await withFirstRunScope();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const parsed = phaseSchema.safeParse(phase);
     if (!parsed.success) return { ok: false, error: 'Invalid step' };
     try {
@@ -464,8 +457,8 @@ export async function setFirstRunPhaseAction(phase: FirstRunPhase): Promise<Acti
 
 export async function hideGettingStartedGuideAction(): Promise<ActionResult> {
   return runSentryServerAction('hide_getting_started_guide', async () => {
-    const got = await withFirstRunScope();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     try {
       await got.scope.onboarding.hideGettingStartedGuide();
     } catch (err) {
@@ -485,8 +478,8 @@ export async function hideGettingStartedGuideAction(): Promise<ActionResult> {
 
 export async function completeFirstRunAction(): Promise<ActionResult> {
   return runSentryServerAction('complete_first_run', async () => {
-    const got = await withFirstRunScope();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     try {
       await got.scope.onboarding.completeFirstRun();
     } catch (err) {
@@ -506,9 +499,9 @@ export async function completeFirstRunAction(): Promise<ActionResult> {
 
 export async function recordAgentDeployedAction(channel: GoLiveChannel): Promise<ActionResult> {
   return runSentryServerAction('record_agent_deployed', async () => {
-    const got = await withFirstRunScope();
-    if ('error' in got) return { ok: false, error: got.error };
-    const parsed = z.enum(['slack', 'telegram', 'email', 'digest', 'meeting']).safeParse(channel);
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
+    const parsed = z.enum(GO_LIVE_CHANNELS).safeParse(channel);
     if (!parsed.success) return { ok: false, error: 'Invalid channel' };
     trackProductEventBestEffort(actor(got.userId, got.teamId), 'agent_deployed_on_channel', {
       channel: parsed.data,
@@ -521,8 +514,8 @@ export async function updateWorkStylePreferenceAction(input: {
   workStyle: TeamWorkStyle | null;
 }): Promise<ActionResult> {
   return runSentryServerAction('update_work_style_preference', async () => {
-    const got = await withFirstRunScope();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const parsed = z.object({ workStyle: workStyleSchema }).safeParse(input);
     if (!parsed.success) return { ok: false, error: 'Invalid work style' };
     try {
@@ -549,8 +542,8 @@ export async function updateWorkStylePreferenceAction(input: {
 
 export async function goToOnboardingHomeAction(): Promise<void> {
   return runSentryServerAction('go_to_onboarding_home', async () => {
-    const got = await withFirstRunScope();
-    if ('error' in got) redirect('/sign-in');
+    const got = await resolveScope();
+    if (!got.ok) redirect('/sign-in');
     await got.scope.onboarding.completeFirstRun();
     revalidateOnboarding();
     redirect('/app');

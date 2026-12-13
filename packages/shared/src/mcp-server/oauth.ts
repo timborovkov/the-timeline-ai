@@ -63,8 +63,3 @@ export function revokeMcpOAuthGrant(
 ): Promise<boolean> {
   return withTeam(db, input.teamId, input.userId).mcpOAuth.revokeGrant(input.grantId);
 }
-
-/** Compatibility adapter for signed-in grant listing callers. */
-export function listMcpOAuthGrants(db: Db, userId: string, teamId: string) {
-  return withTeam(db, teamId, userId).mcpOAuth.listGrants();
-}

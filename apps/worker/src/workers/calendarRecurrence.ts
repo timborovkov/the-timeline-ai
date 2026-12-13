@@ -6,11 +6,10 @@ import {
   isInactiveWorkspaceError,
   principalIsActive,
 } from '@timeline/shared/platform-admin/runtime';
-import { Worker, type Job } from 'bullmq';
+import type { Worker } from 'bullmq';
 import { and, asc, gt, isNotNull, isNull, type SQL } from 'drizzle-orm';
 
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 import { processCalendarMaintenance } from '#src/workers/calendarMaintenance.js';
 
 const PSEUDO_USER = NIL_UUID;
@@ -67,23 +66,13 @@ export async function processCalendarRecurrenceTick(
 export function startCalendarRecurrenceWorker(
   deps: CalendarRecurrenceWorkerDeps,
 ): Worker<queue.CalendarRecurrenceJobData> {
-  const worker = new Worker<queue.CalendarRecurrenceJobData>(
-    queue.QUEUE_NAMES.calendarRecurrence,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.CalendarRecurrenceJobData>) =>
+  return startQueueWorker<queue.CalendarRecurrenceJobData, unknown>({
+    queue: queue.QUEUE_NAMES.calendarRecurrence,
+    db: deps.db,
+    concurrency: 1,
+    process: (job) =>
       job.name === 'calendar-maintenance'
         ? processCalendarMaintenance(deps.db)
         : processCalendarRecurrenceTick(deps, job.id),
-    ),
-    {
-      connection: queue.getRedisConnection(),
-      concurrency: 1,
-    },
-  );
-
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'calendar recurrence materialization failed');
-    captureWorkerJobFailure(err, job);
   });
-
-  return worker;
 }

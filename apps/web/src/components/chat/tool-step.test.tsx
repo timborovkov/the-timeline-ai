@@ -2,7 +2,7 @@ import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 
-import { hasToolApprovalPreview } from '@/lib/chat-approval-previews';
+import { dedicatedMutationPreviews, workspaceMutationPreviews } from '@/lib/chat-approval-previews';
 // Test environment: happy-dom
 
 const fakes = vi.hoisted(() => ({
@@ -53,9 +53,9 @@ describe('ToolStep', () => {
   it('has a meaningful preview for every approval-required native mutation', async () => {
     const { buildAgentTools, userApprovalForTools } = await import('@timeline/shared/agent');
     const tools = buildAgentTools({} as Parameters<typeof buildAgentTools>[0]);
+    const previews = new Set<string>([...workspaceMutationPreviews, ...dedicatedMutationPreviews]);
     for (const name of Object.keys(userApprovalForTools(tools) ?? {}))
-      expect(hasToolApprovalPreview(name)).toBe(true);
-    expect(hasToolApprovalPreview('execute_unknown_mutation')).toBe(false);
+      expect(previews.has(name)).toBe(true);
   });
 
   it('shows approval execution as running only while its stream is active', () => {

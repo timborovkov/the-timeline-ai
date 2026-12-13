@@ -30,7 +30,6 @@
  *     [--skip-facts] [--skip-objects] [--skip-notes] [--skip-changes] [--skip-entities]
  */
 import {
-  closeDb,
   facts as factsTable,
   getDb,
   objectChanges as objectChangesTable,
@@ -39,9 +38,9 @@ import {
 } from '@timeline/db';
 import { queue } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
-import { closeAllRedisConnections } from '@timeline/shared/redis';
 import { and, asc, eq, gt, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 
+import { cliOptions, exitWithUsage, positiveInt, runScript } from '#src/scripts/cli.js';
 import {
   PAGE_SIZE,
   enqueueByUpdatedAt,
@@ -61,7 +60,6 @@ interface Args {
 }
 
 function parseArgs(): Args {
-  const args = process.argv.slice(2);
   let teamId: string | undefined;
   let limit = Number.POSITIVE_INFINITY;
   let dryRun = false;
@@ -71,27 +69,23 @@ function parseArgs(): Args {
   let skipNotes = false;
   let skipChanges = false;
   let skipEntities = false;
-  for (const arg of args) {
-    if (arg.startsWith('--team=')) teamId = arg.slice('--team='.length);
-    else if (arg.startsWith('--limit=')) {
-      const parsed = Number.parseInt(arg.slice('--limit='.length), 10);
-      if (Number.isFinite(parsed) && parsed > 0) limit = parsed;
-    } else if (arg === '--dry-run') {
-      dryRun = true;
-    } else if (arg.startsWith('--target-collection=')) {
-      targetCollection = arg.slice('--target-collection='.length);
-    } else if (arg === '--skip-facts') skipFacts = true;
-    else if (arg === '--skip-objects') skipObjects = true;
-    else if (arg === '--skip-notes') skipNotes = true;
-    else if (arg === '--skip-changes') skipChanges = true;
-    else if (arg === '--skip-entities') skipEntities = true;
+  for (const { name, value } of cliOptions()) {
+    if (name === 'team' && value !== undefined) teamId = value;
+    else if (name === 'limit' && value !== undefined) limit = positiveInt(value) ?? limit;
+    else if (name === 'target-collection' && value !== undefined) targetCollection = value;
+    else if (value !== undefined) continue;
+    else if (name === 'dry-run') dryRun = true;
+    else if (name === 'skip-facts') skipFacts = true;
+    else if (name === 'skip-objects') skipObjects = true;
+    else if (name === 'skip-notes') skipNotes = true;
+    else if (name === 'skip-changes') skipChanges = true;
+    else if (name === 'skip-entities') skipEntities = true;
   }
   if (!teamId || !UUID_RE.test(teamId)) {
-    console.error(
+    exitWithUsage(
       'Usage: reembed --team=<uuid> [--target-collection=<name>] [--limit=N] [--dry-run]\n' +
         '                 [--skip-facts] [--skip-objects] [--skip-notes] [--skip-changes] [--skip-entities]',
     );
-    process.exit(2);
   }
   const result: Args = {
     teamId,
@@ -380,13 +374,6 @@ async function main(): Promise<void> {
   console.log(
     `[reembed] done. total enqueued=${totalEnqueued}${args.dryRun ? ' (dry-run, no jobs queued)' : ''}`,
   );
-
-  await queue.closeEmbedQueue();
-  await closeAllRedisConnections();
-  await closeDb();
 }
 
-main().catch((err: unknown) => {
-  console.error('[reembed] failed', err);
-  process.exit(1);
-});
+runScript('reembed', main);

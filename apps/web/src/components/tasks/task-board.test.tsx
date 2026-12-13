@@ -149,14 +149,6 @@ await vi.mock(
   () => import('@/lib/notify'),
 );
 await vi.mock(
-  import.meta.resolve('@/lib/task-board-config'),
-  () => ({
-    TASK_BOARD_PAGE_SIZE: 80,
-    TASK_OPEN_STATUSES_EXCLUDED: ['done', 'cancelled'],
-  }),
-  () => import('@/lib/task-board-config'),
-);
-await vi.mock(
   import.meta.resolve('@/components/collections/virtual-list'),
   () => ({
     VirtualList: ({

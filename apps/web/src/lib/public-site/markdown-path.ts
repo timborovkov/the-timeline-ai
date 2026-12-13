@@ -8,21 +8,13 @@ const AGENT_MARKDOWN_PATHS = new Set([
   '/agents/provisioning.md',
 ]);
 
-const HTML_PATHS_WITHOUT_MARKDOWN_TWINS = new Set([
-  '/',
-  '/docs',
-  '/security',
-  '/record',
-  '/help/contact',
-]);
-
 function isDedicatedAgentMarkdownPath(pathname: string): boolean {
   return AGENT_MARKDOWN_PATHS.has(pathname);
 }
 
 export function markdownTwinPath(canonicalPath: PublicCanonicalPath): `/${string}.md` | null {
-  if (HTML_PATHS_WITHOUT_MARKDOWN_TWINS.has(canonicalPath)) return null;
   if (
+    canonicalPath === '/' ||
     canonicalPath.endsWith('.md') ||
     canonicalPath.endsWith('.txt') ||
     canonicalPath.endsWith('.xml')
@@ -47,13 +39,4 @@ export function publicDiscoveryRewritePath(pathname: string): string | null {
   const htmlPath = htmlPathFromMarkdownPath(pathname);
   if (!htmlPath || htmlPath === '/') return null;
   return `${PUBLIC_MARKDOWN_REWRITE_PREFIX}${htmlPath}`;
-}
-
-export function htmlMarkdownAlternatePath(pathname: string): `/${string}.md` | null {
-  if (HTML_PATHS_WITHOUT_MARKDOWN_TWINS.has(pathname) || pathname.endsWith('.md')) return null;
-  if (!pathname.startsWith('/') || pathname.startsWith('/api/') || pathname.startsWith('/app/')) {
-    return null;
-  }
-  if (pathname.startsWith('/md/') || pathname === '/md') return null;
-  return `${pathname}.md` as `/${string}.md`;
 }

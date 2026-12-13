@@ -3,9 +3,9 @@ import { join } from 'node:path';
 
 import { ImageResponse } from 'next/og';
 
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import {
-  findPublicSocialCardById,
-  PUBLIC_SOCIAL_CARDS,
+  publicSocialCards,
   socialCardTitleFontSize,
   type PublicSocialCard,
 } from '@/lib/public-social-cards';
@@ -18,6 +18,9 @@ const cardAssets = Promise.all([
   readFile(join(process.cwd(), 'public/fonts/switzer/Switzer-Social-600.ttf')),
   readFile(join(process.cwd(), 'public/icons/icon-192.png'), 'base64'),
 ]);
+
+const PUBLIC_SOCIAL_CARDS = publicSocialCards(PUBLIC_DOCUMENT_REGISTRY);
+const SOCIAL_CARDS_BY_ID = new Map(PUBLIC_SOCIAL_CARDS.map((card) => [card.id, card]));
 
 export function generateStaticParams() {
   return PUBLIC_SOCIAL_CARDS.map(({ id }) => ({ id }));
@@ -133,7 +136,7 @@ function SocialCardMarkup({ card, brand }: { card: PublicSocialCard; brand: stri
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const card = findPublicSocialCardById(id);
+  const card = SOCIAL_CARDS_BY_ID.get(id);
   if (!card) return new Response(null, { status: 404 });
 
   const [regular, semibold, brand] = await cardAssets;

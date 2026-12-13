@@ -24,28 +24,32 @@ export async function confirmEmailVerification(
   link: unknown,
   _previousState: VerificationState | null,
 ): Promise<VerificationState> {
-  return runSentryServerAction('confirm_email_verification', async () => {
-    const parsed = linkSchema.safeParse(link);
-    if (!parsed.success) return { status: 'invalid' };
-    const { email, token, continuation, plan } = parsed.data;
-    const status = await verifyEmailToken({ db, email, token });
-    if (status !== 'verified') return { status };
+  return runSentryServerAction(
+    'confirm_email_verification',
+    async () => {
+      const parsed = linkSchema.safeParse(link);
+      if (!parsed.success) return { status: 'invalid' };
+      const { email, token, continuation, plan } = parsed.data;
+      const status = await verifyEmailToken({ db, email, token });
+      if (status !== 'verified') return { status };
 
-    const destination = continuation
-      ? await resolveAuthContinuation(db, continuation, email)
-      : null;
-    const callback = destination ?? selectedPlanCallback(plan);
-    return {
-      status,
-      continuationExpired: Boolean(continuation && !destination),
-      next: destination
-        ? isGuestInvitePath(destination)
-          ? 'guest'
-          : 'agent'
-        : callback
-          ? 'billing'
-          : 'dashboard',
-      href: callback ? `/sign-in?callbackUrl=${encodeURIComponent(callback)}` : '/app',
-    };
-  });
+      const destination = continuation
+        ? await resolveAuthContinuation(db, continuation, email)
+        : null;
+      const callback = destination ?? selectedPlanCallback(plan);
+      return {
+        status,
+        continuationExpired: Boolean(continuation && !destination),
+        next: destination
+          ? isGuestInvitePath(destination)
+            ? 'guest'
+            : 'agent'
+          : callback
+            ? 'billing'
+            : 'dashboard',
+        href: callback ? `/sign-in?callbackUrl=${encodeURIComponent(callback)}` : '/app',
+      };
+    },
+    { blockDuringImpersonation: true },
+  );
 }

@@ -10,14 +10,13 @@ import {
   parseEnterpriseEnquiryPrefill,
   parseEnterpriseTopicPrefill,
 } from '@/lib/enterprise-enquiry';
-import { publicMetadata } from '@/lib/public-metadata';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 import { GITHUB_LICENSE_URL, GITHUB_SELF_HOSTING_URL } from '@/lib/support-links';
 
-export const metadata: Metadata = publicMetadata({
-  title: 'Enterprise enquiry',
-  description: 'Discuss custom pricing, volume, deployment and support needs with The Timeline.',
-  path: '/contact/enterprise',
-});
+export const metadata: Metadata = metadataForPublicDocument(
+  PUBLIC_DOCUMENT_REGISTRY.require('/contact/enterprise'),
+);
 
 export const dynamic = 'force-dynamic';
 

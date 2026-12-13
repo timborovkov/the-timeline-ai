@@ -8,8 +8,6 @@ import {
 } from '@timeline/db';
 import type { artifactEvidenceRole } from '@timeline/db';
 import { and, eq, or, sql } from 'drizzle-orm';
-import type { SQL } from 'drizzle-orm';
-import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { refreshArtifactAnchorMetadata } from '#src/artifacts/anchor-metadata.js';
 import {
@@ -22,6 +20,7 @@ import {
 import { evaluateAuthorityPolicy } from '#src/reconciliation/authority.js';
 import { buildAssociationDedupeKey, type SourceRef } from '#src/reconciliation/core.js';
 import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
+import { flooredVisibilityVisibleToUser } from '#src/visibility.js';
 
 export type ArtifactType = (typeof artifactClusters.$inferSelect)['artifactType'];
 export type ArtifactClusterKind = (typeof artifactClusters.$inferSelect)['artifactClusterKind'];
@@ -30,12 +29,6 @@ export type EvidenceRole = (typeof artifactEvidenceRole.enumValues)[number];
 export type EvidenceStrength = (typeof artifactEvidenceAssociations.$inferSelect)['strength'];
 type AssociationRole = (typeof artifactEvidenceAssociations.$inferInsert)['role'];
 type AssociationSource = (typeof artifactEvidenceAssociations.$inferInsert)['associationSource'];
-interface VisibilityColumns {
-  visibility: AnyPgColumn;
-  visibilityOwnerUserId: AnyPgColumn;
-  visibilityUserIds: AnyPgColumn;
-}
-
 export interface ArtifactAnchorInput {
   type: string;
   value: string;
@@ -198,17 +191,6 @@ function confidenceForEvidence(input: ArtifactEvidenceInput): string {
     return 'high';
   if (input.strength === 'semantic') return 'low';
   return 'medium';
-}
-
-function visibilityVisibleToUser(row: VisibilityColumns, userId: string): SQL {
-  return sql`(
-    ${row.visibility} = 'team'
-    OR (${row.visibility} = 'private' AND ${row.visibilityOwnerUserId} = ${userId})
-    OR (
-      ${row.visibility} = 'specific_users'
-      AND COALESCE(${userId}::uuid = ANY(${row.visibilityUserIds}), false)
-    )
-  )`;
 }
 
 async function claimAnchors(
@@ -522,23 +504,9 @@ export async function listArtifactClusterEvidence(
   db: Db,
   input: { teamId: string; clusterId: string; viewerUserId: string },
 ) {
-  const associationVisibility = and(
-    visibilityVisibleToUser(
-      {
-        visibility: artifactEvidenceAssociations.visibility,
-        visibilityOwnerUserId: artifactEvidenceAssociations.visibilityOwnerUserId,
-        visibilityUserIds: artifactEvidenceAssociations.visibilityUserIds,
-      },
-      input.viewerUserId,
-    ),
-    visibilityVisibleToUser(
-      {
-        visibility: artifactEvidenceAssociations.visibilityFloor,
-        visibilityOwnerUserId: artifactEvidenceAssociations.visibilityFloorOwnerUserId,
-        visibilityUserIds: artifactEvidenceAssociations.visibilityFloorUserIds,
-      },
-      input.viewerUserId,
-    ),
+  const associationVisibility = flooredVisibilityVisibleToUser(
+    artifactEvidenceAssociations,
+    input.viewerUserId,
   );
 
   const associationRows = await db

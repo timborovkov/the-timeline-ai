@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
 import { calendarEvents, rawEvents } from '@timeline/db';
-import { llm, qdrant, type queue } from '@timeline/shared';
+import { embedding, llm, qdrant, type queue } from '@timeline/shared';
 import { BillingAdmissionError } from '@timeline/shared/billing';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
@@ -11,11 +11,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
-import {
-  buildPlanForTests,
-  embedWorkerInternals,
-  processEmbedJobForTests,
-} from '#src/workers/embed.js';
+import { embedWorkerInternals, processEmbedJob } from '#src/workers/embed.js';
 const TEAM_ID = '11111111-1111-1111-1111-111111111111';
 const USER_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const CALENDAR_EVENT_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
@@ -93,7 +89,7 @@ describe('embed worker calendar plan', () => {
       startAtRawEventId: START_RAW_EVENT_ID,
     });
 
-    const plan = await buildPlanForTests(
+    const plan = await embedding.buildEmbeddingPlan(
       db as never,
       { scope: 'calendar_event', teamId: TEAM_ID, calendarEventId: CALENDAR_EVENT_ID },
       'calendar_event',
@@ -106,7 +102,7 @@ describe('embed worker calendar plan', () => {
   });
 });
 
-describe('processEmbedJobForTests', () => {
+describe('processEmbedJob', () => {
   let pg: PGlite;
   let db: ReturnType<typeof drizzle>;
 
@@ -223,7 +219,7 @@ describe('processEmbedJobForTests', () => {
           deletePointsForSourceFromChunk: () => Promise.resolve(undefined),
         }) as never,
     };
-    await processEmbedJobForTests(
+    await processEmbedJob(
       { db: db as never },
       {
         scope: 'doc_chunk',
@@ -236,7 +232,7 @@ describe('processEmbedJobForTests', () => {
     expect(upsertVector).toHaveBeenCalledTimes(1);
     expect((await db.select().from(websitePages))[0]?.currentVersionId).toBeNull();
     expect((await db.select().from(documentChunks))[0]?.websiteEmbeddedAt).toBeNull();
-    await processEmbedJobForTests(
+    await processEmbedJob(
       { db: db as never },
       { scope: 'doc_chunk', teamId: TEAM_ID, documentChunkId: chunk.id },
       io,
@@ -276,7 +272,7 @@ describe('processEmbedJobForTests', () => {
       .fn<DeletePointsForSourceFromChunk>()
       .mockResolvedValue(undefined);
 
-    const result = await processEmbedJobForTests(
+    const result = await processEmbedJob(
       { db: db as never },
       { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
       {
@@ -397,12 +393,12 @@ describe('processEmbedJobForTests', () => {
       ),
     };
 
-    await processEmbedJobForTests(
+    await processEmbedJob(
       { db: db as never },
       { scope: 'raw_event', teamId: TEAM_ID, rawEventId: emailRawEventId },
       io,
     );
-    await processEmbedJobForTests(
+    await processEmbedJob(
       { db: db as never },
       { scope: 'raw_event', teamId: TEAM_ID, rawEventId: integrationRawEventId },
       io,
@@ -456,7 +452,7 @@ describe('processEmbedJobForTests', () => {
       .mockResolvedValue(undefined);
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
-    const result = await processEmbedJobForTests(
+    const result = await processEmbedJob(
       { db: db as never },
       { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
       {
@@ -542,7 +538,7 @@ describe('processEmbedJobForTests', () => {
       .fn<DeletePointsForSourceFromChunk>()
       .mockResolvedValue(undefined);
 
-    await processEmbedJobForTests(
+    await processEmbedJob(
       { db: db as never },
       { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
       {
@@ -614,7 +610,7 @@ describe('processEmbedJobForTests', () => {
       .mockResolvedValue(undefined);
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
-    const result = await processEmbedJobForTests(
+    const result = await processEmbedJob(
       { db: db as never },
       { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
       {
@@ -681,7 +677,7 @@ describe('processEmbedJobForTests', () => {
       .mockResolvedValue(undefined);
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
-    await processEmbedJobForTests(
+    await processEmbedJob(
       { db: db as never },
       { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
       {
@@ -730,7 +726,7 @@ describe('processEmbedJobForTests', () => {
       .mockResolvedValue(undefined);
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db: db as never },
         { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
         {
@@ -789,7 +785,7 @@ describe('processEmbedJobForTests', () => {
       .mockResolvedValue(undefined);
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
-    await processEmbedJobForTests(
+    await processEmbedJob(
       { db: db as never },
       { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
       {
@@ -855,7 +851,7 @@ describe('processEmbedJobForTests', () => {
       .mockResolvedValue(undefined);
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
-    await processEmbedJobForTests(
+    await processEmbedJob(
       { db: db as never },
       { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
       {
@@ -911,7 +907,7 @@ describe('processEmbedJobForTests', () => {
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db: db as never },
         { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
         {
@@ -961,7 +957,7 @@ describe('processEmbedJobForTests', () => {
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db: db as never },
         { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
         {
@@ -1015,7 +1011,7 @@ describe('processEmbedJobForTests', () => {
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db: db as never },
         { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
         {
@@ -1070,7 +1066,7 @@ describe('processEmbedJobForTests', () => {
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db: db as never },
         { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
         {
@@ -1130,7 +1126,7 @@ describe('processEmbedJobForTests', () => {
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db: db as never },
         { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
         {
@@ -1189,7 +1185,7 @@ describe('processEmbedJobForTests', () => {
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db: db as never },
         { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
         {
@@ -1242,7 +1238,7 @@ describe('processEmbedJobForTests', () => {
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db: db as never },
         { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
         {
@@ -1296,7 +1292,7 @@ describe('processEmbedJobForTests', () => {
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db: db as never },
         { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
         {
@@ -1347,7 +1343,7 @@ describe('processEmbedJobForTests', () => {
       .mockResolvedValue(undefined);
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
-    const result = await processEmbedJobForTests(
+    const result = await processEmbedJob(
       { db: db as never },
       {
         scope: 'raw_event',
@@ -1409,7 +1405,7 @@ describe('processEmbedJobForTests', () => {
       .mockResolvedValue(undefined);
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
-    const result = await processEmbedJobForTests(
+    const result = await processEmbedJob(
       { db: db as never },
       {
         scope: 'raw_event',
@@ -1491,7 +1487,7 @@ describe('processEmbedJobForTests', () => {
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db: db as never },
         { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
         {
@@ -1539,7 +1535,7 @@ describe('processEmbedJobForTests', () => {
       .mockResolvedValue(undefined);
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
-    const result = await processEmbedJobForTests(
+    const result = await processEmbedJob(
       { db: db as never },
       {
         scope: 'raw_event',
@@ -1604,7 +1600,7 @@ describe('processEmbedJobForTests', () => {
       .mockResolvedValue(undefined);
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
 
-    const result = await processEmbedJobForTests(
+    const result = await processEmbedJob(
       { db: db as never },
       {
         scope: 'raw_event',
@@ -1647,7 +1643,7 @@ describe('processEmbedJobForTests', () => {
     const deletePointsForSource = vi.fn();
     const deletePointsForSourceFromChunk = vi.fn();
 
-    const result = await processEmbedJobForTests(
+    const result = await processEmbedJob(
       { db: db as never },
       {
         scope: 'object_change',
@@ -1688,7 +1684,7 @@ describe('processEmbedJobForTests', () => {
     const upsertVector = vi.fn();
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db: db as never },
         { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
         {

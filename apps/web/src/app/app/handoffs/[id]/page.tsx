@@ -1,25 +1,18 @@
 import { artifactRefCitation, numberCitations } from '@timeline/shared/citation';
-import { withTeam } from '@timeline/shared/team-scope';
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { z } from 'zod';
 
 import { CitationText } from '@/components/chat/citation';
 import { PageHeader } from '@/components/page-header';
 import { RegionalDate } from '@/components/regional-date';
 import { Button } from '@/components/ui/button';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
 import { handoffBodySchema, resolveHandoffSources } from '@/lib/handoff-snapshot';
 
 export default async function HandoffPage({ params }: { params: Promise<{ id: string }> }) {
-  const [{ id }, session] = await Promise.all([params, auth()]);
-  if (!session?.user) redirect('/sign-in');
+  const [{ id }, { scope }] = await Promise.all([params, requirePageScope()]);
   if (!z.uuid().safeParse(id).success) notFound();
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-  const scope = withTeam(db, active.teamId, session.user.id);
   const row = await scope.handoffs.read(id);
   if (!row) notFound();
   const body = handoffBodySchema.safeParse(row.body);

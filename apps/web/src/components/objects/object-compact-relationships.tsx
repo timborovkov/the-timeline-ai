@@ -43,7 +43,6 @@ export function ObjectCompactRelationships({
                   kind: relationship.kind,
                   sourceType,
                   otherType: relationship.otherType,
-                  direction: relationship.direction,
                 })}{' '}
                 · {statusLabel(relationship.otherType)}
               </span>

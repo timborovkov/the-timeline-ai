@@ -1,5 +1,4 @@
 /* eslint-disable no-console -- dev seed CLI output */
-import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
@@ -79,14 +78,16 @@ import {
   DEMO_LOGIN_PASSWORD,
   DEMO_LEGAL_ACCEPTED_AT,
   DEMO_SOURCE_REFS,
+  DEMO_TEAM_SLUG,
   DEMO_TIMES,
   EMPTY_DEMO_LOGIN,
   demoBillingPeriod,
 } from './demo-fixture.js';
 import { seedCurrentLegalAcceptances } from './demo-legal.js';
+import { loadScriptEnvFile } from './env-file.js';
 import { seedHeavyAcmeLabs } from './seed-dev-heavy.js';
 
-loadDotEnv(resolve(process.cwd(), '.env'));
+loadScriptEnvFile(resolve(process.cwd(), '.env'), { required: false, overwrite: false });
 
 const IDS = {
   owner: '10000000-0000-4000-8000-000000000001',
@@ -166,7 +167,7 @@ async function assertReservedSeedRowsAreCompatible(db: ReturnType<typeof getDb>)
         .where(
           or(
             eq(teams.id, IDS.team),
-            eq(teams.slug, 'acme-labs'),
+            eq(teams.slug, DEMO_TEAM_SLUG),
             eq(teams.id, DEMO_IDS.emptyTeam),
             eq(teams.slug, EMPTY_DEMO_LOGIN.teamSlug),
           ),
@@ -237,12 +238,12 @@ async function assertReservedSeedRowsAreCompatible(db: ReturnType<typeof getDb>)
   }
 
   for (const row of reservedTeams) {
-    if (row.slug === 'acme-labs' && row.id !== IDS.team) {
+    if (row.slug === DEMO_TEAM_SLUG && row.id !== IDS.team) {
       throw new Error(
         `Cannot seed: acme-labs already exists with id ${row.id}. Run bun run dev:wipe or remove the conflicting dev row first.`,
       );
     }
-    if (row.id === IDS.team && row.slug !== 'acme-labs') {
+    if (row.id === IDS.team && row.slug !== DEMO_TEAM_SLUG) {
       throw new Error(`Cannot seed: reserved team id ${IDS.team} already belongs to ${row.slug}.`);
     }
     if (row.slug === EMPTY_DEMO_LOGIN.teamSlug && row.id !== DEMO_IDS.emptyTeam) {
@@ -435,7 +436,7 @@ async function main(): Promise<void> {
         .insert(teams)
         .values({
           id: IDS.team,
-          slug: 'acme-labs',
+          slug: DEMO_TEAM_SLUG,
           name: 'Acme Labs',
           inboundEmail: 'acme-labs@inbound.timeline.dev',
           inboundSenderWhitelistEnabled: true,
@@ -2381,31 +2382,6 @@ async function main(): Promise<void> {
   } finally {
     await closeDb();
   }
-}
-
-function loadDotEnv(path: string): void {
-  if (!existsSync(path)) return;
-  const body = readFileSync(path, 'utf8');
-  for (const line of body.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(trimmed);
-    if (!match) continue;
-    const [, key, rawValue] = match;
-    if (!key || process.env[key] !== undefined) continue;
-    process.env[key] = parseDotEnvValue(rawValue ?? '');
-  }
-}
-
-function parseDotEnvValue(value: string): string {
-  const trimmed = value.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
 }
 
 main().catch((err: unknown) => {

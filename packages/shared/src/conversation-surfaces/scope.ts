@@ -18,7 +18,7 @@ import {
   type DirectConversationIdentity,
 } from '#src/conversation-surfaces/types.js';
 import { childLogger } from '#src/logger.js';
-import { type TeamScopeCore } from '#src/team-scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
 
 type ConversationTurnStatus = (typeof chatSurfaceTurnStatus.enumValues)[number];
 export type ConversationDbTransaction = Parameters<Parameters<Db['transaction']>[0]>[0];

@@ -1,5 +1,6 @@
 import type * as boards from '@timeline/shared/boards';
 import type * as objects from '@timeline/shared/objects/types';
+import { TASK_OPEN_STATUSES_EXCLUDED } from '@timeline/shared/task-statuses';
 import { presentDueDate, workspaceDueDateBoundaries } from '@timeline/shared/time';
 
 import { displayObjectTitle } from '@/lib/object-title';
@@ -38,8 +39,7 @@ export interface WorkQueueItem {
 const OBJECT_QUEUE_SOURCE_LIMIT = 60;
 const OBJECT_QUEUE_PRIORITY_LIMIT = 20;
 const WORK_OBJECT_TYPES: objects.ObjectType[] = ['task', 'follow_up', 'project', 'deal'];
-const OPEN_WORK_STATUS_EXCLUDED = ['done', 'cancelled', 'canceled', 'shipped'] as const;
-const DONE_STATUSES = new Set<string>(OPEN_WORK_STATUS_EXCLUDED);
+const DONE_STATUSES = new Set<string>(TASK_OPEN_STATUSES_EXCLUDED);
 
 function isOpenWorkObject(row: objects.ObjectRow): boolean {
   return !row.archivedAt && !DONE_STATUSES.has(row.status.toLowerCase());
@@ -187,7 +187,7 @@ export async function listWorkQueueObjects(
   const baseFilter = {
     type: WORK_OBJECT_TYPES,
     archived: false,
-    statusNot: [...OPEN_WORK_STATUS_EXCLUDED],
+    statusNot: [...TASK_OPEN_STATUSES_EXCLUDED],
   } satisfies objects.ObjectListFilter;
   const [
     visibleOverdueTasks,

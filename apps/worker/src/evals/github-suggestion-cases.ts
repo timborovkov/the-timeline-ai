@@ -20,6 +20,7 @@ const done = {
 };
 const metadata = (merged = true) => ({
   provider: 'github',
+  integration_id: '66666666-6666-4666-8666-666666666666',
   signal_class: 'captured_work',
   event_type: merged ? 'pr.merged' : 'pr.closed',
   external_object_id: externalId,

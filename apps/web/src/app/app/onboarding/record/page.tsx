@@ -4,8 +4,7 @@ import { redirect } from 'next/navigation';
 
 import { CaptureUnavailable } from '@/components/onboarding/capture-unavailable';
 import { FirstRecordScreen } from '@/components/onboarding/first-record-screen';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import {
   firstRunCaptureHref,
@@ -63,10 +62,7 @@ export default async function FirstRecordPage({
 }: {
   searchParams: Promise<{ capture?: string | string[] }>;
 }) {
-  const [session, { capture }] = await Promise.all([auth(), searchParams]);
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const [{ session, active }, { capture }] = await Promise.all([requirePageScope(), searchParams]);
 
   const status = await loadFirstRunStatus({
     db,

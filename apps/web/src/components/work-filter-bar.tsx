@@ -2,6 +2,8 @@
 
 import type * as boards from '@timeline/shared/boards';
 import { TASK_CATEGORY_OPTIONS } from '@timeline/shared/task-categories/types';
+import type { MemberFilterOption, WorkFilterState } from '@timeline/shared/work-filters';
+import { NONE_FILTER_VALUE, UNASSIGNED_FILTER_VALUE } from '@timeline/shared/work-filters';
 import { ChevronDown, Search, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -9,12 +11,11 @@ import type { ReactNode } from 'react';
 import { CollectionToolbar } from '@/components/collections/collection-toolbar';
 import { DebouncedFilterForm } from '@/components/debounced-filter-form';
 import { FilterMultiSelect } from '@/components/filter-multi-select';
-import { useProjectSearch } from '@/hooks/use-project-search';
+import { useObjectSearch } from '@/hooks/use-object-search';
 import { formatCollectionCount } from '@/lib/collection-count';
 import { displayText } from '@/lib/display-dates';
 import { cn } from '@/lib/utils';
-import type { MemberFilterOption, WorkFilterState } from '@/lib/work-filters';
-import { NONE_FILTER_VALUE, UNASSIGNED_FILTER_VALUE } from '@/lib/work-filters';
+import { hrefWithParams } from '@/lib/work-href';
 
 interface Props {
   mode: 'tasks' | 'board' | 'objects';
@@ -451,7 +452,7 @@ function ProjectFilterControl({
   projects: MemberFilterOption[];
   form: string;
 }) {
-  const { query, setQuery, projects: searchResults } = useProjectSearch();
+  const { query, setQuery, options: searchResults } = useObjectSearch('project');
   const options = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     const selectedIds = new Set(defaultValue.split(','));
@@ -648,11 +649,6 @@ function FilterInput({
       />
     </label>
   );
-}
-
-function hrefWithParams(basePath: string, params: Record<string, string>): string {
-  const qs = new URLSearchParams(params).toString();
-  return qs ? `${basePath}?${qs}` : basePath;
 }
 
 function omitParam(params: Record<string, string>, key: string): Record<string, string> {

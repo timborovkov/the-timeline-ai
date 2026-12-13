@@ -3,8 +3,8 @@ import { JOB_RECOVERY_KINDS } from '@timeline/shared/job-recovery/policy';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
+import { JobsPreviewShell } from '@/app/dev/jobs-preview/jobs-preview-shell';
 import { JobsForbiddenView, JobsPageView } from '@/components/job-recovery/jobs-page-view';
-import { JobsPreviewShell } from '@/components/job-recovery/jobs-preview-shell';
 import { QueryProvider } from '@/components/query-provider';
 
 type JobRecoveryItem = jobRecovery.JobRecoveryItem;

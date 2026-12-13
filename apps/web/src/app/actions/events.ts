@@ -8,14 +8,12 @@ import { admitAcceptedSourceEnrichment, admitAudioTranscription } from '@timelin
 import { cacheKey, deleteCacheKey } from '@timeline/shared/cache';
 import { childLogger } from '@timeline/shared/logger';
 import { getAudioBucket, getS3PresignClient, getSignedPutObjectUrl } from '@timeline/shared/s3';
-import { withTeam } from '@timeline/shared/team-scope';
 import { eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
+import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { safeMarkOnboardingStep } from '@/lib/onboarding';
 import { publicActionError } from '@/lib/public-error';
@@ -63,10 +61,9 @@ export async function createTextEventAction(
   formData: FormData,
 ): Promise<CreateEventState> {
   return runSentryServerAction('create_text_event', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
 
     // The form sends both a hidden 'team' default and a checked 'private' when
     // the checkbox is on. Take the last value so the checkbox overrides the
@@ -83,7 +80,6 @@ export async function createTextEventAction(
       return { error: parsed.error.issues[0]?.message ?? 'Invalid input' };
     }
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     await scope.requireMembership();
     const skippedAt = new Date().toISOString();
     const privateSkipMetadata =
@@ -99,21 +95,21 @@ export async function createTextEventAction(
         : undefined;
     const event = await scope.timeline.createEvent({
       idempotencyKey: parsed.data.captureId
-        ? 'web-text:' + session.user.id + ':' + parsed.data.captureId
+        ? 'web-text:' + userId + ':' + parsed.data.captureId
         : undefined,
-      authorUserId: session.user.id,
-      visibilityOwnerUserId: session.user.id,
+      authorUserId: userId,
+      visibilityOwnerUserId: userId,
       source: 'web',
       contentText: parsed.data.text,
       visibility: parsed.data.visibility,
       ...(privateSkipMetadata ? { sourceMetadata: privateSkipMetadata } : {}),
     });
     const completedFirstNote = await safeMarkOnboardingStep(scope, 'first_note');
-    await deleteCacheKey(cacheKey(['onboarding', active.teamId, session.user.id]));
+    await deleteCacheKey(cacheKey(['onboarding', teamId, userId]));
     const analyticsActor = {
       kind: 'user' as const,
-      userId: session.user.id,
-      teamId: active.teamId,
+      userId,
+      teamId,
     };
     trackProductEventBestEffort(analyticsActor, 'capture_created', {
       captureType: 'text',
@@ -135,7 +131,7 @@ export async function createTextEventAction(
     const admitted = await admitAcceptedSourceEnrichment({
       db,
       teamId: event.teamId,
-      userId: session.user.id,
+      userId,
       rawEventId: event.id,
     });
     if (!admitted) {
@@ -296,16 +292,14 @@ export async function requestAudioUploadAction(
   mimeType: string,
 ): Promise<RequestAudioUploadResult> {
   return runSentryServerAction('request_audio_upload', async () => {
-    const session = await auth();
-    if (!session?.user) return { ok: false, error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { ok: false, error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
+    const { scope, teamId, userId } = got;
 
     const parsedMime = mimeTypeSchema.safeParse(mimeType);
     if (!parsedMime.success) return { ok: false, error: 'Invalid audio type' };
 
     // Authoritative membership check before we hand out a signed URL.
-    const scope = withTeam(db, active.teamId, session.user.id);
     await scope.requireMembership();
 
     const ext = audioExtensionForMime(parsedMime.data);
@@ -313,7 +307,7 @@ export async function requestAudioUploadAction(
     // upload key cannot attach that object to their own event row via
     // createAudioEventAction. The prefix check on confirm enforces the same
     // user.id we sign here.
-    const key = `teams/${active.teamId}/web/${session.user.id}/${randomUUID()}.${ext}`;
+    const key = `teams/${teamId}/web/${userId}/${randomUUID()}.${ext}`;
     const url = await getSignedPutObjectUrl(
       getS3PresignClient(),
       getAudioBucket(),
@@ -352,10 +346,9 @@ export async function createAudioEventAction(
   input: z.input<typeof createAudioSchema>,
 ): Promise<CreateAudioEventResult> {
   return runSentryServerAction('create_audio_event', async () => {
-    const session = await auth();
-    if (!session?.user) return { ok: false, error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { ok: false, error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
+    const { scope, teamId, userId } = got;
 
     const parsed = createAudioSchema.safeParse(input);
     if (!parsed.success) {
@@ -366,12 +359,11 @@ export async function createAudioEventAction(
     // with `teams/<active>/web/<user.id>/`. Reject anything else so a caller
     // cannot attach another user's upload (same team, different uploader) to
     // their own event row.
-    const expectedPrefix = `teams/${active.teamId}/web/${session.user.id}/`;
+    const expectedPrefix = `teams/${teamId}/web/${userId}/`;
     if (!parsed.data.key.startsWith(expectedPrefix)) {
       return { ok: false, error: 'Invalid upload key' };
     }
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     await scope.requireMembership();
     const sourceMetadata: Record<string, unknown> = {
       audio_mime_type: parsed.data.mimeType,
@@ -384,8 +376,8 @@ export async function createAudioEventAction(
     }
     const event = await scope.timeline.createEvent({
       idempotencyKey: 'web-audio:' + parsed.data.key,
-      authorUserId: session.user.id,
-      visibilityOwnerUserId: session.user.id,
+      authorUserId: userId,
+      visibilityOwnerUserId: userId,
       source: 'web',
       contentText: parsed.data.noteText ?? null,
       contentAudioUrl: parsed.data.key,
@@ -393,11 +385,11 @@ export async function createAudioEventAction(
       sourceMetadata,
     });
     const completedFirstNote = await safeMarkOnboardingStep(scope, 'first_note');
-    await deleteCacheKey(cacheKey(['onboarding', active.teamId, session.user.id]));
+    await deleteCacheKey(cacheKey(['onboarding', teamId, userId]));
     const analyticsActor = {
       kind: 'user' as const,
-      userId: session.user.id,
-      teamId: active.teamId,
+      userId,
+      teamId,
     };
     trackProductEventBestEffort(analyticsActor, 'capture_created', {
       captureType: 'audio',
@@ -416,7 +408,7 @@ export async function createAudioEventAction(
     const admitted = await admitAudioTranscription({
       db,
       teamId: event.teamId,
-      userId: session.user.id,
+      userId,
       rawEventId: event.id,
     });
     if (!admitted) {
@@ -497,15 +489,13 @@ export async function removeConversationalEventAction(
   formData: FormData,
 ): Promise<RemoveConversationalEventState> {
   return runSentryServerAction('remove_conversational_event', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
+    const { scope } = got;
 
     const parsed = removeTelegramEventSchema.safeParse({ id: formData.get('id') });
     if (!parsed.success) return { error: 'Invalid evidence item' };
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     try {
       const removed = await scope.timeline.removeConversationalMessage(parsed.data.id);
       if (!removed) return { error: 'Evidence item not found or already removed' };
@@ -531,7 +521,11 @@ export async function removeConversationalEventAction(
 export async function removeTelegramEventAction(
   formData: FormData,
 ): Promise<RemoveConversationalEventState> {
-  return runSentryServerAction('remove_telegram_event', async () => {
-    return removeConversationalEventAction({}, formData);
-  });
+  return runSentryServerAction(
+    'remove_telegram_event',
+    async () => {
+      return removeConversationalEventAction({}, formData);
+    },
+    { blockDuringImpersonation: true },
+  );
 }

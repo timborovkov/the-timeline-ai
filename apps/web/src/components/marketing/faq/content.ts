@@ -1,4 +1,5 @@
-import type { PublicCanonicalPath } from '@/lib/public-site';
+import { PUBLIC_PRICING } from '@/lib/public-pricing';
+import type { PublicCanonicalPath } from '@/lib/public-site/types';
 
 export const FAQ_HUB = {
   route: '/faq' as const satisfies PublicCanonicalPath,
@@ -90,13 +91,11 @@ export const FAQ_GROUPS = [
     entries: [
       {
         question: 'Can I start free?',
-        answer:
-          'Yes. Free supports up to three full members with no card required. Team costs $10 per full member per month in USD, excluding applicable taxes.',
+        answer: `Yes. Free supports up to ${PUBLIC_PRICING.freeMembersWord} full members with no card required. Team costs ${PUBLIC_PRICING.teamSeatPrice} per full member per month in USD, excluding applicable taxes.`,
       },
       {
         question: 'What uses the monthly allowance?',
-        answer:
-          'AI answers, source analysis, background record maintenance and Timeline’s meeting bot share Included usage. Free includes $4 at internal rates; each paid Team seat contributes $12. These are usage allowances, not cash credits. Pricing and billing help explain the rates.',
+        answer: `AI answers, source analysis, background record maintenance and Timeline’s meeting bot share Included usage. Free includes ${PUBLIC_PRICING.freeIncludedUsage} at internal rates; each paid Team seat contributes ${PUBLIC_PRICING.teamIncludedUsagePerSeat}. These are usage allowances, not cash credits. Pricing and billing help explain the rates.`,
       },
       {
         question: 'What happens when usage runs out?',

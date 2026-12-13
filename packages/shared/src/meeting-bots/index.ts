@@ -37,15 +37,12 @@ export function getMeetingBotProvider(provider = 'recall'): MeetingBotProvider {
  * where the webhook should hit a proxy, tunnel, or separate ingress. Hosted
  * production env validation pins it to AUTH_URL's HTTPS origin and this exact
  * route so transcripts cannot be redirected by a stale or unsafe override.
- *
- * The trailing slash on AUTH_URL is normalised so `getAuthUrl() + path`
- * produces the same string regardless of how the operator set it.
  */
 export function resolveTranscriptWebhookUrl(): string {
   const env = getEnv();
   if (env.RECALL_TRANSCRIPT_WEBHOOK_URL) return env.RECALL_TRANSCRIPT_WEBHOOK_URL;
-  const origin = env.AUTH_URL.replace(/\/$/, '');
-  return `${origin}/api/webhooks/recall/transcript`;
+  // Never fall back to the hosted origin: a self-managed workspace's transcripts must not leave it.
+  return `${env.AUTH_URL.replace(/\/+$/u, '')}/api/webhooks/recall/transcript`;
 }
 
 /** True if the configured environment has enough to start a bot. */

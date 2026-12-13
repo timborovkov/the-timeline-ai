@@ -37,11 +37,10 @@ import {
 import { and, desc, eq, exists, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
 import { decryptJson, encryptJson } from '#src/crypto/secrets.js';
-import { getEnv } from '#src/env.js';
+import { appUrl, getEnv } from '#src/env.js';
 import {
   DEFAULT_GITHUB_HISTORY_DAYS,
   historyResource,
-  supportsTeamHistory,
   githubHistoryDaysSchema,
   githubHistoryCursorSchema,
 } from '#src/integrations/github-history.js';
@@ -81,6 +80,11 @@ import {
   pauseUnavailableImports,
   readableImportSource,
 } from '#src/integrations/import-sources.js';
+import {
+  isSoftwareProjectProvider,
+  providerApplicationKey,
+  supportsTeamHistory,
+} from '#src/integrations/provider-descriptors.js';
 import { getProvider } from '#src/integrations/registry.js';
 import type { ResourceAccessContext } from '#src/integrations/resource-access.js';
 import {
@@ -99,6 +103,7 @@ import {
 import { childLogger } from '#src/logger.js';
 import { sendMessage } from '#src/messaging/delivery.js';
 import { ObjectNotFoundError } from '#src/mutation-errors.js';
+import type { CreateObjectInput } from '#src/objects/index.js';
 import { activeWorkspaceCondition } from '#src/platform-admin/runtime.js';
 import { getDocumentsBucket, getS3Client } from '#src/s3/client.js';
 import { deleteObject } from '#src/s3/objects.js';
@@ -371,6 +376,12 @@ export function createIntegrationScope(deps: {
   userId: string;
   ensureMember: (minRole?: TeamRole) => Promise<unknown>;
   requireTeamMember?: (otherUserId: string) => Promise<void>;
+  /** Creates an object as this member inside `tx`, deferring side effects until the outer commit. */
+  createObjectInTransaction: (
+    tx: Db,
+    postCommit: { db: Db; effects: (() => void | Promise<void>)[] },
+    input: CreateObjectInput,
+  ) => Promise<{ id: string }>;
 }) {
   const { db, teamId, userId, ensureMember } = deps;
 
@@ -2136,15 +2147,19 @@ export function createIntegrationScope(deps: {
           })),
         );
       }
-      if (connection.provider === 'github' || connection.provider === 'sentry')
+      if (isSoftwareProjectProvider(connection.provider))
         await linkSelectedSoftwareProjects(
           tx as unknown as Db,
           teamId,
           userId,
           integration.id,
           connection.provider,
-          db,
-          postCommitEffects,
+          (input) =>
+            deps.createObjectInTransaction(
+              tx as unknown as Db,
+              { db, effects: postCommitEffects },
+              input,
+            ),
         );
       if (connection.provider === 'granola') {
         const activatedAt = Date.now();
@@ -2315,15 +2330,19 @@ export function createIntegrationScope(deps: {
           })),
         );
       }
-      if (integration.provider === 'github' || integration.provider === 'sentry')
+      if (isSoftwareProjectProvider(integration.provider))
         await linkSelectedSoftwareProjects(
           tx as unknown as Db,
           teamId,
           userId,
           integrationId,
           integration.provider,
-          db,
-          postCommitEffects,
+          (input) =>
+            deps.createObjectInTransaction(
+              tx as unknown as Db,
+              { db, effects: postCommitEffects },
+              input,
+            ),
         );
       await pauseUnavailableImports(
         tx,
@@ -2838,40 +2857,6 @@ export function createIntegrationScope(deps: {
   };
 }
 
-function configuredBudgetAppKey(value: string | undefined): string | undefined {
-  const trimmed = value?.trim() ?? '';
-  if (trimmed.length === 0) return undefined;
-  return trimmed;
-}
-
-export function providerBudgetAppKey(provider: NativeProviderId): string {
-  const env = getEnv();
-  switch (provider) {
-    case 'granola':
-      return 'granola';
-    case 'notion':
-      return configuredBudgetAppKey(env.NOTION_CLIENT_ID) ?? 'notion';
-    case 'hubspot':
-      return configuredBudgetAppKey(env.HUBSPOT_CLIENT_ID) ?? 'hubspot';
-    case 'github':
-      return (
-        configuredBudgetAppKey(env.GITHUB_APP_ID) ??
-        configuredBudgetAppKey(env.GITHUB_APP_CLIENT_ID) ??
-        'github'
-      );
-    case 'monday':
-      return configuredBudgetAppKey(env.MONDAY_CLIENT_ID) ?? 'monday';
-    case 'google_drive':
-      return configuredBudgetAppKey(env.GOOGLE_CLIENT_ID) ?? 'google_drive';
-    case 'linear':
-      return configuredBudgetAppKey(env.LINEAR_CLIENT_ID) ?? 'linear';
-    case 'slack':
-      return configuredBudgetAppKey(env.SLACK_CLIENT_ID) ?? 'slack';
-    case 'sentry':
-      return configuredBudgetAppKey(env.SENTRY_INTEGRATION_CLIENT_ID) ?? 'sentry';
-  }
-}
-
 export function providerBudgetKeyForIntegration(
   integration: Pick<IntegrationRow, 'provider' | 'externalAccountId'>,
   scope = 'requests',
@@ -2880,7 +2865,7 @@ export function providerBudgetKeyForIntegration(
   if (integration.provider === 'mcp' || !externalAccountId) return null;
   return {
     provider: integration.provider,
-    appKey: providerBudgetAppKey(integration.provider),
+    appKey: providerApplicationKey(integration.provider, getEnv()),
     externalAccountId,
     scope,
   };
@@ -3510,7 +3495,7 @@ async function notifyHealthPauseOwnerOnce(
         to: recipient.email,
         teamName: teamRow?.name ?? 'Timeline',
         summary,
-        actionUrl: `${process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? 'https://thetimeline.cc'}/app/connections/sources`,
+        actionUrl: appUrl('/app/connections/sources'),
       },
       {
         db,
@@ -4085,7 +4070,7 @@ async function emailConnectionAttentionActors(
     .select({ id: users.id, email: users.email })
     .from(users)
     .where(inArray(users.id, recipientIds));
-  const actionUrl = `${process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? 'https://thetimeline.cc'}/app/connections/sources`;
+  const actionUrl = appUrl('/app/connections/sources');
   const results = await Promise.all(
     recipients.map((recipient) =>
       sendMessage(

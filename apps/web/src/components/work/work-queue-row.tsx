@@ -19,9 +19,8 @@ import { displayText } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
 import { isoTimestamp, toDateOrNull } from '@/lib/iso-timestamp';
 import { notifyAction } from '@/lib/notify';
-import { statusOptionsForType } from '@/lib/object-status-options';
+import { displayStatusForType, statusOptionsForType } from '@/lib/object-status-options';
 import { statusLabel } from '@/lib/status-labels';
-import { TASK_STATUS_COLUMNS, taskDisplayStatus } from '@/lib/task-statuses';
 import {
   reasonLabel,
   reasonTone,
@@ -198,11 +197,8 @@ function workQueueRowValues(
   const priority =
     overlays.priority === undefined ? item.priority : (overlays.priority as number | null);
   const assignee = members.find((member) => member.id === assigneeUserId);
-  const displayStatus = item.objectType === 'task' ? taskDisplayStatus(status) : status;
-  const statusOptions =
-    item.objectType === 'task'
-      ? uniqueStatuses([...TASK_STATUS_COLUMNS, displayStatus])
-      : statusOptionsForType(item.objectType ?? '', status);
+  const displayStatus = displayStatusForType(item.objectType ?? '', status);
+  const statusOptions = statusOptionsForType(item.objectType ?? '', status);
   const contextReasons = item.reasons.filter(
     (reason) =>
       reason !== 'overdue' &&
@@ -389,10 +385,6 @@ function capitalize(value: string): string {
 
 function serializeValue(value: EditableValue): string | number | null {
   return value instanceof Date ? value.toISOString() : value;
-}
-
-function uniqueStatuses(values: string[]): string[] {
-  return Array.from(new Set(values.filter(Boolean)));
 }
 
 function sameValue(left: EditableValue, right: EditableValue): boolean {

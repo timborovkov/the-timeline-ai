@@ -1,8 +1,9 @@
+import { artifactRefSchema } from '@timeline/shared/artifact-ref-schema';
 import type { ArtifactRef } from '@timeline/shared/citation';
 import type { TeamScope } from '@timeline/shared/team-scope';
 import { z } from 'zod';
 
-import { artifactRefSchema, hydrateArtifactPreview } from '@/lib/artifact-preview';
+import { hydrateArtifactPreview } from '@/lib/artifact-preview';
 
 export const handoffBodySchema = z.object({
   project: z.string(),

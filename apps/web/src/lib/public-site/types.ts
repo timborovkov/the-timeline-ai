@@ -33,12 +33,12 @@ export const PUBLIC_LLM_SECTIONS = [
   'companion',
 ] as const;
 
-export type PublicDocumentKind = (typeof PUBLIC_DOCUMENT_KINDS)[number];
+type PublicDocumentKind = (typeof PUBLIC_DOCUMENT_KINDS)[number];
 export type NativeIngestionProvider = (typeof NATIVE_INGESTION_PROVIDERS)[number];
 export type PublicLlmsSection = (typeof PUBLIC_LLM_SECTIONS)[number];
 export type PublicCanonicalPath = '/' | `/${string}`;
 export type PublicIsoDate = `${number}-${number}-${number}`;
-export type PublicIndexability = 'index' | 'noindex';
+type PublicIndexability = 'index' | 'noindex';
 
 export type PublicCapabilityState =
   | { kind: 'current-product' }
@@ -59,7 +59,7 @@ export interface PublicLlmsContentSection {
   codeBlock?: { content: string; language?: string };
 }
 
-export interface PublicLlmsContent {
+interface PublicLlmsContent {
   section: PublicLlmsSection;
   order: number;
   label?: string;
@@ -67,6 +67,10 @@ export interface PublicLlmsContent {
   summary: string;
   fullSummary?: string;
   sections?: readonly PublicLlmsContentSection[];
+  /** llms.txt lists pricing, trust, support and legal pages apart from the product pages. */
+  listing?: 'reference';
+  /** llms-full.txt reproduces the whole page under product capabilities. */
+  expandInFull?: boolean;
 }
 
 export type PublicStructuredDataInput =
@@ -95,9 +99,22 @@ export type PublicStructuredDataInput =
       }[];
     };
 
-export interface PublicSitemapSettings {
+interface PublicSitemapSettings {
   changeFrequency: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never';
   priority: number;
+}
+
+/**
+ * The Open Graph card for an HTML document. Unset fields derive from the
+ * document: id from its path, title from its title, alt from label and title.
+ */
+export interface PublicSocialCardContent {
+  label: string;
+  id?: string;
+  title?: string;
+  alt?: string;
+  steps?: readonly [string, string, string];
+  markers?: readonly [string, string, string];
 }
 
 export interface PublicDocument {
@@ -111,6 +128,7 @@ export interface PublicDocument {
   sitemap: false | PublicSitemapSettings;
   structuredData: readonly PublicStructuredDataInput[];
   llms: false | PublicLlmsContent;
+  socialCard: false | PublicSocialCardContent;
 }
 
 export interface PublicDocumentSource {
@@ -121,6 +139,7 @@ export interface PublicDocumentSource {
 export interface PublicDocumentRegistry {
   all(): readonly PublicDocument[];
   get(canonicalPath: PublicCanonicalPath): PublicDocument | undefined;
+  require(canonicalPath: PublicCanonicalPath): PublicDocument;
   forSitemap(): readonly PublicDocument[];
   forLlms(section: PublicLlmsSection): readonly PublicDocument[];
 }

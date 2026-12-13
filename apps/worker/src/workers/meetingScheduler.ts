@@ -20,7 +20,7 @@ import {
   activeWorkspaceCondition,
   principalIsActive,
 } from '@timeline/shared/platform-admin/runtime';
-import { Worker, type Job } from 'bullmq';
+import type { Worker } from 'bullmq';
 import {
   and,
   asc,
@@ -37,8 +37,8 @@ import {
   sql,
 } from 'drizzle-orm';
 
+import { startQueueWorker } from '#src/job-runner.js';
 import { captureWorkerException } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
 
 const log = childLogger('worker:meeting-scheduler');
 const PSEUDO_USER = NIL_UUID;
@@ -379,19 +379,9 @@ export async function processMeetingSchedulerTick(deps: MeetingSchedulerDeps): P
 export function startMeetingSchedulerWorker(
   deps: MeetingSchedulerDeps,
 ): Worker<queue.MeetingSchedulerJobData> {
-  const worker = new Worker<queue.MeetingSchedulerJobData>(
-    queue.QUEUE_NAMES.meetingScheduler,
-    guardWorkerProcessor(deps.db, async (_job: Job<queue.MeetingSchedulerJobData>) =>
-      processMeetingSchedulerTick(deps),
-    ),
-    { connection: queue.getRedisConnection() },
-  );
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'meeting_scheduler_failed');
-    captureWorkerException(err, {
-      jobName: job?.name,
-      queueName: queue.QUEUE_NAMES.meetingScheduler,
-    });
+  return startQueueWorker<queue.MeetingSchedulerJobData, unknown>({
+    queue: queue.QUEUE_NAMES.meetingScheduler,
+    db: deps.db,
+    process: () => processMeetingSchedulerTick(deps),
   });
-  return worker;
 }

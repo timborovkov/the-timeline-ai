@@ -10,7 +10,7 @@ import {
 } from '@timeline/shared/citation';
 import { truncateFilenameMiddle } from '@timeline/shared/documents/presentation';
 import type * as objects from '@timeline/shared/objects/types';
-import { dateOnlyDueDateKey, localDateFromInstant, presentDueDate } from '@timeline/shared/time';
+import { localDateFromInstant, presentDueDate } from '@timeline/shared/time';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -19,7 +19,6 @@ import {
   type ReactNode,
   type RefObject,
   type SyntheticEvent,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useReducer,
@@ -94,24 +93,24 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions';
 import { ShowMoreList } from '@/components/ui/show-more-list';
 import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useSaveIndicator } from '@/hooks/use-save-indicator';
 import { readJson } from '@/lib/api-response';
-import {
-  displayText,
-  formatDisplayDate,
-  formatDisplayDateTime,
-  parseDisplayDate,
-} from '@/lib/display-dates';
+import { displayText, formatDisplayDate } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
+import { capitalizeLabel } from '@/lib/humanize';
 import { notifyAction } from '@/lib/notify';
-import { formatTaskCategoryChangeValue } from '@/lib/object-change-format';
-import { statusOptionsForType } from '@/lib/object-status-options';
+import {
+  changeFieldLabel,
+  formatChangeValue,
+  normalizeAliases,
+  parseAliases,
+} from '@/lib/object-change-format';
+import { displayStatusForType, statusOptionsForType } from '@/lib/object-status-options';
 import { displayObjectTitle } from '@/lib/object-title';
 import { queryKeys } from '@/lib/query-keys';
-import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
+import { formatDisplayNumber } from '@/lib/regional-format';
 import { relationshipDisplayLabel } from '@/lib/relationship-display-label';
 import { statusLabel } from '@/lib/status-labels';
-import { TASK_STATUS_COLUMNS, taskDisplayStatus } from '@/lib/task-statuses';
-import type { SaveState } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 
 const relationshipOptions = [
@@ -154,7 +153,6 @@ interface ObjectDetailUiState {
   aliasesDraft: string;
   stageDraft: string;
   dueDraft: string;
-  saveState: SaveState;
   savingCount: number;
   error: string | null;
   noteBody: string;
@@ -224,10 +222,6 @@ function objectFieldLabel(field: EditableField): string {
   return field;
 }
 
-function capitalizeLabel(value: string): string {
-  return value.slice(0, 1).toUpperCase() + value.slice(1);
-}
-
 function serializeEditableValue(value: EditableValue): string | number | readonly string[] | null {
   return value instanceof Date ? value.toISOString() : value;
 }
@@ -276,7 +270,6 @@ function initObjectDetailUiState(detail: ObjectDetail, timezone: string): Object
     aliasesDraft: detail.aliases.join(', '),
     stageDraft: detail.stage ?? '',
     dueDraft: toLocalInputValue(detail.dueAt, timezone),
-    saveState: 'idle',
     savingCount: 0,
     error: null,
     noteBody: '',
@@ -375,7 +368,6 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
       aliasesDraft,
       stageDraft,
       dueDraft,
-      saveState,
       savingCount,
       error,
       noteBody,
@@ -402,7 +394,7 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
     () => applyObjectDetailLocalState(localDetail, localDetailState),
     [localDetail, localDetailState],
   );
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { saveState, markSaving, markSettled } = useSaveIndicator();
   const localDetailRef = useRef(detail);
   const serverDetailRef = useRef(detail);
   const queuedFieldValuesRef = useRef<Record<EditableField, EditableValue | undefined>>({
@@ -479,12 +471,6 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
   });
   const visibleLinkResults = visibleObjectSearchResultsForQuery(linkResultsData, trimmedLinkQuery);
 
-  useEffect(() => {
-    return () => {
-      if (savedTimer.current) clearTimeout(savedTimer.current);
-    };
-  }, []);
-
   function applyFieldLocally(field: EditableField, value: EditableValue): void {
     updateLocalDetail((current) => ({
       ...current,
@@ -526,8 +512,7 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
   ): void {
     savingFieldsRef.current[field] += 1;
     if (isDraftField(field)) savingDraftsRef.current[field] += 1;
-    if (savedTimer.current) clearTimeout(savedTimer.current);
-    dispatchObjectUi({ saveState: 'saving' });
+    markSaving();
     if (savingCountRef.current === 0 && !options.preserveBatchFailure) {
       batchHadFailureRef.current = false;
     }
@@ -610,14 +595,7 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
 
     dispatchObjectUi({ savingCount: savingCountRef.current });
     if (savingCountRef.current === 0) {
-      if (batchHadFailureRef.current) {
-        dispatchObjectUi({ saveState: 'idle' });
-      } else {
-        dispatchObjectUi({ saveState: 'saved' });
-        savedTimer.current = setTimeout(() => {
-          dispatchObjectUi({ saveState: 'idle' });
-        }, 1600);
-      }
+      markSettled(!batchHadFailureRef.current);
     }
   }
 
@@ -2231,11 +2209,8 @@ function ConnectedTaskRow({
   const [overlays, setOverlays] = useState<ConnectedTaskRowOverlays>({});
   const [saving, setSaving] = useState<keyof ConnectedTaskRowOverlays | null>(null);
   const status = overlays.status ?? task.status;
-  const displayStatus = task.type === 'task' ? taskDisplayStatus(status) : status;
-  const statusOptions =
-    task.type === 'task'
-      ? uniqueConnectedStatuses([...TASK_STATUS_COLUMNS, displayStatus])
-      : statusOptionsForType(task.type, status);
+  const displayStatus = displayStatusForType(task.type, status);
+  const statusOptions = statusOptionsForType(task.type, status);
   const assigneeUserId =
     overlays.assigneeUserId === undefined ? (task.assigneeUserId ?? null) : overlays.assigneeUserId;
   const assignee = members.find((member) => member.id === assigneeUserId);
@@ -2473,10 +2448,6 @@ function ConnectedTaskComposer({
   );
 }
 
-function uniqueConnectedStatuses(values: readonly string[]): string[] {
-  return Array.from(new Set(values.filter(Boolean)));
-}
-
 function sameConnectedValue(left: string | Date | null, right: string | Date | null): boolean {
   if (left instanceof Date || right instanceof Date) {
     return toDateOrNull(left)?.getTime() === toDateOrNull(right)?.getTime();
@@ -2575,7 +2546,6 @@ function ConnectedObjectList({
                       kind: relationship.kind,
                       sourceType,
                       otherType: object.type,
-                      direction: relationship.direction,
                     })}`
                   : ''}
               </span>
@@ -2832,7 +2802,6 @@ function ObjectRelationshipsSection({
                     kind: relationship.kind,
                     sourceType,
                     otherType: relationship.otherType,
-                    direction: relationship.direction,
                   })}{' '}
                   · {statusLabel(relationship.otherType)}
                 </span>
@@ -2923,8 +2892,8 @@ function ObjectRecentChangeItem({
         </span>
       </div>
       <div className={`mt-0.5 break-words ${DETAIL_META_CLASS}`}>
-        {formatValue(change.previousValue, change.field, region)} →{' '}
-        {formatValue(change.newValue, change.field, region)}
+        {formatChangeValue(change.previousValue, change.field, region)} →{' '}
+        {formatChangeValue(change.newValue, change.field, region)}
       </div>
       <div className={`mt-0.5 flex items-center justify-between ${DETAIL_META_CLASS}`}>
         <span>
@@ -3008,78 +2977,4 @@ function toDateOrNull(value: unknown): Date | null {
 function toLocalInputValue(value: unknown, timezone: string): string {
   const d = toDateOrNull(value);
   return d ? (presentDueDate(d, { timezone }).dateKey ?? '') : '';
-}
-
-function formatValue(value: unknown, field: string, region: RegionalFormat): string {
-  const category = formatTaskCategoryChangeValue(field, value);
-  if (category !== null) return category;
-  if (value === null || value === undefined) return '∅';
-  if (field === 'dueAt' && (typeof value === 'string' || value instanceof Date)) {
-    const source = typeof value === 'string' ? value : parseDisplayDate(value)?.toISOString();
-    const day = source && dateOnlyDueDateKey(source);
-    return day ? formatDisplayDate(day, region) : formatDisplayDateTime(value, region);
-  }
-  if (typeof value === 'string') {
-    return field === 'plannedDate' ? formatDisplayDate(value, region) : displayText(value, region);
-  }
-  if (Array.isArray(value)) return value.map((item) => formatValue(item, field, region)).join(', ');
-  if (value instanceof Date) return formatDisplayDateTime(value, region);
-  if (typeof value === 'object') return summarizeObjectValue(value as Record<string, unknown>);
-  if (typeof value === 'number')
-    return formatDisplayNumber(value, region.locale, { maximumSignificantDigits: 21 });
-  if (typeof value === 'boolean' || typeof value === 'bigint') return String(value);
-  return 'updated';
-}
-
-function changeFieldLabel(field: string): string {
-  const labels: Record<string, string> = {
-    __create__: 'Created',
-    __archive__: 'Archived',
-    __merge__: 'Merge',
-    __merged_from__: 'Merged from',
-    canonicalName: 'Name',
-    aliases: 'Aliases',
-    dueAt: 'Due date',
-    plannedDate: 'Planned date',
-    taskCategory: 'Category',
-    ownerUserId: 'Owner',
-    assigneeUserId: 'Assignee',
-  };
-  return labels[field] ?? field.replace(/([a-z])([A-Z])/g, '$1 $2');
-}
-
-function parseAliases(value: string, canonicalName: string): string[] {
-  const seen = new Set<string>();
-  const canonical = canonicalName.trim().toLocaleLowerCase();
-  return value
-    .split(/[,\n]/)
-    .map((alias) => alias.trim())
-    .filter((alias) => {
-      if (!alias || alias.toLocaleLowerCase() === canonical) return false;
-      const key = alias.toLocaleLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-}
-
-function normalizeAliases(value: unknown): string[] {
-  if (Array.isArray(value)) {
-    return value.flatMap((item) => (typeof item === 'string' && item.trim() ? [item.trim()] : []));
-  }
-  if (typeof value === 'string') return parseAliases(value, '');
-  return [];
-}
-
-function summarizeObjectValue(value: Record<string, unknown>): string {
-  const name = typeof value.canonicalName === 'string' ? value.canonicalName : null;
-  const type = typeof value.type === 'string' ? value.type : null;
-  if (name && type) return `${displayText(name)} (${displayText(type)})`;
-  if (name) return displayText(name);
-  const aliases = normalizeAliases(value.aliases);
-  if (aliases.length > 0)
-    return `aliases: ${aliases.map((alias) => displayText(alias)).join(', ')}`;
-  const mergedIds = Array.isArray(value.merged_entity_ids) ? value.merged_entity_ids.length : 0;
-  if (mergedIds > 0) return `${mergedIds} merged object${mergedIds === 1 ? '' : 's'}`;
-  return 'updated details';
 }

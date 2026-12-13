@@ -374,6 +374,9 @@
   "apps/web/src/app/app/connect-agent/skill/route.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/app/app/connections/connection-attention.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/app/connections/connection-directory.test.ts": {
     "group": "unit"
   },
@@ -483,7 +486,7 @@
     "group": "dom"
   },
   "apps/web/src/app/app/team/integrations/page.test.tsx": {
-    "group": "dom"
+    "group": "unit"
   },
   "apps/web/src/app/app/team/integrations/route-states.test.tsx": {
     "group": "dom"
@@ -548,9 +551,6 @@
   "apps/web/src/app/help/support/page.test.tsx": {
     "group": "unit"
   },
-  "apps/web/src/app/integrations/mcp/route.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/app/integrations/route.test.tsx": {
     "group": "dom"
   },
@@ -608,9 +608,6 @@
   "apps/web/src/app/sitemap.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/app/solutions/redirects.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/app/terms/page.test.tsx": {
     "group": "unit"
   },
@@ -644,19 +641,19 @@
   "apps/web/src/components/auth-form.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/billing-benefits-summary.test.tsx": {
+  "apps/web/src/components/billing/billing-benefits-summary.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/billing-checkout-status.test.tsx": {
+  "apps/web/src/components/billing/billing-checkout-status.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/billing-comp-notice.test.tsx": {
+  "apps/web/src/components/billing/billing-comp-notice.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/billing-settings-panel.test.tsx": {
+  "apps/web/src/components/billing/billing-settings-panel.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/billing-usage-summary.test.tsx": {
+  "apps/web/src/components/billing/billing-usage-summary.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/boards/board-add-item-form.test.tsx": {
@@ -675,12 +672,6 @@
     "group": "dom"
   },
   "apps/web/src/components/boards/curated-kanban-board.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/boards/curated-kanban-state.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/components/boards/object-text-filter.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/breadcrumb.test.tsx": {
@@ -717,9 +708,6 @@
     "group": "dom"
   },
   "apps/web/src/components/chat/tool-step.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/coachmark.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/collections/collections.test.tsx": {
@@ -800,9 +788,6 @@
   "apps/web/src/components/global-search-palette.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/google-button.test.tsx": {
-    "group": "dom"
-  },
   "apps/web/src/components/help/support-form.test.tsx": {
     "group": "dom"
   },
@@ -858,9 +843,6 @@
     "group": "dom"
   },
   "apps/web/src/components/integrations/connected.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/components/integrations/mcp-share.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/integrations/provider-connections.test.tsx": {
@@ -938,7 +920,7 @@
   "apps/web/src/components/marketing/integrations/connector-public-documents.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/components/marketing/integrations/connector-seo.test.ts": {
+  "apps/web/src/components/marketing/integrations/connector-structured-data.test.ts": {
     "group": "unit"
   },
   "apps/web/src/components/marketing/integrations/works-with-content.test.ts": {
@@ -973,6 +955,9 @@
   },
   "apps/web/src/components/nav-items.test.ts": {
     "group": "unit"
+  },
+  "apps/web/src/components/oauth-buttons.test.tsx": {
+    "group": "dom"
   },
   "apps/web/src/components/oauth-consent-form.test.tsx": {
     "group": "dom"
@@ -1034,7 +1019,7 @@
   "apps/web/src/components/password-recovery-form.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-value-nudge.test.tsx": {
+  "apps/web/src/components/team/team-value-nudge.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/plan-intent-prompt.test.tsx": {
@@ -1109,22 +1094,22 @@
   "apps/web/src/components/tasks/task-view-toggle.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-forms.test.tsx": {
+  "apps/web/src/components/team/team-forms.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-member-actions.test.tsx": {
+  "apps/web/src/components/team/team-member-actions.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-members-settings.test.tsx": {
+  "apps/web/src/components/team/team-members-settings.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-setup-checklist-chip.test.tsx": {
+  "apps/web/src/components/team/team-setup-checklist-chip.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-support-metadata.test.tsx": {
+  "apps/web/src/components/team/team-support-metadata.test.tsx": {
     "group": "dom"
   },
-  "apps/web/src/components/team-switcher.test.tsx": {
+  "apps/web/src/components/team/team-switcher.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/components/technical-details.test.tsx": {
@@ -1176,9 +1161,6 @@
     "group": "dom"
   },
   "apps/web/src/components/work/work-queue-row.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/hooks/use-project-search.test.tsx": {
     "group": "dom"
   },
   "apps/web/src/lib/active-team-cookie-migration.test.ts": {
@@ -1233,9 +1215,6 @@
   "apps/web/src/lib/chat-session-list.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/lib/chat-tool-selection.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/lib/chat-view.test.ts": {
     "group": "unit"
   },
@@ -1252,9 +1231,6 @@
     "group": "unit"
   },
   "apps/web/src/lib/connections.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/lib/default-team.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/display-dates.test.ts": {
@@ -1278,6 +1254,12 @@
   "apps/web/src/lib/first-run-status.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/first-run-visit.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/offset-page.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/onboarding-connectors.test.ts": {
     "group": "unit"
   },
@@ -1294,9 +1276,6 @@
     "group": "unit"
   },
   "apps/web/src/lib/google-drive-limited-use.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/lib/handoff-provenance.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/help-content.test.ts": {
@@ -1350,6 +1329,9 @@
   "apps/web/src/lib/notify.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/object-change-format.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/object-filter.test.ts": {
     "group": "unit"
   },
@@ -1377,9 +1359,6 @@
   "apps/web/src/lib/plan-intent-prompt.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/lib/processing-health.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/lib/project-filter-options.test.ts": {
     "group": "unit"
   },
@@ -1405,6 +1384,9 @@
   "apps/web/src/lib/public-metadata.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/public-pricing.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/public-social-cards.test.ts": {
     "group": "unit"
   },
@@ -1413,6 +1395,9 @@
   },
   "apps/web/src/lib/public-session.test.tsx": {
     "group": "dom"
+  },
+  "apps/web/src/lib/public-site/markdown-twin-paths.test.ts": {
+    "group": "unit"
   },
   "apps/web/src/lib/public-site/markdown.test.ts": {
     "group": "unit"
@@ -1423,6 +1408,9 @@
   "apps/web/src/lib/public-site/registry.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/public-site/redirects.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/public-site/structured-data.test.ts": {
     "group": "unit"
   },
@@ -1430,9 +1418,6 @@
     "group": "unit"
   },
   "apps/web/src/lib/pwa-splash.test.ts": {
-    "group": "unit"
-  },
-  "apps/web/src/lib/reconcile-jobs.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/request-body.test.ts": {
@@ -1495,9 +1480,6 @@
   "apps/web/src/lib/team-rename.test.ts": {
     "group": "unit"
   },
-  "apps/web/src/lib/telegram-bot-provision.test.ts": {
-    "group": "unit"
-  },
   "apps/web/src/lib/timeline-controls.test.ts": {
     "group": "unit"
   },
@@ -1512,12 +1494,6 @@
   },
   "apps/web/src/lib/turnstile.test.ts": {
     "group": "unit"
-  },
-  "apps/web/src/lib/use-hydrated.test.tsx": {
-    "group": "dom"
-  },
-  "apps/web/src/lib/use-onboarding-checklist-query.test.tsx": {
-    "group": "dom"
   },
   "apps/web/src/lib/ux-errors.test.ts": {
     "group": "unit"
@@ -1546,9 +1522,6 @@
   "apps/web/src/sentry.shared.test.ts": {
     "group": "unit"
   },
-  "apps/worker/src/billing-context.test.ts": {
-    "group": "unit"
-  },
   "apps/worker/src/document-ingestion/daytona.test.ts": {
     "group": "unit"
   },
@@ -1564,7 +1537,7 @@
   "apps/worker/src/document-ingestion/types.test.ts": {
     "group": "unit"
   },
-  "apps/worker/src/job-delay.test.ts": {
+  "apps/worker/src/job-runner.test.ts": {
     "group": "unit"
   },
   "apps/worker/src/monitoring.test.ts": {
@@ -1615,7 +1588,7 @@
   "apps/worker/src/transcription-eval/openrouter.test.ts": {
     "group": "unit"
   },
-  "apps/worker/src/platform-worker.test.ts": {
+  "apps/worker/src/job-runner-guard.test.ts": {
     "group": "integration"
   },
   "apps/worker/src/worker-lifecycle.test.ts": {
@@ -1682,6 +1655,9 @@
     "group": "integration",
     "isolation": "batch",
     "batchSize": 20
+  },
+  "apps/worker/src/workers/taskCategory.billing.test.ts": {
+    "group": "unit"
   },
   "apps/worker/src/workers/taskCategory.test.ts": {
     "group": "unit"
@@ -1900,6 +1876,9 @@
   "packages/shared/src/crypto/secrets.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/crypto/hmac.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/documents/object-key.test.ts": {
     "group": "unit"
   },
@@ -1948,14 +1927,14 @@
   "packages/shared/src/evidence-pack/index.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/extract/lookup.test.ts": {
+    "group": "integration"
+  },
   "packages/shared/src/extract/noise.test.ts": {
     "group": "unit"
   },
   "packages/shared/src/extract/prompt.test.ts": {
     "group": "unit"
-  },
-  "packages/shared/src/extract/resolve.test.ts": {
-    "group": "integration"
   },
   "packages/shared/src/extract/schema.test.ts": {
     "group": "unit"
@@ -2052,6 +2031,9 @@
   "packages/shared/src/integrations/providers/hubspot.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/integrations/providers/hubspot-app-manifest.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/integrations/providers/linear.test.ts": {
     "group": "unit"
   },
@@ -2089,6 +2071,15 @@
   },
   "packages/shared/src/integrations/webhooks.test.ts": {
     "group": "integration"
+  },
+  "packages/shared/src/integrations/webhook-signatures.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/integrations/oauth-tokens.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/raw-events/enrichment-enqueue.test.ts": {
+    "group": "unit"
   },
   "packages/shared/src/job-recovery/index.test.ts": {
     "group": "integration"
@@ -2230,9 +2221,6 @@
     "group": "integration"
   },
   "packages/shared/src/onboarding/website-scan-job.test.ts": {
-    "group": "unit"
-  },
-  "packages/shared/src/onboarding/website-scan.test.ts": {
     "group": "unit"
   },
   "packages/shared/src/pagination.test.ts": {
@@ -2440,6 +2428,9 @@
   "scripts/e2e-env.test.ts": {
     "group": "script"
   },
+  "scripts/env-file.test.ts": {
+    "group": "script"
+  },
   "scripts/performance/bun-pin.test.ts": {
     "group": "script"
   },
@@ -2572,5 +2563,44 @@
   },
   "apps/web/src/app/api/webhooks/google-calendar/route.test.ts": {
     "group": "integration"
+  },
+  "apps/web/src/lib/object-status-options.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/hooks/use-object-search.test.tsx": {
+    "group": "dom"
+  },
+  "apps/web/src/hooks/use-hydrated.test.tsx": {
+    "group": "dom"
+  },
+  "apps/web/src/hooks/use-onboarding-checklist-query.test.tsx": {
+    "group": "dom"
+  },
+  "apps/web/scripts/telegram-bot-provision.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/app/api/chat/chat-tool-selection.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/app/api/chat/handoff-provenance.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/app/api/health/operations/processing-health.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/app/api/cron/reconcile/reconcile-jobs.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/websites/scan.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/agent/read-serialization.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/platform-admin/identity.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/timeline-captured-files.test.ts": {
+    "group": "unit"
   }
 }

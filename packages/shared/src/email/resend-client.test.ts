@@ -8,9 +8,9 @@ import {
   retrieveInboundEmailMetadata,
   ResendError,
   retryAfterMilliseconds,
-  type EmailFetch,
 } from '#src/email/resend-client.js';
 import { resetEnvForTests } from '#src/env.js';
+import type { FetchRequest } from '#src/http/fetch.js';
 
 const backup = { ...process.env };
 const id = '11111111-1111-4111-8111-111111111111';
@@ -50,7 +50,7 @@ afterEach(() => {
 });
 describe('Resend receiving transport', () => {
   it('retrieves sender metadata without listing or downloading attachments', async () => {
-    const mock: EmailFetch = vi.fn(async () => Response.json(received));
+    const mock: FetchRequest = vi.fn(async () => Response.json(received));
     const email = await retrieveInboundEmailMetadata(id, mock);
     expect(email.from).toBe('ada@example.test');
     expect(email.attachments).toEqual([]);
@@ -85,7 +85,7 @@ describe('Resend receiving transport', () => {
     expect(JSON.stringify(email)).not.toContain('signature=');
   });
   it('enforces the cumulative cap even when content length is absent or understated', async () => {
-    const mock: EmailFetch = async (url) => {
+    const mock: FetchRequest = async (url) => {
       if ((url instanceof Request ? url.url : url.toString()).includes('inbound-cdn'))
         return new Response(
           new ReadableStream({
@@ -108,7 +108,7 @@ describe('Resend receiving transport', () => {
   });
   it('fetches fresh URLs on retry after an expired download fails', async () => {
     let pass = 0;
-    const mock: EmailFetch = async (url) => {
+    const mock: FetchRequest = async (url) => {
       if ((url instanceof Request ? url.url : url.toString()).includes('inbound-cdn'))
         return pass === 1 ? new Response('', { status: 403 }) : new Response('data');
       if ((url instanceof Request ? url.url : url.toString()).includes('/attachments')) {
@@ -124,7 +124,7 @@ describe('Resend receiving transport', () => {
     expect(pass).toBe(2);
   });
   it('rejects unsafe URLs and never follows redirects', async () => {
-    const mock: EmailFetch = async (url) =>
+    const mock: FetchRequest = async (url) =>
       (url instanceof Request ? url.url : url.toString()).includes('/attachments')
         ? Response.json({
             data: [{ ...attachment, download_url: 'http://169.254.169.254/latest/meta-data' }],

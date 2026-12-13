@@ -747,6 +747,13 @@ async function openProviderDetails(page: Page, label: string): Promise<Locator> 
   return dialog;
 }
 
+// Team sync starts collapsed unless new shared sources are waiting for review.
+async function openTeamSync(panel: Locator): Promise<void> {
+  const section = panel.locator('details:has(> summary h3:text-is("Team sync"))');
+  if ((await section.getAttribute('open')) === null) await section.locator('summary').click();
+  await expect(section).toHaveAttribute('open', '');
+}
+
 test('Slack settings page renders seeded workspace status for members', async ({ page }) => {
   await seedSlackSettingsState();
   await signIn(page, e2eUsers.member.email);
@@ -930,7 +937,7 @@ test.describe.serial('integrations health states', () => {
     await page.goto('/app/connections');
 
     await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
-    await expect(page.getByText('1 webhook subscription degraded')).toBeVisible();
+    await expect(page.getByText('1 degraded webhook subscription')).toBeVisible();
     await expect(page.getByText('integration items need attention')).toHaveCount(0);
 
     const githubPanel = await openProviderDetails(page, 'GitHub');
@@ -963,12 +970,13 @@ test.describe.serial('integrations health states', () => {
     await signIn(page, e2eUsers.owner.email);
     await page.goto('/app/connections');
 
-    await expect(page.getByText('1 webhook subscription degraded')).toBeVisible();
+    await expect(page.getByText('1 degraded webhook subscription')).toBeVisible();
     const chatLauncher = page.getByLabel('Open floating agent chat');
     await expect(chatLauncher).toBeVisible();
     await expect(chatLauncher).toHaveAttribute('aria-expanded', 'false');
 
     const githubPanel = await openProviderDetails(page, 'GitHub');
+    await openTeamSync(githubPanel);
     const sourceCard = githubPanel
       .getByText(`${SEED_PREFIX} GitHub connection`, { exact: true })
       .locator('xpath=ancestor::section[1]');
@@ -1041,6 +1049,7 @@ test.describe.serial('integrations source management', () => {
     await page.goto('/app/connections');
 
     const githubPanel = await openProviderDetails(page, 'GitHub');
+    await openTeamSync(githubPanel);
     const firstCard = githubPanel
       .getByText(`${MANAGE_PREFIX} first GitHub connection`, { exact: true })
       .locator('xpath=ancestor::section[1]');
@@ -1060,7 +1069,7 @@ test.describe.serial('integrations source management', () => {
     await expect(firstCard.getByRole('button', { name: 'Save team sync' })).toBeVisible();
 
     await page.goto('/app/connections');
-    await openProviderDetails(page, 'GitHub');
+    await openTeamSync(await openProviderDetails(page, 'GitHub'));
     await expect(history).toHaveValue('7');
     await history.selectOption('730');
     await waitForPost(
@@ -1544,7 +1553,7 @@ test.describe.serial('provider OAuth callback success', () => {
       name: 'GitHub account GitHub - Timeline E2E',
     });
     await expect(accountCard.getByText('GitHub - Timeline E2E')).toBeVisible();
-    await expect(accountCard.getByText(/Personal provider account/)).toBeVisible();
+    await expect(accountCard.getByText(/^Connected /)).toBeVisible();
   });
 });
 

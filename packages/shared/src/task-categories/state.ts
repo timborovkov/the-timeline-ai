@@ -33,7 +33,7 @@ import {
   type TaskCategorySource,
   type TaskCategoryStatus,
 } from '#src/task-categories/types.js';
-import type { TeamScopeCore } from '#src/team-scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
 
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type DbOrTx = Db | DbTx;

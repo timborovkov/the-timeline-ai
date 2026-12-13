@@ -17,11 +17,11 @@ import {
 } from '@/components/objects/object-detail-type';
 import { ShowMoreList } from '@/components/ui/show-more-list';
 import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useObjectSectionQuery } from '@/hooks/use-paginated-queries';
 import { displayText, formatDisplayDateTime } from '@/lib/display-dates';
-import { formatTaskCategoryChangeValue } from '@/lib/object-change-format';
+import { changeFieldLabel, formatTaskCategoryChangeValue } from '@/lib/object-change-format';
 import type { RegionalFormat } from '@/lib/regional-format';
 import { statusLabel } from '@/lib/status-labels';
-import { useObjectSectionQuery } from '@/lib/use-paginated-queries';
 import { cn } from '@/lib/utils';
 
 const SECTION_PREVIEW_COUNT = 3;
@@ -234,20 +234,7 @@ function rawText(value: unknown, fallback = ''): string {
   return fallback;
 }
 
-function changeFieldLabel(field: string): string {
-  const labels: Record<string, string> = {
-    __merge__: 'Merge',
-    __merged_from__: 'Merged from',
-    canonicalName: 'Name',
-    aliases: 'Aliases',
-    dueAt: 'Due date',
-    taskCategory: 'Category',
-    ownerUserId: 'Owner',
-    assigneeUserId: 'Assignee',
-  };
-  return labels[field] ?? field.replace(/([a-z])([A-Z])/g, '$1 $2');
-}
-
+// Due dates follow the workspace time zone here, so the feed names the same day for every viewer.
 function formatChangeValue(field: string, value: unknown, dueRegion: RegionalFormat): string {
   const category = formatTaskCategoryChangeValue(field, value);
   if (category !== null) return category;

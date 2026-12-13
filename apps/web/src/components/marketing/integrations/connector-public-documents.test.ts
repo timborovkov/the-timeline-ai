@@ -7,9 +7,8 @@ import {
   CONNECTOR_PUBLIC_DOCUMENTS,
   INTEGRATION_DIRECTORY_DOCUMENT,
   INTEGRATION_DIRECTORY_REVIEW_DATE,
-  findConnectorPublicDocument,
 } from '@/components/marketing/integrations/connector-public-documents';
-import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 describe('connector public documents', () => {
   it('contributes the directory and seven native connector routes to public discovery', () => {
     expect(CONNECTOR_PUBLIC_DOCUMENTS.documents.map((document) => document.canonicalPath)).toEqual([
@@ -43,7 +42,7 @@ describe('connector public documents', () => {
 
   it('derives metadata, capability, structured data, and LLM content from connector truth', () => {
     for (const connector of CONNECTORS) {
-      const document = findConnectorPublicDocument(connector);
+      const document = PUBLIC_DOCUMENT_REGISTRY.require(`/integrations/${connector.slug}`);
       expect(document.title).toBe(connector.seoTitle);
       expect(document.description).toBe(connector.seoDescription);
       expect(document.dates.reviewed).toBe(connector.lastReviewed);

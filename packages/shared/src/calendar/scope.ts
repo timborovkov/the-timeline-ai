@@ -44,14 +44,13 @@ import {
   refreshLinkArtifactsForRawEvent,
   reconcileLinkArtifactsForRawEvent,
 } from '#src/conversational/link-artifacts.js';
-import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
 import { displayObjectTitle } from '#src/objects/types.js';
 import { principalIsActive } from '#src/platform-admin/runtime.js';
-import { getQdrantClient } from '#src/qdrant/client.js';
-import { buildPointId } from '#src/qdrant/point-id.js';
+import { deleteSourcePoints } from '#src/qdrant/source-points.js';
 import { enqueueCalendarEventEmbedJob } from '#src/queue/queues.js';
-import { assertValidTimezone } from '#src/time/index.js';
+import { escapeLike } from '#src/sql-like.js';
+import { timezoneOrUtc } from '#src/time/index.js';
 import { validateVisibilityUserIds } from '#src/visibility.js';
 
 type CalendarEventSource = 'internal' | 'google' | 'caldav';
@@ -263,10 +262,6 @@ function sqlAllDayOverlap(timed: SQL, allDay: SQL): SQL {
   return sql`(CASE WHEN ${calendarEvents.allDay} THEN ${allDay} ELSE ${timed} END)`;
 }
 
-function escapeSqlLike(value: string): string {
-  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
-}
-
 function uniqueIds(ids: string[]): string[] {
   return [...new Set(ids)];
 }
@@ -365,18 +360,7 @@ function mergeMetadata(
 
 async function deleteCalendarEventPoints(teamId: string, eventId: string): Promise<void> {
   try {
-    const client = getQdrantClient();
-    const activeModel = TIMELINE_MODELS.embedding.id;
-    const models = uniqueIds([activeModel, 'openai/text-embedding-3-small']);
-    for (const model of models) {
-      await client.deletePointsForSource({
-        teamId,
-        scope: 'calendar_event',
-        sourceId: eventId,
-        model,
-      });
-    }
-    await client.deletePoints(models.map((m) => buildPointId('calendar_event', eventId, m)));
+    await deleteSourcePoints(teamId, [{ scope: 'calendar_event', sourceId: eventId }]);
   } catch {
     // Calendar deletion should not fail just because semantic search cleanup
     // is temporarily unavailable. The embed coverage/reembed scripts can
@@ -991,7 +975,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
       }
       const search = opts.search?.trim();
       if (search) {
-        const needle = `%${escapeSqlLike(search.toLowerCase())}%`;
+        const needle = `%${escapeLike(search.toLowerCase())}%`;
         conditions.push(sql`lower(
           CASE
             WHEN ${calendarEvents.visibility} = 'private'
@@ -2030,7 +2014,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
         insertValues.defaultVisibility = patch.defaultVisibility;
       }
       if (patch.defaultTimezone !== undefined) {
-        if (assertValidTimezone(patch.defaultTimezone) !== patch.defaultTimezone) {
+        if (timezoneOrUtc(patch.defaultTimezone) !== patch.defaultTimezone) {
           throw new Error(`Invalid calendar timezone: ${patch.defaultTimezone}`);
         }
         insertValues.defaultTimezone = patch.defaultTimezone;

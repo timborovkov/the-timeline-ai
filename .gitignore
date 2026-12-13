@@ -17,6 +17,7 @@ outputs/
 # ---- Tool caches ----
 .eslintcache
 node_modules/.cache/
+__pycache__/
 
 # ---- Env files ----
 .env

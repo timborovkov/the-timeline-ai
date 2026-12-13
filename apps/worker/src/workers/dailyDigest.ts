@@ -3,11 +3,9 @@ import { childLogger, messaging, queue } from '@timeline/shared';
 import { ResendError } from '@timeline/shared/email';
 import { PlatformAccessError } from '@timeline/shared/platform-admin';
 import { withTeam } from '@timeline/shared/team-scope';
-import { Worker, DelayedError, type Job } from 'bullmq';
+import type { Worker, Job } from 'bullmq';
 
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 const log = childLogger('worker:daily-digest');
 
@@ -276,24 +274,25 @@ export function startDailyDigestWorker(
     typeof queue.QUEUE_NAMES.dailyDigest | typeof queue.QUEUE_NAMES.scheduledUpdates = queue
     .QUEUE_NAMES.dailyDigest,
 ): Worker<queue.DailyDigestJobData> {
-  const process = guardWorkerProcessor(
-    deps.db,
-    async (job: Job<queue.DailyDigestJobData>, token?: string) => {
+  return startQueueWorker<queue.DailyDigestJobData, unknown>({
+    queue: queueName,
+    db: deps.db,
+    concurrency: 2,
+    billing: { operationClass: 'digest', teamId: digestBillingTeamId },
+    wrap: skipSuspendedDigestAccess,
+    process: async (job, { defer }) => {
       const startedAt = Date.now();
-      const result = await withWorkerAiBilling(
-        deps.db,
-        digestBillingTeamId(job.data),
-        'digest',
-        () => processDailyDigestJob(deps, job.data, new Date(job.opts.prevMillis ?? job.timestamp)),
-        workerBillingJobOptions(job, token),
+      const result = await processDailyDigestJob(
+        deps,
+        job.data,
+        new Date(job.opts.prevMillis ?? job.timestamp),
       ).catch(async (error: unknown) => {
         if (
           error instanceof ResendError &&
           error.retryAfterMs > 0 &&
           job.attemptsStarted < (job.opts.attempts ?? 8)
         ) {
-          await job.moveToDelayed(Date.now() + error.retryAfterMs, token);
-          throw new DelayedError();
+          return defer(error.retryAfterMs);
         }
         throw error;
       });
@@ -309,17 +308,5 @@ export function startDailyDigestWorker(
       );
       return result;
     },
-  );
-  const worker = new Worker<queue.DailyDigestJobData>(
-    queueName,
-    (job, token, signal) => skipSuspendedDigestAccess(job, () => process(job, token, signal)),
-    { connection: queue.getRedisConnection(), concurrency: 2 },
-  );
-
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'daily digest job failed');
-    captureWorkerJobFailure(err, job);
   });
-
-  return worker;
 }

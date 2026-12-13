@@ -4,8 +4,8 @@ import { afterEach, it } from 'bun:test';
 
 import { resetEnvForTests } from '#src/env.js';
 import {
-  closeRedisConnection as closeQueue,
-  getRedisConnection as getQueue,
+  closeQueueRedisConnection as closeQueue,
+  getQueueRedisConnection as getQueue,
 } from '#src/queue/connection.js';
 import {
   closeAllRedisConnections,

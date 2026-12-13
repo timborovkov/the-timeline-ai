@@ -12,6 +12,8 @@ import {
   validatePersonlessSurface,
   validateProductEventProperties,
 } from '#src/analytics/events.js';
+import { REVIEWED_POSTHOG_EU_ORIGIN, reviewedPostHogHost } from '#src/analytics/posthog-host.js';
+import { getEnv } from '#src/env.js';
 import { childLogger } from '#src/logger.js';
 
 export interface PostHogNodeConfig {
@@ -26,7 +28,6 @@ export const PERSONLESS_STREAM_IDS = {
   public: '__timeline_personless__:public:v1',
   app: '__timeline_personless__:app:v1',
 } as const;
-export const REVIEWED_POSTHOG_EU_ORIGIN = 'https://eu.i.posthog.com';
 
 const log = childLogger('analytics:posthog');
 const clients = new Map<string, PostHog>();
@@ -37,20 +38,8 @@ function clientCacheKey(config: Required<Pick<PostHogNodeConfig, 'key' | 'host'>
   return `${config.host}\0${config.key}`;
 }
 
-export function reviewedPostHogHost(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    const url = new URL(value);
-    return !url.username && !url.password && url.origin === REVIEWED_POSTHOG_EU_ORIGIN
-      ? REVIEWED_POSTHOG_EU_ORIGIN
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function getClient(config: PostHogNodeConfig): PostHog | null {
-  if (!config.key || config.key === 'undefined') return null;
+  if (!config.key) return null;
   const reviewedHost = reviewedPostHogHost(config.host);
   if (!reviewedHost) return null;
   const cacheableConfig = { key: config.key, host: reviewedHost };
@@ -171,25 +160,37 @@ export async function capturePostHogPersonlessSurfaceRequest(
   });
 }
 
+/**
+ * Server PostHog configuration from the validated environment. An invalid
+ * environment disables capture instead of failing the request that reports it.
+ */
+export function posthogServerConfig(): PostHogNodeConfig {
+  let env: ReturnType<typeof getEnv>;
+  try {
+    env = getEnv();
+  } catch (err) {
+    log.debug({ err }, 'analytics disabled: environment failed validation');
+    return { key: undefined, host: REVIEWED_POSTHOG_EU_ORIGIN };
+  }
+  const host = reviewedPostHogHost(env.POSTHOG_HOST);
+  return {
+    key: host ? env.POSTHOG_PROJECT_KEY : undefined,
+    host: host ?? REVIEWED_POSTHOG_EU_ORIGIN,
+    ...(env.ANALYTICS_PSEUDONYMIZATION_KEY
+      ? { pseudonymizationKey: env.ANALYTICS_PSEUDONYMIZATION_KEY }
+      : {}),
+  };
+}
+
 /** Content-free lifecycle events from committed server/worker transitions. */
 export async function captureConfiguredProductEvent<Name extends ProductEventName>(
   actor: AnalyticsActor,
   event: Name,
   properties: ProductEventPayloads[Name],
 ): Promise<void> {
-  const host = process.env.POSTHOG_HOST
-    ? reviewedPostHogHost(process.env.POSTHOG_HOST)
-    : REVIEWED_POSTHOG_EU_ORIGIN;
-  await capturePostHogProductEvent(
-    {
-      key: host ? process.env.POSTHOG_PROJECT_KEY : undefined,
-      host: host ?? REVIEWED_POSTHOG_EU_ORIGIN,
-      ...(process.env.ANALYTICS_PSEUDONYMIZATION_KEY
-        ? { pseudonymizationKey: process.env.ANALYTICS_PSEUDONYMIZATION_KEY }
-        : {}),
+  await capturePostHogProductEvent(posthogServerConfig(), actor, event, properties).catch(
+    (err: unknown) => {
+      log.debug({ err, event }, 'product event delivery failed');
     },
-    actor,
-    event,
-    properties,
-  ).catch(() => undefined);
+  );
 }

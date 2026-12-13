@@ -1,7 +1,6 @@
 import { teamInvites, teams, users } from '@timeline/db';
-import { isPlatformAdminEmail } from '@timeline/shared/billing/operator';
-import { getEnv } from '@timeline/shared/env';
 import { shouldRedirectToSetup } from '@timeline/shared/onboarding';
+import { isPlatformAdminEmail } from '@timeline/shared/platform-admin/identity';
 import { withTeam } from '@timeline/shared/team-scope';
 import { and, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import type { Metadata } from 'next';
@@ -331,6 +330,6 @@ function showPlatformAdmin(
     !impersonating &&
     user?.emailVerified &&
     realEmail?.toLowerCase() === user.email.toLowerCase() &&
-    isPlatformAdminEmail(user.email, getEnv().PLATFORM_ADMIN_EMAILS),
+    isPlatformAdminEmail(user.email),
   );
 }

@@ -41,10 +41,6 @@ export function googleSignInScopeList(scope: string | null | undefined): string[
   return (scope ?? '').split(/[\s+]/).filter(Boolean);
 }
 
-export function googleSignInRequestsDriveAccess(scope: string | null | undefined): boolean {
-  return googleSignInScopeList(scope).some((value) => value.toLowerCase().includes('drive'));
-}
-
 export function isGoogleEmailVerified(profile: unknown): boolean {
   if (!profile || typeof profile !== 'object') return false;
   return 'email_verified' in profile && profile.email_verified === true;

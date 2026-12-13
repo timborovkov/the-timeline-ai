@@ -9,6 +9,7 @@ import {
   teams,
   websiteRuns,
 } from '@timeline/db';
+import type { TeamRole } from '@timeline/db/contracts/workspace-access';
 import { and, asc, desc, eq, gte, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 
 import { documentVisibleToUser } from '#src/documents/visibility.js';
@@ -31,7 +32,6 @@ import {
   websiteProcessingSteps,
 } from '#src/onboarding/first-run.js';
 import type { SuggestionBundle } from '#src/suggestions/index.js';
-import type { TeamRole } from '#src/team-scope.js';
 import { rawEventIsActive, rawEventVisibleToUser } from '#src/visibility.js';
 
 interface FirstRunScopeDeps {

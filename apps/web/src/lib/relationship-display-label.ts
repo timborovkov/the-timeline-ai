@@ -4,7 +4,6 @@ export function relationshipDisplayLabel(input: {
   kind: string;
   sourceType: objects.ObjectType;
   otherType: objects.ObjectType;
-  direction: 'in' | 'out';
 }): string {
   if (
     input.kind === 'related' &&
@@ -14,6 +13,5 @@ export function relationshipDisplayLabel(input: {
     return input.sourceType === 'person' ? 'Works at' : 'Contact';
   }
   if (input.kind === 'related') return 'Related';
-  if (input.direction === 'out') return input.kind.replace(/_/g, ' ');
   return input.kind.replace(/_/g, ' ');
 }

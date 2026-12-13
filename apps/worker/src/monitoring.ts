@@ -39,10 +39,9 @@ export function initWorkerSentry(): boolean {
   return true;
 }
 
-export function captureWorkerException(
-  err: unknown,
-  tags: Record<string, string | number | boolean | null | undefined> = {},
-): void {
+export type WorkerFailureTags = Record<string, string | number | boolean | null | undefined>;
+
+export function captureWorkerException(err: unknown, tags: WorkerFailureTags = {}): void {
   if (!isWorkerSentryConfigured()) return;
   Sentry.withScope((scope) => {
     const aiError = aiErrorDetails(err);
@@ -63,30 +62,28 @@ function isEmbeddingProviderTimeout(err: unknown): boolean {
   );
 }
 
+/** Whether BullMQ will retry: false once attempts are exhausted or the error is unrecoverable. */
+export function isTerminalJobAttempt(
+  job: Pick<Job, 'attemptsMade' | 'opts'>,
+  err: unknown,
+): boolean {
+  return err instanceof UnrecoverableError || job.attemptsMade >= (job.opts.attempts ?? 1);
+}
+
 function shouldCaptureWorkerJobFailure(
   job: Pick<Job, 'attemptsMade' | 'opts'> | undefined,
   err: unknown,
 ): boolean {
   if (isExpectedBillingAdmissionFailure(err)) return false;
-  if (err instanceof UnrecoverableError) return true;
-  if (!job) return true;
-  const maxAttempts = job.opts.attempts ?? 1;
-  return job.attemptsMade >= maxAttempts;
-}
-
-function isTerminalWorkerJobFailure(
-  job: Pick<Job, 'attemptsMade' | 'opts'> | undefined,
-  err: unknown,
-): boolean {
-  return shouldCaptureWorkerJobFailure(job, err);
+  return !job || isTerminalJobAttempt(job, err);
 }
 
 export function captureWorkerJobFailure(
   err: unknown,
   job: Pick<Job, 'id' | 'name' | 'queueName' | 'attemptsMade' | 'opts'> | undefined,
-  tags: Record<string, string | number | boolean | null | undefined> = {},
+  tags: WorkerFailureTags = {},
 ): void {
-  const terminal = isTerminalWorkerJobFailure(job, err);
+  const terminal = shouldCaptureWorkerJobFailure(job, err);
   if (isExpectedBillingAdmissionFailure(err)) {
     if (!isWorkerSentryConfigured()) return;
     Sentry.addBreadcrumb({
@@ -136,8 +133,6 @@ export async function flushWorkerSentry(timeoutMs = 2000): Promise<boolean> {
   if (!isWorkerSentryConfigured()) return true;
   return Sentry.flush(timeoutMs);
 }
-
-export const workerSentryInternals = { sampleRate };
 
 function aiErrorDetails(err: unknown): {
   tags: Record<string, string>;

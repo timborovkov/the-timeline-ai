@@ -1,13 +1,16 @@
 import type { ErrorEvent } from '@sentry/nextjs';
+import {
+  sanitizeRequestUrl,
+  scrubSentryRequestEvent,
+  scrubSentrySpan,
+} from '@timeline/shared/monitoring/sentry-scrub';
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import {
   parseSentrySampleRate,
-  sanitizeRequestUrl,
   scrubSentryEvent,
-  scrubSentrySpanEvent,
-  scrubSentryTransactionEvent,
+  sentryInitOptions,
   sentrySampleRate,
   shouldDropBrowserExtensionEvent,
   shouldDropMalformedMultipartFormDataEvent,
@@ -48,7 +51,7 @@ describe('Sentry web config helpers', () => {
     expect(event?.request?.cookies).toBeUndefined();
     expect(event?.request?.headers).toBeUndefined();
 
-    const transaction = scrubSentryTransactionEvent({
+    const transaction = scrubSentryRequestEvent({
       request: {
         url: 'https://app.timeline.test/app/search?q=private',
         headers: { referer: 'private', 'x-forwarded-for': '203.0.113.10' },
@@ -57,7 +60,7 @@ describe('Sentry web config helpers', () => {
     expect(transaction.request.url).toBe('https://app.timeline.test/app/search');
     expect(transaction.request.headers).toBeUndefined();
 
-    const span = scrubSentrySpanEvent({
+    const span = scrubSentrySpan({
       name: 'GET /app/search?q=private',
       attributes: {
         'http.url': 'https://app.timeline.test/app/search?q=private',
@@ -185,8 +188,13 @@ describe('Sentry web config helpers', () => {
       cause: new TypeError('no boundary found in multipart body'),
     });
 
-    expect(shouldDropMalformedMultipartFormDataEvent(event, { originalException })).toBe(false);
-    expect(scrubSentryEvent(event, { originalException })).toBe(event);
+    const { beforeSend } = sentryInitOptions({
+      dsn: 'https://key@sentry.test/1',
+      tracesSampleRate: 0,
+    });
+
+    expect(shouldDropMalformedMultipartFormDataEvent(event)).toBe(false);
+    expect(beforeSend?.(event, { originalException })).toBe(event);
   });
 
   it('redacts Telegram bot tokens from breadcrumbs before send', () => {

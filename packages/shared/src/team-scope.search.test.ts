@@ -746,6 +746,46 @@ describe('withTeam timeline semantic search', () => {
     expect(rows.map((row) => row.id)).toEqual([WORKFLOW_METADATA_EVENT, WORKFLOW_CI_EVENT]);
   });
 
+  it('pages notice moment lookups past rows that share the boundary millisecond', async () => {
+    const earlier = '00000000-0000-0000-0000-000000000701';
+    const later = '00000000-0000-0000-0000-000000000702';
+    // Identical notices in one minute form one moment. 300 newer rows fill the first page, and
+    // its last row shares the earlier notice's millisecond, differing only in microseconds.
+    const notice = (id: string, at: string, text: string) =>
+      `('${id}', '${TEAM_A}', '${OWNER}', '${OWNER}', 'system', '${text}', '${at}', 'team', NULL, '{"kind":"object.updated","object_id":"notice-subject"}'::jsonb)`;
+    const rows = [
+      notice(earlier, '2026-06-02T10:00:00.500300Z', 'Target notice'),
+      notice(later, '2026-06-02T10:00:59.000Z', 'Target notice'),
+      ...Array.from({ length: 299 }, (_, index) =>
+        notice(
+          `00000000-0000-0000-0001-${String(index).padStart(12, '0')}`,
+          index === 298
+            ? '2026-06-02T10:00:00.500700Z'
+            : `2026-06-02T10:00:${String(10 + (index % 40)).padStart(2, '0')}.${String(index).padStart(3, '0')}Z`,
+          `Other notice ${String(index)}`,
+        ),
+      ),
+    ];
+    await pg.exec(`
+      INSERT INTO raw_events
+        (id, team_id, author_user_id, visibility_owner_user_id, source, content_text, occurred_at, visibility, visibility_user_ids, source_metadata)
+      VALUES ${rows.join(',\n')};
+    `);
+    const scope = scopeFor(OWNER);
+    const [moment] = buildTimelineMoments(
+      (await scope.timeline.getEventsByIds([earlier, later])) as TimelineMomentEvent[],
+      new Map(),
+    );
+    const plan = moment ? timelineMomentLookupPlan(moment.id) : null;
+    if (!plan?.matchingGroupKey)
+      throw new Error(`Expected a grouped notice plan for ${String(moment?.id)}`);
+
+    const found = await scope.timeline.listEventsForMomentLookup(plan);
+
+    expect(new Set(found.map((row) => row.id))).toEqual(new Set([earlier, later]));
+    expect(found).toHaveLength(2);
+  });
+
   it('persists timeline moment presentations by exact cache provenance and team', async () => {
     const scope = scopeFor(OWNER);
     const events = await scope.timeline.getEventsByIds([TEAM_EVENT]);

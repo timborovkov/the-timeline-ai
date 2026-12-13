@@ -1,8 +1,6 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-
+import { signJsonToken, verifyJsonToken } from '@timeline/shared/crypto/hmac';
+import { requireAuthSecret } from '@timeline/shared/env';
 import { cookies } from 'next/headers';
-
-import { nonEmptyEnv } from '@/lib/safe-redirect';
 
 const COOKIE_NAME = 'pending_invite';
 const TTL_MS = 15 * 60 * 1000;
@@ -12,37 +10,15 @@ interface SignedPayload {
   exp: number;
 }
 
-function getSecret(): string {
-  const s = nonEmptyEnv(process.env.AUTH_SECRET) ?? nonEmptyEnv(process.env.NEXTAUTH_SECRET);
-  if (!s) throw new Error('AUTH_SECRET is required');
-  return s;
-}
-
 function sign(payload: SignedPayload): string {
-  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const mac = createHmac('sha256', getSecret()).update(body).digest('base64url');
-  return `${body}.${mac}`;
+  return signJsonToken(payload, requireAuthSecret());
 }
 
 function verify(value: string): SignedPayload | null {
-  const dot = value.indexOf('.');
-  if (dot < 0) return null;
-  const body = value.slice(0, dot);
-  const mac = value.slice(dot + 1);
-  const expected = createHmac('sha256', getSecret()).update(body).digest('base64url');
-  const a = Buffer.from(mac);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return null;
-  if (!timingSafeEqual(a, b)) return null;
-  let parsed: SignedPayload;
-  try {
-    parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SignedPayload;
-  } catch {
-    return null;
-  }
-  if (typeof parsed.token !== 'string' || typeof parsed.exp !== 'number') return null;
+  const parsed = verifyJsonToken(value, requireAuthSecret()) as Partial<SignedPayload> | undefined;
+  if (typeof parsed?.token !== 'string' || typeof parsed.exp !== 'number') return null;
   if (parsed.exp < Date.now()) return null;
-  return parsed;
+  return { token: parsed.token, exp: parsed.exp };
 }
 
 /**

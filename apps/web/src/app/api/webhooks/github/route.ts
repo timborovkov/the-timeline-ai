@@ -1,5 +1,3 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-
 import { integrationSelections, integrations as integrationsTable } from '@timeline/db';
 import * as email from '@timeline/shared/email';
 import { getEnv } from '@timeline/shared/env';
@@ -40,19 +38,6 @@ function ownerFromRepo(repo: string | null): string | null {
 
 function actionFromPayload(payload: unknown): string | null {
   return stringValue(recordValue(payload)?.action);
-}
-
-function githubDeliveryDedupKey(body: string, deliveryId: string | null): string {
-  if (deliveryId) return `github:delivery:${deliveryId}`;
-  return `github:body:${createHash('sha256').update(body).digest('hex')}`;
-}
-
-function verifyGithubSignature(body: string, signature: string | null, secret: string): boolean {
-  if (!signature?.startsWith('sha256=')) return false;
-  const expected = `sha256=${createHmac('sha256', secret).update(body, 'utf8').digest('hex')}`;
-  const actualBytes = Buffer.from(signature, 'utf8');
-  const expectedBytes = Buffer.from(expected, 'utf8');
-  return actualBytes.length === expectedBytes.length && timingSafeEqual(actualBytes, expectedBytes);
 }
 
 async function loadGithubTargets(
@@ -111,7 +96,7 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json({ ok: false, reason: 'webhook_secret_unconfigured' }, { status: 200 });
   }
   const signature = req.headers.get('x-hub-signature-256');
-  if (!verifyGithubSignature(body, signature, secret)) {
+  if (!integrationsLib.verifyGithubWebhookSignature(body, signature, secret)) {
     reportHandledEvent({
       message: 'github_webhook_bad_signature',
       surface: 'api',
@@ -152,7 +137,7 @@ export async function POST(req: Request): Promise<Response> {
         x_github_hook_id: hookId,
       },
       payload,
-      dedupKey: githubDeliveryDedupKey(body, deliveryId),
+      dedupKey: integrationsLib.webhookDeliveryDedupKey('github', body, deliveryId),
       targets: targets.map((integration) => ({
         teamId: integration.teamId,
         integrationId: integration.id,

@@ -5,13 +5,13 @@ import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
+import { getTeamCapacityUsage } from '#src/billing/capacity-usage.js';
 import {
   applyOwnedTeamFreeGrant,
   assertTeamConcurrentRecallCapacity,
   assertTeamMemberSeatCapacity,
   assertTeamWriteCapacity,
   claimOwnedTeamFreeGrantsForVerifiedUser,
-  getTeamCapacityUsage,
   releaseFreeGrantIfOwnerLeaves,
 } from '#src/billing/capacity.js';
 import {

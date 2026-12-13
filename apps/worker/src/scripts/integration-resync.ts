@@ -1,5 +1,5 @@
 /**
- * Phase 11 — Integration resync admin script.
+ * Integration resync admin script.
  *
  * Re-runs sync for one or all enabled integrations in a team. Use
  * `--from-zero` to wipe the per-resource cursor first (full backfill);
@@ -9,16 +9,12 @@
  *   bun run --filter @timeline/worker integration-resync -- \
  *     --team=<uuid> [--integration=<uuid>] [--from-zero] [--dry-run]
  */
-import {
-  closeDb,
-  getDb,
-  integrationSyncState,
-  integrations as integrationsTable,
-} from '@timeline/db';
+import { getDb, integrationSyncState, integrations as integrationsTable } from '@timeline/db';
 import { queue } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
-import { closeAllRedisConnections } from '@timeline/shared/redis';
 import { and, eq, ne } from 'drizzle-orm';
+
+import { runScript } from '#src/scripts/cli.js';
 
 interface Args {
   teamId: string;
@@ -48,41 +44,32 @@ function parseArgs(): Args {
 async function main(): Promise<void> {
   const args = parseArgs();
   const db = getDb();
-  try {
-    const where = and(
-      eq(integrationsTable.teamId, args.teamId),
-      ne(integrationsTable.provider, 'mcp'),
-      args.integrationId ? eq(integrationsTable.id, args.integrationId) : undefined,
-    );
-    const rows = await db.select().from(integrationsTable).where(where);
-    if (rows.length === 0) {
-      console.log('No integrations matched.');
-      return;
-    }
-    for (const r of rows) {
-      console.log(
-        `integration ${r.id} (${r.provider}) — ${args.fromZero ? 'backfill' : 'incremental'}${args.dryRun ? ' [dry-run]' : ''}`,
-      );
-      if (args.dryRun) continue;
-      if (args.fromZero) {
-        await db.delete(integrationSyncState).where(eq(integrationSyncState.integrationId, r.id));
-      }
-      await queue.enqueueIntegrationSyncJob({
-        kind: args.fromZero ? 'backfill' : 'incremental',
-        integrationId: r.id,
-        teamId: r.teamId,
-        triggeredBy: 'cli',
-      });
-    }
-    console.log(`Enqueued ${String(rows.length)} sync job(s).`);
-  } finally {
-    await queue.closeIntegrationSyncQueue().catch(() => undefined);
-    await closeAllRedisConnections().catch(() => undefined);
-    await closeDb().catch(() => undefined);
+  const where = and(
+    eq(integrationsTable.teamId, args.teamId),
+    ne(integrationsTable.provider, 'mcp'),
+    args.integrationId ? eq(integrationsTable.id, args.integrationId) : undefined,
+  );
+  const rows = await db.select().from(integrationsTable).where(where);
+  if (rows.length === 0) {
+    console.log('No integrations matched.');
+    return;
   }
+  for (const r of rows) {
+    console.log(
+      `integration ${r.id} (${r.provider}) — ${args.fromZero ? 'backfill' : 'incremental'}${args.dryRun ? ' [dry-run]' : ''}`,
+    );
+    if (args.dryRun) continue;
+    if (args.fromZero) {
+      await db.delete(integrationSyncState).where(eq(integrationSyncState.integrationId, r.id));
+    }
+    await queue.enqueueIntegrationSyncJob({
+      kind: args.fromZero ? 'backfill' : 'incremental',
+      integrationId: r.id,
+      teamId: r.teamId,
+      triggeredBy: 'cli',
+    });
+  }
+  console.log(`Enqueued ${String(rows.length)} sync job(s).`);
 }
 
-main().catch((err: unknown) => {
-  console.error(err);
-  process.exit(1);
-});
+runScript('integration-resync', main);

@@ -22,8 +22,8 @@ import { GettingStartedStrip } from '@/components/onboarding/getting-started-str
 import { PlanIntentPrompt } from '@/components/plan-intent-prompt';
 import { RegionalDate } from '@/components/regional-date';
 import { SkipLink } from '@/components/skip-link';
-import { TeamSetupChecklistChip } from '@/components/team-setup-checklist-chip';
-import type { RecipientInvite } from '@/components/team-switcher';
+import { TeamSetupChecklistChip } from '@/components/team/team-setup-checklist-chip';
+import type { RecipientInvite } from '@/components/team/team-switcher';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { UserMenu } from '@/components/user-menu';
