@@ -1667,6 +1667,39 @@ describe('processSuggestionJob', () => {
     expect(metadataFor(communicationId)).not.toHaveProperty('suggestions_skipped_reason');
   });
 
+  it('does not assign an integration commitment fallback to the connector who synced it', async () => {
+    const rawEventId = '99999999-4444-4444-8444-444444444463';
+    // Synced rows carry the connector as author; the speaker is someone else.
+    await seedRawEvent(db as never, {
+      id: rawEventId,
+      source: 'integration',
+      authorUserId: OWNER_ID,
+      text: 'I will send the contract tomorrow',
+      sourceMetadata: {
+        provider: 'slack',
+        signal_class: 'communication',
+        actor: { externalId: 'U-OTHER', name: 'Another Person' },
+      },
+    });
+
+    await processSuggestionJob(
+      { db: db as never },
+      { rawEventId, teamId: TEAM_ID },
+      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID },
+    );
+
+    const items = await pg.query<{ proposed_payload: Record<string, unknown> }>(
+      'SELECT proposed_payload FROM agent_suggestion_items WHERE team_id = $1',
+      [TEAM_ID],
+    );
+    expect(items.rows).toHaveLength(1);
+    expect(items.rows[0]?.proposed_payload).toMatchObject({
+      canonicalName: 'Send the contract',
+      metadata: { extracted_from_commitment: true },
+    });
+    expect(items.rows[0]?.proposed_payload.ownerUserId ?? null).toBeNull();
+  });
+
   it('skips queued ingest webhook proposals when the source setting is disabled before processing', async () => {
     const webhookId = '99999999-1111-4111-8111-111111111111';
     const rawEventId = '99999999-2222-4222-8222-222222222222';
@@ -9243,9 +9276,9 @@ describe('processSuggestionJob', () => {
     );
 
     expect(chat).toHaveBeenCalled();
-    expect((chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt ?? '').toContain(
-      'Alex should draft the weekly recap',
-    );
+    const channelPrompt = (chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt ?? '';
+    expect(channelPrompt).toContain('Alex should draft the weekly recap');
+    expect(channelPrompt).not.toContain('Sarah can send the Acme deck');
     const [reviewed] = await db
       .select()
       .from(conversationReviews)
@@ -9347,9 +9380,12 @@ describe('processSuggestionJob', () => {
     );
 
     expect(chat).toHaveBeenCalled();
-    expect((chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt ?? '').toContain(
-      'Jordan will book the offsite venue',
-    );
+    const reopenedPrompt =
+      (chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt ?? '';
+    expect(reopenedPrompt).toContain('Jordan will book the offsite venue');
+    // The thread review owns the root with its cancelling reply; the channel
+    // review must not re-read the root without that correction.
+    expect(reopenedPrompt).not.toContain('Sarah can send the Acme deck');
     expect(await channelReviewFor()).toMatchObject({
       status: 'completed',
       reviewedThroughRawEventId: laterId,

@@ -4470,9 +4470,13 @@ async function runSuggestionExtraction(
     .where(and(eq(teamMembers.teamId, teamId), isNull(teamMembers.removedAt)))
     .limit(50);
   const memberById = new Map(memberRows.map((member) => [member.userId, member]));
-  const activeAuthorUserId = memberRows.some((member) => member.userId === row.authorUserId)
-    ? row.authorUserId
-    : null;
+  // Integration rows are authored by the connector, not the speaker, and the
+  // provider actor is not a verified member, so they have no speaker to own a
+  // first-person commitment.
+  const activeAuthorUserId =
+    row.source !== 'integration' && memberRows.some((member) => member.userId === row.authorUserId)
+      ? row.authorUserId
+      : null;
 
   const scope = withTeam(deps.db, teamId, PSEUDO_USER, {
     skipMembershipCheck: true,
