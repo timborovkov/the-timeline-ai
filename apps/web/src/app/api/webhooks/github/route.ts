@@ -152,8 +152,13 @@ export async function POST(req: Request): Promise<Response> {
   const deliveryId = req.headers.get('x-github-delivery');
   const hookId = req.headers.get('x-github-hook-id');
   const repo = repoFromPayload(payload);
-  const repoLimited = await githubRepoLimit(repo);
-  if (repoLimited) return repoLimited;
+  const dedupKey = integrationsLib.webhookDeliveryDedupKey('github', body, deliveryId);
+  // A redelivery of a recorded delivery only re-enqueues existing work, so it
+  // must not spend the repository quota that new deliveries need.
+  if (!(await integrationsLib.webhookDeliveryRecorded(db, 'github', dedupKey))) {
+    const repoLimited = await githubRepoLimit(repo);
+    if (repoLimited) return repoLimited;
+  }
   const targets = await loadGithubTargets(repo);
 
   let deliveryRowId: string;
@@ -173,7 +178,7 @@ export async function POST(req: Request): Promise<Response> {
         x_github_hook_id: hookId,
       },
       payload,
-      dedupKey: integrationsLib.webhookDeliveryDedupKey('github', body, deliveryId),
+      dedupKey,
       targets: targets.map((integration) => ({
         teamId: integration.teamId,
         integrationId: integration.id,

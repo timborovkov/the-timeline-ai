@@ -1721,6 +1721,51 @@ describe('processEmbedJob', () => {
     expect(row?.sourceMetadata).not.toHaveProperty('embedding_skipped_reason');
   });
 
+  it('leaves the active collection markers alone when rebuilding a shadow collection', async () => {
+    const rawEventId = 'ffffffff-ffff-4fff-8fff-fffffffffff3';
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'Private thing',
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'private',
+      visibilityOwnerUserId: USER_ID,
+      sourceMetadata: {
+        embedding_skipped_at: '2026-05-27T12:00:01Z',
+        embedding_skipped_reason: 'visibility=private',
+      },
+    });
+    const fakes = qdrantFakes();
+    const getQdrantClient = vi.fn(() => fakes as never);
+
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId, targetCollection: 'events_v2' },
+      {
+        getEnv: () =>
+          ({
+            OPENROUTER_API_KEY: 'test-key',
+            QDRANT_URL: 'http://qdrant.test',
+            QDRANT_COLLECTION: 'events',
+          }) as never,
+        embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+        getQdrantClient,
+      },
+    );
+
+    expect(getQdrantClient).toHaveBeenCalledWith({
+      collection: 'events_v2',
+      requireExisting: true,
+    });
+    expect(fakes.upsertVector).toHaveBeenCalled();
+    // The active collection still lacks this vector, so its row stays visibly unindexed.
+    const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId));
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+    expect(row?.sourceMetadata).toHaveProperty('embedding_skipped_reason');
+  });
+
   function qdrantFakes() {
     return {
       upsertVector: vi.fn().mockResolvedValue(undefined),
@@ -1795,6 +1840,50 @@ describe('processEmbedJob', () => {
     expect(fresh.deletePointsForSource).not.toHaveBeenCalled();
     row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
     expect(row?.sourceMetadata).toHaveProperty('embedded_at');
+  });
+
+  it('rebuilds a source whose newer version landed while this job trimmed its tail', async () => {
+    const rawEventId = 'ffffffff-ffff-4fff-8fff-fffffffffff2';
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'Short note',
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'team',
+      visibilityOwnerUserId: USER_ID,
+    });
+    const fakes = qdrantFakes();
+    // A newer, restricted version publishes after this job's audience check,
+    // so the trim below removes chunks that belong to that newer version.
+    fakes.deletePointsForSourceFromChunk.mockImplementation(async () => {
+      await db
+        .update(rawEvents)
+        .set({ visibility: 'specific_users', visibilityUserIds: [USER_ID] })
+        .where(eq(rawEvents.id, rawEventId));
+    });
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+
+    const result = await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      {
+        getEnv: testEnv,
+        embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+        enqueueEmbedJob,
+        getQdrantClient: vi.fn(() => fakes as never),
+      },
+    );
+
+    expect(result).toMatchObject({ skipped: true, reason: 'superseded_during_finalize' });
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+    const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId));
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
   });
 
   async function insertPrivateCalendarEvent(deletedAt: Date | null = null): Promise<void> {

@@ -1,4 +1,14 @@
-import { type Db, entities, facts, rawEvents } from '@timeline/db';
+import {
+  calendarEvents,
+  type Db,
+  documentChunks,
+  documents,
+  entities,
+  facts,
+  meetings,
+  meetingTranscriptChunks,
+  rawEvents,
+} from '@timeline/db';
 import { EVENT_VISIBILITIES, type EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { and, asc, count, eq, gt, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 
@@ -34,10 +44,11 @@ export async function enqueueByUpdatedAt(args: {
   dryRun: boolean;
   fetchPage: (
     cursor: { updatedAt: Date; id: string } | null,
-  ) => Promise<{ id: string; updatedAt: Date }[]>;
+  ) => Promise<{ id: string; updatedAt: Date; visibility?: EventVisibility | null }[]>;
   enqueueRow: (id: string) => Promise<void>;
-}): Promise<{ scanned: number; enqueued: number }> {
-  if (args.budget <= 0) return { scanned: 0, enqueued: 0 };
+}): Promise<{ scanned: number; enqueued: number; byAudience: AudienceCounts }> {
+  const byAudience = emptyAudienceCounts();
+  if (args.budget <= 0) return { scanned: 0, enqueued: 0, byAudience };
   let cursor: { updatedAt: Date; id: string } | null = null;
   let enqueued = 0;
   let scanned = 0;
@@ -48,6 +59,7 @@ export async function enqueueByUpdatedAt(args: {
       scanned += 1;
       if (!args.dryRun) await args.enqueueRow(row.id);
       enqueued += 1;
+      if (row.visibility) byAudience[row.visibility] += 1;
       if (enqueued >= args.budget) break;
     }
     const last = page[page.length - 1];
@@ -55,7 +67,7 @@ export async function enqueueByUpdatedAt(args: {
     cursor = { updatedAt: last.updatedAt, id: last.id };
     if (page.length < PAGE_SIZE) break;
   }
-  return { scanned, enqueued };
+  return { scanned, enqueued, byAudience };
 }
 
 interface OccurredAtCursor {
@@ -171,4 +183,153 @@ export async function rawEventAudienceCoverage(
       failed: row?.failed ?? 0,
     };
   });
+}
+
+// Calendar, document-chunk and meeting-chunk pages select exactly what the
+// embed worker indexes (calendarEventEmbeddable, documentChunkEmbeddable,
+// meetingChunkEmbeddable) and what embed-coverage counts, so a rebuilt
+// collection can be gated on zero drift for these kinds.
+
+function calendarEventConditions(teamId: string): SQL[] {
+  return [eq(calendarEvents.teamId, teamId), isNull(calendarEvents.deletedAt)];
+}
+
+function docChunkConditions(teamId: string): SQL[] {
+  return [
+    eq(documentChunks.teamId, teamId),
+    isNull(documents.deletedAt),
+    sql`length(trim(${documentChunks.text})) > 0`,
+  ];
+}
+
+function meetingChunkConditions(teamId: string): SQL[] {
+  return [
+    eq(meetingTranscriptChunks.teamId, teamId),
+    sql`length(trim(${meetingTranscriptChunks.text})) > 0`,
+  ];
+}
+
+/**
+ * Every calendar event, deleted ones included: a deleted event's job removes
+ * its points from the target collection, so withdrawals made while a
+ * replacement collection was building do not survive there. Deleted rows
+ * carry no audience, so they are not counted per audience.
+ */
+export function listReembedCalendarEventsPage(db: Db, teamId: string, cursor: EntityCursor | null) {
+  const conditions: SQL[] = [eq(calendarEvents.teamId, teamId)];
+  if (cursor) {
+    const after = or(
+      sql`${calendarEvents.updatedAt} > ${cursor.updatedAt.toISOString()}::timestamptz`,
+      and(
+        sql`${calendarEvents.updatedAt} = ${cursor.updatedAt.toISOString()}::timestamptz`,
+        gt(calendarEvents.id, cursor.id),
+      ),
+    );
+    if (after) conditions.push(after);
+  }
+  return db
+    .select({
+      id: calendarEvents.id,
+      updatedAt: calendarEvents.updatedAt,
+      visibility: sql<EventVisibility | null>`CASE WHEN ${calendarEvents.deletedAt} IS NULL THEN ${calendarEvents.visibility} END`,
+    })
+    .from(calendarEvents)
+    .where(and(...conditions))
+    .orderBy(asc(calendarEvents.updatedAt), asc(calendarEvents.id))
+    .limit(PAGE_SIZE);
+}
+
+export function listReembedDocChunksPage(db: Db, teamId: string, cursor: string | null) {
+  const conditions = docChunkConditions(teamId);
+  if (cursor) conditions.push(gt(documentChunks.id, cursor));
+  return db
+    .select({ id: documentChunks.id, visibility: documents.visibility })
+    .from(documentChunks)
+    .innerJoin(documents, eq(documents.id, documentChunks.documentId))
+    .where(and(...conditions))
+    .orderBy(asc(documentChunks.id))
+    .limit(PAGE_SIZE);
+}
+
+export function listReembedMeetingChunksPage(db: Db, teamId: string, cursor: string | null) {
+  const conditions = meetingChunkConditions(teamId);
+  if (cursor) conditions.push(gt(meetingTranscriptChunks.id, cursor));
+  return db
+    .select({ id: meetingTranscriptChunks.id, visibility: meetings.defaultVisibility })
+    .from(meetingTranscriptChunks)
+    .innerJoin(meetings, eq(meetings.id, meetingTranscriptChunks.meetingId))
+    .where(and(...conditions))
+    .orderBy(asc(meetingTranscriptChunks.id))
+    .limit(PAGE_SIZE);
+}
+
+/** Walks id-keyed pages, enqueuing each row and counting it by audience. */
+export async function enqueueById(args: {
+  budget: number;
+  dryRun: boolean;
+  fetchPage: (cursor: string | null) => Promise<{ id: string; visibility: EventVisibility }[]>;
+  enqueueRow: (id: string) => Promise<void>;
+}): Promise<{ scanned: number; enqueued: number; byAudience: AudienceCounts }> {
+  const byAudience = emptyAudienceCounts();
+  if (args.budget <= 0) return { scanned: 0, enqueued: 0, byAudience };
+  let cursor: string | null = null;
+  let enqueued = 0;
+  let scanned = 0;
+  while (enqueued < args.budget) {
+    const page = await args.fetchPage(cursor);
+    if (page.length === 0) break;
+    for (const row of page) {
+      scanned += 1;
+      if (!args.dryRun) await args.enqueueRow(row.id);
+      enqueued += 1;
+      byAudience[row.visibility] += 1;
+      if (enqueued >= args.budget) break;
+    }
+    const last = page[page.length - 1];
+    if (!last) break;
+    cursor = last.id;
+    if (page.length < PAGE_SIZE) break;
+  }
+  return { scanned, enqueued, byAudience };
+}
+
+function audienceCounts(rows: { audience: EventVisibility; n: number }[]): AudienceCounts {
+  const counts = emptyAudienceCounts();
+  for (const row of rows) counts[row.audience] = row.n;
+  return counts;
+}
+
+/**
+ * Indexable calendar, document-chunk and meeting-chunk rows per audience —
+ * the rows `reembed` enqueues for these kinds — for a per-audience
+ * completeness check against a collection.
+ */
+export async function audienceSourceRowCounts(
+  db: Db,
+  teamId: string,
+): Promise<Record<'calendar_event' | 'doc_chunk' | 'meeting_chunk', AudienceCounts>> {
+  const [calendar, docs, meetingRows] = await Promise.all([
+    db
+      .select({ audience: calendarEvents.visibility, n: count() })
+      .from(calendarEvents)
+      .where(and(...calendarEventConditions(teamId)))
+      .groupBy(calendarEvents.visibility),
+    db
+      .select({ audience: documents.visibility, n: count() })
+      .from(documentChunks)
+      .innerJoin(documents, eq(documents.id, documentChunks.documentId))
+      .where(and(...docChunkConditions(teamId)))
+      .groupBy(documents.visibility),
+    db
+      .select({ audience: meetings.defaultVisibility, n: count() })
+      .from(meetingTranscriptChunks)
+      .innerJoin(meetings, eq(meetings.id, meetingTranscriptChunks.meetingId))
+      .where(and(...meetingChunkConditions(teamId)))
+      .groupBy(meetings.defaultVisibility),
+  ]);
+  return {
+    calendar_event: audienceCounts(calendar),
+    doc_chunk: audienceCounts(docs),
+    meeting_chunk: audienceCounts(meetingRows),
+  };
 }

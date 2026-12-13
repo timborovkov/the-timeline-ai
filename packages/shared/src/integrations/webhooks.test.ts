@@ -26,6 +26,7 @@ import {
   markWebhookDeliveryTargetProcessed,
   markWebhookDeliveryTargetProcessing,
   recordWebhookDeliveryTargets,
+  webhookDeliveryRecorded,
 } from '#src/integrations/webhooks.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 const TEAM_ID = '11111111-1111-4111-8111-111111111111';
@@ -151,6 +152,15 @@ describe('webhook delivery persistence', () => {
     });
     if (!recorded.deliveryId) throw new Error('Expected active delivery');
     expect(recorded.targetIds).toHaveLength(1);
+    await expect(
+      webhookDeliveryRecorded(db as never, 'linear', 'linear:delivery:delivery-1'),
+    ).resolves.toBe(true);
+    await expect(
+      webhookDeliveryRecorded(db as never, 'github', 'linear:delivery:delivery-1'),
+    ).resolves.toBe(false);
+    await expect(
+      webhookDeliveryRecorded(db as never, 'linear', 'linear:delivery:delivery-2'),
+    ).resolves.toBe(false);
     const work = await loadWebhookDeliveryWork(db as never, recorded.deliveryId);
     expect(work?.delivery).toMatchObject({
       id: recorded.deliveryId,

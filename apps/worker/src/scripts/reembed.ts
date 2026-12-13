@@ -10,6 +10,8 @@
  *   - workspace objects (narrative — Phase 8)
  *   - object_notes (body — Phase 8)
  *   - object_changes (narrative summary — Phase 8)
+ *   - calendar events, document chunks and meeting-transcript chunks, every
+ *     audience, so a replacement collection holds every source kind
  *
  * Mirrors the reextract script shape:
  *   - cursor-based pagination — stable across ties
@@ -18,8 +20,6 @@
  *   - --dry-run prints what would happen without enqueueing
  *   - --target-collection writes points into a named collection
  *   - --skip-* flags omit a specific kind
- *
- * Document, meeting-chunk and calendar-event points are not walked here.
  *
  * Idempotency comes from deterministic Qdrant point ids
  * (sha256(scope:sourceId:model)). Re-running this script is safe.
@@ -32,6 +32,7 @@
  *     [--target-collection=<name>] \
  *     [--limit=N] [--dry-run] \
  *     [--skip-facts] [--skip-objects] [--skip-notes] [--skip-changes] [--skip-entities]
+ *     [--skip-calendar] [--skip-documents] [--skip-meetings]
  */
 import {
   getDb,
@@ -46,10 +47,14 @@ import { cliOptions, exitWithUsage, positiveInt, runScript } from '#src/scripts/
 import {
   type AudienceCounts,
   emptyAudienceCounts,
+  enqueueById,
   enqueueByUpdatedAt,
   formatAudienceCounts,
+  listReembedCalendarEventsPage,
+  listReembedDocChunksPage,
   listReembedEntitiesPage,
   listReembedFactsPage,
+  listReembedMeetingChunksPage,
   listReembedRawEventsPage,
   PAGE_SIZE,
 } from '#src/scripts/reembed-pages.js';
@@ -64,6 +69,9 @@ interface Args {
   skipNotes: boolean;
   skipChanges: boolean;
   skipEntities: boolean;
+  skipCalendar: boolean;
+  skipDocuments: boolean;
+  skipMeetings: boolean;
 }
 
 function parseArgs(): Args {
@@ -76,6 +84,9 @@ function parseArgs(): Args {
   let skipNotes = false;
   let skipChanges = false;
   let skipEntities = false;
+  let skipCalendar = false;
+  let skipDocuments = false;
+  let skipMeetings = false;
   for (const { name, value } of cliOptions()) {
     if (name === 'team' && value !== undefined) teamId = value;
     else if (name === 'limit' && value !== undefined) limit = positiveInt(value) ?? limit;
@@ -87,11 +98,15 @@ function parseArgs(): Args {
     else if (name === 'skip-notes') skipNotes = true;
     else if (name === 'skip-changes') skipChanges = true;
     else if (name === 'skip-entities') skipEntities = true;
+    else if (name === 'skip-calendar') skipCalendar = true;
+    else if (name === 'skip-documents') skipDocuments = true;
+    else if (name === 'skip-meetings') skipMeetings = true;
   }
   if (!teamId || !UUID_RE.test(teamId)) {
     exitWithUsage(
       'Usage: reembed --team=<uuid> [--target-collection=<name>] [--limit=N] [--dry-run]\n' +
-        '                 [--skip-facts] [--skip-objects] [--skip-notes] [--skip-changes] [--skip-entities]',
+        '                 [--skip-facts] [--skip-objects] [--skip-notes] [--skip-changes] [--skip-entities]\n' +
+        '                 [--skip-calendar] [--skip-documents] [--skip-meetings]',
     );
   }
   const result: Args = {
@@ -103,6 +118,9 @@ function parseArgs(): Args {
     skipNotes,
     skipChanges,
     skipEntities,
+    skipCalendar,
+    skipDocuments,
+    skipMeetings,
   };
   if (targetCollection) result.targetCollection = targetCollection;
   return result;
@@ -304,12 +322,52 @@ async function enqueueChanges(args: Args, budget: number): Promise<PhaseResult> 
   return { scanned, enqueued };
 }
 
+function targetOpts(args: Args): { targetCollection?: string } {
+  return args.targetCollection ? { targetCollection: args.targetCollection } : {};
+}
+
+async function enqueueCalendarEvents(args: Args, budget: number): Promise<AudiencePhaseResult> {
+  const db = getDb();
+  return enqueueByUpdatedAt({
+    budget,
+    dryRun: args.dryRun,
+    fetchPage: (cursor) => listReembedCalendarEventsPage(db, args.teamId, cursor),
+    async enqueueRow(id) {
+      await queue.enqueueCalendarEventEmbedJob(args.teamId, id, targetOpts(args));
+    },
+  });
+}
+
+async function enqueueDocChunks(args: Args, budget: number): Promise<AudiencePhaseResult> {
+  const db = getDb();
+  return enqueueById({
+    budget,
+    dryRun: args.dryRun,
+    fetchPage: (cursor) => listReembedDocChunksPage(db, args.teamId, cursor),
+    async enqueueRow(id) {
+      await queue.enqueueDocChunkEmbedJob(args.teamId, id, targetOpts(args));
+    },
+  });
+}
+
+async function enqueueMeetingChunks(args: Args, budget: number): Promise<AudiencePhaseResult> {
+  const db = getDb();
+  return enqueueById({
+    budget,
+    dryRun: args.dryRun,
+    fetchPage: (cursor) => listReembedMeetingChunksPage(db, args.teamId, cursor),
+    async enqueueRow(id) {
+      await queue.enqueueMeetingChunkEmbedJob(args.teamId, id, targetOpts(args));
+    },
+  });
+}
+
 async function main(): Promise<void> {
   const args = parseArgs();
   console.log(
     `[reembed] team=${args.teamId} target=${args.targetCollection ?? '(default)'} limit=${
       Number.isFinite(args.limit) ? args.limit : 'unbounded'
-    } skip={facts:${args.skipFacts},objects:${args.skipObjects},notes:${args.skipNotes},changes:${args.skipChanges},entities:${args.skipEntities}} dryRun=${args.dryRun}`,
+    } skip={facts:${args.skipFacts},objects:${args.skipObjects},notes:${args.skipNotes},changes:${args.skipChanges},entities:${args.skipEntities},calendar:${args.skipCalendar},documents:${args.skipDocuments},meetings:${args.skipMeetings}} dryRun=${args.dryRun}`,
   );
 
   function remaining(used: number): number {
@@ -356,6 +414,20 @@ async function main(): Promise<void> {
     : await enqueueEntities(args, remaining(totalEnqueued));
   totalEnqueued += ents.enqueued;
   console.log(`[reembed] entities scanned=${ents.scanned} enqueued=${ents.enqueued}`);
+
+  const skippedPhase = { scanned: 0, enqueued: 0, byAudience: emptyAudienceCounts() };
+  const audiencePhases: [string, boolean, typeof enqueueCalendarEvents][] = [
+    ['calendar events', args.skipCalendar, enqueueCalendarEvents],
+    ['document chunks', args.skipDocuments, enqueueDocChunks],
+    ['meeting chunks', args.skipMeetings, enqueueMeetingChunks],
+  ];
+  for (const [label, skip, run] of audiencePhases) {
+    const phase = skip ? skippedPhase : await run(args, remaining(totalEnqueued));
+    totalEnqueued += phase.enqueued;
+    console.log(
+      `[reembed] ${label} scanned=${phase.scanned} enqueued=${phase.enqueued} by audience: ${formatAudienceCounts(phase.byAudience)}`,
+    );
+  }
 
   console.log(
     `[reembed] done. total enqueued=${totalEnqueued}${args.dryRun ? ' (dry-run, no jobs queued)' : ''}`,

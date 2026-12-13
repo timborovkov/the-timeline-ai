@@ -14,6 +14,7 @@ const fakes = vi.hoisted(() => ({
   enqueueIntegrationSyncJob: vi.fn(),
   enqueueWebhookDeliveryJob: vi.fn(),
   recordWebhookDeliveryTargets: vi.fn(),
+  recordedDedupKeys: new Set<string>(),
   requireRedisQueue: vi.fn(),
 }));
 
@@ -46,6 +47,8 @@ await vi.mock(
     return {
       ...actual,
       recordWebhookDeliveryTargets: fakes.recordWebhookDeliveryTargets,
+      webhookDeliveryRecorded: (_db: unknown, _provider: string, dedupKey: string) =>
+        Promise.resolve(fakes.recordedDedupKeys.has(dedupKey)),
     };
   },
   () => import('@timeline/shared/integrations'),
@@ -70,14 +73,17 @@ const { resetEnvForTests } = await import('@timeline/shared/env');
 
 const { POST } = await import('./route.js');
 
-function signedRequest(payload: unknown, input: { signature?: boolean; event?: string } = {}) {
+function signedRequest(
+  payload: unknown,
+  input: { signature?: boolean; event?: string; delivery?: string } = {},
+) {
   const body = JSON.stringify(payload);
   const digest = createHmac('sha256', 'github-webhook-secret').update(body, 'utf8').digest('hex');
   return new Request('https://timeline.test/api/webhooks/github', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      'x-github-delivery': 'delivery-1',
+      'x-github-delivery': input.delivery ?? 'delivery-1',
       'x-github-event': input.event ?? 'pull_request',
       'x-github-hook-id': 'hook-1',
       'x-hub-signature-256': input.signature === false ? 'sha256=bad' : `sha256=${digest}`,
@@ -98,10 +104,13 @@ beforeEach(() => {
     },
   ];
   fakes.selectionRows = [{ integrationId: 'integration-1' }];
-  fakes.recordWebhookDeliveryTargets.mockResolvedValue({
-    deliveryId: 'delivery-row-1',
-    targetIds: ['target-row-1'],
-  });
+  fakes.recordedDedupKeys.clear();
+  fakes.recordWebhookDeliveryTargets.mockImplementation(
+    (_db: unknown, input: { dedupKey: string }) => {
+      fakes.recordedDedupKeys.add(input.dedupKey);
+      return Promise.resolve({ deliveryId: 'delivery-row-1', targetIds: ['target-row-1'] });
+    },
+  );
   fakes.requireRedisQueue.mockResolvedValue({
     enqueueIntegrationSyncJob: fakes.enqueueIntegrationSyncJob,
     enqueueWebhookDeliveryJob: fakes.enqueueWebhookDeliveryJob,
@@ -230,7 +239,10 @@ describe('POST /api/webhooks/github', () => {
       for (let index = 0; index < repoCapacity; index++) {
         const accepted = await POST(
           fromGithubIp(
-            signedRequest({ action: 'opened', repository: { full_name: 'acme/app' } }),
+            signedRequest(
+              { action: 'opened', repository: { full_name: 'acme/app' } },
+              { delivery: `delivery-${index}` },
+            ),
             '192.30.252.1',
           ),
         );
@@ -240,7 +252,10 @@ describe('POST /api/webhooks/github', () => {
 
       const limited = await POST(
         fromGithubIp(
-          signedRequest({ action: 'opened', repository: { full_name: 'acme/app' } }),
+          signedRequest(
+            { action: 'opened', repository: { full_name: 'acme/app' } },
+            { delivery: 'delivery-new' },
+          ),
           '192.30.252.2',
         ),
       );
@@ -257,6 +272,34 @@ describe('POST /api/webhooks/github', () => {
         ),
       );
       expect(otherRepo.status).toBe(200);
+    });
+
+    it('still accepts redeliveries of recorded deliveries once the repository quota is spent', async () => {
+      const deliver = (delivery: string) =>
+        POST(
+          fromGithubIp(
+            signedRequest(
+              { action: 'opened', repository: { full_name: 'acme/app' } },
+              { delivery },
+            ),
+            '192.30.252.1',
+          ),
+        );
+      expect((await deliver('delivery-first')).status).toBe(200);
+      // GitHub redelivers the same delivery repeatedly; none spends new quota.
+      for (let index = 0; index < repoCapacity * 2; index++) {
+        expect((await deliver('delivery-first')).status).toBe(200);
+      }
+      for (let index = 1; index < repoCapacity; index++) {
+        expect((await deliver(`delivery-${index}`)).status).toBe(200);
+      }
+      vi.clearAllMocks();
+
+      expect((await deliver('delivery-first')).status).toBe(200);
+      expect(fakes.enqueueWebhookDeliveryJob).toHaveBeenCalledWith({
+        deliveryId: 'delivery-row-1',
+      });
+      expect((await deliver('delivery-unseen')).status).toBe(429);
     });
 
     it('lets one GitHub IP deliver for many repositories beyond a single repository quota', async () => {

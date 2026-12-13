@@ -169,6 +169,13 @@ describe('qdrant RAM and recall helpers', () => {
             { key: 'visibility_user_ids', match: { any: [USER] } },
           ],
         },
+        {
+          must: [
+            { key: 'visibility', match: { value: 'specific_users' } },
+            { key: 'source_kind', match: { value: 'calendar_event' } },
+            { key: 'visibility_owner_user_id', match: { value: USER } },
+          ],
+        },
       ],
     });
     expect(() => teamScopedScrollFilter('', USER)).toThrow(/teamId/);

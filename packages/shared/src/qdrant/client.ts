@@ -273,7 +273,10 @@ export interface QdrantClient {
    * paths — Qdrant's `exact: true` count walks the collection.
    */
   countPoints(teamId: string, opts?: { sourceKind?: SourceKind }): Promise<number>;
-  countDistinctSources(teamId: string, opts?: { sourceKind?: SourceKind }): Promise<number>;
+  countDistinctSources(
+    teamId: string,
+    opts?: { sourceKind?: SourceKind; visibility?: EventVisibility },
+  ): Promise<number>;
   /**
    * Exact collection-wide point count (no team filter). Used by operator
    * team discovery before a filtered copy; verify itself counts per team.
@@ -1135,13 +1138,14 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
 
   async function countDistinctSources(
     teamId: string,
-    opts: { sourceKind?: SourceKind } = {},
+    opts: { sourceKind?: SourceKind; visibility?: EventVisibility } = {},
   ): Promise<number> {
     await ensureCollection();
     const must: unknown[] = [{ key: 'team_id', match: { value: teamId } }];
     if (opts.sourceKind) {
       must.push({ key: 'source_kind', match: { value: opts.sourceKind } });
     }
+    if (opts.visibility) must.push({ key: 'visibility', match: { value: opts.visibility } });
     const payloads = await scrollPointPayloads({ must }, [
       'source_id',
       'event_id',

@@ -24,9 +24,16 @@
  *     happens. Phase 8 kinds (object, object_note, object_change, entity)
  *     always stamp source_kind, so their counts are reliable.
  *
+ * Calendar events, document chunks and meeting chunks are also compared per
+ * audience against Qdrant sources with zero tolerance: any audience with
+ * fewer sources than rows fails, and so does any calendar audience with more.
+ * Pass --collection to audit a replacement collection before cutover, or a
+ * previous collection before rolling back to it.
+ *
  * Usage:
  *   bun run --filter @timeline/worker embed-coverage -- --team=<uuid> \
  *     [--threshold=0.01]   # default 1%
+ *     [--collection=<name>]   # default QDRANT_COLLECTION
  */
 import {
   calendarEvents,
@@ -42,32 +49,36 @@ import {
   objectNotes as objectNotesTable,
   rawEvents,
 } from '@timeline/db';
+import { EVENT_VISIBILITIES } from '@timeline/db/contracts/workspace-access';
 import { qdrant } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import { and, count, eq, isNotNull, isNull, not, or, sql } from 'drizzle-orm';
 
-import { rawEventAudienceCoverage } from '#src/scripts/reembed-pages.js';
+import { audienceSourceRowCounts, rawEventAudienceCoverage } from '#src/scripts/reembed-pages.js';
 
 interface Args {
   teamId: string;
   threshold: number;
+  collection?: string;
 }
 
 function parseArgs(): Args {
   let teamId: string | undefined;
   let threshold = 0.01;
+  let collection: string | undefined;
   for (const arg of process.argv.slice(2)) {
     if (arg.startsWith('--team=')) teamId = arg.slice('--team='.length);
+    else if (arg.startsWith('--collection=')) collection = arg.slice('--collection='.length);
     else if (arg.startsWith('--threshold=')) {
       const v = Number.parseFloat(arg.slice('--threshold='.length));
       if (Number.isFinite(v) && v >= 0) threshold = v;
     }
   }
   if (!teamId || !UUID_RE.test(teamId)) {
-    console.error('Usage: embed-coverage --team=<uuid> [--threshold=0.01]');
+    console.error('Usage: embed-coverage --team=<uuid> [--threshold=0.01] [--collection=<name>]');
     process.exit(2);
   }
-  return { teamId, threshold };
+  return collection ? { teamId, threshold, collection } : { teamId, threshold };
 }
 
 interface KindReport {
@@ -192,10 +203,15 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
 
 async function main(): Promise<void> {
   const args = parseArgs();
-  console.log(`[embed-coverage] team=${args.teamId} threshold=${args.threshold}`);
+  console.log(
+    `[embed-coverage] team=${args.teamId} threshold=${args.threshold} collection=${args.collection ?? '(active)'}`,
+  );
 
   const rowCounts = await countTeamRows(args.teamId);
-  const client = qdrant.getQdrantClient();
+  // A named collection must already exist: auditing must never create one.
+  const client = args.collection
+    ? qdrant.getQdrantClient({ collection: args.collection, requireExisting: true })
+    : qdrant.getQdrantClient();
   const kinds: qdrant.SourceKind[] = [
     'raw_event',
     'fact',
@@ -228,9 +244,55 @@ async function main(): Promise<void> {
     if (drift > 0 && driftPct > args.threshold) exitCode = 1;
   }
 
+  // Kinds that reembed rebuilds outside raw events: every audience must be
+  // fully present, so a missing private calendar event cannot hide behind
+  // surplus team points. Calendar points must also match exactly: a surplus
+  // in an audience is a deleted or re-scoped event still searchable there.
+  const audienceRows = await audienceSourceRowCounts(getDb(), args.teamId);
+  console.log('');
+  console.log('source audience                    rows     sources   missing   surplus');
+  for (const kind of ['calendar_event', 'doc_chunk', 'meeting_chunk'] as const) {
+    for (const audience of EVENT_VISIBILITIES) {
+      const rows = audienceRows[kind][audience];
+      const sources = await client.countDistinctSources(args.teamId, {
+        sourceKind: kind,
+        visibility: audience,
+      });
+      const missing = Math.max(0, rows - sources);
+      const surplus = Math.max(0, sources - rows);
+      const failed = missing > 0 || (kind === 'calendar_event' && surplus > 0);
+      console.log(
+        `${failed ? '⚠' : ' '} ${`${kind}/${audience}`.padEnd(30)} ${String(rows).padStart(7)}   ${String(sources).padStart(9)}   ${String(missing).padStart(7)}   ${String(surplus).padStart(7)}`,
+      );
+      if (failed) exitCode = 1;
+    }
+  }
+
   // Qdrant source counts above span every audience, so a private gap can hide
   // behind team rows. Raw events carry worker markers; check them per audience.
   const audiences = await rawEventAudienceCoverage(getDb(), args.teamId);
+  if (args.collection) {
+    // The markers describe the active collection; a shadow rebuild does not
+    // stamp them. Count the named collection's raw-event sources instead.
+    console.log('');
+    console.log('raw_event audience   eligible     sources    missing');
+    for (const a of audiences) {
+      let sources = 0;
+      for (const sourceKind of ['raw_event', 'integration_event'] as const) {
+        sources += await client.countDistinctSources(args.teamId, {
+          sourceKind,
+          visibility: a.audience,
+        });
+      }
+      const missing = Math.max(0, a.eligible - sources);
+      const failed = missing > 0 && missing / Math.max(1, a.eligible) > args.threshold;
+      console.log(
+        `${failed ? '⚠' : ' '} ${a.audience.padEnd(18)} ${String(a.eligible).padStart(9)}   ${String(sources).padStart(9)}   ${String(missing).padStart(8)}`,
+      );
+      if (failed) exitCode = 1;
+    }
+    return finish(args, exitCode);
+  }
   console.log('');
   console.log('raw_event audience   eligible    embedded    pending   legacy-skip   failed');
   for (const a of audiences) {
@@ -243,11 +305,14 @@ async function main(): Promise<void> {
     );
     if (flagged) exitCode = 1;
   }
+  return finish(args, exitCode);
+}
 
+async function finish(args: Args, exitCode: number): Promise<void> {
   console.log('');
   if (exitCode !== 0) {
     console.log(
-      `[embed-coverage] drift exceeded threshold. Run: bun run --filter @timeline/worker reembed -- --team=${args.teamId}`,
+      `[embed-coverage] drift exceeded threshold. Run: bun run --filter @timeline/worker reembed -- --team=${args.teamId}${args.collection ? ` --target-collection=${args.collection}` : ''}`,
     );
   } else {
     console.log('[embed-coverage] coverage within threshold');
