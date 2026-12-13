@@ -3680,6 +3680,40 @@ describe('event audience changes and derived indexes', () => {
     expect((await teammate()).map((facet) => facet.label)).not.toContain('Narrowing board');
   });
 
+  it('drops the former connector’s cached facets when a private integration is reconnected', async () => {
+    testCache.enabled = true;
+    testCache.store.clear();
+    const integrationId = '00000000-0000-4000-8000-000000000322';
+    await db.insert(integrations).values({
+      id: integrationId,
+      teamId: TEAM_A,
+      connectedByUserId: USER_B,
+      provider: 'monday',
+      displayName: 'Handover Monday',
+      externalAccountId: 'handover-monday',
+      visibilityDefault: 'private',
+    });
+    await db.insert(integrationSelections).values({
+      integrationId,
+      selectionKind: 'monday.board',
+      externalId: 'handover-board',
+      externalLabel: 'Handover board',
+    });
+    const formerConnector = () => withTeam(db as never, TEAM_A, USER_B).timeline.listSourceFacets();
+    expect((await formerConnector()).map((facet) => facet.label)).toContain('Handover board');
+
+    // An admin reconnects the same account; the private audience moves with it.
+    await withTeam(db as never, TEAM_A, USER_C).integrations.createIntegration({
+      provider: 'monday',
+      displayName: 'Handover Monday',
+      externalAccountId: 'handover-monday',
+      scopes: ['boards:read'],
+      tokens: { access_token: 'admin-token' },
+    });
+
+    expect((await formerConnector()).map((facet) => facet.label)).not.toContain('Handover board');
+  });
+
   it('keeps an indexed event recoverable when its re-embed cannot be queued', async () => {
     const enqueueRawEventEmbed = vi.fn().mockRejectedValue(new Error('redis down'));
     const owner = withTeam(db as never, TEAM_A, USER_A, { enqueueRawEventEmbed });

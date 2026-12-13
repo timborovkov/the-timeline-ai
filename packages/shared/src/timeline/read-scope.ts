@@ -6,8 +6,8 @@ import {
   rawEvents,
   slackConversationBindings,
   slackWorkspaces,
-  teams,
   telegramChatBindings,
+  timelineSourceFacetGenerations,
 } from '@timeline/db';
 import { and, desc, eq, gte, inArray, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
 
@@ -40,9 +40,12 @@ type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
  */
 export async function invalidateTimelineSourceFacets(tx: Db | DbTx, teamId: string): Promise<void> {
   await tx
-    .update(teams)
-    .set({ sourceFacetGeneration: sql`${teams.sourceFacetGeneration} + 1` })
-    .where(eq(teams.id, teamId));
+    .insert(timelineSourceFacetGenerations)
+    .values({ teamId, generation: 1 })
+    .onConflictDoUpdate({
+      target: timelineSourceFacetGenerations.teamId,
+      set: { generation: sql`${timelineSourceFacetGenerations.generation} + 1` },
+    });
 }
 
 interface TimelineReadScopeDeps {
@@ -415,12 +418,12 @@ export function createTimelineReadScope({
     // Facets depend on per-viewer visibility, so the key carries the user. The
     // team generation, committed with each audience change, drops every
     // viewer's copy.
-    const [team] = await db
-      .select({ generation: teams.sourceFacetGeneration })
-      .from(teams)
-      .where(eq(teams.id, teamId))
+    const [row] = await db
+      .select({ generation: timelineSourceFacetGenerations.generation })
+      .from(timelineSourceFacetGenerations)
+      .where(eq(timelineSourceFacetGenerations.teamId, teamId))
       .limit(1);
-    const generation = team?.generation ?? 0;
+    const generation = row?.generation ?? 0;
     return cachedJson(
       cacheKey(['timeline-source-facets', teamId, generation, userId]),
       SOURCE_FACET_CACHE_TTL_SECONDS,
