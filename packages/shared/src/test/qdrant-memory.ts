@@ -55,7 +55,7 @@ function matchesCondition(payload: Payload, condition: Record<string, unknown>):
   throw new Error(`qdrant-memory: unsupported condition ${JSON.stringify(condition)}`);
 }
 
-export function matchesFilter(payload: Payload, filter: unknown): boolean {
+function matchesFilter(payload: Payload, filter: unknown): boolean {
   if (!filter) return true;
   const f = filter as {
     must?: Record<string, unknown>[];
