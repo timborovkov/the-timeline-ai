@@ -166,6 +166,8 @@ describe('reembed candidate pages', () => {
       await insertEvent(rowId(5), teamId, 'private', '{}', null);
       // A private audio capture waiting for its transcript has nothing to embed.
       await insertEvent(rowId(8), teamId, 'private', '{}', '  ');
+      // A Notion comment of only a newline is just as blank to the renderer.
+      await insertEvent(rowId(9), teamId, 'team', '{}', '\n\t\u00a0');
       await insertEvent(
         rowId(6),
         teamId,
@@ -415,7 +417,7 @@ describe('reembed candidate pages', () => {
           return Promise.resolve();
         },
       };
-      const reconcile = () =>
+      const reconcile = (kinds: ('doc_chunk' | 'meeting_chunk')[]) =>
         reconcileWithdrawnChunkMarkers({
           db,
           store,
@@ -423,18 +425,26 @@ describe('reembed candidate pages', () => {
           teamId,
           collection: 'events_v2',
           model: 'embed-model',
+          kinds,
         });
 
+      // A run that skips documents leaves their marks, and their lagging
+      // points, alone.
+      expect(await reconcile(['meeting_chunk'])).toBe(1);
+      expect(deleted).toEqual([`meeting_chunk:${rowId(911)}`]);
+
       // While the point still stands, the doc chunk keeps its mark.
-      await expect(reconcile()).rejects.toThrow('points still present');
+      await expect(reconcile(['doc_chunk', 'meeting_chunk'])).rejects.toThrow(
+        'points still present',
+      );
       expect(indexed.has(rowId(910))).toBe(true);
       const pending = await rebuildJobStatus(drained, store, teamId, 'events_v2');
       expect(pending.examples.some((member) => member.includes(rowId(910)))).toBe(true);
 
       qdrantLagging.value = false;
-      const cleared = await reconcile();
+      const cleared = await reconcile(['doc_chunk', 'meeting_chunk']);
 
-      expect(cleared).toBe(2);
+      expect(cleared).toBe(1);
       expect(deleted.sort()).toEqual([`doc_chunk:${rowId(910)}`, `meeting_chunk:${rowId(911)}`]);
       expect([...indexed]).toEqual([chunk.id]);
       // The live chunk can still be rebuilt, so its failure still holds the gate.
