@@ -99,6 +99,9 @@ const OBJECT_NAME_STOPWORDS = new Set(
   ).split(' '),
 );
 const MAX_NAME_TOKEN_SEARCHES = 8;
+// Candidate discovery for name resolution is wider than the caller's result
+// limit: uniqueness can only be judged from an untruncated candidate set.
+const NAME_CANDIDATE_LIMIT = 50;
 
 function normalizedPhrase(value: string): string {
   return value
@@ -120,19 +123,56 @@ function distinctiveNames(object: ObjectCandidate): string[] {
 }
 
 /**
+ * Search object names for name resolution. Returns undefined when the search
+ * failed (the failure stays recorded) or filled the discovery limit, since
+ * either way an unseen object could share the name.
+ */
+async function discoverNameCandidates(
+  scope: TeamScope,
+  query: string,
+  failures: WorkspaceContextAdapterFailure[],
+): Promise<ObjectCandidate[] | undefined> {
+  const found = await recoverAdapter<ObjectCandidate[] | undefined>(
+    failures,
+    'object_search',
+    scope.objects.searchObjects({ query, limit: NAME_CANDIDATE_LIMIT, archived: false }),
+    undefined,
+  );
+  return found && found.length < NAME_CANDIDATE_LIMIT ? found : undefined;
+}
+
+/** Word-index spans `[start, end)` where `name` occurs as whole words in `words`. */
+function nameSpans(words: string[], name: string): [number, number][] {
+  const nameWords = name.split(' ');
+  const spans: [number, number][] = [];
+  for (let start = 0; start + nameWords.length <= words.length; start += 1) {
+    if (nameWords.every((word, offset) => words[start + offset] === word)) {
+      spans.push([start, start + nameWords.length]);
+    }
+  }
+  return spans;
+}
+
+/**
  * Resolve the one object a question names. Exact canonical/alias equality wins;
  * otherwise exactly one candidate whose name or alias appears as whole words
- * in the question. Two or more plausible objects resolve to none.
+ * in the question. Two or more plausible objects, or a candidate set that may
+ * be incomplete, resolve to none.
  */
 async function resolveNamedObjectId(
   scope: TeamScope,
   query: string,
-  candidates: ObjectCandidate[],
+  searched: ObjectCandidate[],
   limit: number,
   failures: WorkspaceContextAdapterFailure[],
 ): Promise<string | undefined> {
   const phrase = normalizedPhrase(query);
   if (!phrase) return undefined;
+  // The caller's search is truncated to its result limit; a full page may hide
+  // a second object with the same name.
+  const candidates =
+    searched.length < limit ? searched : await discoverNameCandidates(scope, query, failures);
+  if (!candidates) return undefined;
   const exact = candidates.filter((object) => objectNames(object).includes(phrase));
   if (exact.length > 0) return exact.length === 1 ? exact[0]?.id : undefined;
 
@@ -144,36 +184,38 @@ async function resolveNamedObjectId(
   // Uniqueness needs every name word looked up: an unsearched word could name
   // a second object, so a question too long to search fully resolves nothing.
   if (phrase.includes(' ') && tokens.length > MAX_NAME_TOKEN_SEARCHES) return undefined;
-  const tokenCandidates = phrase.includes(' ')
-    ? (
-        await Promise.all(
-          tokens.map((token) =>
-            recoverAdapter(
-              failures,
-              'object_search',
-              scope.objects.searchObjects({ query: token, limit, archived: false }),
-              [],
-            ),
-          ),
-        )
-      ).flat()
+  const tokenResults = phrase.includes(' ')
+    ? await Promise.all(tokens.map((token) => discoverNameCandidates(scope, token, failures)))
     : [];
-  const padded = ` ${phrase} `;
-  // Longest name each object matches in the question.
-  const matches = new Map<string, string>();
+  const tokenCandidates: ObjectCandidate[] = [];
+  for (const result of tokenResults) {
+    if (!result) return undefined;
+    tokenCandidates.push(...result);
+  }
+  const words = phrase.split(' ');
+  // Every place each object's names occur in the question.
+  const matches = new Map<string, [number, number][]>();
   for (const object of [...candidates, ...tokenCandidates]) {
     for (const name of distinctiveNames(object)) {
-      if (!padded.includes(` ${name} `)) continue;
-      if (name.length > (matches.get(object.id)?.length ?? 0)) matches.set(object.id, name);
+      const spans = nameSpans(words, name);
+      if (spans.length > 0) matches.set(object.id, [...(matches.get(object.id) ?? []), ...spans]);
     }
   }
   // "Acme Corp" in the question also contains "Acme"; the longer name is the
-  // one asked about. Anything else left over is ambiguous.
+  // one asked about. A shorter name is dropped only when every occurrence sits
+  // inside a longer match, so "Acme and Acme Corp" keeps both. Anything else
+  // left over is ambiguous.
   const named = [...matches].filter(
-    ([id, name]) =>
-      ![...matches].some(
-        ([otherId, other]) =>
-          otherId !== id && other.length > name.length && ` ${other} `.includes(` ${name} `),
+    ([id, spans]) =>
+      !spans.every(([start, end]) =>
+        [...matches].some(
+          ([otherId, otherSpans]) =>
+            otherId !== id &&
+            otherSpans.some(
+              ([otherStart, otherEnd]) =>
+                otherStart <= start && end <= otherEnd && otherEnd - otherStart > end - start,
+            ),
+        ),
       ),
   );
   return named.length === 1 ? named[0]?.[0] : undefined;
