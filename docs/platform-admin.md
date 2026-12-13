@@ -71,7 +71,11 @@ effective identity.
 
 Suspension admission runs at each scoped operation's entry. Nested helpers reuse
 that operation's admission to avoid querying an outer connection from inside a
-transaction; a later operation on the same scope checks current suspension again.
+transaction. A `withTeam` scope reuses a successful team, billing and user status
+lookup for up to two seconds, so a later operation on the same scope can be
+admitted for that long after a suspension; a new scope, and any refused lookup,
+checks again. Read-only gating, impersonation limits and operator audit still
+run for every operation.
 Private document and event detail reads may append their specific product audit
 records during suspended inspection; audit updates and arbitrary inserts remain
 blocked. Verified operator billing remains available for suspended teams through
