@@ -2293,6 +2293,49 @@ describe('processEmbedJob', () => {
     expect(row?.sourceMetadata).toHaveProperty('embedded_at');
   });
 
+  it('leaves a newer version untrimmed when it lands before this job finalizes', async () => {
+    const rawEventId = 'ffffffff-ffff-4fff-8fff-fffffffffff3';
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'Short note',
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'private',
+      visibilityOwnerUserId: USER_ID,
+    });
+    const fakes = qdrantFakes();
+    // The note is edited while this job writes its points; the edit's job
+    // may already have published more chunks than this one has.
+    fakes.upsertVector.mockImplementation(async () => {
+      await db
+        .update(rawEvents)
+        .set({ contentText: 'Short note, now with a much longer edit' })
+        .where(eq(rawEvents.id, rawEventId));
+    });
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+
+    const result = await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      {
+        getEnv: testEnv,
+        embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+        enqueueEmbedJob,
+        getQdrantClient: vi.fn(() => fakes as never),
+      },
+    );
+
+    expect(result).toMatchObject({ skipped: true, reason: 'superseded_during_finalize' });
+    expect(fakes.deletePointsForSourceFromChunk).not.toHaveBeenCalled();
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+  });
+
   it('rebuilds a source whose newer version landed while this job trimmed its tail', async () => {
     const rawEventId = 'ffffffff-ffff-4fff-8fff-fffffffffff2';
     await db.insert(rawEvents).values({
