@@ -424,6 +424,12 @@ interface EmbedJobBase {
    */
   embeddingChunkingVersion?: string;
   /**
+   * Internal audience fingerprint carried by continuation jobs. A worker
+   * restarts a continuation whose source changed audience since the earlier
+   * batches, so one source never publishes chunks for two audiences.
+   */
+  embeddingAudience?: string;
+  /**
    * Internal model id carried by continuation jobs so an orphaned continuation
    * can still prune stale tail chunks even when it has no new chunk to embed.
    */

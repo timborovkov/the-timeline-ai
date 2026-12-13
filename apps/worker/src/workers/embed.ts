@@ -150,14 +150,22 @@ function continuationJob(
   nextChunk: number,
   sourceHash: string,
   model: string,
+  audience: string,
 ): queue.EmbedJobData {
   return {
     ...data,
     embeddingStartChunk: nextChunk,
     embeddingSourceHash: sourceHash,
     embeddingChunkingVersion: EMBEDDING_CHUNKING_VERSION,
+    embeddingAudience: audience,
     embeddingModel: model,
   };
+}
+
+/** Audience a continuation's earlier batches published; null for older jobs. */
+function expectedEmbeddingAudience(data: queue.EmbedJobData): string | null {
+  const value = 'embeddingAudience' in data ? data.embeddingAudience : undefined;
+  return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
 function restartJob(data: queue.EmbedJobData): queue.EmbedJobData {
@@ -165,6 +173,7 @@ function restartJob(data: queue.EmbedJobData): queue.EmbedJobData {
     embeddingStartChunk: _start,
     embeddingSourceHash: _hash,
     embeddingChunkingVersion: _chunkingVersion,
+    embeddingAudience: _audience,
     embeddingModel: _model,
     ...rest
   } = data;
@@ -545,9 +554,13 @@ export async function processEmbedJob(
   const sourceHash = embeddingSourceHash(plan.text);
   const expectedSourceHash = expectedEmbeddingSourceHash(data);
   const expectedChunkingVersion = expectedEmbeddingChunkingVersion(data);
+  const expectedAudience = expectedEmbeddingAudience(data);
   if (
     startChunk > 0 &&
-    (expectedSourceHash !== sourceHash || expectedChunkingVersion !== EMBEDDING_CHUNKING_VERSION)
+    (expectedSourceHash !== sourceHash ||
+      expectedChunkingVersion !== EMBEDDING_CHUNKING_VERSION ||
+      // An audience change since the earlier batches removed their points.
+      (expectedAudience !== null && expectedAudience !== publicationAudience(plan)))
   ) {
     const enqueueEmbedJob = io.enqueueEmbedJob ?? queue.enqueueEmbedJob;
     await enqueueEmbedJob(restartJob(data));
@@ -687,7 +700,9 @@ export async function processEmbedJob(
   const nextChunk = startChunk + embeddedChunks.length;
   if (nextChunk < chunks.length) {
     const enqueueEmbedJob = io.enqueueEmbedJob ?? queue.enqueueEmbedJob;
-    await enqueueEmbedJob(continuationJob(data, nextChunk, sourceHash, model));
+    await enqueueEmbedJob(
+      continuationJob(data, nextChunk, sourceHash, model, publicationAudience(plan)),
+    );
   } else {
     const finalized = await finalizeSourceEmbedding({
       db: deps.db,
