@@ -2325,6 +2325,38 @@ describe('processEmbedJob', () => {
     });
   });
 
+  it('republishes a calendar event restored while its withdrawal cleanup ran', async () => {
+    await insertPrivateCalendarEvent(new Date('2026-05-28T00:00:00Z'));
+    const fakes = qdrantFakes();
+    // The restore and its own embed job finish just before this job's delete
+    // reaches Qdrant, so the delete removes the restored event's points.
+    fakes.deletePointsForSource.mockImplementation(async () => {
+      await db
+        .update(calendarEvents)
+        .set({ deletedAt: null })
+        .where(eq(calendarEvents.id, CALENDAR_EVENT_ID));
+    });
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+
+    const result = await processEmbedJob(
+      { db: db as never },
+      { scope: 'calendar_event', teamId: TEAM_ID, calendarEventId: CALENDAR_EVENT_ID },
+      {
+        getEnv: testEnv,
+        embed: vi.fn(),
+        enqueueEmbedJob,
+        getQdrantClient: vi.fn(() => fakes as never),
+      },
+    );
+
+    expect(result).toEqual({ skipped: true, reason: 'restored_during_withdrawal' });
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'calendar_event',
+      teamId: TEAM_ID,
+      calendarEventId: CALENDAR_EVENT_ID,
+    });
+  });
+
   it('removes leftover points for a calendar event that is already deleted', async () => {
     await insertPrivateCalendarEvent(new Date('2026-05-28T00:00:00Z'));
     const fakes = qdrantFakes();
