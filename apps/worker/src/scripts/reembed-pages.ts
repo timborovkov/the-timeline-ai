@@ -341,3 +341,44 @@ export async function audienceSourceRowCounts(
     meeting_chunk: audienceCounts(meetingRows),
   };
 }
+
+/** The BullMQ job surface the cutover gate reads. */
+type RebuildJobState = 'waiting' | 'active' | 'delayed' | 'prioritized' | 'failed';
+
+export interface EmbedJobsLike {
+  getJobs(
+    types: RebuildJobState[],
+    start: number,
+    end: number,
+  ): Promise<({ data?: unknown } | undefined)[]>;
+}
+
+const UNFINISHED_JOB_STATES: RebuildJobState[] = ['waiting', 'active', 'delayed', 'prioritized'];
+const JOB_PAGE = 1000;
+
+/**
+ * Rebuild jobs for one team and target collection that are still queued or
+ * failed for good. A failed final job can leave an outdated point under the
+ * right id and audience, which no point count can see, so either blocks cutover.
+ */
+export async function targetCollectionJobs(
+  queue: EmbedJobsLike,
+  teamId: string,
+  collection: string,
+): Promise<{ unfinished: number; failed: number }> {
+  const matching = async (types: RebuildJobState[]): Promise<number> => {
+    let total = 0;
+    for (let start = 0; ; start += JOB_PAGE) {
+      const jobs = await queue.getJobs(types, start, start + JOB_PAGE - 1);
+      for (const job of jobs) {
+        const data = job?.data as { teamId?: unknown; targetCollection?: unknown } | undefined;
+        if (data?.teamId === teamId && data.targetCollection === collection) total += 1;
+      }
+      if (jobs.length < JOB_PAGE) return total;
+    }
+  };
+  return {
+    unfinished: await matching(UNFINISHED_JOB_STATES),
+    failed: await matching(['failed']),
+  };
+}

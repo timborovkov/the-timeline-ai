@@ -10,6 +10,7 @@ import {
   enqueueByUpdatedAt,
   calendarEventIdsByAudience,
   listReembedCalendarEventsPage,
+  targetCollectionJobs,
   listReembedDocChunksPage,
   listReembedEntitiesPage,
   listReembedFactsPage,
@@ -248,5 +249,30 @@ describe('reembed candidate pages', () => {
     } finally {
       await pg.close();
     }
+  });
+
+  it('counts unfinished and failed rebuild jobs for one team and collection only', async () => {
+    const team = '30000000-0000-4000-8000-000000000001';
+    const job = (teamId: string, targetCollection?: string) => ({
+      data: { scope: 'calendar_event', teamId, calendarEventId: 'cal', targetCollection },
+    });
+    const byState: Record<string, ReturnType<typeof job>[]> = {
+      waiting: [job(team, 'events_v2'), job(team)],
+      delayed: [job('other-team', 'events_v2')],
+      failed: [job(team, 'events_v2'), job(team, 'events_v3'), job(team)],
+    };
+    const queue = {
+      getJobs: (types: string[], start: number) =>
+        Promise.resolve(start > 0 ? [] : types.flatMap((type) => byState[type] ?? [])),
+    };
+
+    await expect(targetCollectionJobs(queue, team, 'events_v2')).resolves.toEqual({
+      unfinished: 1,
+      failed: 1,
+    });
+    await expect(targetCollectionJobs(queue, team, 'events_v4')).resolves.toEqual({
+      unfinished: 0,
+      failed: 0,
+    });
   });
 });
