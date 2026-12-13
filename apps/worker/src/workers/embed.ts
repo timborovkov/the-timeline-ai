@@ -417,6 +417,10 @@ async function finalizeSourceEmbedding(input: {
   /** False once the source no longer matches what this job published. */
   stillPublished: () => Promise<boolean>;
 }): Promise<boolean> {
+  // A newer version may already have published past this job's chunk count.
+  // Check before trimming, so a crash between the trim and the repair below
+  // cannot leave that version without its tail.
+  if (!(await input.stillPublished())) return false;
   await input.client.deletePointsForSourceFromChunk({
     teamId: input.data.teamId,
     scope: input.scope,
