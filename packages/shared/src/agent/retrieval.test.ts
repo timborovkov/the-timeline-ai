@@ -606,6 +606,96 @@ describe('retrieveWorkspaceContext', () => {
     expect(result.boards).toEqual([]);
   });
 
+  it('does not pick an object when another object shares its name beyond the result limit', async () => {
+    const scope = makeScope();
+    const candidate = (id: string, type: string) => ({
+      id,
+      type,
+      canonicalName: 'Northstar',
+      aliases: [],
+      status: 'active',
+      stage: null,
+      dueAt: null,
+    });
+    const northstars = [
+      candidate(OBJECT_ID, 'project'),
+      candidate('12345678-1234-4234-8234-123456789012', 'company'),
+    ];
+    scope.objects.searchObjects = vi
+      .fn()
+      .mockImplementation(({ query, limit }: { query: string; limit: number }) =>
+        Promise.resolve(query.toLowerCase() === 'northstar' ? northstars.slice(0, limit) : []),
+      );
+
+    for (const query of ["What's the status of Northstar?", 'Northstar']) {
+      await retrieveWorkspaceContext(scope as unknown as TeamScope, { query, limit: 1 });
+    }
+
+    expect(scope.objects.getObject).not.toHaveBeenCalled();
+    expect(scope.boards.listObjectBoardContext).not.toHaveBeenCalled();
+  });
+
+  it('does not pick an object when another name lookup fails', async () => {
+    const scope = makeScope();
+    const northstar = {
+      id: OBJECT_ID,
+      type: 'project',
+      canonicalName: 'Northstar',
+      aliases: [],
+      status: 'active',
+      stage: null,
+      dueAt: null,
+    };
+    scope.objects.searchObjects = vi.fn().mockImplementation(({ query }: { query: string }) => {
+      if (query.toLowerCase() === 'polaris') return Promise.reject(new Error('search down'));
+      return Promise.resolve(query.toLowerCase() === 'northstar' ? [northstar] : []);
+    });
+
+    const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
+      query: 'Is Northstar blocked by Polaris?',
+    });
+
+    expect(scope.objects.getObject).not.toHaveBeenCalled();
+    expect(scope.timeline.searchEvents.mock.calls[0]?.[0]).not.toHaveProperty('entityIds');
+    expect(result.adapterFailures).toContainEqual({
+      adapter: 'object_search',
+      errorReason: 'Error',
+    });
+  });
+
+  it('keeps a shorter name the question also names on its own', async () => {
+    const candidate = (id: string, canonicalName: string) => ({
+      id,
+      type: 'company',
+      canonicalName,
+      aliases: [],
+      status: 'active',
+      stage: null,
+      dueAt: null,
+    });
+    const acme = candidate('12345678-1234-4234-8234-123456789012', 'Acme');
+    const acmeCorp = candidate(OBJECT_ID, 'Acme Corp');
+    const search = ({ query }: { query: string }) => {
+      const token = query.toLowerCase();
+      if (token === 'acme') return Promise.resolve([acme, acmeCorp]);
+      return Promise.resolve(token === 'corp' ? [acmeCorp] : []);
+    };
+
+    const both = makeScope();
+    both.objects.searchObjects = vi.fn().mockImplementation(search);
+    await retrieveWorkspaceContext(both as unknown as TeamScope, {
+      query: 'Compare Acme and Acme Corp',
+    });
+    expect(both.objects.getObject).not.toHaveBeenCalled();
+
+    const longer = makeScope();
+    longer.objects.searchObjects = vi.fn().mockImplementation(search);
+    await retrieveWorkspaceContext(longer as unknown as TeamScope, {
+      query: 'What is the status of Acme Corp?',
+    });
+    expect(longer.objects.getObject).toHaveBeenCalledWith(OBJECT_ID);
+  });
+
   it('reports evidence-pack failures as an incomplete retrieval adapter', async () => {
     const scope = makeScope();
     scope.timeline.getEventsByIds = vi.fn().mockRejectedValue(new Error('private pack failure'));
