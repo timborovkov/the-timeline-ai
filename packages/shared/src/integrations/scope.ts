@@ -1063,10 +1063,9 @@ export function createIntegrationScope(deps: {
       if (!rows[0]) throw new Error('Integration not found');
       if (visibilityDefault !== 'team')
         await pauseUnavailableImports(tx, teamId, rows[0].provider, rows[0].externalAccountId);
+      // Source facets label repositories by integration audience.
+      await invalidateTimelineSourceFacets(tx, teamId);
     });
-    // Source facets label repositories by integration audience; drop every
-    // viewer's cached copy once the new audience is committed.
-    await invalidateTimelineSourceFacets(teamId);
   }
 
   async function deleteIntegration(id: string): Promise<void> {

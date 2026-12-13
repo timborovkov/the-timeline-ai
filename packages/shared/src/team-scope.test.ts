@@ -31,12 +31,6 @@ await vi.mock(
       testCache.store.set(key, JSON.stringify(value));
       return value;
     },
-    readCacheGeneration: (key: string): Promise<string | null> =>
-      Promise.resolve(testCache.enabled ? (testCache.store.get(key) ?? '0') : null),
-    bumpCacheGeneration: (key: string): Promise<void> => {
-      testCache.store.set(key, String(Number(testCache.store.get(key) ?? '0') + 1));
-      return Promise.resolve();
-    },
   }),
   () => import('#src/cache.js'),
 );

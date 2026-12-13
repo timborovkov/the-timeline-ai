@@ -6,11 +6,13 @@ import {
   rawEvents,
   slackConversationBindings,
   slackWorkspaces,
+  teams,
   telegramChatBindings,
 } from '@timeline/db';
 import { and, desc, eq, gte, inArray, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
 
-import { bumpCacheGeneration, cachedJson, cacheKey, readCacheGeneration } from '#src/cache.js';
+import { cachedJson, cacheKey } from '#src/cache.js';
+import { calendarCreatorRawEventAccess } from '#src/calendar/visibility.js';
 import { decodeCursor, encodeCursor, pageWindow } from '#src/pagination.js';
 import { likePattern } from '#src/sql-like.js';
 import type {
@@ -29,13 +31,18 @@ import { obsoleteWebsiteEventIds } from '#src/websites/retrieval.js';
 const RECENT_SOURCE_FACET_EVENT_LIMIT = 2_000;
 const SOURCE_FACET_CACHE_TTL_SECONDS = 60;
 
-function sourceFacetGenerationKey(teamId: string): string {
-  return cacheKey(['timeline-source-facets-generation', teamId]);
-}
+type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
-/** Drop every viewer's cached source facets after an event's audience changes. */
-export async function invalidateTimelineSourceFacets(teamId: string): Promise<void> {
-  await bumpCacheGeneration(sourceFacetGenerationKey(teamId));
+/**
+ * Drop every viewer's cached source facets after an audience change. Call it
+ * inside the transaction that changes the audience: the generation commits
+ * with the change, so no cache failure can leave a stale facet behind.
+ */
+export async function invalidateTimelineSourceFacets(tx: Db | DbTx, teamId: string): Promise<void> {
+  await tx
+    .update(teams)
+    .set({ sourceFacetGeneration: sql`${teams.sourceFacetGeneration} + 1` })
+    .where(eq(teams.id, teamId));
 }
 
 interface TimelineReadScopeDeps {
@@ -57,6 +64,7 @@ export function createTimelineReadScope({
 }: TimelineReadScopeDeps) {
   const visibilityFilter = rawEventVisibleToUser(userId);
   const activeRawEventFilter = rawEventIsActive();
+  const calendarCreatorFilter = calendarCreatorRawEventAccess(teamId, userId);
 
   // Row-value comparison seeks `raw_events_team_occurred_id_idx` directly;
   // matches the `(occurred_at DESC, id DESC)` page order.
@@ -74,7 +82,7 @@ export function createTimelineReadScope({
         and(
           inArray(rawEvents.id, ids),
           eq(rawEvents.teamId, teamId),
-          visibilityFilter,
+          or(visibilityFilter, calendarCreatorFilter),
           activeRawEventFilter,
         ),
       );
@@ -405,10 +413,14 @@ export function createTimelineReadScope({
   async function listSourceFacets(): Promise<TimelineSourceFacet[]> {
     await ensureMember();
     // Facets depend on per-viewer visibility, so the key carries the user. The
-    // team generation lets a visibility change drop every viewer's copy; with
-    // no readable generation, the cache cannot be invalidated and is skipped.
-    const generation = await readCacheGeneration(sourceFacetGenerationKey(teamId));
-    if (generation === null) return loadSourceFacets();
+    // team generation, committed with each audience change, drops every
+    // viewer's copy.
+    const [team] = await db
+      .select({ generation: teams.sourceFacetGeneration })
+      .from(teams)
+      .where(eq(teams.id, teamId))
+      .limit(1);
+    const generation = team?.generation ?? 0;
     return cachedJson(
       cacheKey(['timeline-source-facets', teamId, generation, userId]),
       SOURCE_FACET_CACHE_TTL_SECONDS,

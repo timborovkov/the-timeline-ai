@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   check,
   index,
@@ -123,6 +124,9 @@ export const teams = pgTable('teams', {
     .default(true),
   // Additional addresses; active member account emails are allowed dynamically.
   inboundSenderWhitelist: jsonb('inbound_sender_whitelist').$type<string[]>().notNull().default([]),
+  // Bumped in the same transaction as an audience change so cached timeline
+  // source facets cannot outlive it, even when Redis is unreachable.
+  sourceFacetGeneration: bigint('source_facet_generation', { mode: 'number' }).notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 

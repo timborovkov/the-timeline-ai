@@ -8,7 +8,6 @@ import {
   agentSuggestionEvidence,
   agentSuggestionItems,
   boardImportLinks,
-  calendarEvents,
   documentChunks,
   documents,
   entities,
@@ -53,6 +52,7 @@ import { createBillingScope } from '#src/billing/scope.js';
 import { createBoardScope } from '#src/boards/index.js';
 import { createBoardQualificationScope } from '#src/boards/qualification.js';
 import { createCalendarScope } from '#src/calendar/scope.js';
+import { calendarCreatorRawEventAccess } from '#src/calendar/visibility.js';
 import { createConversationSurfaceScope } from '#src/conversation-surfaces/scope.js';
 import { sourceMetadataWithConversationArtifacts } from '#src/conversational/contact-artifacts.js';
 import { reconcileLinkArtifactsForRawEvent } from '#src/conversational/link-artifacts.js';
@@ -1051,7 +1051,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         and(
           inArray(rawEvents.id, ids),
           eq(rawEvents.teamId, teamId),
-          visibilityFilter,
+          or(visibilityFilter, calendarCreatorRawEventAccess(teamId, userId)),
           activeRawEventFilter,
         ),
       );
@@ -1793,10 +1793,10 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
               source: row.source,
             },
           });
+          await invalidateTimelineSourceFacets(tx, teamId);
           return row;
         });
         if (!updated) return null;
-        await invalidateTimelineSourceFacets(teamId);
 
         // Vector payloads carry the audience. A narrowed or re-targeted audience
         // drops the old points now so a permissive payload cannot outlive the
@@ -2757,7 +2757,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         const dedup = new Map<string, SearchEventResult>();
         const docChunkIdsByEvent = new Map<string, string[]>();
         const meetingChunkIdsByEvent = new Map<string, string[]>();
-        const calendarEventIdsByEvent = new Map<string, string[]>();
         for (const hit of hits) {
           // Defense in depth: Qdrant's wrapper already filters team_id, but
           // verify here so a misconfigured payload can't leak across teams.
@@ -2777,13 +2776,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
             hit.payload.source_kind === 'doc_chunk' ? hit.payload.document_chunk_id : null;
           const meetingChunkId =
             hit.payload.source_kind === 'meeting_chunk' ? hit.payload.meeting_chunk_id : null;
-          if (hit.payload.source_kind === 'calendar_event' && hit.payload.source_id) {
-            const calendarIds = calendarEventIdsByEvent.get(hit.payload.event_id) ?? [];
-            if (!calendarIds.includes(hit.payload.source_id)) {
-              calendarIds.push(hit.payload.source_id);
-              calendarEventIdsByEvent.set(hit.payload.event_id, calendarIds);
-            }
-          }
           const existing = dedup.get(hit.payload.event_id);
           if (existing) {
             if (hit.score > existing.score) existing.score = hit.score;
@@ -2833,39 +2825,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         // method runs, so the visibility filter can't drift across the two
         // call sites.
         const accessibleEvents = await getEventsByIdsImpl(orderedEventIds);
-        // A calendar creator keeps access to an event shared only with others
-        // (calendar visibility admits the creator; the linked raw events list
-        // just the recipients). Admit only the creator here: the calendar row's
-        // broader team branch must not override a narrower raw-event audience.
-        const hydratedIds = new Set(accessibleEvents.map((event) => event.id));
-        const calendarOnlyEventIds = orderedEventIds.filter(
-          (eventId) => !hydratedIds.has(eventId) && calendarEventIdsByEvent.has(eventId),
-        );
-        if (calendarOnlyEventIds.length > 0) {
-          const calendarIds = calendarOnlyEventIds.flatMap(
-            (eventId) => calendarEventIdsByEvent.get(eventId) ?? [],
-          );
-          const calendarAdmitted = await db
-            .select()
-            .from(rawEvents)
-            .where(
-              and(
-                inArray(rawEvents.id, calendarOnlyEventIds),
-                eq(rawEvents.teamId, teamId),
-                activeRawEventFilter,
-                sql`EXISTS (
-                  SELECT 1 FROM ${calendarEvents}
-                  WHERE ${calendarEvents.teamId} = ${teamId}
-                    AND ${inArray(calendarEvents.id, calendarIds)}
-                    AND ${calendarEvents.deletedAt} IS NULL
-                    AND (${calendarEvents.startAtRawEventId} = ${rawEvents.id}
-                      OR ${calendarEvents.scheduledRawEventId} = ${rawEvents.id})
-                    AND ${calendarEvents.createdByUserId} = ${userId}::uuid
-                )`,
-              ),
-            );
-          accessibleEvents.push(...calendarAdmitted);
-        }
         const senderMap = await resolveSenderContexts(db, teamId, accessibleEvents);
         const eventMap = new Map<string, (typeof accessibleEvents)[number]>();
         for (const ev of accessibleEvents) eventMap.set(ev.id, ev);
