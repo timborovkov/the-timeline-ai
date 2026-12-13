@@ -81,6 +81,31 @@ describe('embed rebuild markers', () => {
     await expect(incompleteRebuilds(store, 'events_v2', TEAM)).resolves.toMatchObject({ count: 0 });
   });
 
+  it('leaves the mark for the follow-up job when a batch hands its source on', async () => {
+    const store = memoryStore();
+    const data = {
+      scope: 'calendar_event' as const,
+      teamId: TEAM,
+      calendarEventId: 'cal-1',
+      targetCollection: 'events_v2',
+    };
+
+    await trackRebuild(store, 'events_v2', data, (handOff) => {
+      handOff();
+      return Promise.resolve();
+    });
+    // The continuation has not run, so the source is still incomplete.
+    await expect(incompleteRebuilds(store, 'events_v2', TEAM)).resolves.toMatchObject({ count: 1 });
+
+    await trackRebuild(
+      store,
+      'events_v2',
+      { ...data, embeddingStartChunk: 16, embeddingSourceHash: 'hash' },
+      () => Promise.resolve(),
+    );
+    await expect(incompleteRebuilds(store, 'events_v2', TEAM)).resolves.toMatchObject({ count: 0 });
+  });
+
   it('does not run a rebuild job whose mark cannot be written', async () => {
     const store = { ...memoryStore(), sadd: () => Promise.reject(new Error('redis down')) };
     let ran = false;
