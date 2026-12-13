@@ -12,6 +12,7 @@ import {
   ne,
   notInArray,
   or,
+  type SQL,
   sql,
 } from 'drizzle-orm';
 
@@ -132,6 +133,53 @@ export function slackChannelConversationKey(args: {
   return `slack:${args.teamId}:${args.workspaceId}:${args.channelId}`;
 }
 
+/** Correlated on `raw_events`: the outer top-level message has a team-visible reply. */
+function teamVisibleSlackReplyExists(
+  workspaceId: string | undefined,
+  channelId: string | undefined,
+): SQL {
+  return sql`EXISTS (
+    SELECT 1
+    FROM raw_events AS reply
+    WHERE reply.team_id = ${rawEvents.teamId}
+      AND reply.source = 'slack'
+      AND reply.visibility = 'team'
+      AND reply.occurred_at >= ${rawEvents.occurredAt}
+      AND reply.source_metadata ->> 'slack_workspace_id' = ${workspaceId}
+      AND reply.source_metadata ->> 'slack_channel_id' = ${channelId}
+      AND reply.source_metadata ->> 'slack_thread_ts' = ${rawEvents.sourceMetadata} ->> 'slack_message_ts'
+      AND reply.source_metadata ->> 'slack_message_ts' IS DISTINCT FROM reply.source_metadata ->> 'slack_thread_ts'
+  )`;
+}
+
+/**
+ * Whether a top-level Slack message has a team-visible thread reply. Its
+ * thread review owns such a root, so a channel review never extracts from it.
+ */
+export async function isSlackThreadOwnedRoot(
+  db: Db,
+  row: Pick<ConversationRawEvent, 'id' | 'teamId' | 'source' | 'sourceMetadata'>,
+): Promise<boolean> {
+  if (row.source !== 'slack') return false;
+  const meta = metadataObject(row.sourceMetadata);
+  if (metadataString(meta, 'slack_thread_ts')) return false;
+  const [owned] = await db
+    .select({ id: rawEvents.id })
+    .from(rawEvents)
+    .where(
+      and(
+        eq(rawEvents.id, row.id),
+        eq(rawEvents.teamId, row.teamId),
+        teamVisibleSlackReplyExists(
+          metadataString(meta, 'slack_workspace_id') ?? undefined,
+          metadataString(meta, 'slack_channel_id') ?? undefined,
+        ),
+      ),
+    )
+    .limit(1);
+  return Boolean(owned);
+}
+
 function conversationCondition(identity: ConversationIdentity) {
   if (identity.source === 'email') {
     const root = identity.key.split(':').at(-1);
@@ -167,18 +215,7 @@ function conversationCondition(identity: ConversationIdentity) {
     // A team-visible reply schedules a thread review that owns its root along
     // with the replies. Without those replies (a correction or cancellation),
     // the channel review would misread the root, so it leaves the root out.
-    base.push(sql`NOT EXISTS (
-      SELECT 1
-      FROM raw_events AS reply
-      WHERE reply.team_id = ${rawEvents.teamId}
-        AND reply.source = 'slack'
-        AND reply.visibility = 'team'
-        AND reply.occurred_at >= ${rawEvents.occurredAt}
-        AND reply.source_metadata ->> 'slack_workspace_id' = ${workspaceId}
-        AND reply.source_metadata ->> 'slack_channel_id' = ${channelId}
-        AND reply.source_metadata ->> 'slack_thread_ts' = ${rawEvents.sourceMetadata} ->> 'slack_message_ts'
-        AND reply.source_metadata ->> 'slack_message_ts' IS DISTINCT FROM reply.source_metadata ->> 'slack_thread_ts'
-    )`);
+    base.push(sql`NOT ${teamVisibleSlackReplyExists(workspaceId, channelId)}`);
   }
   return and(...base);
 }

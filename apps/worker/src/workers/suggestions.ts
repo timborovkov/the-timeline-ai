@@ -6281,6 +6281,29 @@ async function processConversationReviewJob(
     await markReviewComplete(deps.db, review.id, last);
     return;
   }
+  // A root with a team-visible reply belongs to its thread review, which sees
+  // the replies that may correct or withdraw it. The channel review anchors on
+  // its latest remaining top-level message instead; the review still completes
+  // through the root.
+  let anchor = last;
+  if (
+    identity.kind === 'slack_conversation' &&
+    (await conversationReview.isSlackThreadOwnedRoot(deps.db, last))
+  ) {
+    const latest = window.at(-1);
+    const [replacement] = latest
+      ? await deps.db
+          .select()
+          .from(rawEvents)
+          .where(and(eq(rawEvents.teamId, review.teamId), eq(rawEvents.id, latest.id)))
+          .limit(1)
+      : [];
+    if (!replacement) {
+      await markReviewComplete(deps.db, review.id, last);
+      return;
+    }
+    anchor = replacement;
+  }
   const linkedContext = await conversationReview.buildLinkedContextWindow(deps.db, {
     teamId: review.teamId,
     identity,
@@ -6289,7 +6312,7 @@ async function processConversationReviewJob(
   if (!(await isConversationReviewCurrent(deps.db, review.id, last.id))) return;
 
   const proposalsCreated = await runSuggestionExtraction(deps, {
-    anchor: last,
+    anchor,
     teamId: review.teamId,
     modelVersion,
     modelId: io.modelId ?? llm.TIMELINE_MODELS.extraction.id,
@@ -6299,6 +6322,7 @@ async function processConversationReviewJob(
       key: review.conversationKey,
       window,
       linkedContext,
+      reviewAnchorRawEventId: last.id,
     },
   });
   await markReviewComplete(
