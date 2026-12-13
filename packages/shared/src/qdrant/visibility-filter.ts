@@ -32,6 +32,17 @@ export function teamVisibilityFilter(teamId: string, userId: string): Record<str
           { key: 'visibility_user_ids', match: { any: [userId] } },
         ],
       },
+      // Calendar visibility also admits the event's creator, who may not be
+      // in its recipient list (`calendarEventDetailsVisibleToUser`). Calendar
+      // points carry the creator as visibility owner; other sources do not
+      // get this branch.
+      {
+        must: [
+          { key: 'visibility', match: { value: 'specific_users' } },
+          { key: 'source_kind', match: { value: 'calendar_event' } },
+          { key: 'visibility_owner_user_id', match: { value: userId } },
+        ],
+      },
     ],
   };
 }

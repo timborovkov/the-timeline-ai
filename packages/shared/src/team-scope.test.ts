@@ -31,6 +31,12 @@ await vi.mock(
       testCache.store.set(key, JSON.stringify(value));
       return value;
     },
+    readCacheGeneration: (key: string): Promise<string | null> =>
+      Promise.resolve(testCache.enabled ? (testCache.store.get(key) ?? '0') : null),
+    bumpCacheGeneration: (key: string): Promise<void> => {
+      testCache.store.set(key, String(Number(testCache.store.get(key) ?? '0') + 1));
+      return Promise.resolve();
+    },
   }),
   () => import('#src/cache.js'),
 );
@@ -3602,5 +3608,88 @@ describe('withTeam namespaced port', () => {
         expect.objectContaining({ userId: USER_C, role: 'admin' }),
       ]),
     );
+  });
+});
+
+describe('event audience changes and derived indexes', () => {
+  let pg: PGlite;
+  let db: ReturnType<typeof drizzle>;
+
+  beforeEach(async () => {
+    process.env.SECRETS_ENCRYPTION_KEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+    resetEnvForTests();
+    resetSecretsKeyCacheForTests();
+    pg = new PGlite();
+    await applyDbMigrations(pg);
+    await seed(pg);
+    db = drizzle(pg);
+  });
+
+  afterEach(async () => {
+    testCache.enabled = false;
+    testCache.store.clear();
+    await pg.close();
+  });
+
+  it('drops every viewer’s cached source facets when an event turns private', async () => {
+    testCache.enabled = true;
+    testCache.store.clear();
+    const owner = withTeam(db as never, TEAM_A, USER_A);
+    const event = await owner.timeline.createEvent({
+      authorUserId: USER_A,
+      visibilityOwnerUserId: USER_A,
+      source: 'slack',
+      contentText: 'Channel note',
+      sourceMetadata: {
+        slack_workspace_id: 'T1',
+        slack_channel_id: 'CNARROW',
+        slack_channel_name: 'narrowing',
+      },
+    });
+    const teammate = () => withTeam(db as never, TEAM_A, USER_B).timeline.listSourceFacets();
+    expect((await teammate()).map((facet) => facet.label)).toContain('#narrowing');
+
+    await owner.timeline.setEventVisibility(event.id, { visibility: 'private' });
+
+    expect((await teammate()).map((facet) => facet.label)).not.toContain('#narrowing');
+    const ownerFacets = await withTeam(db as never, TEAM_A, USER_A).timeline.listSourceFacets();
+    expect(ownerFacets.map((facet) => facet.label)).toContain('#narrowing');
+  });
+
+  it('keeps an indexed event recoverable when its re-embed cannot be queued', async () => {
+    const enqueueRawEventEmbed = vi.fn().mockRejectedValue(new Error('redis down'));
+    const owner = withTeam(db as never, TEAM_A, USER_A, { enqueueRawEventEmbed });
+    const event = await owner.timeline.createEvent({
+      authorUserId: USER_A,
+      visibilityOwnerUserId: USER_A,
+      source: 'web',
+      contentText: 'Indexed note',
+    });
+    await db
+      .update(rawEvents)
+      .set({
+        sourceMetadata: {
+          embedded_at: '2026-01-01T00:00:00.000Z',
+          embedding_model: 'test',
+          embedding_skipped_at: '2025-12-01T00:00:00.000Z',
+          embedding_skipped_reason: 'visibility=private',
+        },
+      })
+      .where(eq(rawEvents.id, event.id));
+
+    await expect(
+      owner.timeline.setEventVisibility(event.id, {
+        visibility: 'specific_users',
+        visibilityUserIds: [USER_B],
+      }),
+    ).resolves.toMatchObject({ visibility: 'specific_users' });
+    expect(enqueueRawEventEmbed).toHaveBeenCalledTimes(1);
+
+    // The orphan reconciler re-embeds rows without `embedded_at` or a skip.
+    const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
+    const metadata = row?.sourceMetadata as Record<string, unknown>;
+    expect(metadata).not.toHaveProperty('embedded_at');
+    expect(metadata).not.toHaveProperty('embedding_skipped_at');
+    expect(metadata.visibility_changed_at).toEqual(expect.any(String));
   });
 });

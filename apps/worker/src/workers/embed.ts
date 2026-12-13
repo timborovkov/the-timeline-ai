@@ -171,6 +171,43 @@ function restartJob(data: queue.EmbedJobData): queue.EmbedJobData {
   return rest;
 }
 
+/**
+ * The audience a published point admits. Interactive search trusts these
+ * payload fields, so a job may publish only while they still match the row.
+ */
+function publicationAudience(plan: embedding.EmbeddingPlan): string {
+  const overrides = plan.payloadOverrides;
+  return JSON.stringify([
+    overrides.event_id ?? null,
+    overrides.visibility ?? 'team',
+    overrides.visibility_owner_user_id ?? null,
+    [...(overrides.visibility_user_ids ?? [])].sort(),
+    overrides.author_user_id ?? plan.authorUserId,
+  ]);
+}
+
+/** Current plan for the job's source, or null once the source is gone. */
+async function currentEmbeddingPlan(
+  db: Db,
+  data: queue.EmbedJobData,
+  scope: qdrant.PointScope,
+): Promise<embedding.EmbeddingPlan | null> {
+  try {
+    return await embedding.buildEmbeddingPlan(db, data, scope);
+  } catch (err) {
+    if (err instanceof UnrecoverableError) return null;
+    throw err;
+  }
+}
+
+/** Source id for a scope whose withdrawn rows still need their points removed. */
+function withdrawnSourceId(data: queue.EmbedJobData, scope: qdrant.PointScope): string | null {
+  if (scope === 'calendar_event' && 'calendarEventId' in data && data.calendarEventId) {
+    return data.calendarEventId;
+  }
+  return null;
+}
+
 function vectorForChunk(result: llm.EmbedManyResult, index: number): number[] {
   const vector = result.vectors[index];
   if (!vector) {
@@ -340,6 +377,8 @@ async function finalizeSourceEmbedding(input: {
   model: string;
   chunkCount: number;
   publishWebsiteVersion: boolean;
+  /** Audience the published points carry; the indexed marker needs a match. */
+  audience: Pick<qdrant.QdrantPayload, 'visibility' | 'visibility_user_ids'>;
 }): Promise<void> {
   await input.client.deletePointsForSourceFromChunk({
     teamId: input.data.teamId,
@@ -390,7 +429,15 @@ async function finalizeSourceEmbedding(input: {
         // A legacy visibility skip no longer applies once the event is indexed.
         sourceMetadata: sql`(COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'embedding_failed_at' - 'embedding_error' - 'embedding_skipped_at' - 'embedding_skipped_reason') || ${successPatch}::jsonb`,
       })
-      .where(eq(rawEvents.id, input.data.rawEventId));
+      .where(
+        and(
+          eq(rawEvents.id, input.data.rawEventId),
+          // An audience change after the publish check clears `embedded_at`
+          // and re-embeds; do not restamp the row as indexed for the old one.
+          eq(rawEvents.visibility, input.audience.visibility),
+          sql`COALESCE(${rawEvents.visibilityUserIds}, '{}'::uuid[]) = ${`{${(input.audience.visibility_user_ids ?? []).join(',')}}`}::uuid[]`,
+        ),
+      );
   }
   if (input.scope === 'event')
     trackProductEventBestEffort({ kind: 'team', teamId: input.data.teamId }, 'source_indexed', {
@@ -415,10 +462,23 @@ export async function processEmbedJob(
   const scope = embedding.resolveEmbeddingScope(data);
   const plan = await embedding.buildEmbeddingPlan(deps.db, data, scope);
   if (!plan) {
-    // No-op (e.g. visibility-skipped raw event already stamped,
-    // object_change with empty summary, or doc-chunk whose parent
-    // document was soft-deleted between enqueue and process).
-    // Success path with no Qdrant write.
+    // No-op (e.g. object_change with empty summary, or doc-chunk whose parent
+    // document was soft-deleted between enqueue and process). A deleted
+    // calendar event also drops its points: deletion cleanup is best-effort,
+    // and this job is how a failed cleanup converges.
+    const withdrawnId = withdrawnSourceId(data, scope);
+    if (withdrawnId) {
+      const getQdrantClient = io.getQdrantClient ?? qdrant.getQdrantClient;
+      await getQdrantClient(
+        data.targetCollection ? { collection: data.targetCollection, requireExisting: true } : {},
+      ).deletePointsForSource({
+        teamId: data.teamId,
+        scope,
+        sourceId: withdrawnId,
+        model: embeddingModel(data),
+      });
+      return { skipped: true, reason: 'source_withdrawn' };
+    }
     return { skipped: true };
   }
 
@@ -499,6 +559,10 @@ export async function processEmbedJob(
       chunkCount: chunks.length,
       publishWebsiteVersion:
         !data.targetCollection || data.targetCollection === env.QDRANT_COLLECTION,
+      audience: {
+        visibility: plan.payloadOverrides.visibility ?? 'team',
+        visibility_user_ids: plan.payloadOverrides.visibility_user_ids ?? null,
+      },
     });
     return {
       skipped: true,
@@ -562,6 +626,30 @@ export async function processEmbedJob(
     }
   }
 
+  // The plan was read before the provider call. If the source was deleted or
+  // its audience changed meanwhile, these points may carry a stale audience
+  // and may have overwritten a newer job's points. Re-read after the upsert:
+  // any change that committed earlier is caught here, and a later change runs
+  // its own point deletion and re-embed after this write.
+  const current = await currentEmbeddingPlan(deps.db, data, scope);
+  if (!current || publicationAudience(current) !== publicationAudience(plan)) {
+    await client.deletePointsForSource({
+      teamId: data.teamId,
+      scope: plan.scope,
+      sourceId: plan.sourceId,
+      model,
+    });
+    if (!current) return { skipped: true, reason: 'source_withdrawn' };
+    const enqueueEmbedJob = io.enqueueEmbedJob ?? queue.enqueueEmbedJob;
+    await enqueueEmbedJob(restartJob(data));
+    return {
+      skipped: true,
+      reason: 'audience_changed',
+      scope: plan.scope,
+      sourceId: plan.sourceId,
+    };
+  }
+
   const nextChunk = startChunk + embeddedChunks.length;
   if (nextChunk < chunks.length) {
     const enqueueEmbedJob = io.enqueueEmbedJob ?? queue.enqueueEmbedJob;
@@ -578,6 +666,10 @@ export async function processEmbedJob(
       chunkCount: chunks.length,
       publishWebsiteVersion:
         !data.targetCollection || data.targetCollection === env.QDRANT_COLLECTION,
+      audience: {
+        visibility: plan.payloadOverrides.visibility ?? 'team',
+        visibility_user_ids: plan.payloadOverrides.visibility_user_ids ?? null,
+      },
     });
   }
 

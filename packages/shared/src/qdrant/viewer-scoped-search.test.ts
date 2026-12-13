@@ -46,11 +46,14 @@ describe('viewer-scoped semantic search', () => {
   let memory: ReturnType<typeof createMemoryQdrant>;
 
   async function embedRawEvent(rawEventId: string): Promise<void> {
-    const plan = await buildEmbeddingPlan(
-      db as never,
-      { scope: 'raw_event', teamId: TEAM, rawEventId },
-      'event',
-    );
+    await embedPlan({ scope: 'raw_event', teamId: TEAM, rawEventId }, 'event');
+  }
+
+  async function embedPlan(
+    data: Parameters<typeof buildEmbeddingPlan>[1],
+    scope: Parameters<typeof buildEmbeddingPlan>[2],
+  ): Promise<void> {
+    const plan = await buildEmbeddingPlan(db as never, data, scope);
     if (!plan) return;
     await client.upsertVector(buildChunkedPointId(plan.scope, plan.sourceId, MODEL, 0), VECTOR, {
       ...blankEmbeddingPayload({
@@ -171,6 +174,47 @@ describe('viewer-scoped semantic search', () => {
     );
     expect(vectors.length).toBeGreaterThan(0);
     expect(vectors.every((point) => point.payload.visibility === 'private')).toBe(true);
+  });
+
+  it('lets a calendar creator find an event shared only with others, without broadening other sources', async () => {
+    const calendarRawEvent = '00000000-0000-4000-8000-000000000005';
+    const calendarEvent = '00000000-0000-4000-8000-0000000000c1';
+    await pg.exec(`
+      INSERT INTO raw_events
+        (id, team_id, author_user_id, visibility_owner_user_id, source, content_text, occurred_at, visibility, visibility_user_ids, source_metadata)
+      VALUES
+        ('${calendarRawEvent}', '${TEAM}', '${AUTHOR}', '${AUTHOR}', 'calendar', 'Acme review meeting', '2026-06-02T09:00:00Z', 'specific_users', ARRAY['${RECIPIENT}'::uuid], '{"calendar_event_id":"${calendarEvent}","action":"event"}'::jsonb);
+      INSERT INTO calendar_events
+        (id, team_id, created_by_user_id, title, start_at, end_at, visibility, visibility_user_ids, start_at_raw_event_id)
+      VALUES
+        ('${calendarEvent}', '${TEAM}', '${AUTHOR}', 'Acme review', '2026-06-02T09:00:00Z', '2026-06-02T10:00:00Z', 'specific_users', ARRAY['${RECIPIENT}'::uuid], '${calendarRawEvent}');
+    `);
+    await embedPlan(
+      { scope: 'calendar_event', teamId: TEAM, calendarEventId: calendarEvent },
+      'calendar_event',
+    );
+
+    async function calendarSearch(userId: string): Promise<string[]> {
+      const results = await scopeFor(userId).timeline.searchEvents({
+        query: 'Acme',
+        sourceKind: ['calendar_event'],
+        limit: 10,
+      });
+      return results.map((row) => row.eventId);
+    }
+
+    expect(await calendarSearch(AUTHOR)).toEqual([calendarRawEvent]);
+    expect(await calendarSearch(RECIPIENT)).toEqual([calendarRawEvent]);
+    expect(await calendarSearch(OWNER)).toEqual([]);
+    expect(await calendarSearch(ADMIN)).toEqual([]);
+
+    // The creator branch is calendar-only: authoring a specific_users note
+    // for someone else still does not admit its author.
+    expect(await searchIds(AUTHOR)).not.toContain(SPECIFIC_EVENT);
+
+    // Deleting the calendar event withdraws the creator's access.
+    await pg.exec(`UPDATE calendar_events SET deleted_at = now() WHERE id = '${calendarEvent}'`);
+    expect(await calendarSearch(AUTHOR)).toEqual([]);
   });
 
   it('keeps background team work on team vectors even when run as the author', async () => {
