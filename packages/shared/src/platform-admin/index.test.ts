@@ -273,12 +273,77 @@ describe('platform administrator boundary', () => {
     spy.mockRestore();
   });
 
-  it('rechecks suspension on each operation even when reusing a team scope', async () => {
+  it('reads principal status in one query', async () => {
+    const query = vi.spyOn(pg, 'query');
+    try {
+      await assertActivePrincipal(db, TEAM, MEMBER);
+      expect(query).toHaveBeenCalledTimes(1);
+    } finally {
+      query.mockRestore();
+    }
+    await pg.exec(
+      `INSERT INTO team_billing_accounts (team_id, security_state) VALUES ('${TEAM}', 'terminated') ON CONFLICT (team_id) DO UPDATE SET security_state = 'terminated'`,
+    );
+    await expect(assertActivePrincipal(db, TEAM, MEMBER)).rejects.toThrow(
+      /^Workspace is suspended$/,
+    );
+    await expect(
+      assertActivePrincipal(db, '00000000-0000-4000-8000-000000000000', MEMBER),
+    ).rejects.toThrow('Workspace is suspended (disabled)');
+  });
+  it('reuses one principal lookup across a scope and rechecks suspension after a short window', async () => {
     const { withTeam } = await import('#src/team-scope.js');
     const scope = withTeam(db, TEAM, MEMBER);
-    expect((await scope.timeline.team())?.id).toBe(TEAM);
-    await setPlatformSuspension(db, actor, 'user', MEMBER, true, 'suspend between operations');
-    await expect(scope.timeline.team()).rejects.toThrow('Account is suspended');
+    const query = vi.spyOn(pg, 'query');
+    const principalLookups = () =>
+      query.mock.calls.filter(([text]) => text.includes('"team_billing_accounts"')).length;
+    const realNow = Date.now.bind(Date);
+    let offset = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
+    try {
+      expect((await scope.timeline.team())?.id).toBe(TEAM);
+      await scope.objects.unreadNotificationCount();
+      expect((await scope.timeline.team())?.id).toBe(TEAM);
+      expect(principalLookups()).toBe(1);
+
+      await setPlatformSuspension(db, actor, 'user', MEMBER, true, 'suspend between operations');
+      // A new request builds a new scope and sees the suspension immediately.
+      await expect(withTeam(db, TEAM, MEMBER).timeline.team()).rejects.toThrow(
+        'Account is suspended',
+      );
+      offset = 60_000;
+      await expect(scope.timeline.team()).rejects.toThrow('Account is suspended');
+      // A refused admission is never reused as success.
+      await setPlatformSuspension(db, actor, 'user', MEMBER, false, 'restore within window');
+      expect((await scope.timeline.team())?.id).toBe(TEAM);
+    } finally {
+      clock.mockRestore();
+      query.mockRestore();
+    }
+  });
+  it('keeps impersonation audit per operation when admission is reused', async () => {
+    const { token } = await startImpersonation(db, actor, input);
+    const { session } = await resolveImpersonation(db, actor, token);
+    registerOperatorContextResolver(() =>
+      Promise.resolve({
+        actorUserId: ADMIN,
+        actorEmail: actor.email,
+        effectiveUserId: MEMBER,
+        teamId: TEAM,
+        sessionId: session.id,
+        readOnly: false,
+      }),
+    );
+    const { withTeam } = await import('#src/team-scope.js');
+    const scope = withTeam(db, TEAM, MEMBER);
+    await scope.timeline.team();
+    await scope.timeline.team();
+    const audits = await db
+      .select({ action: platformAdminAudit.action })
+      .from(platformAdminAudit)
+      .where(eq(platformAdminAudit.action, 'impersonation.timeline.team'));
+    expect(audits).toHaveLength(2);
+    await expect(withTeam(db, OTHER, MEMBER).timeline.team()).rejects.toThrow('restricted');
   });
   it('still checks suspension when the first scoped operation uses a transaction client', async () => {
     const { withTeam } = await import('#src/team-scope.js');

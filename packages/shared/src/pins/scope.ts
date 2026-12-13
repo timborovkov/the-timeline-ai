@@ -678,42 +678,92 @@ export function createPinScope(deps: PinScopeDeps) {
     return Boolean(row);
   }
 
+  // Pages call this with every visible row, and resolving timeline moments can
+  // fan out into per-moment raw-event lookups. Read the user's own pins first
+  // and resolve only refs that could match one of them: a ref is pinned only
+  // when its canonical key or a legacy alias of it is stored, and both are
+  // reachable from the stored pins' own moments.
   async function isPinnedMany(refs: PinTargetRef[]): Promise<Record<string, boolean>> {
     await scope.requireMembership();
-    const canonical = await canonicalizeMany(refs);
-    const valid = canonical.filter((ref): ref is PinTargetRef => ref !== null);
-    if (valid.length === 0) return {};
-    const aliases = await equivalentTargetKeysMany(valid);
-    const conditions = valid.map((ref) =>
-      and(
-        eq(userPins.targetKind, ref.kind),
-        inArray(userPins.targetKey, aliases.get(`${ref.kind}:${ref.key}`) ?? [ref.key]),
-      ),
-    );
-    const rows = await db
+    if (refs.length === 0) return {};
+    const normalized = refs.map((ref) => {
+      try {
+        assertRef(ref);
+        return normalizeRef(ref);
+      } catch {
+        return null;
+      }
+    });
+    const kinds = [...new Set(normalized.flatMap((ref) => (ref ? [ref.kind] : [])))];
+    if (kinds.length === 0) return {};
+    const allFalse = (): Record<string, boolean> =>
+      Object.fromEntries(refs.map((ref) => [`${ref.kind}:${ref.key}`, false]));
+    const stored = await db
       .select({ kind: userPins.targetKind, key: userPins.targetKey })
       .from(userPins)
       .where(
         and(
           eq(userPins.teamId, scope.teamId),
           eq(userPins.userId, scope.userId),
-          or(...conditions),
+          inArray(userPins.targetKind, kinds),
         ),
       );
-    const pinned = new Set(rows.map((row) => `${row.kind}:${row.key}`));
-    return Object.fromEntries(
-      refs.map((ref, index) => {
-        const normalized = canonical[index];
-        return [
-          `${ref.kind}:${ref.key}`,
-          normalized
-            ? (aliases.get(`${normalized.kind}:${normalized.key}`) ?? [normalized.key]).some(
-                (key) => pinned.has(`${normalized.kind}:${key}`),
-              )
-            : false,
-        ];
-      }),
+    if (stored.length === 0) return allFalse();
+    const pinned = new Set(stored.map((row) => `${row.kind}:${row.key}`));
+    const storedKinds = new Set(stored.map((row) => row.kind));
+
+    const storedMomentKeys = stored.flatMap((row) =>
+      row.kind === 'timeline_moment' ? [row.key] : [],
     );
+    const reachableMomentKeys = new Set(storedMomentKeys);
+    // A stored key that equals a requested ref already makes that ref a
+    // candidate; only the rest can be legacy aliases of a requested moment.
+    const requestedMomentKeys = new Set(
+      normalized.flatMap((ref) => (ref?.kind === 'timeline_moment' ? [ref.key] : [])),
+    );
+    const storedPlans = storedMomentKeys.flatMap((key) => {
+      if (requestedMomentKeys.has(key)) return [];
+      const plan = timelineMomentLookupPlan(key);
+      return plan ? [plan] : [];
+    });
+    if (storedPlans.length > 0) {
+      const storedMoments = buildTimelineMoments(
+        await listEventsForMomentLookups(storedPlans),
+        new Map(),
+        { timezone: await getTimezone() },
+      );
+      for (const moment of storedMoments) {
+        reachableMomentKeys.add(moment.id);
+        for (const legacyId of moment.legacyIds ?? []) reachableMomentKeys.add(legacyId);
+      }
+    }
+
+    // Calendar refs canonicalize to their series key, so they cannot be
+    // filtered by stored key; they resolve in one batched lookup.
+    const candidates = refs.flatMap((ref, index) => {
+      const current = normalized[index];
+      if (!current || !storedKinds.has(current.kind)) return [];
+      if (current.kind === 'calendar_event') return [ref];
+      if (current.kind === 'timeline_moment') {
+        return reachableMomentKeys.has(current.key) ? [ref] : [];
+      }
+      return pinned.has(`${current.kind}:${current.key}`) ? [ref] : [];
+    });
+    const result = allFalse();
+    if (candidates.length === 0) return result;
+
+    const canonical = await canonicalizeMany(candidates);
+    const valid = canonical.filter((ref): ref is PinTargetRef => ref !== null);
+    if (valid.length === 0) return result;
+    const aliases = await equivalentTargetKeysMany(valid);
+    for (const [position, ref] of candidates.entries()) {
+      const current = canonical[position];
+      if (!current) continue;
+      result[`${ref.kind}:${ref.key}`] = (
+        aliases.get(`${current.kind}:${current.key}`) ?? [current.key]
+      ).some((key) => pinned.has(`${current.kind}:${key}`));
+    }
+    return result;
   }
 
   async function list(
