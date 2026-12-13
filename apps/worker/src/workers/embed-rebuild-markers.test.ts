@@ -124,6 +124,27 @@ describe('embed rebuild markers', () => {
     await expect(incompleteRebuilds(store, 'events_v2', TEAM)).resolves.toMatchObject({ count: 0 });
   });
 
+  it('keeps the mark while a rate-limited rebuild job waits to run again', async () => {
+    const store = memoryStore();
+    const data = {
+      scope: 'raw_event' as const,
+      teamId: TEAM,
+      rawEventId: 'raw-1',
+      targetCollection: 'events_v2',
+    };
+    const delayed = { delayed: true, retryAfterMs: 1000 };
+    await trackRebuild(
+      store,
+      'events_v2',
+      data,
+      () => Promise.resolve(delayed),
+      neverDeferred,
+      (result) => result === delayed,
+    );
+    // If the retry is later skipped before it can mark, the gate still sees it.
+    await expect(incompleteRebuilds(store, 'events_v2', TEAM)).resolves.toMatchObject({ count: 1 });
+  });
+
   it('keeps the gate closed when a rebuild job cannot write its mark', async () => {
     const store = memoryStore();
     const redisUp = { value: false };
