@@ -3,6 +3,7 @@ import { describe, it } from 'bun:test';
 
 import {
   dateOnlyEventRange,
+  isValidTimezone,
   localDateFromInstant,
   localDateSpanToUtcRange,
   presentDueDate,
@@ -11,6 +12,19 @@ import {
   workspaceTimeContext,
 } from '#src/time/index.js';
 const REF = new Date('2026-05-27T10:00:00.000Z');
+
+describe('isValidTimezone', () => {
+  it('gives the same answer on repeated checks, including after many distinct zones', () => {
+    const zones = Intl.supportedValuesOf('timeZone').slice(0, 150);
+    for (let round = 0; round < 2; round += 1) {
+      expect(isValidTimezone('Europe/Tallinn')).toBe(true);
+      expect(isValidTimezone('+02:00')).toBe(true);
+      expect(isValidTimezone('Not/AZone')).toBe(false);
+      expect(isValidTimezone('')).toBe(false);
+      for (const zone of zones) expect(isValidTimezone(zone)).toBe(true);
+    }
+  });
+});
 
 describe('workspaceTimeContext', () => {
   it('reports local today and ISO week in the workspace timezone', () => {

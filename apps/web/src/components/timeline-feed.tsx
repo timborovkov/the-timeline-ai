@@ -60,9 +60,6 @@ function hydrateServerMoments(
   const rawEventsById = new Map<string, TimelineEvent>();
   for (const page of pages) {
     for (const event of page.items) rawEventsById.set(event.id, event);
-    for (const [eventId, event] of Object.entries(page.rawEventsById ?? {})) {
-      rawEventsById.set(eventId, event);
-    }
   }
 
   const hydratedMoments: TimelineMoment[] = [];
@@ -191,6 +188,8 @@ export function TimelineFeed({
           compact
             ? undefined
             : () => {
+                // The virtualizer reports the end on every scroll frame near the bottom.
+                if (!query.hasNextPage || query.isFetchingNextPage) return;
                 void query.fetchNextPage();
               }
         }

@@ -8,14 +8,23 @@ import { buildTimelineMoments } from '@/lib/timeline-moments';
 import type { TimelineArtifactCluster, TimelineEvent } from '@/lib/timeline-types';
 // Test environment: happy-dom
 
-const fakes = vi.hoisted(() => ({
-  showInspector: vi.fn(),
-  hideInspector: vi.fn(),
-  refresh: vi.fn(),
-  removeConversationalEvent: vi.fn(),
-  notifyAction: vi.fn(),
-  notifyError: vi.fn(),
-}));
+interface InspectorStateForTest {
+  open: boolean;
+  content: { id: string } | null;
+}
+
+const fakes = vi.hoisted(() => {
+  const inspectorState: InspectorStateForTest = { open: false, content: null };
+  return {
+    showInspector: vi.fn(),
+    hideInspector: vi.fn(),
+    refresh: vi.fn(),
+    removeConversationalEvent: vi.fn(),
+    notifyAction: vi.fn(),
+    notifyError: vi.fn(),
+    inspectorState,
+  };
+});
 
 await vi.mock(
   import.meta.resolve('@/app/actions/events'),
@@ -54,8 +63,7 @@ await vi.mock(
   import.meta.resolve('@/components/inspector-context'),
   () => ({
     useInspector: () => ({
-      open: false,
-      content: null,
+      ...fakes.inspectorState,
       show: fakes.showInspector,
       hide: fakes.hideInspector,
     }),
@@ -134,6 +142,7 @@ afterEach(() => {
   cleanup();
   fakes.showInspector.mockClear();
   fakes.hideInspector.mockClear();
+  fakes.inspectorState = { open: false, content: null };
   fakes.refresh.mockClear();
   fakes.removeConversationalEvent.mockReset();
   fakes.notifyAction.mockClear();
@@ -446,6 +455,37 @@ describe('TimelineList archive virtualization', () => {
     expect(html).not.toContain('[ev:');
     expect(html).not.toContain('View evidence');
     expect(html).toContain('data-visual-weight="pulse"');
+  });
+
+  it('marks only the moment open in the inspector as the current row', () => {
+    const events = [
+      timelineEvent({
+        id: '61616161-6161-4161-8161-616161616161',
+        occurredAt: '2026-06-03T13:04:00.000Z',
+        sourceMetadata: { meeting_id: 'meeting-a', title: 'Planning' },
+      }),
+      timelineEvent({
+        id: '62626262-6262-4262-8262-626262626262',
+        occurredAt: '2026-06-03T15:04:00.000Z',
+        sourceMetadata: { meeting_id: 'meeting-b', title: 'Review' },
+      }),
+    ];
+    fakes.inspectorState = { open: true, content: { id: 'moment:meeting:meeting-b' } };
+
+    const { container } = render(
+      createElement(TimelineList, {
+        events,
+        authorMap: new Map(),
+        currentUserId: 'user-1',
+        isAdmin: false,
+      }),
+    );
+
+    const current = Array.from(container.querySelectorAll('[aria-current="true"]'));
+    expect(current.map((row) => row.getAttribute('data-moment-id'))).toEqual([
+      'moment:meeting:meeting-b',
+    ]);
+    expect(container.querySelectorAll('[data-moment-id]')).toHaveLength(2);
   });
 
   it('keeps Home compact rows grouped instead of virtualized', () => {

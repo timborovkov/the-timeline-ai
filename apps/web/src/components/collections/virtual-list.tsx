@@ -63,14 +63,22 @@ export function VirtualList<T>({
       );
     };
     const observer = new ResizeObserver(measureOffset);
-    // Changes in preceding groups or dialog controls move this list without
-    // resizing the scrollport. Observe their layout boxes as well.
-    for (let ancestor: Element | null = list; ancestor; ancestor = ancestor.parentElement) {
-      observer.observe(ancestor);
-      if (ancestor.parentElement) {
-        for (const sibling of ancestor.parentElement.children) observer.observe(sibling);
+    // Only content before the list can move its top edge. The list and its
+    // ancestors grow on every row measurement while scrolling, so observing
+    // them would force a layout read per scroll frame.
+    observer.observe(scrollElement);
+    for (
+      let node: Element | null = list;
+      node && node !== scrollElement;
+      node = node.parentElement
+    ) {
+      for (
+        let sibling = node.previousElementSibling;
+        sibling;
+        sibling = sibling.previousElementSibling
+      ) {
+        observer.observe(sibling);
       }
-      if (ancestor === scrollElement) break;
     }
     measureOffset();
     return () => {

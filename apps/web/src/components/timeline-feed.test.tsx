@@ -220,7 +220,6 @@ describe('TimelineFeed', () => {
       groupingVersion: 'timeline_grouping.v1',
       mode: 'moments',
       moments: [serverMoment],
-      rawEventsById: { [event.id]: event },
     });
     fakes.pages = [initialPage];
 
@@ -246,6 +245,69 @@ describe('TimelineFeed', () => {
       }),
     ]);
     expect(typeof listProps.onEndReached).toBe('function');
+  });
+
+  it('hydrates a later-page server moment from raw events delivered on an earlier page', () => {
+    const earlier = timelineEvent('raw-early', '2026-06-03T12:00:00.000Z');
+    const later = timelineEvent('raw-late', '2026-06-02T12:00:00.000Z');
+    const crossPageMoment = {
+      id: 'moment:server:cross-page',
+      version: 'timeline_moment.v1',
+      title: 'Cross-page bundle',
+      rawEventIds: [earlier.id, later.id],
+    } as unknown as WebTimelineMomentDto;
+    const initialPage = page([earlier], { mode: 'moments', moments: [] });
+    fakes.pages = [initialPage, page([later], { mode: 'moments', moments: [crossPageMoment] })];
+
+    renderToStaticMarkup(
+      createElement(TimelineFeed, {
+        initialPage,
+        filters: {},
+        currentUserId: 'user-1',
+        isAdmin: false,
+        members: [],
+      }),
+    );
+
+    const listProps = fakes.timelineList.mock.calls.at(-1)?.[0] as {
+      serverMoments?: { title: string; rawEvents: TimelineEvent[] }[];
+    };
+    expect(listProps.serverMoments).toEqual([
+      expect.objectContaining({ title: 'Cross-page bundle', rawEvents: [earlier, later] }),
+    ]);
+  });
+
+  it('does not request another page from the list while one is already loading or none remain', () => {
+    const initialPage = page([timelineEvent('event-1')]);
+    const fetchNextPage = vi.fn(() => Promise.resolve());
+    fakes.pages = [initialPage];
+    const renderFeed = () =>
+      renderToStaticMarkup(
+        createElement(TimelineFeed, {
+          initialPage,
+          filters: {},
+          currentUserId: 'user-1',
+          isAdmin: false,
+          members: [],
+        }),
+      );
+    const reachEnd = () => {
+      const listProps = fakes.timelineList.mock.calls.at(-1)?.[0] as { onEndReached?: () => void };
+      listProps.onEndReached?.();
+    };
+
+    fakes.queryOverrides = { hasNextPage: true, isFetchingNextPage: true, fetchNextPage };
+    renderFeed();
+    reachEnd();
+    fakes.queryOverrides = { hasNextPage: false, isFetchingNextPage: false, fetchNextPage };
+    renderFeed();
+    reachEnd();
+    expect(fetchNextPage).not.toHaveBeenCalled();
+
+    fakes.queryOverrides = { hasNextPage: true, isFetchingNextPage: false, fetchNextPage };
+    renderFeed();
+    reachEnd();
+    expect(fetchNextPage).toHaveBeenCalledOnce();
   });
 
   it('passes source-event mode to fetching and the timeline list', () => {

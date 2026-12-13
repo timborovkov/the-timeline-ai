@@ -234,8 +234,8 @@ describe('GET /api/timeline', () => {
         }),
       ],
       pinnedMomentIds: [],
-      rawEventsById: {
-        'event-1': {
+      items: [
+        {
           id: 'event-1',
           teamId: TEAM_ID,
           authorUserId: AUTHOR_ID,
@@ -249,13 +249,6 @@ describe('GET /api/timeline', () => {
           visibilityOwnerUserId: null,
           sourceMetadata: {},
         },
-      },
-      items: [
-        expect.objectContaining({
-          id: 'event-1',
-          authorUserId: AUTHOR_ID,
-          occurredAt: '2026-06-01T10:00:00.000Z',
-        }),
       ],
       nextCursor: null,
       authors: { [AUTHOR_ID]: { id: AUTHOR_ID, name: 'Ada', email: 'ada@example.test' } },
@@ -275,7 +268,8 @@ describe('GET /api/timeline', () => {
       }),
     );
     const listEventsInput = fakes.fakeListEventsPage.mock.calls[0]?.[0] as
-      { limit?: unknown } | undefined;
+      | { limit?: unknown }
+      | undefined;
     expect(typeof listEventsInput?.limit).toBe('number');
     expect(fakes.fakeCacheKey).toHaveBeenCalledWith(
       expect.arrayContaining([
@@ -354,7 +348,6 @@ describe('GET /api/timeline', () => {
       groupingVersion: 'timeline_grouping.v1',
       mode: 'events',
       moments: [],
-      rawEventsById: {},
     });
     expect(fakes.fakeListEventsPage).toHaveBeenCalledTimes(1);
     expect(fakes.fakeCacheKey).toHaveBeenCalledWith(
