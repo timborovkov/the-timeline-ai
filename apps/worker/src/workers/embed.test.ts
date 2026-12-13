@@ -1896,30 +1896,34 @@ describe('processEmbedJob', () => {
     });
   });
 
-  it('does not mark an event embedded when its audience changes and reverts after the point check', async () => {
-    const rawEventId = '99999999-aaaa-4bbb-8ccc-eeeeeeeeeeee';
+  // Finalization checks the points before and after its trim. In each case the
+  // last check passes and the source changes before the marker write, with
+  // every follow-up re-embed failing to enqueue.
+  async function finalizeAcrossVisibilityWork(
+    rawEventId: string,
+    initialMetadata: Record<string, unknown>,
+    afterLastCheck: (stored: Set<string>) => Promise<void>,
+  ) {
     await db.insert(rawEvents).values({
       id: rawEventId,
       teamId: TEAM_ID,
       authorUserId: USER_ID,
       source: 'web',
-      contentText: 'A private note whose audience flips while it is finalized.',
+      contentText: 'A private note whose visibility work races its finalization.',
       occurredAt: new Date('2026-05-27T12:00:00Z'),
       visibility: 'private',
       visibilityOwnerUserId: USER_ID,
-      sourceMetadata: {},
+      sourceMetadata: initialMetadata,
     });
     const stored = new Set<string>();
     let pointChecks = 0;
-    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
     const result = await processEmbedJob(
       { db: db as never },
       { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
       {
-        getEnv: () =>
-          ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
+        getEnv: testEnv,
         embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
-        enqueueEmbedJob,
+        enqueueEmbedJob: vi.fn<EnqueueEmbed>().mockResolvedValue(undefined),
         getQdrantClient: vi.fn(
           () =>
             ({
@@ -1929,31 +1933,47 @@ describe('processEmbedJob', () => {
                 stored.add(id);
                 return Promise.resolve();
               },
-              // Finalization checks the points before and after its trim. The
-              // last check passes; then the owner widens the event and narrows
-              // it back. Each change drops `embedded_at` and its point delete is
-              // still pending, and both follow-up re-embeds fail to enqueue.
               pointsExist: async (ids: string[]) => {
                 const found = new Set(ids.filter((id) => stored.has(id)));
                 pointChecks += 1;
-                if (pointChecks < 2) return found;
-                await db
-                  .update(rawEvents)
-                  .set({ sourceMetadata: { visibility_changed_at: new Date().toISOString() } })
-                  .where(eq(rawEvents.id, rawEventId));
+                if (pointChecks === 2) await afterLastCheck(stored);
                 return found;
               },
             }) as never,
         ),
       },
     );
-
     expect(pointChecks).toBe(2);
     // The marker write matched no row, so the job does not report the event indexed.
     expect(result).toMatchObject({ skipped: true, reason: 'superseded_during_finalize' });
     const row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
     expect(row?.visibility).toBe('private');
     expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+  }
+
+  it('does not mark an event embedded when its audience changes and reverts after the point check', async () => {
+    const rawEventId = '99999999-aaaa-4bbb-8ccc-eeeeeeeeeeee';
+    // The owner widens the event and narrows it back: two committed changes.
+    await finalizeAcrossVisibilityWork(rawEventId, {}, async () => {
+      await db
+        .update(rawEvents)
+        .set({ sourceMetadata: { visibility_generation: 2 } })
+        .where(eq(rawEvents.id, rawEventId));
+    });
+  });
+
+  it('does not mark an event embedded when a committed change deletes its points after the point check', async () => {
+    const rawEventId = '99999999-aaaa-4bbb-8ccc-ffffffffffff';
+    // The change to `private` committed before this re-embed started. Its own
+    // point delete runs late: after this job's last check, before its marker
+    // write. The audience never changes during the job.
+    await finalizeAcrossVisibilityWork(rawEventId, { visibility_generation: 1 }, async (stored) => {
+      stored.clear();
+      await db
+        .update(rawEvents)
+        .set({ sourceMetadata: { visibility_generation: 2 } })
+        .where(eq(rawEvents.id, rawEventId));
+    });
   });
 
   it('restarts a continuation queued before audiences were carried', async () => {
