@@ -90,10 +90,11 @@ async function recoverAdapter<T>(
 
 type ObjectCandidate = Awaited<ReturnType<TeamScope['objects']['searchObjects']>>[number];
 
+// `s` is what a possessive or contraction leaves once apostrophes split words.
 const OBJECT_NAME_STOPWORDS = new Set(
   (
     'a about after an and any are as at be been before by can did do does for from had has have ' +
-    'how i in is it its latest me my new news of on or our recent show status tell that the their ' +
+    'how i in is it its latest me my new news of on or our recent s show status tell that the their ' +
     'them there this to up update updates was we were what whats when where which who why will ' +
     'with you'
   ).split(' '),
@@ -103,13 +104,29 @@ const MAX_NAME_TOKEN_SEARCHES = 8;
 // limit: uniqueness can only be judged from an untruncated candidate set.
 const NAME_CANDIDATE_LIMIT = 50;
 
+// Apostrophes separate words here, as they do in the stored-name tsvector
+// object search matches tokens against, so "O'Reilly" and "OReilly" stay
+// distinct names.
 function normalizedPhrase(value: string): string {
   return value
     .toLowerCase()
-    .replace(/['\u2019]/g, '')
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
     .join(' ');
+}
+
+/**
+ * The words object search ANDs for `query`. Search deletes quotes instead of
+ * splitting on them, so "O'Reilly" searches `oreilly` and misses a stored
+ * "O'Reilly"; its results then cannot prove a name equal to the question is
+ * unique.
+ */
+function objectSearchPhrase(query: string): string {
+  return normalizedPhrase(query.replace(/['"]/g, ''));
+}
+
+function isDistinctiveWord(word: string): boolean {
+  return word.length >= 3 && !OBJECT_NAME_STOPWORDS.has(word);
 }
 
 function objectNames(object: ObjectCandidate): string[] {
@@ -117,9 +134,15 @@ function objectNames(object: ObjectCandidate): string[] {
   return [object.canonicalName, ...aliases].map(normalizedPhrase).filter(Boolean);
 }
 
-/** Names specific enough to identify an object inside a longer question. */
+/**
+ * Names specific enough to identify an object inside a longer question. A name
+ * made only of stopwords cannot be told apart from ordinary phrasing (or looked
+ * up by a word), so it resolves only by exact equality.
+ */
 function distinctiveNames(object: ObjectCandidate): string[] {
-  return objectNames(object).filter((name) => name.length >= 3 && !OBJECT_NAME_STOPWORDS.has(name));
+  return objectNames(object).filter(
+    (name) => name.length >= 3 && name.split(' ').some((word) => !OBJECT_NAME_STOPWORDS.has(word)),
+  );
 }
 
 /**
@@ -173,26 +196,39 @@ async function resolveNamedObjectId(
   const candidates =
     searched.length < limit ? searched : await discoverNameCandidates(scope, query, failures);
   if (!candidates) return undefined;
-  const exact = candidates.filter((object) => objectNames(object).includes(phrase));
-  if (exact.length > 0) return exact.length === 1 ? exact[0]?.id : undefined;
+  const words = phrase.split(' ');
+  if (objectSearchPhrase(query) === phrase) {
+    const exact = candidates.filter((object) => objectNames(object).includes(phrase));
+    if (exact.length > 0) return exact.length === 1 ? exact[0]?.id : undefined;
+  }
 
   // Object search ANDs every token, so a natural question rarely matches the
   // whole text. Look names up by their distinctive words instead.
-  const tokens = [...new Set(phrase.split(' '))].filter(
-    (token) => token.length >= 3 && !OBJECT_NAME_STOPWORDS.has(token),
-  );
-  // Uniqueness needs every name word looked up: an unsearched word could name
-  // a second object, so a question too long to search fully resolves nothing.
-  if (phrase.includes(' ') && tokens.length > MAX_NAME_TOKEN_SEARCHES) return undefined;
-  const tokenResults = phrase.includes(' ')
-    ? await Promise.all(tokens.map((token) => discoverNameCandidates(scope, token, failures)))
-    : [];
+  const lookups = new Set(words.filter(isDistinctiveWord));
+  // A name with no distinctive word ("AC DC") is never found by a word lookup.
+  // Each such name holds a short non-stopword word next to another
+  // non-distinctive word, so look up those adjacent pairs too.
+  words.forEach((word, index) => {
+    if (isDistinctiveWord(word) || OBJECT_NAME_STOPWORDS.has(word)) return;
+    const before = words[index - 1];
+    const after = words[index + 1];
+    if (before !== undefined && !isDistinctiveWord(before)) lookups.add(`${before} ${word}`);
+    if (after !== undefined && !isDistinctiveWord(after)) lookups.add(`${word} ${after}`);
+  });
+  // Uniqueness needs every name looked up: an unsearched word could name a
+  // second object, so a question too long to search fully resolves nothing.
+  if (words.length > 1 && lookups.size > MAX_NAME_TOKEN_SEARCHES) return undefined;
+  const lookupResults =
+    words.length > 1
+      ? await Promise.all(
+          [...lookups].map((lookup) => discoverNameCandidates(scope, lookup, failures)),
+        )
+      : [];
   const tokenCandidates: ObjectCandidate[] = [];
-  for (const result of tokenResults) {
+  for (const result of lookupResults) {
     if (!result) return undefined;
     tokenCandidates.push(...result);
   }
-  const words = phrase.split(' ');
   // Every place each object's names occur in the question.
   const matches = new Map<string, [number, number][]>();
   for (const object of [...candidates, ...tokenCandidates]) {

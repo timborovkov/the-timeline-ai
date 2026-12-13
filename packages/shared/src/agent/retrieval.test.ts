@@ -172,6 +172,41 @@ function makeScope() {
   };
 }
 
+function objectCandidate(id: string, canonicalName: string) {
+  return {
+    id,
+    type: 'company',
+    canonicalName,
+    aliases: [],
+    status: 'active',
+    stage: null,
+    dueAt: null,
+  };
+}
+
+/**
+ * Object search as the database runs it: quotes are deleted from the query,
+ * every remaining token must prefix the lowercased name or one of its
+ * tsvector words, and stored names split on any punctuation.
+ */
+function nameSearch(objects: ReturnType<typeof objectCandidate>[]) {
+  return ({ query, limit }: { query: string; limit: number }) => {
+    const tokens = query
+      .toLowerCase()
+      .replace(/['"]/g, '')
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+    const found = objects.filter((object) => {
+      const name = object.canonicalName.toLowerCase();
+      const nameWords = name.split(/[^\p{L}\p{N}]+/u);
+      return tokens.every(
+        (token) => name.startsWith(token) || nameWords.some((word) => word.startsWith(token)),
+      );
+    });
+    return Promise.resolve(found.slice(0, limit));
+  };
+}
+
 describe('retrieveWorkspaceContext', () => {
   it('discloses expanded conversations exceeding the core evidence budget', async () => {
     const scope = makeScope();
@@ -694,6 +729,46 @@ describe('retrieveWorkspaceContext', () => {
       query: 'What is the status of Acme Corp?',
     });
     expect(longer.objects.getObject).toHaveBeenCalledWith(OBJECT_ID);
+  });
+
+  it('picks the object whose punctuated name the question spells exactly', async () => {
+    const apostrophe = objectCandidate(OBJECT_ID, "O'Reilly");
+    const joined = objectCandidate('12345678-1234-4234-8234-123456789012', 'OReilly');
+
+    const spelled = makeScope();
+    spelled.objects.searchObjects = vi.fn().mockImplementation(nameSearch([apostrophe, joined]));
+    await retrieveWorkspaceContext(spelled as unknown as TeamScope, { query: "O'Reilly" });
+    expect(spelled.objects.getObject).toHaveBeenCalledWith(OBJECT_ID);
+    expect(spelled.objects.getObject).not.toHaveBeenCalledWith(joined.id);
+
+    const twins = makeScope();
+    twins.objects.searchObjects = vi
+      .fn()
+      .mockImplementation(nameSearch([apostrophe, objectCandidate(joined.id, 'O Reilly')]));
+    await retrieveWorkspaceContext(twins as unknown as TeamScope, { query: "O'Reilly" });
+    expect(twins.objects.getObject).not.toHaveBeenCalled();
+  });
+
+  it('looks up names made of short words before picking another named object', async () => {
+    const objects = [
+      objectCandidate(OBJECT_ID, 'AC DC'),
+      objectCandidate('12345678-1234-4234-8234-123456789012', 'Northstar'),
+    ];
+
+    const both = makeScope();
+    both.objects.searchObjects = vi.fn().mockImplementation(nameSearch(objects));
+    await retrieveWorkspaceContext(both as unknown as TeamScope, {
+      query: 'Compare Northstar and AC DC',
+    });
+    expect(both.objects.getObject).not.toHaveBeenCalled();
+    expect(both.timeline.searchEvents.mock.calls[0]?.[0]).not.toHaveProperty('entityIds');
+
+    const short = makeScope();
+    short.objects.searchObjects = vi.fn().mockImplementation(nameSearch(objects));
+    await retrieveWorkspaceContext(short as unknown as TeamScope, {
+      query: 'What is the status of AC DC?',
+    });
+    expect(short.objects.getObject).toHaveBeenCalledWith(OBJECT_ID);
   });
 
   it('reports evidence-pack failures as an incomplete retrieval adapter', async () => {
