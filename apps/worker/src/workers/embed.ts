@@ -388,6 +388,19 @@ async function embedTextBatch(
   }
 }
 
+async function readVisibilityStamp(
+  db: Db,
+  teamId: string,
+  rawEventId: string,
+): Promise<string | null> {
+  const rows = await db
+    .select({ stamp: sql<string | null>`${rawEvents.sourceMetadata} ->> 'visibility_changed_at'` })
+    .from(rawEvents)
+    .where(and(eq(rawEvents.id, rawEventId), eq(rawEvents.teamId, teamId)))
+    .limit(1);
+  return rows[0]?.stamp ?? null;
+}
+
 async function finalizeSourceEmbedding(input: {
   db: Db;
   client: qdrant.QdrantClient;
@@ -414,6 +427,13 @@ async function finalizeSourceEmbedding(input: {
   // The trim keys on chunk index alone. A newer job for a changed source may
   // already have published chunks past this job's count, and the trim just
   // removed them. Do not mark the source indexed; the caller rebuilds it.
+  // Read the visibility-change stamp before that check: a change and its
+  // reversal after the point check restore the audience but delete the
+  // points, and only the stamp shows the marker write that it happened.
+  const visibilityStamp =
+    input.writesActiveCollection && input.scope === 'event' && 'rawEventId' in input.data
+      ? await readVisibilityStamp(input.db, input.data.teamId, input.data.rawEventId)
+      : null;
   if (!(await input.stillPublished())) return false;
 
   // Shadow-collection rebuilds must not change readiness in the live retrieval index.
@@ -467,6 +487,7 @@ async function finalizeSourceEmbedding(input: {
           // An audience change after the publish check clears `embedded_at`
           // and re-embeds; do not restamp the row as indexed for the old one.
           eq(rawEvents.visibility, input.audience.visibility),
+          sql`(${rawEvents.sourceMetadata} ->> 'visibility_changed_at') IS NOT DISTINCT FROM ${visibilityStamp}::text`,
           sql`COALESCE(${rawEvents.visibilityUserIds}, '{}'::uuid[]) = ${`{${(input.audience.visibility_user_ids ?? []).join(',')}}`}::uuid[]`,
         ),
       );
