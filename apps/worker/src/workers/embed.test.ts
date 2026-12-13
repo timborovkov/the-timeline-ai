@@ -1896,6 +1896,60 @@ describe('processEmbedJob', () => {
     });
   });
 
+  it('does not mark an event embedded when its audience changes and reverts after the point check', async () => {
+    const rawEventId = '99999999-aaaa-4bbb-8ccc-eeeeeeeeeeee';
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'A private note whose audience flips while it is finalized.',
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'private',
+      visibilityOwnerUserId: USER_ID,
+      sourceMetadata: {},
+    });
+    const stored = new Set<string>();
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      {
+        getEnv: () =>
+          ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
+        embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+        enqueueEmbedJob,
+        getQdrantClient: vi.fn(
+          () =>
+            ({
+              deletePointsForSource: vi.fn().mockResolvedValue(undefined),
+              deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
+              upsertVector: (id: string) => {
+                stored.add(id);
+                return Promise.resolve();
+              },
+              // The final point check passes; then the owner widens the event
+              // and narrows it back. Each change deletes the points and drops
+              // `embedded_at`, and both follow-up re-embeds fail to enqueue.
+              pointsExist: async (ids: string[]) => {
+                const found = new Set(ids.filter((id) => stored.has(id)));
+                stored.clear();
+                await db
+                  .update(rawEvents)
+                  .set({ sourceMetadata: { visibility_changed_at: new Date().toISOString() } })
+                  .where(eq(rawEvents.id, rawEventId));
+                return found;
+              },
+            }) as never,
+        ),
+      },
+    );
+
+    const row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
+    expect(row?.visibility).toBe('private');
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+  });
+
   it('restarts a continuation queued before audiences were carried', async () => {
     const rawEventId = '77777777-8888-4999-8aaa-bbbbbbbbbbbb';
     const longText = Array.from(
