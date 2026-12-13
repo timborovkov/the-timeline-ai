@@ -227,6 +227,7 @@ describe('processEmbedJob', () => {
       getQdrantClient: () =>
         ({
           upsertVector,
+          pointsExist: earlierBatchesPresent,
           deletePointsForSourceFromChunk: () => Promise.resolve(undefined),
         }) as never,
     };
@@ -291,7 +292,13 @@ describe('processEmbedJob', () => {
           ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
         embed,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -400,6 +407,7 @@ describe('processEmbedJob', () => {
             deletePointsForSource: vi.fn(),
             deletePointsForSourceFromChunk,
             upsertVector,
+            pointsExist: earlierBatchesPresent,
           }) as never,
       ),
     };
@@ -472,7 +480,13 @@ describe('processEmbedJob', () => {
         embed,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -557,7 +571,13 @@ describe('processEmbedJob', () => {
           ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
         embedMany,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -630,7 +650,13 @@ describe('processEmbedJob', () => {
         embedMany,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -697,7 +723,13 @@ describe('processEmbedJob', () => {
         embedMany,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -746,7 +778,12 @@ describe('processEmbedJob', () => {
           embedMany,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
       ),
@@ -805,7 +842,13 @@ describe('processEmbedJob', () => {
         embedMany,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
       { attemptsMade: 5, maxAttempts: 6 },
@@ -871,7 +914,13 @@ describe('processEmbedJob', () => {
         embedMany,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
       { attemptsMade: 5, maxAttempts: 6 },
@@ -928,7 +977,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
         { attemptsMade: 4, maxAttempts: 6 },
@@ -978,7 +1032,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
       ),
@@ -1032,7 +1091,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
         { attemptsMade: 5, maxAttempts: 6 },
@@ -1087,7 +1151,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
         { attemptsMade: 5, maxAttempts: 6 },
@@ -1147,7 +1216,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
         { attemptsMade: 5, maxAttempts: 6 },
@@ -1206,7 +1280,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
         { attemptsMade: 5, maxAttempts: 6 },
@@ -1259,7 +1338,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
       ),
@@ -1313,7 +1397,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
       ),
@@ -1520,7 +1609,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
       ),
@@ -1574,7 +1668,13 @@ describe('processEmbedJob', () => {
         embed,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -1623,6 +1723,7 @@ describe('processEmbedJob', () => {
             deletePointsForSource: vi.fn().mockResolvedValue(undefined),
             deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
             upsertVector,
+            pointsExist: earlierBatchesPresent,
           }) as never,
       ),
     });
@@ -1721,6 +1822,80 @@ describe('processEmbedJob', () => {
     });
   });
 
+  it('does not mark a source embedded when its earlier batches vanish mid-run', async () => {
+    const rawEventId = '99999999-aaaa-4bbb-8ccc-dddddddddddd';
+    const longText = Array.from(
+      { length: 8_000 },
+      (_, i) => `Mid-run deletion sentence ${String(i)} with a useful detail.`,
+    ).join(' ');
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: longText,
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'private',
+      visibilityOwnerUserId: USER_ID,
+      sourceMetadata: {},
+    });
+    const stored = new Set<string>();
+    const io = (enqueueEmbedJob: EnqueueEmbed, duringEmbed: () => void = () => undefined) => ({
+      getEnv: () => ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
+      embed: () => {
+        duringEmbed();
+        return Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' });
+      },
+      enqueueEmbedJob,
+      getQdrantClient: vi.fn(
+        () =>
+          ({
+            deletePointsForSource: vi.fn().mockResolvedValue(undefined),
+            deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
+            upsertVector: (id: string) => {
+              stored.add(id);
+              return Promise.resolve();
+            },
+            pointsExist: (ids: string[]) =>
+              Promise.resolve(new Set(ids.filter((id) => stored.has(id)))),
+          }) as never,
+      ),
+    });
+    const firstEnqueue = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      io(firstEnqueue),
+    );
+    const continuation = firstEnqueue.mock.calls[0]?.[0];
+    if (!continuation) throw new Error('expected a continuation job');
+    const finalBatchProbe = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    await processEmbedJob({ db: db as never }, continuation, io(finalBatchProbe));
+    // The text spans exactly two batches, so the continuation finalizes.
+    expect(finalBatchProbe).not.toHaveBeenCalled();
+    await db.update(rawEvents).set({ sourceMetadata: {} }).where(eq(rawEvents.id, rawEventId));
+
+    // The resume check passes; then, while the final batch is being embedded,
+    // the owner widens the event and narrows it back. Both changes delete the
+    // source's points, and the audience matches again by finalization.
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    await processEmbedJob(
+      { db: db as never },
+      continuation,
+      io(enqueueEmbedJob, () => {
+        stored.clear();
+      }),
+    );
+
+    const row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+  });
+
   it('restarts a continuation queued before audiences were carried', async () => {
     const rawEventId = '77777777-8888-4999-8aaa-bbbbbbbbbbbb';
     const longText = Array.from(
@@ -1748,6 +1923,7 @@ describe('processEmbedJob', () => {
             deletePointsForSource: vi.fn().mockResolvedValue(undefined),
             deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
             upsertVector,
+            pointsExist: earlierBatchesPresent,
           }) as never,
       ),
     });
@@ -1822,7 +1998,13 @@ describe('processEmbedJob', () => {
         embed,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -1862,7 +2044,13 @@ describe('processEmbedJob', () => {
           ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
         embed,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -1908,6 +2096,7 @@ describe('processEmbedJob', () => {
               deletePointsForSource: vi.fn(),
               deletePointsForSourceFromChunk: vi.fn(),
               upsertVector,
+              pointsExist: earlierBatchesPresent,
             }) as never,
         ),
       },
@@ -1978,6 +2167,7 @@ describe('processEmbedJob', () => {
       upsertVector: vi.fn().mockResolvedValue(undefined),
       deletePointsForSource: vi.fn().mockResolvedValue(undefined),
       deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
+      pointsExist: earlierBatchesPresent,
     };
   }
 

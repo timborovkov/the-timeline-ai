@@ -609,7 +609,13 @@ export async function processEmbedJob(
   const publishedVersion = publicationVersion(plan);
   const stillPublished = async (model: string): Promise<boolean> => {
     const latest = await currentEmbeddingPlan(deps.db, data, scope);
-    if (latest && publicationVersion(latest) === publishedVersion) return true;
+    if (latest && publicationVersion(latest) === publishedVersion) {
+      // An audience change and its reversal while this job ran leave the same
+      // version but delete the source's points; only the points show it.
+      const ids = qdrant.buildChunkedPointIds(plan.scope, plan.sourceId, model, chunks.length);
+      const stored = await client.pointsExist(ids);
+      if (ids.every((id) => stored.has(id))) return true;
+    }
     if (latest) {
       await (io.enqueueEmbedJob ?? queue.enqueueEmbedJob)(restartJob(data));
     } else {
