@@ -26,7 +26,8 @@
  *
  * Calendar events, document chunks and meeting chunks are also compared per
  * audience against Qdrant sources with zero tolerance: any audience with
- * fewer sources than rows fails, and so does any calendar audience with more.
+ * fewer sources than rows fails, and so does any calendar audience whose
+ * indexed ids differ from its rows.
  * Pass --collection to audit a replacement collection before cutover, or a
  * previous collection before rolling back to it.
  *
@@ -52,9 +53,13 @@ import {
 import { EVENT_VISIBILITIES } from '@timeline/db/contracts/workspace-access';
 import { qdrant } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
-import { and, count, eq, isNotNull, isNull, not, or, sql } from 'drizzle-orm';
+import { and, count, eq, isNotNull, isNull, ne, not, or, sql } from 'drizzle-orm';
 
-import { audienceSourceRowCounts, rawEventAudienceCoverage } from '#src/scripts/reembed-pages.js';
+import {
+  audienceSourceRowCounts,
+  calendarEventIdsByAudience,
+  rawEventAudienceCoverage,
+} from '#src/scripts/reembed-pages.js';
 
 interface Args {
   teamId: string;
@@ -68,8 +73,14 @@ function parseArgs(): Args {
   let collection: string | undefined;
   for (const arg of process.argv.slice(2)) {
     if (arg.startsWith('--team=')) teamId = arg.slice('--team='.length);
-    else if (arg.startsWith('--collection=')) collection = arg.slice('--collection='.length);
-    else if (arg.startsWith('--threshold=')) {
+    else if (arg === '--collection' || arg.startsWith('--collection=')) {
+      // An unset shell variable must not silently audit the active collection.
+      collection = arg.slice('--collection='.length).trim();
+      if (!collection) {
+        console.error('embed-coverage: --collection needs a collection name');
+        process.exit(2);
+      }
+    } else if (arg.startsWith('--threshold=')) {
       const v = Number.parseFloat(arg.slice('--threshold='.length));
       if (Number.isFinite(v) && v >= 0) threshold = v;
     }
@@ -108,7 +119,15 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
     db
       .select({ n: count() })
       .from(rawEvents)
-      .where(and(eq(rawEvents.teamId, teamId), isNotNull(rawEvents.contentText), billingAdmitted)),
+      // Integration rows are indexed as `integration_event`, counted below.
+      .where(
+        and(
+          eq(rawEvents.teamId, teamId),
+          isNotNull(rawEvents.contentText),
+          ne(rawEvents.source, 'integration'),
+          billingAdmitted,
+        ),
+      ),
     db
       .select({ n: count() })
       .from(factsTable)
@@ -164,10 +183,8 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
           sql`length(trim(${meetingTranscriptChunks.text})) > 0`,
         ),
       ),
-    // Phase 11 integration_event: subset of raw_events whose source is
-    // 'integration'. These also count under raw_event above, but Qdrant
-    // indexes them as source_kind='integration_event' so we track drift
-    // for that kind separately.
+    // Phase 11 integration_event: raw_events whose source is 'integration',
+    // which Qdrant indexes as source_kind='integration_event'.
     db
       .select({ n: count() })
       .from(rawEvents)
@@ -246,20 +263,37 @@ async function main(): Promise<void> {
 
   // Kinds that reembed rebuilds outside raw events: every audience must be
   // fully present, so a missing private calendar event cannot hide behind
-  // surplus team points. Calendar points must also match exactly: a surplus
-  // in an audience is a deleted or re-scoped event still searchable there.
+  // surplus team points. Calendar ids must match exactly: equal totals can
+  // still hide a deleted event indexed in place of a missing one.
   const audienceRows = await audienceSourceRowCounts(getDb(), args.teamId);
+  const calendarIds = await calendarEventIdsByAudience(getDb(), args.teamId);
   console.log('');
   console.log('source audience                    rows     sources   missing   surplus');
   for (const kind of ['calendar_event', 'doc_chunk', 'meeting_chunk'] as const) {
     for (const audience of EVENT_VISIBILITIES) {
       const rows = audienceRows[kind][audience];
-      const sources = await client.countDistinctSources(args.teamId, {
-        sourceKind: kind,
-        visibility: audience,
-      });
-      const missing = Math.max(0, rows - sources);
-      const surplus = Math.max(0, sources - rows);
+      let sources: number;
+      let missing: number;
+      let surplus: number;
+      if (kind === 'calendar_event') {
+        const indexed = new Set(
+          await client.listDistinctSourceIds(args.teamId, {
+            sourceKind: kind,
+            visibility: audience,
+          }),
+        );
+        const expected = new Set(calendarIds[audience]);
+        sources = indexed.size;
+        missing = [...expected].filter((id) => !indexed.has(id)).length;
+        surplus = [...indexed].filter((id) => !expected.has(id)).length;
+      } else {
+        sources = await client.countDistinctSources(args.teamId, {
+          sourceKind: kind,
+          visibility: audience,
+        });
+        missing = Math.max(0, rows - sources);
+        surplus = Math.max(0, sources - rows);
+      }
       const failed = missing > 0 || (kind === 'calendar_event' && surplus > 0);
       console.log(
         `${failed ? '⚠' : ' '} ${`${kind}/${audience}`.padEnd(30)} ${String(rows).padStart(7)}   ${String(sources).padStart(9)}   ${String(missing).padStart(7)}   ${String(surplus).padStart(7)}`,

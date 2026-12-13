@@ -44,7 +44,7 @@ export async function enqueueByUpdatedAt(args: {
   dryRun: boolean;
   fetchPage: (
     cursor: { updatedAt: Date; id: string } | null,
-  ) => Promise<{ id: string; updatedAt: Date; visibility?: EventVisibility | null }[]>;
+  ) => Promise<{ id: string; updatedAt: Date; visibility?: EventVisibility }[]>;
   enqueueRow: (id: string) => Promise<void>;
 }): Promise<{ scanned: number; enqueued: number; byAudience: AudienceCounts }> {
   const byAudience = emptyAudienceCounts();
@@ -213,30 +213,36 @@ function meetingChunkConditions(teamId: string): SQL[] {
  * Every calendar event, deleted ones included: a deleted event's job removes
  * its points from the target collection, so withdrawals made while a
  * replacement collection was building do not survive there. Deleted rows
- * carry no audience, so they are not counted per audience.
+ * carry no audience, so they are not counted per audience. Pages key on the
+ * immutable id: one recurrence insert can stamp more than a page of rows with
+ * the same microsecond `updated_at`, which a millisecond Date cursor repeats.
  */
-export function listReembedCalendarEventsPage(db: Db, teamId: string, cursor: EntityCursor | null) {
+export function listReembedCalendarEventsPage(db: Db, teamId: string, cursor: string | null) {
   const conditions: SQL[] = [eq(calendarEvents.teamId, teamId)];
-  if (cursor) {
-    const after = or(
-      sql`${calendarEvents.updatedAt} > ${cursor.updatedAt.toISOString()}::timestamptz`,
-      and(
-        sql`${calendarEvents.updatedAt} = ${cursor.updatedAt.toISOString()}::timestamptz`,
-        gt(calendarEvents.id, cursor.id),
-      ),
-    );
-    if (after) conditions.push(after);
-  }
+  if (cursor) conditions.push(gt(calendarEvents.id, cursor));
   return db
     .select({
       id: calendarEvents.id,
-      updatedAt: calendarEvents.updatedAt,
       visibility: sql<EventVisibility | null>`CASE WHEN ${calendarEvents.deletedAt} IS NULL THEN ${calendarEvents.visibility} END`,
     })
     .from(calendarEvents)
     .where(and(...conditions))
-    .orderBy(asc(calendarEvents.updatedAt), asc(calendarEvents.id))
+    .orderBy(asc(calendarEvents.id))
     .limit(PAGE_SIZE);
+}
+
+/** Ids of the calendar events each audience should find indexed. */
+export async function calendarEventIdsByAudience(
+  db: Db,
+  teamId: string,
+): Promise<Record<EventVisibility, string[]>> {
+  const rows = await db
+    .select({ id: calendarEvents.id, audience: calendarEvents.visibility })
+    .from(calendarEvents)
+    .where(and(...calendarEventConditions(teamId)));
+  const ids: Record<EventVisibility, string[]> = { team: [], private: [], specific_users: [] };
+  for (const row of rows) ids[row.audience].push(row.id);
+  return ids;
 }
 
 export function listReembedDocChunksPage(db: Db, teamId: string, cursor: string | null) {
@@ -267,7 +273,9 @@ export function listReembedMeetingChunksPage(db: Db, teamId: string, cursor: str
 export async function enqueueById(args: {
   budget: number;
   dryRun: boolean;
-  fetchPage: (cursor: string | null) => Promise<{ id: string; visibility: EventVisibility }[]>;
+  fetchPage: (
+    cursor: string | null,
+  ) => Promise<{ id: string; visibility: EventVisibility | null }[]>;
   enqueueRow: (id: string) => Promise<void>;
 }): Promise<{ scanned: number; enqueued: number; byAudience: AudienceCounts }> {
   const byAudience = emptyAudienceCounts();
@@ -282,7 +290,7 @@ export async function enqueueById(args: {
       scanned += 1;
       if (!args.dryRun) await args.enqueueRow(row.id);
       enqueued += 1;
-      byAudience[row.visibility] += 1;
+      if (row.visibility) byAudience[row.visibility] += 1;
       if (enqueued >= args.budget) break;
     }
     const last = page[page.length - 1];

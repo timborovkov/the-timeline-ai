@@ -328,7 +328,7 @@ function targetOpts(args: Args): { targetCollection?: string } {
 
 async function enqueueCalendarEvents(args: Args, budget: number): Promise<AudiencePhaseResult> {
   const db = getDb();
-  return enqueueByUpdatedAt({
+  return enqueueById({
     budget,
     dryRun: args.dryRun,
     fetchPage: (cursor) => listReembedCalendarEventsPage(db, args.teamId, cursor),

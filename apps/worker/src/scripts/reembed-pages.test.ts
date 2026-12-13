@@ -8,6 +8,7 @@ import {
   audienceSourceRowCounts,
   enqueueById,
   enqueueByUpdatedAt,
+  calendarEventIdsByAudience,
   listReembedCalendarEventsPage,
   listReembedDocChunksPage,
   listReembedEntitiesPage,
@@ -217,19 +218,24 @@ describe('reembed candidate pages', () => {
       expect(await listReembedDocChunksPage(db, teamId, null)).toEqual([]);
       expect(await listReembedMeetingChunksPage(db, teamId, null)).toEqual([]);
 
+      // Pages key on the id, so rows sharing one timestamp are each walked once.
+      expect(await listReembedCalendarEventsPage(db, teamId, rowId(11))).toEqual([
+        { id: rowId(12), visibility: null },
+      ]);
+
       const counts = await audienceSourceRowCounts(db, teamId);
       expect(counts.calendar_event).toEqual({ team: 1, private: 1, specific_users: 0 });
+      expect(await calendarEventIdsByAudience(db, teamId)).toEqual({
+        team: [rowId(10)],
+        private: [rowId(11)],
+        specific_users: [],
+      });
 
       const enqueued: string[] = [];
       const phase = await enqueueById({
         budget: 1,
         dryRun: false,
-        fetchPage: (cursor) =>
-          Promise.resolve(
-            cursor
-              ? []
-              : calendar.flatMap(({ id, visibility }) => (visibility ? [{ id, visibility }] : [])),
-          ),
+        fetchPage: (cursor) => Promise.resolve(cursor ? [] : calendar),
         enqueueRow: (id) => {
           enqueued.push(id);
           return Promise.resolve();

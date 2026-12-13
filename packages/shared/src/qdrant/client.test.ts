@@ -405,6 +405,12 @@ describe('createQdrantClient', () => {
     await expect(
       client.countDistinctSources('team-A', { sourceKind: 'calendar_event' }),
     ).resolves.toBe(3);
+    await expect(
+      client.listDistinctSourceIds('team-A', {
+        sourceKind: 'calendar_event',
+        visibility: 'private',
+      }),
+    ).resolves.toEqual(['cal-private']);
   });
 
   it('countAllPoints uses an unfiltered exact count', async () => {
