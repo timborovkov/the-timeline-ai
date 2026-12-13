@@ -404,6 +404,10 @@ async function main(): Promise<void> {
       teamId: args.teamId,
       collection: args.targetCollection,
       model: llm.TIMELINE_MODELS.embedding.id,
+      kinds: [
+        ...(args.skipDocuments ? [] : (['doc_chunk'] as const)),
+        ...(args.skipMeetings ? [] : (['meeting_chunk'] as const)),
+      ],
     });
     console.log(`[reembed] withdrawn chunk marks cleared in ${args.targetCollection}: ${cleared}`);
   }

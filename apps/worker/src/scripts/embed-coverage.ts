@@ -56,6 +56,7 @@ import { and, count, eq, isNotNull, isNull, ne, not, or, sql } from 'drizzle-orm
 
 import {
   audienceSourceDrift,
+  hasEmbeddableText,
   rawEventAudienceCoverage,
   rebuildJobStatus,
 } from '#src/scripts/reembed-pages.js';
@@ -122,7 +123,7 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
       .where(
         and(
           eq(rawEvents.teamId, teamId),
-          sql`length(trim(${rawEvents.contentText})) > 0`,
+          hasEmbeddableText(rawEvents.contentText),
           ne(rawEvents.source, 'integration'),
           billingAdmitted,
         ),
@@ -168,7 +169,7 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
         and(
           eq(documentChunks.teamId, teamId),
           isNull(documents.deletedAt),
-          sql`length(trim(${documentChunks.text})) > 0`,
+          hasEmbeddableText(documentChunks.text),
         ),
       ),
     // Phase 10 meeting_chunk: non-empty chunks in every meeting audience.
@@ -179,7 +180,7 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
       .where(
         and(
           eq(meetingTranscriptChunks.teamId, teamId),
-          sql`length(trim(${meetingTranscriptChunks.text})) > 0`,
+          hasEmbeddableText(meetingTranscriptChunks.text),
         ),
       ),
     // Phase 11 integration_event: raw_events whose source is 'integration',
@@ -190,7 +191,7 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
       .where(
         and(
           eq(rawEvents.teamId, teamId),
-          sql`length(trim(${rawEvents.contentText})) > 0`,
+          hasEmbeddableText(rawEvents.contentText),
           eq(rawEvents.source, 'integration'),
           billingAdmitted,
         ),
