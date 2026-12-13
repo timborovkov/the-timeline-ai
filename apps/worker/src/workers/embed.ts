@@ -538,7 +538,9 @@ export async function processEmbedJob(
     client: qdrant.QdrantClient,
     target: { scope: qdrant.PointScope; sourceId: string; model: string },
   ): Promise<'source_withdrawn' | 'restored_during_withdrawal'> => {
-    await client.deletePointsForSource({ teamId: data.teamId, ...target });
+    // Success clears a rebuild mark, so the points must be confirmed gone, not
+    // only acknowledged; a failed check throws and the job retries.
+    await client.deletePointsForSource({ teamId: data.teamId, ...target, verifyDeleted: true });
     if (!(await currentEmbeddingPlan(deps.db, data, scope))) return 'source_withdrawn';
     await (io.enqueueEmbedJob ?? queue.enqueueEmbedJob)(restartJob(data));
     return 'restored_during_withdrawal';

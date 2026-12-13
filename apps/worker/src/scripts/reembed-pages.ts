@@ -10,7 +10,7 @@ import {
   rawEvents,
 } from '@timeline/db';
 import { EVENT_VISIBILITIES, type EventVisibility } from '@timeline/db/contracts/workspace-access';
-import { and, asc, count, eq, gt, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, type AnyColumn, asc, count, eq, gt, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import {
   incompleteRebuilds,
@@ -82,6 +82,16 @@ interface OccurredAtCursor {
   id: string;
 }
 
+// What JavaScript's String#trim removes, which is what the embedding
+// renderers use to reject blank text. PostgreSQL's trim removes only spaces.
+const JS_WHITESPACE =
+  ' \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+
+/** True for text the embedding renderers would not reject as blank. */
+export function hasEmbeddableText(column: SQL | AnyColumn): SQL {
+  return sql`length(btrim(${column}, ${JS_WHITESPACE})) > 0`;
+}
+
 // Every audience the embed worker indexes. Rows stamped with the legacy
 // `embedding_skipped_reason` visibility marker are deliberately not excluded:
 // they were never indexed and the worker clears the marker on success.
@@ -90,7 +100,7 @@ function reembedRawEventConditions(teamId: string): SQL[] {
     eq(rawEvents.teamId, teamId),
     // The renderer embeds nothing for blank text, such as an audio capture
     // still waiting for its transcript.
-    sql`length(trim(${rawEvents.contentText})) > 0`,
+    hasEmbeddableText(rawEvents.contentText),
     sql`COALESCE(${rawEvents.sourceMetadata} ->> 'billing_enrichment_deferred', '') <> 'true'`,
   ];
 }
@@ -207,14 +217,14 @@ function docChunkConditions(teamId: string): SQL[] {
   return [
     eq(documentChunks.teamId, teamId),
     isNull(documents.deletedAt),
-    sql`length(trim(${documentChunks.text})) > 0`,
+    hasEmbeddableText(documentChunks.text),
   ];
 }
 
 function meetingChunkConditions(teamId: string): SQL[] {
   return [
     eq(meetingTranscriptChunks.teamId, teamId),
-    sql`length(trim(${meetingTranscriptChunks.text})) > 0`,
+    hasEmbeddableText(meetingTranscriptChunks.text),
   ];
 }
 
@@ -388,6 +398,8 @@ export async function reconcileWithdrawnChunkMarkers(args: {
   teamId: string;
   collection: string;
   model: string;
+  /** Chunk kinds this run rebuilds; marks of other kinds are left alone. */
+  kinds: readonly ('doc_chunk' | 'meeting_chunk')[];
 }): Promise<number> {
   const withdrawn: {
     kind: 'doc_chunk' | 'meeting_chunk';
@@ -396,13 +408,14 @@ export async function reconcileWithdrawnChunkMarkers(args: {
   }[] = [];
   for await (const data of incompleteRebuildSources(args.store, args.collection, args.teamId)) {
     if (data.scope !== 'doc_chunk' && data.scope !== 'meeting_chunk') continue;
+    if (!args.kinds.includes(data.scope)) continue;
     const sourceId = data.scope === 'doc_chunk' ? data.documentChunkId : data.meetingChunkId;
     withdrawn.push({ kind: data.scope, sourceId, data });
   }
   if (withdrawn.length === 0) return 0;
   // Rows are read after the marks, so a chunk created meanwhile is kept.
   const existing = new Set<string>();
-  for (const kind of ['doc_chunk', 'meeting_chunk'] as const) {
+  for (const kind of args.kinds) {
     for (const ids of Object.values(await sourceIdsByAudience(args.db, args.teamId, kind))) {
       for (const id of ids) existing.add(id);
     }
@@ -532,6 +545,63 @@ export async function assertRebuildDrained(
     throw new Error(
       `${String(unfinished)} rebuild jobs for this team and ${collection} are still queued or running; rerun once they finish`,
     );
+  }
+}
+
+/** The Redis commands a rebuild pass lease uses. */
+export interface RebuildPassLockStore {
+  set(key: string, value: string, px: 'PX', ttlMs: number, nx: 'NX'): Promise<unknown>;
+  eval(script: string, numKeys: number, ...args: (string | number)[]): Promise<unknown>;
+}
+
+const RENEW_IF_OWNED =
+  "if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('pexpire',KEYS[1],ARGV[2]) else return 0 end";
+const RELEASE_IF_OWNED =
+  "if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end";
+
+/**
+ * Runs one targeted rebuild pass under a lease for its team and collection.
+ * The drain check alone admits two passes that start together; both would
+ * mark the same sources, and the older job would clear the later mark. The
+ * lease is taken before the drain check and renewed while the pass enqueues;
+ * `assertHeld` throws once it is lost, so a pass stops queueing as soon as
+ * another could have started.
+ */
+export async function withRebuildPassLock<T>(
+  store: RebuildPassLockStore,
+  teamId: string,
+  collection: string,
+  run: (assertHeld: () => void) => Promise<T>,
+  timing: { ttlMs: number; renewMs: number } = { ttlMs: 60_000, renewMs: 15_000 },
+): Promise<T> {
+  const key = `timeline:embed-rebuild-pass:${collection}:${teamId}`;
+  const token = crypto.randomUUID();
+  if (!(await store.set(key, token, 'PX', timing.ttlMs, 'NX'))) {
+    throw new Error(
+      `another rebuild pass for this team and ${collection} is running; rerun once it finishes`,
+    );
+  }
+  const lease = { lost: false };
+  const heartbeat = setInterval(() => {
+    store.eval(RENEW_IF_OWNED, 1, key, token, timing.ttlMs).then(
+      (renewed) => {
+        if (!renewed) lease.lost = true;
+      },
+      () => {
+        lease.lost = true;
+      },
+    );
+  }, timing.renewMs);
+  const assertHeld = () => {
+    if (lease.lost) throw new Error(`rebuild pass lease for ${collection} was lost`);
+  };
+  try {
+    const result = await run(assertHeld);
+    assertHeld();
+    return result;
+  } finally {
+    clearInterval(heartbeat);
+    await store.eval(RELEASE_IF_OWNED, 1, key, token).catch(() => undefined);
   }
 }
 

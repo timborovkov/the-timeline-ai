@@ -62,6 +62,7 @@ import {
   PAGE_SIZE,
   pruneWithdrawnChunkSources,
   reconcileWithdrawnChunkMarkers,
+  withRebuildPassLock,
 } from '#src/scripts/reembed-pages.js';
 import { enqueueRebuildJob } from '#src/workers/embed-rebuild-markers.js';
 
@@ -69,8 +70,13 @@ function targetOpts(args: Args): { targetCollection?: string } {
   return args.targetCollection ? { targetCollection: args.targetCollection } : {};
 }
 
+// Throws once a rebuild pass has lost its lease, so a pass another run may
+// have taken over stops queueing.
+let passHeld: () => void = () => undefined;
+
 /** Every job goes through here so a rebuild marks its source before queueing. */
 function enqueueJob(data: queue.EmbedJobData): Promise<void> {
+  passHeld();
   return enqueueRebuildJob(
     getRedisConnection('request'),
     getEnv().QDRANT_COLLECTION,
@@ -394,6 +400,28 @@ async function main(): Promise<void> {
       Number.isFinite(args.limit) ? args.limit : 'unbounded'
     } skip={facts:${args.skipFacts},objects:${args.skipObjects},notes:${args.skipNotes},changes:${args.skipChanges},entities:${args.skipEntities},calendar:${args.skipCalendar},documents:${args.skipDocuments},meetings:${args.skipMeetings}} dryRun=${args.dryRun}`,
   );
+  const collection = args.targetCollection;
+  const totalEnqueued =
+    collection && !args.dryRun
+      ? await withRebuildPassLock(
+          getRedisConnection('request'),
+          args.teamId,
+          collection,
+          (assertHeld) => {
+            passHeld = assertHeld;
+            return runPass(args);
+          },
+        )
+      : await runPass(args);
+
+  await closeAllRedisConnections();
+  console.log(
+    `[reembed] done. total enqueued=${totalEnqueued}${args.dryRun ? ' (dry-run, no jobs queued)' : ''}`,
+  );
+}
+
+/** One pass: drain check and reconciliation for a rebuild, then every phase. */
+async function runPass(args: Args): Promise<number> {
   if (args.targetCollection && !args.dryRun) {
     await assertRebuildDrained(queue.getEmbedQueue(), args.teamId, args.targetCollection);
     // Only a drained queue makes the marks final enough to clear.
@@ -404,6 +432,10 @@ async function main(): Promise<void> {
       teamId: args.teamId,
       collection: args.targetCollection,
       model: llm.TIMELINE_MODELS.embedding.id,
+      kinds: [
+        ...(args.skipDocuments ? [] : (['doc_chunk'] as const)),
+        ...(args.skipMeetings ? [] : (['meeting_chunk'] as const)),
+      ],
     });
     console.log(`[reembed] withdrawn chunk marks cleared in ${args.targetCollection}: ${cleared}`);
   }
@@ -491,11 +523,7 @@ async function main(): Promise<void> {
       console.log(`[reembed] ${kind} sources pruned from ${args.targetCollection}: ${pruned}`);
     }
   }
-
-  await closeAllRedisConnections();
-  console.log(
-    `[reembed] done. total enqueued=${totalEnqueued}${args.dryRun ? ' (dry-run, no jobs queued)' : ''}`,
-  );
+  return totalEnqueued;
 }
 
 runScript('reembed', main);

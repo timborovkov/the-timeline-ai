@@ -2445,6 +2445,7 @@ describe('processEmbedJob', () => {
       scope: 'calendar_event',
       sourceId: CALENDAR_EVENT_ID,
       model: 'test-embed-model',
+      verifyDeleted: true,
     });
   });
 
@@ -2532,6 +2533,7 @@ describe('processEmbedJob', () => {
       scope: 'calendar_event',
       sourceId: CALENDAR_EVENT_ID,
       model: llm.TIMELINE_MODELS.embedding.id,
+      verifyDeleted: true,
     });
   });
 
@@ -2555,8 +2557,35 @@ describe('processEmbedJob', () => {
         scope: job.scope,
         sourceId: goneChunkId,
         model: llm.TIMELINE_MODELS.embedding.id,
+        verifyDeleted: true,
       });
     }
     expect(embed).not.toHaveBeenCalled();
+  });
+
+  it('fails a withdrawal whose points Qdrant has not yet removed', async () => {
+    const goneChunkId = 'dddddddd-dddd-4ddd-8ddd-ddddddddddde';
+    // Qdrant acknowledges the delete before applying it; only a confirming
+    // read shows the point is still there.
+    const pointStands = { value: true };
+    const fakes = {
+      ...qdrantFakes(),
+      deletePointsForSource: vi.fn((input: { verifyDeleted?: boolean }) =>
+        input.verifyDeleted && pointStands.value
+          ? Promise.reject(new Error('points still present'))
+          : Promise.resolve(),
+      ),
+    };
+    const job = { scope: 'doc_chunk' as const, teamId: TEAM_ID, documentChunkId: goneChunkId };
+    const run = () =>
+      processEmbedJob({ db: db as never }, job, {
+        getEnv: testEnv,
+        embed: vi.fn(),
+        getQdrantClient: vi.fn(() => fakes as never),
+      });
+
+    await expect(run()).rejects.toThrow('points still present');
+    pointStands.value = false;
+    expect(await run()).toEqual({ skipped: true, reason: 'source_withdrawn' });
   });
 });
