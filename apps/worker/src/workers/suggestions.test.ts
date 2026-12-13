@@ -1650,7 +1650,9 @@ describe('processSuggestionJob', () => {
       { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
     );
     expect(chat).toHaveBeenCalled();
-    expect(String(chat.mock.calls[0]?.[0]?.prompt ?? '')).toContain('vendor contract to legal');
+    expect((chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt ?? '').toContain(
+      'vendor contract to legal',
+    );
 
     const rows = await db
       .select({ id: rawEvents.id, sourceMetadata: rawEvents.sourceMetadata })
@@ -9241,7 +9243,7 @@ describe('processSuggestionJob', () => {
     );
 
     expect(chat).toHaveBeenCalled();
-    expect(String(chat.mock.calls[0]?.[0]?.prompt ?? '')).toContain(
+    expect((chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt ?? '').toContain(
       'Alex should draft the weekly recap',
     );
     const [reviewed] = await db
@@ -9345,7 +9347,7 @@ describe('processSuggestionJob', () => {
     );
 
     expect(chat).toHaveBeenCalled();
-    expect(String(chat.mock.calls[0]?.[0]?.prompt ?? '')).toContain(
+    expect((chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt ?? '').toContain(
       'Jordan will book the offsite venue',
     );
     expect(await channelReviewFor()).toMatchObject({
