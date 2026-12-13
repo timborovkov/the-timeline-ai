@@ -217,6 +217,39 @@ describe('viewer-scoped semantic search', () => {
     expect(await calendarSearch(AUTHOR)).toEqual([]);
   });
 
+  it('hands a creator their calendar moments by id without reopening a linked source message', async () => {
+    const calendarRawEvent = '00000000-0000-4000-8000-000000000007';
+    const calendarEvent = '00000000-0000-4000-8000-0000000000c3';
+    await pg.exec(`
+      INSERT INTO raw_events
+        (id, team_id, author_user_id, visibility_owner_user_id, source, content_text, occurred_at, visibility, visibility_user_ids, source_metadata)
+      VALUES
+        ('${calendarRawEvent}', '${TEAM}', '${AUTHOR}', '${AUTHOR}', 'calendar', 'Quarterly sync', '2026-06-04T09:00:00Z', 'specific_users', ARRAY['${RECIPIENT}'::uuid], '{"calendar_event_id":"${calendarEvent}","action":"event"}'::jsonb);
+      INSERT INTO calendar_events
+        (id, team_id, created_by_user_id, title, start_at, end_at, visibility, visibility_user_ids, start_at_raw_event_id, scheduled_raw_event_id)
+      VALUES
+        ('${calendarEvent}', '${TEAM}', '${AUTHOR}', 'Quarterly sync', '2026-06-04T09:00:00Z', '2026-06-04T10:00:00Z', 'specific_users', ARRAY['${RECIPIENT}'::uuid], '${calendarRawEvent}', '${SPECIFIC_EVENT}');
+    `);
+
+    // Moment lookups hydrate through getEventsByIds.
+    async function byId(userId: string): Promise<string[]> {
+      const rows = await scopeFor(userId).timeline.getEventsByIds([
+        calendarRawEvent,
+        SPECIFIC_EVENT,
+      ]);
+      return rows.map((row) => row.id).sort();
+    }
+
+    // The linked note is not calendar-generated, so the link does not admit it.
+    expect(await byId(AUTHOR)).toEqual([calendarRawEvent]);
+    expect(await byId(RECIPIENT)).toEqual([calendarRawEvent, SPECIFIC_EVENT].sort());
+    expect(await byId(OWNER)).toEqual([]);
+    expect(await byId(ADMIN)).toEqual([]);
+
+    await pg.exec(`UPDATE calendar_events SET deleted_at = now() WHERE id = '${calendarEvent}'`);
+    expect(await byId(AUTHOR)).toEqual([]);
+  });
+
   it('does not let a team calendar row widen its private raw event to other members', async () => {
     const privateRawEvent = '00000000-0000-4000-8000-000000000006';
     const teamCalendarEvent = '00000000-0000-4000-8000-0000000000c2';

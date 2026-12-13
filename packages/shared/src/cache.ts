@@ -59,32 +59,3 @@ export async function deleteCacheKey(key: string): Promise<void> {
     log.warn({ err: (err as Error).message, key }, 'cache_delete_failed');
   }
 }
-
-/**
- * Current value of a generation counter that cache keys can embed, so one
- * bump invalidates every key built from it (for example every viewer's copy
- * of a team-wide read). `null` means Redis is unavailable: callers must then
- * bypass the cache rather than serve an entry they cannot invalidate.
- */
-export async function readCacheGeneration(key: string): Promise<string | null> {
-  const env = getEnv();
-  if (!env.REDIS_URL) return null;
-  try {
-    const redis = getRedisConnection();
-    return (await redis.get(key)) ?? '0';
-  } catch (err) {
-    log.warn({ err: (err as Error).message, key }, 'cache_generation_read_failed');
-    return null;
-  }
-}
-
-export async function bumpCacheGeneration(key: string): Promise<void> {
-  const env = getEnv();
-  if (!env.REDIS_URL) return;
-  try {
-    const redis = getRedisConnection();
-    await redis.incr(key);
-  } catch (err) {
-    log.warn({ err: (err as Error).message, key }, 'cache_generation_bump_failed');
-  }
-}
