@@ -535,4 +535,35 @@ describe('materialized timeline moments', () => {
     ).resolves.toEqual({ status: 'stored', title: 'Pilot launch set for Friday' });
     expect(JSON.stringify(chatStructured.mock.calls)).not.toContain('Ada salary');
   });
+  it('keeps a pin when a reset rekeys its session, even if pin cleanup runs mid-reset', async () => {
+    // Delivered late: the live session is keyed by the 09:08 message.
+    await insert([telegram(minutes(8), 'arrived first')]);
+    await drain();
+    await insert([telegram(minutes(0), 'sent first, delivered late')]);
+    await drain();
+    const [live] = await db.select().from(timelineMoments);
+    const saved = `moment:${live?.momentKey ?? ''}`;
+    await db.insert(userPins).values({
+      teamId: TEAM,
+      userId: OWNER,
+      targetKind: 'timeline_moment',
+      targetKey: saved,
+      sortKey: 1024n,
+    });
+    const pins = withTeam(db, TEAM, OWNER).pins;
+
+    const snapshot = await resetTeamTimelineMoments(db, TEAM);
+    await rebuild();
+    const [rebuilt] = await db.select().from(timelineMoments);
+    // Chronological replay keys the session by the 09:00 message instead.
+    expect(`moment:${rebuilt?.momentKey ?? ''}`).not.toBe(saved);
+    await expect(pins.pruneDeletedTimelineMomentPins()).resolves.toBe(0);
+
+    await restoreTimelineMomentAliases(db, TEAM, snapshot);
+    const current = `moment:${rebuilt?.momentKey ?? ''}`;
+    await expect(pins.isPinnedMany([{ kind: 'timeline_moment', key: current }])).resolves.toEqual({
+      [`timeline_moment:${current}`]: true,
+    });
+    await expect(pins.pruneDeletedTimelineMomentPins()).resolves.toBe(0);
+  });
 });
