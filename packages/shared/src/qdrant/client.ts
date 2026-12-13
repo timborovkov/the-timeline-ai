@@ -277,6 +277,11 @@ export interface QdrantClient {
     teamId: string,
     opts?: { sourceKind?: SourceKind; visibility?: EventVisibility },
   ): Promise<number>;
+  /** Distinct source ids for one team, optionally narrowed to a kind and audience. */
+  listDistinctSourceIds(
+    teamId: string,
+    opts?: { sourceKind?: SourceKind; visibility?: EventVisibility },
+  ): Promise<string[]>;
   /**
    * Exact collection-wide point count (no team filter). Used by operator
    * team discovery before a filtered copy; verify itself counts per team.
@@ -1140,6 +1145,13 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
     teamId: string,
     opts: { sourceKind?: SourceKind; visibility?: EventVisibility } = {},
   ): Promise<number> {
+    return (await listDistinctSourceIds(teamId, opts)).length;
+  }
+
+  async function listDistinctSourceIds(
+    teamId: string,
+    opts: { sourceKind?: SourceKind; visibility?: EventVisibility } = {},
+  ): Promise<string[]> {
     await ensureCollection();
     const must: unknown[] = [{ key: 'team_id', match: { value: teamId } }];
     if (opts.sourceKind) {
@@ -1157,8 +1169,13 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
       'document_chunk_id',
       'meeting_chunk_id',
     ]);
-    return new Set(payloads.map((p) => sourceIdFromPayload(p, opts.sourceKind)).filter(Boolean))
-      .size;
+    return [
+      ...new Set(
+        payloads
+          .map((p) => sourceIdFromPayload(p, opts.sourceKind))
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
   }
 
   return {
@@ -1192,6 +1209,8 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
       withQdrantOperation({}, () => countPoints(...args), 'countPoints'),
     countDistinctSources: (...args: Parameters<typeof countDistinctSources>) =>
       withQdrantOperation({}, () => countDistinctSources(...args), 'countDistinctSources'),
+    listDistinctSourceIds: (...args: Parameters<typeof listDistinctSourceIds>) =>
+      withQdrantOperation({}, () => listDistinctSourceIds(...args), 'listDistinctSourceIds'),
     countAllPoints: (...args: Parameters<typeof countAllPoints>) =>
       withQdrantOperation({}, () => countAllPoints(...args), 'countAllPoints'),
     scrollPoints: (...args: Parameters<typeof scrollPoints>) =>
