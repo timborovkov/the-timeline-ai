@@ -1749,12 +1749,17 @@ describe('withTeam namespaced port', () => {
       source: 'web',
       contentText: 'note narrowed while an embed job finalizes',
     });
-    // An embed job for the new audience finishes after the change commits but
-    // before its point delete runs, and marks the row indexed.
+    // An embed job for the new audience runs after the change commits and
+    // before its point delete: it reads the visibility generation, finds its
+    // points, and marks the row indexed.
+    let generationSeenByJob: unknown;
     sourcePointDeletes.during = async () => {
+      const [current] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
+      const metadata = current?.sourceMetadata as Record<string, unknown> | null;
+      generationSeenByJob = metadata?.visibility_generation;
       await db
         .update(rawEvents)
-        .set({ sourceMetadata: { embedded_at: new Date().toISOString() } })
+        .set({ sourceMetadata: { ...metadata, embedded_at: new Date().toISOString() } })
         .where(eq(rawEvents.id, event.id));
     };
     try {
@@ -1766,6 +1771,10 @@ describe('withTeam namespaced port', () => {
     const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
     expect(row?.visibility).toBe('private');
     expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+    // A job that marks the row only after the delete must also miss: the
+    // generation it read no longer matches.
+    expect(generationSeenByJob).toBe(1);
+    expect(row?.sourceMetadata).toMatchObject({ visibility_generation: 2 });
   });
 
   it('does not embed a billing-deferred event when it becomes team-visible', async () => {
