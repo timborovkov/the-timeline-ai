@@ -35,6 +35,23 @@ await vi.mock(
   () => import('#src/cache.js'),
 );
 
+// Lets a test run work while an event's vector points are being deleted.
+const sourcePointDeletes: { during: (() => Promise<void>) | null } = { during: null };
+await vi.mock(
+  import.meta.resolve('#src/qdrant/source-points.js'),
+  async () => {
+    const actual = await import('#src/qdrant/source-points.js');
+    return {
+      ...actual,
+      deleteSourcePoints: async (...args: Parameters<typeof actual.deleteSourcePoints>) => {
+        if (sourcePointDeletes.during) return sourcePointDeletes.during();
+        return actual.deleteSourcePoints(...args);
+      },
+    };
+  },
+  () => import('#src/qdrant/source-points.js'),
+);
+
 const { PGlite } = await import('@electric-sql/pglite');
 const {
   accounts,
@@ -1721,6 +1738,34 @@ describe('withTeam namespaced port', () => {
 
     const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
     expect(row?.visibility).toBe('team');
+  });
+
+  it('keeps an event unindexed when a job marks it while its narrowing deletes points', async () => {
+    const enqueueRawEventEmbed = vi.fn().mockRejectedValue(new Error('queue down'));
+    const ownerScope = withTeam(db as never, TEAM_A, USER_A, { enqueueRawEventEmbed });
+    const event = await ownerScope.timeline.createEvent({
+      authorUserId: USER_A,
+      visibilityOwnerUserId: USER_A,
+      source: 'web',
+      contentText: 'note narrowed while an embed job finalizes',
+    });
+    // An embed job for the new audience finishes after the change commits but
+    // before its point delete runs, and marks the row indexed.
+    sourcePointDeletes.during = async () => {
+      await db
+        .update(rawEvents)
+        .set({ sourceMetadata: { embedded_at: new Date().toISOString() } })
+        .where(eq(rawEvents.id, event.id));
+    };
+    try {
+      await ownerScope.timeline.setEventVisibility(event.id, { visibility: 'private' });
+    } finally {
+      sourcePointDeletes.during = null;
+    }
+
+    const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
+    expect(row?.visibility).toBe('private');
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
   });
 
   it('does not embed a billing-deferred event when it becomes team-visible', async () => {
