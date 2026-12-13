@@ -397,21 +397,42 @@ describe('reembed candidate pages', () => {
       }
       const drained = { getJobs: () => Promise.resolve([]) };
       const deleted: string[] = [];
-
-      const cleared = await reconcileWithdrawnChunkMarkers({
-        db,
-        store,
-        client: {
-          deletePointsForSource: (input) => {
-            deleted.push(`${input.scope}:${input.sourceId}`);
-            indexed.delete(input.sourceId);
-            return Promise.resolve();
-          },
+      // Qdrant acknowledges a delete before applying it; only a confirmed
+      // delete is known to have removed the points.
+      const qdrantLagging = { value: true };
+      const client = {
+        deletePointsForSource: (input: {
+          scope: string;
+          sourceId: string;
+          verifyDeleted?: boolean;
+        }) => {
+          if (!input.verifyDeleted) return Promise.resolve();
+          if (qdrantLagging.value && indexed.has(input.sourceId)) {
+            return Promise.reject(new Error('points still present'));
+          }
+          deleted.push(`${input.scope}:${input.sourceId}`);
+          indexed.delete(input.sourceId);
+          return Promise.resolve();
         },
-        teamId,
-        collection: 'events_v2',
-        model: 'embed-model',
-      });
+      };
+      const reconcile = () =>
+        reconcileWithdrawnChunkMarkers({
+          db,
+          store,
+          client,
+          teamId,
+          collection: 'events_v2',
+          model: 'embed-model',
+        });
+
+      // While the point still stands, the doc chunk keeps its mark.
+      await expect(reconcile()).rejects.toThrow('points still present');
+      expect(indexed.has(rowId(910))).toBe(true);
+      const pending = await rebuildJobStatus(drained, store, teamId, 'events_v2');
+      expect(pending.examples.some((member) => member.includes(rowId(910)))).toBe(true);
+
+      qdrantLagging.value = false;
+      const cleared = await reconcile();
 
       expect(cleared).toBe(2);
       expect(deleted.sort()).toEqual([`doc_chunk:${rowId(910)}`, `meeting_chunk:${rowId(911)}`]);

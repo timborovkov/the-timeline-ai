@@ -338,6 +338,8 @@ export interface PrunableCollection {
     scope: AudienceSourceKind;
     sourceId: string;
     model: string;
+    /** Throw unless a read after the delete finds none of the source's points. */
+    verifyDeleted?: boolean;
   }): Promise<void>;
 }
 
@@ -375,7 +377,8 @@ export async function pruneWithdrawnChunkSources(args: {
  * are gone from the rebuilt collection. No later pass names a deleted chunk,
  * so a job for it that failed every attempt would hold the gate closed for
  * good. A chunk that returns with a restored document is named again by the
- * next pass, as for pruning. Run on a drained queue: a job still running for
+ * next pass, as for pruning. A chunk whose points cannot be confirmed gone
+ * keeps its mark, and the run stops. Run on a drained queue: a job still running for
  * the chunk could otherwise rewrite its points after they are deleted here.
  */
 export async function reconcileWithdrawnChunkMarkers(args: {
@@ -412,6 +415,9 @@ export async function reconcileWithdrawnChunkMarkers(args: {
       scope: kind,
       sourceId,
       model: args.model,
+      // Qdrant can acknowledge a delete before applying it, and the mark is
+      // the only record left once it is cleared.
+      verifyDeleted: true,
     });
     await markRebuildComplete(args.store, args.collection, data);
     cleared += 1;
