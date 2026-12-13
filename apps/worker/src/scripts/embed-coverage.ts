@@ -53,14 +53,16 @@ import {
 import { EVENT_VISIBILITIES } from '@timeline/db/contracts/workspace-access';
 import { qdrant, queue as queues } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
+import { closeAllRedisConnections, getRedisConnection } from '@timeline/shared/redis';
 import { and, count, eq, isNotNull, isNull, ne, not, or, sql } from 'drizzle-orm';
 
 import {
   audienceSourceRowCounts,
   calendarEventIdsByAudience,
   rawEventAudienceCoverage,
-  targetCollectionJobs,
+  unfinishedTargetCollectionJobs,
 } from '#src/scripts/reembed-pages.js';
+import { rebuildFailures } from '#src/workers/embed-rebuild-failures.js';
 
 interface Args {
   teamId: string;
@@ -308,13 +310,19 @@ async function main(): Promise<void> {
   const audiences = await rawEventAudienceCoverage(getDb(), args.teamId);
   if (args.collection) {
     const queue = queues.getEmbedQueue();
-    const jobs = await targetCollectionJobs(queue, args.teamId, args.collection);
+    const unfinished = await unfinishedTargetCollectionJobs(queue, args.teamId, args.collection);
     await queue.close();
+    const failures = await rebuildFailures(
+      getRedisConnection('request'),
+      args.collection,
+      args.teamId,
+    );
     console.log('');
     console.log(
-      `rebuild jobs for ${args.collection}: unfinished=${jobs.unfinished} failed=${jobs.failed}`,
+      `rebuild jobs for ${args.collection}: unfinished=${unfinished} failed=${failures.count}`,
     );
-    if (jobs.unfinished > 0 || jobs.failed > 0) exitCode = 1;
+    for (const example of failures.examples) console.log(`  failed source ${example}`);
+    if (unfinished > 0 || failures.count > 0) exitCode = 1;
     // The markers describe the active collection; a shadow rebuild does not
     // stamp them. Count the named collection's raw-event sources instead.
     console.log('');
@@ -362,6 +370,7 @@ async function finish(args: Args, exitCode: number): Promise<void> {
   }
 
   await closeDb();
+  await closeAllRedisConnections();
   process.exit(exitCode);
 }
 

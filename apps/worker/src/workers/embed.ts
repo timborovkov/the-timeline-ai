@@ -3,12 +3,18 @@ import { createHash } from 'node:crypto';
 import { type Db, documentChunks, rawEvents, sourceIndexReceipts } from '@timeline/db';
 import { chunkText, embedding, getEnv, integrations, llm, qdrant, queue } from '@timeline/shared';
 import { isBillingAdmissionError } from '@timeline/shared/billing';
+import { getRedisConnection } from '@timeline/shared/redis';
 import { completeWebsiteChunk } from '@timeline/shared/websites';
 import { UnrecoverableError, type Worker, type Job } from 'bullmq';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { trackProductEventBestEffort } from '#src/analytics.js';
 import { startQueueWorker } from '#src/job-runner.js';
+import {
+  clearRebuildFailure,
+  rebuildCollection,
+  recordRebuildFailure,
+} from '#src/workers/embed-rebuild-failures.js';
 
 const EMBEDDING_OVERLAP_TOKENS = 120;
 const EMBEDDING_CHUNKS_PER_JOB = 16;
@@ -758,15 +764,31 @@ export function startEmbedWorker(deps: EmbedWorkerDeps): Worker<queue.EmbedJobDa
     // hammering the embedding provider.
     concurrency: 4,
     billing: { operationClass: 'embedding', teamId: (data) => data.teamId },
-    process: (job) =>
-      processEmbedJob(
+    process: async (job) => {
+      const result = await processEmbedJob(
         deps,
         job.data,
         {},
         { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 },
-      ),
+      );
+      const rebuild = rebuildCollection(job.data, getEnv().QDRANT_COLLECTION);
+      // A stale entry only makes the cutover gate fail, so clearing is best-effort.
+      if (rebuild) {
+        await clearRebuildFailure(getRedisConnection('queue'), rebuild, job.data).catch(
+          () => undefined,
+        );
+      }
+      return result;
+    },
     failure: { tags: embedFailureTags },
     onTerminalFailure: async (job, err) => {
+      const rebuild = rebuildCollection(job.data, getEnv().QDRANT_COLLECTION);
+      if (rebuild) {
+        // Shared markers describe the active collection; record the rebuild's
+        // failure where its cutover gate reads it instead.
+        await recordRebuildFailure(getRedisConnection('queue'), rebuild, job.data);
+        return;
+      }
       // Only raw-event-scope failures land on raw_events.source_metadata, which
       // the UI surfaces. Other scopes are recovered via the reembed script.
       const scope = embedding.resolveEmbeddingScope(job.data);
