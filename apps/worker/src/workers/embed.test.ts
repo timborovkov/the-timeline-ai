@@ -1910,6 +1910,7 @@ describe('processEmbedJob', () => {
       sourceMetadata: {},
     });
     const stored = new Set<string>();
+    let pointChecks = 0;
     const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
     await processEmbedJob(
       { db: db as never },
@@ -1928,12 +1929,14 @@ describe('processEmbedJob', () => {
                 stored.add(id);
                 return Promise.resolve();
               },
-              // The final point check passes; then the owner widens the event
-              // and narrows it back. Each change deletes the points and drops
-              // `embedded_at`, and both follow-up re-embeds fail to enqueue.
+              // Finalization checks the points before and after its trim. The
+              // last check passes; then the owner widens the event and narrows
+              // it back. Each change drops `embedded_at` and its point delete is
+              // still pending, and both follow-up re-embeds fail to enqueue.
               pointsExist: async (ids: string[]) => {
                 const found = new Set(ids.filter((id) => stored.has(id)));
-                stored.clear();
+                pointChecks += 1;
+                if (pointChecks < 2) return found;
                 await db
                   .update(rawEvents)
                   .set({ sourceMetadata: { visibility_changed_at: new Date().toISOString() } })
@@ -1945,6 +1948,7 @@ describe('processEmbedJob', () => {
       },
     );
 
+    expect(pointChecks).toBe(2);
     const row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
     expect(row?.visibility).toBe('private');
     expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');

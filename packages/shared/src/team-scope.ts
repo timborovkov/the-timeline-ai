@@ -1801,7 +1801,18 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         // Vector payloads carry the audience. A narrowed or re-targeted audience
         // drops the old points now so a permissive payload cannot outlive the
         // change; the re-embed below writes points with the new audience.
-        if (updated.visibility !== 'team') await deleteRawEventEmbeddingPoints(id);
+        if (updated.visibility !== 'team') {
+          await deleteRawEventEmbeddingPoints(id);
+          // A job that finalized between the commit above and this delete
+          // found its points and marked the row indexed; they are gone now.
+          // Clearing again keeps the row in the orphan reconciler's set.
+          await db
+            .update(rawEvents)
+            .set({
+              sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'embedded_at'`,
+            })
+            .where(and(eq(rawEvents.id, id), eq(rawEvents.teamId, teamId)));
+        }
         if (!isBillingEnrichmentDeferred(updated.sourceMetadata)) {
           await (deps.enqueueRawEventEmbed ?? enqueueRawEventEmbed)({
             teamId,
