@@ -1613,6 +1613,7 @@ describe('processSuggestionJob', () => {
     const communicationId = '99999999-4444-4444-8444-444444444460';
     const pulseId = '99999999-4444-4444-8444-444444444461';
     const privateId = '99999999-4444-4444-8444-444444444462';
+    const deferredId = '99999999-4444-4444-8444-444444444464';
     const meetingNote = 'Granola notes: Priya will send the vendor contract to legal by Friday.';
     await seedRawEvent(db as never, {
       id: communicationId,
@@ -1633,9 +1634,20 @@ describe('processSuggestionJob', () => {
       visibility: 'private',
       sourceMetadata: { provider: 'granola', signal_class: 'communication' },
     });
+    // Stored without accepted-source admission; a replay must not infer from it.
+    await seedRawEvent(db as never, {
+      id: deferredId,
+      source: 'integration',
+      text: meetingNote,
+      sourceMetadata: {
+        provider: 'granola',
+        signal_class: 'communication',
+        billing_enrichment_deferred: true,
+      },
+    });
     const chat = emptyModel();
 
-    for (const rawEventId of [pulseId, privateId]) {
+    for (const rawEventId of [pulseId, privateId, deferredId]) {
       await processSuggestionJob(
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
@@ -9403,6 +9415,63 @@ describe('processSuggestionJob', () => {
       status: 'completed',
       reviewedThroughRawEventId: rootId,
     });
+  });
+
+  it('keeps a Slack root in the channel review when its only reply has no text', async () => {
+    const rootId = 'a1c4e6f8-2b3d-5e7f-9a1b-3c5d7e9f1a20';
+    const replyId = 'b2d5f7a9-3c4e-5f8a-8b2c-4d6e8f0a2b31';
+    const channelKey = `slack:${TEAM_ID}:T1:C9`;
+    const enqueueSuggestionJob = vi.fn().mockResolvedValue(undefined);
+    await seedRawEvent(db as never, {
+      id: rootId,
+      source: 'slack',
+      text: 'Sarah can send the Acme deck Friday.',
+      occurredAt: new Date('2026-05-27T10:00:00.000Z'),
+      sourceMetadata: {
+        slack_workspace_id: 'T1',
+        slack_channel_id: 'C9',
+        slack_message_ts: '1716810000.000100',
+      },
+    });
+    // A file-only reply: stored, but it never schedules a thread review.
+    await seedRawEvent(db as never, {
+      id: replyId,
+      source: 'slack',
+      text: '',
+      occurredAt: new Date('2026-05-27T10:01:00.000Z'),
+      sourceMetadata: {
+        slack_workspace_id: 'T1',
+        slack_channel_id: 'C9',
+        slack_message_ts: '1716810060.000200',
+        slack_thread_ts: '1716810000.000100',
+      },
+    });
+    await processSuggestionJob(
+      { db: db as never },
+      { rawEventId: rootId, teamId: TEAM_ID },
+      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+    );
+    const channelReview = (await db.select().from(conversationReviews)).find(
+      (review) => review.conversationKey === channelKey,
+    );
+    await db
+      .update(conversationReviews)
+      .set({ quietUntil: new Date('2026-05-27T09:00:00.000Z') })
+      .where(eq(conversationReviews.id, channelReview?.id ?? ''));
+
+    const chat = vi.fn().mockResolvedValue({ model: MODEL_ID, object: { bundles: [] } });
+    await processSuggestionJob(
+      { db: db as never },
+      {
+        scope: 'conversation_review',
+        conversationReviewId: channelReview?.id ?? '00000000-0000-0000-0000-000000000000',
+        teamId: TEAM_ID,
+      },
+      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+    );
+
+    const prompts = (chat.mock.calls as [{ prompt: string }][]).map(([request]) => request.prompt);
+    expect(prompts.some((prompt) => prompt.includes('Sarah can send the Acme deck'))).toBe(true);
   });
 
   it('reviews a later top-level Slack message after a thread review superseded the channel', async () => {

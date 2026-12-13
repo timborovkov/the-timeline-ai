@@ -1085,8 +1085,14 @@ function isCommunicationIntegrationEvent(
 ): boolean {
   if (row.source !== 'integration') return false;
   const metadata = recordFromUnknown(row.sourceMetadata);
+  // A billing-deferred row has no accepted-source admission, so it must not
+  // reach inference even when a replay enqueues it.
+  const billingDeferred =
+    metadata.billing_enrichment_deferred === true ||
+    metadata.billing_enrichment_deferred === 'true';
   return (
     metadata.signal_class === 'communication' &&
+    !billingDeferred &&
     integrations.integrationExtractSkipReason({ sourceMetadata: row.sourceMetadata }) === null
   );
 }

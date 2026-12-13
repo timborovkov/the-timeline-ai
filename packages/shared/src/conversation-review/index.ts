@@ -144,6 +144,10 @@ function teamVisibleSlackReplyExists(
     WHERE reply.team_id = ${rawEvents.teamId}
       AND reply.source = 'slack'
       AND reply.visibility = 'team'
+      -- Only a reply that schedules its own thread review takes the root:
+      -- textless and billing-deferred replies never reach extraction.
+      AND nullif(trim(reply.content_text), '') IS NOT NULL
+      AND coalesce(reply.source_metadata ->> 'billing_enrichment_deferred', '') <> 'true'
       AND reply.occurred_at >= ${rawEvents.occurredAt}
       AND reply.source_metadata ->> 'slack_workspace_id' = ${workspaceId}
       AND reply.source_metadata ->> 'slack_channel_id' = ${channelId}
