@@ -1667,7 +1667,7 @@ describe('processEmbedJob', () => {
     expect(deletePointsForSourceFromChunk).not.toHaveBeenCalled();
   });
 
-  it('skips non-team raw events without embedding or Qdrant writes', async () => {
+  it('embeds private raw events with a viewer-scoped payload and clears a legacy skip', async () => {
     const rawEventId = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
     await db.insert(rawEvents).values({
       id: rawEventId,
@@ -1678,36 +1678,46 @@ describe('processEmbedJob', () => {
       occurredAt: new Date('2026-05-27T12:00:00Z'),
       visibility: 'private',
       visibilityOwnerUserId: USER_ID,
-      sourceMetadata: {},
+      sourceMetadata: {
+        embedding_skipped_at: '2026-05-27T12:00:01Z',
+        embedding_skipped_reason: 'visibility=private',
+      },
     });
-    const embed = vi.fn();
-    const upsertVector = vi.fn();
+    const embed = vi.fn(() =>
+      Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+    );
+    const upsertVector = vi.fn().mockResolvedValue(undefined);
 
-    await expect(
-      processEmbedJob(
-        { db: db as never },
-        { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
-        {
-          getEnv: () =>
-            ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
-          embed,
-          getQdrantClient: vi.fn(
-            () =>
-              ({
-                deletePointsForSource: vi.fn(),
-                deletePointsForSourceFromChunk: vi.fn(),
-                upsertVector,
-              }) as never,
-          ),
-        },
-      ),
-    ).resolves.toEqual({ skipped: true });
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      {
+        getEnv: () =>
+          ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
+        embed,
+        getQdrantClient: vi.fn(
+          () =>
+            ({
+              deletePointsForSource: vi.fn(),
+              deletePointsForSourceFromChunk: vi.fn(),
+              upsertVector,
+            }) as never,
+        ),
+      },
+    );
 
-    expect(embed).not.toHaveBeenCalled();
-    expect(upsertVector).not.toHaveBeenCalled();
+    expect(upsertVector).toHaveBeenCalledWith(
+      expect.any(String),
+      [0.1, 0.2, 0.3, 0.4],
+      expect.objectContaining({
+        event_id: rawEventId,
+        visibility: 'private',
+        author_user_id: USER_ID,
+        visibility_owner_user_id: USER_ID,
+      }),
+    );
     const row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
-    expect(row?.sourceMetadata).toMatchObject({
-      embedding_skipped_reason: 'visibility=private',
-    });
+    expect(row?.sourceMetadata).toHaveProperty('embedded_at');
+    expect(row?.sourceMetadata).not.toHaveProperty('embedding_skipped_reason');
   });
 });

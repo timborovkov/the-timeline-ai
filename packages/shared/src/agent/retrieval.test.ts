@@ -516,6 +516,65 @@ describe('retrieveWorkspaceContext', () => {
     expect(JSON.stringify(result)).not.toContain('provider secret');
   });
 
+  it('resolves the one object a natural-language question names', async () => {
+    const scope = makeScope();
+    const northstar = {
+      id: OBJECT_ID,
+      type: 'project',
+      canonicalName: 'Northstar',
+      aliases: ['NS launch'],
+      status: 'active',
+      stage: null,
+      dueAt: null,
+    };
+    // Object search ANDs every token, so only a name word finds the project.
+    scope.objects.searchObjects = vi
+      .fn()
+      .mockImplementation(({ query }: { query: string }) =>
+        Promise.resolve(query.toLowerCase() === 'northstar' ? [northstar] : []),
+      );
+
+    const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
+      query: "What's the status of Northstar?",
+    });
+
+    expect(scope.objects.getObject).toHaveBeenCalledWith(OBJECT_ID);
+    expect(scope.timeline.getEntity).toHaveBeenCalledWith(OBJECT_ID, expect.anything());
+    expect(scope.boards.listObjectBoardContext).toHaveBeenCalledWith(OBJECT_ID);
+    expect(scope.timeline.searchEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ entityIds: [OBJECT_ID] }),
+    );
+    expect(result.boards).not.toEqual([]);
+  });
+
+  it('does not pick an object when two named candidates are plausible', async () => {
+    const scope = makeScope();
+    const candidate = (id: string, canonicalName: string) => ({
+      id,
+      type: 'project',
+      canonicalName,
+      aliases: [],
+      status: 'active',
+      stage: null,
+      dueAt: null,
+    });
+    scope.objects.searchObjects = vi
+      .fn()
+      .mockResolvedValue([
+        candidate(OBJECT_ID, 'Northstar'),
+        candidate('12345678-1234-4234-8234-123456789012', 'Polaris'),
+      ]);
+
+    const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
+      query: 'Is Northstar blocked by Polaris?',
+    });
+
+    expect(scope.objects.getObject).not.toHaveBeenCalled();
+    expect(scope.boards.listObjectBoardContext).not.toHaveBeenCalled();
+    expect(scope.timeline.searchEvents.mock.calls[0]?.[0]).not.toHaveProperty('entityIds');
+    expect(result.boards).toEqual([]);
+  });
+
   it('reports evidence-pack failures as an incomplete retrieval adapter', async () => {
     const scope = makeScope();
     scope.timeline.getEventsByIds = vi.fn().mockRejectedValue(new Error('private pack failure'));

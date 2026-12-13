@@ -125,6 +125,24 @@ describe('chat tool selection', () => {
     expect(names).not.toContain('execute_calendar_cancel');
   });
 
+  it('offers integration evidence search for connected-tool work questions', () => {
+    for (const question of [
+      'Which PRs merged yesterday?',
+      'Any open pull requests on checkout?',
+      'What did HubSpot say about the Acme deal?',
+      'Summarise the Granola notes from Monday',
+      'Did the deploy fail in CI?',
+      'Which tickets are blocking the release?',
+    ])
+      expect(selectedNativeToolNames(selectAgentToolGroups({ question }).groups)).toContain(
+        'search_integration_events',
+      );
+    for (const question of ['What is the price per seat?', 'Which city is the offsite in?'])
+      expect(selectedNativeToolNames(selectAgentToolGroups({ question }).groups)).not.toContain(
+        'search_integration_events',
+      );
+  });
+
   it('treats unpin as an explicit pin mutation', () => {
     expect(hasExplicitPinMutationIntent('unpin it')).toBe(true);
     expect(hasExplicitPinMutationIntent('show my pins')).toBe(false);

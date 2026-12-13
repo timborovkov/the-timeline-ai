@@ -374,6 +374,8 @@ export function createEngineMaintenanceScope(db: Db, scope: TeamScopeCore) {
       await scope.requireMembership();
       const vector = await embed({ text: query.slice(0, 6000) });
       const hits = await getQdrantClient().search(scope.teamId, scope.userId, vector.vector, {
+        // Merge/maintenance proposals are team output.
+        teamVisibleOnly: true,
         sourceKind: ['object', 'entity'],
         limit: 20,
       });

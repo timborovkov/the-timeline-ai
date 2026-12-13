@@ -13,7 +13,7 @@ import {
 import { withQdrantOperation, type QdrantOperationContext } from '#src/qdrant/operation.js';
 import { buildPointId, type PointScope } from '#src/qdrant/point-id.js';
 import { qdrantRequest, type QdrantRequestKind } from '#src/qdrant/transport.js';
-import { teamVisibilityFilter } from '#src/qdrant/visibility-filter.js';
+import { teamOnlyVisibilityFilter, teamVisibilityFilter } from '#src/qdrant/visibility-filter.js';
 
 /**
  * Payload schema stored alongside every vector. Every field is used by the
@@ -137,6 +137,12 @@ export interface QdrantPayload {
 
 export interface SearchOpts {
   operation?: QdrantOperationContext;
+  /**
+   * Restrict to team-visible vectors regardless of the viewer. Required for
+   * background and team-output callers; private and specific_users vectors
+   * are only for the viewer's own interactive search.
+   */
+  teamVisibleOnly?: boolean;
   from?: Date;
   to?: Date;
   source?: QdrantPayload['source'];
@@ -562,7 +568,9 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
     if (!userId) throw new Error('Qdrant search requires userId');
     await ensureCollection();
 
-    const filter = teamVisibilityFilter(teamId, userId);
+    const filter = searchOpts.teamVisibleOnly
+      ? teamOnlyVisibilityFilter(teamId)
+      : teamVisibilityFilter(teamId, userId);
 
     const extraMust: unknown[] = [];
     if (searchOpts.from || searchOpts.to) {
@@ -732,6 +740,8 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
         filter: {
           must: [
             { key: 'team_id', match: { value: teamId } },
+            // Proposal ranking is team output: never read viewer-scoped vectors.
+            { key: 'visibility', match: { value: 'team' } },
             { key: 'embedding_model', match: { value: TIMELINE_MODELS.embedding.id } },
             { key: 'event_id', match: { any: uniqueQueryIds } },
             {
@@ -788,6 +798,7 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
         vectors.reduce((total, vector) => total + (vector[index] ?? 0), 0) / vectors.length,
     );
     return search(teamId, userId, centroid, {
+      teamVisibleOnly: true,
       eventIds: uniqueCandidateIds,
       sourceKind: STORED_EVENT_SOURCE_KINDS,
       limit: uniqueCandidateIds.length * STORED_EVENT_SOURCE_KINDS.length,
