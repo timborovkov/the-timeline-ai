@@ -60,9 +60,8 @@ import {
   audienceSourceRowCounts,
   calendarEventIdsByAudience,
   rawEventAudienceCoverage,
-  unfinishedTargetCollectionJobs,
+  rebuildJobStatus,
 } from '#src/scripts/reembed-pages.js';
-import { incompleteRebuilds } from '#src/workers/embed-rebuild-markers.js';
 
 interface Args {
   teamId: string;
@@ -310,19 +309,19 @@ async function main(): Promise<void> {
   const audiences = await rawEventAudienceCoverage(getDb(), args.teamId);
   if (args.collection) {
     const queue = queues.getEmbedQueue();
-    const unfinished = await unfinishedTargetCollectionJobs(queue, args.teamId, args.collection);
-    await queue.close();
-    const failures = await incompleteRebuilds(
+    const rebuild = await rebuildJobStatus(
+      queue,
       getRedisConnection('request'),
-      args.collection,
       args.teamId,
+      args.collection,
     );
+    await queue.close();
     console.log('');
     console.log(
-      `rebuild jobs for ${args.collection}: unfinished=${unfinished} incomplete=${failures.count}`,
+      `rebuild jobs for ${args.collection}: unfinished=${rebuild.unfinished} incomplete=${rebuild.incomplete}`,
     );
-    for (const example of failures.examples) console.log(`  incomplete source ${example}`);
-    if (unfinished > 0 || failures.count > 0) exitCode = 1;
+    for (const example of rebuild.examples) console.log(`  incomplete source ${example}`);
+    if (!rebuild.passes) exitCode = 1;
     // The markers describe the active collection; a shadow rebuild does not
     // stamp them. Count the named collection's raw-event sources instead.
     console.log('');

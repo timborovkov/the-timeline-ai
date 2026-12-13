@@ -1,8 +1,11 @@
+import type { queue } from '@timeline/shared';
 import { expect } from '@timeline/test-support';
+import { vi } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
-import { unfinishedTargetCollectionJobs } from '#src/scripts/reembed-pages.js';
+import { rebuildJobStatus } from '#src/scripts/reembed-pages.js';
 import {
+  enqueueRebuildJob,
   incompleteRebuilds,
   markRebuildComplete,
   markRebuildIncomplete,
@@ -141,9 +144,7 @@ describe('embed rebuild markers', () => {
     const queue = {
       getJobs: (types: string[]) => Promise.resolve(types.includes(state) ? [{ data }] : []),
     };
-    const gateOpen = async () =>
-      (await unfinishedTargetCollectionJobs(queue, TEAM, 'events_v2')) === 0 &&
-      (await incompleteRebuilds(store, 'events_v2', TEAM)).count === 0;
+    const gateOpen = async () => (await rebuildJobStatus(queue, store, TEAM, 'events_v2')).passes;
     const failingRun = () => Promise.reject(new Error('embedding provider down'));
     const defer = () => {
       state = 'delayed';
@@ -165,6 +166,64 @@ describe('embed rebuild markers', () => {
     );
     state = 'failed';
     expect(await gateOpen()).toBe(false);
+  });
+
+  it('keeps the gate closed for a queued rebuild job that never runs', async () => {
+    const store = memoryStore();
+    const queued: queue.EmbedJobData[] = [];
+    const data = {
+      scope: 'calendar_event' as const,
+      teamId: TEAM,
+      calendarEventId: 'cal-1',
+      targetCollection: 'events_v2',
+    };
+    await enqueueRebuildJob(store, 'events', data, (job) => {
+      queued.push(job);
+      return Promise.resolve();
+    });
+    expect(queued).toEqual([data]);
+
+    // The workspace guard skips the job before the embed processor runs, and
+    // BullMQ records a success. An earlier rebuild's point for cal-1 still
+    // satisfies the gate's source-ID and audience checks, so this check is
+    // the one that must hold it closed.
+    const drained = { getJobs: () => Promise.resolve([]) };
+    await expect(rebuildJobStatus(drained, store, TEAM, 'events_v2')).resolves.toMatchObject({
+      unfinished: 0,
+      incomplete: 1,
+      passes: false,
+    });
+
+    // A later job for the source succeeds and the gate opens.
+    await trackRebuild(store, 'events_v2', data, () => Promise.resolve(), neverDeferred);
+    await expect(rebuildJobStatus(drained, store, TEAM, 'events_v2')).resolves.toMatchObject({
+      passes: true,
+    });
+  });
+
+  it('does not queue a rebuild job whose source cannot be marked', async () => {
+    const store = { ...memoryStore(), sadd: () => Promise.reject(new Error('redis down')) };
+    const enqueue = vi.fn(() => Promise.resolve());
+    await expect(
+      enqueueRebuildJob(
+        store,
+        'events',
+        { scope: 'raw_event', teamId: TEAM, rawEventId: 'raw-1', targetCollection: 'events_v2' },
+        enqueue,
+      ),
+    ).rejects.toThrow('redis down');
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('does not mark jobs that write the active collection', async () => {
+    const store = memoryStore();
+    await enqueueRebuildJob(
+      store,
+      'events',
+      { scope: 'raw_event', teamId: TEAM, rawEventId: 'raw-1', targetCollection: 'events' },
+      () => Promise.resolve(),
+    );
+    await expect(incompleteRebuilds(store, 'events', TEAM)).resolves.toMatchObject({ count: 0 });
   });
 
   it('treats only a non-active target as a rebuild collection', () => {

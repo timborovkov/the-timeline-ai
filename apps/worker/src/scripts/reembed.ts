@@ -39,8 +39,9 @@ import {
   objectChanges as objectChangesTable,
   objectNotes as objectNotesTable,
 } from '@timeline/db';
-import { queue } from '@timeline/shared';
+import { getEnv, queue } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
+import { closeAllRedisConnections, getRedisConnection } from '@timeline/shared/redis';
 import { and, asc, eq, gt, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import { cliOptions, exitWithUsage, positiveInt, runScript } from '#src/scripts/cli.js';
@@ -58,6 +59,21 @@ import {
   listReembedRawEventsPage,
   PAGE_SIZE,
 } from '#src/scripts/reembed-pages.js';
+import { enqueueRebuildJob } from '#src/workers/embed-rebuild-markers.js';
+
+function targetOpts(args: Args): { targetCollection?: string } {
+  return args.targetCollection ? { targetCollection: args.targetCollection } : {};
+}
+
+/** Every job goes through here so a rebuild marks its source before queueing. */
+function enqueueJob(data: queue.EmbedJobData): Promise<void> {
+  return enqueueRebuildJob(
+    getRedisConnection('request'),
+    getEnv().QDRANT_COLLECTION,
+    data,
+    queue.enqueueEmbedJob,
+  );
+}
 
 interface Args {
   teamId: string;
@@ -156,7 +172,7 @@ async function enqueueEvents(args: Args, budget: number): Promise<AudiencePhaseR
           teamId: args.teamId,
         };
         if (args.targetCollection) job.targetCollection = args.targetCollection;
-        await queue.enqueueEmbedJob(job);
+        await enqueueJob(job);
       }
       enqueued += 1;
       byAudience[row.visibility] += 1;
@@ -192,7 +208,7 @@ async function enqueueFacts(args: Args, budget: number): Promise<AudiencePhaseRe
           factId: row.id,
         };
         if (args.targetCollection) job.targetCollection = args.targetCollection;
-        await queue.enqueueEmbedJob(job);
+        await enqueueJob(job);
       }
       enqueued += 1;
       byAudience[row.visibility] += 1;
@@ -213,11 +229,7 @@ async function enqueueObjects(args: Args, budget: number): Promise<PhaseResult> 
     dryRun: args.dryRun,
     fetchPage: (cursor) => listReembedEntitiesPage(db, args.teamId, cursor),
     async enqueueRow(id) {
-      await queue.enqueueObjectEmbedJob(
-        args.teamId,
-        id,
-        args.targetCollection ? { targetCollection: args.targetCollection } : {},
-      );
+      await enqueueJob({ scope: 'object', teamId: args.teamId, objectId: id, ...targetOpts(args) });
     },
   });
 }
@@ -229,11 +241,7 @@ async function enqueueEntities(args: Args, budget: number): Promise<PhaseResult>
     dryRun: args.dryRun,
     fetchPage: (cursor) => listReembedEntitiesPage(db, args.teamId, cursor),
     async enqueueRow(id) {
-      await queue.enqueueEntityEmbedJob(
-        args.teamId,
-        id,
-        args.targetCollection ? { targetCollection: args.targetCollection } : {},
-      );
+      await enqueueJob({ scope: 'entity', teamId: args.teamId, entityId: id, ...targetOpts(args) });
     },
   });
 }
@@ -266,11 +274,12 @@ async function enqueueNotes(args: Args, budget: number): Promise<PhaseResult> {
         .limit(PAGE_SIZE);
     },
     async enqueueRow(id) {
-      await queue.enqueueObjectNoteEmbedJob(
-        args.teamId,
-        id,
-        args.targetCollection ? { targetCollection: args.targetCollection } : {},
-      );
+      await enqueueJob({
+        scope: 'object_note',
+        teamId: args.teamId,
+        noteId: id,
+        ...targetOpts(args),
+      });
     },
   });
 }
@@ -305,11 +314,12 @@ async function enqueueChanges(args: Args, budget: number): Promise<PhaseResult> 
     for (const row of page) {
       scanned += 1;
       if (!args.dryRun) {
-        await queue.enqueueObjectChangeEmbedJob(
-          args.teamId,
-          row.id,
-          args.targetCollection ? { targetCollection: args.targetCollection } : {},
-        );
+        await enqueueJob({
+          scope: 'object_change',
+          teamId: args.teamId,
+          changeId: row.id,
+          ...targetOpts(args),
+        });
       }
       enqueued += 1;
       if (enqueued >= budget) break;
@@ -322,10 +332,6 @@ async function enqueueChanges(args: Args, budget: number): Promise<PhaseResult> 
   return { scanned, enqueued };
 }
 
-function targetOpts(args: Args): { targetCollection?: string } {
-  return args.targetCollection ? { targetCollection: args.targetCollection } : {};
-}
-
 async function enqueueCalendarEvents(args: Args, budget: number): Promise<AudiencePhaseResult> {
   const db = getDb();
   return enqueueById({
@@ -333,7 +339,12 @@ async function enqueueCalendarEvents(args: Args, budget: number): Promise<Audien
     dryRun: args.dryRun,
     fetchPage: (cursor) => listReembedCalendarEventsPage(db, args.teamId, cursor),
     async enqueueRow(id) {
-      await queue.enqueueCalendarEventEmbedJob(args.teamId, id, targetOpts(args));
+      await enqueueJob({
+        scope: 'calendar_event',
+        teamId: args.teamId,
+        calendarEventId: id,
+        ...targetOpts(args),
+      });
     },
   });
 }
@@ -345,7 +356,12 @@ async function enqueueDocChunks(args: Args, budget: number): Promise<AudiencePha
     dryRun: args.dryRun,
     fetchPage: (cursor) => listReembedDocChunksPage(db, args.teamId, cursor),
     async enqueueRow(id) {
-      await queue.enqueueDocChunkEmbedJob(args.teamId, id, targetOpts(args));
+      await enqueueJob({
+        scope: 'doc_chunk',
+        teamId: args.teamId,
+        documentChunkId: id,
+        ...targetOpts(args),
+      });
     },
   });
 }
@@ -357,7 +373,12 @@ async function enqueueMeetingChunks(args: Args, budget: number): Promise<Audienc
     dryRun: args.dryRun,
     fetchPage: (cursor) => listReembedMeetingChunksPage(db, args.teamId, cursor),
     async enqueueRow(id) {
-      await queue.enqueueMeetingChunkEmbedJob(args.teamId, id, targetOpts(args));
+      await enqueueJob({
+        scope: 'meeting_chunk',
+        teamId: args.teamId,
+        meetingChunkId: id,
+        ...targetOpts(args),
+      });
     },
   });
 }
@@ -429,6 +450,7 @@ async function main(): Promise<void> {
     );
   }
 
+  await closeAllRedisConnections();
   console.log(
     `[reembed] done. total enqueued=${totalEnqueued}${args.dryRun ? ' (dry-run, no jobs queued)' : ''}`,
   );
