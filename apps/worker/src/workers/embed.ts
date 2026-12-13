@@ -387,7 +387,8 @@ async function finalizeSourceEmbedding(input: {
     await input.db
       .update(rawEvents)
       .set({
-        sourceMetadata: sql`(COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'embedding_failed_at' - 'embedding_error') || ${successPatch}::jsonb`,
+        // A legacy visibility skip no longer applies once the event is indexed.
+        sourceMetadata: sql`(COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'embedding_failed_at' - 'embedding_error' - 'embedding_skipped_at' - 'embedding_skipped_reason') || ${successPatch}::jsonb`,
       })
       .where(eq(rawEvents.id, input.data.rawEventId));
   }

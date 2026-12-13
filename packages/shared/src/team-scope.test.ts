@@ -16,6 +16,25 @@ await vi.mock(
   () => import('#src/http/external-fetch.js'),
 );
 
+// In-memory stand-in for Redis; off unless a test opts in so other tests keep
+// reading fresh rows.
+const testCache = { enabled: false, store: new Map<string, string>() };
+await vi.mock(
+  import.meta.resolve('#src/cache.js'),
+  async () => ({
+    ...(await import('#src/cache.js')),
+    cachedJson: async <T>(key: string, _ttl: number, load: () => Promise<T>): Promise<T> => {
+      if (!testCache.enabled) return load();
+      const hit = testCache.store.get(key);
+      if (hit) return JSON.parse(hit) as T;
+      const value = await load();
+      testCache.store.set(key, JSON.stringify(value));
+      return value;
+    },
+  }),
+  () => import('#src/cache.js'),
+);
+
 const { PGlite } = await import('@electric-sql/pglite');
 const {
   accounts,
@@ -1521,7 +1540,7 @@ describe('withTeam namespaced port', () => {
     });
 
     expect(qdrantSearch.mock.calls[0]?.[3]).toMatchObject({
-      sourceKind: ['raw_event', 'fact', 'doc_chunk', 'meeting_chunk'],
+      sourceKind: ['raw_event', 'integration_event', 'fact', 'doc_chunk', 'meeting_chunk'],
     });
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({
@@ -1905,6 +1924,172 @@ describe('withTeam namespaced port', () => {
         }),
       ],
     });
+  });
+
+  it('hydrates direct-write impact when the requested event is any cited source ref', async () => {
+    const scope = withTeam(db as never, TEAM_A, USER_A);
+    const object = await scope.objects.createObject({
+      type: 'task',
+      canonicalName: 'Cite the second source ref',
+      actor: { kind: 'user', userId: USER_A },
+    });
+    const [output] = await db
+      .select()
+      .from(reconciliationOutputs)
+      .where(eq(reconciliationOutputs.targetId, object.id));
+    const sourceRefs = output?.sourceRefs as { rawEventId?: unknown }[] | undefined;
+    const rawEventId = sourceRefs?.find((ref) => typeof ref.rawEventId === 'string')?.rawEventId;
+    if (!output || typeof rawEventId !== 'string') throw new Error('expected direct-write ref');
+    const unrequestedEventId = '00000000-0000-4000-8000-0000000007a1';
+    await db
+      .update(reconciliationOutputs)
+      .set({
+        sourceRefs: [
+          'legacy-string-ref',
+          { rawEventId: unrequestedEventId },
+          ...(sourceRefs ?? []),
+        ],
+      })
+      .where(eq(reconciliationOutputs.id, output.id));
+
+    const impacts = await scope.timeline.listImpactItems([rawEventId]);
+    expect(Object.keys(impacts)).toEqual([rawEventId]);
+    expect(impacts[rawEventId]).toEqual([
+      expect.objectContaining({ kind: 'task', label: 'Cite the second source ref' }),
+    ]);
+    await expect(
+      withTeam(db as never, TEAM_B, USER_A).timeline.listImpactItems([rawEventId]),
+    ).resolves.toEqual({});
+  });
+
+  it('pages events sharing one occurred_at without duplicates or gaps', async () => {
+    const occurredAt = '2026-06-21T09:00:00.000Z';
+    const ids = Array.from(
+      { length: 5 },
+      (_, index) => `00000000-0000-4000-8000-00000000080${String(index)}`,
+    );
+    for (const id of ids) {
+      await pg.query(
+        `INSERT INTO raw_events (id, team_id, author_user_id, visibility_owner_user_id, visibility, source, content_text, occurred_at)
+         VALUES ($1, $2, $3, $3, 'team', 'web', 'Same instant', $4)`,
+        [id, TEAM_A, USER_A, occurredAt],
+      );
+    }
+    const scope = withTeam(db as never, TEAM_A, USER_A);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let pageIndex = 0; pageIndex < 5; pageIndex++) {
+      const page = await scope.timeline.listEventsPage({ limit: 2, ...(cursor ? { cursor } : {}) });
+      seen.push(...page.items.map((item) => item.id));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+
+    expect(seen).toEqual([...ids].reverse());
+  });
+
+  it('bounds artifact cluster evidence to five visible members per cluster', async () => {
+    const ownerScope = withTeam(db as never, TEAM_A, USER_A);
+    const teammateScope = withTeam(db as never, TEAM_A, USER_B);
+    const events = [];
+    for (let index = 0; index < 7; index++) {
+      events.push(
+        await ownerScope.timeline.createEvent({
+          authorUserId: USER_A,
+          source: 'web',
+          contentText: `Review https://example.com/specs/bounded update ${String(index)}`,
+          visibility: index === 6 ? 'private' : 'team',
+          occurredAt: new Date(`2026-06-2${String(index)}T10:00:00Z`),
+        }),
+      );
+    }
+    const [firstEvent] = events;
+    if (!firstEvent) throw new Error('expected events');
+    // Evidence-only association: the raw event id lives on the evidence row.
+    await db
+      .update(artifactEvidenceAssociations)
+      .set({ rawEventId: null })
+      .where(eq(artifactEvidenceAssociations.rawEventId, firstEvent.id));
+
+    const ownerClusters = await ownerScope.timeline.listArtifactClusters([firstEvent.id]);
+    expect(ownerClusters[firstEvent.id]?.relatedEvidence.map((item) => item.rawEventId)).toEqual(
+      events
+        .slice(2)
+        .reverse()
+        .map((event) => event.id),
+    );
+    const teammateClusters = await teammateScope.timeline.listArtifactClusters([
+      firstEvent.id,
+      events[6]?.id ?? '',
+    ]);
+    expect(Object.keys(teammateClusters)).toEqual([firstEvent.id]);
+    expect(teammateClusters[firstEvent.id]?.relatedEvidence.map((item) => item.rawEventId)).toEqual(
+      events
+        .slice(1, 6)
+        .reverse()
+        .map((event) => event.id),
+    );
+    expect(teammateClusters[firstEvent.id]?.relatedEvidence[0]?.snippet).toBe(
+      'Review https://example.com/specs/bounded update 5',
+    );
+  });
+
+  it('caches source facets per viewer without sharing private sources', async () => {
+    testCache.enabled = true;
+    testCache.store.clear();
+    try {
+      await pg.query(
+        `INSERT INTO raw_events
+          (id, team_id, author_user_id, visibility_owner_user_id, visibility, source, content_text, occurred_at, source_metadata)
+         VALUES ($1, $2, $3, $3, 'private', 'slack', 'Private channel note', now(), $4::jsonb)`,
+        [
+          '00000000-0000-4000-8000-000000000901',
+          TEAM_A,
+          USER_A,
+          JSON.stringify({
+            slack_workspace_id: 'T1',
+            slack_channel_id: 'CPRIVATE',
+            slack_channel_name: 'private-plans',
+          }),
+        ],
+      );
+      const ownerFacets = await withTeam(db as never, TEAM_A, USER_A).timeline.listSourceFacets();
+      const teammateFacets = await withTeam(
+        db as never,
+        TEAM_A,
+        USER_B,
+      ).timeline.listSourceFacets();
+      expect(ownerFacets.map((facet) => facet.label)).toContain('#private-plans');
+      expect(teammateFacets.map((facet) => facet.label)).not.toContain('#private-plans');
+
+      await pg.query(
+        `INSERT INTO raw_events
+          (id, team_id, author_user_id, visibility_owner_user_id, visibility, source, content_text, occurred_at, source_metadata)
+         VALUES ($1, $2, $3, $3, 'team', 'slack', 'Fresh channel note', now(), $4::jsonb)`,
+        [
+          '00000000-0000-4000-8000-000000000902',
+          TEAM_A,
+          USER_A,
+          JSON.stringify({
+            slack_workspace_id: 'T1',
+            slack_channel_id: 'CFRESH',
+            slack_channel_name: 'fresh',
+          }),
+        ],
+      );
+      await expect(
+        withTeam(db as never, TEAM_A, USER_A).timeline.listSourceFacets(),
+      ).resolves.toEqual(ownerFacets);
+      testCache.store.clear();
+      await expect(
+        withTeam(db as never, TEAM_A, USER_A).timeline.listSourceFacets(),
+      ).resolves.toEqual(
+        expect.arrayContaining([expect.objectContaining({ label: '#fresh', eventCount: 1 })]),
+      );
+    } finally {
+      testCache.enabled = false;
+      testCache.store.clear();
+    }
   });
 
   it('does not hydrate object impact from legacy source_event_id pointers', async () => {

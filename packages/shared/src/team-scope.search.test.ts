@@ -249,6 +249,59 @@ describe('withTeam timeline semantic search', () => {
     expect((await scope.pins.list()).items).toHaveLength(0);
   });
 
+  it('checks stored pins before resolving page moments', async () => {
+    for (const [id, run, time] of [
+      [TEAM_EVENT, 'run-a', '2026-06-27T18:00:00Z'],
+      [RELATED_EVENT, 'run-b', '2026-06-27T18:05:00Z'],
+    ]) {
+      await pg.query(
+        `UPDATE raw_events SET source='integration', content_text='Workflow CI succeeded', occurred_at=$2, source_metadata=$3::jsonb WHERE id=$1`,
+        [
+          id,
+          time,
+          JSON.stringify({
+            provider: 'github',
+            external_object_id: run,
+            github: { type: 'workflow_run', repo: 'fixture/repo', workflow_name: 'CI' },
+          }),
+        ],
+      );
+    }
+    const scope = scopeFor(OWNER);
+    const refs = buildTimelineMoments(
+      await scope.timeline.getEventsByIds([TEAM_EVENT, RELATED_EVENT]),
+      new Map(),
+    ).map((moment) => ({ kind: 'timeline_moment' as const, key: moment.id }));
+    const [first, second] = refs;
+    if (!first || !second || refs.length !== 2) throw new Error('Expected two workflow moments');
+    const query = vi.spyOn(pg, 'query');
+    const rawEventReads = () =>
+      query.mock.calls.filter(([text]) => text.includes('"raw_events"')).length;
+    try {
+      expect(await scope.pins.isPinnedMany([])).toEqual({});
+      expect(await scope.pins.isPinnedMany(refs)).toEqual({
+        [`timeline_moment:${first.key}`]: false,
+        [`timeline_moment:${second.key}`]: false,
+      });
+      await pg.query(
+        `INSERT INTO user_pins (team_id,user_id,target_kind,target_key,sort_key) VALUES ($1,$2,'object',$3,0)`,
+        [TEAM_A, OWNER, ENTITY_ID],
+      );
+      expect(await scope.pins.isPinnedMany(refs)).toEqual({
+        [`timeline_moment:${first.key}`]: false,
+        [`timeline_moment:${second.key}`]: false,
+      });
+      expect(rawEventReads()).toBe(0);
+    } finally {
+      query.mockRestore();
+    }
+    await scope.pins.pin(second);
+    expect(await scope.pins.isPinnedMany(refs)).toEqual({
+      [`timeline_moment:${first.key}`]: false,
+      [`timeline_moment:${second.key}`]: true,
+    });
+  });
+
   it('finds and preserves a pinned notice beyond unrelated lookup candidates', async () => {
     await pg.query(
       `UPDATE raw_events SET source='system', content_text='Completed task', occurred_at='2026-06-27T18:00:00Z', source_metadata='{"kind":"object_update","entity_id":"target"}'::jsonb WHERE id=$1`,
@@ -542,6 +595,22 @@ describe('withTeam timeline semantic search', () => {
         snippet: 'Acme renewal needs pricing by Friday.',
       }),
     ]);
+  });
+
+  it('includes connected-tool integration events in default timeline search', async () => {
+    hits = [
+      hit(RELATED_EVENT, 0.9, { source_kind: 'integration_event', source: 'integration' }),
+      hit(TEAM_EVENT, 0.7),
+    ];
+
+    const results = await scopeFor(MEMBER).timeline.searchEvents({ query: 'Acme PR' });
+
+    expect(qdrantCalls[0]?.opts.sourceKind).toContain('integration_event');
+    expect(results.map((row) => row.eventId)).toEqual([RELATED_EVENT, TEAM_EVENT]);
+    expect(results[0]).toMatchObject({
+      source: 'integration',
+      snippet: 'GitHub PR merged for the Acme pricing proposal.',
+    });
   });
 
   it('uses Postgres hydration as a second visibility filter for private and specific-user hits', async () => {

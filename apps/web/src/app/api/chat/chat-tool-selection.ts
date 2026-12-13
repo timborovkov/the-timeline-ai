@@ -253,7 +253,10 @@ export function selectAgentToolGroups(input: {
   if (
     onSetupSurface ||
     matchesAny(text, [
-      /\b(integration|source|slack|telegram|tg|github|linear|notion|drive|email|connected|external|mcp|invite|setup|sentry|monday\.com)\b/,
+      /\b(integration|source|slack|telegram|tg|github|linear|notion|drive|email|connected|external|mcp|invite|setup|sentry|monday\.com|monday|hubspot|granola)\b/,
+      // Work captured from connected tools. Word boundaries keep "pr" out of
+      // "price" and "ci" out of "city".
+      /\b(prs?|pull requests?|issues?|commits?|tickets?|deals?|ci|deploy(?:s|ed|ment|ments)?|releases?|builds?|incidents?)\b/,
     ])
   ) {
     groups.add('integrations');

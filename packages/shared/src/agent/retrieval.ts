@@ -88,6 +88,94 @@ async function recoverAdapter<T>(
   }
 }
 
+type ObjectCandidate = Awaited<ReturnType<TeamScope['objects']['searchObjects']>>[number];
+
+const OBJECT_NAME_STOPWORDS = new Set(
+  (
+    'a about after an and any are as at be been before by can did do does for from had has have ' +
+    'how i in is it its latest me my new news of on or our recent show status tell that the their ' +
+    'them there this to up update updates was we were what whats when where which who why will ' +
+    'with you'
+  ).split(' '),
+);
+const MAX_NAME_TOKEN_SEARCHES = 4;
+
+function normalizedPhrase(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/['\u2019]/g, '')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .join(' ');
+}
+
+function objectNames(object: ObjectCandidate): string[] {
+  const aliases = Array.isArray(object.aliases) ? object.aliases : [];
+  return [object.canonicalName, ...aliases].map(normalizedPhrase).filter(Boolean);
+}
+
+/** Names specific enough to identify an object inside a longer question. */
+function distinctiveNames(object: ObjectCandidate): string[] {
+  return objectNames(object).filter((name) => name.length >= 3 && !OBJECT_NAME_STOPWORDS.has(name));
+}
+
+/**
+ * Resolve the one object a question names. Exact canonical/alias equality wins;
+ * otherwise exactly one candidate whose name or alias appears as whole words
+ * in the question. Two or more plausible objects resolve to none.
+ */
+async function resolveNamedObjectId(
+  scope: TeamScope,
+  query: string,
+  candidates: ObjectCandidate[],
+  limit: number,
+  failures: WorkspaceContextAdapterFailure[],
+): Promise<string | undefined> {
+  const phrase = normalizedPhrase(query);
+  if (!phrase) return undefined;
+  const exact = candidates.filter((object) => objectNames(object).includes(phrase));
+  if (exact.length > 0) return exact.length === 1 ? exact[0]?.id : undefined;
+
+  // Object search ANDs every token, so a natural question rarely matches the
+  // whole text. Look names up by their distinctive words instead.
+  const tokens = [...new Set(phrase.split(' '))]
+    .filter((token) => token.length >= 3 && !OBJECT_NAME_STOPWORDS.has(token))
+    .slice(0, MAX_NAME_TOKEN_SEARCHES);
+  const tokenCandidates = phrase.includes(' ')
+    ? (
+        await Promise.all(
+          tokens.map((token) =>
+            recoverAdapter(
+              failures,
+              'object_search',
+              scope.objects.searchObjects({ query: token, limit, archived: false }),
+              [],
+            ),
+          ),
+        )
+      ).flat()
+    : [];
+  const padded = ` ${phrase} `;
+  // Longest name each object matches in the question.
+  const matches = new Map<string, string>();
+  for (const object of [...candidates, ...tokenCandidates]) {
+    for (const name of distinctiveNames(object)) {
+      if (!padded.includes(` ${name} `)) continue;
+      if (name.length > (matches.get(object.id)?.length ?? 0)) matches.set(object.id, name);
+    }
+  }
+  // "Acme Corp" in the question also contains "Acme"; the longer name is the
+  // one asked about. Anything else left over is ambiguous.
+  const named = [...matches].filter(
+    ([id, name]) =>
+      ![...matches].some(
+        ([otherId, other]) =>
+          otherId !== id && other.length > name.length && ` ${other} `.includes(` ${name} `),
+      ),
+  );
+  return named.length === 1 ? named[0]?.[0] : undefined;
+}
+
 export async function retrieveWorkspaceContext(
   scope: TeamScope,
   input: RetrieveWorkspaceContextInput,
@@ -118,11 +206,9 @@ export async function retrieveWorkspaceContext(
         scope.objects.searchObjects({ query, limit, archived: false }),
         [],
       );
-  const exactCandidates = objectCandidates.filter(
-    (object) => object.canonicalName.toLowerCase() === query.toLowerCase(),
-  );
   const primaryObjectId =
-    input.objectId ?? (exactCandidates.length === 1 ? exactCandidates[0]?.id : undefined);
+    input.objectId ??
+    (await resolveNamedObjectId(scope, query, objectCandidates, limit, adapterFailures));
 
   const [objectDetail, entityProfile, notes, events, boardContext, documents, calendarEvents] =
     await Promise.all([

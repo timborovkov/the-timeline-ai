@@ -6,13 +6,7 @@ const UTC_MIDNIGHT_PATTERN = /^\d{4}-\d{2}-\d{2}T00:00:00(?:\.0+)?Z$/;
 export const DEFAULT_DUE_SOON_DAYS = 14;
 
 export type DueDateStatus =
-  | 'missing'
-  | 'overdue'
-  | 'today'
-  | 'due_soon'
-  | 'scheduled'
-  | 'completed'
-  | 'invalid';
+  'missing' | 'overdue' | 'today' | 'due_soon' | 'scheduled' | 'completed' | 'invalid';
 
 export interface DueDatePresentation {
   status: DueDateStatus;

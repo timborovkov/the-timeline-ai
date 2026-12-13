@@ -175,7 +175,7 @@ describe('createTextEventAction', () => {
     expect(fakes.fakeCreateEvent).not.toHaveBeenCalled();
   });
 
-  it('takes the last visibility value and stamps private AI stages without queue churn', async () => {
+  it('takes the last visibility value, skips team AI stages and embeds for the author only', async () => {
     const result = await createTextEventAction(
       {},
       form({ text: 'Private note', visibility: ['team', 'private'] }),
@@ -189,13 +189,15 @@ describe('createTextEventAction', () => {
       visibilityOwnerUserId: USER_ID,
       sourceMetadata: {
         extraction_skipped_reason: 'visibility=private',
-        embedding_skipped_reason: 'visibility=private',
         suggestions_skipped_reason: 'visibility=private',
       },
     });
+    expect((createInput as { sourceMetadata: object }).sourceMetadata).not.toHaveProperty(
+      'embedding_skipped_reason',
+    );
     expect(result.warning).toBeUndefined();
     expect(fakes.fakeEnqueueExtractJob).not.toHaveBeenCalled();
-    expect(fakes.fakeEnqueueEmbedJob).not.toHaveBeenCalled();
+    expect(fakes.fakeEnqueueEmbedJob).toHaveBeenCalledTimes(1);
     expect(fakes.fakeEnqueueSuggestionJob).not.toHaveBeenCalled();
     expect(fakes.fakeDbUpdate).not.toHaveBeenCalled();
     expect(fakes.fakeSafeMarkOnboardingStep).toHaveBeenCalledWith(expect.anything(), 'first_note');

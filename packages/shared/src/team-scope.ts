@@ -18,6 +18,7 @@ import {
   objectNotes,
   rawEvents,
   reconciliationEvidence,
+  meetings,
   meetingTranscriptChunks,
   teamMembers,
   teamVisibilityDefaults,
@@ -27,7 +28,22 @@ import {
 } from '@timeline/db';
 import type { EventSource } from '@timeline/db/contracts/event-sources';
 import type { EventVisibility, TeamRole } from '@timeline/db/contracts/workspace-access';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 
 import { createAuditScope } from '#src/audit/scope.js';
 import { createBillingOperatorScope } from '#src/billing/operator-store.js';
@@ -68,6 +84,7 @@ import { createMcpOAuthScope } from '#src/mcp-server/oauth-scope.js';
 import { createMcpOutboundScope } from '#src/mcp-server/outbound.js';
 import { createAgentReportingScope } from '#src/mcp-server/reporting.js';
 import { createMeetingScope } from '#src/meetings/scope.js';
+import { meetingVisibleToUser } from '#src/meetings/visibility.js';
 import { createUpdatePreferencesScope } from '#src/messaging/update-preferences.js';
 import { createUpdateScope } from '#src/messaging/update-scope.js';
 import {
@@ -84,6 +101,7 @@ import {
   guardOperatorScope,
   operatorDatabase,
   recordScopedReadAudit,
+  reuseScopedAdmission,
 } from '#src/platform-admin/runtime.js';
 import { WORKSPACE_OPERATOR_POLICY } from '#src/platform-admin/workspace-policy.js';
 import {
@@ -161,6 +179,7 @@ const SPECIFIC_USERS_DEFAULT_SOURCES = new Set<VisibilityDefaultSource>([
   'calendar',
 ]);
 const DEFAULT_SENDER_SEARCH_EVENT_ID_BATCH_SIZE = 1000;
+const ARTIFACT_MEMBER_SNIPPET_CHARS = 180;
 const log = childLogger('team-scope');
 const WEB_TEXT_SOURCE_SNAPSHOT_VERSION = 'web-text-source-snapshot-2026-07';
 
@@ -279,8 +298,9 @@ export interface SearchEventsInput extends RankingInput {
   /**
    * Narrow vector search to a subset of Qdrant source kinds. Phase 8 adds
    * `object`, `object_note`, `object_change`, and `entity` alongside
-   * `raw_event` and `fact`. When unset, defaults to `['raw_event', 'fact']`
-   * — the event-anchored kinds this hydration pipeline can resolve. Callers
+   * `raw_event` and `fact`. When unset, defaults to the event-anchored kinds
+   * this hydration pipeline can resolve (raw, integration, fact and captured
+   * document/meeting chunks). Callers
    * asking for non-event kinds get the Qdrant filter widened, but the
    * dedup-by-event_id step still drops hits without an event_id; richer
    * workspace-graph retrieval will need a separate `searchWorkspace`
@@ -492,6 +512,7 @@ export interface TeamScopeDeps {
  */
 export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScopeDeps = {}) {
   db = operatorDatabase(db);
+  reuseScopedAdmission(db);
   const visibilityFilter = rawEventVisibleToUser(userId);
   const activeRawEventFilter = rawEventIsActive();
 
@@ -580,44 +601,62 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
       rawEvents.authorUserId,
     );
 
-    const associationEventClusterRows = await db
-      .select({
-        rawEventId: associationRawEventId,
-        clusterId: artifactClusters.id,
-      })
-      .from(artifactEvidenceAssociations)
-      .innerJoin(
-        reconciliationEvidence,
-        and(
-          eq(reconciliationEvidence.id, artifactEvidenceAssociations.evidenceId),
-          eq(reconciliationEvidence.teamId, teamId),
-        ),
-      )
-      .innerJoin(
-        artifactClusters,
-        and(
-          eq(artifactClusters.id, artifactEvidenceAssociations.clusterId),
-          eq(artifactClusters.teamId, teamId),
-        ),
-      )
-      .leftJoin(
-        rawEvents,
-        and(eq(rawEvents.id, associationRawEventId), eq(rawEvents.teamId, teamId)),
-      )
-      .where(
-        and(
-          eq(artifactEvidenceAssociations.teamId, teamId),
-          inArray(associationRawEventId, accessibleEventIds),
-          ...(uniqueCandidateLimit
-            ? [
-                ne(artifactEvidenceAssociations.associationSource, 'model_candidate'),
-                ne(artifactEvidenceAssociations.strength, 'semantic'),
-              ]
-            : []),
-          associationVisibilityFilter,
-          isNull(artifactClusters.archivedAt),
-        ),
-      );
+    // `COALESCE(association.raw_event_id, evidence.raw_event_id) IN (...)`
+    // cannot use an index, so match each side separately: the association's
+    // own raw event, else (only when it has none) the evidence's raw event.
+    // The branches are disjoint, so concatenating keeps the original rows.
+    const associationEventClusterBranch = (matchColumn: 'association' | 'evidence') => {
+      const branchRawEventId =
+        matchColumn === 'association'
+          ? artifactEvidenceAssociations.rawEventId
+          : reconciliationEvidence.rawEventId;
+      return db
+        .select({
+          rawEventId: sql<string>`${branchRawEventId}`,
+          clusterId: artifactClusters.id,
+        })
+        .from(artifactEvidenceAssociations)
+        .innerJoin(
+          reconciliationEvidence,
+          and(
+            eq(reconciliationEvidence.id, artifactEvidenceAssociations.evidenceId),
+            eq(reconciliationEvidence.teamId, teamId),
+          ),
+        )
+        .innerJoin(
+          artifactClusters,
+          and(
+            eq(artifactClusters.id, artifactEvidenceAssociations.clusterId),
+            eq(artifactClusters.teamId, teamId),
+          ),
+        )
+        .leftJoin(rawEvents, and(eq(rawEvents.id, branchRawEventId), eq(rawEvents.teamId, teamId)))
+        .where(
+          and(
+            eq(artifactEvidenceAssociations.teamId, teamId),
+            ...(matchColumn === 'association'
+              ? [inArray(artifactEvidenceAssociations.rawEventId, accessibleEventIds)]
+              : [
+                  isNull(artifactEvidenceAssociations.rawEventId),
+                  inArray(reconciliationEvidence.rawEventId, accessibleEventIds),
+                ]),
+            ...(uniqueCandidateLimit
+              ? [
+                  ne(artifactEvidenceAssociations.associationSource, 'model_candidate'),
+                  ne(artifactEvidenceAssociations.strength, 'semantic'),
+                ]
+              : []),
+            associationVisibilityFilter,
+            isNull(artifactClusters.archivedAt),
+          ),
+        );
+    };
+    const associationEventClusterRows = (
+      await Promise.all([
+        associationEventClusterBranch('association'),
+        associationEventClusterBranch('evidence'),
+      ])
+    ).flat();
     const clusterIds = [...new Set(associationEventClusterRows.map((row) => row.clusterId))];
     if (clusterIds.length === 0) return new Map();
 
@@ -694,71 +733,44 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
       ELSE 0
     END`;
 
-    const associationClusterMemberQuery = db
-      .select({
-        clusterId: artifactClusters.id,
-        artifactType: artifactClusters.artifactType,
-        rawEventId: rawEvents.id,
-        source: rawEvents.source,
-        provider: reconciliationEvidence.provider,
-        externalObjectId: reconciliationEvidence.externalObjectId,
-        role: artifactEvidenceAssociations.role,
-        strength: artifactEvidenceAssociations.strength,
-        associationSource: artifactEvidenceAssociations.associationSource,
-        authoritative: sql<boolean>`${artifactEvidenceAssociations.associationSource} = 'authoritative_provider'`,
-        memberMetadata: artifactEvidenceAssociations.metadata,
-        occurredAt: rawEvents.occurredAt,
-        contentText: rawEvents.contentText,
-        objectName: sql<string | null>`NULL`,
-      })
-      .from(artifactEvidenceAssociations)
-      .innerJoin(
-        artifactClusters,
-        and(
-          eq(artifactClusters.id, artifactEvidenceAssociations.clusterId),
-          eq(artifactClusters.teamId, teamId),
-        ),
-      )
-      .innerJoin(
-        reconciliationEvidence,
-        and(
-          eq(reconciliationEvidence.id, artifactEvidenceAssociations.evidenceId),
-          eq(reconciliationEvidence.teamId, teamId),
-        ),
-      )
-      .leftJoin(
-        rawEvents,
-        and(eq(rawEvents.id, associationRawEventId), eq(rawEvents.teamId, teamId)),
-      )
-      .where(
-        and(
-          eq(artifactEvidenceAssociations.teamId, teamId),
-          inArray(artifactEvidenceAssociations.clusterId, clusterIds),
-          ...(eligibleCandidateIds ? [inArray(rawEvents.id, eligibleCandidateIds)] : []),
-          ...(uniqueCandidateLimit
-            ? [
-                ne(artifactEvidenceAssociations.associationSource, 'model_candidate'),
-                ne(artifactEvidenceAssociations.strength, 'semantic'),
-              ]
-            : []),
-          isNull(artifactClusters.archivedAt),
-          associationVisibilityFilter,
-          visibilityFilter,
-          activeRawEventFilter,
-        ),
-      )
-      .orderBy(
-        ...(uniqueCandidateLimit ? [desc(associationStrengthRank)] : []),
-        desc(
-          sql<boolean>`${artifactEvidenceAssociations.associationSource} = 'authoritative_provider'`,
-        ),
-        desc(rawEvents.occurredAt),
-        asc(artifactClusters.id),
-        asc(rawEvents.id),
-      );
-    const associationClusterMemberRows = maxRelatedEvidenceTotal
-      ? await associationClusterMemberQuery.limit(maxRelatedEvidenceTotal)
-      : await associationClusterMemberQuery;
+    const memberAuthoritative = sql<boolean>`${artifactEvidenceAssociations.associationSource} = 'authoritative_provider'`;
+    // Snippets and fallback names read at most 180 characters.
+    const memberContentText = sql<
+      string | null
+    >`left(${rawEvents.contentText}, ${sql.raw(String(ARTIFACT_MEMBER_SNIPPET_CHARS))})`;
+    const memberWhere = and(
+      eq(artifactEvidenceAssociations.teamId, teamId),
+      inArray(artifactEvidenceAssociations.clusterId, clusterIds),
+      ...(eligibleCandidateIds ? [inArray(rawEvents.id, eligibleCandidateIds)] : []),
+      ...(uniqueCandidateLimit
+        ? [
+            ne(artifactEvidenceAssociations.associationSource, 'model_candidate'),
+            ne(artifactEvidenceAssociations.strength, 'semantic'),
+          ]
+        : []),
+      isNull(artifactClusters.archivedAt),
+      associationVisibilityFilter,
+      visibilityFilter,
+      activeRawEventFilter,
+    );
+    const associationClusterMemberRows =
+      !uniqueCandidateLimit && !maxRelatedEvidenceTotal
+        ? await boundedAssociationClusterMembers({
+            memberWhere,
+            memberAuthoritative,
+            memberContentText,
+            associationRawEventId,
+            maxRelatedEvidencePerCluster,
+          })
+        : await unboundedAssociationClusterMembers({
+            memberWhere,
+            memberAuthoritative,
+            memberContentText,
+            associationRawEventId,
+            associationStrengthRank,
+            uniqueCandidateLimit,
+            maxRelatedEvidenceTotal,
+          });
 
     const clusterById = new Map<string, SearchEventArtifactCluster>();
     const evidenceSeenByCluster = new Map<string, Set<string>>();
@@ -810,7 +822,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         associationSource: row.associationSource,
         authoritative: row.authoritative,
         occurredAt: row.occurredAt?.toISOString() ?? null,
-        snippet: row.contentText?.slice(0, 180) ?? null,
+        snippet: row.contentText?.slice(0, ARTIFACT_MEMBER_SNIPPET_CHARS) ?? null,
       });
     }
 
@@ -823,16 +835,223 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     return returnClustersById ? clusterById : clusterByEventId;
   }
 
+  interface ArtifactClusterMemberQueryInput {
+    memberWhere: SQL | undefined;
+    memberAuthoritative: SQL<boolean>;
+    memberContentText: SQL<string | null>;
+    associationRawEventId: SQL<string>;
+  }
+
+  /**
+   * Per-cluster evidence bounded in SQL. Mirrors the JS loop over the
+   * unbounded query: rows dedupe on the evidence key (first in member order
+   * wins), then each cluster keeps its first `maxRelatedEvidencePerCluster`.
+   */
+  async function boundedAssociationClusterMembers({
+    memberWhere,
+    memberAuthoritative,
+    memberContentText,
+    associationRawEventId,
+    maxRelatedEvidencePerCluster,
+  }: ArtifactClusterMemberQueryInput & { maxRelatedEvidencePerCluster: number }) {
+    const memberOrder = sql`${memberAuthoritative} DESC, ${rawEvents.occurredAt} DESC, ${rawEvents.id} ASC`;
+    const deduped = db
+      .select({
+        clusterId: sql<string>`${artifactClusters.id}`.as('member_cluster_id'),
+        artifactType: sql<string>`${artifactClusters.artifactType}`.as('member_artifact_type'),
+        rawEventId: sql<string | null>`${rawEvents.id}`.as('member_raw_event_id'),
+        source: sql<string | null>`${rawEvents.source}`.as('member_source'),
+        provider: sql<string | null>`${reconciliationEvidence.provider}`.as('member_provider'),
+        externalObjectId: sql<string | null>`${reconciliationEvidence.externalObjectId}`.as(
+          'member_external_object_id',
+        ),
+        role: sql<string>`${artifactEvidenceAssociations.role}`.as('member_role'),
+        strength: sql<string>`${artifactEvidenceAssociations.strength}`.as('member_strength'),
+        associationSource: sql<string>`${artifactEvidenceAssociations.associationSource}`.as(
+          'member_association_source',
+        ),
+        authoritative: sql<boolean>`${memberAuthoritative}`.as('member_authoritative'),
+        memberMetadata: sql<unknown>`${artifactEvidenceAssociations.metadata}`.as(
+          'member_metadata',
+        ),
+        occurredAt: sql<unknown>`${rawEvents.occurredAt}`.as('member_occurred_at'),
+        contentText: sql<string | null>`${memberContentText}`.as('member_content_text'),
+        dedupeRank: sql<number>`row_number() OVER (
+          PARTITION BY ${artifactClusters.id}, ${rawEvents.id}, ${reconciliationEvidence.provider},
+            ${reconciliationEvidence.externalObjectId}, ${artifactEvidenceAssociations.role},
+            ${artifactEvidenceAssociations.strength}, ${artifactEvidenceAssociations.associationSource}
+          ORDER BY ${memberOrder}
+        )`.as('member_dedupe_rank'),
+      })
+      .from(artifactEvidenceAssociations)
+      .innerJoin(
+        artifactClusters,
+        and(
+          eq(artifactClusters.id, artifactEvidenceAssociations.clusterId),
+          eq(artifactClusters.teamId, teamId),
+        ),
+      )
+      .innerJoin(
+        reconciliationEvidence,
+        and(
+          eq(reconciliationEvidence.id, artifactEvidenceAssociations.evidenceId),
+          eq(reconciliationEvidence.teamId, teamId),
+        ),
+      )
+      .leftJoin(
+        rawEvents,
+        and(eq(rawEvents.id, associationRawEventId), eq(rawEvents.teamId, teamId)),
+      )
+      .where(memberWhere)
+      .as('artifact_cluster_members');
+    const ranked = db
+      .select({
+        clusterId: deduped.clusterId,
+        artifactType: deduped.artifactType,
+        rawEventId: deduped.rawEventId,
+        source: deduped.source,
+        provider: deduped.provider,
+        externalObjectId: deduped.externalObjectId,
+        role: deduped.role,
+        strength: deduped.strength,
+        associationSource: deduped.associationSource,
+        authoritative: deduped.authoritative,
+        memberMetadata: deduped.memberMetadata,
+        occurredAt: deduped.occurredAt,
+        contentText: deduped.contentText,
+        clusterRank: sql<number>`row_number() OVER (
+          PARTITION BY ${deduped.clusterId}
+          ORDER BY ${deduped.authoritative} DESC, ${deduped.occurredAt} DESC, ${deduped.rawEventId} ASC
+        )`.as('member_cluster_rank'),
+      })
+      .from(deduped)
+      .where(eq(deduped.dedupeRank, 1))
+      .as('ranked_artifact_cluster_members');
+    const rows = await db
+      .select({
+        clusterId: ranked.clusterId,
+        artifactType: ranked.artifactType,
+        rawEventId: ranked.rawEventId,
+        source: ranked.source,
+        provider: ranked.provider,
+        externalObjectId: ranked.externalObjectId,
+        role: ranked.role,
+        strength: ranked.strength,
+        associationSource: ranked.associationSource,
+        authoritative: ranked.authoritative,
+        memberMetadata: sql`${ranked.memberMetadata}`.mapWith(
+          artifactEvidenceAssociations.metadata,
+        ),
+        occurredAt: sql<Date | null>`${ranked.occurredAt}`.mapWith(rawEvents.occurredAt),
+        contentText: ranked.contentText,
+      })
+      .from(ranked)
+      .where(lte(ranked.clusterRank, maxRelatedEvidencePerCluster))
+      .orderBy(
+        desc(ranked.authoritative),
+        desc(ranked.occurredAt),
+        asc(ranked.clusterId),
+        asc(ranked.rawEventId),
+      );
+    return rows.map((row) => ({
+      ...row,
+      artifactType: row.artifactType as (typeof artifactClusters.$inferSelect)['artifactType'],
+      source: row.source as (typeof rawEvents.$inferSelect)['source'] | null,
+      role: row.role as (typeof artifactEvidenceAssociations.$inferSelect)['role'],
+      strength: row.strength as (typeof artifactEvidenceAssociations.$inferSelect)['strength'],
+      associationSource:
+        row.associationSource as (typeof artifactEvidenceAssociations.$inferSelect)['associationSource'],
+      objectName: null as string | null,
+    }));
+  }
+
+  async function unboundedAssociationClusterMembers({
+    memberWhere,
+    memberAuthoritative,
+    memberContentText,
+    associationRawEventId,
+    associationStrengthRank,
+    uniqueCandidateLimit,
+    maxRelatedEvidenceTotal,
+  }: ArtifactClusterMemberQueryInput & {
+    associationStrengthRank: SQL<number>;
+    uniqueCandidateLimit: number | undefined;
+    maxRelatedEvidenceTotal: number | undefined;
+  }) {
+    const query = db
+      .select({
+        clusterId: artifactClusters.id,
+        artifactType: artifactClusters.artifactType,
+        rawEventId: rawEvents.id,
+        source: rawEvents.source,
+        provider: reconciliationEvidence.provider,
+        externalObjectId: reconciliationEvidence.externalObjectId,
+        role: artifactEvidenceAssociations.role,
+        strength: artifactEvidenceAssociations.strength,
+        associationSource: artifactEvidenceAssociations.associationSource,
+        authoritative: memberAuthoritative,
+        memberMetadata: artifactEvidenceAssociations.metadata,
+        occurredAt: rawEvents.occurredAt,
+        contentText: memberContentText,
+        objectName: sql<string | null>`NULL`,
+      })
+      .from(artifactEvidenceAssociations)
+      .innerJoin(
+        artifactClusters,
+        and(
+          eq(artifactClusters.id, artifactEvidenceAssociations.clusterId),
+          eq(artifactClusters.teamId, teamId),
+        ),
+      )
+      .innerJoin(
+        reconciliationEvidence,
+        and(
+          eq(reconciliationEvidence.id, artifactEvidenceAssociations.evidenceId),
+          eq(reconciliationEvidence.teamId, teamId),
+        ),
+      )
+      .leftJoin(
+        rawEvents,
+        and(eq(rawEvents.id, associationRawEventId), eq(rawEvents.teamId, teamId)),
+      )
+      .where(memberWhere)
+      .orderBy(
+        ...(uniqueCandidateLimit ? [desc(associationStrengthRank)] : []),
+        desc(memberAuthoritative),
+        desc(rawEvents.occurredAt),
+        asc(artifactClusters.id),
+        asc(rawEvents.id),
+      );
+    return maxRelatedEvidenceTotal ? query.limit(maxRelatedEvidenceTotal) : query;
+  }
+
   async function listTimelineArtifactClusters(
     rawEventIds: string[],
   ): Promise<Record<string, SearchEventArtifactCluster>> {
     const ids = [...new Set(rawEventIds.filter((id) => UUID_RE.test(id)))];
     if (ids.length === 0) return {};
-    const accessibleEvents = await getEventsByIdsImpl(ids);
     const clusterByEventId = await hydrateArtifactClustersForVisibleEventIds(
-      accessibleEvents.map((event) => event.id),
+      await visibleActiveEventIds(ids),
     );
     return Object.fromEntries(clusterByEventId);
+  }
+
+  /** Same visibility as `getEventsByIds`, projecting only ids. */
+  async function visibleActiveEventIds(ids: string[]): Promise<string[]> {
+    if (ids.length === 0) return [];
+    await ensureMember();
+    const rows = await db
+      .select({ id: rawEvents.id })
+      .from(rawEvents)
+      .where(
+        and(
+          inArray(rawEvents.id, ids),
+          eq(rawEvents.teamId, teamId),
+          visibilityFilter,
+          activeRawEventFilter,
+        ),
+      );
+    return rows.map((row) => row.id);
   }
 
   async function resolveEvidenceObjectIds(
@@ -912,10 +1131,10 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
   }> {
     const ids = [...new Set(rawEventIds.filter((id) => UUID_RE.test(id)))];
     if (ids.length === 0) return { clusters: {}, truncatedCandidateCount: 0 };
-    const accessibleEvents = await getEventsByIdsImpl(ids);
+    const accessibleEventIds = await visibleActiveEventIds(ids);
     const candidateLimitState = { truncatedCount: 0 };
     const clusterByEventId = await hydrateArtifactClustersForVisibleEventIds(
-      accessibleEvents.map((event) => event.id),
+      accessibleEventIds,
       Math.min(Math.max(maxCandidates, 1), 500),
       undefined,
       Math.min(Math.max(maxCandidates, 1), 500),
@@ -1568,8 +1787,21 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         });
         if (!updated) return null;
 
+        // Vector payloads carry the audience. A narrowed or re-targeted audience
+        // drops the old points now so a permissive payload cannot outlive the
+        // change; the re-embed below writes points with the new audience.
+        if (updated.visibility !== 'team') await deleteRawEventEmbeddingPoints(id);
+        if (!isBillingEnrichmentDeferred(updated.sourceMetadata)) {
+          await (deps.enqueueRawEventEmbed ?? enqueueRawEventEmbed)({
+            teamId,
+            rawEventId: id,
+          }).catch(() => {
+            // Postgres visibility still gates hydrated results. The
+            // accepted-source flush embeds it after admission, and a Redis miss
+            // on an already-admitted row is recovered by the orphan reconciler.
+          });
+        }
         if (existing.visibility === 'team' && updated.visibility !== 'team') {
-          await deleteRawEventEmbeddingPoints(id);
           await invalidateObjectSummariesForRawEvent(db, core, id, {
             trigger: 'raw_event_visibility_hidden',
           });
@@ -1578,14 +1810,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
           updated.visibility === 'team' &&
           !isBillingEnrichmentDeferred(updated.sourceMetadata)
         ) {
-          await (deps.enqueueRawEventEmbed ?? enqueueRawEventEmbed)({
-            teamId,
-            rawEventId: id,
-          }).catch(() => {
-            // The row is already visible in Postgres; the accepted-source flush
-            // embeds it after admission. A Redis miss on an already-admitted
-            // row is recovered by the orphan reconciler.
-          });
           await invalidateObjectSummariesForRawEvent(
             db,
             core,
@@ -2491,7 +2715,15 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         if (input.sourceKind) {
           searchOpts.sourceKind = input.sourceKind;
         } else {
-          searchOpts.sourceKind = ['raw_event', 'fact', 'doc_chunk', 'meeting_chunk'];
+          // Integration events embed as `integration_event`; leaving them out
+          // hides every connected tool from default timeline search.
+          searchOpts.sourceKind = [
+            'raw_event',
+            'integration_event',
+            'fact',
+            'doc_chunk',
+            'meeting_chunk',
+          ];
           searchOpts.fileKinds = ['captured'];
         }
 
@@ -2642,10 +2874,15 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
                   teamId: meetingTranscriptChunks.teamId,
                 })
                 .from(meetingTranscriptChunks)
+                // Transcript text follows the meeting's audience, not only the
+                // parent event's: revalidate it before it becomes a snippet.
+                .innerJoin(meetings, eq(meetings.id, meetingTranscriptChunks.meetingId))
                 .where(
                   and(
                     inArray(meetingTranscriptChunks.id, allMeetingChunkIds),
                     eq(meetingTranscriptChunks.teamId, teamId),
+                    eq(meetings.teamId, teamId),
+                    meetingVisibleToUser(userId),
                   ),
                 )
             : [];

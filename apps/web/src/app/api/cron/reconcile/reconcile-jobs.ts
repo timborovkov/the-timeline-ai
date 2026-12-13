@@ -220,7 +220,7 @@ export async function reconcileOrphanedJobs(opts: { now?: Date } = {}): Promise<
       .where(
         and(
           isNotNull(rawEvents.contentText),
-          eq(rawEvents.visibility, 'team'),
+          // Every audience is embedded (viewer-scoped payloads).
           lt(rawEvents.createdAt, staleCutoff),
           sql`NOT (COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ? 'embedded_at')`,
           sql`NOT (COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ? 'embedding_skipped_at')`,

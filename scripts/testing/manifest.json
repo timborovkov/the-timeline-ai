@@ -2229,6 +2229,9 @@
   "packages/shared/src/qdrant/client.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/qdrant/viewer-scoped-search.test.ts": {
+    "group": "integration"
+  },
   "packages/shared/src/qdrant/collection-config.test.ts": {
     "group": "unit"
   },
