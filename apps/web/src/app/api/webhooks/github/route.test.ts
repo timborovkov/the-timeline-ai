@@ -219,11 +219,13 @@ describe('POST /api/webhooks/github', () => {
     beforeEach(() => {
       const spent = new Map<string, number>();
       checkRateLimitMock.mockImplementation(
-        async (input: { key: string; capacity: number; cost?: number }) => {
+        (input: { key: string; capacity: number; cost?: number }) => {
           const used = (spent.get(input.key) ?? 0) + (input.cost ?? 1);
-          if (used > input.capacity) return { ok: false, retryAfterMs: 2_500, remaining: 0 };
+          if (used > input.capacity) {
+            return Promise.resolve({ ok: false, retryAfterMs: 2_500, remaining: 0 });
+          }
           spent.set(input.key, used);
-          return { ok: true, remaining: input.capacity - used };
+          return Promise.resolve({ ok: true, remaining: input.capacity - used });
         },
       );
     });
