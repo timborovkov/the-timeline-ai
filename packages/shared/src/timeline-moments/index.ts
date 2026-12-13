@@ -611,6 +611,28 @@ function legacyMomentId(event: TimelineEvent, timezone?: string): string | null 
   return null;
 }
 
+/** Moment ids earlier groupings gave this event, kept so old links and pins still resolve. */
+export function timelineLegacyMomentIds(event: TimelineEvent, timezone?: string): string[] {
+  return [
+    ...new Set(
+      [
+        `moment:${timelineGroupKey(event, timezone)}`,
+        legacyMomentId(event, timezone),
+        ...calendarNoticeAliases(event),
+      ].filter((id): id is string => Boolean(id)),
+    ),
+  ];
+}
+
+export function timelineDateKey(input: Date | string, timezone?: string): string {
+  return dateKey(input, timezone);
+}
+
+/** Short, URL-safe fingerprint; identifies groups, never secures anything. */
+export function timelineShortFingerprint(value: string): string {
+  return groupingFingerprint(value).slice(0, 16);
+}
+
 export function timelineMomentAnchorId(momentId: string): string {
   return `tm-${encodeURIComponent(momentId).replace(/%/g, '_')}`;
 }
@@ -850,7 +872,7 @@ export function meetingDetailHrefForMoment(
   return null;
 }
 
-function parentRawEventId(event: TimelineEvent): string | null {
+export function parentRawEventId(event: TimelineEvent): string | null {
   const meta = metaObject(event.sourceMetadata);
   return (
     stringMeta(meta, 'parent_raw_event_id') ??
@@ -1066,7 +1088,12 @@ function plural(count: number, singular: string, pluralLabel = `${singular}s`): 
   return `${String(count)} ${count === 1 ? singular : pluralLabel}`;
 }
 
-function workflowNameFromContent(event: TimelineEvent): string | null {
+export function workflowNameFromContent(event: TimelineEvent): string | null {
+  const stored = stringMeta(
+    nestedRecord(metaObject(event.sourceMetadata), 'github'),
+    'workflow_name',
+  );
+  if (stored) return stored;
   const match = /GitHub workflow "([^"]+)"/.exec(event.contentText ?? '');
   return match?.[1] ?? null;
 }
@@ -1712,120 +1739,155 @@ export function buildTimelineMoments<
     else groups.set(key, [event]);
   }
 
+  const context: BuildTimelineMomentGroupContext<TArtifactCluster> = {
+    now,
+    hydrated,
+    artifactClustersByEventId,
+    timezone,
+    groupingMode,
+    hasAuthoritativeHydration,
+  };
   return Array.from(groups.entries())
     .flatMap(([key, group]) => {
-      const sorted = [...group].sort(
-        (a: TEvent, b: TEvent) =>
-          eventDate(b.occurredAt).getTime() - eventDate(a.occurredAt).getTime(),
-      );
-      const lead = sorted[0];
-      if (!lead) return [];
-      const displayLead = displayLeadForGroup(sorted, lead);
-      const actorByTelegramUserId = actorLabelsByTelegramUserId(sorted);
-      const actorLabels = uniqueStrings(
-        sorted.map((event) =>
-          event.source === 'telegram'
-            ? (telegramSourceActorLabel(event) ??
-              (displayMeta(metaObject(event.sourceMetadata), 'tg_user_id')
-                ? actorByTelegramUserId.get(
-                    displayMeta(metaObject(event.sourceMetadata), 'tg_user_id') ?? '',
-                  )
-                : null) ??
-              authorName(event, authorMap))
-            : actorLabel(event, authorMap),
-        ),
-      );
-      const contextLabels = uniqueStrings(sorted.map((event) => contextLabel(event, timezone)));
-      const sourceLabels = uniqueStrings(sorted.map((event) => SOURCE_LABEL[event.source]));
-      const summary =
-        sorted.length === 1
-          ? summaryForEvent(lead, timezone)
-          : sorted
-              .map((event) => summaryForEvent(event, timezone))
-              .slice(0, 3)
-              .join(' / ');
-      const kind = momentKindForGroup(sorted);
-      const eventClass = classifyCapturedEvent({
-        source: displayLead.source,
-        metadata: displayLead.sourceMetadata,
-      });
-      const title = titleForGroup(sorted, displayLead, timezone);
-      const subtitle = subtitleForGroup(sorted, displayLead, actorLabels, contextLabels);
-      const preview = previewForGroup(sorted, timezone);
-      const sourceFamilies = uniqueStrings(
-        sorted.map((event) => event.source),
-      ) as TEvent['source'][];
-      return [
-        {
-          id: `moment:${key}`,
-          version: 'timeline_moment.v1' as const,
-          anchorId: timelineMomentAnchorId(`moment:${key}`),
-          ...(groupingMode === 'moments' &&
-          (key.startsWith('notice:') || key.startsWith('workflow-run:'))
-            ? {
-                legacyIds: [
-                  ...new Set(
-                    sorted
-                      .flatMap((event) => [
-                        legacyMomentId(event, timezone),
-                        ...calendarNoticeAliases(event),
-                      ])
-                      .filter((id): id is string => Boolean(id)),
-                  ),
-                ],
-              }
-            : {}),
-          kind,
-          dateKey: dateKey(lead.occurredAt, timezone),
-          dateLabel: formatDateSection(lead.occurredAt, now, timezone),
-          timeLabel: timeLabel(sorted, timezone),
-          source: displayLead.source,
-          sourceLabel: sourceLabelForEvent(displayLead),
-          sourceIcon: SOURCE_ICON[displayLead.source],
-          eventClass,
-          visualWeight: visualWeightForEventClass(eventClass, groupingMode),
-          actorLabel: actorLabelForGroup(displayLead, sorted, authorMap),
-          contextLabel: contextLabel(displayLead, timezone),
-          title,
-          subtitle,
-          preview,
-          confidence: 'deterministic' as const,
-          grouping: {
-            strategy: timelineGroupingStrategy(displayLead),
-            key,
-            sourceFamilies,
-          },
-          evidenceSummary: {
-            rawEventCount: sorted.length,
-            sourceLabels,
-            actorLabels,
-            contextLabels,
-            timeRange: timeLabel(sorted, timezone),
-          },
-          summary: clipped(summary),
-          rawEvents: sorted,
-          impactItems: dedupeImpact(
-            sorted.flatMap((event) => [
-              ...(hydrated[event.id] ?? []),
-              ...impactItemsForEvent(event, {
-                includeVisibilityScopedMetadata: !hasAuthoritativeHydration,
-                timezone,
-              }),
-            ]),
-          ),
-          artifactClusters: dedupeArtifactClusters(
-            sorted
-              .map((event) => artifactClustersByEventId[event.id])
-              .filter((cluster): cluster is TArtifactCluster => Boolean(cluster)),
-          ),
-        },
-      ];
+      const moment = buildTimelineMomentFromGroup(key, group, authorMap, context);
+      return moment ? [moment] : [];
     })
     .sort(
       (a, b) =>
         eventDate(b.rawEvents[0]?.occurredAt ?? new Date(0)).getTime() -
         eventDate(a.rawEvents[0]?.occurredAt ?? new Date(0)).getTime(),
     );
+}
+
+export interface BuildTimelineMomentGroupContext<
+  TArtifactCluster extends TimelineArtifactCluster = TimelineArtifactCluster,
+> {
+  now: Date;
+  hydrated: Record<string, ImpactItem[]>;
+  artifactClustersByEventId: Record<string, TArtifactCluster>;
+  timezone: string | undefined;
+  groupingMode: 'moments' | 'events';
+  hasAuthoritativeHydration: boolean;
+}
+
+/** Builds one moment from an already-decided group of events. */
+export function buildTimelineMomentFromGroup<
+  TEvent extends TimelineMomentEvent,
+  TArtifactCluster extends TimelineArtifactCluster = TimelineArtifactCluster,
+>(
+  key: string,
+  group: TEvent[],
+  authorMap: Map<string, TimelineAuthor>,
+  context: BuildTimelineMomentGroupContext<TArtifactCluster>,
+): TimelineMoment<TEvent, TArtifactCluster> | null {
+  const {
+    now,
+    hydrated,
+    artifactClustersByEventId,
+    timezone,
+    groupingMode,
+    hasAuthoritativeHydration,
+  } = context;
+  const sorted = [...group].sort(
+    (a: TEvent, b: TEvent) => eventDate(b.occurredAt).getTime() - eventDate(a.occurredAt).getTime(),
+  );
+  const lead = sorted[0];
+  if (!lead) return null;
+  const displayLead = displayLeadForGroup(sorted, lead);
+  const actorByTelegramUserId = actorLabelsByTelegramUserId(sorted);
+  const actorLabels = uniqueStrings(
+    sorted.map((event) =>
+      event.source === 'telegram'
+        ? (telegramSourceActorLabel(event) ??
+          (displayMeta(metaObject(event.sourceMetadata), 'tg_user_id')
+            ? actorByTelegramUserId.get(
+                displayMeta(metaObject(event.sourceMetadata), 'tg_user_id') ?? '',
+              )
+            : null) ??
+          authorName(event, authorMap))
+        : actorLabel(event, authorMap),
+    ),
+  );
+  const contextLabels = uniqueStrings(sorted.map((event) => contextLabel(event, timezone)));
+  const sourceLabels = uniqueStrings(sorted.map((event) => SOURCE_LABEL[event.source]));
+  const summary =
+    sorted.length === 1
+      ? summaryForEvent(lead, timezone)
+      : sorted
+          .map((event) => summaryForEvent(event, timezone))
+          .slice(0, 3)
+          .join(' / ');
+  const kind = momentKindForGroup(sorted);
+  const eventClass = classifyCapturedEvent({
+    source: displayLead.source,
+    metadata: displayLead.sourceMetadata,
+  });
+  const title = titleForGroup(sorted, displayLead, timezone);
+  const subtitle = subtitleForGroup(sorted, displayLead, actorLabels, contextLabels);
+  const preview = previewForGroup(sorted, timezone);
+  const sourceFamilies = uniqueStrings(sorted.map((event) => event.source)) as TEvent['source'][];
+  return {
+    id: `moment:${key}`,
+    version: 'timeline_moment.v1' as const,
+    anchorId: timelineMomentAnchorId(`moment:${key}`),
+    ...(groupingMode === 'moments' && (key.startsWith('notice:') || key.startsWith('workflow-run:'))
+      ? {
+          legacyIds: [
+            ...new Set(
+              sorted
+                .flatMap((event) => [
+                  legacyMomentId(event, timezone),
+                  ...calendarNoticeAliases(event),
+                ])
+                .filter((id): id is string => Boolean(id)),
+            ),
+          ],
+        }
+      : {}),
+    kind,
+    dateKey: dateKey(lead.occurredAt, timezone),
+    dateLabel: formatDateSection(lead.occurredAt, now, timezone),
+    timeLabel: timeLabel(sorted, timezone),
+    source: displayLead.source,
+    sourceLabel: sourceLabelForEvent(displayLead),
+    sourceIcon: SOURCE_ICON[displayLead.source],
+    eventClass,
+    visualWeight: visualWeightForEventClass(eventClass, groupingMode),
+    actorLabel: actorLabelForGroup(displayLead, sorted, authorMap),
+    contextLabel: contextLabel(displayLead, timezone),
+    title,
+    subtitle,
+    preview,
+    confidence: 'deterministic' as const,
+    grouping: {
+      strategy: timelineGroupingStrategy(displayLead),
+      key,
+      sourceFamilies,
+    },
+    evidenceSummary: {
+      rawEventCount: sorted.length,
+      sourceLabels,
+      actorLabels,
+      contextLabels,
+      timeRange: timeLabel(sorted, timezone),
+    },
+    summary: clipped(summary),
+    rawEvents: sorted,
+    impactItems: dedupeImpact(
+      sorted.flatMap((event) => [
+        ...(hydrated[event.id] ?? []),
+        ...impactItemsForEvent(event, {
+          includeVisibilityScopedMetadata: !hasAuthoritativeHydration,
+          timezone,
+        }),
+      ]),
+    ),
+    artifactClusters: dedupeArtifactClusters(
+      sorted
+        .map((event) => artifactClustersByEventId[event.id])
+        .filter((cluster): cluster is TArtifactCluster => Boolean(cluster)),
+    ),
+  };
 }
 
 export function filterTimelineMomentsByImpact<TMoment extends TimelineMoment>(

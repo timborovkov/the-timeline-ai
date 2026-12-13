@@ -1,0 +1,292 @@
+// Real SQL: the raw_events trigger, per-audience partitioning and the keyset read path.
+import { type Db, rawEvents, timelineMoments, userPins } from '@timeline/db';
+import { expect } from '@timeline/test-support';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'bun:test';
+import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/pglite';
+
+import { withTeam } from '#src/team-scope.js';
+import { createResettablePGliteTestDb, type ResettablePGliteTestDb } from '#src/test/pglite.js';
+import {
+  materializeTeamTimelineMoments,
+  queueTeamTimelineMomentRebuild,
+} from '#src/timeline-moments/materialize.js';
+
+const TEAM = '11111111-1111-4111-8111-111111111111';
+const OWNER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const MEMBER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+let testDb: ResettablePGliteTestDb;
+let db: Db;
+
+beforeAll(async () => {
+  testDb = await createResettablePGliteTestDb(async (pg) => {
+    await pg.exec(`
+      INSERT INTO teams(id, slug, name) VALUES ('${TEAM}', 'moments', 'Moments');
+      INSERT INTO users(id, email, name) VALUES
+        ('${OWNER}', 'owner@example.test', 'Owner'),
+        ('${MEMBER}', 'member@example.test', 'Member');
+      INSERT INTO team_members(team_id, user_id, role) VALUES
+        ('${TEAM}', '${OWNER}', 'owner'),
+        ('${TEAM}', '${MEMBER}', 'member');
+      INSERT INTO team_calendar_settings(team_id, default_timezone) VALUES ('${TEAM}', 'UTC');
+    `);
+  });
+  db = drizzle(testDb.pg) as unknown as Db;
+});
+afterAll(async () => {
+  await testDb.close();
+});
+beforeEach(async () => {
+  await testDb.reset();
+});
+
+const base = Date.parse('2026-06-25T09:00:00.000Z');
+const minutes = (value: number) => new Date(base + value * 60_000);
+
+type EventInput = Partial<typeof rawEvents.$inferInsert>;
+
+async function insert(events: EventInput[]): Promise<string[]> {
+  const rows = await db
+    .insert(rawEvents)
+    .values(
+      events.map((event) => ({
+        teamId: TEAM,
+        authorUserId: OWNER,
+        source: 'telegram' as const,
+        contentText: 'message',
+        sourceMetadata: {},
+        ...event,
+      })),
+    )
+    .returning({ id: rawEvents.id });
+  return rows.map((row) => row.id);
+}
+
+function telegram(at: Date, text: string, extra: EventInput = {}): EventInput {
+  return {
+    source: 'telegram',
+    occurredAt: at,
+    contentText: text,
+    sourceMetadata: { tg_chat_id: '-100', tg_chat_title: 'Founders', tg_sender_name: 'Ada' },
+    ...extra,
+  };
+}
+
+function workflowRun(id: number, at: Date, conclusion: string, prs: number[] = []): EventInput {
+  return {
+    source: 'integration',
+    occurredAt: at,
+    contentText: `GitHub workflow "CI" #${String(id)} attempt 1 on acme/app ${conclusion}`,
+    sourceMetadata: {
+      provider: 'github',
+      event_type: `workflow_run.${conclusion}`,
+      external_object_id: `acme/app#workflow_run:${String(id)}`,
+      dedup_key: `github:workflow_run:${String(id)}:${conclusion}:1`,
+      github: {
+        type: 'workflow_run',
+        repo: 'acme/app',
+        workflow_name: id === 1 ? 'Nightly E2E' : 'CI',
+        conclusion,
+        status: 'completed',
+        head_branch: 'main',
+        pull_requests: prs,
+      },
+    },
+  };
+}
+
+async function drain(): Promise<void> {
+  for (;;) {
+    const result = await materializeTeamTimelineMoments(db, TEAM, { wait: true });
+    if (!result.remaining) return;
+  }
+}
+
+async function moments(userId = OWNER) {
+  const page = await withTeam(db, TEAM, userId).timeline.listMomentsPage({ limit: 100 });
+  return page.items;
+}
+
+describe('materialized timeline moments', () => {
+  it('splits chat sessions on a 10-minute pause and caps a non-stop chat', async () => {
+    await insert([
+      telegram(minutes(0), 'Meeting with client XYZ on Friday?'),
+      telegram(minutes(4), 'Yes, 2pm works'),
+      telegram(minutes(25), 'Unrelated: invoice is out'),
+      // Non-stop chat: one message every 5 minutes for 3 hours.
+      ...Array.from({ length: 37 }, (_, index) =>
+        telegram(minutes(60 + index * 5), `standup ${String(index)}`),
+      ),
+    ]);
+    await drain();
+    const rows = (await moments()).sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+    expect(rows.map((row) => row.eventCount)).toEqual([2, 1, 25, 12]);
+    expect(rows[0]?.deterministicTitle).toContain('Meeting with client XYZ');
+    expect(rows[0]?.deterministicSubtitle).toContain('2 messages');
+  });
+
+  it('joins an out-of-order message into the open session and merges a bridged gap', async () => {
+    await insert([telegram(minutes(0), 'first'), telegram(minutes(16), 'third')]);
+    await drain();
+    expect(await moments()).toHaveLength(2);
+    await insert([telegram(minutes(8), 'second, delivered late')]);
+    await drain();
+    const rows = await moments();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.eventCount).toBe(3);
+  });
+
+  it('groups a Slack thread per day and unthreaded Slack into sessions', async () => {
+    const slack = (at: Date, meta: Record<string, unknown>): EventInput => ({
+      source: 'slack',
+      occurredAt: at,
+      contentText: 'slack message',
+      sourceMetadata: { slack_channel_id: 'C1', slack_channel_name: 'eng', ...meta },
+    });
+    await insert([
+      slack(minutes(0), { slack_message_ts: '100.1' }),
+      slack(minutes(3), { slack_message_ts: '100.2' }),
+      slack(minutes(5), { slack_message_ts: '100.3', slack_thread_ts: '50.0' }),
+      slack(minutes(300), { slack_message_ts: '100.4', slack_thread_ts: '50.0' }),
+      slack(minutes(60 * 24 + 5), { slack_message_ts: '100.5', slack_thread_ts: '50.0' }),
+    ]);
+    await drain();
+    const rows = await moments();
+    const threadCounts = rows
+      .filter((row) => row.momentKey.startsWith('slack:thread:'))
+      .map((row) => row.eventCount)
+      .sort();
+    expect(threadCounts).toEqual([1, 2]);
+    expect(rows.find((row) => row.momentKey.startsWith('chat:slack:'))?.eventCount).toBe(2);
+  });
+
+  it('rolls standalone CI into one daily repo moment and PR CI into the PR moment', async () => {
+    await insert([
+      workflowRun(1, minutes(0), 'success'),
+      ...Array.from({ length: 47 }, (_, index) =>
+        workflowRun(10 + index, minutes(index + 1), 'success'),
+      ),
+      workflowRun(80, minutes(50), 'failure'),
+      workflowRun(81, minutes(51), 'failure'),
+      workflowRun(90, minutes(52), 'success', [42]),
+      {
+        source: 'integration',
+        occurredAt: minutes(53),
+        contentText: 'GitHub PR acme/app#42 — Auth fix',
+        sourceMetadata: {
+          provider: 'github',
+          event_type: 'pr.merged',
+          external_object_id: 'acme/app#42',
+          github: { type: 'pull_request', repo: 'acme/app', number: 42, title: 'Auth fix' },
+        },
+      },
+      {
+        source: 'integration',
+        occurredAt: minutes(54),
+        contentText: 'Looks good',
+        sourceMetadata: {
+          provider: 'github',
+          event_type: 'pr.review_comment.created',
+          github: {
+            type: 'review_comment',
+            repo: 'acme/app',
+            parent: { type: 'pull_request', number: 42 },
+          },
+        },
+      },
+    ]);
+    await drain();
+    const rows = await moments();
+    const ci = rows.find((row) => row.momentKey.startsWith('github:ci:'));
+    expect(ci?.deterministicTitle).toBe('CI on acme/app: 48 passed, 2 failed');
+    expect(ci?.eventCount).toBe(50);
+    const pr = rows.find((row) => row.momentKey.startsWith('github:pr:'));
+    expect(pr?.deterministicTitle).toBe('PR #42 merged: Auth fix');
+    expect(pr?.eventCount).toBe(3);
+    expect(rows).toHaveLength(2);
+  });
+
+  it('titles a single standalone run by its workflow', async () => {
+    await insert([workflowRun(1, minutes(0), 'success')]);
+    await drain();
+    expect((await moments())[0]?.deterministicTitle).toBe('Nightly E2E passed on acme/app');
+  });
+
+  it('never merges a private message into a team moment, even for an owner', async () => {
+    await insert([
+      telegram(minutes(0), 'team message'),
+      telegram(minutes(1), 'private aside', {
+        authorUserId: MEMBER,
+        visibility: 'private',
+        visibilityOwnerUserId: MEMBER,
+      }),
+    ]);
+    await drain();
+    const ownerView = await moments(OWNER);
+    expect(ownerView).toHaveLength(1);
+    expect(ownerView[0]?.eventCount).toBe(1);
+    expect(ownerView[0]?.deterministicTitle).not.toContain('private');
+    const memberView = await moments(MEMBER);
+    expect(memberView).toHaveLength(2);
+    const privateMoment = memberView.find((row) => row.deterministicTitle.includes('private'));
+    if (!privateMoment) throw new Error('missing private moment');
+    await expect(
+      withTeam(db, TEAM, OWNER).timeline.listMomentEvents(privateMoment.id),
+    ).resolves.toBeNull();
+    const events = await withTeam(db, TEAM, MEMBER).timeline.listMomentEvents(privateMoment.id);
+    expect(events?.map((event) => event.contentText)).toEqual(['private aside']);
+  });
+
+  it('moves an event when its audience changes and drops deleted events', async () => {
+    const [first, second] = await insert([
+      telegram(minutes(0), 'one'),
+      telegram(minutes(1), 'two'),
+    ]);
+    await drain();
+    expect((await moments())[0]?.eventCount).toBe(2);
+    await db
+      .update(rawEvents)
+      .set({ visibility: 'private', visibilityOwnerUserId: MEMBER, authorUserId: MEMBER })
+      .where(eq(rawEvents.id, second ?? ''));
+    await drain();
+    expect((await moments(OWNER)).map((row) => row.eventCount)).toEqual([1]);
+    await db.delete(rawEvents).where(eq(rawEvents.id, first ?? ''));
+    await drain();
+    expect(await moments(OWNER)).toHaveLength(0);
+  });
+
+  it('rebuilds idempotently and keeps legacy moment ids resolvable for pins', async () => {
+    await insert([telegram(minutes(0), 'hello'), telegram(minutes(2), 'again')]);
+    await drain();
+    const before = await db.select().from(timelineMoments);
+    let afterId: string | null = null;
+    for (;;) {
+      const page = await queueTeamTimelineMomentRebuild(db, TEAM, { afterId, limit: 1 });
+      afterId = page.lastId;
+      if (page.done) break;
+    }
+    await drain();
+    const after = await db.select().from(timelineMoments);
+    expect(after.map((row) => [row.id, row.momentKey, row.eventCount])).toEqual(
+      before.map((row) => [row.id, row.momentKey, row.eventCount]),
+    );
+
+    // A pin stored under the pre-materialization 15-minute bucket id still resolves.
+    const legacyId = 'moment:telegram:-100:2026-06-25:09:00';
+    expect(after[0]?.legacyKeys).toContain(legacyId);
+    await db.insert(userPins).values({
+      teamId: TEAM,
+      userId: OWNER,
+      targetKind: 'timeline_moment',
+      targetKey: legacyId,
+      sortKey: 1024n,
+    });
+    const current = `moment:${after[0]?.momentKey ?? ''}`;
+    const pins = withTeam(db, TEAM, OWNER).pins;
+    await expect(pins.isPinnedMany([{ kind: 'timeline_moment', key: current }])).resolves.toEqual({
+      [`timeline_moment:${current}`]: true,
+    });
+    await expect(pins.pruneDeletedTimelineMomentPins()).resolves.toBe(0);
+  });
+});
