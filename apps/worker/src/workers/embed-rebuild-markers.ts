@@ -80,8 +80,8 @@ export async function incompleteRebuilds(
  * Runs one rebuild job's work between its markers. The mark is written first;
  * if it cannot be, the job is deferred instead, so it stays queued (which the
  * gate also counts) until a mark exists. A job that hands its source to a
- * follow-up job (a continuation or restart) leaves the mark for that job to
- * clear; otherwise clearing could remove a mark the follow-up already set.
+ * follow-up job (a continuation or restart), or that will run again before
+ * publishing, leaves the mark for a later run to clear; otherwise clearing could remove a mark the follow-up already set.
  * Clearing is best-effort because a stale mark only holds the gate closed.
  */
 export async function trackRebuild<T>(
@@ -90,6 +90,8 @@ export async function trackRebuild<T>(
   data: queue.EmbedJobData,
   run: (handOff: () => void) => Promise<T>,
   deferUnmarked: () => Promise<T>,
+  /** A result that means the job will run again before publishing. */
+  isPending: (result: T) => boolean = () => false,
 ): Promise<T> {
   const marked = await markRebuildIncomplete(store, collection, data).then(
     () => true,
@@ -100,7 +102,8 @@ export async function trackRebuild<T>(
   const result = await run(() => {
     handOff.done = true;
   });
-  if (!handOff.done) await markRebuildComplete(store, collection, data).catch(() => undefined);
+  if (!handOff.done && !isPending(result))
+    await markRebuildComplete(store, collection, data).catch(() => undefined);
   return result;
 }
 

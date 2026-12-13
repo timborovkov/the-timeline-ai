@@ -494,6 +494,18 @@ export async function processEmbedJob(
 
   const scope = embedding.resolveEmbeddingScope(data);
   const plan = await embedding.buildEmbeddingPlan(deps.db, data, scope);
+  // Removes a withdrawn source's points. A restore that published before the
+  // delete just lost its points, so republish it; a restore that commits
+  // later enqueues its own job, which runs after this delete.
+  const withdraw = async (
+    client: qdrant.QdrantClient,
+    target: { scope: qdrant.PointScope; sourceId: string; model: string },
+  ): Promise<'source_withdrawn' | 'restored_during_withdrawal'> => {
+    await client.deletePointsForSource({ teamId: data.teamId, ...target });
+    if (!(await currentEmbeddingPlan(deps.db, data, scope))) return 'source_withdrawn';
+    await (io.enqueueEmbedJob ?? queue.enqueueEmbedJob)(restartJob(data));
+    return 'restored_during_withdrawal';
+  };
   if (!plan) {
     // No-op (e.g. object_change with empty summary, or doc-chunk whose parent
     // document was soft-deleted between enqueue and process). A deleted
@@ -502,22 +514,15 @@ export async function processEmbedJob(
     const withdrawnId = withdrawnSourceId(data, scope);
     if (withdrawnId) {
       const getQdrantClient = io.getQdrantClient ?? qdrant.getQdrantClient;
-      await getQdrantClient(
+      const client = getQdrantClient(
         data.targetCollection ? { collection: data.targetCollection, requireExisting: true } : {},
-      ).deletePointsForSource({
-        teamId: data.teamId,
+      );
+      const reason = await withdraw(client, {
         scope,
         sourceId: withdrawnId,
         model: embeddingModel(data),
       });
-      // A restore that committed before this delete has already published;
-      // the delete just removed it. Republish. A later restore enqueues its
-      // own job, which runs after this delete.
-      if (await currentEmbeddingPlan(deps.db, data, scope)) {
-        await (io.enqueueEmbedJob ?? queue.enqueueEmbedJob)(restartJob(data));
-        return { skipped: true, reason: 'restored_during_withdrawal' };
-      }
-      return { skipped: true, reason: 'source_withdrawn' };
+      return { skipped: true, reason };
     }
     return { skipped: true };
   }
@@ -626,12 +631,7 @@ export async function processEmbedJob(
     if (latest) {
       await (io.enqueueEmbedJob ?? queue.enqueueEmbedJob)(restartJob(data));
     } else {
-      await client.deletePointsForSource({
-        teamId: data.teamId,
-        scope: plan.scope,
-        sourceId: plan.sourceId,
-        model,
-      });
+      await withdraw(client, { scope: plan.scope, sourceId: plan.sourceId, model });
     }
     return false;
   };
@@ -722,14 +722,17 @@ export async function processEmbedJob(
   // any change that committed earlier is caught here, and a later change runs
   // its own point deletion and re-embed after this write.
   const current = await currentEmbeddingPlan(deps.db, data, scope);
-  if (!current || publicationAudience(current) !== publicationAudience(plan)) {
+  if (!current) {
+    const reason = await withdraw(client, { scope: plan.scope, sourceId: plan.sourceId, model });
+    return { skipped: true, reason };
+  }
+  if (publicationAudience(current) !== publicationAudience(plan)) {
     await client.deletePointsForSource({
       teamId: data.teamId,
       scope: plan.scope,
       sourceId: plan.sourceId,
       model,
     });
-    if (!current) return { skipped: true, reason: 'source_withdrawn' };
     const enqueueEmbedJob = io.enqueueEmbedJob ?? queue.enqueueEmbedJob;
     await enqueueEmbedJob(restartJob(data));
     return {
@@ -825,6 +828,8 @@ export function startEmbedWorker(deps: EmbedWorkerDeps): Worker<queue.EmbedJobDa
         // Deferral keeps the attempt and leaves the job queued, so the
         // cutover gate stays closed until the mark can be written.
         () => context.defer(REBUILD_MARK_RETRY_MS),
+        // A rate-limited job is deferred and runs again before it publishes.
+        integrations.isDelayedIngestResult,
       );
     },
     failure: { tags: embedFailureTags },
