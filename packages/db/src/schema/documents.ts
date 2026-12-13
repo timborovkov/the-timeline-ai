@@ -188,6 +188,9 @@ export const documentVersions = pgTable(
     uniqueIndex('document_versions_doc_version_unq').on(table.documentId, table.version),
     index('document_versions_team_idx').on(table.teamId),
     index('document_versions_status_idx').on(table.processingStatus),
+    index('document_versions_team_source_event_idx')
+      .on(table.teamId, table.sourceEventId)
+      .where(sql`${table.sourceEventId} IS NOT NULL`),
   ],
 );
 

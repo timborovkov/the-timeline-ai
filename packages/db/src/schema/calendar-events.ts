@@ -92,6 +92,12 @@ export const calendarEvents = pgTable(
     index('calendar_events_team_parent_idx')
       .on(table.teamId, table.recurringParentId)
       .where(sql`${table.recurringParentId} IS NOT NULL`),
+    index('calendar_events_team_scheduled_raw_event_idx')
+      .on(table.teamId, table.scheduledRawEventId)
+      .where(sql`${table.scheduledRawEventId} IS NOT NULL`),
+    index('calendar_events_team_start_at_raw_event_idx')
+      .on(table.teamId, table.startAtRawEventId)
+      .where(sql`${table.startAtRawEventId} IS NOT NULL`),
     uniqueIndex('calendar_events_external_unq')
       .on(table.teamId, table.externalCalendarId, table.externalEventId)
       .where(sql`${table.externalEventId} IS NOT NULL`),

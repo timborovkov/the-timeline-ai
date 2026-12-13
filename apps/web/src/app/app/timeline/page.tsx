@@ -279,10 +279,6 @@ function TimelineBrowserSection({
           mode,
           moments,
           pinnedMomentIds,
-          rawEventsById:
-            mode === 'moments'
-              ? Object.fromEntries(events.map((eventItem) => [eventItem.id, eventItem]))
-              : {},
           items: events,
           nextCursor,
           authors: Object.fromEntries(userRows.map((row) => [row.id, row])),
@@ -565,6 +561,31 @@ function TimelineDateField({
   );
 }
 
+async function presignTimelineAudio(
+  audioEvents: { id: string; contentAudioUrl: string | null }[],
+): Promise<Map<string, string>> {
+  const audioUrlMap = new Map<string, string>();
+  if (audioEvents.length === 0) return audioUrlMap;
+  try {
+    const s3 = getS3PresignClient();
+    const bucket = getAudioBucket();
+    const pairs = await Promise.all(
+      audioEvents.map(async (e) => {
+        try {
+          const url = await getSignedGetObjectUrl(s3, bucket, e.contentAudioUrl ?? '', 3600);
+          return [e.id, url] as const;
+        } catch {
+          return [e.id, ''] as const;
+        }
+      }),
+    );
+    for (const [id, url] of pairs) if (url) audioUrlMap.set(id, url);
+  } catch (err) {
+    console.error('[timeline] audio playback unavailable; S3 is not configured', err);
+  }
+  return audioUrlMap;
+}
+
 async function loadTimelinePage({ searchParams }: Props) {
   const { session, active } = await requirePageScope();
 
@@ -578,9 +599,11 @@ async function loadTimelinePage({ searchParams }: Props) {
   }
 
   const scope = withTeam(db, active.teamId, session.user.id);
-  const role = await scope.requireMembership();
+  const [role, calendarSettings] = await Promise.all([
+    scope.requireMembership(),
+    scope.calendar.getCalendarSettings(),
+  ]);
   const isAdmin = role === 'owner' || role === 'admin';
-  const calendarSettings = await scope.calendar.getCalendarSettings();
   const timezone = calendarSettings.defaultTimezone;
 
   const authorFilters = parseUuids(sp.author);
@@ -659,40 +682,19 @@ async function loadTimelinePage({ searchParams }: Props) {
       ...members.map((m) => m.userId),
     ]),
   );
-  const userRows =
+  const audioEvents = events.filter((e) => e.contentAudioUrl);
+  const [userRows, audioUrlMap, capturedFiles, artifactClusters] = await Promise.all([
     userIds.length > 0
-      ? await db
+      ? db
           .select({ id: users.id, name: users.name, email: users.email })
           .from(users)
           .where(inArray(users.id, userIds))
-      : [];
-  const userMap = new Map(userRows.map((m) => [m.id, m] as const));
-
-  const audioEvents = events.filter((e) => e.contentAudioUrl);
-  const audioUrlMap = new Map<string, string>();
-  if (audioEvents.length > 0) {
-    try {
-      const s3 = getS3PresignClient();
-      const bucket = getAudioBucket();
-      const pairs = await Promise.all(
-        audioEvents.map(async (e) => {
-          try {
-            const url = await getSignedGetObjectUrl(s3, bucket, e.contentAudioUrl ?? '', 3600);
-            return [e.id, url] as const;
-          } catch {
-            return [e.id, ''] as const;
-          }
-        }),
-      );
-      for (const [id, url] of pairs) if (url) audioUrlMap.set(id, url);
-    } catch (err) {
-      console.error('[timeline] audio playback unavailable; S3 is not configured', err);
-    }
-  }
-  const [capturedFiles, artifactClusters] = await Promise.all([
+      : Promise.resolve([]),
+    presignTimelineAudio(audioEvents),
     listTimelineCapturedFilesByEventId(scope, eventIds),
     scope.timeline.listArtifactClusters(eventIds),
   ]);
+  const userMap = new Map(userRows.map((m) => [m.id, m] as const));
 
   const hasPanelFilters =
     authorFilters.length > 0 ||
@@ -729,9 +731,12 @@ async function loadTimelinePage({ searchParams }: Props) {
           )
         ).map(toTimelineMomentDto)
       : [];
-  const momentPinState = await scope.pins.isPinnedMany(
-    initialMoments.map((moment) => ({ kind: 'timeline_moment' as const, key: moment.id })),
-  );
+  const momentPinState: Record<string, boolean> =
+    initialMoments.length > 0
+      ? await scope.pins.isPinnedMany(
+          initialMoments.map((moment) => ({ kind: 'timeline_moment' as const, key: moment.id })),
+        )
+      : {};
   const pinnedMomentIds = initialMoments.flatMap((moment) =>
     momentPinState[`timeline_moment:${moment.id}`] ? [moment.id] : [],
   );
