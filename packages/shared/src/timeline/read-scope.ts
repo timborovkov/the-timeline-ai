@@ -10,6 +10,7 @@ import {
 } from '@timeline/db';
 import { and, desc, eq, gte, inArray, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
 
+import { cachedJson, cacheKey } from '#src/cache.js';
 import { decodeCursor, encodeCursor, pageWindow } from '#src/pagination.js';
 import { likePattern } from '#src/sql-like.js';
 import type {
@@ -26,6 +27,7 @@ import { rawEventIsActive, rawEventVisibleToUser } from '#src/visibility.js';
 import { obsoleteWebsiteEventIds } from '#src/websites/retrieval.js';
 
 const RECENT_SOURCE_FACET_EVENT_LIMIT = 2_000;
+const SOURCE_FACET_CACHE_TTL_SECONDS = 60;
 
 interface TimelineReadScopeDeps {
   db: Db;
@@ -46,6 +48,12 @@ export function createTimelineReadScope({
 }: TimelineReadScopeDeps) {
   const visibilityFilter = rawEventVisibleToUser(userId);
   const activeRawEventFilter = rawEventIsActive();
+
+  // Row-value comparison seeks `raw_events_team_occurred_id_idx` directly;
+  // matches the `(occurred_at DESC, id DESC)` page order.
+  function rawEventKeysetBefore(cursor: { at: string; id: string }): SQL {
+    return sql`(${rawEvents.occurredAt}, ${rawEvents.id}) < (${new Date(cursor.at).toISOString()}::timestamptz, ${cursor.id}::uuid)`;
+  }
 
   async function getEventsByIdsImpl(ids: string[]) {
     if (ids.length === 0) return [];
@@ -221,15 +229,7 @@ export function createTimelineReadScope({
     if (originCondition) conditions.push(originCondition);
     const cursor = decodeCursor(filters.cursor);
     if (filters.cursor && !cursor) throw new Error('Invalid cursor');
-    if (cursor) {
-      const cursorDate = new Date(cursor.at);
-      conditions.push(
-        or(
-          lt(rawEvents.occurredAt, cursorDate),
-          and(eq(rawEvents.occurredAt, cursorDate), lt(rawEvents.id, cursor.id)),
-        ),
-      );
-    }
+    if (cursor) conditions.push(rawEventKeysetBefore(cursor));
     return db
       .select()
       .from(rawEvents)
@@ -256,15 +256,7 @@ export function createTimelineReadScope({
     ];
     const cursor = decodeCursor(filters.cursor);
     if (filters.cursor && !cursor) throw new Error('Invalid cursor');
-    if (cursor) {
-      const cursorDate = new Date(cursor.at);
-      conditions.push(
-        or(
-          lt(rawEvents.occurredAt, cursorDate),
-          and(eq(rawEvents.occurredAt, cursorDate), lt(rawEvents.id, cursor.id)),
-        ),
-      );
-    }
+    if (cursor) conditions.push(rawEventKeysetBefore(cursor));
     return db
       .select()
       .from(rawEvents)
@@ -403,6 +395,15 @@ export function createTimelineReadScope({
 
   async function listSourceFacets(): Promise<TimelineSourceFacet[]> {
     await ensureMember();
+    // Facets depend on per-viewer visibility, so the key carries the user.
+    return cachedJson(
+      cacheKey(['timeline-source-facets', teamId, userId]),
+      SOURCE_FACET_CACHE_TTL_SECONDS,
+      loadSourceFacets,
+    );
+  }
+
+  async function loadSourceFacets(): Promise<TimelineSourceFacet[]> {
     const facets = new Map<string, TimelineSourceFacet>();
     function add(key: string, facet: TimelineSourceFacet, replaceLabel = true): void {
       const current = facets.get(key);
@@ -434,6 +435,37 @@ export function createTimelineReadScope({
     >`${rawEvents.sourceMetadata} ->> 'slack_channel_name'`;
     const telegramChatId = sql<string | null>`${rawEvents.sourceMetadata} ->> 'tg_chat_id'`;
     const telegramChatTitle = sql<string | null>`${rawEvents.sourceMetadata} ->> 'tg_chat_title'`;
+    // Aggregate the recent-event window in SQL: one row per distinct facet
+    // shape instead of up to RECENT_SOURCE_FACET_EVENT_LIMIT raw rows.
+    const recentFacetEvents = db
+      .select({
+        source: rawEvents.source,
+        provider: provider.as('provider'),
+        mondayBoardId: mondayBoardId.as('monday_board_id'),
+        mondayBoardName: mondayBoardName.as('monday_board_name'),
+        githubRepo: githubRepo.as('github_repo'),
+        slackWorkspaceId: slackWorkspaceId.as('slack_workspace_id'),
+        slackChannelId: slackChannelId.as('slack_channel_id'),
+        slackChannelName: slackChannelName.as('slack_channel_name'),
+        telegramChatId: telegramChatId.as('tg_chat_id'),
+        telegramChatTitle: telegramChatTitle.as('tg_chat_title'),
+        recency:
+          sql<number>`row_number() OVER (ORDER BY ${rawEvents.occurredAt} DESC, ${rawEvents.id} DESC)`.as(
+            'recency',
+          ),
+      })
+      .from(rawEvents)
+      .where(
+        and(
+          eq(rawEvents.teamId, teamId),
+          visibilityFilter,
+          activeRawEventFilter,
+          inArray(rawEvents.source, ['integration', 'slack', 'telegram']),
+        ),
+      )
+      .orderBy(desc(rawEvents.occurredAt), desc(rawEvents.id))
+      .limit(RECENT_SOURCE_FACET_EVENT_LIMIT)
+      .as('recent_facet_events');
     const sourceFacetRows = await Promise.all([
       db
         .select({
@@ -497,28 +529,34 @@ export function createTimelineReadScope({
         ),
       db
         .select({
-          source: rawEvents.source,
-          provider,
-          mondayBoardId,
-          mondayBoardName,
-          githubRepo,
-          slackWorkspaceId,
-          slackChannelId,
-          slackChannelName,
-          telegramChatId,
-          telegramChatTitle,
+          source: recentFacetEvents.source,
+          provider: recentFacetEvents.provider,
+          mondayBoardId: recentFacetEvents.mondayBoardId,
+          mondayBoardName: recentFacetEvents.mondayBoardName,
+          githubRepo: recentFacetEvents.githubRepo,
+          slackWorkspaceId: recentFacetEvents.slackWorkspaceId,
+          slackChannelId: recentFacetEvents.slackChannelId,
+          slackChannelName: recentFacetEvents.slackChannelName,
+          telegramChatId: recentFacetEvents.telegramChatId,
+          telegramChatTitle: recentFacetEvents.telegramChatTitle,
+          eventCount: sql<number>`count(*)::int`.mapWith(Number),
         })
-        .from(rawEvents)
-        .where(
-          and(
-            eq(rawEvents.teamId, teamId),
-            visibilityFilter,
-            activeRawEventFilter,
-            inArray(rawEvents.source, ['integration', 'slack', 'telegram']),
-          ),
+        .from(recentFacetEvents)
+        .groupBy(
+          recentFacetEvents.source,
+          recentFacetEvents.provider,
+          recentFacetEvents.mondayBoardId,
+          recentFacetEvents.mondayBoardName,
+          recentFacetEvents.githubRepo,
+          recentFacetEvents.slackWorkspaceId,
+          recentFacetEvents.slackChannelId,
+          recentFacetEvents.slackChannelName,
+          recentFacetEvents.telegramChatId,
+          recentFacetEvents.telegramChatTitle,
         )
-        .orderBy(desc(rawEvents.occurredAt), desc(rawEvents.id))
-        .limit(RECENT_SOURCE_FACET_EVENT_LIMIT),
+        // Groups in the order their most recent event appeared, so the first
+        // display label seen per facet is still the newest one.
+        .orderBy(sql`min(${recentFacetEvents.recency})`),
     ]);
     const [integrationRows, githubOrgExpansions, telegramBindings, slackBindings, recentEvents] =
       sourceFacetRows;
@@ -594,7 +632,11 @@ export function createTimelineReadScope({
     const eventLabelsSeen = new Set<string>();
     for (const row of recentEvents) {
       addTimelineSourceFacetFromEvent((key, facet, hasDisplayLabel) => {
-        add(key, facet, hasDisplayLabel && !eventLabelsSeen.has(key));
+        add(
+          key,
+          { ...facet, eventCount: row.eventCount },
+          hasDisplayLabel && !eventLabelsSeen.has(key),
+        );
         if (hasDisplayLabel) eventLabelsSeen.add(key);
       }, row);
     }

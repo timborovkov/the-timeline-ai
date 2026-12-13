@@ -130,15 +130,14 @@ export async function listTimelineImpactItems(
   const documentVisibility = documentVisibleToUser(userId);
   const calendarVisibility = calendarEventDetailsVisibleToUser(userId);
   const outputVisibility = flooredVisibilityVisibleToUser(reconciliationOutputs, userId);
-  const sourceRefIdList = sql.join(
+  // Matches the `reconciliation_outputs_source_raw_event_ids_idx` GIN
+  // expression exactly; the JSONPath stays inline so the planner can use it.
+  // Lax JSONPath may over-match nested shapes; `sourceRefRawEventIds` below
+  // keeps the exact per-ref semantics.
+  const outputCitesRequestedRawEvent = sql`jsonb_path_query_array(${reconciliationOutputs.sourceRefs}, '$[*].rawEventId') ?| ARRAY[${sql.join(
     ids.map((id) => sql`${id}`),
     sql`, `,
-  );
-  const outputCitesRequestedRawEvent = sql`EXISTS (
-    SELECT 1
-    FROM jsonb_array_elements(${reconciliationOutputs.sourceRefs}) AS source_ref
-    WHERE source_ref ->> 'rawEventId' IN (${sourceRefIdList})
-  )`;
+  )}]::text[]`;
 
   const [suggestionRows, documentRows, calendarRows, outputRows] = await Promise.all([
     db
