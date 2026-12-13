@@ -575,6 +575,37 @@ describe('retrieveWorkspaceContext', () => {
     expect(result.boards).toEqual([]);
   });
 
+  it('does not pick an object when a long question also names another object late', async () => {
+    const scope = makeScope();
+    const candidate = (id: string, canonicalName: string) => ({
+      id,
+      type: 'project',
+      canonicalName,
+      aliases: [],
+      status: 'active',
+      stage: null,
+      dueAt: null,
+    });
+    const byName = new Map([
+      ['northstar', candidate(OBJECT_ID, 'Northstar')],
+      ['polaris', candidate('12345678-1234-4234-8234-123456789012', 'Polaris')],
+    ]);
+    scope.objects.searchObjects = vi
+      .fn()
+      .mockImplementation(({ query }: { query: string }) =>
+        Promise.resolve(byName.has(query.toLowerCase()) ? [byName.get(query.toLowerCase())] : []),
+      );
+
+    const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
+      query:
+        'Northstar shipping dates slipped again because design review feedback arrived late, blocking Polaris rollout',
+    });
+
+    expect(scope.objects.getObject).not.toHaveBeenCalled();
+    expect(scope.timeline.searchEvents.mock.calls[0]?.[0]).not.toHaveProperty('entityIds');
+    expect(result.boards).toEqual([]);
+  });
+
   it('reports evidence-pack failures as an incomplete retrieval adapter', async () => {
     const scope = makeScope();
     scope.timeline.getEventsByIds = vi.fn().mockRejectedValue(new Error('private pack failure'));

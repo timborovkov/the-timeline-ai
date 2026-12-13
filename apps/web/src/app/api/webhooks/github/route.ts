@@ -69,59 +69,51 @@ async function loadGithubTargets(
     );
 }
 
-// GitHub sends every hook from a small shared egress pool, so a per-IP bucket
-// lets one busy installation starve every other tenant. Key the bucket by the
-// hook target instead. The header is unsigned: it only chooses a bucket, the
-// signature still gates processing, and a wider per-IP bucket stays as a cap
-// so rotating spoofed target ids cannot bypass the limit.
+// GitHub sends every hook from a small shared egress pool, so a normal per-IP
+// bucket lets one busy installation starve every other tenant. Before the
+// signature is checked only a wide per-IP cap applies; the per-repository
+// bucket is spent only by deliveries whose signed payload names that
+// repository, so neither unsigned headers nor rejected requests can drain it.
 const GITHUB_SHARED_IP_MULTIPLIER = 20;
 
-function hookTargetFromHeaders(headers: Headers): string | null {
-  const id = headers.get('x-github-hook-installation-target-id')?.trim();
-  if (!id || !/^[0-9]{1,20}$/.test(id)) return null;
-  const type = headers.get('x-github-hook-installation-target-type')?.trim() ?? '';
-  return `${/^[a-z_]{1,32}$/.test(type) ? type : 'unknown'}:${id}`;
+async function consumeRateLimit(
+  check: Parameters<typeof rateLimit.checkRateLimit>[0],
+): Promise<Response | null> {
+  const result = await rateLimit.checkRateLimit(check);
+  if (result.ok) return null;
+  // A non-2xx marks the delivery failed in GitHub's log so it can be
+  // redelivered; a 200 would silently drop the event.
+  return NextResponse.json(
+    { ok: false, reason: 'rate_limited' },
+    {
+      status: 429,
+      headers: { 'Retry-After': String(Math.max(1, Math.ceil(result.retryAfterMs / 1000))) },
+    },
+  );
 }
 
-async function githubWebhookRateLimit(headers: Headers): Promise<{ retryAfterMs: number } | null> {
-  const target = hookTargetFromHeaders(headers);
+function githubSharedIpLimit(headers: Headers): Promise<Response | null> {
   const clientIp = email.clientIpFromHeaders(headers);
+  if (!clientIp) return Promise.resolve(null);
   const bucket = rateLimit.RATE_LIMITS.integrationWebhook;
-  const checks: Parameters<typeof rateLimit.checkRateLimit>[0][] = [];
-  if (target) {
-    checks.push({ key: rateLimit.rateLimitKey('integration', 'github_target', target), ...bucket });
-  }
-  if (clientIp) {
-    checks.push({
-      key: rateLimit.rateLimitKey('integration', 'github_ip', clientIp),
-      ...(target
-        ? {
-            capacity: bucket.capacity * GITHUB_SHARED_IP_MULTIPLIER,
-            refillPerSec: bucket.refillPerSec * GITHUB_SHARED_IP_MULTIPLIER,
-          }
-        : bucket),
-    });
-  }
-  for (const check of checks) {
-    const result = await rateLimit.checkRateLimit(check);
-    if (!result.ok) return { retryAfterMs: result.retryAfterMs };
-  }
-  return null;
+  return consumeRateLimit({
+    key: rateLimit.rateLimitKey('integration', 'github_ip', clientIp),
+    capacity: bucket.capacity * GITHUB_SHARED_IP_MULTIPLIER,
+    refillPerSec: bucket.refillPerSec * GITHUB_SHARED_IP_MULTIPLIER,
+  });
+}
+
+function githubRepoLimit(repo: string | null): Promise<Response | null> {
+  if (!repo) return Promise.resolve(null);
+  return consumeRateLimit({
+    key: rateLimit.rateLimitKey('integration', 'github_repo', repo.toLowerCase()),
+    ...rateLimit.RATE_LIMITS.integrationWebhook,
+  });
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const limited = await githubWebhookRateLimit(req.headers);
-  if (limited) {
-    // A non-2xx marks the delivery failed in GitHub's log so it can be
-    // redelivered; a 200 would silently drop the event.
-    return NextResponse.json(
-      { ok: false, reason: 'rate_limited' },
-      {
-        status: 429,
-        headers: { 'Retry-After': String(Math.max(1, Math.ceil(limited.retryAfterMs / 1000))) },
-      },
-    );
-  }
+  const ipLimited = await githubSharedIpLimit(req.headers);
+  if (ipLimited) return ipLimited;
 
   const bodyResult = await readCappedTextBody(req, REQUEST_BODY_LIMITS.integrationWebhook);
   if (bodyResult.tooLarge) return payloadTooLargeResponse();
@@ -160,6 +152,8 @@ export async function POST(req: Request): Promise<Response> {
   const deliveryId = req.headers.get('x-github-delivery');
   const hookId = req.headers.get('x-github-hook-id');
   const repo = repoFromPayload(payload);
+  const repoLimited = await githubRepoLimit(repo);
+  if (repoLimited) return repoLimited;
   const targets = await loadGithubTargets(repo);
 
   let deliveryRowId: string;
