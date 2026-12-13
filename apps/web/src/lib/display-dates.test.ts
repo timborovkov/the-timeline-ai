@@ -4,6 +4,7 @@ import { describe, it } from 'bun:test';
 import {
   displayText,
   formatDisplayDate,
+  formatDisplayDateParts,
   formatDisplayDateTime,
   formatDisplayTime,
   formatRelativeAge,
@@ -14,6 +15,7 @@ import {
   formatDisplayPercent,
   resolveRegionalFormat,
 } from '@/lib/regional-format';
+import { DEFAULT_TIMEZONE } from '@/lib/timezones';
 const RAW_ISO_INSTANT = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/;
 
 describe('displayText', () => {
@@ -125,6 +127,49 @@ describe('formatDisplayDateTime', () => {
       );
     } finally {
       Object.defineProperty(Date.prototype, 'toLocaleString', descriptor);
+    }
+  });
+});
+
+describe('repeated date formatting', () => {
+  it('matches a freshly built formatter for every zone and locale, including across many calls', () => {
+    const value = new Date('2026-03-29T00:30:00.000Z');
+    const cases = [
+      { timezone: 'Europe/Helsinki', locale: 'fi-FI' },
+      { timezone: 'America/Los_Angeles', locale: 'en-US' },
+      { timezone: 'Asia/Kolkata', locale: 'en-GB' },
+      { timezone: 'Pacific/Chatham', locale: 'de-DE' },
+      { timezone: 'UTC', locale: 'sv-SE' },
+    ];
+    const parts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric' };
+    // Cycle more zones than any cache would hold so evicted entries are rebuilt.
+    const extraZones = Intl.supportedValuesOf('timeZone').slice(0, 150);
+
+    for (let round = 0; round < 2; round += 1) {
+      for (const { timezone, locale } of cases) {
+        expect(formatDisplayDateParts(value, { timezone, locale }, parts)).toBe(
+          new Intl.DateTimeFormat(locale, { ...parts, timeZone: timezone }).format(value),
+        );
+        expect(formatDisplayTime(value, { timezone, locale })).toBe(
+          new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone: timezone }).format(value),
+        );
+      }
+      for (const timezone of extraZones) {
+        expect(formatDisplayDateParts(value, { timezone }, parts)).toBe(
+          new Intl.DateTimeFormat('en-US', { ...parts, timeZone: timezone }).format(value),
+        );
+      }
+    }
+  });
+
+  it('falls back to the default zone and locale for invalid input on every call', () => {
+    const value = new Date('2026-07-01T00:00:00.000Z');
+    const fallback = formatDisplayDateTime(value, { timezone: DEFAULT_TIMEZONE, locale: 'en-US' });
+
+    for (let call = 0; call < 3; call += 1) {
+      expect(formatDisplayDateTime(value, { timezone: 'Not/AZone', locale: 'not a locale!' })).toBe(
+        fallback,
+      );
     }
   });
 });

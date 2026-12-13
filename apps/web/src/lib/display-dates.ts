@@ -1,4 +1,5 @@
 import {
+  cachedDateTimeFormat,
   DEFAULT_DISPLAY_LOCALE,
   validDisplayLocale,
   validDisplayTimezone,
@@ -50,7 +51,7 @@ export function formatDisplayDateParts(
   const date = parseDisplayDate(value);
   if (!date) return String(value);
   const dateOnly = typeof value === 'string' && DATE_ONLY.test(value);
-  return new Intl.DateTimeFormat(validDisplayLocale(options.locale) ?? DEFAULT_DISPLAY_LOCALE, {
+  return cachedDateTimeFormat(validDisplayLocale(options.locale) ?? DEFAULT_DISPLAY_LOCALE, {
     ...parts,
     timeZone: dateOnly ? 'UTC' : (validDisplayTimezone(options.timezone) ?? DEFAULT_TIMEZONE),
   }).format(date);

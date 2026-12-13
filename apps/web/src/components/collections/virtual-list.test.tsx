@@ -138,6 +138,82 @@ describe('VirtualList', () => {
     vi.unstubAllGlobals();
   });
 
+  it('re-measures its offset when preceding content resizes but not when its own rows grow', () => {
+    const root = document.createElement('div');
+    const header = document.createElement('header');
+    const host = document.createElement('div');
+    root.append(header, host);
+    document.body.append(root);
+    let listTop = 100;
+    const rectReads = vi.fn();
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      rectReads();
+      const top = this === root ? 0 : listTop;
+      return {
+        top,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: 0,
+        height: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      };
+    });
+    const observers: { callback: ResizeObserverCallback; targets: Set<Element> }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly entry: { callback: ResizeObserverCallback; targets: Set<Element> };
+        constructor(callback: ResizeObserverCallback) {
+          this.entry = { callback, targets: new Set() };
+          observers.push(this.entry);
+        }
+        observe(target: Element) {
+          this.entry.targets.add(target);
+        }
+        disconnect() {
+          this.entry.targets.clear();
+        }
+      },
+    );
+    const resizeElement = (target: Element) => {
+      act(() => {
+        for (const { callback, targets } of observers) {
+          if (targets.has(target)) callback([], {} as ResizeObserver);
+        }
+      });
+    };
+    const { container } = render(
+      <VirtualList
+        items={['one', 'two']}
+        getItemKey={(item) => item}
+        estimateSize={40}
+        getScrollElement={() => root}
+        offsetWithinScrollElement
+        renderItem={(item) => <p>{item}</p>}
+      />,
+      { container: host },
+    );
+    expect(virtualizerOptions.current?.scrollMargin).toBe(100);
+
+    rectReads.mockClear();
+    const list = container.firstElementChild;
+    if (!list) throw new Error('Expected the list to render.');
+    resizeElement(list);
+    resizeElement(host);
+    expect(rectReads).not.toHaveBeenCalled();
+
+    listTop = 160;
+    resizeElement(header);
+    expect(virtualizerOptions.current?.scrollMargin).toBe(160);
+    root.remove();
+    vi.unstubAllGlobals();
+  });
+
   it('reserves space outside the rendered window without fixing row heights', () => {
     virtualizerOptions.window = [2, 5];
     const { container } = render(

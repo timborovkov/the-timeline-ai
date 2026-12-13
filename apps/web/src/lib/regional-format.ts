@@ -9,13 +9,43 @@ export interface RegionalFormat {
   timezone: string;
 }
 
+// Rows format several dates per render; Intl construction and locale lookup
+// dominate that cost, so keep a small bounded cache of both.
+const INTL_CACHE_LIMIT = 100;
+const localeCache = new Map<string, string | undefined>();
+const dateTimeFormatCache = new Map<string, Intl.DateTimeFormat>();
+
+function remember<V>(cache: Map<string, V>, key: string, value: V): V {
+  if (cache.size >= INTL_CACHE_LIMIT) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) cache.delete(oldest.value);
+  }
+  cache.set(key, value);
+  return value;
+}
+
 export function validDisplayLocale(value?: string): string | undefined {
   if (!value || value.length > 80) return undefined;
+  if (localeCache.has(value)) return localeCache.get(value);
+  let locale: string | undefined;
   try {
-    return Intl.DateTimeFormat.supportedLocalesOf(value)[0];
+    locale = Intl.DateTimeFormat.supportedLocalesOf(value)[0];
   } catch {
-    return undefined;
+    locale = undefined;
   }
+  return remember(localeCache, value, locale);
+}
+
+/** Shared `Intl.DateTimeFormat` for a resolved locale and option set. */
+export function cachedDateTimeFormat(
+  locale: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const key = `${locale}\u0000${JSON.stringify(options)}`;
+  return (
+    dateTimeFormatCache.get(key) ??
+    remember(dateTimeFormatCache, key, new Intl.DateTimeFormat(locale, options))
+  );
 }
 
 export function validDisplayTimezone(value?: string): string | undefined {

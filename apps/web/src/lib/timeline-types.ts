@@ -19,7 +19,6 @@ export interface TimelinePage {
   mode?: 'moments' | 'events';
   moments?: WebTimelineMomentDto[];
   pinnedMomentIds?: string[];
-  rawEventsById?: Record<string, TimelineEvent>;
   diagnostics?: {
     mode: 'moments' | 'events';
     scannedPageCount: number;
