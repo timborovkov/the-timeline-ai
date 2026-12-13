@@ -3656,6 +3656,36 @@ describe('event audience changes and derived indexes', () => {
     expect(ownerFacets.map((facet) => facet.label)).toContain('#narrowing');
   });
 
+  it('drops every viewer’s cached source facets when an integration turns private', async () => {
+    testCache.enabled = true;
+    testCache.store.clear();
+    const integrationId = '00000000-0000-4000-8000-000000000321';
+    await db.insert(integrations).values({
+      id: integrationId,
+      teamId: TEAM_A,
+      connectedByUserId: USER_A,
+      provider: 'monday',
+      displayName: 'Narrowing Monday',
+      externalAccountId: 'narrowing-monday',
+      visibilityDefault: 'team',
+    });
+    await db.insert(integrationSelections).values({
+      integrationId,
+      selectionKind: 'monday.board',
+      externalId: 'narrowing-board',
+      externalLabel: 'Narrowing board',
+    });
+    const teammate = () => withTeam(db as never, TEAM_A, USER_B).timeline.listSourceFacets();
+    expect((await teammate()).map((facet) => facet.label)).toContain('Narrowing board');
+
+    await withTeam(db as never, TEAM_A, USER_A).integrations.setIntegrationVisibilityDefault(
+      integrationId,
+      'private',
+    );
+
+    expect((await teammate()).map((facet) => facet.label)).not.toContain('Narrowing board');
+  });
+
   it('keeps an indexed event recoverable when its re-embed cannot be queued', async () => {
     const enqueueRawEventEmbed = vi.fn().mockRejectedValue(new Error('redis down'));
     const owner = withTeam(db as never, TEAM_A, USER_A, { enqueueRawEventEmbed });

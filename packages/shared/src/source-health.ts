@@ -66,7 +66,9 @@ export function createSourceHealthScope(
   const chunkReceipt = receipt('doc_chunk', documentChunks.id, documentChunks.createdAt);
   const complete = sql`${sourceIndexReceipts.sourceId} IS NOT NULL`;
   const rawIndexed = sql`coalesce(${rawEvents.sourceMetadata}->>'embedded_at', '') >= coalesce(${rawEvents.sourceMetadata}->>'visibility_changed_at', '') AND ${rawEvents.sourceMetadata} ? 'embedded_at' AND ${rawEvents.sourceMetadata}->>'embedding_model' = ${TIMELINE_MODELS.embedding.id}`;
-  const rawEligible = sql`nullif(trim(${rawEvents.contentText}), '') IS NOT NULL`;
+  // Repair enqueues embeds directly, so rows still awaiting accepted-source
+  // admission stay out: paid enrichment requires that admission first.
+  const rawEligible = sql`nullif(trim(${rawEvents.contentText}), '') IS NOT NULL AND coalesce(${rawEvents.sourceMetadata}->>'billing_enrichment_deferred', '') <> 'true'`;
   const providerKey = sql<string>`coalesce(nullif(${rawEvents.sourceMetadata}->>'integration_id', ''), ${rawEvents.source}::text)`;
   const totals = (indexed: SQL) => ({
     total: sql<number>`count(*)::int`,

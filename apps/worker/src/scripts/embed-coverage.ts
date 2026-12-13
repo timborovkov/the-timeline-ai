@@ -78,6 +78,9 @@ interface KindReport {
 
 async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, number>> {
   const db = getDb();
+  // Rows awaiting accepted-source admission are intentionally unindexed and
+  // `reembed` skips them too, so counting them would report permanent drift.
+  const billingAdmitted = sql`COALESCE(${rawEvents.sourceMetadata} ->> 'billing_enrichment_deferred', '') <> 'true'`;
   // entities backs both `object` and `entity` source kinds — same row, two
   // point types. One query feeds both counts.
   const [
@@ -94,7 +97,7 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
     db
       .select({ n: count() })
       .from(rawEvents)
-      .where(and(eq(rawEvents.teamId, teamId), isNotNull(rawEvents.contentText))),
+      .where(and(eq(rawEvents.teamId, teamId), isNotNull(rawEvents.contentText), billingAdmitted)),
     db
       .select({ n: count() })
       .from(factsTable)
@@ -162,6 +165,7 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
           eq(rawEvents.teamId, teamId),
           isNotNull(rawEvents.contentText),
           eq(rawEvents.source, 'integration'),
+          billingAdmitted,
         ),
       ),
     // Phase 11 calendar_event: active calendar events in every audience.

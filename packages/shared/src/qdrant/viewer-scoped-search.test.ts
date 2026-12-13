@@ -217,6 +217,38 @@ describe('viewer-scoped semantic search', () => {
     expect(await calendarSearch(AUTHOR)).toEqual([]);
   });
 
+  it('does not let a team calendar row widen its private raw event to other members', async () => {
+    const privateRawEvent = '00000000-0000-4000-8000-000000000006';
+    const teamCalendarEvent = '00000000-0000-4000-8000-0000000000c2';
+    await pg.exec(`
+      INSERT INTO raw_events
+        (id, team_id, author_user_id, visibility_owner_user_id, source, content_text, occurred_at, visibility, source_metadata)
+      VALUES
+        ('${privateRawEvent}', '${TEAM}', '${AUTHOR}', '${AUTHOR}', 'calendar', 'Borealis planning session', '2026-06-03T09:00:00Z', 'private', '{"calendar_event_id":"${teamCalendarEvent}","action":"event"}'::jsonb);
+      INSERT INTO calendar_events
+        (id, team_id, created_by_user_id, title, start_at, end_at, visibility, start_at_raw_event_id)
+      VALUES
+        ('${teamCalendarEvent}', '${TEAM}', '${AUTHOR}', 'Borealis planning', '2026-06-03T09:00:00Z', '2026-06-03T10:00:00Z', 'team', '${privateRawEvent}');
+    `);
+    await embedPlan(
+      { scope: 'calendar_event', teamId: TEAM, calendarEventId: teamCalendarEvent },
+      'calendar_event',
+    );
+
+    async function calendarSearch(userId: string): Promise<string[]> {
+      const results = await scopeFor(userId).timeline.searchEvents({
+        query: 'Borealis',
+        sourceKind: ['calendar_event'],
+        limit: 10,
+      });
+      return results.map((row) => row.eventId);
+    }
+
+    expect(await calendarSearch(AUTHOR)).toEqual([privateRawEvent]);
+    expect(await calendarSearch(RECIPIENT)).toEqual([]);
+    expect(await calendarSearch(OWNER)).toEqual([]);
+  });
+
   it('keeps background team work on team vectors even when run as the author', async () => {
     const teamOnly = await client.search(TEAM, AUTHOR, VECTOR, {
       limit: 50,

@@ -107,6 +107,7 @@ import type { CreateObjectInput } from '#src/objects/index.js';
 import { activeWorkspaceCondition } from '#src/platform-admin/runtime.js';
 import { getDocumentsBucket, getS3Client } from '#src/s3/client.js';
 import { deleteObject } from '#src/s3/objects.js';
+import { invalidateTimelineSourceFacets } from '#src/timeline/read-scope.js';
 import { rawEventVisibleToUser, validateVisibilityUserIds } from '#src/visibility.js';
 
 // Phase 11 — Team-scoped integration helpers. Every read/write goes
@@ -1063,6 +1064,9 @@ export function createIntegrationScope(deps: {
       if (visibilityDefault !== 'team')
         await pauseUnavailableImports(tx, teamId, rows[0].provider, rows[0].externalAccountId);
     });
+    // Source facets label repositories by integration audience; drop every
+    // viewer's cached copy once the new audience is committed.
+    await invalidateTimelineSourceFacets(teamId);
   }
 
   async function deleteIntegration(id: string): Promise<void> {
