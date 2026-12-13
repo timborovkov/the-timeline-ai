@@ -20,10 +20,18 @@ const START_RAW_EVENT_ID = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 type EnqueueEmbed = (data: queue.EmbedJobData) => Promise<void>;
 type DeletePointsForSourceFromChunk = qdrant.QdrantClient['deletePointsForSourceFromChunk'];
 
-function currentEmbeddingContinuationIdentity(text: string) {
+/** What the worker records on a continuation for this raw event as it stands. */
+async function currentEmbeddingContinuationIdentity(db: unknown, rawEventId: string, text: string) {
+  const plan = await embedding.buildEmbeddingPlan(
+    db as never,
+    { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+    'event',
+  );
+  if (!plan) throw new Error('expected an embedding plan');
   return {
     embeddingSourceHash: createHash('sha256').update(text).digest('hex'),
     embeddingChunkingVersion: embedWorkerInternals.embeddingChunkingVersion,
+    embeddingAudience: embedWorkerInternals.publicationAudience(plan),
   };
 }
 
@@ -1350,7 +1358,7 @@ describe('processEmbedJob', () => {
         teamId: TEAM_ID,
         rawEventId,
         embeddingStartChunk: embedWorkerInternals.embeddingChunksPerJob,
-        ...currentEmbeddingContinuationIdentity(longText),
+        ...(await currentEmbeddingContinuationIdentity(db, rawEventId, longText)),
       },
       {
         getEnv: () =>
@@ -1412,7 +1420,7 @@ describe('processEmbedJob', () => {
         teamId: TEAM_ID,
         rawEventId,
         embeddingStartChunk: embedWorkerInternals.embeddingChunksPerJob,
-        ...currentEmbeddingContinuationIdentity('Shorter replacement text'),
+        ...(await currentEmbeddingContinuationIdentity(db, rawEventId, 'Shorter replacement text')),
         embeddingModel: 'test-embed-model',
       },
       {
@@ -1620,6 +1628,65 @@ describe('processEmbedJob', () => {
     const result = await processEmbedJob(
       { db: db as never },
       continuation,
+      io(enqueueEmbedJob, upsertVector),
+    );
+
+    expect(result).toMatchObject({ skipped: true, reason: 'stale_continuation' });
+    expect(upsertVector).not.toHaveBeenCalled();
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+  });
+
+  it('restarts a continuation queued before audiences were carried', async () => {
+    const rawEventId = '77777777-8888-4999-8aaa-bbbbbbbbbbbb';
+    const longText = Array.from(
+      { length: 10_000 },
+      (_, i) => `Legacy audience sentence ${String(i)} with a useful detail.`,
+    ).join(' ');
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: longText,
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'team',
+      visibilityOwnerUserId: USER_ID,
+      sourceMetadata: {},
+    });
+    const io = (enqueueEmbedJob: EnqueueEmbed, upsertVector = vi.fn()) => ({
+      getEnv: () => ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
+      embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+      enqueueEmbedJob,
+      getQdrantClient: vi.fn(
+        () =>
+          ({
+            deletePointsForSource: vi.fn().mockResolvedValue(undefined),
+            deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
+            upsertVector,
+          }) as never,
+      ),
+    });
+    const firstEnqueue = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      io(firstEnqueue),
+    );
+    const continuation = firstEnqueue.mock.calls[0]?.[0];
+    if (!continuation) throw new Error('expected a continuation job');
+    // Same text and chunking, but queued by a worker that did not record the
+    // audience, so nothing shows whether the earlier batches still exist.
+    const { embeddingAudience: _audience, ...legacy } = continuation;
+
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    const upsertVector = vi.fn();
+    const result = await processEmbedJob(
+      { db: db as never },
+      legacy,
       io(enqueueEmbedJob, upsertVector),
     );
 
