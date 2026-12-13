@@ -25,9 +25,8 @@
  *     always stamp source_kind, so their counts are reliable.
  *
  * Calendar events, document chunks and meeting chunks are also compared per
- * audience against Qdrant sources with zero tolerance: any audience with
- * fewer sources than rows fails, and so does any calendar audience whose
- * indexed ids differ from its rows.
+ * audience against Qdrant sources with zero tolerance: any audience whose
+ * indexed ids differ from its rows fails.
  * Pass --collection to audit a replacement collection before cutover, or a
  * previous collection before rolling back to it.
  *
@@ -50,15 +49,13 @@ import {
   objectNotes as objectNotesTable,
   rawEvents,
 } from '@timeline/db';
-import { EVENT_VISIBILITIES } from '@timeline/db/contracts/workspace-access';
 import { qdrant, queue as queues } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import { closeAllRedisConnections, getRedisConnection } from '@timeline/shared/redis';
 import { and, count, eq, isNotNull, isNull, ne, not, or, sql } from 'drizzle-orm';
 
 import {
-  audienceSourceRowCounts,
-  calendarEventIdsByAudience,
+  audienceSourceDrift,
   rawEventAudienceCoverage,
   rebuildJobStatus,
 } from '#src/scripts/reembed-pages.js';
@@ -263,45 +260,13 @@ async function main(): Promise<void> {
     if (drift > 0 && driftPct > args.threshold) exitCode = 1;
   }
 
-  // Kinds that reembed rebuilds outside raw events: every audience must be
-  // fully present, so a missing private calendar event cannot hide behind
-  // surplus team points. Calendar ids must match exactly: equal totals can
-  // still hide a deleted event indexed in place of a missing one.
-  const audienceRows = await audienceSourceRowCounts(getDb(), args.teamId);
-  const calendarIds = await calendarEventIdsByAudience(getDb(), args.teamId);
   console.log('');
   console.log('source audience                    rows     sources   missing   surplus');
-  for (const kind of ['calendar_event', 'doc_chunk', 'meeting_chunk'] as const) {
-    for (const audience of EVENT_VISIBILITIES) {
-      const rows = audienceRows[kind][audience];
-      let sources: number;
-      let missing: number;
-      let surplus: number;
-      if (kind === 'calendar_event') {
-        const indexed = new Set(
-          await client.listDistinctSourceIds(args.teamId, {
-            sourceKind: kind,
-            visibility: audience,
-          }),
-        );
-        const expected = new Set(calendarIds[audience]);
-        sources = indexed.size;
-        missing = [...expected].filter((id) => !indexed.has(id)).length;
-        surplus = [...indexed].filter((id) => !expected.has(id)).length;
-      } else {
-        sources = await client.countDistinctSources(args.teamId, {
-          sourceKind: kind,
-          visibility: audience,
-        });
-        missing = Math.max(0, rows - sources);
-        surplus = Math.max(0, sources - rows);
-      }
-      const failed = missing > 0 || (kind === 'calendar_event' && surplus > 0);
-      console.log(
-        `${failed ? '⚠' : ' '} ${`${kind}/${audience}`.padEnd(30)} ${String(rows).padStart(7)}   ${String(sources).padStart(9)}   ${String(missing).padStart(7)}   ${String(surplus).padStart(7)}`,
-      );
-      if (failed) exitCode = 1;
-    }
+  for (const d of await audienceSourceDrift(getDb(), client, args.teamId)) {
+    console.log(
+      `${d.failed ? '⚠' : ' '} ${`${d.kind}/${d.audience}`.padEnd(30)} ${String(d.rows).padStart(7)}   ${String(d.sources).padStart(9)}   ${String(d.missing).padStart(7)}   ${String(d.surplus).padStart(7)}`,
+    );
+    if (d.failed) exitCode = 1;
   }
 
   // Qdrant source counts above span every audience, so a private gap can hide

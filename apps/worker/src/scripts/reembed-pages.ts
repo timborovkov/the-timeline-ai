@@ -233,18 +233,134 @@ export function listReembedCalendarEventsPage(db: Db, teamId: string, cursor: st
     .limit(PAGE_SIZE);
 }
 
-/** Ids of the calendar events each audience should find indexed. */
-export async function calendarEventIdsByAudience(
+export type AudienceSourceKind = 'calendar_event' | 'doc_chunk' | 'meeting_chunk';
+
+function audienceSourceRows(db: Db, teamId: string, kind: AudienceSourceKind) {
+  if (kind === 'calendar_event') {
+    return db
+      .select({ id: calendarEvents.id, audience: calendarEvents.visibility })
+      .from(calendarEvents)
+      .where(and(...calendarEventConditions(teamId)));
+  }
+  if (kind === 'doc_chunk') {
+    return db
+      .select({ id: documentChunks.id, audience: documents.visibility })
+      .from(documentChunks)
+      .innerJoin(documents, eq(documents.id, documentChunks.documentId))
+      .where(and(...docChunkConditions(teamId)));
+  }
+  return db
+    .select({ id: meetingTranscriptChunks.id, audience: meetings.defaultVisibility })
+    .from(meetingTranscriptChunks)
+    .innerJoin(meetings, eq(meetings.id, meetingTranscriptChunks.meetingId))
+    .where(and(...meetingChunkConditions(teamId)));
+}
+
+/** Ids of the sources of one kind that each audience should find indexed. */
+export async function sourceIdsByAudience(
   db: Db,
   teamId: string,
+  kind: AudienceSourceKind,
 ): Promise<Record<EventVisibility, string[]>> {
-  const rows = await db
-    .select({ id: calendarEvents.id, audience: calendarEvents.visibility })
-    .from(calendarEvents)
-    .where(and(...calendarEventConditions(teamId)));
   const ids: Record<EventVisibility, string[]> = { team: [], private: [], specific_users: [] };
-  for (const row of rows) ids[row.audience].push(row.id);
+  for (const row of await audienceSourceRows(db, teamId, kind)) ids[row.audience].push(row.id);
   return ids;
+}
+
+export interface AudienceSourceDrift {
+  kind: AudienceSourceKind;
+  audience: EventVisibility;
+  rows: number;
+  sources: number;
+  missing: number;
+  surplus: number;
+  /** Missing and surplus sources both block the cutover. */
+  failed: boolean;
+}
+
+/**
+ * The cutover gate's per-audience check for the kinds that reembed rebuilds
+ * outside raw events: each audience's indexed ids must match its rows
+ * exactly. Equal totals can hide a deleted source indexed in place of a
+ * missing one, and a missing private source cannot hide behind surplus team
+ * points. An outdated point with a current id and audience passes here; the
+ * rebuild markers in rebuildJobStatus are what catch it.
+ */
+export async function audienceSourceDrift(
+  db: Db,
+  client: {
+    listDistinctSourceIds(
+      teamId: string,
+      opts: { sourceKind: AudienceSourceKind; visibility: EventVisibility },
+    ): Promise<string[]>;
+  },
+  teamId: string,
+): Promise<AudienceSourceDrift[]> {
+  const drift: AudienceSourceDrift[] = [];
+  for (const kind of ['calendar_event', 'doc_chunk', 'meeting_chunk'] as const) {
+    const expectedIds = await sourceIdsByAudience(db, teamId, kind);
+    for (const audience of EVENT_VISIBILITIES) {
+      const indexed = new Set(
+        await client.listDistinctSourceIds(teamId, { sourceKind: kind, visibility: audience }),
+      );
+      const expected = new Set(expectedIds[audience]);
+      const missing = [...expected].filter((id) => !indexed.has(id)).length;
+      const surplus = [...indexed].filter((id) => !expected.has(id)).length;
+      drift.push({
+        kind,
+        audience,
+        rows: expected.size,
+        sources: indexed.size,
+        missing,
+        surplus,
+        failed: missing > 0 || surplus > 0,
+      });
+    }
+  }
+  return drift;
+}
+
+/** The Qdrant surface that pruning a rebuilt collection needs. */
+export interface PrunableCollection {
+  listDistinctSourceIds(
+    teamId: string,
+    opts: { sourceKind: AudienceSourceKind },
+  ): Promise<string[]>;
+  deletePointsForSource(input: {
+    teamId: string;
+    scope: AudienceSourceKind;
+    sourceId: string;
+    model: string;
+  }): Promise<void>;
+}
+
+/**
+ * Removes a rebuilt collection's chunk points whose source is gone. A chunk
+ * can be indexed there and then deleted, with its document or by
+ * re-extraction, and no later job names it again. The collection is listed
+ * before the rows are read, so a source created meanwhile is never pruned.
+ */
+export async function pruneWithdrawnChunkSources(args: {
+  db: Db;
+  client: PrunableCollection;
+  teamId: string;
+  kind: 'doc_chunk' | 'meeting_chunk';
+  model: string;
+}): Promise<number> {
+  const indexed = await args.client.listDistinctSourceIds(args.teamId, { sourceKind: args.kind });
+  const expected = new Set(
+    Object.values(await sourceIdsByAudience(args.db, args.teamId, args.kind)).flat(),
+  );
+  const withdrawn = indexed.filter((id) => !expected.has(id));
+  for (const sourceId of withdrawn) {
+    await args.client.deletePointsForSource({
+      teamId: args.teamId,
+      scope: args.kind,
+      sourceId,
+      model: args.model,
+    });
+  }
+  return withdrawn.length;
 }
 
 export function listReembedDocChunksPage(db: Db, teamId: string, cursor: string | null) {
@@ -301,47 +417,6 @@ export async function enqueueById(args: {
     if (page.length < PAGE_SIZE) break;
   }
   return { scanned, enqueued, byAudience };
-}
-
-function audienceCounts(rows: { audience: EventVisibility; n: number }[]): AudienceCounts {
-  const counts = emptyAudienceCounts();
-  for (const row of rows) counts[row.audience] = row.n;
-  return counts;
-}
-
-/**
- * Indexable calendar, document-chunk and meeting-chunk rows per audience —
- * the rows `reembed` enqueues for these kinds — for a per-audience
- * completeness check against a collection.
- */
-export async function audienceSourceRowCounts(
-  db: Db,
-  teamId: string,
-): Promise<Record<'calendar_event' | 'doc_chunk' | 'meeting_chunk', AudienceCounts>> {
-  const [calendar, docs, meetingRows] = await Promise.all([
-    db
-      .select({ audience: calendarEvents.visibility, n: count() })
-      .from(calendarEvents)
-      .where(and(...calendarEventConditions(teamId)))
-      .groupBy(calendarEvents.visibility),
-    db
-      .select({ audience: documents.visibility, n: count() })
-      .from(documentChunks)
-      .innerJoin(documents, eq(documents.id, documentChunks.documentId))
-      .where(and(...docChunkConditions(teamId)))
-      .groupBy(documents.visibility),
-    db
-      .select({ audience: meetings.defaultVisibility, n: count() })
-      .from(meetingTranscriptChunks)
-      .innerJoin(meetings, eq(meetings.id, meetingTranscriptChunks.meetingId))
-      .where(and(...meetingChunkConditions(teamId)))
-      .groupBy(meetings.defaultVisibility),
-  ]);
-  return {
-    calendar_event: audienceCounts(calendar),
-    doc_chunk: audienceCounts(docs),
-    meeting_chunk: audienceCounts(meetingRows),
-  };
 }
 
 /** The BullMQ job surface the cutover gate reads. */

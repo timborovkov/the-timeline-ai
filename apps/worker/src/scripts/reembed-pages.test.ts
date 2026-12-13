@@ -1,14 +1,14 @@
 import { PGlite } from '@electric-sql/pglite';
-import { type Db, entities } from '@timeline/db';
+import { type Db, documentChunks, documents, documentVersions, entities } from '@timeline/db';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import {
-  audienceSourceRowCounts,
+  audienceSourceDrift,
   enqueueById,
   enqueueByUpdatedAt,
-  calendarEventIdsByAudience,
   listReembedCalendarEventsPage,
   unfinishedTargetCollectionJobs,
   listReembedDocChunksPage,
@@ -17,9 +17,17 @@ import {
   listReembedMeetingChunksPage,
   listReembedRawEventsPage,
   PAGE_SIZE,
+  pruneWithdrawnChunkSources,
   rawEventAudienceCoverage,
+  rebuildJobStatus,
+  sourceIdsByAudience,
 } from '#src/scripts/reembed-pages.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
+import {
+  enqueueRebuildJob,
+  type RebuildMarkerStore,
+  trackRebuild,
+} from '#src/workers/embed-rebuild-markers.js';
 
 const teamId = '11111111-1111-4111-8111-111111111111';
 const otherTeamId = '22222222-2222-4222-8222-222222222222';
@@ -224,9 +232,7 @@ describe('reembed candidate pages', () => {
         { id: rowId(12), visibility: null },
       ]);
 
-      const counts = await audienceSourceRowCounts(db, teamId);
-      expect(counts.calendar_event).toEqual({ team: 1, private: 1, specific_users: 0 });
-      expect(await calendarEventIdsByAudience(db, teamId)).toEqual({
+      expect(await sourceIdsByAudience(db, teamId, 'calendar_event')).toEqual({
         team: [rowId(10)],
         private: [rowId(11)],
         specific_users: [],
@@ -246,6 +252,176 @@ describe('reembed candidate pages', () => {
       expect(phase.enqueued).toBe(1);
       expect(enqueued).toHaveLength(1);
       expect(Object.values(phase.byAudience).reduce((a, b) => a + b, 0)).toBe(1);
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it('prunes rebuilt-collection chunk points whose source is gone, and only those', async () => {
+    const pg = new PGlite();
+    try {
+      await applyDbMigrations(pg);
+      await pg.exec(
+        `INSERT INTO teams (id, slug, name) VALUES ('${teamId}', 'reembed', 'Reembed')`,
+      );
+      const db = drizzle(pg) as unknown as Db;
+      const chunkFor = async (name: string, deletedAt: Date | null) => {
+        const [document] = await db
+          .insert(documents)
+          .values({ teamId, fileKind: 'captured', name, visibility: 'private', deletedAt })
+          .returning();
+        if (!document) throw new Error('Missing document fixture');
+        const [version] = await db
+          .insert(documentVersions)
+          .values({ teamId, documentId: document.id, version: 1, objectKey: `docs/${name}` })
+          .returning();
+        if (!version) throw new Error('Missing version fixture');
+        const [chunk] = await db
+          .insert(documentChunks)
+          .values({
+            teamId,
+            documentId: document.id,
+            documentVersionId: version.id,
+            chunkIndex: 0,
+            text: `${name} body`,
+            tokenCount: 2,
+          })
+          .returning();
+        if (!chunk) throw new Error('Missing chunk fixture');
+        return chunk.id;
+      };
+      const live = await chunkFor('Live.md', null);
+      const softDeleted = await chunkFor('Deleted.md', new Date('2026-06-01T00:00:00Z'));
+      // A chunk replaced by re-extraction leaves no row at all.
+      const hardDeleted = rowId(900);
+      const indexed = new Set([live, softDeleted, hardDeleted]);
+      const client = {
+        listDistinctSourceIds: () => Promise.resolve([...indexed]),
+        deletePointsForSource: (input: { sourceId: string; scope: string; model: string }) => {
+          expect(input).toMatchObject({ scope: 'doc_chunk', model: 'embed-model' });
+          indexed.delete(input.sourceId);
+          return Promise.resolve();
+        },
+      };
+
+      const pruned = await pruneWithdrawnChunkSources({
+        db,
+        client,
+        teamId,
+        kind: 'doc_chunk',
+        model: 'embed-model',
+      });
+
+      expect(pruned).toBe(2);
+      expect([...indexed]).toEqual([live]);
+      expect(await sourceIdsByAudience(db, teamId, 'doc_chunk')).toEqual({
+        team: [],
+        private: [live],
+        specific_users: [],
+      });
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it('keeps the cutover gate closed while an outdated point stands in for a skipped rebuild job', async () => {
+    const pg = new PGlite();
+    try {
+      await applyDbMigrations(pg);
+      await pg.exec(
+        `INSERT INTO teams (id, slug, name) VALUES ('${teamId}', 'reembed', 'Reembed')`,
+      );
+      await pg.exec(`INSERT INTO users (id, email) VALUES ('${userId}', 'author@test.local')`);
+      await pg.exec(`
+        INSERT INTO calendar_events (id, team_id, created_by_user_id, title, start_at, end_at, visibility)
+        VALUES ('${rowId(20)}', '${teamId}', '${userId}', 'One to one', '2026-06-01T10:00:00Z', '2026-06-01T10:30:00Z', 'private');
+      `);
+      const db = drizzle(pg) as unknown as Db;
+      // An earlier rebuild left a point for the event with its current id and
+      // audience; its text and recipients may be out of date.
+      const collection = {
+        listDistinctSourceIds: (
+          _team: string,
+          opts: { sourceKind: string; visibility: EventVisibility },
+        ) =>
+          Promise.resolve(
+            opts.sourceKind === 'calendar_event' && opts.visibility === 'private'
+              ? [rowId(20)]
+              : [],
+          ),
+      };
+      const sets = new Map<string, Set<string>>();
+      const set = (key: string) => sets.get(key) ?? sets.set(key, new Set()).get(key) ?? new Set();
+      const store: RebuildMarkerStore = {
+        sadd: (key, member) => Promise.resolve(set(key).add(member).size),
+        srem: (key, member) => Promise.resolve(set(key).delete(member) ? 1 : 0),
+        scard: (key) => Promise.resolve(set(key).size),
+        srandmember: (key, count) => Promise.resolve([...set(key)].slice(0, count)),
+      };
+      const job = {
+        scope: 'calendar_event' as const,
+        teamId,
+        calendarEventId: rowId(20),
+        targetCollection: 'events_v2',
+      };
+      await enqueueRebuildJob(store, 'events', job, () => Promise.resolve());
+      const drained = { getJobs: () => Promise.resolve([]) };
+      const gatePasses = async () =>
+        (await audienceSourceDrift(db, collection, teamId)).every((d) => !d.failed) &&
+        (await rebuildJobStatus(drained, store, teamId, 'events_v2')).passes;
+
+      // The workspace guard skips the queued job, so nothing republishes the
+      // event. The ids and audiences still match; the mark holds the gate.
+      expect((await audienceSourceDrift(db, collection, teamId)).every((d) => !d.failed)).toBe(
+        true,
+      );
+      expect(await gatePasses()).toBe(false);
+
+      await trackRebuild(
+        store,
+        'events_v2',
+        job,
+        () => Promise.resolve(),
+        () => Promise.reject(new Error('unexpected deferral')),
+      );
+      expect(await gatePasses()).toBe(true);
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it('fails the gate for a deleted chunk left in a rebuilt collection', async () => {
+    const pg = new PGlite();
+    try {
+      await applyDbMigrations(pg);
+      await pg.exec(
+        `INSERT INTO teams (id, slug, name) VALUES ('${teamId}', 'reembed', 'Reembed')`,
+      );
+      const db = drizzle(pg) as unknown as Db;
+      const deletedChunk = rowId(901);
+      const drift = await audienceSourceDrift(
+        db,
+        {
+          listDistinctSourceIds: (_team, opts) =>
+            Promise.resolve(
+              opts.sourceKind === 'doc_chunk' && opts.visibility === 'private'
+                ? [deletedChunk]
+                : [],
+            ),
+        },
+        teamId,
+      );
+      expect(drift.filter((d) => d.failed)).toEqual([
+        {
+          kind: 'doc_chunk',
+          audience: 'private',
+          rows: 0,
+          sources: 1,
+          missing: 0,
+          surplus: 1,
+          failed: true,
+        },
+      ]);
     } finally {
       await pg.close();
     }

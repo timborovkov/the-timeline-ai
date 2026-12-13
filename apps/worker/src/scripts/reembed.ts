@@ -11,7 +11,8 @@
  *   - object_notes (body — Phase 8)
  *   - object_changes (narrative summary — Phase 8)
  *   - calendar events, document chunks and meeting-transcript chunks, every
- *     audience, so a replacement collection holds every source kind
+ *     audience, so a replacement collection holds every source kind; with
+ *     --target-collection, chunk points whose source is gone are pruned
  *
  * Mirrors the reextract script shape:
  *   - cursor-based pagination — stable across ties
@@ -39,7 +40,7 @@ import {
   objectChanges as objectChangesTable,
   objectNotes as objectNotesTable,
 } from '@timeline/db';
-import { getEnv, queue } from '@timeline/shared';
+import { getEnv, llm, qdrant, queue } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import { closeAllRedisConnections, getRedisConnection } from '@timeline/shared/redis';
 import { and, asc, eq, gt, isNull, or, type SQL, sql } from 'drizzle-orm';
@@ -58,6 +59,7 @@ import {
   listReembedMeetingChunksPage,
   listReembedRawEventsPage,
   PAGE_SIZE,
+  pruneWithdrawnChunkSources,
 } from '#src/scripts/reembed-pages.js';
 import { enqueueRebuildJob } from '#src/workers/embed-rebuild-markers.js';
 
@@ -448,6 +450,31 @@ async function main(): Promise<void> {
     console.log(
       `[reembed] ${label} scanned=${phase.scanned} enqueued=${phase.enqueued} by audience: ${formatAudienceCounts(phase.byAudience)}`,
     );
+  }
+
+  // A chunk indexed in the target collection and then deleted is never named
+  // by a later page, so its points would survive the cutover. The active
+  // collection is cleaned by the deletion paths themselves.
+  if (args.targetCollection && !args.dryRun) {
+    const client = qdrant.getQdrantClient({
+      collection: args.targetCollection,
+      requireExisting: true,
+    });
+    const prunable: ['doc_chunk' | 'meeting_chunk', boolean][] = [
+      ['doc_chunk', args.skipDocuments],
+      ['meeting_chunk', args.skipMeetings],
+    ];
+    for (const [kind, skip] of prunable) {
+      if (skip) continue;
+      const pruned = await pruneWithdrawnChunkSources({
+        db: getDb(),
+        client,
+        teamId: args.teamId,
+        kind,
+        model: llm.TIMELINE_MODELS.embedding.id,
+      });
+      console.log(`[reembed] ${kind} sources pruned from ${args.targetCollection}: ${pruned}`);
+    }
   }
 
   await closeAllRedisConnections();
