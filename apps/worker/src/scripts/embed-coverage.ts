@@ -12,6 +12,11 @@
  * no source row — can happen briefly between a soft-delete and a deletion
  * sweep, and is not flagged as an error.
  *
+ * Row counts span every audience the worker indexes (team, private,
+ * specific_users). Raw events are also checked per audience from the markers
+ * the worker stamps; any row still carrying the legacy visibility skip marker
+ * fails the audit until reembed has run and the queue has drained.
+ *
  * Caveats:
  *   - raw_event / fact pre-Phase-8 points lack the `source_kind` payload
  *     field. Until those points are re-upserted (run reembed), the count for
@@ -40,6 +45,8 @@ import {
 import { qdrant } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import { and, count, eq, isNotNull, isNull, not, or, sql } from 'drizzle-orm';
+
+import { rawEventAudienceCoverage } from '#src/scripts/reembed-pages.js';
 
 interface Args {
   teamId: string;
@@ -87,18 +94,12 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
     db
       .select({ n: count() })
       .from(rawEvents)
-      .where(
-        and(
-          eq(rawEvents.teamId, teamId),
-          eq(rawEvents.visibility, 'team'),
-          isNotNull(rawEvents.contentText),
-        ),
-      ),
+      .where(and(eq(rawEvents.teamId, teamId), isNotNull(rawEvents.contentText))),
     db
       .select({ n: count() })
       .from(factsTable)
       .innerJoin(rawEvents, eq(factsTable.rawEventId, rawEvents.id))
-      .where(and(eq(factsTable.teamId, teamId), eq(rawEvents.visibility, 'team'))),
+      .where(eq(factsTable.teamId, teamId)),
     db
       .select({ n: count() })
       .from(entitiesTable)
@@ -124,10 +125,9 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
         ),
       ),
     // Phase 9 doc_chunk: chunks whose parent document is active (not
-    // soft-deleted), team-visible, and non-empty after trimming. Mirrors
-    // buildDocChunkPlan's skip rules — soft-deleted/private docs and empty
-    // chunks are intentionally not in Qdrant, so excluding them from the
-    // row count keeps drift honest.
+    // soft-deleted) and non-empty after trimming, in every audience. Mirrors
+    // documentChunkEmbeddable — soft-deleted docs and empty chunks are
+    // intentionally not in Qdrant, so excluding them keeps drift honest.
     db
       .select({ n: count() })
       .from(documentChunks)
@@ -136,12 +136,10 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
         and(
           eq(documentChunks.teamId, teamId),
           isNull(documents.deletedAt),
-          eq(documents.visibility, 'team'),
           sql`length(trim(${documentChunks.text})) > 0`,
         ),
       ),
-    // Phase 10 meeting_chunk: chunks whose parent meeting is team-visibility
-    // and whose text is non-empty after trimming.
+    // Phase 10 meeting_chunk: non-empty chunks in every meeting audience.
     db
       .select({ n: count() })
       .from(meetingTranscriptChunks)
@@ -149,7 +147,6 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
       .where(
         and(
           eq(meetingTranscriptChunks.teamId, teamId),
-          eq(meetingsTable.defaultVisibility, 'team'),
           sql`length(trim(${meetingTranscriptChunks.text})) > 0`,
         ),
       ),
@@ -163,23 +160,15 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
       .where(
         and(
           eq(rawEvents.teamId, teamId),
-          eq(rawEvents.visibility, 'team'),
           isNotNull(rawEvents.contentText),
           eq(rawEvents.source, 'integration'),
         ),
       ),
-    // Phase 11 calendar_event: only active, team-visible calendar events
-    // are embedded by buildCalendarEventPlan.
+    // Phase 11 calendar_event: active calendar events in every audience.
     db
       .select({ n: count() })
       .from(calendarEvents)
-      .where(
-        and(
-          eq(calendarEvents.teamId, teamId),
-          isNull(calendarEvents.deletedAt),
-          eq(calendarEvents.visibility, 'team'),
-        ),
-      ),
+      .where(and(eq(calendarEvents.teamId, teamId), isNull(calendarEvents.deletedAt))),
   ]);
 
   const entityCount = entityRows[0]?.n ?? 0;
@@ -233,6 +222,22 @@ async function main(): Promise<void> {
       `${flag} ${r.kind.padEnd(13)} ${String(r.rows).padStart(9)}   ${String(r.sources).padStart(9)}   ${String(drift).padStart(5)}   ${(driftPct * 100).toFixed(2).padStart(5)}%`,
     );
     if (drift > 0 && driftPct > args.threshold) exitCode = 1;
+  }
+
+  // Qdrant source counts above span every audience, so a private gap can hide
+  // behind team rows. Raw events carry worker markers; check them per audience.
+  const audiences = await rawEventAudienceCoverage(getDb(), args.teamId);
+  console.log('');
+  console.log('raw_event audience   eligible    embedded    pending   legacy-skip   failed');
+  for (const a of audiences) {
+    // Pending is informational: rows queued now, or indexed before the worker
+    // stamped `embedded_at`, have no marker yet.
+    const pending = a.eligible - a.embedded;
+    const flagged = a.legacySkipped > 0 || a.failed > 0;
+    console.log(
+      `${flagged ? '⚠' : ' '} ${a.audience.padEnd(18)} ${String(a.eligible).padStart(9)}   ${String(a.embedded).padStart(9)}   ${String(pending).padStart(7)}   ${String(a.legacySkipped).padStart(11)}   ${String(a.failed).padStart(6)}`,
+    );
+    if (flagged) exitCode = 1;
   }
 
   console.log('');
