@@ -576,16 +576,20 @@ export async function withRebuildPassLock<T>(
 ): Promise<T> {
   const key = `timeline:embed-rebuild-pass:${collection}:${teamId}`;
   const token = crypto.randomUUID();
+  // Expiry is counted from before each request, so a reply that arrives late
+  // cannot extend the lease past when Redis may already have dropped it.
+  const lease = { lost: false, expiresAt: Date.now() + timing.ttlMs };
   if (!(await store.set(key, token, 'PX', timing.ttlMs, 'NX'))) {
     throw new Error(
       `another rebuild pass for this team and ${collection} is running; rerun once it finishes`,
     );
   }
-  const lease = { lost: false };
   const heartbeat = setInterval(() => {
+    const requestedAt = Date.now();
     store.eval(RENEW_IF_OWNED, 1, key, token, timing.ttlMs).then(
       (renewed) => {
-        if (!renewed) lease.lost = true;
+        if (renewed) lease.expiresAt = Math.max(lease.expiresAt, requestedAt + timing.ttlMs);
+        else lease.lost = true;
       },
       () => {
         lease.lost = true;
@@ -593,9 +597,13 @@ export async function withRebuildPassLock<T>(
     );
   }, timing.renewMs);
   const assertHeld = () => {
-    if (lease.lost) throw new Error(`rebuild pass lease for ${collection} was lost`);
+    if (lease.lost || Date.now() >= lease.expiresAt) {
+      lease.lost = true;
+      throw new Error(`rebuild pass lease for ${collection} was lost`);
+    }
   };
   try {
+    assertHeld();
     const result = await run(assertHeld);
     assertHeld();
     return result;

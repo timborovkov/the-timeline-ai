@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { type Db, documentChunks, documents, documentVersions, entities } from '@timeline/db';
 import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
-import { expect } from '@timeline/test-support';
+import { expect, vi } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 import { drizzle } from 'drizzle-orm/pglite';
 
@@ -633,6 +633,25 @@ describe('reembed candidate pages', () => {
       ),
     ).rejects.toThrow('lease for events_v2 was lost');
     expect(keys.get(`timeline:embed-rebuild-pass:events_v2:${teamId}`)).toBe('another-run');
+  });
+
+  it('does not start a rebuild pass whose lease reply arrived after it expired', async () => {
+    const run = vi.fn(() => Promise.resolve('ran'));
+    // Redis accepted the lease, but its reply took longer than the lease lives.
+    const slowStore = {
+      set: () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve('OK');
+          }, 40);
+        }),
+      eval: () => Promise.resolve(1),
+    };
+
+    await expect(
+      withRebuildPassLock(slowStore, teamId, 'events_v2', run, { ttlMs: 20, renewMs: 1000 }),
+    ).rejects.toThrow('lease for events_v2 was lost');
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('refuses a rebuild pass while an earlier pass still has jobs for the collection', async () => {
