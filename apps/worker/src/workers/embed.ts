@@ -510,6 +510,13 @@ export async function processEmbedJob(
         sourceId: withdrawnId,
         model: embeddingModel(data),
       });
+      // A restore that committed before this delete has already published;
+      // the delete just removed it. Republish. A later restore enqueues its
+      // own job, which runs after this delete.
+      if (await currentEmbeddingPlan(deps.db, data, scope)) {
+        await (io.enqueueEmbedJob ?? queue.enqueueEmbedJob)(restartJob(data));
+        return { skipped: true, reason: 'restored_during_withdrawal' };
+      }
       return { skipped: true, reason: 'source_withdrawn' };
     }
     return { skipped: true };
