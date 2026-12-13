@@ -51,7 +51,7 @@ import {
   rawEvents,
 } from '@timeline/db';
 import { EVENT_VISIBILITIES } from '@timeline/db/contracts/workspace-access';
-import { qdrant } from '@timeline/shared';
+import { qdrant, queue as queues } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import { and, count, eq, isNotNull, isNull, ne, not, or, sql } from 'drizzle-orm';
 
@@ -59,6 +59,7 @@ import {
   audienceSourceRowCounts,
   calendarEventIdsByAudience,
   rawEventAudienceCoverage,
+  targetCollectionJobs,
 } from '#src/scripts/reembed-pages.js';
 
 interface Args {
@@ -306,6 +307,14 @@ async function main(): Promise<void> {
   // behind team rows. Raw events carry worker markers; check them per audience.
   const audiences = await rawEventAudienceCoverage(getDb(), args.teamId);
   if (args.collection) {
+    const queue = queues.getEmbedQueue();
+    const jobs = await targetCollectionJobs(queue, args.teamId, args.collection);
+    await queue.close();
+    console.log('');
+    console.log(
+      `rebuild jobs for ${args.collection}: unfinished=${jobs.unfinished} failed=${jobs.failed}`,
+    );
+    if (jobs.unfinished > 0 || jobs.failed > 0) exitCode = 1;
     // The markers describe the active collection; a shadow rebuild does not
     // stamp them. Count the named collection's raw-event sources instead.
     console.log('');
