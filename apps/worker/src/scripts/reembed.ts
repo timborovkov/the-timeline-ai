@@ -61,6 +61,7 @@ import {
   listReembedRawEventsPage,
   PAGE_SIZE,
   pruneWithdrawnChunkSources,
+  reconcileWithdrawnChunkMarkers,
 } from '#src/scripts/reembed-pages.js';
 import { enqueueRebuildJob } from '#src/workers/embed-rebuild-markers.js';
 
@@ -395,6 +396,16 @@ async function main(): Promise<void> {
   );
   if (args.targetCollection && !args.dryRun) {
     await assertRebuildDrained(queue.getEmbedQueue(), args.teamId, args.targetCollection);
+    // Only a drained queue makes the marks final enough to clear.
+    const cleared = await reconcileWithdrawnChunkMarkers({
+      db: getDb(),
+      store: getRedisConnection('request'),
+      client: qdrant.getQdrantClient({ collection: args.targetCollection, requireExisting: true }),
+      teamId: args.teamId,
+      collection: args.targetCollection,
+      model: llm.TIMELINE_MODELS.embedding.id,
+    });
+    console.log(`[reembed] withdrawn chunk marks cleared in ${args.targetCollection}: ${cleared}`);
   }
 
   function remaining(used: number): number {

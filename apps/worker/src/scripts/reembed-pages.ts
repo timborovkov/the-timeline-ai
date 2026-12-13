@@ -12,7 +12,12 @@ import {
 import { EVENT_VISIBILITIES, type EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { and, asc, count, eq, gt, isNull, or, type SQL, sql } from 'drizzle-orm';
 
-import { incompleteRebuilds, type RebuildMarkerStore } from '#src/workers/embed-rebuild-markers.js';
+import {
+  incompleteRebuilds,
+  incompleteRebuildSources,
+  markRebuildComplete,
+  type RebuildMarkerStore,
+} from '#src/workers/embed-rebuild-markers.js';
 
 export const PAGE_SIZE = 500;
 
@@ -363,6 +368,55 @@ export async function pruneWithdrawnChunkSources(args: {
     });
   }
   return withdrawn.length;
+}
+
+/**
+ * Clears the rebuild marks of chunks that no longer exist, once their points
+ * are gone from the rebuilt collection. No later pass names a deleted chunk,
+ * so a job for it that failed every attempt would hold the gate closed for
+ * good. A chunk that returns with a restored document is named again by the
+ * next pass, as for pruning. Run on a drained queue: a job still running for
+ * the chunk could otherwise rewrite its points after they are deleted here.
+ */
+export async function reconcileWithdrawnChunkMarkers(args: {
+  db: Db;
+  store: RebuildMarkerStore;
+  client: Pick<PrunableCollection, 'deletePointsForSource'>;
+  teamId: string;
+  collection: string;
+  model: string;
+}): Promise<number> {
+  const withdrawn: {
+    kind: 'doc_chunk' | 'meeting_chunk';
+    sourceId: string;
+    data: Parameters<typeof markRebuildComplete>[2];
+  }[] = [];
+  for await (const data of incompleteRebuildSources(args.store, args.collection, args.teamId)) {
+    if (data.scope !== 'doc_chunk' && data.scope !== 'meeting_chunk') continue;
+    const sourceId = data.scope === 'doc_chunk' ? data.documentChunkId : data.meetingChunkId;
+    withdrawn.push({ kind: data.scope, sourceId, data });
+  }
+  if (withdrawn.length === 0) return 0;
+  // Rows are read after the marks, so a chunk created meanwhile is kept.
+  const existing = new Set<string>();
+  for (const kind of ['doc_chunk', 'meeting_chunk'] as const) {
+    for (const ids of Object.values(await sourceIdsByAudience(args.db, args.teamId, kind))) {
+      for (const id of ids) existing.add(id);
+    }
+  }
+  let cleared = 0;
+  for (const { kind, sourceId, data } of withdrawn) {
+    if (existing.has(sourceId)) continue;
+    await args.client.deletePointsForSource({
+      teamId: args.teamId,
+      scope: kind,
+      sourceId,
+      model: args.model,
+    });
+    await markRebuildComplete(args.store, args.collection, data);
+    cleared += 1;
+  }
+  return cleared;
 }
 
 export function listReembedDocChunksPage(db: Db, teamId: string, cursor: string | null) {
