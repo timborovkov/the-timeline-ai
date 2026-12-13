@@ -182,7 +182,13 @@ export function timelineMomentAssignment(
     const github = githubAssignment(record(metadata.github), day);
     if (github) return keyed(github.family, github.key);
   }
-  return keyed('other', timelineGroupKey(event, timezone));
+  const fallback = timelineGroupKey(event, timezone);
+  // Other providers' items (Linear issues, Drive files, Sentry issues) roll up per
+  // day like GitHub items; a stored projection would otherwise span months.
+  if (event.source === 'integration' && !fallback.includes(day)) {
+    return keyed('other', `${fallback}:${day}`);
+  }
+  return keyed('other', fallback);
 }
 
 export function chatSessionKey(groupScope: string, firstEventId: string): string {
