@@ -1,7 +1,18 @@
-import { type Db, rawEvents, timelineMomentEvents, timelineMoments, users } from '@timeline/db';
-import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import {
+  type Db,
+  rawEvents,
+  timelineMomentEvents,
+  timelineMomentRefreshQueue,
+  timelineMoments,
+  users,
+} from '@timeline/db';
+import { and, asc, desc, eq, gt, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 
-import type { TimelineMomentFamily } from '#src/timeline-moments/assignment.js';
+import {
+  momentVisibilityScope,
+  visibilityScopeToken,
+  type TimelineMomentFamily,
+} from '#src/timeline-moments/assignment.js';
 import { timelineMomentHeadlineDelayMs } from '#src/timeline-moments/headline-schedule.js';
 import {
   buildTimelineMomentFromGroup,
@@ -114,6 +125,38 @@ export async function generateTimelineMomentHeadline(
     .limit(HEADLINE_EVENT_LIMIT);
   const events: TimelineMomentEvent[] = rows.map((row) => row.event);
   if (events.length === 0) return { status: 'skipped', reason: 'no_events' };
+  // Only text the moment's own audience may read goes to the model. A member
+  // whose audience changed, or a queued change to a member, means the
+  // projection is behind; the refresh requests a new headline once it lands.
+  const audience = visibilityScopeToken({
+    visibility: moment.visibility,
+    visibilityOwnerUserId: moment.visibilityOwnerUserId,
+    visibilityAuthorUserId: moment.visibilityAuthorUserId,
+    visibilityUserIds: moment.visibilityUserIds ? [...moment.visibilityUserIds].sort() : null,
+  });
+  if (events.some((event) => visibilityScopeToken(momentVisibilityScope(event)) !== audience)) {
+    return { status: 'skipped', reason: 'pending_refresh' };
+  }
+  const [pending] = await db
+    .select({ id: timelineMomentRefreshQueue.id })
+    .from(timelineMomentRefreshQueue)
+    .where(
+      and(
+        eq(timelineMomentRefreshQueue.teamId, input.teamId),
+        or(
+          eq(timelineMomentRefreshQueue.momentId, input.momentId),
+          and(
+            gt(timelineMomentRefreshQueue.generation, 0),
+            inArray(
+              timelineMomentRefreshQueue.rawEventId,
+              events.map((event) => event.id),
+            ),
+          ),
+        ),
+      ),
+    )
+    .limit(1);
+  if (pending) return { status: 'skipped', reason: 'pending_refresh' };
   const authorIds = [
     ...new Set(events.map((event) => event.authorUserId).filter((id): id is string => !!id)),
   ];

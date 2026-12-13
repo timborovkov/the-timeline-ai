@@ -6,13 +6,14 @@ import {
   timelineMoments,
   userPins,
 } from '@timeline/db';
-import { expect } from '@timeline/test-support';
+import { expect, vi } from '@timeline/test-support';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { withTeam } from '#src/team-scope.js';
 import { createResettablePGliteTestDb, type ResettablePGliteTestDb } from '#src/test/pglite.js';
+import { generateTimelineMomentHeadline } from '#src/timeline-moments/headlines.js';
 import {
   materializeTeamTimelineMoments,
   queueTeamTimelineMomentRebuild,
@@ -494,5 +495,44 @@ describe('materialized timeline moments', () => {
     await expect(pins.pruneDeletedTimelineMomentPins()).resolves.toBe(0);
     await rebuild();
     await expect(pins.pruneDeletedTimelineMomentPins()).resolves.toBe(1);
+  });
+  it('writes no headline from a member whose audience changed until the moment is regrouped', async () => {
+    const [first, , restricted] = await insert([
+      telegram(minutes(0), 'Launch plan for the pilot'),
+      telegram(minutes(1), 'Agreed, ship Friday'),
+      telegram(minutes(2), 'Private note about Ada salary'),
+    ]);
+    await drain();
+    const [moment] = await db.select().from(timelineMoments);
+    await db
+      .update(rawEvents)
+      .set({ visibility: 'private', visibilityOwnerUserId: MEMBER, authorUserId: MEMBER })
+      .where(eq(rawEvents.id, restricted ?? ''));
+    const chatStructured = vi.fn().mockResolvedValue({
+      object: {
+        title: 'Pilot launch set for Friday',
+        summary: 'The team agreed to ship the pilot on Friday.',
+        topicLabels: [],
+        previewEventIds: [first],
+      },
+      model: 'test-model',
+    });
+    const input = { teamId: TEAM, momentId: moment?.id ?? '' };
+
+    await expect(
+      generateTimelineMomentHeadline(db, input, { chatStructured: chatStructured as never }),
+    ).resolves.toEqual({ status: 'skipped', reason: 'pending_refresh' });
+    expect(chatStructured).not.toHaveBeenCalled();
+
+    await drain();
+    const [regrouped] = await db
+      .select({ id: timelineMoments.id })
+      .from(timelineMoments)
+      .where(eq(timelineMoments.id, moment?.id ?? ''));
+    expect(regrouped).toBeDefined();
+    await expect(
+      generateTimelineMomentHeadline(db, input, { chatStructured: chatStructured as never }),
+    ).resolves.toEqual({ status: 'stored', title: 'Pilot launch set for Friday' });
+    expect(JSON.stringify(chatStructured.mock.calls)).not.toContain('Ada salary');
   });
 });

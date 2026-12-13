@@ -26,3 +26,18 @@ Generated headlines are queued as moments change and run through the shared
 inference layer, so a large backfill produces model spend for conversation,
 thread and pull-request moments. CI and commit rollups keep deterministic
 titles.
+
+## Rolling back the application only
+
+The `raw_events` triggers keep queueing refresh rows after an application
+rollback, and an older worker does not drain them, so the queue grows with
+every capture. Leave the tables in place and drop only the triggers:
+
+    DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_insert ON raw_events;
+    DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_update ON raw_events;
+    DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_delete ON raw_events;
+    TRUNCATE timeline_moment_refresh_queue;
+
+When rolling forward again, recreate the triggers from the migration and run
+the backfill above: events captured while the triggers were gone were never
+queued.
