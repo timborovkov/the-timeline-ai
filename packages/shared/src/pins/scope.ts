@@ -79,6 +79,8 @@ type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const SORT_GAP = 1024n;
 const SORT_SAFETY_MIN = -9_000_000_000_000_000_000n;
 const PIN_LIST_BATCH = 100;
+// Mirrors the row cap of the combined lookup in timeline/read-scope.ts.
+const COMBINED_MOMENT_LOOKUP_CAP = 5_000;
 const log = childLogger('pins');
 
 function encodePinCursor(cursor: PinCursor): string {
@@ -681,8 +683,7 @@ export function createPinScope(deps: PinScopeDeps) {
   // Pages call this with every visible row, and resolving timeline moments can
   // fan out into per-moment raw-event lookups. Read the user's own pins first
   // and resolve only refs that could match one of them: a ref is pinned only
-  // when its canonical key or a legacy alias of it is stored, and both are
-  // reachable from the stored pins' own moments.
+  // when its canonical key or a legacy alias of it is stored.
   async function isPinnedMany(refs: PinTargetRef[]): Promise<Record<string, boolean>> {
     await scope.requireMembership();
     if (refs.length === 0) return {};
@@ -716,22 +717,39 @@ export function createPinScope(deps: PinScopeDeps) {
       row.kind === 'timeline_moment' ? [row.key] : [],
     );
     const reachableMomentKeys = new Set(storedMomentKeys);
-    // A stored key that equals a requested ref already makes that ref a
-    // candidate; only the rest can be legacy aliases of a requested moment.
-    const requestedMomentKeys = new Set(
-      normalized.flatMap((ref) => (ref?.kind === 'timeline_moment' ? [ref.key] : [])),
-    );
+    // Find legacy aliases from whichever side needs fewer lookups. Stored keys
+    // resolve even when requested themselves: a requested legacy key can
+    // resolve to another requested current moment. Once the stored side is
+    // larger, resolving the requested refs instead keeps the work bounded by
+    // the page, not by how many moments the user has pinned.
     const storedPlans = storedMomentKeys.flatMap((key) => {
-      if (requestedMomentKeys.has(key)) return [];
       const plan = timelineMomentLookupPlan(key);
       return plan ? [plan] : [];
     });
-    if (storedPlans.length > 0) {
-      const storedMoments = buildTimelineMoments(
-        await listEventsForMomentLookups(storedPlans),
-        new Map(),
-        { timezone: await getTimezone() },
+    const unpinnedRequestedMoments = new Set(
+      normalized.flatMap((ref) =>
+        ref?.kind === 'timeline_moment' && !pinned.has(`${ref.kind}:${ref.key}`) ? [ref.key] : [],
+      ),
+    ).size;
+    const resolveRequestedMoments = storedPlans.length > unpinnedRequestedMoments;
+    if (storedPlans.length > 0 && !resolveRequestedMoments) {
+      let storedEvents = await listEventsForMomentLookups(storedPlans);
+      // The combined lookup is capped and ordered by time, so a full result can
+      // drop an older pin's events entirely. Only then read each plan alone, so
+      // every stored pin still resolves the way single-item isPinned sees it.
+      const combinedLimit = Math.min(
+        storedPlans.reduce((sum, plan) => sum + plan.limit, 0),
+        COMBINED_MOMENT_LOOKUP_CAP,
       );
+      if (storedPlans.length > 1 && storedEvents.length >= combinedLimit) {
+        const perPlan = await Promise.all(
+          storedPlans.map((plan) => listEventsForMomentLookups([plan])),
+        );
+        storedEvents = [...new Map(perPlan.flat().map((row) => [row.id, row])).values()];
+      }
+      const storedMoments = buildTimelineMoments(storedEvents, new Map(), {
+        timezone: await getTimezone(),
+      });
       for (const moment of storedMoments) {
         reachableMomentKeys.add(moment.id);
         for (const legacyId of moment.legacyIds ?? []) reachableMomentKeys.add(legacyId);
@@ -745,7 +763,7 @@ export function createPinScope(deps: PinScopeDeps) {
       if (!current || !storedKinds.has(current.kind)) return [];
       if (current.kind === 'calendar_event') return [ref];
       if (current.kind === 'timeline_moment') {
-        return reachableMomentKeys.has(current.key) ? [ref] : [];
+        return resolveRequestedMoments || reachableMomentKeys.has(current.key) ? [ref] : [];
       }
       return pinned.has(`${current.kind}:${current.key}`) ? [ref] : [];
     });
