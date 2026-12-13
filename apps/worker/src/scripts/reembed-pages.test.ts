@@ -5,9 +5,14 @@ import { describe, it } from 'bun:test';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import {
+  audienceSourceRowCounts,
+  enqueueById,
   enqueueByUpdatedAt,
+  listReembedCalendarEventsPage,
+  listReembedDocChunksPage,
   listReembedEntitiesPage,
   listReembedFactsPage,
+  listReembedMeetingChunksPage,
   listReembedRawEventsPage,
   PAGE_SIZE,
   rawEventAudienceCoverage,
@@ -85,9 +90,9 @@ describe('reembed candidate pages', () => {
         return Promise.resolve();
       },
     };
-    expect(await enqueueByUpdatedAt(input)).toEqual({ scanned: 2, enqueued: 2 });
+    expect(await enqueueByUpdatedAt(input)).toMatchObject({ scanned: 2, enqueued: 2 });
     expect(enqueued).toEqual([]);
-    expect(await enqueueByUpdatedAt({ ...input, dryRun: false })).toEqual({
+    expect(await enqueueByUpdatedAt({ ...input, dryRun: false })).toMatchObject({
       scanned: 2,
       enqueued: 2,
     });
@@ -98,7 +103,7 @@ describe('reembed candidate pages', () => {
         budget: 0,
         fetchPage: () => Promise.reject(new Error('budget exhausted')),
       }),
-    ).toEqual({ scanned: 0, enqueued: 0 });
+    ).toMatchObject({ scanned: 0, enqueued: 0 });
   });
 
   it('selects every indexed audience, including events skipped by the old visibility rule', async () => {
@@ -180,6 +185,60 @@ describe('reembed candidate pages', () => {
         { audience: 'team', eligible: 1, embedded: 1, legacySkipped: 0, failed: 0 },
         { audience: 'specific_users', eligible: 1, embedded: 0, legacySkipped: 1, failed: 0 },
       ]);
+    } finally {
+      await pg.close();
+    }
+  });
+  it('selects every indexed calendar, document and meeting source for a rebuilt collection', async () => {
+    const pg = new PGlite();
+    try {
+      await applyDbMigrations(pg);
+      await pg.exec(`INSERT INTO teams (id, slug, name) VALUES
+        ('${teamId}', 'reembed', 'Reembed'), ('${otherTeamId}', 'other-reembed', 'Other')`);
+      await pg.exec(`INSERT INTO users (id, email) VALUES ('${userId}', 'author@test.local')`);
+      await pg.exec(`
+        INSERT INTO calendar_events (id, team_id, created_by_user_id, title, start_at, end_at, visibility, deleted_at)
+        VALUES
+          ('${rowId(10)}', '${teamId}', '${userId}', 'Standup', '2026-06-01T09:00:00Z', '2026-06-01T09:15:00Z', 'team', NULL),
+          ('${rowId(11)}', '${teamId}', '${userId}', 'One to one', '2026-06-01T10:00:00Z', '2026-06-01T10:30:00Z', 'private', NULL),
+          ('${rowId(12)}', '${teamId}', '${userId}', 'Cancelled', '2026-06-01T11:00:00Z', '2026-06-01T11:30:00Z', 'private', now()),
+          ('${rowId(13)}', '${otherTeamId}', '${userId}', 'Elsewhere', '2026-06-01T12:00:00Z', '2026-06-01T12:30:00Z', 'private', NULL);
+      `);
+      const db = drizzle(pg) as unknown as Db;
+
+      const calendar = await listReembedCalendarEventsPage(db, teamId, null);
+      // A deleted event is walked so its job can withdraw points from the
+      // target collection, but it belongs to no audience.
+      expect(calendar.map((row) => [row.id, row.visibility]).sort()).toEqual([
+        [rowId(10), 'team'],
+        [rowId(11), 'private'],
+        [rowId(12), null],
+      ]);
+      expect(await listReembedDocChunksPage(db, teamId, null)).toEqual([]);
+      expect(await listReembedMeetingChunksPage(db, teamId, null)).toEqual([]);
+
+      const counts = await audienceSourceRowCounts(db, teamId);
+      expect(counts.calendar_event).toEqual({ team: 1, private: 1, specific_users: 0 });
+
+      const enqueued: string[] = [];
+      const phase = await enqueueById({
+        budget: 1,
+        dryRun: false,
+        fetchPage: (cursor) =>
+          Promise.resolve(
+            cursor
+              ? []
+              : calendar.flatMap(({ id, visibility }) => (visibility ? [{ id, visibility }] : [])),
+          ),
+        enqueueRow: (id) => {
+          enqueued.push(id);
+          return Promise.resolve();
+        },
+      });
+      // The budget counts only rows actually enqueued, audience included.
+      expect(phase.enqueued).toBe(1);
+      expect(enqueued).toHaveLength(1);
+      expect(Object.values(phase.byAudience).reduce((a, b) => a + b, 0)).toBe(1);
     } finally {
       await pg.close();
     }

@@ -186,6 +186,11 @@ function publicationAudience(plan: embedding.EmbeddingPlan): string {
   ]);
 }
 
+/** Audience plus text: a source whose version differs needs its points rebuilt. */
+function publicationVersion(plan: embedding.EmbeddingPlan): string {
+  return `${publicationAudience(plan)}:${embeddingSourceHash(plan.text)}`;
+}
+
 /** Current plan for the job's source, or null once the source is gone. */
 async function currentEmbeddingPlan(
   db: Db,
@@ -376,10 +381,13 @@ async function finalizeSourceEmbedding(input: {
   sourceId: string;
   model: string;
   chunkCount: number;
-  publishWebsiteVersion: boolean;
+  /** False for a shadow rebuild: shared readiness markers describe the active collection. */
+  writesActiveCollection: boolean;
   /** Audience the published points carry; the indexed marker needs a match. */
   audience: Pick<qdrant.QdrantPayload, 'visibility' | 'visibility_user_ids'>;
-}): Promise<void> {
+  /** False once the source no longer matches what this job published. */
+  stillPublished: () => Promise<boolean>;
+}): Promise<boolean> {
   await input.client.deletePointsForSourceFromChunk({
     teamId: input.data.teamId,
     scope: input.scope,
@@ -387,9 +395,17 @@ async function finalizeSourceEmbedding(input: {
     model: input.model,
     minChunkIndex: input.chunkCount,
   });
+  // The trim keys on chunk index alone. A newer job for a changed source may
+  // already have published chunks past this job's count, and the trim just
+  // removed them. Do not mark the source indexed; the caller rebuilds it.
+  if (!(await input.stillPublished())) return false;
 
   // Shadow-collection rebuilds must not change readiness in the live retrieval index.
-  if (input.publishWebsiteVersion && input.scope === 'doc_chunk' && 'documentChunkId' in input.data)
+  if (
+    input.writesActiveCollection &&
+    input.scope === 'doc_chunk' &&
+    'documentChunkId' in input.data
+  )
     await completeWebsiteChunk(
       input.db,
       input.data.teamId,
@@ -397,7 +413,7 @@ async function finalizeSourceEmbedding(input: {
       input.model,
     );
 
-  if (input.publishWebsiteVersion && input.sourceUpdatedAt) {
+  if (input.writesActiveCollection && input.sourceUpdatedAt) {
     await input.db
       .insert(sourceIndexReceipts)
       .values({
@@ -417,7 +433,7 @@ async function finalizeSourceEmbedding(input: {
         setWhere: sql`${sourceIndexReceipts.sourceUpdatedAt} <= ${input.sourceUpdatedAt.toISOString()}::timestamptz`,
       });
   }
-  if (input.scope === 'event' && 'rawEventId' in input.data) {
+  if (input.writesActiveCollection && input.scope === 'event' && 'rawEventId' in input.data) {
     const successPatch = JSON.stringify({
       embedded_at: new Date().toISOString(),
       embedding_model: input.model,
@@ -443,6 +459,7 @@ async function finalizeSourceEmbedding(input: {
     trackProductEventBestEffort({ kind: 'team', teamId: input.data.teamId }, 'source_indexed', {
       source: 'event',
     });
+  return true;
 }
 
 export async function processEmbedJob(
@@ -546,9 +563,25 @@ export async function processEmbedJob(
   const client = getQdrantClient(
     data.targetCollection ? { collection: data.targetCollection, requireExisting: true } : {},
   );
+  const publishedVersion = publicationVersion(plan);
+  const stillPublished = async (model: string): Promise<boolean> => {
+    const latest = await currentEmbeddingPlan(deps.db, data, scope);
+    if (latest && publicationVersion(latest) === publishedVersion) return true;
+    if (latest) {
+      await (io.enqueueEmbedJob ?? queue.enqueueEmbedJob)(restartJob(data));
+    } else {
+      await client.deletePointsForSource({
+        teamId: data.teamId,
+        scope: plan.scope,
+        sourceId: plan.sourceId,
+        model,
+      });
+    }
+    return false;
+  };
   if (chunksForJob.length === 0) {
     const model = embeddingModel(data);
-    await finalizeSourceEmbedding({
+    const finalized = await finalizeSourceEmbedding({
       db: deps.db,
       client,
       data,
@@ -557,16 +590,17 @@ export async function processEmbedJob(
       ...(plan.sourceUpdatedAt ? { sourceUpdatedAt: plan.sourceUpdatedAt } : {}),
       model,
       chunkCount: chunks.length,
-      publishWebsiteVersion:
+      writesActiveCollection:
         !data.targetCollection || data.targetCollection === env.QDRANT_COLLECTION,
       audience: {
         visibility: plan.payloadOverrides.visibility ?? 'team',
         visibility_user_ids: plan.payloadOverrides.visibility_user_ids ?? null,
       },
+      stillPublished: () => stillPublished(model),
     });
     return {
       skipped: true,
-      reason: 'empty_continuation_finalized',
+      reason: finalized ? 'empty_continuation_finalized' : 'superseded_during_finalize',
       scope: plan.scope,
       sourceId: plan.sourceId,
       ...(plan.sourceUpdatedAt ? { sourceUpdatedAt: plan.sourceUpdatedAt } : {}),
@@ -655,7 +689,7 @@ export async function processEmbedJob(
     const enqueueEmbedJob = io.enqueueEmbedJob ?? queue.enqueueEmbedJob;
     await enqueueEmbedJob(continuationJob(data, nextChunk, sourceHash, model));
   } else {
-    await finalizeSourceEmbedding({
+    const finalized = await finalizeSourceEmbedding({
       db: deps.db,
       client,
       data,
@@ -664,13 +698,22 @@ export async function processEmbedJob(
       ...(plan.sourceUpdatedAt ? { sourceUpdatedAt: plan.sourceUpdatedAt } : {}),
       model,
       chunkCount: chunks.length,
-      publishWebsiteVersion:
+      writesActiveCollection:
         !data.targetCollection || data.targetCollection === env.QDRANT_COLLECTION,
       audience: {
         visibility: plan.payloadOverrides.visibility ?? 'team',
         visibility_user_ids: plan.payloadOverrides.visibility_user_ids ?? null,
       },
+      stillPublished: () => stillPublished(model),
     });
+    if (!finalized) {
+      return {
+        skipped: true,
+        reason: 'superseded_during_finalize',
+        scope: plan.scope,
+        sourceId: plan.sourceId,
+      };
+    }
   }
 
   return { scope: plan.scope, sourceId: plan.sourceId, model, pointId: pointIds[0], pointIds };

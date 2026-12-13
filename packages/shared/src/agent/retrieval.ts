@@ -197,9 +197,18 @@ async function resolveNamedObjectId(
     searched.length < limit ? searched : await discoverNameCandidates(scope, query, failures);
   if (!candidates) return undefined;
   const words = phrase.split(' ');
-  if (objectSearchPhrase(query) === phrase) {
-    const exact = candidates.filter((object) => objectNames(object).includes(phrase));
-    if (exact.length > 0) return exact.length === 1 ? exact[0]?.id : undefined;
+  // Search deletes apostrophes, so a search for "What's New" (`whats new`)
+  // cannot see names that normalize to `what s new`. Look the split words up
+  // instead: they find every such name, so the equality check stays complete.
+  const exactPool =
+    objectSearchPhrase(query) === phrase
+      ? candidates
+      : await discoverNameCandidates(scope, phrase, failures);
+  if (exactPool) {
+    const exact = new Set(
+      exactPool.filter((object) => objectNames(object).includes(phrase)).map(({ id }) => id),
+    );
+    if (exact.size > 0) return exact.size === 1 ? [...exact][0] : undefined;
   }
 
   // Object search ANDs every token, so a natural question rarely matches the

@@ -172,12 +172,12 @@ function makeScope() {
   };
 }
 
-function objectCandidate(id: string, canonicalName: string) {
+function objectCandidate(id: string, canonicalName: string, aliases: string[] = []) {
   return {
     id,
     type: 'company',
     canonicalName,
-    aliases: [],
+    aliases,
     status: 'active',
     stage: null,
     dueAt: null,
@@ -196,13 +196,15 @@ function nameSearch(objects: ReturnType<typeof objectCandidate>[]) {
       .replace(/['"]/g, '')
       .split(/[^\p{L}\p{N}]+/u)
       .filter(Boolean);
-    const found = objects.filter((object) => {
-      const name = object.canonicalName.toLowerCase();
-      const nameWords = name.split(/[^\p{L}\p{N}]+/u);
-      return tokens.every(
-        (token) => name.startsWith(token) || nameWords.some((word) => word.startsWith(token)),
-      );
-    });
+    const found = objects.filter((object) =>
+      [object.canonicalName, ...object.aliases].some((stored) => {
+        const name = stored.toLowerCase();
+        const nameWords = name.split(/[^\p{L}\p{N}]+/u);
+        return tokens.every(
+          (token) => name.startsWith(token) || nameWords.some((word) => word.startsWith(token)),
+        );
+      }),
+    );
     return Promise.resolve(found.slice(0, limit));
   };
 }
@@ -746,6 +748,24 @@ describe('retrieveWorkspaceContext', () => {
       .fn()
       .mockImplementation(nameSearch([apostrophe, objectCandidate(joined.id, 'O Reilly')]));
     await retrieveWorkspaceContext(twins as unknown as TeamScope, { query: "O'Reilly" });
+    expect(twins.objects.getObject).not.toHaveBeenCalled();
+  });
+
+  it('resolves an alias made only of common words when the question is exactly that alias', async () => {
+    const releaseNotes = objectCandidate(OBJECT_ID, 'Release notes', ["What's New"]);
+    const other = objectCandidate('12345678-1234-4234-8234-123456789012', 'Whats Next');
+
+    const scope = makeScope();
+    scope.objects.searchObjects = vi.fn().mockImplementation(nameSearch([releaseNotes, other]));
+    await retrieveWorkspaceContext(scope as unknown as TeamScope, { query: "What's New" });
+    expect(scope.objects.getObject).toHaveBeenCalledWith(OBJECT_ID);
+
+    // Another object whose name normalizes the same way keeps it ambiguous.
+    const twins = makeScope();
+    twins.objects.searchObjects = vi
+      .fn()
+      .mockImplementation(nameSearch([releaseNotes, objectCandidate(other.id, 'What S New')]));
+    await retrieveWorkspaceContext(twins as unknown as TeamScope, { query: "What's New" });
     expect(twins.objects.getObject).not.toHaveBeenCalled();
   });
 
