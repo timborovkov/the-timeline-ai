@@ -164,6 +164,21 @@ function conversationCondition(identity: ConversationIdentity) {
     if (threadCondition) base.push(threadCondition);
   } else {
     base.push(sql`${rawEvents.sourceMetadata} ->> 'slack_thread_ts' IS NULL`);
+    // A team-visible reply schedules a thread review that owns its root along
+    // with the replies. Without those replies (a correction or cancellation),
+    // the channel review would misread the root, so it leaves the root out.
+    base.push(sql`NOT EXISTS (
+      SELECT 1
+      FROM raw_events AS reply
+      WHERE reply.team_id = ${rawEvents.teamId}
+        AND reply.source = 'slack'
+        AND reply.visibility = 'team'
+        AND reply.occurred_at >= ${rawEvents.occurredAt}
+        AND reply.source_metadata ->> 'slack_workspace_id' = ${workspaceId}
+        AND reply.source_metadata ->> 'slack_channel_id' = ${channelId}
+        AND reply.source_metadata ->> 'slack_thread_ts' = ${rawEvents.sourceMetadata} ->> 'slack_message_ts'
+        AND reply.source_metadata ->> 'slack_message_ts' IS DISTINCT FROM reply.source_metadata ->> 'slack_thread_ts'
+    )`);
   }
   return and(...base);
 }
