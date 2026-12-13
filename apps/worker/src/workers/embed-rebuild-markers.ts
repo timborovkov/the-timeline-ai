@@ -1,0 +1,94 @@
+import type { queue } from '@timeline/shared';
+
+/**
+ * Durable record of sources whose latest embed job into a rebuild collection
+ * has not succeeded. A job marks its source before it writes and unmarks it on
+ * success, so a failure cannot go unrecorded: BullMQ drops failed jobs after a
+ * day, and a rebuild can run longer. A lost failure could leave an outdated
+ * point under the right id and audience, which no point count sees. The
+ * reindex cutover gate reads this set once no rebuild job is still queued.
+ */
+
+/** The Redis set commands this record uses. */
+export interface RebuildMarkerStore {
+  sadd(key: string, member: string): Promise<unknown>;
+  srem(key: string, member: string): Promise<unknown>;
+  scard(key: string): Promise<number>;
+  srandmember(key: string, count: number): Promise<string[]>;
+}
+
+function rebuildMarkerKey(collection: string, teamId: string): string {
+  return `timeline:embed-rebuild-incomplete:${collection}:${teamId}`;
+}
+
+// Continuation and restart bookkeeping changes between jobs for one source;
+// what identifies the source is everything else.
+const PROGRESS_FIELDS = new Set([
+  'targetCollection',
+  'embeddingStartChunk',
+  'embeddingSourceHash',
+  'embeddingChunkingVersion',
+  'embeddingAudience',
+  'embeddingModel',
+]);
+
+/** Stable member for the source a job embeds, independent of its progress. */
+function rebuildMarkerMember(data: queue.EmbedJobData): string {
+  const identity = Object.entries(data)
+    .filter(([key, value]) => !PROGRESS_FIELDS.has(key) && value !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify(identity);
+}
+
+/** Rebuild collection a job writes, or null when it writes the active one. */
+export function rebuildCollection(
+  data: queue.EmbedJobData,
+  activeCollection: string | undefined,
+): string | null {
+  const target = 'targetCollection' in data ? data.targetCollection : undefined;
+  return target && target !== activeCollection ? target : null;
+}
+
+export async function markRebuildIncomplete(
+  store: RebuildMarkerStore,
+  collection: string,
+  data: queue.EmbedJobData,
+): Promise<void> {
+  await store.sadd(rebuildMarkerKey(collection, data.teamId), rebuildMarkerMember(data));
+}
+
+export async function markRebuildComplete(
+  store: RebuildMarkerStore,
+  collection: string,
+  data: queue.EmbedJobData,
+): Promise<void> {
+  await store.srem(rebuildMarkerKey(collection, data.teamId), rebuildMarkerMember(data));
+}
+
+/** Incomplete sources for the gate: the count and a few examples to report. */
+export async function incompleteRebuilds(
+  store: RebuildMarkerStore,
+  collection: string,
+  teamId: string,
+): Promise<{ count: number; examples: string[] }> {
+  const key = rebuildMarkerKey(collection, teamId);
+  const count = await store.scard(key);
+  return { count, examples: count > 0 ? await store.srandmember(key, 5) : [] };
+}
+
+/**
+ * Runs one rebuild job's work between its markers. The mark is written first
+ * and must succeed, so the job writes nothing the gate cannot see; clearing is
+ * best-effort because a stale mark only holds the gate closed.
+ */
+export async function trackRebuild<T>(
+  store: RebuildMarkerStore,
+  collection: string,
+  data: queue.EmbedJobData,
+  run: () => Promise<T>,
+): Promise<T> {
+  await markRebuildIncomplete(store, collection, data);
+  const result = await run();
+  await markRebuildComplete(store, collection, data).catch(() => undefined);
+  return result;
+}

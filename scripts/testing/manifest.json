@@ -1612,7 +1612,7 @@
   "apps/worker/src/workers/emailInbound.test.ts": {
     "group": "unit"
   },
-  "apps/worker/src/workers/embed-rebuild-failures.test.ts": {
+  "apps/worker/src/workers/embed-rebuild-markers.test.ts": {
     "group": "unit"
   },
   "apps/worker/src/workers/embed.test.ts": {

@@ -11,10 +11,10 @@ import { and, eq, sql } from 'drizzle-orm';
 import { trackProductEventBestEffort } from '#src/analytics.js';
 import { startQueueWorker } from '#src/job-runner.js';
 import {
-  clearRebuildFailure,
   rebuildCollection,
-  recordRebuildFailure,
-} from '#src/workers/embed-rebuild-failures.js';
+  trackRebuild,
+  markRebuildIncomplete,
+} from '#src/workers/embed-rebuild-markers.js';
 
 const EMBEDDING_OVERLAP_TOKENS = 120;
 const EMBEDDING_CHUNKS_PER_JOB = 16;
@@ -565,8 +565,10 @@ export async function processEmbedJob(
     startChunk > 0 &&
     (expectedSourceHash !== sourceHash ||
       expectedChunkingVersion !== EMBEDDING_CHUNKING_VERSION ||
-      // An audience change since the earlier batches removed their points.
-      (expectedAudience !== null && expectedAudience !== publicationAudience(plan)))
+      // An audience change since the earlier batches removed their points. A
+      // continuation queued before audiences were carried cannot prove it
+      // missed one, so it restarts too.
+      expectedAudience !== publicationAudience(plan))
   ) {
     const enqueueEmbedJob = io.enqueueEmbedJob ?? queue.enqueueEmbedJob;
     await enqueueEmbedJob(restartJob(data));
@@ -765,28 +767,24 @@ export function startEmbedWorker(deps: EmbedWorkerDeps): Worker<queue.EmbedJobDa
     concurrency: 4,
     billing: { operationClass: 'embedding', teamId: (data) => data.teamId },
     process: async (job) => {
-      const result = await processEmbedJob(
-        deps,
-        job.data,
-        {},
-        { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 },
-      );
-      const rebuild = rebuildCollection(job.data, getEnv().QDRANT_COLLECTION);
-      // A stale entry only makes the cutover gate fail, so clearing is best-effort.
-      if (rebuild) {
-        await clearRebuildFailure(getRedisConnection('queue'), rebuild, job.data).catch(
-          () => undefined,
+      const run = () =>
+        processEmbedJob(
+          deps,
+          job.data,
+          {},
+          { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 },
         );
-      }
-      return result;
+      const rebuild = rebuildCollection(job.data, getEnv().QDRANT_COLLECTION);
+      return rebuild ? trackRebuild(getRedisConnection('queue'), rebuild, job.data, run) : run();
     },
     failure: { tags: embedFailureTags },
     onTerminalFailure: async (job, err) => {
       const rebuild = rebuildCollection(job.data, getEnv().QDRANT_COLLECTION);
       if (rebuild) {
-        // Shared markers describe the active collection; record the rebuild's
-        // failure where its cutover gate reads it instead.
-        await recordRebuildFailure(getRedisConnection('queue'), rebuild, job.data);
+        // Shared markers describe the active collection; the rebuild's own
+        // mark stays set instead. Re-mark in case a sibling job for the same
+        // source cleared it while this one was running.
+        await markRebuildIncomplete(getRedisConnection('queue'), rebuild, job.data);
         return;
       }
       // Only raw-event-scope failures land on raw_events.source_metadata, which
@@ -818,4 +816,5 @@ export const embedWorkerInternals = {
   embeddingOverlapTokens: EMBEDDING_OVERLAP_TOKENS,
   embeddingChunksPerJob: EMBEDDING_CHUNKS_PER_JOB,
   embeddingChunkingVersion: EMBEDDING_CHUNKING_VERSION,
+  publicationAudience,
 };
