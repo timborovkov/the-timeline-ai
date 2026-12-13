@@ -1445,6 +1445,10 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     };
   }
 
+  // Bumped by every visibility change and by its point delete; see the embed
+  // worker's marker write.
+  const nextVisibilityGeneration = sql`jsonb_build_object('visibility_generation', COALESCE((${rawEvents.sourceMetadata} ->> 'visibility_generation')::int, 0) + 1)`;
+
   async function deleteRawEventEmbeddingPoints(rawEventId: string): Promise<void> {
     try {
       const factRows = await db
@@ -1757,7 +1761,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
                 ELSE COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb)
               END - 'embedded_at') || ${JSON.stringify({
                 visibility_changed_at: new Date().toISOString(),
-              })}::jsonb`,
+              })}::jsonb || ${nextVisibilityGeneration}`,
             })
             .where(and(eq(rawEvents.id, id), eq(rawEvents.teamId, teamId)))
             .returning();
@@ -1808,13 +1812,14 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         // change; the re-embed below writes points with the new audience.
         if (updated.visibility !== 'team') {
           await deleteRawEventEmbeddingPoints(id);
-          // A job that finalized between the commit above and this delete
-          // found its points and marked the row indexed; they are gone now.
-          // Clearing again keeps the row in the orphan reconciler's set.
+          // A job that found its points before this delete may mark the row
+          // indexed before or after it; the points are gone either way. Clear
+          // the marker and advance the generation, which the embed worker's
+          // marker write requires unchanged since its point check.
           await db
             .update(rawEvents)
             .set({
-              sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'embedded_at'`,
+              sourceMetadata: sql`(COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'embedded_at') || ${nextVisibilityGeneration}`,
             })
             .where(and(eq(rawEvents.id, id), eq(rawEvents.teamId, teamId)));
         }

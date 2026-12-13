@@ -31,6 +31,7 @@ function memoryStore(): RebuildMarkerStore {
     srem: (key, member) => Promise.resolve(set(key).delete(member) ? 1 : 0),
     scard: (key) => Promise.resolve(set(key).size),
     srandmember: (key, count) => Promise.resolve([...set(key)].slice(0, count)),
+    sscan: (key) => Promise.resolve(['0', [...set(key)]]),
   };
 }
 
