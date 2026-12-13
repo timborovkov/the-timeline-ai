@@ -60,6 +60,12 @@ export interface TimelineMomentHeaderRow {
   metadata: unknown;
 }
 
+/** Trimmed text, or null when blank; generated text may arrive empty. */
+export function presentText(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed === undefined || trimmed === '' ? null : trimmed;
+}
+
 export function timelineMomentPublicId(momentKey: string): string {
   return `moment:${momentKey}`;
 }
@@ -72,7 +78,7 @@ export function toTimelineMomentHeader(
     typeof row.metadata === 'object' && row.metadata !== null ? row.metadata : { family: 'other' }
   ) as MaterializedMomentMetadata;
   const id = timelineMomentPublicId(row.momentKey);
-  const aiTitle = row.aiTitle?.trim() || null;
+  const aiTitle = presentText(row.aiTitle);
   return {
     id,
     momentId: row.id,
@@ -88,7 +94,7 @@ export function toTimelineMomentHeader(
     title: aiTitle ?? row.deterministicTitle,
     subtitle: row.deterministicSubtitle,
     preview: row.deterministicPreview,
-    summary: row.aiSummary?.trim() || null,
+    summary: presentText(row.aiSummary),
     aiGenerated: aiTitle !== null,
     startedAt: row.startedAt.toISOString(),
     endedAt: row.endedAt.toISOString(),

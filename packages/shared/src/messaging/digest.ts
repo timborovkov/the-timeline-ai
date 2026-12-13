@@ -46,6 +46,7 @@ import { displayObjectTitle, OBJECT_TYPES } from '#src/objects/types.js';
 import { activeWorkspaceCondition } from '#src/platform-admin/runtime.js';
 import { withTeam } from '#src/team-scope.js';
 import type { TeamScope } from '#src/team-scope.js';
+import { presentText } from '#src/timeline-moments/header.js';
 import {
   buildTimelineMomentFromGroup,
   type TimelineMoment,
@@ -794,12 +795,11 @@ async function materializedDigestMoments<TEvent extends TimelineMomentEvent>(
       context,
     );
     if (!built) return [];
-    const aiTitle = row.aiTitle?.trim();
     return [
       {
         ...built,
-        title: aiTitle || row.deterministicTitle,
-        summary: row.aiSummary?.trim() || built.summary,
+        title: presentText(row.aiTitle) ?? row.deterministicTitle,
+        summary: presentText(row.aiSummary) ?? built.summary,
       },
     ];
   });

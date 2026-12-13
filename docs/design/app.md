@@ -152,15 +152,27 @@ rest of the archive.
 Timeline is the strongest archive expression. Chrome is a sticky
 `CollectionToolbar` under the 48px shell header. The row includes **Search
 timeline**, a Filters trigger (source, origin, author, impact, and dates),
-and **Moments** / **All events** as the view control. Source presets occupy a separate horizontally scrollable row beneath the toolbar. Search
+and **Moments** / **All events** as the view control. Switching mode is
+instant: both modes keep their loaded pages and the URL updates in place
+without a page navigation. Source presets occupy a separate horizontally scrollable row beneath the toolbar. Search
 submits on Enter and opens global search with the current source and date
 filters. Moments group related activity and give rows
 different visual weight. All events is a uniform compact log of every captured
 source event. The labels and the row density should make the difference
 obvious without a lecture. Timeline has no inventory chip; Moments versus All
-events is the page mode. Repeated system notices for the same operation and integration status pulses for the same record/action collapse within a minute when their content, source actor, connection, and access scope match. Stable source metadata determines identity; delivery IDs and processing timestamps do not. Unknown system operations stay separate. Generic webhook moments require the same webhook and matching payload text instead of grouping all payloads in a time window. GitHub workflow lifecycle updates group by run identity and connection; separate runs remain separate even on the same day. Calendar notice grouping follows the [calendar contract](../calendar.md#manual-editing).
+events is the page mode. Repeated system notices for the same operation and integration status pulses for the same record/action collapse within a minute when their content, source actor, connection, and access scope match. Stable source metadata determines identity; delivery IDs and processing timestamps do not. Unknown system operations stay separate. Generic webhook moments require the same webhook and matching payload text instead of grouping all payloads in a time window. Chat messages in one Telegram chat or Slack channel form a session until a ten-minute gap. Slack threads, email threads, and GitHub pull requests, issues, and commits roll up per thread or item per workspace day; completed CI runs roll up per repository per day. Events with a narrower audience than the team form their own moments and never join, retitle, or recount a moment others see. Calendar notice grouping follows the [calendar contract](../calendar.md#manual-editing).
 
 Grouping preserves the source events in the inspector and All events. Saved moment links and pins retain legacy aliases, including pin-state checks and pin/unpin controls; an older broad group that now splits resolves to a matching current moment. Exact current IDs take precedence over aliases, and separately displayed calendar occurrences and notices keep independent pins. Notice lookups scan the bounded minute for the exact group before applying the evidence limit, so unrelated traffic cannot hide a valid pin.
+
+Moments are stored, so the page reads ready-made rows and loads a moment's
+events only when it is opened. A row shows its deterministic title until its
+generated headline arrives; conversations become eligible once they have two
+messages or one long message, and CI and commit rollups keep deterministic
+titles. A multi-event row expands in place to list its events oldest first, with
+a chevron; each child opens the inspector at that event, Escape collapses the
+list and returns focus to the row, and a quiet note says when only the newest
+200 events are listed. A separate Inspect action opens the whole moment in the
+inspector; a single-event row opens the inspector directly.
 
 Each Moments row is a Linear-style collection row: time, one source icon, a
 title of up to two lines, and at most one muted source/actor/context line.

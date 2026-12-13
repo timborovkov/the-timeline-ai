@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, type ComponentProps } from 'react';
 
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { InlineError } from '@/components/inline-error';
@@ -50,7 +50,10 @@ interface Props {
   mode?: 'moments' | 'events';
 }
 
+type TimelineMode = 'moments' | 'events';
+
 const EMPTY_PAGES: TimelinePage[] = [];
+const EMPTY_AUTHORS: ComponentProps<typeof TimelineList>['authorMap'] = new Map();
 
 function hydrateServerMoment(
   moment: WebTimelineMomentDto,
@@ -95,33 +98,8 @@ function hydrateServerMoments(
   return sawServerMoments ? hydratedMoments : undefined;
 }
 
-export function TimelineFeed({
-  initialPage,
-  filters,
-  currentUserId,
-  isAdmin,
-  members,
-  compact = false,
-  maxMoments,
-  emptyLabel: emptyLabelProp,
-  emptyAction: emptyActionProp,
-  emptyStates,
-  impactFilter = 'all',
-  focusEventId = null,
-  focusMomentId = null,
-  live = true,
-  timezone,
-  mode: modeProp = 'moments',
-}: Props) {
-  const mode = useTimelineMode()?.mode ?? modeProp;
-  const workspaceTimezone = useWorkspaceTimezone();
-  const emptyLabel = emptyStates?.[mode].emptyLabel ?? emptyLabelProp;
-  const emptyAction = emptyStates?.[mode].emptyAction ?? emptyActionProp;
-  const query = useTimelineInfiniteQuery({ ...filters, mode }, initialPage, {
-    enabled: live,
-    timezone,
-  });
-  const pages = query.data?.pages ?? EMPTY_PAGES;
+/** Merges the loaded pages into the maps both timeline renderers read. */
+function useTimelinePageData(pages: TimelinePage[], mode: TimelineMode) {
   const events = useMemo(() => {
     const seen = new Set<string>();
     return pages.flatMap((page) =>
@@ -168,7 +146,13 @@ export function TimelineFeed({
     [pages],
   );
   const headers = useMemo(() => {
-    if (mode !== 'moments' || !pages.every((page) => Array.isArray(page.headers))) return null;
+    if (
+      mode !== 'moments' ||
+      pages.length === 0 ||
+      !pages.every((page) => Array.isArray(page.headers))
+    ) {
+      return null;
+    }
     const seen = new Set<string>();
     return pages.flatMap((page) =>
       (page.headers ?? []).filter((header) => {
@@ -187,7 +171,59 @@ export function TimelineFeed({
     () => new Set(pages.flatMap((page) => page.pinnedMomentIds ?? [])),
     [pages],
   );
-  const queryErrorDetails = query.error instanceof Error ? query.error.message : undefined;
+  return {
+    events,
+    authorMap,
+    audioUrlMap,
+    impactItemsByEventId,
+    artifactClustersByEventId,
+    capturedFilesByEventId,
+    headers,
+    focusedHeaderId,
+    serverMoments,
+    pinnedMomentIds,
+  };
+}
+
+export function TimelineFeed({
+  initialPage,
+  filters,
+  currentUserId,
+  isAdmin,
+  members,
+  compact = false,
+  maxMoments,
+  emptyLabel: emptyLabelProp,
+  emptyAction: emptyActionProp,
+  emptyStates,
+  impactFilter = 'all',
+  focusEventId = null,
+  focusMomentId = null,
+  live = true,
+  timezone,
+  mode: modeProp = 'moments',
+}: Props) {
+  const mode = useTimelineMode()?.mode ?? modeProp;
+  const workspaceTimezone = useWorkspaceTimezone();
+  const emptyLabel = emptyStates?.[mode].emptyLabel ?? emptyLabelProp;
+  const emptyAction = emptyStates?.[mode].emptyAction ?? emptyActionProp;
+  const query = useTimelineInfiniteQuery({ ...filters, mode }, initialPage, {
+    enabled: live,
+    timezone,
+  });
+  const pages = query.data?.pages ?? EMPTY_PAGES;
+  const {
+    events,
+    authorMap,
+    audioUrlMap,
+    impactItemsByEventId,
+    artifactClustersByEventId,
+    capturedFilesByEventId,
+    headers,
+    focusedHeaderId,
+    serverMoments,
+    pinnedMomentIds,
+  } = useTimelinePageData(pages, mode);
   const hasTimelineContent =
     events.length > 0 || (serverMoments?.length ?? 0) > 0 || (headers?.length ?? 0) > 0;
   const loadMore = compact
@@ -197,35 +233,24 @@ export function TimelineFeed({
         if (!query.hasNextPage || query.isFetchingNextPage) return;
         void query.fetchNextPage();
       };
-  const hasLoadMoreError = query.isFetchNextPageError && hasTimelineContent;
 
   return (
     <div className="space-y-3">
       {headers ? (
-        headers.length === 0 && !query.isFetching ? (
-          <TimelineList
-            events={[]}
-            authorMap={authorMap}
-            currentUserId={currentUserId}
-            isAdmin={isAdmin}
-            serverMoments={[]}
-            emptyLabel={emptyLabel}
-            emptyAction={emptyAction}
-            mode="moments"
-          />
-        ) : (
-          <TimelineMomentList
-            headers={typeof maxMoments === 'number' ? headers.slice(0, maxMoments) : headers}
-            pinnedMomentIds={pinnedMomentIds}
-            focusedMomentId={focusedHeaderId}
-            compact={compact}
-            onEndReached={loadMore}
-            currentUserId={currentUserId}
-            isAdmin={isAdmin}
-            members={members}
-            timezone={timezone ?? workspaceTimezone}
-          />
-        )
+        <MomentHeadersView
+          headers={typeof maxMoments === 'number' ? headers.slice(0, maxMoments) : headers}
+          loading={query.isFetching}
+          pinnedMomentIds={pinnedMomentIds}
+          focusedMomentId={focusedHeaderId}
+          compact={compact}
+          onEndReached={loadMore}
+          currentUserId={currentUserId}
+          isAdmin={isAdmin}
+          members={members}
+          timezone={timezone ?? workspaceTimezone}
+          emptyLabel={emptyLabel}
+          emptyAction={emptyAction}
+        />
       ) : (
         <TimelineList
           events={events}
@@ -251,11 +276,28 @@ export function TimelineFeed({
           onEndReached={loadMore}
         />
       )}
+      <TimelineFeedFooter query={query} compact={compact} hasTimelineContent={hasTimelineContent} />
+    </div>
+  );
+}
+
+function TimelineFeedFooter({
+  query,
+  compact,
+  hasTimelineContent,
+}: {
+  query: ReturnType<typeof useTimelineInfiniteQuery>;
+  compact: boolean;
+  hasTimelineContent: boolean;
+}) {
+  const hasLoadMoreError = query.isFetchNextPageError && hasTimelineContent;
+  return (
+    <>
       {query.isError ? (
         <TimelineLoadError
           hasLoadMoreError={hasLoadMoreError}
           hasTimelineContent={hasTimelineContent}
-          queryErrorDetails={queryErrorDetails}
+          queryErrorDetails={query.error instanceof Error ? query.error.message : undefined}
           query={query}
         />
       ) : null}
@@ -269,7 +311,7 @@ export function TimelineFeed({
           boundLabel="No older activity"
         />
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -303,6 +345,31 @@ function TimelineLoadError({
       }}
       retryLabel={hasLoadMoreError ? 'Retry loading more' : 'Retry timeline'}
       retrying={hasLoadMoreError ? query.isFetchingNextPage : query.isRefetching}
+    />
+  );
+}
+
+function MomentHeadersView({
+  loading,
+  emptyLabel,
+  emptyAction,
+  ...listProps
+}: ComponentProps<typeof TimelineMomentList> & {
+  loading: boolean;
+  emptyLabel: Props['emptyLabel'];
+  emptyAction: Props['emptyAction'];
+}) {
+  if (listProps.headers.length > 0 || loading) return <TimelineMomentList {...listProps} />;
+  return (
+    <TimelineList
+      events={[]}
+      authorMap={EMPTY_AUTHORS}
+      currentUserId={listProps.currentUserId}
+      isAdmin={listProps.isAdmin}
+      serverMoments={[]}
+      emptyLabel={emptyLabel}
+      emptyAction={emptyAction}
+      mode="moments"
     />
   );
 }

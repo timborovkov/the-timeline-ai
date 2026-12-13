@@ -157,8 +157,7 @@ export async function GET(req: Request): Promise<Response> {
     const result = await collectTimelinePage({
       cursor,
       impact,
-      focusEventId: cursor ? null : focusEventId,
-      mode,
+      focusEventId,
       timezone,
       includeProviderMetadataDiagnostics: includeMomentDiagnostics,
       fetchPage: async ({ cursor: pageCursor, limit }) => {

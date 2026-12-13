@@ -7,10 +7,10 @@ import {
 } from '#src/timeline-moments/index.js';
 
 /** A pause this long ends a chat session; a topic switch after it becomes its own moment. */
-export const CHAT_SESSION_GAP_MS = 10 * 60 * 1000;
+const CHAT_SESSION_GAP_MS = 10 * 60 * 1000;
 /** Non-stop chats still break into readable chapters. */
-export const CHAT_SESSION_MAX_SPAN_MS = 2 * 60 * 60 * 1000;
-export const CHAT_SESSION_MAX_EVENTS = 50;
+const CHAT_SESSION_MAX_SPAN_MS = 2 * 60 * 60 * 1000;
+const CHAT_SESSION_MAX_EVENTS = 50;
 
 export interface MomentVisibilityScope {
   visibility: 'team' | 'private' | 'specific_users';

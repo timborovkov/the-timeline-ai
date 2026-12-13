@@ -13,12 +13,7 @@ import { ChatViewContextBinder } from '@/components/chat/chat-view-context';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { useInspector } from '@/components/inspector-context';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
-import {
-  MOMENT_KIND_ICON,
-  TimelineDayLabel,
-  displayMomentTitle,
-  momentInspectorContent,
-} from '@/components/timeline-list';
+import { MomentInspectorPanel, TimelineDayLabel } from '@/components/timeline-list';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import { readJson } from '@/lib/api-response';
 import { getAppMainScrollElement } from '@/lib/app-scroll';
@@ -27,9 +22,13 @@ import { formatDisplayDateParts, formatDisplayTime } from '@/lib/display-dates';
 import { queryKeys } from '@/lib/query-keys';
 import type { RegionalFormat } from '@/lib/regional-format';
 import {
+  MOMENT_KIND_ICON,
+  displayMomentTitle,
+  momentInspectorTitle,
+} from '@/lib/timeline-moment-display';
+import {
   buildTimelineMomentFromGroup,
   buildTimelineMoments,
-  formatDateSection,
   type TimelineMoment,
 } from '@/lib/timeline-moments';
 import type { TimelineMomentEventsPayload } from '@/lib/timeline-types';
@@ -111,12 +110,12 @@ function childMoments(payload: TimelineMomentEventsPayload, timezone: string): T
   }).reverse();
 }
 
-function inspectorFor(
+function inspectorPanelProps(
   moment: TimelineMoment,
   payload: TimelineMomentEventsPayload,
   deps: InspectorDeps,
 ) {
-  return momentInspectorContent({
+  return {
     moment,
     audioUrlMap: new Map(Object.entries(payload.audioUrls)),
     capturedFilesByEventId: payload.capturedFiles,
@@ -124,7 +123,21 @@ function inspectorFor(
     isAdmin: deps.isAdmin,
     members: deps.members,
     timezone: deps.timezone,
-  });
+  };
+}
+
+function inspectorFor(
+  moment: TimelineMoment,
+  payload: TimelineMomentEventsPayload,
+  deps: InspectorDeps,
+) {
+  const props = inspectorPanelProps(moment, payload, deps);
+  return {
+    id: moment.id,
+    kind: moment.sourceLabel,
+    title: momentInspectorTitle(moment),
+    render: () => <MomentInspectorPanel {...props} />,
+  };
 }
 
 function MomentInspectorLoader({
@@ -155,7 +168,7 @@ function MomentInspectorLoader({
   const moment = momentFromHeader(header, query.data, deps.timezone);
   if (!moment)
     return <p className="text-sm text-fg-muted">These events are no longer available.</p>;
-  return inspectorFor(moment, query.data, deps).render();
+  return <MomentInspectorPanel {...inspectorPanelProps(moment, query.data, deps)} />;
 }
 
 function headerInspectorContent(header: TimelineMomentHeader, deps: InspectorDeps) {
@@ -267,7 +280,7 @@ function MomentChildRows({
                     type="button"
                     aria-current={selected ? 'true' : undefined}
                     onClick={() => {
-                      if (query.data) inspector.show(inspectorFor(child, query.data, deps));
+                      inspector.show(inspectorFor(child, query.data, deps));
                     }}
                     className={cn(
                       'grid w-full grid-cols-[3.75rem_minmax(0,1fr)] items-baseline gap-x-3 rounded-sm py-1.5 pr-2 pl-3 text-left transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
@@ -300,6 +313,79 @@ function MomentChildRows({
 }
 
 // Memoized so inspector changes re-render only the rows whose selection flips.
+function MomentRowTitle({
+  header,
+  parts,
+  expanded,
+}: {
+  header: TimelineMomentHeader;
+  parts: string[];
+  /** Null for single-event rows, which have no disclosure. */
+  expanded: boolean | null;
+}) {
+  const pulse = header.visualWeight === 'pulse';
+  return (
+    <>
+      {expanded === null ? null : (
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            'mt-0.5 size-4 shrink-0 text-fg-dim transition-transform duration-150 motion-reduce:transition-none',
+            expanded && 'rotate-90',
+          )}
+        />
+      )}
+      <span className="min-w-0 flex-1">
+        <span
+          className={cn(
+            'block break-words text-sm leading-5',
+            pulse ? 'truncate text-fg-muted' : 'line-clamp-2 font-medium text-fg',
+          )}
+        >
+          {header.title}
+        </span>
+        {parts.length > 0 ? (
+          <span className="mt-0.5 block truncate text-xs leading-4 text-fg-dim">
+            {parts.join(' · ')}
+          </span>
+        ) : null}
+      </span>
+    </>
+  );
+}
+
+function MomentRowActions({
+  header,
+  pinned,
+  onInspect,
+}: {
+  header: TimelineMomentHeader;
+  pinned: boolean;
+  onInspect: (() => void) | null;
+}) {
+  return (
+    <div className="absolute right-2 top-2.5 flex items-center gap-0.5">
+      {onInspect ? (
+        <button
+          type="button"
+          aria-label={`Inspect ${header.title}`}
+          title="Inspect"
+          onClick={onInspect}
+          className="inline-flex size-8 items-center justify-center rounded-sm text-fg-dim opacity-0 transition-opacity hover:bg-surface-2 hover:text-fg focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong group-hover:opacity-100 aria-[current=true]:opacity-100"
+        >
+          <PanelRightOpen aria-hidden="true" className="size-4" />
+        </button>
+      ) : null}
+      <PinOverflowMenu
+        target={{ kind: 'timeline_moment', key: header.id }}
+        title={header.title}
+        initialPinned={pinned}
+        overflowClassName="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"
+      />
+    </div>
+  );
+}
+
 const MomentHeaderRow = memo(function MomentHeaderRow({
   header,
   deps,
@@ -382,52 +468,11 @@ const MomentHeaderRow = memo(function MomentHeaderRow({
             }}
             className="flex w-full items-start gap-1.5 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
           >
-            {multi ? (
-              <ChevronRight
-                aria-hidden="true"
-                className={cn(
-                  'mt-0.5 size-4 shrink-0 text-fg-dim transition-transform duration-150 motion-reduce:transition-none',
-                  expanded && 'rotate-90',
-                )}
-              />
-            ) : null}
-            <span className="min-w-0 flex-1">
-              <span
-                className={cn(
-                  'block break-words text-sm leading-5',
-                  pulse ? 'truncate text-fg-muted' : 'line-clamp-2 font-medium text-fg',
-                )}
-              >
-                {header.title}
-              </span>
-              {parts.length > 0 ? (
-                <span className="mt-0.5 block truncate text-xs leading-4 text-fg-dim">
-                  {parts.join(' · ')}
-                </span>
-              ) : null}
-            </span>
+            <MomentRowTitle header={header} parts={parts} expanded={multi ? expanded : null} />
           </button>
         </div>
       </div>
-      <div className="absolute right-2 top-2.5 flex items-center gap-0.5">
-        {multi ? (
-          <button
-            type="button"
-            aria-label={`Inspect ${header.title}`}
-            title="Inspect"
-            onClick={openInspector}
-            className="inline-flex size-8 items-center justify-center rounded-sm text-fg-dim opacity-0 transition-opacity hover:bg-surface-2 hover:text-fg focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong group-hover:opacity-100 aria-[current=true]:opacity-100"
-          >
-            <PanelRightOpen aria-hidden="true" className="size-4" />
-          </button>
-        ) : null}
-        <PinOverflowMenu
-          target={{ kind: 'timeline_moment', key: header.id }}
-          title={header.title}
-          initialPinned={pinned}
-          overflowClassName="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"
-        />
-      </div>
+      <MomentRowActions header={header} pinned={pinned} onInspect={multi ? openInspector : null} />
       {multi && expanded ? (
         <MomentChildRows
           header={header}
@@ -498,7 +543,13 @@ function DayLabel({ header, timezone }: { header: TimelineMomentHeader; timezone
     <TimelineDayLabel
       dateKey={header.dateKey}
       occurredAt={header.endedAt}
-      fallbackLabel={formatDateSection(header.endedAt, new Date(), timezone)}
+      // Server and first client render agree on a clock-free label; the day label then
+      // switches to Today/Yesterday in the browser.
+      fallbackLabel={formatDisplayDateParts(
+        header.dateKey,
+        { timezone, locale: 'en-US' },
+        { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' },
+      )}
       timezone={timezone}
     />
   );

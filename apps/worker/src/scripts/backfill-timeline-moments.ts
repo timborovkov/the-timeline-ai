@@ -1,0 +1,87 @@
+import { pathToFileURL } from 'node:url';
+
+import { closeDb, getDb, rawEvents, type Db } from '@timeline/db';
+import { UUID_RE } from '@timeline/shared/identifiers';
+import {
+  materializeTeamTimelineMoments,
+  queueTeamTimelineMomentRebuild,
+  resetTeamTimelineMoments,
+} from '@timeline/shared/timeline-moments/materialize';
+import { asc } from 'drizzle-orm';
+
+const QUEUE_PAGE = 2_000;
+const DRAIN_BATCH = 1_000;
+
+function argument(name: string): string | null {
+  const index = process.argv.indexOf(name);
+  if (index >= 0) return process.argv[index + 1] ?? null;
+  const inline = process.argv.find((value) => value.startsWith(`${name}=`));
+  return inline ? inline.slice(name.length + 1) : null;
+}
+
+/**
+ * Rebuilds one team's materialized moments from raw events. Queues every
+ * event oldest first, then drains in time order, so chat sessions and their
+ * keys come out the same on every run. `reset` drops the projection first;
+ * without it, existing moments keep their ids, legacy aliases and headlines.
+ */
+export async function backfillTeamTimelineMoments(
+  db: Db,
+  teamId: string,
+  options: { reset?: boolean } = {},
+): Promise<{ teamId: string; queued: number; processed: number }> {
+  if (options.reset) await resetTeamTimelineMoments(db, teamId);
+  let queued = 0;
+  let afterId: string | null = null;
+  let processed = 0;
+  for (;;) {
+    const page = await queueTeamTimelineMomentRebuild(db, teamId, {
+      afterId,
+      limit: QUEUE_PAGE,
+    });
+    queued += page.queued;
+    afterId = page.lastId;
+    // Drain each page before queueing the next so sessions grow in time order.
+    for (;;) {
+      const result = await materializeTeamTimelineMoments(db, teamId, {
+        limit: DRAIN_BATCH,
+        wait: true,
+      });
+      processed += result.processed;
+      if (!result.remaining) break;
+    }
+    if (page.done) break;
+  }
+  return { teamId, queued, processed };
+}
+
+async function teamsWithEvents(db: Db): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ teamId: rawEvents.teamId })
+    .from(rawEvents)
+    .orderBy(asc(rawEvents.teamId));
+  return rows.map((row) => row.teamId);
+}
+
+async function main(): Promise<void> {
+  const db = getDb();
+  const team = argument('--team');
+  const all = process.argv.includes('--all');
+  if (team && !UUID_RE.test(team)) throw new Error('--team must be a workspace id');
+  if (!team && !all) throw new Error('Pass --team <id> or --all');
+  const reset = process.argv.includes('--reset');
+  const teamIds = team ? [team] : await teamsWithEvents(db);
+  for (const teamId of teamIds) {
+    const report = await backfillTeamTimelineMoments(db, teamId, { reset });
+    process.stdout.write(`${JSON.stringify(report)}\n`);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  void main()
+    .catch((error: unknown) => {
+      process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`);
+      process.exitCode = 1;
+    })
+    .finally(() => closeDb());
+}

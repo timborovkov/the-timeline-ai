@@ -275,6 +275,12 @@
       "import": "./dist/timeline-moments/materialize.js",
       "default": "./dist/timeline-moments/materialize.js"
     },
+    "./timeline-moments/headlines": {
+      "types": "./src/timeline-moments/headlines.ts",
+      "development": "./src/timeline-moments/headlines.ts",
+      "import": "./dist/timeline-moments/headlines.js",
+      "default": "./dist/timeline-moments/headlines.js"
+    },
     "./test/pglite": {
       "types": "./src/test/pglite.ts",
       "development": "./src/test/pglite.ts",

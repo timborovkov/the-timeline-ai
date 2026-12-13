@@ -30,6 +30,7 @@
     "redocument-embed": "bun --conditions=development src/scripts/redocument-embed.ts",
     "integration-resync": "bun --conditions=development src/scripts/integration-resync.ts",
     "timeline-moment-presentations": "bun --conditions=development src/scripts/timeline-moment-presentations.ts",
+    "backfill-timeline-moments": "bun --conditions=development src/scripts/backfill-timeline-moments.ts",
     "task-category-backfill": "bun --conditions=development src/scripts/task-category-backfill.ts",
     "create-document-extract-snapshot": "bun --conditions=development scripts/create-document-extract-snapshot.ts",
     "ensure-document-extract-snapshot": "bun --conditions=development scripts/create-document-extract-snapshot.ts",

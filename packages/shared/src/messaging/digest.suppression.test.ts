@@ -1,6 +1,8 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
+
+import { fakeListMomentsForEvents } from '#src/test/timeline-moments.js';
 // A daily digest should only consume summarization and email capacity when the
 // recipient has fresh activity or useful actionable context to catch up on.
 const fakes = vi.hoisted(() => ({
@@ -74,7 +76,7 @@ function makeScope(
     timeline: {
       team: vi.fn().mockResolvedValue({ name: 'TestTeam' }),
       listAllEventsInWindow: vi.fn().mockResolvedValue(input.events ?? []),
-      listMomentPresentations: vi.fn().mockResolvedValue({}),
+      listMomentsForEvents: vi.fn(fakeListMomentsForEvents(input.events ?? [])),
     },
     suggestions: {
       getApprovalItemCounts: vi

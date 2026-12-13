@@ -204,7 +204,7 @@ function leadingClass(events: TimelineMomentEvent[]): TimelineEventClass {
   return classes.find((value) => value !== 'pulse') ?? classes[0] ?? 'pulse';
 }
 
-export function materializedSourceFingerprint(events: TimelineMomentEvent[]): string {
+function materializedSourceFingerprint(events: TimelineMomentEvent[]): string {
   return timelineShortFingerprint(
     stableJson(
       [...events]

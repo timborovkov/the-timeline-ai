@@ -30,6 +30,10 @@ const fakes = vi.hoisted(() => ({
   fakeListTimelineCapturedFilesByEventId: vi.fn(),
   fakeIsPinnedMany: vi.fn(),
   fakeDbSelect: vi.fn(),
+  fakeListMomentsPage: vi.fn(),
+  fakeListMomentEventIds: vi.fn(),
+  fakeGetMomentsByPublicIds: vi.fn(),
+  fakeGetMomentForEvent: vi.fn(),
 }));
 
 await vi.mock(
@@ -93,6 +97,10 @@ await vi.mock(
         listImpactItems: fakes.fakeListImpactItems,
         listArtifactClusters: fakes.fakeListArtifactClusters,
         listMomentPresentations: fakes.fakeListMomentPresentations,
+        listMomentsPage: fakes.fakeListMomentsPage,
+        listMomentEventIds: fakes.fakeListMomentEventIds,
+        getMomentsByPublicIds: fakes.fakeGetMomentsByPublicIds,
+        getMomentForEvent: fakes.fakeGetMomentForEvent,
       },
     }),
   }),
@@ -123,6 +131,30 @@ function event(overrides: Record<string, unknown> = {}) {
     visibilityUserIds: null,
     visibilityOwnerUserId: null,
     sourceMetadata: {},
+    ...overrides,
+  };
+}
+
+function momentRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: '77777777-7777-4777-8777-777777777777',
+    momentKey: 'chat:telegram:chat-a:s:event-1',
+    kind: 'conversation',
+    eventClass: 'communication',
+    visualWeight: 'standard',
+    source: 'telegram',
+    sourceLabel: 'Telegram',
+    actorLabel: 'Taylor',
+    contextLabel: 'Launch chat',
+    deterministicTitle: 'Can we ship Friday?',
+    deterministicSubtitle: 'Launch chat · 2 messages',
+    deterministicPreview: 'Yes, after QA.',
+    aiTitle: null,
+    aiSummary: null,
+    startedAt: new Date('2026-06-01T10:00:00.000Z'),
+    endedAt: new Date('2026-06-01T10:05:00.000Z'),
+    eventCount: 2,
+    metadata: { family: 'chat_session' },
     ...overrides,
   };
 }
@@ -162,6 +194,10 @@ beforeEach(() => {
   fakes.fakeGetSignedGetObjectUrl.mockResolvedValue('https://signed-audio.test/event-1');
   fakes.fakeListTimelineCapturedFilesByEventId.mockResolvedValue({});
   mockAuthorRows([{ id: AUTHOR_ID, name: 'Ada', email: 'ada@example.test' }]);
+  fakes.fakeListMomentsPage.mockResolvedValue({ items: [momentRow()], nextCursor: 'moment-next' });
+  fakes.fakeListMomentEventIds.mockResolvedValue({});
+  fakes.fakeGetMomentsByPublicIds.mockResolvedValue([]);
+  fakes.fakeGetMomentForEvent.mockResolvedValue(null);
 });
 
 describe('GET /api/timeline', () => {
@@ -193,21 +229,6 @@ describe('GET /api/timeline', () => {
     expect(fakes.fakeListEventsPage).not.toHaveBeenCalled();
   });
 
-  it('keeps upcoming events out of the default timeline', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-08-16T12:34:56.000Z'));
-
-    try {
-      await GET(request('/api/timeline'));
-
-      expect(fakes.fakeListEventsPage).toHaveBeenCalledWith(
-        expect.objectContaining({ to: new Date('2026-08-16T12:34:56.000Z') }),
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('forwards valid filters, serializes the page, hydrates authors, and signs audio URLs', async () => {
     fakes.fakeListEventsPage.mockResolvedValue({
       items: [event({ contentAudioUrl: 'audio/event-1.webm' })],
@@ -216,7 +237,7 @@ describe('GET /api/timeline', () => {
 
     const response = await GET(
       request(
-        `/api/timeline?author=${AUTHOR_ID}&cursor=abc&source=integrations&origin=monday:board-42&impact=task&from=2026-06-01&to=2026-06-02`,
+        `/api/timeline?mode=events&author=${AUTHOR_ID}&cursor=abc&source=integrations&origin=monday:board-42&impact=task&from=2026-06-01&to=2026-06-02`,
       ),
     );
 
@@ -225,15 +246,7 @@ describe('GET /api/timeline', () => {
     expect(body).toEqual({
       version: 'timeline_moments_page.v1',
       groupingVersion: 'timeline_grouping.v1',
-      mode: 'moments',
-      moments: [
-        expect.objectContaining({
-          version: 'timeline_moment.v1',
-          title: 'Launch note',
-          rawEventIds: ['event-1'],
-        }),
-      ],
-      pinnedMomentIds: [],
+      mode: 'events',
       items: [
         {
           id: 'event-1',
@@ -272,7 +285,7 @@ describe('GET /api/timeline', () => {
     expect(typeof listEventsInput?.limit).toBe('number');
     expect(fakes.fakeCacheKey).toHaveBeenCalledWith(
       expect.arrayContaining([
-        'timeline-page',
+        'timeline-page.v2',
         TEAM_ID,
         USER_ID,
         AUTHOR_ID,
@@ -294,7 +307,7 @@ describe('GET /api/timeline', () => {
   });
 
   it('lets a specific origin determine event sources instead of intersecting a broad source', async () => {
-    await GET(request('/api/timeline?source=slack&origin=slack:T123:C456'));
+    await GET(request('/api/timeline?mode=events&source=slack&origin=slack:T123:C456'));
 
     expect(fakes.fakeListEventsPage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -310,7 +323,9 @@ describe('GET /api/timeline', () => {
 
     try {
       await GET(
-        request('/api/timeline?author=bad&source=jira&impact=meeting&from=nope&to=also-nope'),
+        request(
+          '/api/timeline?mode=events&author=bad&source=jira&impact=meeting&from=nope&to=also-nope',
+        ),
       );
 
       expect(fakes.fakeListEventsPage).toHaveBeenCalledWith(
@@ -329,7 +344,7 @@ describe('GET /api/timeline', () => {
   });
 
   it('expands grouped source filters before querying timeline events', async () => {
-    await GET(request('/api/timeline?source=chat'));
+    await GET(request('/api/timeline?mode=events&source=chat'));
 
     expect(fakes.fakeListEventsPage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -338,7 +353,7 @@ describe('GET /api/timeline', () => {
     );
   });
 
-  it('keeps source-event mode raw and cache-separated from moment mode', async () => {
+  it('keeps all-events mode raw and cache-separated from moment mode', async () => {
     const response = await GET(request('/api/timeline?mode=events'));
 
     expect(response.status).toBe(200);
@@ -346,7 +361,6 @@ describe('GET /api/timeline', () => {
       version: 'timeline_moments_page.v1',
       groupingVersion: 'timeline_grouping.v1',
       mode: 'events',
-      moments: [],
     });
     expect(fakes.fakeListEventsPage).toHaveBeenCalledTimes(1);
     expect(fakes.fakeCacheKey).toHaveBeenCalledWith(
@@ -356,19 +370,19 @@ describe('GET /api/timeline', () => {
 
   it('returns moment diagnostics only when explicitly requested', async () => {
     fakes.fakeListEventsPage.mockResolvedValue({ items: [event()], nextCursor: null });
-    const normal = await GET(request('/api/timeline'));
+    const normal = await GET(request('/api/timeline?mode=events'));
     await expect(normal.json()).resolves.not.toHaveProperty('diagnostics');
 
-    const debug = await GET(request('/api/timeline?debug=moment_diagnostics'));
+    const debug = await GET(request('/api/timeline?mode=events&debug=moment_diagnostics'));
 
     expect(debug.status).toBe(200);
     await expect(debug.json()).resolves.toMatchObject({
       diagnostics: {
-        mode: 'moments',
+        mode: 'events',
         scannedPageCount: 1,
         scannedRawEventCount: 1,
         returnedRawEventCount: 1,
-        returnedMomentCount: 1,
+        returnedMomentCount: null,
         maxScanPagesReached: false,
         boundaryCursorAdjusted: false,
         providerMetadata: {
@@ -387,7 +401,7 @@ describe('GET /api/timeline', () => {
 
     await GET(
       request(
-        `/api/timeline?author=${AUTHOR_ID},${otherAuthor}&source=chat,email&impact=task,document`,
+        `/api/timeline?mode=events&author=${AUTHOR_ID},${otherAuthor}&source=chat,email&impact=task,document`,
       ),
     );
 
@@ -410,7 +424,7 @@ describe('GET /api/timeline', () => {
     });
     fakes.fakeGetSignedGetObjectUrl.mockRejectedValue(new Error('sign failed'));
 
-    const response = await GET(request());
+    const response = await GET(request('/api/timeline?mode=events'));
 
     expect(response.status).toBe(200);
     const payload = (await response.json()) as { audioUrls: Record<string, string> };
@@ -426,7 +440,7 @@ describe('GET /api/timeline', () => {
       throw new Error('missing s3 config');
     });
 
-    const response = await GET(request());
+    const response = await GET(request('/api/timeline?mode=events'));
 
     expect(response.status).toBe(200);
     const payload = (await response.json()) as { audioUrls: Record<string, string> };
@@ -448,7 +462,7 @@ describe('GET /api/timeline', () => {
     ]);
     fakes.fakeListImpactItems.mockResolvedValue({});
 
-    const response = await GET(request(`/api/timeline?event=${focusedId}`));
+    const response = await GET(request(`/api/timeline?mode=events&event=${focusedId}`));
 
     expect(response.status).toBe(200);
     const payload = (await response.json()) as {
@@ -463,156 +477,126 @@ describe('GET /api/timeline', () => {
     expect(fakes.fakeGetEventsByIds).toHaveBeenCalledWith([focusedId]);
   });
 
-  it('hydrates visible deterministic siblings for a focused moment target', async () => {
-    const focusedId = '44444444-4444-4444-8444-444444444444';
-    const siblingId = '55555555-5555-4555-8555-555555555555';
-    fakes.fakeListEventsPage.mockResolvedValue({
-      items: [event({ id: 'event-1', contentText: 'Newest note' })],
-      nextCursor: null,
-    });
-    fakes.fakeGetEventsByIds.mockResolvedValue([
-      event({
-        id: focusedId,
-        source: 'email',
-        contentText: 'Older evidence',
-        occurredAt: new Date('2026-05-30T10:00:00.000Z'),
-        sourceMetadata: { thread_root_id: 'thread-1' },
-      }),
-    ]);
-    fakes.fakeListEvents.mockResolvedValue([
-      event({
-        id: focusedId,
-        source: 'email',
-        contentText: 'Older evidence',
-        occurredAt: new Date('2026-05-30T10:00:00.000Z'),
-        sourceMetadata: { thread_root_id: 'thread-1' },
-      }),
-      event({
-        id: siblingId,
-        source: 'email',
-        contentText: 'Same email thread',
-        occurredAt: new Date('2026-05-29T10:00:00.000Z'),
-        sourceMetadata: { thread_root_id: 'thread-1' },
-      }),
-      event({
-        id: '66666666-6666-4666-8666-666666666666',
-        source: 'email',
-        contentText: 'Different thread',
-        occurredAt: new Date('2026-05-29T09:00:00.000Z'),
-        sourceMetadata: { thread_root_id: 'thread-2' },
-      }),
-    ]);
-    fakes.fakeListImpactItems.mockResolvedValue({});
-
-    const response = await GET(request(`/api/timeline?event=${focusedId}`));
-
-    expect(response.status).toBe(200);
-    const payload = (await response.json()) as {
-      items: { id: string; contentText: string | null }[];
-    };
-    expect(payload.items).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: focusedId, contentText: 'Older evidence' }),
-        expect.objectContaining({ id: siblingId, contentText: 'Same email thread' }),
-        expect.objectContaining({ id: 'event-1', contentText: 'Newest note' }),
-      ]),
-    );
-    expect(payload.items).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: '66666666-6666-4666-8666-666666666666' }),
-      ]),
-    );
-    expect(fakes.fakeListEvents).toHaveBeenCalledWith(
-      expect.objectContaining({
-        source: 'email',
-        limit: 100,
-      }),
-    );
-  });
-
-  it('hydrates a focused moment id through bounded visible-event lookup', async () => {
-    const focusMomentId = 'moment:telegram:chat-a:2026-06-27:18:00';
-    fakes.fakeListEventsPage.mockResolvedValue({
-      items: [event({ id: 'event-1', contentText: 'Newest note' })],
-      nextCursor: null,
-    });
-    fakes.fakeListEventsForMomentLookup.mockResolvedValue([
-      event({
-        id: 'message-a',
-        source: 'telegram',
-        contentText: 'First focused message',
-        occurredAt: new Date('2026-06-27T15:08:00.000Z'),
-        sourceMetadata: { tg_chat_id: 'chat-a', tg_sender_name: 'Taylor' },
-      }),
-      event({
-        id: 'message-b',
-        source: 'telegram',
-        contentText: 'Second focused message',
-        occurredAt: new Date('2026-06-27T15:03:00.000Z'),
-        sourceMetadata: { tg_chat_id: 'chat-a', tg_sender_name: 'Cameron' },
-      }),
-      event({
-        id: 'message-other-bucket',
-        source: 'telegram',
-        contentText: 'Different bucket',
-        occurredAt: new Date('2026-06-27T15:30:00.000Z'),
-        sourceMetadata: { tg_chat_id: 'chat-a', tg_sender_name: 'Remy' },
-      }),
-    ]);
-    fakes.fakeListImpactItems.mockResolvedValue({});
-
-    const response = await GET(
-      request(`/api/timeline?moment=${encodeURIComponent(focusMomentId)}`),
-    );
-
-    expect(response.status).toBe(200);
-    const payload = (await response.json()) as {
-      items: { id: string; contentText: string | null }[];
-      moments: { id: string; rawEventIds: string[] }[];
-    };
-    expect(payload.items).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: 'message-a' }),
-        expect.objectContaining({ id: 'message-b' }),
-        expect.objectContaining({ id: 'event-1' }),
-      ]),
-    );
-    expect(payload.items).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: 'message-other-bucket' })]),
-    );
-    expect(payload.moments).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: focusMomentId, rawEventIds: ['message-a', 'message-b'] }),
-      ]),
-    );
-    expect(fakes.fakeListEventsForMomentLookup).toHaveBeenCalledWith(
-      expect.objectContaining({
-        source: 'telegram',
-        from: new Date('2026-06-27T12:00:00.000Z'),
-        to: new Date('2026-06-29T00:00:00.000Z'),
-        limit: 300,
-      }),
-    );
-    expect(fakes.fakeCacheKey).toHaveBeenCalledWith(expect.arrayContaining([focusMomentId]));
-  });
-
   it('does not re-inject the focused event on later cursor pages', async () => {
     const focusedId = '44444444-4444-4444-8444-444444444444';
 
-    const response = await GET(request(`/api/timeline?cursor=next-page&event=${focusedId}`));
+    const response = await GET(
+      request(`/api/timeline?mode=events&cursor=next-page&event=${focusedId}`),
+    );
 
     expect(response.status).toBe(200);
     expect(fakes.fakeGetEventsByIds).not.toHaveBeenCalled();
   });
 
-  it('does not re-inject a focused moment id on later cursor pages', async () => {
-    const focusMomentId = 'moment:telegram:chat-a:2026-06-27:18:00';
+  it('serves Moments mode as one keyset page of materialized headers', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-16T12:34:56.000Z'));
+    fakes.fakeIsPinnedMany.mockResolvedValue({
+      'timeline_moment:moment:chat:telegram:chat-a:s:event-1': true,
+    });
+    try {
+      const response = await GET(
+        request(`/api/timeline?author=${AUTHOR_ID}&source=chat&cursor=abc`),
+      );
 
-    const response = await GET(
-      request(`/api/timeline?cursor=next-page&moment=${encodeURIComponent(focusMomentId)}`),
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as Record<string, unknown>;
+      expect(body).toMatchObject({
+        mode: 'moments',
+        headers: [
+          {
+            id: 'moment:chat:telegram:chat-a:s:event-1',
+            momentId: '77777777-7777-4777-8777-777777777777',
+            title: 'Can we ship Friday?',
+            eventCount: 2,
+            family: 'chat_session',
+          },
+        ],
+        pinnedMomentIds: ['moment:chat:telegram:chat-a:s:event-1'],
+        items: [],
+        nextCursor: 'moment-next',
+      });
+      expect(fakes.fakeListMomentsPage).toHaveBeenCalledTimes(1);
+      expect(fakes.fakeListMomentsPage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          authorUserId: [AUTHOR_ID],
+          source: ['telegram', 'slack'],
+          to: new Date('2026-08-16T12:34:56.000Z'),
+          cursor: 'abc',
+          limit: 30,
+        }),
+      );
+      // Headers carry no member events: those load when a row expands.
+      expect(fakes.fakeListEventsPage).not.toHaveBeenCalled();
+      expect(fakes.fakeListImpactItems).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('prefers an AI headline over the deterministic title', async () => {
+    fakes.fakeListMomentsPage.mockResolvedValue({
+      items: [momentRow({ aiTitle: 'Friday launch confirmed after QA' })],
+      nextCursor: null,
+    });
+
+    const body = (await (await GET(request())).json()) as {
+      headers: { title: string; aiGenerated: boolean }[];
+    };
+
+    expect(body.headers[0]).toMatchObject({
+      title: 'Friday launch confirmed after QA',
+      aiGenerated: true,
+    });
+  });
+
+  it('keeps only moments whose events carry the requested impact', async () => {
+    const other = momentRow({ id: '88888888-8888-4888-8888-888888888888', momentKey: 'other' });
+    fakes.fakeListMomentsPage.mockResolvedValue({ items: [momentRow(), other], nextCursor: null });
+    fakes.fakeListMomentEventIds.mockResolvedValue({
+      '77777777-7777-4777-8777-777777777777': ['event-1'],
+      '88888888-8888-4888-8888-888888888888': ['event-2'],
+    });
+    fakes.fakeListImpactItems.mockResolvedValue({
+      'event-1': [{ kind: 'task', label: 'Follow up' }],
+      'event-2': [{ kind: 'document', label: 'Brief' }],
+    });
+
+    const body = (await (await GET(request('/api/timeline?impact=task'))).json()) as {
+      headers: { id: string }[];
+    };
+
+    expect(body.headers.map((header) => header.id)).toEqual([
+      'moment:chat:telegram:chat-a:s:event-1',
+    ]);
+  });
+
+  it('adds a deep-linked moment outside the first page and reports it as focused', async () => {
+    const focused = momentRow({
+      id: '99999999-9999-4999-8999-999999999999',
+      momentKey: 'email:thread-1:2026-05-01',
+      endedAt: new Date('2026-05-01T10:00:00.000Z'),
+    });
+    fakes.fakeGetMomentsByPublicIds.mockResolvedValue([focused]);
+
+    const body = (await (
+      await GET(request(`/api/timeline?moment=${encodeURIComponent('moment:legacy-id')}`))
+    ).json()) as { headers: { id: string }[]; focusedMomentId: string | null };
+
+    expect(fakes.fakeGetMomentsByPublicIds).toHaveBeenCalledWith(['moment:legacy-id']);
+    expect(body.headers.map((header) => header.id)).toEqual([
+      'moment:chat:telegram:chat-a:s:event-1',
+      'moment:email:thread-1:2026-05-01',
+    ]);
+    expect(body.focusedMomentId).toBe('moment:email:thread-1:2026-05-01');
+  });
+
+  it('does not re-inject a focused moment on later cursor pages', async () => {
+    await GET(
+      request(`/api/timeline?cursor=next-page&moment=${encodeURIComponent('moment:legacy-id')}`),
     );
 
-    expect(response.status).toBe(200);
-    expect(fakes.fakeListEventsForMomentLookup).not.toHaveBeenCalled();
+    expect(fakes.fakeGetMomentsByPublicIds).not.toHaveBeenCalled();
+    expect(fakes.fakeGetMomentForEvent).not.toHaveBeenCalled();
   });
 });
