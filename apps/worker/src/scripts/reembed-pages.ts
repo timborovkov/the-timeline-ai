@@ -12,6 +12,8 @@ import {
 import { EVENT_VISIBILITIES, type EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { and, asc, count, eq, gt, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 
+import { incompleteRebuilds, type RebuildMarkerStore } from '#src/workers/embed-rebuild-markers.js';
+
 export const PAGE_SIZE = 500;
 
 interface EntityCursor {
@@ -376,4 +378,20 @@ export async function unfinishedTargetCollectionJobs(
     }
     if (jobs.length < JOB_PAGE) return total;
   }
+}
+
+/**
+ * The cutover gate's rebuild check for one team and collection: it passes only
+ * when no rebuild job is queued and every source the rebuild marked has since
+ * had a job succeed.
+ */
+export async function rebuildJobStatus(
+  queue: EmbedJobsLike,
+  store: RebuildMarkerStore,
+  teamId: string,
+  collection: string,
+): Promise<{ unfinished: number; incomplete: number; examples: string[]; passes: boolean }> {
+  const unfinished = await unfinishedTargetCollectionJobs(queue, teamId, collection);
+  const { count, examples } = await incompleteRebuilds(store, collection, teamId);
+  return { unfinished, incomplete: count, examples, passes: unfinished === 0 && count === 0 };
 }

@@ -103,3 +103,19 @@ export async function trackRebuild<T>(
   if (!handOff.done) await markRebuildComplete(store, collection, data).catch(() => undefined);
   return result;
 }
+
+/**
+ * Queues one rebuild job, marking its source first. The source then stays
+ * incomplete until a job for it succeeds, whatever stops the worker before its
+ * own mark: a workspace guard, a database failure, or a skipped job.
+ */
+export async function enqueueRebuildJob(
+  store: RebuildMarkerStore,
+  activeCollection: string | undefined,
+  data: queue.EmbedJobData,
+  enqueue: (data: queue.EmbedJobData) => Promise<void>,
+): Promise<void> {
+  const rebuild = rebuildCollection(data, activeCollection);
+  if (rebuild) await markRebuildIncomplete(store, rebuild, data);
+  await enqueue(data);
+}
