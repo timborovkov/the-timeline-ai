@@ -1573,6 +1573,65 @@ describe('processEmbedJob', () => {
     });
   });
 
+  it('restarts a continuation whose source changed audience after its first batch', async () => {
+    const rawEventId = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+    const longText = Array.from(
+      { length: 10_000 },
+      (_, i) => `Audience continuation sentence ${String(i)} with a useful detail.`,
+    ).join(' ');
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: longText,
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'team',
+      visibilityOwnerUserId: USER_ID,
+      sourceMetadata: {},
+    });
+    const io = (enqueueEmbedJob: EnqueueEmbed, upsertVector = vi.fn()) => ({
+      getEnv: () => ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
+      embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+      enqueueEmbedJob,
+      getQdrantClient: vi.fn(
+        () =>
+          ({
+            deletePointsForSource: vi.fn().mockResolvedValue(undefined),
+            deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
+            upsertVector,
+          }) as never,
+      ),
+    });
+    const firstEnqueue = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      io(firstEnqueue),
+    );
+    const continuation = firstEnqueue.mock.calls[0]?.[0];
+    if (!continuation) throw new Error('expected a continuation job');
+
+    // The owner narrows the event before the continuation runs; that change
+    // removed the first batch's points.
+    await db.update(rawEvents).set({ visibility: 'private' }).where(eq(rawEvents.id, rawEventId));
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    const upsertVector = vi.fn();
+    const result = await processEmbedJob(
+      { db: db as never },
+      continuation,
+      io(enqueueEmbedJob, upsertVector),
+    );
+
+    expect(result).toMatchObject({ skipped: true, reason: 'stale_continuation' });
+    expect(upsertVector).not.toHaveBeenCalled();
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+  });
+
   it('restarts continuations created by a previous chunking algorithm', async () => {
     const rawEventId = '55555555-6666-4777-8888-999999999999';
     const longText = Array.from(
