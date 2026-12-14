@@ -47,6 +47,34 @@ describe('lookupMentions', () => {
     }
   }, 60_000);
 
+  it('resolves same-named mentions by their own aliases and compatibility forms', async () => {
+    const { pg, db } = await createTestDb();
+    try {
+      const [northwind, contoso, fullwidth] = await db
+        .insert(entities)
+        .values([
+          { teamId: TEAM_ID, type: 'deal', canonicalName: 'Northwind renewal' },
+          { teamId: TEAM_ID, type: 'deal', canonicalName: 'Contoso renewal' },
+          { teamId: TEAM_ID, type: 'company', canonicalName: 'ＡＣＭＥ' },
+        ])
+        .returning();
+      expect(
+        await lookupMentions(
+          db,
+          TEAM_ID,
+          [
+            { name: 'the renewal', type: 'deal', role: 'subject', aliases: ['Northwind renewal'] },
+            { name: 'the renewal', type: 'deal', role: 'object', aliases: ['Contoso renewal'] },
+            { name: 'Acme', type: 'company', role: 'subject' },
+          ],
+          'The Northwind renewal moved ahead of the Contoso renewal for Acme.',
+        ),
+      ).toEqual([northwind?.id, contoso?.id, fullwidth?.id]);
+    } finally {
+      await pg.close();
+    }
+  }, 60_000);
+
   it('does not match mentions to archived objects', async () => {
     const { pg, db } = await createTestDb();
     try {

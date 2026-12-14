@@ -300,7 +300,7 @@ const STANDALONE_WORK =
   /\b(?:as |a )?(?:standalone|independent|separate|unrelated|one-off)(?: piece of)? (?:work|task|item|thing|request|job)\b/i;
 /** “It is probably for X”: an uncertain association is not a routing signal. */
 const HEDGED_ASSOCIATION =
-  /\b(?:maybe|probably|perhaps|possibly|might be) (?:for|part of|under|related to|belongs? to)\b/i;
+  /\b(?:maybe|probably|perhaps|possibly|might be|could be) (?:for|part of|under|related to|belongs? to)\b/i;
 const TARGET_PHRASE =
   /\b(?:for|under|within|belongs to|part of) (?:the )?([\p{L}\p{N}][\p{L}\p{N}'’-]*(?: [\p{L}\p{N}][\p{L}\p{N}'’-]*){0,3})/giu;
 /** Words after “for” that name a time, a person or a purpose rather than a work target. */
@@ -324,19 +324,16 @@ const NON_TARGET_HEADS = new Set([
   'friday',
   'her',
   'him',
-  'his',
   'it',
   'later',
   'me',
   'monday',
   'month',
   'morning',
-  'my',
   'next',
   'noon',
   'now',
   'once',
-  'our',
   'qa',
   'review',
   'saturday',
@@ -347,7 +344,6 @@ const NON_TARGET_HEADS = new Set([
   'team',
   'testing',
   'that',
-  'their',
   'them',
   'these',
   'this',
@@ -362,7 +358,6 @@ const NON_TARGET_HEADS = new Set([
   'week',
   'weekend',
   'you',
-  'your',
 ]);
 
 function escapeRegExp(value: string): string {
@@ -411,12 +406,12 @@ export function qualifyWorkspaceContainerHubs(args: {
     .map((name) => escapeRegExp(name.trim()))
     .join('|');
   const negated =
-    /\b(?:unrelated to|outside(?: of)?|separate from|independent of|nothing to do with|not part of|not for) (?:this|the) (?:channel|chat|group|project|account|client|customer)\b/i.test(
+    /\b(?:unrelated to|not related to|outside(?: of)?|separate from|independent of|nothing to do with|not part of|not for) (?:this|the) (?:channel|chat|group|project|account|client|customer)\b/i.test(
       args.conversationText,
     ) ||
     (containerPattern.length > 0 &&
       new RegExp(
-        `\\b(?:not (?:for|part of|about|under)|unrelated to|outside(?: of)?|separate from|independent of|nothing to do with) (?:the )?(?:${containerPattern})\\b`,
+        `\\b(?:not (?:for|part of|about|under|related to)|unrelated to|outside(?: of)?|separate from|independent of|nothing to do with) (?:the )?(?:${containerPattern})\\b`,
         'iu',
       ).test(args.conversationText));
   const standaloneOrHedged =
@@ -424,7 +419,11 @@ export function qualifyWorkspaceContainerHubs(args: {
   // “For orion portal” or “for the Zephyr project” names another target, even
   // when it is not a record yet; “for Friday” or “for review” does not.
   const otherNamedTarget = [...args.conversationText.matchAll(TARGET_PHRASE)].some((match) => {
-    const phrase = (match[1] ?? '').trim().toLowerCase();
+    // “For our Zephyr launch” names Zephyr; the possessive is not the target.
+    const phrase = (match[1] ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/^(?:my|our|your|their|his|her|its) (?=\S)/u, '');
     const head = phrase.split(/\s+/u)[0] ?? '';
     if (!head || NON_TARGET_HEADS.has(head) || /^\d/u.test(head)) return false;
     return !containerNames.some((name) => {

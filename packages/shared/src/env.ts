@@ -519,9 +519,18 @@ const baseSchema = z.object({
   WEBSITE_MAX_DAILY_PAGES: z.coerce.number().int().min(5).default(10_000),
   WEBSITE_COOLDOWN_MS: z.coerce.number().int().min(1).default(3_600_000),
   WEBSITE_GLOBAL_CONCURRENCY: z.coerce.number().int().min(1).default(2),
-  /** Parallel LLM jobs per worker process; suggestions still run one at a time per team. */
-  EXTRACT_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
-  SUGGESTION_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+  /**
+   * Parallel LLM jobs per worker process. Above 1, a redelivered event can be
+   * extracted twice before either run commits (facts stay deduplicated, but the
+   * model is called twice).
+   */
+  EXTRACT_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(1),
+  /**
+   * Above 1, suggestion jobs for one workspace still run one at a time within a
+   * process, but waiting jobs hold their slots, admission checks can reorder
+   * them, and separate worker processes do not coordinate.
+   */
+  SUGGESTION_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(1),
   WEBSITE_HOST_DELAY_MS: z.coerce.number().int().min(1).default(10_000),
   FIRECRAWL_COST_EUR_PER_CREDIT: z.preprocess(
     emptyStringAsUnset,

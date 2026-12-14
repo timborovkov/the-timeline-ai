@@ -508,13 +508,17 @@ export async function chatStructured<TSchema extends z.ZodType>(
           throw err;
         };
         const deadline = input.timeoutMs === undefined ? undefined : Date.now() + input.timeoutMs;
-        // Share of the remaining budget for one attempt, with a floor for fallbacks.
+        // Share of the remaining budget for one attempt, with a floor for fallbacks
+        // that never extends past the deadline.
         const attempt = (share: number) => {
           if (deadline === undefined)
             return { abortSignal: input.abortSignal, timedOut: () => false };
+          const remaining = deadline - Date.now();
+          // No attempt may outlive the caller's overall deadline.
+          if (remaining <= 0) return fail(new Error('llm.chatStructured exceeded its deadline'));
           const floor = Math.min(STRUCTURED_ATTEMPT_MIN_TIMEOUT_MS, (input.timeoutMs ?? 0) / 4);
           const timeout = AbortSignal.timeout(
-            Math.max(floor, Math.floor((deadline - Date.now()) * share)),
+            Math.min(remaining, Math.max(floor, Math.floor(remaining * share))),
           );
           return {
             abortSignal: input.abortSignal

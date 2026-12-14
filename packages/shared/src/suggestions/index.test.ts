@@ -291,6 +291,59 @@ describe('suggestion scope', () => {
     expect(await db.select().from(entities)).toHaveLength(0);
   });
 
+  it('holds an unverified report from automation until a clean revision replaces it', async () => {
+    const sourceId = crypto.randomUUID();
+    const text = 'The login page is broken.';
+    await db.insert(rawEvents).values({
+      id: sourceId,
+      teamId: TEAM_ID,
+      source: 'slack',
+      contentText: text,
+      visibility: 'team',
+      occurredAt: new Date('2026-06-01T12:00:00Z'),
+    });
+    const human = withTeam(db as never, TEAM_ID, USER_ID).suggestions;
+    const propose = (metadata: Record<string, unknown>, confidence: 'low' | 'high') =>
+      human.createOrMergeSuggestionBundle({
+        source: 'background',
+        title: 'Broken login page',
+        dedupeKey: 'reported-login',
+        confidence,
+        metadata: { suggestion_model_version: 'test-communication-completeness-v91', ...metadata },
+        evidence: [{ rawEventId: sourceId, quote: text }],
+        items: [
+          {
+            operation: 'create',
+            targetKind: 'task',
+            title: 'Broken login page',
+            dedupeKey: 'reported-login-task',
+            proposedPayload: { canonicalName: 'Broken login page' },
+          },
+        ],
+      });
+    const settle = async (id: string) =>
+      db.execute(sql`UPDATE agent_suggestion_items
+        SET updated_at = TIMESTAMPTZ '2026-06-01 12:00:00.123456+00'
+        WHERE id = ${id}`);
+    const automation = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+
+    const flagged = await propose(
+      { unverified_grounding: [{ omitted: false, fields: ['assigneeUserId'] }] },
+      'high',
+    );
+    const [item] = flagged.items;
+    if (!item) throw new Error('Missing task proposal');
+    await settle(item.id);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+
+    await propose({}, 'high');
+    await settle(item.id);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(1);
+  });
+
   it('automatically applies a pending team report once through the worker capability', async () => {
     const sourceId = crypto.randomUUID();
     const text = 'The login page is broken.';
@@ -13237,7 +13290,8 @@ describe('suggestion scope', () => {
       .from(reconciliationOutputs)
       .where(eq(reconciliationOutputs.id, outputId));
     const outputPayload = output?.payload as
-      { proposed_payload?: Record<string, unknown> } | undefined;
+      | { proposed_payload?: Record<string, unknown> }
+      | undefined;
     expect(outputPayload?.proposed_payload).not.toHaveProperty('sourceEventId');
 
     await expect(scope.suggestions.acceptSuggestionItem(itemId ?? '')).resolves.toBe(true);
@@ -13320,7 +13374,8 @@ describe('suggestion scope', () => {
       .from(reconciliationOutputs)
       .where(eq(reconciliationOutputs.id, outputId));
     const outputPayload = output?.payload as
-      { proposed_payload?: Record<string, unknown> } | undefined;
+      | { proposed_payload?: Record<string, unknown> }
+      | undefined;
     expect(outputPayload?.proposed_payload).not.toHaveProperty('sourceEventId');
 
     await expect(scope.suggestions.acceptSuggestionItem(itemId ?? '')).resolves.toBe(true);

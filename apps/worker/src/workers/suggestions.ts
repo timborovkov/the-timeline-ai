@@ -50,7 +50,7 @@ import {
 import { likeMentionCondition, textMentionsAnyValue } from '@timeline/shared/sql-like';
 import * as taskCategories from '@timeline/shared/task-categories';
 import { UnrecoverableError, type Worker } from 'bullmq';
-import { and, count, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 
@@ -95,6 +95,8 @@ const OBJECT_PROMPT_LIMIT = 40;
 /** Named records recalled from the conversation text beyond the recency window. */
 const MENTION_RECALL_LIMIT = 100;
 const MENTION_RECALL_MAX_CHARS = 200_000;
+const MENTION_RECALL_PAGE_SIZE = 300;
+const MENTION_RECALL_MAX_PAGES = 5;
 const OBJECT_MATCHING_LIMIT = 500;
 const CALENDAR_CONTEXT_PAST_DAYS = 30;
 const CALENDAR_CONTEXT_FUTURE_DAYS = 180;
@@ -200,6 +202,10 @@ const SUGGESTION_MAX_BUNDLES = 10;
 const SUGGESTION_MAX_ITEMS = 10;
 /** Proposal items plus existing/no-action entries in one checked audit. */
 const COMMUNICATION_AUDIT_MAX_COVERAGE = 150;
+// Every admitted draft may need both a removal entry and its replacement item,
+// on top of the coverage ledger and amendment decisions.
+const COMMUNICATION_AUDIT_MAX_ACCOUNTING =
+  2 * SUGGESTION_MAX_BUNDLES * SUGGESTION_MAX_ITEMS + COMMUNICATION_AUDIT_MAX_COVERAGE;
 
 const suggestionBundleBaseSchema = z.object({
   title: z.string().min(1).max(200),
@@ -4451,39 +4457,43 @@ async function runSuggestionExtraction(
     .orderBy(desc(entities.updatedAt))
     .limit(OBJECT_MATCHING_LIMIT);
   // Recency alone misses older active records the conversation names explicitly.
-  const mentionText = [
-    text,
-    ...(args.conversation?.window ?? []).map((event) => event.contentText),
-  ]
+  const mentionText = [text, ...(args.conversation?.window ?? []).map((event) => event.contentText)]
     .join('\n')
     .toLowerCase()
     .slice(0, MENTION_RECALL_MAX_CHARS);
-  const mentionedEntityRows = await deps.db
-    .select(matchingColumns)
-    .from(entities)
-    .where(
-      and(
-        liveEntity,
-        or(
-          sql`length(${entities.canonicalName}) >= 3 AND strpos(${mentionText}, lower(${entities.canonicalName})) > 0`,
-          sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${entities.aliases}) = 'array' THEN ${entities.aliases} ELSE '[]'::jsonb END) AS alias(value) WHERE length(alias.value) >= 3 AND strpos(${mentionText}, lower(alias.value)) > 0)`,
-        ),
+  const recentIds = recentEntityRows.map((entity) => entity.id);
+  const mentionCandidates = and(
+    liveEntity,
+    recentIds.length ? notInArray(entities.id, recentIds) : undefined,
+    or(
+      sql`length(${entities.canonicalName}) >= 3 AND strpos(${mentionText}, lower(${entities.canonicalName})) > 0`,
+      sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${entities.aliases}) = 'array' THEN ${entities.aliases} ELSE '[]'::jsonb END) AS alias(value) WHERE length(alias.value) >= 3 AND strpos(${mentionText}, lower(alias.value)) > 0)`,
+    ),
+  );
+  // SQL finds substring candidates; whole-word mentions are confirmed here, so
+  // short aliases inside longer words cannot crowd out a named record.
+  const recalledEntityRows: typeof recentEntityRows = [];
+  for (
+    let page = 0;
+    page < MENTION_RECALL_MAX_PAGES && recalledEntityRows.length < MENTION_RECALL_LIMIT;
+    page++
+  ) {
+    const candidates = await deps.db
+      .select(matchingColumns)
+      .from(entities)
+      .where(mentionCandidates)
+      .orderBy(desc(entities.updatedAt), entities.id)
+      .limit(MENTION_RECALL_PAGE_SIZE)
+      .offset(page * MENTION_RECALL_PAGE_SIZE);
+    recalledEntityRows.push(
+      ...candidates.filter((entity) =>
+        textMentionsAnyValue(mentionText, [entity.name, ...aliasesForRow(entity)]),
       ),
-    )
-    .orderBy(desc(entities.updatedAt))
-    // Substring candidates; whole-word mentions are confirmed below.
-    .limit(MENTION_RECALL_LIMIT * 3);
-  const recentIds = new Set(recentEntityRows.map((entity) => entity.id));
-  const matchingEntityRows = [
-    ...recentEntityRows,
-    ...mentionedEntityRows
-      .filter(
-        (entity) =>
-          !recentIds.has(entity.id) &&
-          textMentionsAnyValue(mentionText, [entity.name, ...aliasesForRow(entity)]),
-      )
-      .slice(0, MENTION_RECALL_LIMIT),
-  ];
+    );
+    if (candidates.length < MENTION_RECALL_PAGE_SIZE) break;
+  }
+  recalledEntityRows.splice(MENTION_RECALL_LIMIT);
+  const matchingEntityRows = [...recentEntityRows, ...recalledEntityRows];
 
   let repairTarget: (typeof matchingEntityRows)[number] | undefined;
   if (args.repairObjectId) {
@@ -4834,7 +4844,8 @@ async function runSuggestionExtraction(
           ...matchingEntityRows.filter((entity) => targetIds.includes(entity.id)),
           ...matchingEntityRows.filter((entity) => mentionedHubIds.has(entity.id)),
         ],
-        related: relatedOpenWork,
+        // Older records the conversation names, so the model can cite their IDs.
+        related: [...relatedOpenWork, ...recalledEntityRows],
         recent: entityRows,
         limit: OBJECT_PROMPT_LIMIT,
       })
@@ -5278,6 +5289,7 @@ async function runSuggestionExtraction(
       quote: z
         .string()
         .regex(/^quote-(?:0|[1-9]\d*)$/u)
+        .refine((key) => Object.hasOwn(quoteOptions, key), 'Unknown quote key')
         .describe('A quote-N key from COVERAGE_QUOTE_OPTIONS found in the cited source'),
     });
     const itemCoverageSchema = communicationCoverageSchema.element
@@ -5399,11 +5411,11 @@ async function runSuggestionExtraction(
           audit.pendingAmendments.length +
           audit.rejectedAmendments.length +
           audit.bundles.reduce((count, bundle) => count + bundle.items.length, 0);
-        if (coverageCount < 1 || coverageCount > COMMUNICATION_AUDIT_MAX_COVERAGE)
+        if (coverageCount < 1 || coverageCount > COMMUNICATION_AUDIT_MAX_ACCOUNTING)
           ctx.addIssue({
             code: 'custom',
             path: ['coverage'],
-            message: `Return 1–${COMMUNICATION_AUDIT_MAX_COVERAGE} total coverage entries, including an evidenced no_action entry when no proposal is needed`,
+            message: `Return 1–${COMMUNICATION_AUDIT_MAX_ACCOUNTING} total coverage entries, including an evidenced no_action entry when no proposal is needed`,
           });
         const decisions = [...audit.pendingAmendments, ...audit.rejectedAmendments];
         for (const candidate of amendmentCandidates) {
@@ -7111,13 +7123,15 @@ export function assembleSuggestionPrompt(parts: SuggestionPromptParts, maxTokens
       value: string,
       cap = Number.POSITIVE_INFINITY,
     ) => {
-      if (!value || remainingTokens <= separatorTokens) return;
-      const budget = Math.min(cap, remainingTokens - separatorTokens);
+      // A retry may reuse the space its own earlier allocation holds.
+      const held = selected[key] ? separatorTokens + estimate(selected[key]) : 0;
+      const available = remainingTokens + held;
+      if (!value || available <= separatorTokens) return;
+      const budget = Math.min(cap, available - separatorTokens);
       const fitted = estimate(value) > budget ? truncate(value, budget) : value;
-      if (!fitted) return;
-      remainingTokens += selected[key] ? separatorTokens + estimate(selected[key]) : 0;
+      if (!fitted || estimate(fitted) <= estimate(selected[key])) return;
       selected[key] = fitted;
-      remainingTokens -= separatorTokens + estimate(fitted);
+      remainingTokens = available - separatorTokens - estimate(fitted);
     };
     addOptional('workspace', parts.workspace, SUGGESTION_WORKSPACE_RESERVED_TOKENS);
     addOptional('anchor', parts.anchor);
@@ -7557,8 +7571,9 @@ const SUGGESTION_LOCK_DURATION_MS = 10 * 60_000;
 
 /**
  * Run tasks for the same key one after another while other keys proceed. A
- * workspace's proposals depend on its earlier pending proposals, so jobs for
- * one team keep their order; one slow workspace no longer blocks the rest.
+ * workspace's proposals depend on its earlier pending proposals, so with
+ * SUGGESTION_WORKER_CONCURRENCY above 1 two jobs for one team never overlap in
+ * this process. The guarantee is per process and starts after job admission.
  */
 function createKeyedSerializer(): <T>(key: string, task: () => Promise<T>) => Promise<T> {
   const tails = new Map<string, Promise<unknown>>();

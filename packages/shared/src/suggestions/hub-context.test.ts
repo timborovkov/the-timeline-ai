@@ -309,6 +309,9 @@ describe('qualifyWorkspaceContainerHubs', () => {
       'Please ship the login as standalone work.',
       'Please ship the login for orion portal.',
       'Please ship the login. It is probably for Clover.',
+      'This could be for the mobile app.',
+      'The export bug is not related to this channel.',
+      'Please ship the login for our orion portal.',
     ])
       expect(route(text)).toBeUndefined();
     expect(route('Please fix the login.', 'general')).toBeUndefined();

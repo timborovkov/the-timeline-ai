@@ -99,7 +99,7 @@ Pick the candidate that refers to the same real-world entity. Return its index, 
 
 /** Matches the JS normalizeObjectName closely enough to pre-filter candidates in SQL. */
 function normalizedNameSql(value: SQL): SQL {
-  return sql`regexp_replace(regexp_replace(lower(${value}), '\\m(inc|llc|ltd|oy|corp|corporation|company|co|gmbh|plc)\\M', '', 'g'), '[^[:alnum:]]', '', 'g')`;
+  return sql`regexp_replace(regexp_replace(lower(normalize(${value}, NFKC)), '\\m(inc|llc|ltd|oy|corp|corporation|company|co|gmbh|plc)\\M', '', 'g'), '[^[:alnum:]]', '', 'g')`;
 }
 
 /** Mention types that say only “something named X”, so any matching object qualifies. */
@@ -174,7 +174,12 @@ async function mapMentionIds(
   const cache = new Map<string, string | null>();
   const ids: (string | null)[] = [];
   for (const mention of mentions) {
-    const key = `${mention.type}:${mention.name.toLowerCase()}`;
+    // Aliases take part in resolution, so mentions that share a name but carry
+    // different aliases (“the renewal”) must resolve separately.
+    const aliases = [
+      ...new Set((mention.aliases ?? []).map((alias) => alias.toLowerCase())),
+    ].sort();
+    const key = JSON.stringify([mention.type, mention.name.toLowerCase(), aliases]);
     if (!cache.has(key)) cache.set(key, await resolve(mention));
     ids.push(cache.get(key) ?? null);
   }

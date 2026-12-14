@@ -478,14 +478,20 @@ export async function processExtractJob(
       operation: 'enqueue_suggestion_after_extract',
     });
     // The completed extraction would otherwise make every retry skip this hand-off.
-    await deps.db
-      .update(rawEvents)
-      .set({
-        sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${JSON.stringify({
-          suggestion_enqueue_failed_at: new Date().toISOString(),
-        })}::jsonb`,
-      })
-      .where(eq(rawEvents.id, rawEventId));
+    // If the marker cannot be written either, the summary and embedding hand-offs
+    // below still run; the job then fails as before.
+    try {
+      await deps.db
+        .update(rawEvents)
+        .set({
+          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${JSON.stringify(
+            { suggestion_enqueue_failed_at: new Date().toISOString() },
+          )}::jsonb`,
+        })
+        .where(eq(rawEvents.id, rawEventId));
+    } catch (markerErr) {
+      log.error({ err: markerErr, rawEventId }, 'failed to record suggestion hand-off failure');
+    }
   }
 
   const objectSummaryScope = withTeam(deps.db, teamId, NIL_UUID, { skipMembershipCheck: true });
