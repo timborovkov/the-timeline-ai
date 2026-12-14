@@ -316,6 +316,24 @@ describe('qualifyWorkspaceContainerHubs', () => {
       expect(route(text)).toBeUndefined();
     expect(route('Please fix the login.', 'general')).toBeUndefined();
   });
+
+  it('routes to a container whose own name starts with a possessive', () => {
+    const ourWorld: WorkspaceHub = {
+      id: 'project-our-world',
+      type: 'project',
+      name: 'Our World',
+      aliases: [],
+      status: 'active',
+    };
+    const routeOurWorld = (conversationText: string) =>
+      qualifyWorkspaceContainerHubs({
+        hubs: [ourWorld, cloverProject],
+        sourceMetadata: { slack_channel_name: 'our-world-development' },
+        conversationText,
+      })?.uniqueProject?.id;
+    expect(routeOurWorld('Please fix the login for Our World.')).toBe('project-our-world');
+    expect(routeOurWorld('Please fix the login for our orion portal.')).toBeUndefined();
+  });
 });
 
 describe('selectPromptObjects', () => {

@@ -50,12 +50,13 @@ describe('lookupMentions', () => {
   it('resolves same-named mentions by their own aliases and compatibility forms', async () => {
     const { pg, db } = await createTestDb();
     try {
-      const [northwind, contoso, fullwidth] = await db
+      const [northwind, contoso, fullwidth, cooperation] = await db
         .insert(entities)
         .values([
           { teamId: TEAM_ID, type: 'deal', canonicalName: 'Northwind renewal' },
           { teamId: TEAM_ID, type: 'deal', canonicalName: 'Contoso renewal' },
           { teamId: TEAM_ID, type: 'company', canonicalName: 'ＡＣＭＥ' },
+          { teamId: TEAM_ID, type: 'company', canonicalName: 'Ｃｏöperation' },
         ])
         .returning();
       expect(
@@ -66,10 +67,11 @@ describe('lookupMentions', () => {
             { name: 'the renewal', type: 'deal', role: 'subject', aliases: ['Northwind renewal'] },
             { name: 'the renewal', type: 'deal', role: 'object', aliases: ['Contoso renewal'] },
             { name: 'Acme', type: 'company', role: 'subject' },
+            { name: 'Coöperation', type: 'company', role: 'object' },
           ],
-          'The Northwind renewal moved ahead of the Contoso renewal for Acme.',
+          'The Northwind renewal moved ahead of the Contoso renewal for Acme and Coöperation.',
         ),
-      ).toEqual([northwind?.id, contoso?.id, fullwidth?.id]);
+      ).toEqual([northwind?.id, contoso?.id, fullwidth?.id, cooperation?.id]);
     } finally {
       await pg.close();
     }

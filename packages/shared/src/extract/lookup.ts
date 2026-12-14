@@ -97,9 +97,12 @@ Pick the candidate that refers to the same real-world entity. Return its index, 
   return candidates[object.choice] ?? null;
 }
 
-/** Matches the JS normalizeObjectName closely enough to pre-filter candidates in SQL. */
+/**
+ * Matches the JS normalizeObjectName closely enough to pre-filter candidates in
+ * SQL. Its suffix boundaries are ASCII-only, like JavaScript `\b` without `u`.
+ */
 function normalizedNameSql(value: SQL): SQL {
-  return sql`regexp_replace(regexp_replace(lower(normalize(${value}, NFKC)), '\\m(inc|llc|ltd|oy|corp|corporation|company|co|gmbh|plc)\\M', '', 'g'), '[^[:alnum:]]', '', 'g')`;
+  return sql`regexp_replace(regexp_replace(lower(normalize(${value}, NFKC)), '(?<![A-Za-z0-9_])(inc|llc|ltd|oy|corp|corporation|company|co|gmbh|plc)(?![A-Za-z0-9_])', '', 'g'), '[^[:alnum:]]', '', 'g')`;
 }
 
 /** Mention types that say only “something named X”, so any matching object qualifies. */

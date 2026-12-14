@@ -5018,6 +5018,9 @@ async function runSuggestionExtraction(
       model: modelId,
       maxOutputTokens: SUGGESTION_EXTRACTION_MAX_OUTPUT_TOKENS,
       ...(isHumanCommunication(row.source) ? { reasoningEffort: 'low' as const } : {}),
+      // The caller-side signal starts the cutoff at call entry, before billing
+      // admission; timeoutMs splits what remains between model attempts.
+      abortSignal: AbortSignal.timeout(SUGGESTION_EXTRACTION_TIMEOUT_MS),
       timeoutMs: SUGGESTION_EXTRACTION_TIMEOUT_MS,
       instructions:
         (auditedSource
@@ -5450,6 +5453,9 @@ async function runSuggestionExtraction(
       // coverage needs room even when a provider exceeds the requested low effort.
       maxOutputTokens: 40_000,
       ...(isHumanCommunication(row.source) ? { reasoningEffort: 'low' as const } : {}),
+      // The caller-side signal starts the cutoff at call entry, before billing
+      // admission; timeoutMs splits what remains between model attempts.
+      abortSignal: AbortSignal.timeout(SUGGESTION_EXTRACTION_TIMEOUT_MS),
       timeoutMs: SUGGESTION_EXTRACTION_TIMEOUT_MS,
       instructions: checkedInstructions,
       prompt: checkedPrompt,
@@ -5524,35 +5530,41 @@ async function runSuggestionExtraction(
         ],
       })),
     }));
-    const coverage = communicationCoverageSchema.parse([
-      ...audited.coverage.map((entry) => ({ ...entry, proposalIds: [] })),
-      ...audited.removedDrafts.map((draft) => ({
-        ...draft.coverage,
-        disposition: 'no_action',
-        proposalIds: [],
-        existingIds: [],
-      })),
-      ...audited.bundles.flatMap((bundle, b) =>
-        bundle.items.map((item, i) => ({
-          ...item.coverage,
+    // The flattened ledger also carries removals and per-item entries, so it is
+    // bounded by the same aggregate limit the audit schema enforced.
+    const coverage = z
+      .array(communicationCoverageSchema.element)
+      .min(1)
+      .max(COMMUNICATION_AUDIT_MAX_ACCOUNTING)
+      .parse([
+        ...audited.coverage.map((entry) => ({ ...entry, proposalIds: [] })),
+        ...audited.removedDrafts.map((draft) => ({
+          ...draft.coverage,
+          disposition: 'no_action',
+          proposalIds: [],
+          existingIds: [],
+        })),
+        ...audited.bundles.flatMap((bundle, b) =>
+          bundle.items.map((item, i) => ({
+            ...item.coverage,
+            disposition: 'proposed',
+            existingIds: [],
+            proposalIds: [`checked-${b}-${i}`],
+          })),
+        ),
+        ...audited.rejectedAmendments.map((candidate) => ({
+          ...candidate.coverage,
+          disposition: 'no_action',
+          existingIds: [],
+          proposalIds: [],
+        })),
+        ...audited.pendingAmendments.map((candidate) => ({
+          ...candidate.coverage,
           disposition: 'proposed',
           existingIds: [],
-          proposalIds: [`checked-${b}-${i}`],
+          proposalIds: [`pending-${candidate.id}`],
         })),
-      ),
-      ...audited.rejectedAmendments.map((candidate) => ({
-        ...candidate.coverage,
-        disposition: 'no_action',
-        existingIds: [],
-        proposalIds: [],
-      })),
-      ...audited.pendingAmendments.map((candidate) => ({
-        ...candidate.coverage,
-        disposition: 'proposed',
-        existingIds: [],
-        proposalIds: [`pending-${candidate.id}`],
-      })),
-    ]);
+      ]);
     validateCommunicationCoverage({
       coverage,
       bundles: [

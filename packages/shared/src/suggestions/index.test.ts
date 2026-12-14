@@ -293,7 +293,7 @@ describe('suggestion scope', () => {
 
   it('holds an unverified report from automation until a clean revision replaces it', async () => {
     const sourceId = crypto.randomUUID();
-    const text = 'The login page is broken.';
+    const text = 'The login page is broken. The export is broken.';
     await db.insert(rawEvents).values({
       id: sourceId,
       teamId: TEAM_ID,
@@ -303,7 +303,27 @@ describe('suggestion scope', () => {
       occurredAt: new Date('2026-06-01T12:00:00Z'),
     });
     const human = withTeam(db as never, TEAM_ID, USER_ID).suggestions;
-    const propose = (metadata: Record<string, unknown>, confidence: 'low' | 'high') =>
+    const loginItem = {
+      operation: 'create' as const,
+      targetKind: 'task' as const,
+      title: 'Broken login page',
+      dedupeKey: 'reported-login-task',
+      proposedPayload: { canonicalName: 'Broken login page' },
+      evidenceRawEventIds: [sourceId],
+    };
+    const exportItem = {
+      operation: 'create' as const,
+      targetKind: 'task' as const,
+      title: 'Broken export',
+      dedupeKey: 'reported-export-task',
+      proposedPayload: { canonicalName: 'Broken export' },
+      evidenceRawEventIds: [sourceId],
+    };
+    const propose = (
+      metadata: Record<string, unknown>,
+      confidence: 'low' | 'high',
+      items = [loginItem],
+    ) =>
       human.createOrMergeSuggestionBundle({
         source: 'background',
         title: 'Broken login page',
@@ -311,15 +331,7 @@ describe('suggestion scope', () => {
         confidence,
         metadata: { suggestion_model_version: 'test-communication-completeness-v91', ...metadata },
         evidence: [{ rawEventId: sourceId, quote: text }],
-        items: [
-          {
-            operation: 'create',
-            targetKind: 'task',
-            title: 'Broken login page',
-            dedupeKey: 'reported-login-task',
-            proposedPayload: { canonicalName: 'Broken login page' },
-          },
-        ],
+        items,
       });
     const settle = async (id: string) =>
       db.execute(sql`UPDATE agent_suggestion_items
@@ -333,15 +345,20 @@ describe('suggestion scope', () => {
     const flagged = await propose(
       { unverified_grounding: [{ omitted: false, fields: ['assigneeUserId'] }] },
       'high',
+      [loginItem, exportItem],
     );
-    const [item] = flagged.items;
-    if (!item) throw new Error('Missing task proposal');
-    await settle(item.id);
+    if (flagged.items.length !== 2) throw new Error('Missing task proposals');
+    for (const item of flagged.items) await settle(item.id);
     expect(await automation.applyPendingRecordMaintenance()).toBe(0);
 
-    await propose({}, 'high');
-    await settle(item.id);
-    expect(await automation.applyPendingRecordMaintenance()).toBe(1);
+    // A clean revision that no longer re-checks the export item keeps the hold.
+    await propose({}, 'high', [loginItem]);
+    for (const item of flagged.items) await settle(item.id);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+
+    await propose({}, 'high', [loginItem, exportItem]);
+    for (const item of flagged.items) await settle(item.id);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(2);
   });
 
   it('automatically applies a pending team report once through the worker capability', async () => {
