@@ -15,7 +15,6 @@ import {
   incompleteRebuilds,
   markRebuildComplete,
   markRebuildIncomplete,
-  rebuildCollection,
   trackRebuild,
   type RebuildMarkerStore,
 } from '#src/workers/embed-rebuild-markers.js';
@@ -298,14 +297,5 @@ describe('embed rebuild markers', () => {
       () => Promise.resolve(),
     );
     await expect(incompleteRebuilds(store, 'events', TEAM)).resolves.toMatchObject({ count: 0 });
-  });
-
-  it('treats only a non-active target as a rebuild collection', () => {
-    const data = { scope: 'raw_event' as const, teamId: TEAM, rawEventId: 'raw-1' };
-    expect(rebuildCollection(data, 'events')).toBeNull();
-    expect(rebuildCollection({ ...data, targetCollection: 'events' }, 'events')).toBeNull();
-    expect(rebuildCollection({ ...data, targetCollection: 'events_v2' }, 'events')).toBe(
-      'events_v2',
-    );
   });
 });

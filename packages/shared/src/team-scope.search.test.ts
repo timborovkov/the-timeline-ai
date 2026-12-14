@@ -255,7 +255,7 @@ describe('withTeam timeline semantic search', () => {
     expect((await scope.pins.list()).items).toHaveLength(0);
   });
 
-  it('checks stored pins before resolving page moments', async () => {
+  it('answers pin checks without reading events when nothing on the page is pinned', async () => {
     for (const [id, run, time] of [
       [TEAM_EVENT, 'run-a', '2026-06-27T18:00:00Z'],
       [RELATED_EVENT, 'run-b', '2026-06-27T18:05:00Z'],
