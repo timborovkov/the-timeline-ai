@@ -65,12 +65,21 @@ When rolling forward again:
            AND t.deleted_at IS NULL
          ON CONFLICT DO NOTHING;
 
-4. List the held pins that were not restored. Drop the copy once each one is
-   accounted for; a workspace that is re-enabled later needs the insert again.
+4. The copy sits outside workspace purge and user deletion, so remove what
+   those would have removed, then list what is left unrestored:
 
+       DELETE FROM timeline_moment_pin_hold h
+         WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = h.user_id)
+           OR NOT EXISTS (SELECT 1 FROM teams t WHERE t.id = h.team_id
+             AND t.deletion_started_at IS NULL AND t.deleted_at IS NULL);
        SELECT h.team_id, count(*) FROM timeline_moment_pin_hold h
          WHERE NOT EXISTS (SELECT 1 FROM user_pins p
            WHERE p.team_id = h.team_id AND p.user_id = h.user_id
              AND p.target_kind = h.target_kind AND p.target_key = h.target_key)
          GROUP BY h.team_id;
+
+   What remains belongs to disabled workspaces. Those pins are lost when the
+   copy is dropped; drop it in the same change window all the same, since
+   nothing else would ever clean it up:
+
        DROP TABLE timeline_moment_pin_hold;

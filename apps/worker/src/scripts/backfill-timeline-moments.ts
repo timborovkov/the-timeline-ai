@@ -8,6 +8,7 @@ import {
   queueTeamTimelineMomentRebuild,
   resetTeamTimelineMoments,
   restoreTimelineMomentAliases,
+  type TimelineMomentRebuildCursor,
 } from '@timeline/shared/timeline-moments/materialize';
 
 const QUEUE_PAGE = 2_000;
@@ -34,15 +35,15 @@ export async function backfillTeamTimelineMoments(
 ): Promise<{ teamId: string; queued: number; processed: number }> {
   if (options.reset) await resetTeamTimelineMoments(db, teamId);
   let queued = 0;
-  let afterId: string | null = null;
+  let after: TimelineMomentRebuildCursor | null = null;
   let processed = 0;
   for (;;) {
     const page = await queueTeamTimelineMomentRebuild(db, teamId, {
-      afterId,
+      after,
       limit: QUEUE_PAGE,
     });
     queued += page.queued;
-    afterId = page.lastId;
+    after = page.next;
     // Drain each page before queueing the next so sessions grow in time order.
     for (;;) {
       const result = await materializeTeamTimelineMoments(db, teamId, {

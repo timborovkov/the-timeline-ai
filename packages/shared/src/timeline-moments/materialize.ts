@@ -51,6 +51,12 @@ const SLACK_ROOT_WINDOW_MS = 60_000;
  */
 const RESET_MARKER_GENERATION = -1;
 
+/** Where a rebuild walk stopped: the last queued event's exact time and id. */
+export interface TimelineMomentRebuildCursor {
+  at: string;
+  id: string;
+}
+
 export interface ChangedTimelineMoment {
   id: string;
   family: TimelineMomentFamily;
@@ -751,22 +757,24 @@ export async function listTeamsWithInterruptedTimelineMomentReset(db: Db): Promi
 export async function queueTeamTimelineMomentRebuild(
   db: Db,
   teamId: string,
-  options: { afterId?: string | null; limit?: number } = {},
-): Promise<{ queued: number; lastId: string | null; done: boolean }> {
+  options: { after?: TimelineMomentRebuildCursor | null; limit?: number } = {},
+): Promise<{ queued: number; next: TimelineMomentRebuildCursor | null; done: boolean }> {
   const limit = Math.min(Math.max(options.limit ?? 1_000, 1), 10_000);
-  const afterId = options.afterId;
+  const after = options.after;
   const rows = await db
-    .select({ id: rawEvents.id })
+    .select({
+      id: rawEvents.id,
+      // Text keeps the microseconds a JS Date drops.
+      at: sql<string>`${rawEvents.occurredAt}::text`,
+    })
     .from(rawEvents)
     .where(
       and(
         eq(rawEvents.teamId, teamId),
-        // Compare against the stored row: a JS Date drops microseconds.
-        afterId
-          ? sql`(${rawEvents.occurredAt}, ${rawEvents.id}) > (
-              SELECT cursor_event.occurred_at, cursor_event.id FROM raw_events AS cursor_event
-              WHERE cursor_event.team_id = ${teamId}::uuid AND cursor_event.id = ${afterId}::uuid
-            )`
+        // The cursor carries its own position, so deleting the row it names
+        // between pages cannot end the walk early.
+        after
+          ? sql`(${rawEvents.occurredAt}, ${rawEvents.id}) > (${after.at}::timestamptz, ${after.id}::uuid)`
           : undefined,
       ),
     )
@@ -780,7 +788,12 @@ export async function queueTeamTimelineMomentRebuild(
       .values(rows.map((row) => ({ teamId, rawEventId: row.id, generation: 0 })))
       .onConflictDoNothing();
   }
-  return { queued: rows.length, lastId: rows.at(-1)?.id ?? null, done: rows.length < limit };
+  const last = rows.at(-1);
+  return {
+    queued: rows.length,
+    next: last ? { at: last.at, id: last.id } : null,
+    done: rows.length < limit,
+  };
 }
 
 /** Waits for the team's materializer lock, held until the transaction ends. */

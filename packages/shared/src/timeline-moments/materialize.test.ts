@@ -22,6 +22,7 @@ import {
   queueTeamTimelineMomentRebuild,
   resetTeamTimelineMoments,
   restoreTimelineMomentAliases,
+  type TimelineMomentRebuildCursor,
 } from '#src/timeline-moments/materialize.js';
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
@@ -116,10 +117,10 @@ async function drain(): Promise<void> {
 }
 
 async function rebuild(): Promise<void> {
-  let afterId: string | null = null;
+  let after: TimelineMomentRebuildCursor | null = null;
   for (;;) {
-    const page = await queueTeamTimelineMomentRebuild(db, TEAM, { afterId });
-    afterId = page.lastId;
+    const page = await queueTeamTimelineMomentRebuild(db, TEAM, { after });
+    after = page.next;
     await drain();
     if (page.done) return;
   }
@@ -365,10 +366,10 @@ describe('materialized timeline moments', () => {
     await insert([telegram(minutes(0), 'hello'), telegram(minutes(2), 'again')]);
     await drain();
     const before = await db.select().from(timelineMoments);
-    let afterId: string | null = null;
+    let cursor: TimelineMomentRebuildCursor | null = null;
     for (;;) {
-      const page = await queueTeamTimelineMomentRebuild(db, TEAM, { afterId, limit: 1 });
-      afterId = page.lastId;
+      const page = await queueTeamTimelineMomentRebuild(db, TEAM, { after: cursor, limit: 1 });
+      cursor = page.next;
       if (page.done) break;
     }
     await drain();
@@ -924,6 +925,23 @@ describe('materialized timeline moments', () => {
     const [rebuilt] = await db.select().from(timelineMoments);
     expect(`moment:${rebuilt?.momentKey ?? ''}`).not.toBe(saved);
     expect(rebuilt?.legacyKeys).toContain(saved);
+  });
+
+  it('keeps walking a rebuild when the event a page ended on is deleted', async () => {
+    const [first, second, third] = await insert([
+      telegram(minutes(0), 'one'),
+      telegram(minutes(1), 'two'),
+      telegram(minutes(2), 'three'),
+    ]);
+    await drain();
+    const page = await queueTeamTimelineMomentRebuild(db, TEAM, { limit: 1 });
+    expect(page.next?.id).toBe(first);
+    await db.delete(rawEvents).where(eq(rawEvents.id, first ?? ''));
+
+    const rest = await queueTeamTimelineMomentRebuild(db, TEAM, { after: page.next, limit: 5 });
+    expect(rest.queued).toBe(2);
+    expect(rest.next?.id).toBe(third);
+    expect(second).toBeDefined();
   });
 
   it('keeps every old id when one batch adds more members than presentation reads', async () => {
