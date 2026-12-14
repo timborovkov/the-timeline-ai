@@ -922,6 +922,11 @@ describe('processExtractJob', () => {
     await expect(
       db.select().from(facts).where(eq(facts.rawEventId, rawEventId)),
     ).resolves.toHaveLength(1);
+    await extractWorkerInternals.markExtractionFailed(
+      db,
+      rawEventId,
+      new Error('suggestion hand-off failed'),
+    );
 
     const retry = io({ chatStructured: chat });
     await expect(
@@ -933,6 +938,8 @@ describe('processExtractJob', () => {
       .from(rawEvents)
       .where(eq(rawEvents.id, rawEventId));
     expect(row?.sourceMetadata).not.toHaveProperty('suggestion_enqueue_failed_at');
+    expect(row?.sourceMetadata).not.toHaveProperty('extraction_failed_at');
+    expect(row?.sourceMetadata).not.toHaveProperty('extraction_error');
   });
 
   it('reports a failed suggestion hand-off for recovery but not an overlapping success', async () => {

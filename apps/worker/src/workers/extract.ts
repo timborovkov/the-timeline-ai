@@ -264,7 +264,7 @@ export async function processExtractJob(
       await deps.db
         .update(rawEvents)
         .set({
-          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'suggestion_enqueue_failed_at'`,
+          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'suggestion_enqueue_failed_at' - 'extraction_failed_at' - 'extraction_error'`,
         })
         .where(eq(rawEvents.id, rawEventId));
     }
