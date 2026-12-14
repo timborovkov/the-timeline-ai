@@ -329,6 +329,9 @@ describe('suggestion scope', () => {
         title: 'Broken login page',
         dedupeKey: 'reported-login',
         confidence,
+        reason: Object.hasOwn(metadata, 'unverified_grounding')
+          ? 'The source does not clearly support the assignee.'
+          : 'The login page is reported broken.',
         metadata: { suggestion_model_version: 'test-communication-completeness-v91', ...metadata },
         evidence: [{ rawEventId: sourceId, quote: text }],
         items,
@@ -351,9 +354,13 @@ describe('suggestion scope', () => {
     for (const item of flagged.items) await settle(item.id);
     expect(await automation.applyPendingRecordMaintenance()).toBe(0);
 
-    const heldConfidence = async () =>
-      (await db.execute(sql`SELECT confidence FROM agent_suggestions WHERE id = ${flagged.id}`))
-        .rows[0]?.confidence;
+    const held = async () =>
+      (
+        await db.execute(
+          sql`SELECT confidence, reason FROM agent_suggestions WHERE id = ${flagged.id}`,
+        )
+      ).rows[0] as { confidence: string; reason: string | null } | undefined;
+    const heldConfidence = async () => (await held())?.confidence;
 
     // An amendment without a grounding verdict keeps the hold, and keeps the
     // bundle low-confidence for consumers that only read confidence.
@@ -366,10 +373,12 @@ describe('suggestion scope', () => {
     await propose({ grounding_verified: true }, 'high', [loginItem]);
     for (const item of flagged.items) await settle(item.id);
     expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+    expect((await held())?.reason).toBe('The source does not clearly support the assignee.');
 
     await propose({ grounding_verified: true }, 'high', [loginItem, exportItem]);
     for (const item of flagged.items) await settle(item.id);
     expect(await heldConfidence()).toBe('high');
+    expect((await held())?.reason).toBe('The login page is reported broken.');
     expect(await automation.applyPendingRecordMaintenance()).toBe(2);
   });
 

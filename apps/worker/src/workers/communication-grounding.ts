@@ -189,12 +189,14 @@ function declarativeRecordState(clause: string, identity: string, type: string) 
   const events = RECORD_STATE_EVENTS[type];
   if (!events) return undefined;
   const name = escapeRegExp(identity);
-  const negation = "(?:did not|didn[’']t|have not|haven[’']t|has not|hasn[’']t|not|never)";
+  const negation =
+    "(?:did not|didn[’']t|have not|haven[’']t|has not|hasn[’']t|was not|wasn[’']t|were not|weren[’']t|not|never)";
   for (const [status, verbs] of Object.entries(events)) {
     const past = verbs.map(([form]) => escapeRegExp(form)).join('|');
     const base = verbs.map(([, form]) => escapeRegExp(form)).join('|');
     // An affirmative event uses the past form; a denial may use either form.
-    const verb = `(?:(${negation}) (?:${past}|${base})|(?:${past}))`;
+    // “Northstar has not been shipped” negates before the passive auxiliary.
+    const verb = `(?:(${negation}) (?:been )?(?:${past}|${base})|(?:${past}))`;
     const patterns = [
       // “We won Acme”, “We have paused Northstar”, “We did not win Acme”.
       new RegExp(
@@ -339,6 +341,23 @@ function evidenceWordMatch(
   }
   return undefined;
 }
+
+// “I'm on”, “I am on” and “I've got” commit only when the task follows at
+// once: “I'm on PTO during the review” or “I've got a question about the
+// review” say nothing about who does the review.
+const informalCommitment = /^(?:I['’]m on|I am on|I['’]ve got)$/iu;
+const informalObjectNamesTask = (remainder: string, subject: string) => {
+  const words = remainder.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const first = words[0];
+  if (first === undefined) return false;
+  if (['it', 'this', 'that'].includes(first) && words.length === 1) return true;
+  const head = ['the', 'my', 'our', 'this', 'that'].includes(first) ? words[1] : first;
+  if (head === undefined) return false;
+  const titleStems = new Set(
+    (subject.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).flatMap((word) => wordStems(word)),
+  );
+  return wordStems(head).some((stem) => titleStems.has(stem));
+};
 
 const namesTask = (text: string, name: string, requireActionIdentity = false) => {
   const titleWords = (name.match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => word !== 'a');
@@ -1714,6 +1733,11 @@ export function groundCommunicationBundles<T extends Item>(args: {
       selfAction &&
       !assignmentDenial.test(selfAction[0]) &&
       matchesAssignedTask(clause.slice(selfAction.index + selfAction[0].length)) &&
+      (!informalCommitment.test(selfAction[0]) ||
+        informalObjectNamesTask(
+          clause.slice(selfAction.index + selfAction[0].length),
+          assignment.subject,
+        )) &&
       !/\b(?:if|unless|not|cannot|no|nunca|jamás|tampoco|nicht|kein(?:e|en|em|er|es)?)\b/i.test(
         surrounding ?? clause,
       );

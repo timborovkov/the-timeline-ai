@@ -1025,5 +1025,26 @@ describe('processExtractJob', () => {
     });
     await extractWorkerInternals.markExtractionFailed(db, extracted, new Error('lock lost'));
     expect(await metadataOf(extracted)).not.toHaveProperty('extraction_failed_at');
+
+    // A stall leaves an unextracted event to the stuck scan, but a pending
+    // hand-off on a committed extraction is reported.
+    const stall = new Error('job stalled more than allowable limit');
+    const unextracted = 'cccccccc-0000-4000-8000-000000000005';
+    await seedEvent(db, { id: unextracted, text: 'Acme signed the pilot.' });
+    await extractWorkerInternals.markExtractionFailed(db, unextracted, stall);
+    expect(await metadataOf(unextracted)).not.toHaveProperty('extraction_failed_at');
+    await extractWorkerInternals.markExtractionFailed(db, extracted, stall);
+    expect(await metadataOf(extracted)).not.toHaveProperty('extraction_failed_at');
+    const stalledHandOff = 'cccccccc-0000-4000-8000-000000000006';
+    await seedEvent(db, {
+      id: stalledHandOff,
+      text: 'Acme signed the pilot.',
+      metadata: {
+        extraction_model_version: currentVersion,
+        suggestion_handoff_pending_at: '2026-06-01T12:00:00.000Z',
+      },
+    });
+    await extractWorkerInternals.markExtractionFailed(db, stalledHandOff, stall);
+    expect(await metadataOf(stalledHandOff)).toHaveProperty('extraction_failed_at');
   });
 });

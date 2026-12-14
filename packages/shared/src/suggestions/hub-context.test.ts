@@ -317,6 +317,27 @@ describe('qualifyWorkspaceContainerHubs', () => {
     expect(route('Please fix the login.', 'general')).toBeUndefined();
   });
 
+  it('yields when the chat names a different deal or vendor, or rules out this deal', () => {
+    const hubs: WorkspaceHub[] = [
+      acmeProject,
+      { id: 'deal-globex', type: 'deal', name: 'Globex renewal', aliases: [], status: 'active' },
+      { id: 'vendor-initech', type: 'vendor', name: 'Initech', aliases: [], status: 'active' },
+    ];
+    const routeWith = (conversationText: string) =>
+      qualifyWorkspaceContainerHubs({
+        hubs,
+        sourceMetadata: { slack_channel_name: 'acme-project-development' },
+        conversationText,
+      })?.uniqueProject?.id;
+    expect(routeWith('Please send the contract today.')).toBe('project-acme');
+    for (const text of [
+      'Please send the Globex renewal contract today.',
+      'Initech needs the signed contract today.',
+      'Please send the contract today; it is not for the deal.',
+    ])
+      expect(routeWith(text)).toBeUndefined();
+  });
+
   it('routes to a container whose own name starts with a possessive', () => {
     const ourWorld: WorkspaceHub = {
       id: 'project-our-world',

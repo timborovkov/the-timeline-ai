@@ -855,6 +855,57 @@ describe('chatStructured', () => {
     expect(requests.at(-1)).toBe(TIMELINE_MODELS.structuredFallback.id);
   });
 
+  it('lets the last model use the rest of the deadline for its structured answer', async () => {
+    const fetchStub: ProviderFetch = (_url, init) => {
+      if (typeof init?.body !== 'string') throw new Error('expected request body');
+      const model = z.object({ model: z.string() }).parse(JSON.parse(init.body)).model;
+      return new Promise((resolve, reject) => {
+        const abort = () => {
+          const reason: unknown = init.signal?.reason;
+          reject(reason instanceof Error ? reason : new Error('aborted'));
+        };
+        init.signal?.addEventListener('abort', abort);
+        // The primary hangs; the fallback answers after most of what is left.
+        if (model === TIMELINE_MODELS.extraction.id) return;
+        setTimeout(() => {
+          init.signal?.removeEventListener('abort', abort);
+          resolve(
+            new Response(
+              JSON.stringify({
+                id: 'chatcmpl-test-last-model',
+                object: 'chat.completion',
+                created: 0,
+                model: TIMELINE_MODELS.structuredFallback.id,
+                choices: [
+                  {
+                    index: 0,
+                    message: { role: 'assistant', content: JSON.stringify({ facts: [] }) },
+                    finish_reason: 'stop',
+                  },
+                ],
+                usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }, 800);
+      });
+    };
+
+    const result = await chatStructured(
+      {
+        schema: extractionResultSchema,
+        normalizeOutput: normalizeExtractionModelOutput,
+        prompt: 'Extract facts from: Heading out for lunch.',
+        instructions: EXTRACTION_SYSTEM_PROMPT,
+        timeoutMs: 2_000,
+      },
+      { fetch: fetchStub },
+    );
+
+    expect(result.model).toBe(TIMELINE_MODELS.structuredFallback.id);
+  });
+
   it('does not accept a fallback answer that arrives after the overall deadline', async () => {
     const delay = (ms: number, signal?: AbortSignal | null) =>
       new Promise<void>((resolve, reject) => {

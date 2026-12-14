@@ -9212,7 +9212,14 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
               set: {
                 title: input.title,
                 summary: input.summary ?? null,
-                reason: input.reason ?? null,
+                // While a hold remains, a revision without its own grounding
+                // note keeps the note that tells the reviewer what was left out.
+                reason: Object.hasOwn(
+                  recordFromUnknown(suggestionValues.metadata),
+                  'unverified_grounding',
+                )
+                  ? (input.reason ?? null)
+                  : sql`CASE WHEN ${agentSuggestions.metadata} ? 'unverified_grounding' AND NOT ${groundingHoldLifted} THEN ${agentSuggestions.reason} ELSE ${input.reason ?? null}::text END`,
                 // A retained hold also keeps confidence low, so consumers that
                 // predate the marker cannot auto-apply the bundle either.
                 confidence: sql`CASE WHEN ${agentSuggestions.metadata} ? 'unverified_grounding' AND NOT ${groundingHoldLifted} THEN 'low' ELSE ${input.confidence ?? 'medium'} END`,

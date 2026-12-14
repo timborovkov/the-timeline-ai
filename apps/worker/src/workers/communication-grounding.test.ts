@@ -4188,6 +4188,16 @@ test('informal first-person commitments assign only the attributable speaker', (
           ?.proposedPayload,
       ).toEqual(member === alice ? { assigneeUserId: alice } : {});
   }
+  for (const text of [
+    "I've got the retention policy review.",
+    "I'm on PTO during the retention policy review.",
+    "I've got a question about the retention policy review.",
+    "I'm on leave, please do the retention policy review.",
+  ])
+    expect(
+      run(text, { assigneeUserId: alice }, [support('assignee', text, alice)])[0]?.items[0]
+        ?.proposedPayload,
+    ).toEqual(text.startsWith("I've got the") ? { assigneeUserId: alice } : {});
   const declined = "I'm not on the retention policy review.";
   expect(
     run(declined, { assigneeUserId: alice }, [support('assignee', declined, alice)])[0]?.items[0]
@@ -4315,4 +4325,63 @@ test('a later denial withdraws a declared deal win, and a bare closure is not a 
   expect(check(['We won Acme.'])).toBe('won');
   expect(check(['We won Acme.', 'We did not win Acme.'])).toBeUndefined();
   expect(check(['Acme closed.'])).toBeUndefined();
+});
+
+test('a later passive denial withdraws a declared project launch', () => {
+  const later = '4d1f1d0e-55b6-4a63-9d44-2ac6b4a9e7c1';
+  const check = (texts: string[]) => {
+    const claims: NonNullable<
+      Parameters<typeof groundCommunicationBundles>[0]['verifiedTaskClaims']
+    > = new Map();
+    const ids = [event, later];
+    groundCommunicationBundles({
+      verifiedTaskClaims: claims,
+      bundles: [
+        {
+          title: 'Northstar',
+          confidence: 'high',
+          items: [
+            {
+              title: 'Northstar',
+              auditId: 'record',
+              operation: 'update',
+              targetKind: 'object',
+              targetId: event,
+              proposedPayload: { status: 'shipped' },
+              grounding: [
+                {
+                  field: 'status',
+                  rawEventId: event,
+                  quote: texts[0] ?? '',
+                  subject: 'Northstar',
+                  value: 'shipped',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      packet: texts.join('\n'),
+      source: 'slack',
+      timezone: 'UTC',
+      members: [],
+      hubs: [],
+      sources: texts.map((text, index) => ({
+        id: ids[index] ?? event,
+        text,
+        occurredAt: new Date(Date.UTC(2026, 5, 1 + index)),
+        authorUserId: null,
+      })),
+      objects: [{ id: event, type: 'project', name: 'Northstar', aliases: [] }],
+    });
+    return claims.get('record')?.status?.value;
+  };
+  expect(check(['Northstar shipped.'])).toBe('shipped');
+  for (const denial of [
+    'Northstar has not been shipped.',
+    "Northstar hasn't been shipped.",
+    "Northstar wasn't shipped.",
+    'Northstar was not shipped.',
+  ])
+    expect(check(['Northstar shipped.', denial])).toBeUndefined();
 });

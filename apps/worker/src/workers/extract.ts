@@ -606,9 +606,11 @@ function isBullMqStallFailure(err: unknown): boolean {
 }
 
 async function markExtractionFailed(db: Db, rawEventId: string, err: Error): Promise<void> {
-  // Stall deaths are infra/deploy lock-loss, not bad event content. Do not
-  // stamp extraction_failed_* so job-recovery / re-enqueue can retry.
-  if (isBullMqStallFailure(err)) return;
+  // Stall deaths are infra/deploy lock-loss, not bad event content, so an
+  // event without an extraction stays unstamped for job recovery's stuck scan.
+  // A committed extraction with a pending hand-off is not stuck by that scan,
+  // so it is stamped even after a stall.
+  const stalled = isBullMqStallFailure(err);
   const patch = JSON.stringify({
     extraction_failed_at: new Date().toISOString(),
     extraction_error: err.message.slice(0, 500),
@@ -624,13 +626,15 @@ async function markExtractionFailed(db: Db, rawEventId: string, err: Error): Pro
         // An overlapping attempt may already have extracted this event; its
         // success must not be reported as a failure. A pending suggestion
         // hand-off still is one, so job recovery can retry it.
-        or(
-          sql`COALESCE(${rawEvents.sourceMetadata}->>'extraction_model_version', '') NOT IN (${sql.join(
-            currentExtractionModelVersions().map((version) => sql`${version}`),
-            sql`, `,
-          )})`,
-          sql`${rawEvents.sourceMetadata} ? 'suggestion_handoff_pending_at'`,
-        ),
+        stalled
+          ? sql`${rawEvents.sourceMetadata} ? 'suggestion_handoff_pending_at'`
+          : or(
+              sql`COALESCE(${rawEvents.sourceMetadata}->>'extraction_model_version', '') NOT IN (${sql.join(
+                currentExtractionModelVersions().map((version) => sql`${version}`),
+                sql`, `,
+              )})`,
+              sql`${rawEvents.sourceMetadata} ? 'suggestion_handoff_pending_at'`,
+            ),
       ),
     );
 }

@@ -396,7 +396,8 @@ export function qualifyWorkspaceContainerHubs(args: {
     hubs: args.hubs,
     text: args.conversationText,
   }).mentioned.some(
-    (hub) => (hub.type === 'project' || hub.type === 'company') && !containerIds.has(hub.id),
+    (hub) =>
+      (hub.type === 'project' || ACCOUNT_HUB_TYPES.has(hub.type)) && !containerIds.has(hub.id),
   );
   if (competing) return undefined;
 
@@ -406,7 +407,7 @@ export function qualifyWorkspaceContainerHubs(args: {
     .map((name) => escapeRegExp(name.trim()))
     .join('|');
   const negated =
-    /\b(?:unrelated to|not related to|outside(?: of)?|separate from|independent of|nothing to do with|not part of|not for) (?:this|the) (?:channel|chat|group|project|account|client|customer)\b/i.test(
+    /\b(?:unrelated to|not related to|outside(?: of)?|separate from|independent of|nothing to do with|not part of|not for) (?:this|the) (?:channel|chat|group|project|account|client|customer|deal|vendor)\b/i.test(
       args.conversationText,
     ) ||
     (containerPattern.length > 0 &&

@@ -532,7 +532,9 @@ export async function chatStructured<TSchema extends z.ZodType>(
           lastModel: boolean,
         ): Promise<ChatStructuredResult<TSchema>> => {
           const model = deps.model ?? buildOpenRouterLanguageModel(candidateModelId, deps);
-          const structured = attempt(lastModel ? 0.6 : 0.5);
+          // A timed-out attempt never reaches the JSON fallback, so the last
+          // model's structured attempt may use the whole remaining budget.
+          const structured = attempt(lastModel ? 1 : 0.5);
           try {
             const result = await generateStructuredObject({
               schema: input.schema,
