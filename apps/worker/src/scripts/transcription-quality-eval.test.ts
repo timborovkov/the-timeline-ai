@@ -6,6 +6,7 @@ import { describe, it } from 'bun:test';
 import {
   DEFAULT_TRANSCRIPTION_QUALITY_BASELINE_MODEL,
   parseTranscriptionQualityEvalArgs,
+  requireOpenRouterApiKey,
   requireOpenRouterGuardrailId,
   runTranscriptionQualityEvalCli,
   TranscriptionQualityEvalUsageError,
@@ -30,7 +31,7 @@ const PRIVACY_DEPS = {
 
 function aggregateReport(status: 'candidate_passed' | 'no_candidate_passed') {
   return {
-    schemaVersion: 'transcription-quality-eval-v1',
+    schemaVersion: 'transcription-quality-eval-v2',
     generatedAt: '2026-08-21T10:00:00.000Z',
     corpus: {
       manifestSha256: 'a'.repeat(64),
@@ -139,7 +140,7 @@ describe('transcription quality eval CLI', () => {
     );
     expect(writeReport).toHaveBeenCalledWith('/secure/evidence/run.json', report);
     expect(JSON.parse(writes[0] ?? '{}')).toEqual({
-      schemaVersion: 'transcription-quality-eval-v1',
+      schemaVersion: 'transcription-quality-eval-v2',
       outputPath: '/secure/evidence/run.json',
       corpusManifestSha256: 'a'.repeat(64),
       corpusAudioSha256: 'b'.repeat(64),
@@ -211,6 +212,27 @@ describe('transcription quality eval CLI', () => {
         '--candidate=example/zdr-candidate',
       ]),
     ).toThrow(/current production transcription model/u);
+  });
+
+  it('requires a trimmed OpenRouter API key before loading the corpus', async () => {
+    expect(requireOpenRouterApiKey(` ${TEST_API_KEY} `)).toBe(TEST_API_KEY);
+    expect(() => requireOpenRouterApiKey(undefined)).toThrow(/OPENROUTER_API_KEY/u);
+    expect(() => requireOpenRouterApiKey('   ')).toThrow(/OPENROUTER_API_KEY/u);
+
+    const loadManifest = vi.fn();
+    const args = parseTranscriptionQualityEvalArgs([
+      '--manifest=/secure/corpus/manifest.json',
+      '--out=/secure/evidence/run.json',
+      '--candidate=example/zdr-candidate',
+    ]);
+    await expect(
+      runTranscriptionQualityEvalCli(args, {
+        ...PRIVACY_DEPS,
+        apiKey: '   ',
+        loadManifest,
+      }),
+    ).rejects.toThrow(/OPENROUTER_API_KEY/u);
+    expect(loadManifest).not.toHaveBeenCalled();
   });
 
   it('requires a valid OpenRouter guardrail id before loading the corpus', async () => {

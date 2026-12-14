@@ -266,8 +266,8 @@ meeting transcription is the deliberate exception: it stays behind the shared
 meeting-bots provider boundary and is not a voice-note model route.
 
 `packages/shared/src/llm/models.ts` is the source of truth for each exact model
-pin and its privacy class. The shared privacy-policy module owns the policy
-version. Each role must be classified as one of:
+pin, its privacy class, and `TIMELINE_AI_PRIVACY_POLICY_VERSION`. Each role must
+be classified as one of:
 
 - `zdr_required`: generation, structured extraction, summarization, task
   classification, multimodal extraction, and embeddings. A request must use an
@@ -288,7 +288,9 @@ The required hosted routing policy is:
   Timeline does not pin an infrastructure provider;
 - the single production key is restricted to the exact code-owned model
   catalog and production refuses to start unless `OPENROUTER_GUARDRAIL_ID` is
-  set for that inference key;
+  set for that inference key. The env var is a startup gate only; Timeline does
+  not send it on OpenRouter requests. Enforcement happens because the matching
+  guardrail is assigned to the inference key in OpenRouter;
 - production prompt logging, input/output sharing for model improvement,
   Broadcast, and persistent response caching or presets remain disabled; and
 - General LangSmith prompt/output tracing remains prohibited in production. The sole scoped exception is [workspace-opted-in source extraction](workspace-evaluation-tracing.md), gated on processor review and current workspace permission. Development/evaluation runs otherwise use synthetic or specifically approved data.

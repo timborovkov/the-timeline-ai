@@ -157,6 +157,16 @@ export function requireOpenRouterGuardrailId(guardrailId: string | undefined): s
   return guardrailId;
 }
 
+export function requireOpenRouterApiKey(apiKey: string | undefined): string {
+  const trimmed = apiKey?.trim();
+  if (!trimmed) {
+    throw new TranscriptionQualityEvalUsageError(
+      'OPENROUTER_API_KEY or TRANSCRIPTION_QUALITY_EVAL_ENV_FILE is required',
+    );
+  }
+  return trimmed;
+}
+
 async function writeNewReport(
   outputPath: string,
   report: TranscriptionQualityEvalReport,
@@ -178,7 +188,7 @@ export async function runTranscriptionQualityEvalCli(
   args: TranscriptionQualityEvalArgs,
   deps: TranscriptionQualityEvalCliDeps = {},
 ): Promise<void> {
-  const apiKey = deps.apiKey ?? process.env.OPENROUTER_API_KEY;
+  const apiKey = requireOpenRouterApiKey(deps.apiKey ?? process.env.OPENROUTER_API_KEY);
   const guardrailId = requireOpenRouterGuardrailId(
     deps.guardrailId ?? process.env.OPENROUTER_GUARDRAIL_ID,
   );
@@ -196,11 +206,6 @@ export async function runTranscriptionQualityEvalCli(
       concurrency: args.concurrency,
     });
   } else {
-    if (!apiKey?.trim()) {
-      throw new TranscriptionQualityEvalUsageError(
-        'OPENROUTER_API_KEY or TRANSCRIPTION_QUALITY_EVAL_ENV_FILE is required',
-      );
-    }
     report = await runTranscriptionQualityEval(
       {
         loadedManifest,

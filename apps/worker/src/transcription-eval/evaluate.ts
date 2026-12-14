@@ -144,7 +144,7 @@ interface TranscriptionActualRouteVerification {
 }
 
 export interface TranscriptionQualityEvalReport {
-  schemaVersion: 'transcription-quality-eval-v1';
+  schemaVersion: 'transcription-quality-eval-v2';
   generatedAt: string;
   corpus: {
     manifestSha256: string;
@@ -811,7 +811,7 @@ export async function runTranscriptionQualityEval(
   for (const [index, model] of ranked.entries()) model.rank = index + 1;
 
   return {
-    schemaVersion: 'transcription-quality-eval-v1',
+    schemaVersion: 'transcription-quality-eval-v2',
     generatedAt: (deps.now ?? (() => new Date()))().toISOString(),
     corpus: reportCorpus(input, audioSha256),
     baselineModelId: input.baselineModelId,
