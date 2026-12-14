@@ -44,7 +44,7 @@ describe('OpenRouter privacy attestation', () => {
     }
     expect(OPENROUTER_MODEL_CATALOG_FORMAT).toBe('timeline-openrouter-model-catalog.v1');
     expect(OPENROUTER_MODEL_CATALOG_SHA256).toBe(
-      '4ac42145431e322a1554192bb86296fa892335afa2bc5185a12ed7798bf46665',
+      '36ac8bd9f0ea37fc4a7c0f8fa504589b46abbb659cd900269a44ad3c4e7fb4d7',
     );
   });
 

@@ -27,7 +27,7 @@ export interface RetainedNoTrainingDisclosure {
  * production environment attests to this exact version after the key and
  * account settings have been reviewed.
  */
-export const TIMELINE_AI_PRIVACY_POLICY_VERSION = '2026-08-21.1' as const;
+export const TIMELINE_AI_PRIVACY_POLICY_VERSION = '2026-12-14.1' as const;
 
 export interface TimelineModelConfig {
   id: string;
@@ -41,7 +41,7 @@ export interface TimelineModelConfig {
 
 export const TIMELINE_MODELS = {
   extraction: {
-    id: 'deepseek/deepseek-v4.1-flash-1017',
+    id: 'deepseek/deepseek-v4.1-flash',
     provider: 'openrouter',
     privacyMode: 'zdr_required',
     contextWindowTokens: 1_048_576,
@@ -55,21 +55,21 @@ export const TIMELINE_MODELS = {
     capabilities: ['chat', 'structured', 'tools'],
   },
   agent: {
-    id: 'deepseek/deepseek-v4.1-flash-1017',
+    id: 'deepseek/deepseek-v4.1-flash',
     provider: 'openrouter',
     privacyMode: 'zdr_required',
     contextWindowTokens: 1_048_576,
     capabilities: ['chat', 'structured', 'tools'],
   },
   summarization: {
-    id: 'deepseek/deepseek-v4.1-flash-1017',
+    id: 'deepseek/deepseek-v4.1-flash',
     provider: 'openrouter',
     privacyMode: 'zdr_required',
     contextWindowTokens: 1_048_576,
     capabilities: ['chat', 'structured', 'tools'],
   },
   taskCategorization: {
-    id: 'deepseek/deepseek-v4.1-flash-1017',
+    id: 'deepseek/deepseek-v4.1-flash',
     provider: 'openrouter',
     privacyMode: 'zdr_required',
     contextWindowTokens: 1_048_576,
