@@ -2,13 +2,12 @@
 reviews:
   profile: chill
   # Leave the PR description to the author and the pull request template.
-  high_level_summary: false
   high_level_summary_in_walkthrough: true
   sequence_diagrams: false
   auto_review:
     # Release PRs target the protected production branch.
     base_branches:
-      - production
+      - ^production$
   # CLAUDE.md: never trigger CodeRabbit's fix commands or Finishing Touches.
   finishing_touches:
     unit_tests:
@@ -67,8 +66,6 @@ reviews:
 knowledge_base:
   code_guidelines:
     filePatterns:
-      - CLAUDE.md
-      - AGENTS.md
       - files: design.md
         applyTo: '**/*.tsx,**/*.css'
       - files: docs/testing/README.md
