@@ -7,7 +7,8 @@ type WorkspaceHubType = (typeof WORKSPACE_HUB_TYPES)[number];
 const ACCOUNT_HUB_TYPES = new Set<string>(['company', 'vendor', 'deal']);
 const MIN_FULL_NAME_LENGTH = 3;
 const MIN_TOKEN_LENGTH = 4;
-const MAX_BUNDLE_ITEMS_AFTER_ATTACH = 6;
+// Extraction allows ten items per bundle; leave room for attached relationships.
+const MAX_BUNDLE_ITEMS_AFTER_ATTACH = 12;
 
 const GENERIC_WORK_TOKENS = new Set([
   'book',
@@ -290,6 +291,86 @@ export function qualifyWorkspaceHubs(args: {
 }
 
 /** An explicitly named provider container can route otherwise unscoped work. */
+/** A channel or chat whose own name says it is not about one piece of work. */
+const NON_DEDICATED_CONTAINER_LABEL =
+  /\b(?:standalone|independent|unrelated|general|random|misc|miscellaneous|ignore)\b/i;
+
+/** The conversation itself says the work stands apart from the container. */
+const STANDALONE_WORK =
+  /\b(?:as |a )?(?:standalone|independent|separate|unrelated|one-off)(?: piece of)? (?:work|task|item|thing|request|job)\b/i;
+/** “It is probably for X”: an uncertain association is not a routing signal. */
+const HEDGED_ASSOCIATION =
+  /\b(?:maybe|probably|perhaps|possibly|might be|could be) (?:for|part of|under|related to|belongs? to)\b/i;
+const TARGET_PHRASE =
+  /\b(?:for|under|within|belongs to|part of) (?:the )?([\p{L}\p{N}][\p{L}\p{N}'’-]*(?: [\p{L}\p{N}][\p{L}\p{N}'’-]*){0,3})/giu;
+/** Words after “for” that name a time, a person or a purpose rather than a work target. */
+const NON_TARGET_HEADS = new Set([
+  'a',
+  'afternoon',
+  'all',
+  'an',
+  'any',
+  'anyone',
+  'approval',
+  'each',
+  'end',
+  'eod',
+  'eow',
+  'evening',
+  'every',
+  'everybody',
+  'everyone',
+  'feedback',
+  'friday',
+  'her',
+  'him',
+  'it',
+  'later',
+  'me',
+  'monday',
+  'month',
+  'morning',
+  'next',
+  'noon',
+  'now',
+  'once',
+  'qa',
+  'review',
+  'saturday',
+  'someone',
+  'soon',
+  'sunday',
+  'sure',
+  'team',
+  'testing',
+  'that',
+  'them',
+  'these',
+  'this',
+  'those',
+  'thursday',
+  'today',
+  'tomorrow',
+  'tonight',
+  'tuesday',
+  'us',
+  'wednesday',
+  'week',
+  'weekend',
+  'you',
+]);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Route a conversation's new tasks to the project or company its dedicated
+ * channel/chat is named after. Ordinary words (“if”, “not”, “could”) do not
+ * disable routing; it yields only when the conversation names a different
+ * project or company, or explicitly says the work is not part of the
+ * container's record.
+ */
 export function qualifyWorkspaceContainerHubs(args: {
   hubs: readonly WorkspaceHub[];
   sourceMetadata: unknown;
@@ -299,23 +380,62 @@ export function qualifyWorkspaceContainerHubs(args: {
     /^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u.test(label),
   );
   const text = labels.join('\n').replace(/[-_]+/g, ' ');
-  if (
-    !text ||
-    /\b(?:standalone|independent|unrelated|not|never|without|if|unless|maybe|might|could|perhaps|probably|possibly|ignore)\b/i.test(
-      `${text}\n${args.conversationText}`,
-    ) ||
-    /\b(?:for|under|within|belongs to)\s+\S/iu.test(args.conversationText) ||
-    qualifyWorkspaceHubs({ hubs: args.hubs, text: args.conversationText }).mentioned.length
-  )
-    return undefined;
+  if (!text || NON_DEDICATED_CONTAINER_LABEL.test(text)) return undefined;
   const qualified = qualifyWorkspaceHubs({ hubs: args.hubs, text });
   const named = (hub: WorkspaceHub | null) =>
     qualified.explicitlyNamed?.some((candidate) => candidate.id === hub?.id) ? hub : null;
   const uniqueProject = named(qualified.uniqueProject);
   const uniqueCompany = named(qualified.uniqueCompany);
-  return uniqueProject || uniqueCompany
-    ? { ...qualified, uniqueProject, uniqueCompany }
-    : undefined;
+  const container = [uniqueProject, uniqueCompany].filter(
+    (hub): hub is WorkspaceHub => hub !== null,
+  );
+  if (!container.length) return undefined;
+
+  const containerIds = new Set(container.map((hub) => hub.id));
+  const competing = qualifyWorkspaceHubs({
+    hubs: args.hubs,
+    text: args.conversationText,
+  }).mentioned.some(
+    (hub) =>
+      (hub.type === 'project' || ACCOUNT_HUB_TYPES.has(hub.type)) && !containerIds.has(hub.id),
+  );
+  if (competing) return undefined;
+
+  const containerNames = container.flatMap((hub) => [hub.name, ...hub.aliases]);
+  const containerPattern = containerNames
+    .filter((name) => name.trim().length >= MIN_FULL_NAME_LENGTH)
+    .map((name) => escapeRegExp(name.trim()))
+    .join('|');
+  const negated =
+    /\b(?:unrelated to|not related to|outside(?: of)?|separate from|independent of|nothing to do with|not part of|not for) (?:this|the) (?:channel|chat|group|project|account|client|customer|deal|vendor)\b/i.test(
+      args.conversationText,
+    ) ||
+    (containerPattern.length > 0 &&
+      new RegExp(
+        `\\b(?:not (?:for|part of|about|under|related to)|unrelated to|outside(?: of)?|separate from|independent of|nothing to do with) (?:the )?(?:${containerPattern})\\b`,
+        'iu',
+      ).test(args.conversationText));
+  const standaloneOrHedged =
+    STANDALONE_WORK.test(args.conversationText) || HEDGED_ASSOCIATION.test(args.conversationText);
+  // “For orion portal” or “for the Zephyr project” names another target, even
+  // when it is not a record yet; “for Friday” or “for review” does not.
+  const namesContainer = (phrase: string) =>
+    containerNames.some((name) => {
+      const candidate = name.trim().toLowerCase();
+      return candidate.length > 0 && (phrase === candidate || phrase.startsWith(`${candidate} `));
+    });
+  const otherNamedTarget = [...args.conversationText.matchAll(TARGET_PHRASE)].some((match) => {
+    const original = (match[1] ?? '').trim().toLowerCase();
+    // “For Our World” may be the container itself; otherwise “for our orion
+    // portal” names Orion, and the possessive is not the target.
+    if (namesContainer(original)) return false;
+    const phrase = original.replace(/^(?:my|our|your|their|his|her|its) (?=\S)/u, '');
+    const head = phrase.split(/\s+/u)[0] ?? '';
+    if (!head || NON_TARGET_HEADS.has(head) || /^\d/u.test(head)) return false;
+    return !namesContainer(phrase);
+  });
+  if (negated || standaloneOrHedged || otherNamedTarget) return undefined;
+  return { ...qualified, uniqueProject, uniqueCompany };
 }
 
 export function selectPromptObjects<T extends { id: string }>(args: {

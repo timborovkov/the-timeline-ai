@@ -291,6 +291,97 @@ describe('suggestion scope', () => {
     expect(await db.select().from(entities)).toHaveLength(0);
   });
 
+  it('holds an unverified report from automation until a clean revision replaces it', async () => {
+    const sourceId = crypto.randomUUID();
+    const text = 'The login page is broken. The export is broken.';
+    await db.insert(rawEvents).values({
+      id: sourceId,
+      teamId: TEAM_ID,
+      source: 'slack',
+      contentText: text,
+      visibility: 'team',
+      occurredAt: new Date('2026-06-01T12:00:00Z'),
+    });
+    const human = withTeam(db as never, TEAM_ID, USER_ID).suggestions;
+    const loginItem = {
+      operation: 'create' as const,
+      targetKind: 'task' as const,
+      title: 'Broken login page',
+      dedupeKey: 'reported-login-task',
+      proposedPayload: { canonicalName: 'Broken login page' },
+      evidenceRawEventIds: [sourceId],
+    };
+    const exportItem = {
+      operation: 'create' as const,
+      targetKind: 'task' as const,
+      title: 'Broken export',
+      dedupeKey: 'reported-export-task',
+      proposedPayload: { canonicalName: 'Broken export' },
+      evidenceRawEventIds: [sourceId],
+    };
+    const propose = (
+      metadata: Record<string, unknown>,
+      confidence: 'low' | 'high',
+      items = [loginItem],
+    ) =>
+      human.createOrMergeSuggestionBundle({
+        source: 'background',
+        title: 'Broken login page',
+        dedupeKey: 'reported-login',
+        confidence,
+        reason: Object.hasOwn(metadata, 'unverified_grounding')
+          ? 'The source does not clearly support the assignee.'
+          : 'The login page is reported broken.',
+        metadata: { suggestion_model_version: 'test-communication-completeness-v91', ...metadata },
+        evidence: [{ rawEventId: sourceId, quote: text }],
+        items,
+      });
+    const settle = async (id: string) =>
+      db.execute(sql`UPDATE agent_suggestion_items
+        SET updated_at = TIMESTAMPTZ '2026-06-01 12:00:00.123456+00'
+        WHERE id = ${id}`);
+    const automation = withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions;
+
+    const flagged = await propose(
+      { unverified_grounding: [{ omitted: false, fields: ['assigneeUserId'] }] },
+      'high',
+      [loginItem, exportItem],
+    );
+    if (flagged.items.length !== 2) throw new Error('Missing task proposals');
+    for (const item of flagged.items) await settle(item.id);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+
+    const held = async () =>
+      (
+        await db.execute(
+          sql`SELECT confidence, reason FROM agent_suggestions WHERE id = ${flagged.id}`,
+        )
+      ).rows[0] as { confidence: string; reason: string | null } | undefined;
+    const heldConfidence = async () => (await held())?.confidence;
+
+    // An amendment without a grounding verdict keeps the hold, and keeps the
+    // bundle low-confidence for consumers that only read confidence.
+    await propose({}, 'high', [loginItem, exportItem]);
+    for (const item of flagged.items) await settle(item.id);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+    expect(await heldConfidence()).toBe('low');
+
+    // A clean verdict that no longer re-checks the export item keeps the hold.
+    await propose({ grounding_verified: true }, 'high', [loginItem]);
+    for (const item of flagged.items) await settle(item.id);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+    expect((await held())?.reason).toBe('The source does not clearly support the assignee.');
+
+    await propose({ grounding_verified: true }, 'high', [loginItem, exportItem]);
+    for (const item of flagged.items) await settle(item.id);
+    expect(await heldConfidence()).toBe('high');
+    expect((await held())?.reason).toBe('The login page is reported broken.');
+    expect(await automation.applyPendingRecordMaintenance()).toBe(2);
+  });
+
   it('automatically applies a pending team report once through the worker capability', async () => {
     const sourceId = crypto.randomUUID();
     const text = 'The login page is broken.';

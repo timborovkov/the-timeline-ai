@@ -4153,3 +4153,235 @@ test('normalizes an ordinary task deadline only for the same identified action a
   ])
     expect(groundEventLocalDayOnlyDeadline({ ...base, ...change })).toBeUndefined();
 });
+
+test('a direct teammate question keeps its deadline for review but never assigns the teammate', () => {
+  const dueAt = '2026-06-04T21:00:00.000Z';
+  for (const text of [
+    'Can Bob review retention policy by Friday?',
+    'Bob, can you review retention policy by Friday?',
+  ]) {
+    const [bundle] = run(
+      text,
+      { assigneeUserId: bob, dueAt },
+      [support('assignee', text, bob), support('dueAt', text, dueAt)],
+      { timezone: 'Europe/Helsinki' },
+    );
+    expect(bundle?.items[0]?.proposedPayload).toEqual({ dueAt });
+  }
+  const [tentative] = run(
+    'Can Bob maybe review retention policy by Friday?',
+    { dueAt },
+    [support('dueAt', 'Can Bob maybe review retention policy by Friday?', dueAt)],
+    { timezone: 'Europe/Helsinki' },
+  );
+  expect(tentative?.items[0]?.proposedPayload.dueAt).toBeUndefined();
+});
+
+test('informal first-person commitments assign only the attributable speaker', () => {
+  for (const text of [
+    "I'm on the retention policy review.",
+    'Let me handle the retention policy review.',
+  ]) {
+    for (const member of [alice, bob])
+      expect(
+        run(text, { assigneeUserId: member }, [support('assignee', text, member)])[0]?.items[0]
+          ?.proposedPayload,
+      ).toEqual(member === alice ? { assigneeUserId: alice } : {});
+  }
+  for (const text of [
+    "I've got the retention policy review.",
+    "I'm on PTO during the retention policy review.",
+    "I've got a question about the retention policy review.",
+    "I'm on leave, please do the retention policy review.",
+  ])
+    expect(
+      run(text, { assigneeUserId: alice }, [support('assignee', text, alice)])[0]?.items[0]
+        ?.proposedPayload,
+    ).toEqual(text.startsWith("I've got the") ? { assigneeUserId: alice } : {});
+  const declined = "I'm not on the retention policy review.";
+  expect(
+    run(declined, { assigneeUserId: alice }, [support('assignee', declined, alice)])[0]?.items[0]
+      ?.proposedPayload,
+  ).toEqual({});
+});
+
+test('task identity tolerates inflection and split compounds', () => {
+  for (const [taskTitle, text, expected] of [
+    ['Review retention policies', 'Bob will review the retention policy.', { assigneeUserId: bob }],
+    ['Fix checkout timeout', 'Bob will fix the checkout timing out.', { assigneeUserId: bob }],
+    ['Fix checkout timeout', 'Bob will fix the checkout page.', {}],
+  ] as const) {
+    expect(
+      run(text, { assigneeUserId: bob }, [support('assignee', text, bob, taskTitle)], {
+        taskTitle,
+      })[0]?.items[0]?.proposedPayload,
+    ).toEqual(expected);
+  }
+});
+
+test('declarative record events ground lifecycle state for the named record', () => {
+  const check = (type: string, name: string, statement: string, status: string) => {
+    const claims: NonNullable<
+      Parameters<typeof groundCommunicationBundles>[0]['verifiedTaskClaims']
+    > = new Map();
+    groundCommunicationBundles({
+      verifiedTaskClaims: claims,
+      bundles: [
+        {
+          title: name,
+          confidence: 'high',
+          items: [
+            {
+              title: name,
+              auditId: 'record',
+              operation: 'update',
+              targetKind: 'object',
+              targetId: event,
+              proposedPayload: { status },
+              grounding: [
+                {
+                  field: 'status',
+                  rawEventId: event,
+                  quote: statement,
+                  subject: name,
+                  value: status,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      packet: statement,
+      source: 'slack',
+      timezone: 'UTC',
+      members: [],
+      hubs: [],
+      sources: [
+        { id: event, text: statement, occurredAt: new Date('2026-06-01'), authorUserId: null },
+      ],
+      objects: [{ id: event, type, name, aliases: [] }],
+    });
+    return claims.get('record')?.status?.value;
+  };
+  expect(check('deal', 'Acme', 'We won Acme.', 'won')).toBe('won');
+  expect(check('deal', 'Acme', 'Acme signed.', 'won')).toBe('won');
+  expect(check('deal', 'Acme', 'We did not win Acme.', 'won')).toBeUndefined();
+  expect(check('project', 'Northstar', 'We paused Northstar.', 'on_hold')).toBe('on_hold');
+  expect(check('project', 'Northstar', 'Northstar went live.', 'shipped')).toBe('shipped');
+  expect(check('project', 'Northstar', 'Northstar shipped.', 'shipped')).toBe('shipped');
+  expect(check('project', 'Northstar', 'We paused Northstar.', 'shipped')).toBeUndefined();
+  expect(check('project', 'Northstar', 'Did we pause Northstar?', 'on_hold')).toBeUndefined();
+});
+
+test('a later denial withdraws a declared deal win, and a bare closure is not a win', () => {
+  const later = '4d1f1d0e-55b6-4a63-9d44-2ac6b4a9e7c1';
+  const check = (texts: string[]) => {
+    const claims: NonNullable<
+      Parameters<typeof groundCommunicationBundles>[0]['verifiedTaskClaims']
+    > = new Map();
+    const ids = [event, later];
+    groundCommunicationBundles({
+      verifiedTaskClaims: claims,
+      bundles: [
+        {
+          title: 'Acme',
+          confidence: 'high',
+          items: [
+            {
+              title: 'Acme',
+              auditId: 'record',
+              operation: 'update',
+              targetKind: 'object',
+              targetId: event,
+              proposedPayload: { status: 'won' },
+              grounding: [
+                {
+                  field: 'status',
+                  rawEventId: event,
+                  quote: texts[0] ?? '',
+                  subject: 'Acme',
+                  value: 'won',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      packet: texts.join('\n'),
+      source: 'slack',
+      timezone: 'UTC',
+      members: [],
+      hubs: [],
+      sources: texts.map((text, index) => ({
+        id: ids[index] ?? event,
+        text,
+        occurredAt: new Date(Date.UTC(2026, 5, 1 + index)),
+        authorUserId: null,
+      })),
+      objects: [{ id: event, type: 'deal', name: 'Acme', aliases: [] }],
+    });
+    return claims.get('record')?.status?.value;
+  };
+  expect(check(['We won Acme.'])).toBe('won');
+  expect(check(['We won Acme.', 'We did not win Acme.'])).toBeUndefined();
+  expect(check(['Acme closed.'])).toBeUndefined();
+});
+
+test('a later passive denial withdraws a declared project launch', () => {
+  const later = '4d1f1d0e-55b6-4a63-9d44-2ac6b4a9e7c1';
+  const check = (texts: string[]) => {
+    const claims: NonNullable<
+      Parameters<typeof groundCommunicationBundles>[0]['verifiedTaskClaims']
+    > = new Map();
+    const ids = [event, later];
+    groundCommunicationBundles({
+      verifiedTaskClaims: claims,
+      bundles: [
+        {
+          title: 'Northstar',
+          confidence: 'high',
+          items: [
+            {
+              title: 'Northstar',
+              auditId: 'record',
+              operation: 'update',
+              targetKind: 'object',
+              targetId: event,
+              proposedPayload: { status: 'shipped' },
+              grounding: [
+                {
+                  field: 'status',
+                  rawEventId: event,
+                  quote: texts[0] ?? '',
+                  subject: 'Northstar',
+                  value: 'shipped',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      packet: texts.join('\n'),
+      source: 'slack',
+      timezone: 'UTC',
+      members: [],
+      hubs: [],
+      sources: texts.map((text, index) => ({
+        id: ids[index] ?? event,
+        text,
+        occurredAt: new Date(Date.UTC(2026, 5, 1 + index)),
+        authorUserId: null,
+      })),
+      objects: [{ id: event, type: 'project', name: 'Northstar', aliases: [] }],
+    });
+    return claims.get('record')?.status?.value;
+  };
+  expect(check(['Northstar shipped.'])).toBe('shipped');
+  for (const denial of [
+    'Northstar has not been shipped.',
+    "Northstar hasn't been shipped.",
+    "Northstar wasn't shipped.",
+    'Northstar was not shipped.',
+  ])
+    expect(check(['Northstar shipped.', denial])).toBeUndefined();
+});

@@ -545,6 +545,14 @@ export async function createCommunicationHarness() {
         if (JSON.stringify(item?.proposedPayload) !== protectedItem.payload)
           protectedPendingChanged = true;
       }
+      // Proposals the two-tier grounding gate kept for review instead of failing the run.
+      const groundingHolds = bundles
+        .filter((bundle) => Object.hasOwn(bundle.metadata, 'unverified_grounding'))
+        .map((bundle) => ({
+          title: bundle.title,
+          confidence: bundle.confidence,
+          unverified: bundle.metadata.unverified_grounding,
+        }));
       const actions = bundles.flatMap((bundle) =>
         bundle.items
           .filter((item) => item.status === 'pending' || item.status === 'failed')
@@ -659,6 +667,7 @@ export async function createCommunicationHarness() {
         .map((edge) => ({ from: edge.fromEntityId, to: edge.toEntityId, kind: edge.kind }));
       return {
         actions,
+        groundingHolds,
         executionErrors,
         executionFailureDetails,
         modelCalls,

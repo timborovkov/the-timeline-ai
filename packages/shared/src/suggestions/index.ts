@@ -6851,6 +6851,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       suggestion.source !== 'background' ||
       suggestion.visibility !== 'team' ||
       suggestion.confidence === 'low' ||
+      Object.hasOwn(metadata, 'unverified_grounding') ||
       Object.hasOwn(recordFromUnknown(item.metadata), 'proposal_edited_by_user_id') ||
       (merge
         ? metadata.cleanup_kind !== 'merge' && !auditedConversation
@@ -7355,6 +7356,8 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
             eq(agentSuggestions.teamId, teamId),
             eq(agentSuggestions.visibility, 'team'),
             ne(agentSuggestions.confidence, 'low'),
+            // Proposals with claims the verifier could not substantiate wait for a person.
+            sql`NOT (${agentSuggestions.metadata} ? 'unverified_grounding')`,
             ...(cursor ? [gt(agentSuggestionItems.id, cursor)] : []),
             ...(itemIds ? [inArray(agentSuggestionItems.id, itemIds)] : []),
             eq(agentSuggestions.source, 'background'),
@@ -9179,6 +9182,24 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
 
           return { row: resolvedSuggestion, changed: false, supersededItems: [] };
         }
+        // A bundle held for unverified grounding is released only by a revision
+        // that carries a clean verdict and re-checked every pending item.
+        const groundingHoldLifted =
+          recordFromUnknown(suggestionValues.metadata).grounding_verified === true
+            ? sql`NOT EXISTS (
+                SELECT 1 FROM ${agentSuggestionItems}
+                WHERE ${agentSuggestionItems.suggestionId} = ${agentSuggestions.id}
+                  AND ${agentSuggestionItems.status} = 'pending'
+                  AND ${
+                    activeItems.length
+                      ? sql`${agentSuggestionItems.dedupeKey} NOT IN (${sql.join(
+                          activeItems.map((item) => sql`${item.dedupeKey}`),
+                          sql`, `,
+                        )})`
+                      : sql`TRUE`
+                  }
+              )`
+            : sql`FALSE`;
         const insertSuggestion = async (candidateDedupeKey: string) => {
           const [row] = await tx
             .insert(agentSuggestions)
@@ -9191,12 +9212,23 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
               set: {
                 title: input.title,
                 summary: input.summary ?? null,
-                reason: input.reason ?? null,
-                confidence: input.confidence ?? 'medium',
+                // While a hold remains, a revision without its own grounding
+                // note keeps the note that tells the reviewer what was left out.
+                reason: Object.hasOwn(
+                  recordFromUnknown(suggestionValues.metadata),
+                  'unverified_grounding',
+                )
+                  ? (input.reason ?? null)
+                  : sql`CASE WHEN ${agentSuggestions.metadata} ? 'unverified_grounding' AND NOT ${groundingHoldLifted} THEN ${agentSuggestions.reason} ELSE ${input.reason ?? null}::text END`,
+                // A retained hold also keeps confidence low, so consumers that
+                // predate the marker cannot auto-apply the bundle either.
+                confidence: sql`CASE WHEN ${agentSuggestions.metadata} ? 'unverified_grounding' AND NOT ${groundingHoldLifted} THEN 'low' ELSE ${input.confidence ?? 'medium'} END`,
                 visibility: suggestionValues.visibility,
                 visibilityOwnerUserId: suggestionValues.visibilityOwnerUserId,
                 visibilityUserIds: suggestionValues.visibilityUserIds,
-                metadata: sql`${agentSuggestions.metadata} || ${JSON.stringify(suggestionValues.metadata)}::jsonb`,
+                // Only an explicit clean grounding verdict that re-checked every
+                // pending item lifts an earlier hold; see groundingHoldLifted.
+                metadata: sql`(CASE WHEN ${groundingHoldLifted} THEN ${agentSuggestions.metadata} - 'unverified_grounding' ELSE ${agentSuggestions.metadata} END - 'grounding_verified') || ${JSON.stringify(suggestionValues.metadata)}::jsonb`,
                 updatedAt: new Date(),
               },
               setWhere: sql`${agentSuggestions.status} NOT IN ('accepted', 'rejected', 'superseded')`,

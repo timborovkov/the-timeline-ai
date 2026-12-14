@@ -7,6 +7,7 @@ import {
   hubMentionedInText,
   hubsChanged,
   mentionKeysForHub,
+  qualifyWorkspaceContainerHubs,
   qualifyWorkspaceHubs,
   recallRelatedOpenWork,
   selectPromptObjects,
@@ -278,6 +279,81 @@ describe('qualifyWorkspaceHubs from container labels', () => {
       'project-acme',
       'project-clover',
     ]);
+  });
+});
+
+describe('qualifyWorkspaceContainerHubs', () => {
+  const route = (conversationText: string, slack_channel_name = 'acme-project-development') =>
+    qualifyWorkspaceContainerHubs({
+      hubs: [acmeProject, cloverProject, cloverCompany],
+      sourceMetadata: { slack_channel_name },
+      conversationText,
+    })?.uniqueProject?.id;
+
+  it('routes a dedicated channel even when the chat uses ordinary hedges and prepositions', () => {
+    for (const text of [
+      'If the login still fails, could you look at it? Not urgent, maybe tomorrow.',
+      'I might fix the export for Friday without the new API.',
+      'Acme wants the login fixed before the demo.',
+      'Can you ship the login for review by Friday?',
+    ])
+      expect(route(text)).toBe('project-acme');
+  });
+
+  it('yields when the chat names a different project or company, or rules out the container', () => {
+    for (const text of [
+      'Can someone fix the Clover website redesign header?',
+      'This is for the Zephyr project, not this channel.',
+      'The export bug is not part of Acme, it is internal.',
+      'Unrelated to this channel: please renew the office lease.',
+      'Please ship the login as standalone work.',
+      'Please ship the login for orion portal.',
+      'Please ship the login. It is probably for Clover.',
+      'This could be for the mobile app.',
+      'The export bug is not related to this channel.',
+      'Please ship the login for our orion portal.',
+    ])
+      expect(route(text)).toBeUndefined();
+    expect(route('Please fix the login.', 'general')).toBeUndefined();
+  });
+
+  it('yields when the chat names a different deal or vendor, or rules out this deal', () => {
+    const hubs: WorkspaceHub[] = [
+      acmeProject,
+      { id: 'deal-globex', type: 'deal', name: 'Globex renewal', aliases: [], status: 'active' },
+      { id: 'vendor-initech', type: 'vendor', name: 'Initech', aliases: [], status: 'active' },
+    ];
+    const routeWith = (conversationText: string) =>
+      qualifyWorkspaceContainerHubs({
+        hubs,
+        sourceMetadata: { slack_channel_name: 'acme-project-development' },
+        conversationText,
+      })?.uniqueProject?.id;
+    expect(routeWith('Please send the contract today.')).toBe('project-acme');
+    for (const text of [
+      'Please send the Globex renewal contract today.',
+      'Initech needs the signed contract today.',
+      'Please send the contract today; it is not for the deal.',
+    ])
+      expect(routeWith(text)).toBeUndefined();
+  });
+
+  it('routes to a container whose own name starts with a possessive', () => {
+    const ourWorld: WorkspaceHub = {
+      id: 'project-our-world',
+      type: 'project',
+      name: 'Our World',
+      aliases: [],
+      status: 'active',
+    };
+    const routeOurWorld = (conversationText: string) =>
+      qualifyWorkspaceContainerHubs({
+        hubs: [ourWorld, cloverProject],
+        sourceMetadata: { slack_channel_name: 'our-world-development' },
+        conversationText,
+      })?.uniqueProject?.id;
+    expect(routeOurWorld('Please fix the login for Our World.')).toBe('project-our-world');
+    expect(routeOurWorld('Please fix the login for our orion portal.')).toBeUndefined();
   });
 });
 

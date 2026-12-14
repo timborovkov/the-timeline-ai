@@ -1,3 +1,7 @@
+/** Dense events can state many facts; extra ones are dropped rather than failing validation. */
+export const MAX_EXTRACTED_FACTS = 40;
+export const MAX_FACT_MENTIONS = 20;
+
 export function normalizeExtractionModelOutput(value: unknown): unknown {
   const candidate = Array.isArray(value) ? { facts: value } : value;
   if (!candidate || typeof candidate !== 'object') return value;
@@ -7,13 +11,17 @@ export function normalizeExtractionModelOutput(value: unknown): unknown {
     ...row,
     ...(facts
       ? {
-          facts: facts.map((fact) => {
+          facts: facts.slice(0, MAX_EXTRACTED_FACTS).map((fact) => {
             if (!fact || typeof fact !== 'object') return fact;
             const factRow = fact as Record<string, unknown>;
+            const mentions: unknown = factRow.mentions ?? factRow.entities;
             return {
               ...factRow,
               statement: factRow.statement ?? factRow.text,
-              mentions: factRow.mentions ?? factRow.entities,
+              mentions: Array.isArray(mentions) ? mentions.slice(0, MAX_FACT_MENTIONS) : mentions,
+              ...(Array.isArray(factRow.entities)
+                ? { entities: factRow.entities.slice(0, MAX_FACT_MENTIONS) }
+                : {}),
             };
           }),
         }

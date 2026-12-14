@@ -2076,6 +2076,89 @@ describe('processSuggestionJob', () => {
     });
   });
 
+  it('keeps workspace members and projects when a long transcript fills the budget', () => {
+    const workspace =
+      '# Team members\n- member-uuid: Anna\n# Existing projects\n- project-uuid: Northstar';
+    for (const requiredEvidence of [undefined, '# Email thread evidence\n' + 'r'.repeat(40_000)]) {
+      const prompt = assembleSuggestionPrompt(
+        {
+          workspace,
+          evidence: '# Conversation evidence window\n' + 'e'.repeat(400_000),
+          anchor: '# Anchor raw event\n' + 'a'.repeat(400_000),
+          ...(requiredEvidence ? { requiredEvidence } : {}),
+        },
+        SUGGESTION_PROMPT_MAX_INPUT_TOKENS,
+      );
+      expect(prompt).toContain('member-uuid: Anna');
+      expect(prompt).toContain('project-uuid: Northstar');
+      expect(prompt).toContain('# Anchor raw event');
+      expect(llm.estimateTextTokens(prompt)).toBeLessThanOrEqual(
+        SUGGESTION_PROMPT_MAX_INPUT_TOKENS,
+      );
+    }
+  });
+
+  it('shows the model an older record the conversation names past short-alias noise', async () => {
+    const rawEventId = '6a0f6b8e-1f7c-4d5e-9b0a-3c2d1e0f9a8b';
+    const old = new Date('2025-01-01T00:00:00.000Z');
+    const [incident] = await db
+      .insert(entities)
+      .values({
+        teamId: TEAM_ID,
+        type: 'incident',
+        canonicalName: 'Checkout Outage',
+        createdAt: old,
+        updatedAt: old,
+      })
+      .returning({ id: entities.id });
+    if (!incident) throw new Error('expected incident fixture');
+    // Newer records fill the recency window, and many carry an alias that only
+    // occurs inside a longer word of the message.
+    await db.insert(entities).values(
+      Array.from({ length: 900 }, (_, index) => ({
+        teamId: TEAM_ID,
+        type: 'topic' as const,
+        canonicalName: `Recent topic ${String(index)}`,
+        aliases: index >= 500 ? ['out'] : [],
+      })),
+    );
+    await seedRawEvent(db as never, {
+      id: rawEventId,
+      source: 'slack',
+      text: 'We resolved Checkout Outage this morning.',
+      sourceMetadata: {
+        extracted_at: REFERENCE_DATE.toISOString(),
+        extraction_model_version: 'fixture',
+      },
+    });
+    const chat = vi.fn().mockResolvedValue({ model: MODEL_ID, object: { bundles: [] } });
+
+    await processSuggestionJob(
+      { db: db as never },
+      { rawEventId, teamId: TEAM_ID },
+      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+    );
+
+    const prompt = (chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt;
+    expect(prompt).toContain(incident.id);
+  });
+
+  it('keeps workspace context that already fit beside required evidence', () => {
+    const requiredEvidence = '# Email thread evidence\n' + 'r'.repeat(236_000);
+    const prompt = assembleSuggestionPrompt(
+      {
+        workspace: '# Team members\n' + 'w'.repeat(84_000),
+        evidence: '',
+        anchor: '',
+        requiredEvidence,
+      },
+      SUGGESTION_PROMPT_MAX_INPUT_TOKENS,
+    );
+    // About 59k tokens of evidence leave room for 20k tokens of workspace.
+    expect(prompt.length - requiredEvidence.length).toBeGreaterThan(70_000);
+    expect(llm.estimateTextTokens(prompt)).toBeLessThanOrEqual(SUGGESTION_PROMPT_MAX_INPUT_TOKENS);
+  });
+
   it('reserves prompt budget for the full enforced evidence pack', () => {
     const rawEventId = '99999999-6677-4677-8677-667766776677';
     const prompt = assembleSuggestionPrompt(
@@ -4413,7 +4496,7 @@ describe('processSuggestionJob', () => {
       .insert(entities)
       .values([
         { teamId: TEAM_ID, type: 'other', canonicalName: 'Excel' },
-        { teamId: TEAM_ID, type: 'other', canonicalName: 'Finder' },
+        { teamId: TEAM_ID, type: 'other', canonicalName: 'Zoom' },
         { teamId: TEAM_ID, type: 'other', canonicalName: 'Drive' },
         { teamId: TEAM_ID, type: 'project', canonicalName: 'Migration' },
       ])
@@ -4433,7 +4516,7 @@ describe('processSuggestionJob', () => {
         teamId: TEAM_ID,
         authorUserId: OWNER_ID,
         source: 'web',
-        contentText: 'Finder matters.',
+        contentText: 'Zoom matters.',
         occurredAt: REFERENCE_DATE,
         visibility: 'team',
       })
@@ -4444,7 +4527,7 @@ describe('processSuggestionJob', () => {
       .values({
         teamId: TEAM_ID,
         rawEventId: raw.id,
-        statement: 'Finder matters.',
+        statement: 'Zoom matters.',
         confidence: 0.9,
         modelVersion: 'test',
       })
@@ -4478,7 +4561,7 @@ describe('processSuggestionJob', () => {
       operation: 'archive_or_cancel',
       targetKind: 'object',
       targetId: withFact.id,
-      title: 'Archive Finder',
+      title: 'Archive Zoom',
     });
   });
 
@@ -10117,16 +10200,16 @@ describe('processSuggestionJob', () => {
     expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
   });
 
-  it('caps conversation evidence windows and keeps full anchor text under the token budget', async () => {
+  it('caps conversation evidence windows and keeps every message in full under the token budget', async () => {
     expect(conversationReview.CONVERSATION_WINDOW_LIMIT).toBe(24);
     expect(conversationReview.CONVERSATION_WINDOW_DAYS).toBe(2);
-    expect(SUGGESTION_PROMPT_MAX_INPUT_TOKENS).toBe(24_000);
 
     const reviewId = '46d67b60-846c-5f8b-a07d-18ab9d983f66';
     const conversationKey = `telegram:${TEAM_ID}:chat:cap-window`;
     const longMarker = 'LONG_MARKER_';
     const longTail = 'DEADLINE_FRIDAY_COMMITMENT';
     const longBody = `${longMarker}${'x'.repeat(1_500)}${longTail}`;
+    const earlierSpec = `Spec for the export: ${'columns and filters '.repeat(30)}EARLIER_SPEC_TAIL by Thursday.`;
     const staleId = '10000000-0000-4000-8000-0000000000c0';
     const eventIds = Array.from(
       { length: 30 },
@@ -10145,7 +10228,12 @@ describe('processSuggestionJob', () => {
       await seedRawEvent(db as never, {
         id: eventId,
         source: 'telegram',
-        text: index === eventIds.length - 1 ? longBody : `window message ${String(index + 1)}`,
+        text:
+          index === eventIds.length - 1
+            ? longBody
+            : index === 10
+              ? earlierSpec
+              : `window message ${String(index + 1)}`,
         occurredAt: new Date(REFERENCE_DATE.getTime() - (eventIds.length - 1 - index) * 60_000),
         sourceMetadata: {
           tg_chat_id: 'cap-window',
@@ -10173,6 +10261,8 @@ describe('processSuggestionJob', () => {
     expect(prompt).toContain(longMarker);
     expect(prompt).toContain(longTail);
     expect(prompt).toContain(longBody);
+    // Earlier messages are no longer cut to a short excerpt.
+    expect(prompt).toContain(earlierSpec);
     const evidenceSection = prompt.split('# Conversation evidence window')[1]?.split('# ')[0] ?? '';
     const evidenceLines = evidenceSection
       .split('\n')
@@ -11783,20 +11873,14 @@ describe('processSuggestionJob', () => {
           ],
         },
       });
-      await expect(
-        processSuggestionJob(
-          { db: db as never },
-          { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-          { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
-        ),
-      ).rejects.toThrow(/Communication grounding rejected/);
-      expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
     }
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
       { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
     );
+    // A claim the later correction contradicts never becomes a proposal.
+    if (corrected) expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
     const prompts = chat.mock.calls.map(([call]) => (call as { prompt: string }).prompt);
     expect(prompts[0]).toContain(
       corrected ? completion : 'Please prepare the compliance register.',
@@ -11817,7 +11901,7 @@ describe('processSuggestionJob', () => {
     const request = 'Please check the late procurement attachment.';
     const correction = 'The procurement attachment review is not done.';
     const reviewedBody = overflow
-      ? `${'Ordinary mail context. '.repeat(1_300)}${correction} ${'Later filler. '.repeat(2_000)}`
+      ? `${'Ordinary mail context. '.repeat(5_200)}${correction} ${'Later filler. '.repeat(8_000)}`
       : `Current thread anchor. ${'Ordinary mail context. '.repeat(18)}${correction}`;
     const metadata = {
       thread_root_id: root,
@@ -11834,7 +11918,7 @@ describe('processSuggestionJob', () => {
       await seedRawEvent(db as never, {
         id: crypto.randomUUID(),
         source: 'email',
-        text: 'Other reviewed context. '.repeat(2_300),
+        text: 'Other reviewed context. '.repeat(9_200),
         sourceMetadata: { ...metadata, email_thread_review_id: reviewId },
         occurredAt: new Date(REFERENCE_DATE.getTime() - 1_800_000),
       });

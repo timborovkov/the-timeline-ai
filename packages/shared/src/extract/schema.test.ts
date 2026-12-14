@@ -59,4 +59,17 @@ describe('extractionResultSchema', () => {
     });
     expect(parsed.success).toBe(false);
   });
+
+  it('keeps a dense extraction by dropping facts past the cap instead of failing', () => {
+    const fact = (index: number) => ({
+      statement: `Fact ${String(index)}`,
+      confidence: 0.9,
+      mentions: [{ name: 'Acme', type: 'deal', role: 'subject' }],
+    });
+    const parsed = normalizeExtractionResult({
+      facts: Array.from({ length: 45 }, (_, index) => fact(index)),
+    });
+    expect(parsed.facts).toHaveLength(40);
+    expect(parsed.facts[0]?.mentions[0]?.type).toBe('deal');
+  });
 });

@@ -68,4 +68,19 @@ describe('buildExtractionPrompt', () => {
     expect(matches.length).toBeLessThan(10);
     expect(matches.length).toBeGreaterThan(0);
   });
+
+  it('keeps the newest context in chronological order when the budget is short', () => {
+    const recent = Array.from({ length: 10 }, (_, i) => ({
+      occurredAt: `2026-05-${String(10 + i)}T09:00:00Z`,
+      text: `message ${String(i)} ${'z'.repeat(600)}`,
+    }));
+    const out = buildExtractionPrompt({
+      current: { occurredAt: '2026-05-20T10:00:00Z', text: 'current' },
+      recent,
+    });
+    expect(out).toContain('message 8 ');
+    expect(out).toContain('message 9 ');
+    expect(out).not.toContain('message 0 ');
+    expect(out.indexOf('message 8 ')).toBeLessThan(out.indexOf('message 9 '));
+  });
 });

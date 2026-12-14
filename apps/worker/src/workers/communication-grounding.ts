@@ -99,6 +99,7 @@ function recordState(text: string, name: string, type: string, field: 'status' |
     if (delivery && /^(?:(?:not|never) )?(?:been )?sent$/u.test(delivery))
       value = /^(?:not|never) /u.test(delivery) ? 'not offer sent' : 'offer sent';
   }
+  if (!value && field === 'status') return declarativeRecordState(clause, identity, type);
   if (!value) return undefined;
   const denial = /^(?:not|no longer) /u.exec(value);
   if (denial) value = value.slice(denial[0].length);
@@ -112,6 +113,110 @@ function recordState(text: string, name: string, type: string, field: 'status' |
   )?.[0];
   return status ? { value: status, denied: Boolean(denial) } : undefined;
 }
+/**
+ * Event verbs people use instead of “<Name> is <state>”, e.g. “We won Acme”.
+ * Each entry is [past form, base form]; the base form only counts after a
+ * negation (“We did not win Acme”). A bare “closed” deal is not a win.
+ */
+const RECORD_STATE_EVENTS: Record<
+  string,
+  Record<string, readonly (readonly [string, string])[]>
+> = {
+  project: {
+    active: [
+      ['started', 'start'],
+      ['kicked off', 'kick off'],
+      ['resumed', 'resume'],
+      ['restarted', 'restart'],
+      ['unpaused', 'unpause'],
+    ],
+    on_hold: [
+      ['paused', 'pause'],
+      ['put on hold', 'put on hold'],
+      ['froze', 'freeze'],
+      ['frozen', 'freeze'],
+    ],
+    shipped: [
+      ['shipped', 'ship'],
+      ['launched', 'launch'],
+      ['went live', 'go live'],
+      ['released', 'release'],
+      ['delivered', 'deliver'],
+      ['completed', 'complete'],
+      ['finished', 'finish'],
+    ],
+    cancelled: [
+      ['cancelled', 'cancel'],
+      ['canceled', 'cancel'],
+      ['killed', 'kill'],
+      ['dropped', 'drop'],
+      ['scrapped', 'scrap'],
+    ],
+  },
+  deal: {
+    won: [
+      ['won', 'win'],
+      ['signed', 'sign'],
+      ['closed won', 'close'],
+    ],
+    lost: [
+      ['lost', 'lose'],
+      ['closed lost', 'close'],
+    ],
+  },
+  incident: {
+    mitigated: [['mitigated', 'mitigate']],
+    resolved: [
+      ['resolved', 'resolve'],
+      ['fixed', 'fix'],
+    ],
+  },
+  decision: {
+    accepted: [
+      ['accepted', 'accept'],
+      ['approved', 'approve'],
+    ],
+    rejected: [
+      ['rejected', 'reject'],
+      ['declined', 'decline'],
+    ],
+  },
+  hiring_loop: { hired: [['hired', 'hire']], closed: [['closed', 'close']] },
+};
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function declarativeRecordState(clause: string, identity: string, type: string) {
+  const events = RECORD_STATE_EVENTS[type];
+  if (!events) return undefined;
+  const name = escapeRegExp(identity);
+  const negation =
+    "(?:did not|didn[’']t|have not|haven[’']t|has not|hasn[’']t|was not|wasn[’']t|were not|weren[’']t|not|never)";
+  for (const [status, verbs] of Object.entries(events)) {
+    const past = verbs.map(([form]) => escapeRegExp(form)).join('|');
+    const base = verbs.map(([, form]) => escapeRegExp(form)).join('|');
+    // An affirmative event uses the past form; a denial may use either form.
+    // “Northstar has not been shipped” negates before the passive auxiliary.
+    const verb = `(?:(${negation}) (?:been )?(?:${past}|${base})|(?:${past}))`;
+    const patterns = [
+      // “We won Acme”, “We have paused Northstar”, “We did not win Acme”.
+      new RegExp(
+        `^(?:we|the team|our team) (?:just |finally |officially )?(?:have |has )?${verb} (?:the )?${name}(?: (?:deal|project|account|contract))?(?: today| this week| yesterday)?$`,
+        'u',
+      ),
+      // “Acme signed”, “Northstar went live”, “Northstar has not shipped”.
+      new RegExp(
+        `^(?:the )?${name}(?: (?:deal|project|account|contract))? (?:just |finally |officially )?(?:has |have |was |were |did )?(?:been )?${verb}(?: today| this week| yesterday)?$`,
+        'u',
+      ),
+    ];
+    for (const pattern of patterns) {
+      const match = pattern.exec(clause);
+      if (match) return { value: status, denied: Boolean(match[1]) };
+    }
+  }
+  return undefined;
+}
+
 export interface GroundedRelationship {
   rawEventIds: string[];
   fromName: string;
@@ -180,7 +285,80 @@ const projectMembershipTerms = '(?:under|within|part of|belongs? to|in (?:the )?
 const projectRoutingTerms = `(?:${projectMembershipTerms}|for|in|on)`;
 const projectRoutingCue = new RegExp(`\\b${projectRoutingTerms}\\b`, 'i');
 const mentions = (text: string, name: string) => normalize(text).includes(normalize(name));
-const TASK_ACTIONS = new Set(['prepare', 'review', 'draft', 'write', 'create', 'send']);
+// Verbs that name a different piece of work. Words that double as outcomes or
+// nouns (“complete”, “the update”, “the email”) would reject valid evidence.
+const TASK_ACTIONS = new Set([
+  'prepare',
+  'review',
+  'draft',
+  'write',
+  'create',
+  'send',
+  'fix',
+  'investigate',
+  'submit',
+  'deliver',
+  'schedule',
+  'publish',
+  'deploy',
+  'migrate',
+  'implement',
+  'debug',
+]);
+
+/** Cheap English inflection variants: “timing” → time, “shipped” → ship, “fixes” → fix. */
+function wordStems(word: string): string[] {
+  const lower = word.toLowerCase();
+  const stems = new Set([lower]);
+  for (const suffix of ['ing', 'ed', 'es', 's']) {
+    if (lower.length <= suffix.length + 2 || !lower.endsWith(suffix)) continue;
+    const base = lower.slice(0, -suffix.length);
+    stems.add(base);
+    stems.add(`${base}e`);
+    if (/(.)\1$/u.test(base)) stems.add(base.slice(0, -1));
+    if (suffix === 'es' && base.endsWith('i')) stems.add(`${base.slice(0, -1)}y`);
+  }
+  return [...stems];
+}
+
+/**
+ * Position of an evidence word (or adjacent pair, “timing out” → timeout)
+ * matching a title word, with how many evidence words the match consumed.
+ */
+function evidenceWordMatch(
+  evidence: string[],
+  word: string,
+  from = 0,
+): { index: number; width: number } | undefined {
+  const wanted = new Set(wordStems(word));
+  for (let index = from; index < evidence.length; index++) {
+    const current = evidence[index] ?? '';
+    const stems = wordStems(current);
+    if (stems.some((stem) => wanted.has(stem))) return { index, width: 1 };
+    const next = evidence[index + 1];
+    if (next && stems.some((stem) => wordStems(next).some((tail) => wanted.has(`${stem}${tail}`))))
+      return { index, width: 2 };
+  }
+  return undefined;
+}
+
+// “I'm on”, “I am on” and “I've got” commit only when the task follows at
+// once: “I'm on PTO during the review” or “I've got a question about the
+// review” say nothing about who does the review.
+const informalCommitment = /^(?:I['’]m on|I am on|I['’]ve got)$/iu;
+const informalObjectNamesTask = (remainder: string, subject: string) => {
+  const words = remainder.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const first = words[0];
+  if (first === undefined) return false;
+  if (['it', 'this', 'that'].includes(first) && words.length === 1) return true;
+  const head = ['the', 'my', 'our', 'this', 'that'].includes(first) ? words[1] : first;
+  if (head === undefined) return false;
+  const titleStems = new Set(
+    (subject.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).flatMap((word) => wordStems(word)),
+  );
+  return wordStems(head).some((stem) => titleStems.has(stem));
+};
+
 const namesTask = (text: string, name: string, requireActionIdentity = false) => {
   const titleWords = (name.match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => word !== 'a');
   const words = titleWords.map((word) => word.toLowerCase());
@@ -194,8 +372,16 @@ const namesTask = (text: string, name: string, requireActionIdentity = false) =>
   );
   if (!significant.length) return mentions(text, name);
   const evidenceWords: string[] = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-  if (actionCanBeOmitted && !evidenceWords.includes(action)) {
-    if (evidenceWords.some((word) => TASK_ACTIONS.has(word))) return false;
+  if (actionCanBeOmitted && !evidenceWordMatch(evidenceWords, action)) {
+    // A different explicit action names different work. Words that are part of
+    // the title itself, such as “build” in “Fix build”, are artifacts here.
+    if (
+      evidenceWords.some(
+        (word) =>
+          TASK_ACTIONS.has(word) && !significant.some((title) => wordStems(title).includes(word)),
+      )
+    )
+      return false;
     // The artifact can stand on its own as a subject or as the object of
     // an explicit outcome. Arbitrary prefixes can name a different action.
     if (requireActionIdentity) {
@@ -210,11 +396,13 @@ const namesTask = (text: string, name: string, requireActionIdentity = false) =>
   }
   // Directional arguments must remain ordered. Non-directional identities
   // may vary in word order, e.g. a customer prefix or “for Customer”.
-  if (!directional) return significant.every((word) => evidenceWords.includes(word));
-  let previous = -1;
+  if (!directional) return significant.every((word) => evidenceWordMatch(evidenceWords, word));
+  let next = 0;
   return significant.every((word) => {
-    previous = evidenceWords.indexOf(word, previous + 1);
-    return previous >= 0;
+    const match = evidenceWordMatch(evidenceWords, word, next);
+    if (!match) return false;
+    next = match.index + match.width;
+    return true;
   });
 };
 const unsafe = (quote: string) =>
@@ -228,11 +416,14 @@ const prospect = (quote: string) =>
 
 // These predicates explicitly identify the speaker even when the language omits “I”.
 const firstPersonCommitment =
-  /(?<![\p{L}\p{N}])(?:I (?:will|shall|won['’]t|can['’]t|cannot|can(?=\s+not\b))|I['’]ll|ich werde|revisaré|prepararé|haré|enviaré|escribiré|terminaré|completaré|tarkistan|valmistelen|lähetän|kirjoitan)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:I (?:will|shall|won['’]t|can['’]t|cannot|can(?=\s+not\b))|I['’]ll|I['’]m on(?=\s)|I am on(?=\s)|I['’]ve got(?=\s)|I got(?=\s+(?:it|this|that)\b)|let me(?=\s+(?:handle|take|do|fix|own|look into|pick up|deal with)\b)|ich werde|revisaré|prepararé|haré|enviaré|escribiré|terminaré|completaré|tarkistan|valmistelen|lähetän|kirjoitan)(?![\p{L}\p{N}])/iu;
 const assignmentDenial = /(?:(?:will|shall|can)\s+not|won['’]t|can['’]t|cannot|declines to)\b/i;
 
+// “Could someone send X by Friday?”, “Can Anna handle X by Friday?”, “Tim, can you
+// fix login?”. These request work and a deadline; they never establish assignment.
 const courteousTaskRequest =
-  /^could (?:someone|you) (?:please )?(?:send|prepare|review|draft|write|create|deliver|finish|submit)\b/i;
+  /^(?:[\p{L}][\p{L}'’.-]*,\s*)?(?:could|can|would|will) (?:someone|anyone|you|somebody|[\p{Lu}][\p{L}'’.-]*) (?:please )?(?!maybe\b|possibly\b|perhaps\b|not\b|be\b|have\b)[\p{L}]+\b/iu;
+const courtesyPrefix = /^(?:[\p{L}][\p{L}'’.-]*,\s*)?(?:could|can|would|will) /iu;
 
 function safeSourceQuote(text: string, quote: string, allowRequestedDeadline = false): boolean {
   const body = normalize(text),
@@ -516,7 +707,7 @@ function taskDateAssertions(
     const directRequest = field === 'dueAt' && courteousTaskRequest.test(affirmedPrefix);
     if (
       !cue ||
-      tentativeAssertion.test(directRequest ? assertion.replace(/^could /i, '') : assertion) ||
+      tentativeAssertion.test(directRequest ? assertion.replace(courtesyPrefix, '') : assertion) ||
       (field === 'plannedDate' &&
         /[?]|\b(?:due|deadline|doesn[’']t|don[’']t|can[’']t|cannot)\b/i.test(assertion)) ||
       /\b(?:if|unless|subject to|provided that)\b|\b(?:may|would) (?:be|have|get|fall)\b/i.test(
@@ -1430,7 +1621,7 @@ export function groundCommunicationBundles<T extends Item>(args: {
           normalize(action).startsWith(normalize(assignment.subject)))) ||
       (hasTaskContext &&
         (CONTEXTUAL_TASK_ACTION.test(action) ||
-          /^(?:take(?: over)?|own|handle|do|pick up|be responsible for) (?:it|this(?: task)?|that(?: task)?|the task)(?: instead| now| from here| going forward)?[.!]?$/i.test(
+          /^(?:(?:take(?: over)?|own|handle|do|pick up|be responsible for|take care of|deal with|look into) )?(?:it|this(?: task)?|that(?: task)?|the task)(?: instead| now| from here| going forward| today| tomorrow)?[.!]?$/i.test(
             action.trim(),
           )));
     const namedAction =
@@ -1542,6 +1733,11 @@ export function groundCommunicationBundles<T extends Item>(args: {
       selfAction &&
       !assignmentDenial.test(selfAction[0]) &&
       matchesAssignedTask(clause.slice(selfAction.index + selfAction[0].length)) &&
+      (!informalCommitment.test(selfAction[0]) ||
+        informalObjectNamesTask(
+          clause.slice(selfAction.index + selfAction[0].length),
+          assignment.subject,
+        )) &&
       !/\b(?:if|unless|not|cannot|no|nunca|jamás|tampoco|nicht|kein(?:e|en|em|er|es)?)\b/i.test(
         surrounding ?? clause,
       );
@@ -2023,7 +2219,11 @@ export function groundCommunicationBundles<T extends Item>(args: {
           return (
             (!isTask || taskEvidenceUnambiguous(item, identityText)) &&
             source &&
-            safeSourceQuote(source.text, support.quote, support.field === 'dueAt') &&
+            safeSourceQuote(
+              source.text,
+              support.quote,
+              support.field === 'dueAt' || support.field === 'canonicalName',
+            ) &&
             normalize(args.packet).includes(normalize(support.quote)) &&
             !unsafe(support.quote) &&
             (item.targetKind === 'object_relationship' ||

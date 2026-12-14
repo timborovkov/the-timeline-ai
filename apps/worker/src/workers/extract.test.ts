@@ -23,7 +23,7 @@ import { withTeam } from '@timeline/shared/team-scope';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
@@ -383,55 +383,6 @@ describe('processExtractJob', () => {
     expect(links[0]?.entityId).toBe(roadmap?.id);
   });
 
-  it('anchors data-source facts to products instead of public registry objects', async () => {
-    const rawEventId = '33333333-3333-4333-8333-333333333337';
-    await seedEvent(db, {
-      id: rawEventId,
-      text: 'Mika Malen uses Altus for system integrations at about 50 EUR per run and uses Taxxa.ai for reliable access to KILA statements, Finlex, and Tax Administration data.',
-    });
-    await db.insert(entities).values([
-      { teamId: TEAM_ID, type: 'company', canonicalName: 'Altus' },
-      { teamId: TEAM_ID, type: 'company', canonicalName: 'Taxxa.ai' },
-      {
-        teamId: TEAM_ID,
-        type: 'company',
-        canonicalName: 'Verottaja',
-        aliases: ['Tax Administration'],
-      },
-      { teamId: TEAM_ID, type: 'company', canonicalName: 'KILA' },
-      { teamId: TEAM_ID, type: 'company', canonicalName: 'Finlex' },
-    ]);
-    const testIO = io({
-      chatStructured: modelWithFacts([
-        {
-          statement:
-            'Mika Malen uses Altus for system integrations at about 50 EUR per run and uses Taxxa.ai for reliable access to KILA statements, Finlex, and Tax Administration data.',
-          confidence: 1,
-          mentions: [
-            { name: 'Altus', type: 'company', role: 'object' },
-            { name: 'Taxxa.ai', type: 'company', role: 'object' },
-            { name: 'Verottaja', type: 'company', role: 'topic', aliases: ['Tax Administration'] },
-            { name: 'KILA', type: 'company', role: 'topic' },
-            { name: 'Finlex', type: 'company', role: 'topic' },
-          ],
-        },
-      ]),
-    });
-
-    await expect(
-      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
-    ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
-
-    const [fact] = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
-    if (!fact) throw new Error('expected extracted fact');
-    const links = await db
-      .select({ entityId: factEntities.entityId, name: entities.canonicalName })
-      .from(factEntities)
-      .innerJoin(entities, eq(entities.id, factEntities.entityId))
-      .where(eq(factEntities.factId, fact.id));
-    expect(links.map((link) => link.name).sort()).toEqual(['Altus', 'Taxxa.ai']);
-  });
-
   it('drops noisy message-mechanics facts before persistence', async () => {
     const rawEventId = '33333333-3333-4333-8333-333333333335';
     await seedEvent(db, {
@@ -595,6 +546,7 @@ describe('processExtractJob', () => {
     });
     expect(row?.sourceMetadata).toHaveProperty('extracted_at');
     expect(row?.sourceMetadata).toHaveProperty('embedded_at');
+    expect(row?.sourceMetadata).not.toHaveProperty('suggestion_handoff_pending_at');
   });
 
   it('stamps zero-fact extraction and skips idempotent reruns without calling the model again', async () => {
@@ -957,5 +909,142 @@ describe('processExtractJob', () => {
       embedding_error: 'enqueue failed (2 job(s)): redis embed down',
     });
     expect(row?.sourceMetadata).toHaveProperty('embedding_failed_at');
+  });
+
+  it('retries a failed suggestion hand-off instead of skipping it on the next attempt', async () => {
+    const rawEventId = 'cccccccc-0000-4000-8000-000000000001';
+    await seedEvent(db, { id: rawEventId, text: 'Acme signed the pilot.' });
+    const chat = modelWithFacts([
+      {
+        statement: 'Acme signed the pilot.',
+        confidence: 0.9,
+        mentions: [{ name: 'Acme', type: 'company', role: 'subject' }],
+      },
+    ]);
+    const failing = io({
+      chatStructured: chat,
+      enqueueSuggestionJob: vi.fn().mockRejectedValue(new Error('redis suggestions down')),
+    });
+    await expect(
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, failing),
+    ).rejects.toThrow('suggestion hand-off failed');
+    await expect(
+      db.select().from(facts).where(eq(facts.rawEventId, rawEventId)),
+    ).resolves.toHaveLength(1);
+    await extractWorkerInternals.markExtractionFailed(
+      db,
+      rawEventId,
+      new Error('suggestion hand-off failed'),
+    );
+
+    const retry = io({ chatStructured: chat });
+    await expect(
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, retry),
+    ).resolves.toMatchObject({ skipped: true });
+    expect(retry.enqueueSuggestionJob).toHaveBeenCalledWith({ rawEventId, teamId: TEAM_ID });
+    const [row] = await db
+      .select({ sourceMetadata: rawEvents.sourceMetadata })
+      .from(rawEvents)
+      .where(eq(rawEvents.id, rawEventId));
+    expect(row?.sourceMetadata).not.toHaveProperty('suggestion_handoff_pending_at');
+    expect(row?.sourceMetadata).not.toHaveProperty('extraction_failed_at');
+    expect(row?.sourceMetadata).not.toHaveProperty('extraction_error');
+  });
+
+  it('keeps a failure recorded while a retried hand-off is enqueueing', async () => {
+    const rawEventId = 'cccccccc-0000-4000-8000-000000000004';
+    const [currentVersion] = currentExtractionModelVersions();
+    await seedEvent(db, {
+      id: rawEventId,
+      text: 'Acme signed the pilot.',
+      metadata: {
+        extraction_model_version: currentVersion,
+        suggestion_handoff_pending_at: '2026-06-01T12:00:00.000Z',
+        extraction_failed_at: '2026-06-01T12:00:00.000Z',
+        extraction_error: 'suggestion hand-off failed',
+      },
+    });
+    const enqueueSuggestionJob = vi.fn(async () => {
+      await db
+        .update(rawEvents)
+        .set({
+          sourceMetadata: sql`${rawEvents.sourceMetadata} || ${JSON.stringify({
+            extraction_failed_at: '2026-06-01T12:05:00.000Z',
+            extraction_error: 'extract enqueue failed',
+          })}::jsonb`,
+        })
+        .where(eq(rawEvents.id, rawEventId));
+      return { enqueued: true, jobId: 'suggestions' };
+    });
+
+    await processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, io({ enqueueSuggestionJob }));
+
+    expect(enqueueSuggestionJob).toHaveBeenCalledWith({ rawEventId, teamId: TEAM_ID });
+    const [row] = await db
+      .select({ sourceMetadata: rawEvents.sourceMetadata })
+      .from(rawEvents)
+      .where(eq(rawEvents.id, rawEventId));
+    expect(row?.sourceMetadata).toMatchObject({
+      extraction_failed_at: '2026-06-01T12:05:00.000Z',
+      extraction_error: 'extract enqueue failed',
+    });
+    expect(row?.sourceMetadata).not.toHaveProperty('suggestion_handoff_pending_at');
+  });
+
+  it('reports a failed suggestion hand-off for recovery but not an overlapping success', async () => {
+    const [currentVersion] = currentExtractionModelVersions();
+    const metadataOf = async (rawEventId: string) =>
+      (
+        await db
+          .select({ sourceMetadata: rawEvents.sourceMetadata })
+          .from(rawEvents)
+          .where(eq(rawEvents.id, rawEventId))
+      )[0]?.sourceMetadata;
+
+    const handOffFailed = 'cccccccc-0000-4000-8000-000000000002';
+    await seedEvent(db, {
+      id: handOffFailed,
+      text: 'Acme signed the pilot.',
+      metadata: {
+        extraction_model_version: currentVersion,
+        suggestion_handoff_pending_at: '2026-06-01T12:00:00.000Z',
+      },
+    });
+    await extractWorkerInternals.markExtractionFailed(
+      db,
+      handOffFailed,
+      new Error('suggestion hand-off failed'),
+    );
+    expect(await metadataOf(handOffFailed)).toHaveProperty('extraction_failed_at');
+
+    const extracted = 'cccccccc-0000-4000-8000-000000000003';
+    await seedEvent(db, {
+      id: extracted,
+      text: 'Acme signed the pilot.',
+      metadata: { extraction_model_version: currentVersion },
+    });
+    await extractWorkerInternals.markExtractionFailed(db, extracted, new Error('lock lost'));
+    expect(await metadataOf(extracted)).not.toHaveProperty('extraction_failed_at');
+
+    // A stall leaves an unextracted event to the stuck scan, but a pending
+    // hand-off on a committed extraction is reported.
+    const stall = new Error('job stalled more than allowable limit');
+    const unextracted = 'cccccccc-0000-4000-8000-000000000005';
+    await seedEvent(db, { id: unextracted, text: 'Acme signed the pilot.' });
+    await extractWorkerInternals.markExtractionFailed(db, unextracted, stall);
+    expect(await metadataOf(unextracted)).not.toHaveProperty('extraction_failed_at');
+    await extractWorkerInternals.markExtractionFailed(db, extracted, stall);
+    expect(await metadataOf(extracted)).not.toHaveProperty('extraction_failed_at');
+    const stalledHandOff = 'cccccccc-0000-4000-8000-000000000006';
+    await seedEvent(db, {
+      id: stalledHandOff,
+      text: 'Acme signed the pilot.',
+      metadata: {
+        extraction_model_version: currentVersion,
+        suggestion_handoff_pending_at: '2026-06-01T12:00:00.000Z',
+      },
+    });
+    await extractWorkerInternals.markExtractionFailed(db, stalledHandOff, stall);
+    expect(await metadataOf(stalledHandOff)).toHaveProperty('extraction_failed_at');
   });
 });

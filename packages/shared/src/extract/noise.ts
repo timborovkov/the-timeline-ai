@@ -17,30 +17,19 @@ const LOW_SIGNAL_ANY_TYPE_OBJECT_NAMES = new Set([
   'clock',
   'drive',
   'excel',
-  'finder',
-  'finlex',
-  'finnishtaxadministration',
   'github',
   'googledrive',
   'googlemeet',
-  'helsinki',
-  'kila',
   'link',
   'linkedin',
   'meet',
   'post',
   'slack',
-  'sweden',
-  'taxadministration',
-  'taxauthorities',
-  'taxauthority',
   'telegram',
   'tiktok',
   'tweet',
   'twitter',
   'url',
-  'vero',
-  'verottaja',
   'whatsapp',
   'x',
   'youtube',
@@ -48,7 +37,6 @@ const LOW_SIGNAL_ANY_TYPE_OBJECT_NAMES = new Set([
 ]);
 
 const LOW_SIGNAL_TYPED_OBJECT_NAMES = new Set([
-  'bigfour',
   'companyfinancialdata',
   'customerrelationships',
   'financialdata',
@@ -154,13 +142,6 @@ export function isLowSignalObjectName(input: { name: string; type?: string }): b
         modifiers.every((modifier) => GENERIC_COMPANY_CATEGORY_MODIFIERS.has(modifier))
       );
     }
-    return true;
-  }
-  if (
-    (type === 'topic' || type === 'other') &&
-    words.length <= 5 &&
-    /\b(?:in|for|with)\b/i.test(name)
-  ) {
     return true;
   }
   return (

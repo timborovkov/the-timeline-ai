@@ -1,16 +1,16 @@
 import { requireValue } from '@timeline/shared/evals/benchmark';
 import { attachUniqueHubsToBundles, qualifyWorkspaceHubs } from '@timeline/shared/suggestions';
 import { expect, test } from 'bun:test';
-import { z } from 'zod';
 
 import {
   validateCommunicationCoverage,
   communicationCoverageSchema,
   communicationCoverageQuotes,
-  communicationCitationVariants,
+  resolveCommunicationCitation,
   communicationDraftAccountingErrors,
   referenceCommunicationCoverageQuotes,
-  assertCommunicationClaimsRetained,
+  communicationGroundingDegradations,
+  markUnverifiedGrounding,
   type CommunicationCoverage,
 } from '#src/workers/communication-audit.js';
 const event = '11111111-1111-4111-8111-111111111111';
@@ -85,19 +85,13 @@ test('existing disposition cannot reference an unavailable record', () => {
     });
   }).toThrow();
 });
-test('checked field or item removal fails the whole attempt', () => {
+test('checked field or item removal is reported for review', () => {
   const original = [
     { items: [{ auditId: 'task', proposedPayload: { status: 'done', assigneeUserId: null } }] },
   ];
-  expect(() => {
-    assertCommunicationClaimsRetained(original, original);
-  }).not.toThrow();
-  expect(() => {
-    assertCommunicationClaimsRetained(original, bundles);
-  }).toThrow();
-  expect(() => {
-    assertCommunicationClaimsRetained(original, []);
-  }).toThrow();
+  expect(communicationGroundingDegradations(original, original)).toEqual([]);
+  expect(communicationGroundingDegradations(original, bundles)).not.toEqual([]);
+  expect(communicationGroundingDegradations(original, [])).not.toEqual([]);
 });
 
 test('no-action may preserve a known object but cannot invent one', () => {
@@ -202,25 +196,32 @@ test('quote references remain idempotent when source text resembles a reference'
   expect(referenceCommunicationCoverageQuotes(once, quotes)).toEqual(input);
 });
 
-test('generation schema binds quote references to their actual event sources', () => {
+test('quote references resolve only to sources that actually contain them', () => {
   const other = '22222222-2222-4222-8222-222222222222';
-  const quotes = ['Please prepare the checklist.', 'Cancel the checklist.', 'Shared context.'];
-  const schema = z.discriminatedUnion(
-    'rawEventId',
-    communicationCitationVariants(quotes, [
-      { id: event, text: 'Please prepare the checklist. Shared context.' },
-      { id: other, text: 'Cancel the checklist. Shared context.' },
-      { id: event, text: 'Please prepare the checklist. Shared context.' },
-      { id: other, text: 'Extra duplicate snapshot must not expand the validator snapshot.' },
-    ]),
-  );
-  expect(schema.safeParse({ rawEventId: event, quote: 'quote-0' }).success).toBe(true);
-  expect(schema.safeParse({ rawEventId: other, quote: 'quote-1' }).success).toBe(true);
-  expect(schema.safeParse({ rawEventId: event, quote: 'quote-1' }).success).toBe(false);
-  expect(schema.safeParse({ rawEventId: other, quote: 'quote-0' }).success).toBe(false);
+  const quotes = {
+    'quote-0': 'Please prepare the checklist.',
+    'quote-1': 'Cancel the checklist.',
+    'quote-2': 'Shared context.',
+  };
+  const sources = [
+    { id: event, text: 'Please prepare the checklist. Shared context.' },
+    { id: other, text: 'Cancel the checklist. Shared context.' },
+  ];
+  const resolve = (rawEventId: string, quote: string) =>
+    resolveCommunicationCitation({ rawEventId, quote }, quotes, sources);
+  expect(resolve(event, 'quote-0')).toEqual({ rawEventId: event, quote: quotes['quote-0'] });
+  expect(resolve(other, 'quote-1')).toEqual({ rawEventId: other, quote: quotes['quote-1'] });
+  // A uniquely located quote rebinds to the source that contains it.
+  expect(resolve(event, 'quote-1')).toEqual({ rawEventId: other, quote: quotes['quote-1'] });
   for (const id of [event, other])
-    expect(schema.safeParse({ rawEventId: id, quote: 'quote-2' }).success).toBe(true);
-  expect(schema.safeParse({ rawEventId: event, quote: 'quote-99' }).success).toBe(false);
+    expect(resolve(id, 'quote-2')).toEqual({ rawEventId: id, quote: quotes['quote-2'] });
+  expect(() => resolve(event, 'quote-99')).toThrow('unavailable quote');
+  expect(() => resolve(event, 'toString')).toThrow('unavailable quote');
+  expect(() =>
+    resolveCommunicationCitation({ rawEventId: event, quote: 'quote-0' }, quotes, [
+      { id: other, text: 'Unrelated.' },
+    ]),
+  ).toThrow('different source');
 });
 
 test('draft accounting requires explicit retention or rejection without conflating work', () => {
@@ -300,9 +301,7 @@ test('generated vendor relationships preserve the audited task identity', () => 
   expect(after[0]?.items).toHaveLength(2);
   expect(after[0]?.items[0]?.auditId).toBe('checked-task');
   expect(after[0]?.items[1]?.auditId).toBeUndefined();
-  expect(() => {
-    assertCommunicationClaimsRetained(before, after);
-  }).not.toThrow();
+  expect(communicationGroundingDegradations(before, after)).toEqual([]);
 });
 
 test('short literal acknowledgments can receive no-action coverage', () => {
@@ -358,11 +357,9 @@ test('create-to-update resolution drops only an unsupported new-task default', (
       ],
     },
   ];
-  expect(() => {
-    assertCommunicationClaimsRetained(before, after);
-  }).not.toThrow();
-  expect(() => {
-    assertCommunicationClaimsRetained(
+  expect(communicationGroundingDegradations(before, after)).toEqual([]);
+  expect(
+    communicationGroundingDegradations(
       [
         {
           items: [
@@ -374,25 +371,25 @@ test('create-to-update resolution drops only an unsupported new-task default', (
         },
       ],
       after,
-    );
-  }).toThrow('status claim');
-  expect(() => {
-    assertCommunicationClaimsRetained(before, [
+    ).flatMap((entry) => entry.fields),
+  ).toContain('status');
+  expect(
+    communicationGroundingDegradations(before, [
       {
         items: [
           { auditId: 'task', operation: 'create', proposedPayload: { parentObjectId: 'project' } },
         ],
       },
-    ]);
-  }).toThrow('status claim');
-  expect(() => {
-    assertCommunicationClaimsRetained(before, [
+    ]).flatMap((entry) => entry.fields),
+  ).toContain('status');
+  expect(
+    communicationGroundingDegradations(before, [
       { items: [{ auditId: 'task', operation: 'update', proposedPayload: {} }] },
-    ]);
-  }).toThrow('parentObjectId claim');
+    ]).flatMap((entry) => entry.fields),
+  ).toContain('parentObjectId');
 });
 
-test('an audited named project attachment cannot disappear or change identity', () => {
+test('an audited named project attachment is reported when it disappears or changes identity', () => {
   const before = [
     {
       items: [
@@ -408,34 +405,125 @@ test('an audited named project attachment cannot disappear or change identity', 
   const resultingTask = (proposedPayload: Record<string, unknown>) => [
     { items: [{ auditId: 'task', operation: 'create', proposedPayload }] },
   ];
-  expect(() => {
-    assertCommunicationClaimsRetained(before, resultingTask({}));
-  }).toThrow('createProjectName claim');
-  expect(() => {
-    assertCommunicationClaimsRetained(
+  expect(
+    communicationGroundingDegradations(before, resultingTask({})).flatMap((entry) => entry.fields),
+  ).toContain('createProjectName');
+  expect(
+    communicationGroundingDegradations(
       before,
       resultingTask({ parentObjectId: 'wrong-project', projectName: 'Compliance rollout' }),
       projects,
-    );
-  }).toThrow('createProjectName claim');
-  expect(() => {
-    assertCommunicationClaimsRetained(
+    ).flatMap((entry) => entry.fields),
+  ).toContain('createProjectName');
+  expect(
+    communicationGroundingDegradations(
       before,
       resultingTask({ parentObjectId: 'project', projectName: 'Compliance program' }),
       projects,
-    );
-  }).not.toThrow();
+    ),
+  ).toEqual([]);
 });
 
-test('coverage offers a literal excerpt when an old message is truncated mid-sentence', () => {
-  const text =
-    'Please prepare the audit checklist ' + 'with supporting details '.repeat(14) + 'hidden tail.';
-  const visibleExcerpt = text.slice(0, 279);
-  const quotes = communicationCoverageQuotes({
-    sources: [{ id: event, text, visibleExcerpt }],
-    packet: `${visibleExcerpt}…\nThanks`,
-    draftQuotes: [],
+test('an unverified claim downgrades only its own bundle and keeps sibling proposals', () => {
+  const before = [
+    {
+      items: [
+        {
+          auditId: 'login',
+          title: 'Fix login',
+          operation: 'create',
+          targetKind: 'task',
+          proposedPayload: { canonicalName: 'Fix login', assigneeUserId: event, dueAt: 'x' },
+        },
+        {
+          auditId: 'acme',
+          title: 'Acme',
+          operation: 'create',
+          targetKind: 'object',
+          proposedPayload: { type: 'company', canonicalName: 'Acme' },
+        },
+      ],
+    },
+    {
+      items: [
+        {
+          auditId: 'docs',
+          title: 'Update docs',
+          operation: 'create',
+          targetKind: 'task',
+          proposedPayload: { canonicalName: 'Update docs' },
+        },
+      ],
+    },
+  ];
+  const after = [
+    {
+      title: 'Login',
+      confidence: 'high' as 'low' | 'medium' | 'high',
+      reason: 'Reported in chat.',
+      items: [
+        {
+          auditId: 'login',
+          operation: 'create',
+          targetKind: 'task',
+          proposedPayload: { canonicalName: 'Fix login' },
+        },
+      ],
+    },
+    {
+      title: 'Docs',
+      confidence: 'high' as 'low' | 'medium' | 'high',
+      items: [
+        {
+          auditId: 'docs',
+          operation: 'create',
+          targetKind: 'task',
+          proposedPayload: { canonicalName: 'Update docs' },
+        },
+      ],
+    },
+  ];
+  const degradations = communicationGroundingDegradations(before, after);
+  expect(degradations).toEqual([
+    { auditId: 'login', title: 'Fix login', omitted: false, fields: ['assigneeUserId', 'dueAt'] },
+    { auditId: 'acme', title: 'Acme', omitted: true, fields: [] },
+  ]);
+  const marked = markUnverifiedGrounding(before, after, degradations);
+  expect(marked.bundles).toHaveLength(2);
+  expect(marked.bundles[0]?.confidence).toBe('low');
+  expect(marked.bundles[0]?.items).toEqual(after[0]?.items);
+  expect(marked.bundles[0]?.reason).toContain('assignee and deadline for “Fix login”');
+  expect(marked.bundles[0]?.reason).toContain('“Acme” could not be verified');
+  expect(marked.unverified[0]).toHaveLength(2);
+  expect(marked.bundles[1]).toEqual(after[1]);
+  expect(marked.unverified[1]).toEqual([]);
+});
+
+test('a retained update that loses its rename or stage is marked, and the note survives a long reason', () => {
+  const update = (proposedPayload: Record<string, unknown>) => ({
+    auditId: 'deal',
+    title: 'Acme renewal',
+    operation: 'update',
+    targetKind: 'object',
+    proposedPayload,
   });
-  expect(quotes).toContain(visibleExcerpt);
-  expect(quotes.some((quote) => quote.includes('hidden tail'))).toBe(false);
+  const before = [
+    { items: [update({ canonicalName: 'Acme renewal 2027', stage: 'proposal', dueAt: 'x' })] },
+  ];
+  const after = [
+    {
+      title: 'Acme renewal',
+      confidence: 'high' as 'low' | 'medium' | 'high',
+      reason: 'r'.repeat(1_000),
+      items: [update({ dueAt: 'x' })],
+    },
+  ];
+  const degradations = communicationGroundingDegradations(before, after);
+  expect(degradations).toEqual([
+    { auditId: 'deal', title: 'Acme renewal', omitted: false, fields: ['stage', 'canonicalName'] },
+  ]);
+  const [bundle] = markUnverifiedGrounding(before, after, degradations).bundles;
+  expect(bundle?.confidence).toBe('low');
+  expect(bundle?.reason).toContain('stage and name for “Acme renewal”');
+  expect(bundle?.reason.length).toBeLessThanOrEqual(1_000);
 });

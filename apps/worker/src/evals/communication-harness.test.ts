@@ -764,7 +764,11 @@ for (const failure of [
   'fabricated-quote',
   'empty-existing',
 ]) {
-  test(`completeness ${failure} cannot publish a partial result`, async () => {
+  const outcome =
+    failure === 'removed-grounding'
+      ? 'holds the verified part for review'
+      : 'cannot publish a partial result';
+  test(`completeness ${failure} ${outcome}`, async () => {
     const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
     const result = await harness.run(row, {
       model: proposal,
@@ -840,6 +844,23 @@ for (const failure of [
         } as never;
       },
     });
+    if (failure === 'removed-grounding') {
+      // The audit withdrew support for the status claim only: the claim is dropped
+      // and the rest stays reviewable at low confidence instead of failing the run.
+      expect(result.executionErrors).toEqual([]);
+      expect(result.groundingHolds).toEqual([
+        {
+          title: 'Checklist',
+          confidence: 'low',
+          unverified: [{ fields: ['status'], omitted: false }],
+        },
+      ]);
+      expect(result.actions.map((action) => action.proposedPayload)).toEqual([
+        { canonicalName: 'Prepare deployment checklist' },
+      ]);
+      expect(result.nodes.map((node) => node.status)).not.toContain('done');
+      return;
+    }
     expect(result.executionErrors.length).toBeGreaterThan(0);
     expect(result.actions).toEqual([]);
     expect(result.nodes).toEqual([]);
@@ -882,7 +903,7 @@ test('checked no-action cannot be overridden by commitment fallback', async () =
   expect(result.actions).toEqual([]);
 }, 60_000);
 
-test('normalization cannot silently remove an audited item and publish the rest', async () => {
+test('normalization records a removed audited item and holds the rest for review', async () => {
   const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
   const result = await harness.run(row, {
     model: async () =>
@@ -914,8 +935,15 @@ test('normalization cannot silently remove an audited item and publish the rest'
         },
       }) as never,
   });
-  expect(result.executionErrors.length).toBeGreaterThan(0);
-  expect(result.actions).toEqual([]);
+  expect(result.executionErrors).toEqual([]);
+  expect(result.groundingHolds).toEqual([
+    {
+      title: 'Checklist and incidental tool',
+      confidence: 'low',
+      unverified: [{ fields: [], omitted: true }],
+    },
+  ]);
+  expect(result.actions.map((action) => action.title)).toEqual(['Prepare deployment checklist']);
 }, 60_000);
 
 test('checked no-action can decline a prepared pending-task amendment', async () => {
@@ -1462,7 +1490,7 @@ test('empty audit coverage is rejected at the inference schema boundary', async 
           removedDrafts: [],
         }).success,
       ).toBe(false);
-      expect(input.maxOutputTokens).toBe(24_000);
+      expect(input.maxOutputTokens).toBe(40_000);
       checked = true;
       return controlledCommunicationAudit(input);
     },
