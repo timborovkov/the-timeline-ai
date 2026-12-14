@@ -6,7 +6,7 @@ import {
   timelineMoments,
   users,
 } from '@timeline/db';
-import { and, asc, desc, eq, gt, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, lte, not, or, sql } from 'drizzle-orm';
 
 import {
   momentVisibilityScope,
@@ -137,6 +137,21 @@ export async function generateTimelineMomentHeadline(
         .limit(HEADLINE_EVENT_LIMIT);
       const events: TimelineMomentEvent[] = rows.map((row) => row.event);
       if (events.length === 0) return skipped('no_events');
+      // A withdrawn member still linked means the projection is behind: the
+      // stored title or preview may still quote it.
+      const [withdrawn] = await tx
+        .select({ id: rawEvents.id })
+        .from(timelineMomentEvents)
+        .innerJoin(rawEvents, eq(rawEvents.id, timelineMomentEvents.rawEventId))
+        .where(
+          and(
+            eq(timelineMomentEvents.teamId, input.teamId),
+            eq(timelineMomentEvents.momentId, input.momentId),
+            not(rawEventIsActive()),
+          ),
+        )
+        .limit(1);
+      if (withdrawn) return skipped('pending_refresh');
       // Only text the moment's own audience may read goes to the model. A member
       // whose audience changed, or a queued change to a member, means the
       // projection is behind; the refresh requests a new headline once it lands.
@@ -159,9 +174,13 @@ export async function generateTimelineMomentHeadline(
               eq(timelineMomentRefreshQueue.momentId, input.momentId),
               and(
                 gt(timelineMomentRefreshQueue.generation, 0),
+                // Every linked member, sampled or not, active or withdrawn.
                 inArray(
                   timelineMomentRefreshQueue.rawEventId,
-                  events.map((event) => event.id),
+                  tx
+                    .select({ id: timelineMomentEvents.rawEventId })
+                    .from(timelineMomentEvents)
+                    .where(eq(timelineMomentEvents.momentId, input.momentId)),
                 ),
               ),
             ),

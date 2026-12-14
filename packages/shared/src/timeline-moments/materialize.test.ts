@@ -766,6 +766,31 @@ describe('materialized timeline moments', () => {
     expect((rollup?.metadata as { ci?: { runs: number } }).ci?.runs).toBe(201);
   });
 
+  it('sends nothing to the model while a withdrawn opener is still projected', async () => {
+    const meta = { tg_chat_id: '-100', tg_chat_title: 'Founders', tg_sender_name: 'Ada' };
+    const [opener] = await insert([
+      telegram(minutes(0), 'Salary for Ada is 9000, keep this quiet'),
+      telegram(minutes(1), 'Launch plan for the pilot'),
+      telegram(minutes(2), 'Agreed, ship Friday'),
+    ]);
+    await drain();
+    const [moment] = await db.select().from(timelineMoments);
+    await db
+      .update(rawEvents)
+      .set({ sourceMetadata: { ...meta, deleted: true } })
+      .where(eq(rawEvents.id, opener ?? ''));
+    const chatStructured = vi.fn();
+
+    await expect(
+      generateTimelineMomentHeadline(
+        db,
+        { teamId: TEAM, momentId: moment?.id ?? '' },
+        { chatStructured: chatStructured as never },
+      ),
+    ).resolves.toEqual({ status: 'skipped', reason: 'pending_refresh' });
+    expect(chatStructured).not.toHaveBeenCalled();
+  });
+
   it('keeps a pin when a reset rekeys its session, even if pin cleanup runs mid-reset', async () => {
     // Delivered late: the live session is keyed by the 09:08 message.
     await insert([telegram(minutes(8), 'arrived first')]);
