@@ -74,6 +74,7 @@ export const WORKSPACE_OPERATOR_POLICY = {
   'timeline.listEventsForMomentLookup': read,
   'timeline.listMomentsPage': read,
   'timeline.getMomentsByPublicIds': read,
+  'timeline.getMomentByPublicId': read,
   'timeline.getMoment': read,
   'timeline.getMomentForEvent': read,
   'timeline.listMomentEvents': read,

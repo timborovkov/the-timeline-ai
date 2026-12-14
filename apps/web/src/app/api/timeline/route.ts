@@ -121,8 +121,7 @@ export async function GET(req: Request): Promise<Response> {
           }),
         fetchMomentEventIds: (momentIds) => scope.timeline.listMomentEventIds(momentIds),
         hydrateImpact: (eventIds) => scope.timeline.listImpactItems(eventIds),
-        fetchMomentByPublicId: async (publicId) =>
-          (await scope.timeline.getMomentsByPublicIds([publicId]))[0] ?? null,
+        fetchMomentByPublicId: (publicId) => scope.timeline.getMomentByPublicId(publicId),
         fetchMomentForEvent: (eventId) => scope.timeline.getMomentForEvent(eventId),
       });
       const pinState: Record<string, boolean> =

@@ -90,105 +90,123 @@ export type TimelineMomentHeadlineResult =
  * the moment's own events, and a moment never spans audiences, so the
  * headline is visible to exactly the people who can read its sources.
  */
+function skipped(reason: string): { status: 'skipped'; reason: string } {
+  return { status: 'skipped', reason };
+}
+
 export async function generateTimelineMomentHeadline(
   db: Db,
   input: { teamId: string; momentId: string },
   options: Pick<GenerateTimelineMomentPresentationOptions, 'chatStructured' | 'model'> = {},
 ): Promise<TimelineMomentHeadlineResult> {
-  const [moment] = await db
-    .select()
-    .from(timelineMoments)
-    .where(and(eq(timelineMoments.teamId, input.teamId), eq(timelineMoments.id, input.momentId)))
-    .limit(1);
-  if (!moment) return { status: 'skipped', reason: 'moment_missing' };
-  if (moment.aiSourceFingerprint === moment.sourceFingerprint) {
-    return { status: 'skipped', reason: 'current' };
-  }
-  const family = (moment.metadata as { family?: TimelineMomentFamily } | null)?.family ?? 'other';
-  if (timelineMomentHeadlineDelayMs(family) === null) {
-    return { status: 'skipped', reason: 'deterministic' };
-  }
+  // The header, its members and the refresh queue are read from one snapshot,
+  // so the prompt (preview included) is built only from evidence that passed
+  // the audience and pending-change checks.
+  const prepared = await db.transaction(
+    async (tx) => {
+      const [moment] = await tx
+        .select()
+        .from(timelineMoments)
+        .where(
+          and(eq(timelineMoments.teamId, input.teamId), eq(timelineMoments.id, input.momentId)),
+        )
+        .limit(1);
+      if (!moment) return skipped('moment_missing');
+      if (moment.aiSourceFingerprint === moment.sourceFingerprint) {
+        return skipped('current');
+      }
+      const family =
+        (moment.metadata as { family?: TimelineMomentFamily } | null)?.family ?? 'other';
+      if (timelineMomentHeadlineDelayMs(family) === null) {
+        return skipped('deterministic');
+      }
 
-  const rows = await db
-    .select({ event: rawEvents })
-    .from(timelineMomentEvents)
-    .innerJoin(rawEvents, eq(rawEvents.id, timelineMomentEvents.rawEventId))
-    .where(
-      and(
-        eq(timelineMomentEvents.teamId, input.teamId),
-        eq(timelineMomentEvents.momentId, input.momentId),
-        eq(rawEvents.teamId, input.teamId),
-        rawEventIsActive(),
-      ),
-    )
-    .orderBy(desc(timelineMomentEvents.occurredAt))
-    .limit(HEADLINE_EVENT_LIMIT);
-  const events: TimelineMomentEvent[] = rows.map((row) => row.event);
-  if (events.length === 0) return { status: 'skipped', reason: 'no_events' };
-  // Only text the moment's own audience may read goes to the model. A member
-  // whose audience changed, or a queued change to a member, means the
-  // projection is behind; the refresh requests a new headline once it lands.
-  const audience = visibilityScopeToken({
-    visibility: moment.visibility,
-    visibilityOwnerUserId: moment.visibilityOwnerUserId,
-    visibilityAuthorUserId: moment.visibilityAuthorUserId,
-    visibilityUserIds: moment.visibilityUserIds ? [...moment.visibilityUserIds].sort() : null,
-  });
-  if (events.some((event) => visibilityScopeToken(momentVisibilityScope(event)) !== audience)) {
-    return { status: 'skipped', reason: 'pending_refresh' };
-  }
-  const [pending] = await db
-    .select({ id: timelineMomentRefreshQueue.id })
-    .from(timelineMomentRefreshQueue)
-    .where(
-      and(
-        eq(timelineMomentRefreshQueue.teamId, input.teamId),
-        or(
-          eq(timelineMomentRefreshQueue.momentId, input.momentId),
+      const rows = await tx
+        .select({ event: rawEvents })
+        .from(timelineMomentEvents)
+        .innerJoin(rawEvents, eq(rawEvents.id, timelineMomentEvents.rawEventId))
+        .where(
           and(
-            gt(timelineMomentRefreshQueue.generation, 0),
-            inArray(
-              timelineMomentRefreshQueue.rawEventId,
-              events.map((event) => event.id),
+            eq(timelineMomentEvents.teamId, input.teamId),
+            eq(timelineMomentEvents.momentId, input.momentId),
+            eq(rawEvents.teamId, input.teamId),
+            rawEventIsActive(),
+          ),
+        )
+        .orderBy(desc(timelineMomentEvents.occurredAt))
+        .limit(HEADLINE_EVENT_LIMIT);
+      const events: TimelineMomentEvent[] = rows.map((row) => row.event);
+      if (events.length === 0) return skipped('no_events');
+      // Only text the moment's own audience may read goes to the model. A member
+      // whose audience changed, or a queued change to a member, means the
+      // projection is behind; the refresh requests a new headline once it lands.
+      const audience = visibilityScopeToken({
+        visibility: moment.visibility,
+        visibilityOwnerUserId: moment.visibilityOwnerUserId,
+        visibilityAuthorUserId: moment.visibilityAuthorUserId,
+        visibilityUserIds: moment.visibilityUserIds ? [...moment.visibilityUserIds].sort() : null,
+      });
+      if (events.some((event) => visibilityScopeToken(momentVisibilityScope(event)) !== audience)) {
+        return skipped('pending_refresh');
+      }
+      const [pending] = await tx
+        .select({ id: timelineMomentRefreshQueue.id })
+        .from(timelineMomentRefreshQueue)
+        .where(
+          and(
+            eq(timelineMomentRefreshQueue.teamId, input.teamId),
+            or(
+              eq(timelineMomentRefreshQueue.momentId, input.momentId),
+              and(
+                gt(timelineMomentRefreshQueue.generation, 0),
+                inArray(
+                  timelineMomentRefreshQueue.rawEventId,
+                  events.map((event) => event.id),
+                ),
+              ),
             ),
           ),
-        ),
-      ),
-    )
-    .limit(1);
-  if (pending) return { status: 'skipped', reason: 'pending_refresh' };
-  const authorIds = [
-    ...new Set(events.map((event) => event.authorUserId).filter((id): id is string => !!id)),
-  ];
-  const authorRows =
-    authorIds.length > 0
-      ? await db
-          .select({ id: users.id, name: users.name, email: users.email })
-          .from(users)
-          .where(inArray(users.id, authorIds))
-      : [];
-  const built = buildTimelineMomentFromGroup(
-    moment.momentKey,
-    events,
-    new Map(authorRows.map((row) => [row.id, row])),
-    {
-      now: new Date(),
-      hydrated: {},
-      artifactClustersByEventId: {},
-      timezone: undefined,
-      groupingMode: 'moments',
-      hasAuthoritativeHydration: false,
+        )
+        .limit(1);
+      if (pending) return skipped('pending_refresh');
+      const authorIds = [
+        ...new Set(events.map((event) => event.authorUserId).filter((id): id is string => !!id)),
+      ];
+      const authorRows =
+        authorIds.length > 0
+          ? await tx
+              .select({ id: users.id, name: users.name, email: users.email })
+              .from(users)
+              .where(inArray(users.id, authorIds))
+          : [];
+      const built = buildTimelineMomentFromGroup(
+        moment.momentKey,
+        events,
+        new Map(authorRows.map((row) => [row.id, row])),
+        {
+          now: new Date(),
+          hydrated: {},
+          artifactClustersByEventId: {},
+          timezone: undefined,
+          groupingMode: 'moments',
+          hasAuthoritativeHydration: false,
+        },
+      );
+      if (!built) return skipped('no_events');
+      const presented = {
+        ...built,
+        title: moment.deterministicTitle,
+        preview: moment.deterministicPreview,
+      };
+      if (!timelineMomentPresentationEligibility(presented).eligible) {
+        return skipped('not_eligible');
+      }
+      return { status: 'ready', moment, presented } as const;
     },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
   );
-  if (!built) return { status: 'skipped', reason: 'no_events' };
-  const presented = {
-    ...built,
-    title: moment.deterministicTitle,
-    preview: moment.deterministicPreview,
-  };
-  if (!timelineMomentPresentationEligibility(presented).eligible) {
-    return { status: 'skipped', reason: 'not_eligible' };
-  }
+  if (prepared.status !== 'ready') return prepared;
+  const { moment, presented } = prepared;
   const generated = await generateTimelineMomentPresentation(presented, {
     teamId: input.teamId,
     ...(options.model ? { model: options.model } : {}),

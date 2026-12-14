@@ -31,6 +31,13 @@ titles.
 
 ## Rolling back the application only
 
+The older worker's pin janitor does not recognise the moment ids this version
+saves, and deletes those pins as if their moments were gone. Before rolling
+back, hold a copy of the moment pins:
+
+    CREATE TABLE timeline_moment_pin_hold AS
+      SELECT * FROM user_pins WHERE target_kind = 'timeline_moment';
+
 The `raw_events` triggers keep queueing refresh rows after an application
 rollback, and an older worker does not drain them, so the queue grows with
 every capture. Leave the tables in place and drop only the triggers:
@@ -40,6 +47,16 @@ every capture. Leave the tables in place and drop only the triggers:
     DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_delete ON raw_events;
     TRUNCATE timeline_moment_refresh_queue;
 
-When rolling forward again, recreate the triggers from the migration and run
-the backfill above: events captured while the triggers were gone were never
-queued.
+When rolling forward again:
+
+1. Recreate the triggers from the migration.
+2. Run the backfill with `--all --reset`. Edits and deletions made while the
+   triggers were gone were never queued, so stored headers and generated
+   headlines may describe withdrawn evidence; a plain backfill does not clear
+   them, and a reset rebuilds every moment.
+3. Put back the held pins and drop the copy. Pins removed on purpose during
+   the rollback come back too.
+
+       INSERT INTO user_pins SELECT * FROM timeline_moment_pin_hold
+         ON CONFLICT DO NOTHING;
+       DROP TABLE timeline_moment_pin_hold;

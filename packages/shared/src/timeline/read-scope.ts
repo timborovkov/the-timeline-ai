@@ -31,6 +31,7 @@ import type { TimelineMomentHeaderRow } from '#src/timeline-moments/header.js';
 import { timelineEventMatchesGroup } from '#src/timeline-moments/index.js';
 import type { TimelineMomentLookupPlan } from '#src/timeline-moments/index.js';
 import { materializeTeamTimelineMoments } from '#src/timeline-moments/materialize.js';
+import { resolveMomentPublicIds } from '#src/timeline-moments/public-ids.js';
 import {
   rawEventIsActive,
   rawEventVisibleToUser,
@@ -1057,6 +1058,14 @@ export function createTimelineReadScope({
     };
   }
 
+  /** The visible moment a public id addresses, resolved as pins resolve it. */
+  async function getMomentByPublicId(
+    publicId: string,
+  ): Promise<(TimelineMomentHeaderRow & { legacyKeys: string[] }) | null> {
+    const moments = await getMomentsByPublicIds([publicId]);
+    return resolveMomentPublicIds([publicId], moments).get(publicId) ?? null;
+  }
+
   /** Visible moments addressed by public id, including legacy aliases. */
   async function getMomentsByPublicIds(
     publicIds: string[],
@@ -1301,6 +1310,7 @@ export function createTimelineReadScope({
     listTeamEventsForMomentLookup,
     listMomentsPage,
     getMomentsByPublicIds,
+    getMomentByPublicId,
     teamMomentPublicIdsExisting,
     getMoment,
     getMomentForEvent,

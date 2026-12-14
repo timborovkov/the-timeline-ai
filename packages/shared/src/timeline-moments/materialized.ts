@@ -225,6 +225,8 @@ export function presentMaterializedMoment(input: {
   events: TimelineMomentEvent[];
   /** Total members; `events` may be the newest slice of a very large moment. */
   eventCount: number;
+  /** Every member, when `events` is a slice and the title counts runs or reviews. */
+  countedEvents?: TimelineMomentEvent[];
   authorMap: Map<string, TimelineAuthor>;
   timezone: string;
   previousLegacyKeys?: string[];
@@ -251,14 +253,14 @@ export function presentMaterializedMoment(input: {
     actors: base.evidenceSummary.actorLabels.length,
   };
   if (input.family === 'github_ci') {
-    const ci = ciTitle(input.events, repo);
+    const ci = ciTitle(input.countedEvents ?? input.events, repo);
     kind = 'ci_deploy';
     title = ci.title;
     subtitle = [repo, plural(ci.summary.runs, 'run')].join(' · ');
     Object.assign(metadata, { repo, ci: ci.summary });
   } else if (input.family === 'github_pr') {
     const prNumber = Number(parts[parts.length - 2]);
-    const pr = prTitle(input.events, repo, prNumber);
+    const pr = prTitle(input.countedEvents ?? input.events, repo, prNumber);
     kind = 'code_review';
     title = pr.title;
     subtitle = pr.subtitle;

@@ -396,6 +396,34 @@ describe('materialized timeline moments', () => {
     expect(await counts()).toEqual(expected);
   });
 
+  it('splits a channel session when its middle message moves into a thread', async () => {
+    const rootTs = ((base + 8 * 60_000) / 1000).toFixed(6);
+    const slack = (at: Date, meta: Record<string, unknown>): EventInput => ({
+      source: 'slack',
+      occurredAt: at,
+      contentText: 'slack message',
+      sourceMetadata: { slack_channel_id: 'C1', slack_channel_name: 'eng', ...meta },
+    });
+    await insert([
+      slack(minutes(0), { slack_message_ts: '1.0' }),
+      slack(minutes(8), { slack_message_ts: rootTs }),
+      slack(minutes(16), { slack_message_ts: '3.0' }),
+    ]);
+    await drain();
+    expect((await moments()).map((row) => row.eventCount)).toEqual([3]);
+
+    await insert([slack(minutes(20), { slack_message_ts: '4.0', slack_thread_ts: rootTs })]);
+    await drain();
+    const sessions = (await moments())
+      .filter((row) => row.momentKey.startsWith('chat:slack'))
+      .map((row) => [row.startedAt.getTime(), row.eventCount])
+      .sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0));
+    expect(sessions).toEqual([
+      [minutes(0).getTime(), 1],
+      [minutes(16).getTime(), 1],
+    ]);
+  });
+
   it('keeps a queued change that lands while a drain is running', async () => {
     const [id] = await insert([telegram(minutes(0), 'draft')]);
     // Edits the event from inside the drain, after the drain read the queue.
@@ -708,6 +736,34 @@ describe('materialized timeline moments', () => {
     const [after] = await db.select().from(timelineMoments);
     expect(after?.eventCount).toBe(2);
     expect(after?.aiTitle).toBeNull();
+  });
+
+  it('opens the exact moment a link names, not a newer moment holding it as an alias', async () => {
+    await insert([telegram(minutes(0), 'morning'), telegram(minutes(30), 'afternoon')]);
+    await drain();
+    const [older, newer] = await db.select().from(timelineMoments).orderBy(timelineMoments.endedAt);
+    const named = `moment:${older?.momentKey ?? ''}`;
+    await db
+      .update(timelineMoments)
+      .set({ legacyKeys: [named] })
+      .where(eq(timelineMoments.id, newer?.id ?? ''));
+
+    const timeline = withTeam(db, TEAM, OWNER).timeline;
+    await expect(timeline.getMomentByPublicId(named)).resolves.toMatchObject({ id: older?.id });
+  });
+
+  it('counts every CI run in a daily rollup, not only the presented sample', async () => {
+    await insert([
+      workflowRun(1, minutes(0), 'failure'),
+      ...Array.from({ length: 200 }, (_, index) =>
+        workflowRun(100 + index, minutes(1 + index), 'success'),
+      ),
+    ]);
+    await drain();
+    const [rollup] = await db.select().from(timelineMoments);
+    expect(rollup?.deterministicTitle).toContain('1 failed');
+    expect(rollup?.deterministicTitle).toContain('200 passed');
+    expect((rollup?.metadata as { ci?: { runs: number } }).ci?.runs).toBe(201);
   });
 
   it('keeps a pin when a reset rekeys its session, even if pin cleanup runs mid-reset', async () => {

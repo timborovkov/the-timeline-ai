@@ -32,7 +32,7 @@ const fakes = vi.hoisted(() => ({
   fakeDbSelect: vi.fn(),
   fakeListMomentsPage: vi.fn(),
   fakeListMomentEventIds: vi.fn(),
-  fakeGetMomentsByPublicIds: vi.fn(),
+  fakeGetMomentByPublicId: vi.fn(),
   fakeGetMomentForEvent: vi.fn(),
 }));
 
@@ -99,7 +99,7 @@ await vi.mock(
         listMomentPresentations: fakes.fakeListMomentPresentations,
         listMomentsPage: fakes.fakeListMomentsPage,
         listMomentEventIds: fakes.fakeListMomentEventIds,
-        getMomentsByPublicIds: fakes.fakeGetMomentsByPublicIds,
+        getMomentByPublicId: fakes.fakeGetMomentByPublicId,
         getMomentForEvent: fakes.fakeGetMomentForEvent,
       },
     }),
@@ -197,7 +197,7 @@ beforeEach(() => {
   mockAuthorRows([{ id: AUTHOR_ID, name: 'Ada', email: 'ada@example.test' }]);
   fakes.fakeListMomentsPage.mockResolvedValue({ items: [momentRow()], nextCursor: 'moment-next' });
   fakes.fakeListMomentEventIds.mockResolvedValue({});
-  fakes.fakeGetMomentsByPublicIds.mockResolvedValue([]);
+  fakes.fakeGetMomentByPublicId.mockResolvedValue(null);
   fakes.fakeGetMomentForEvent.mockResolvedValue(null);
 });
 
@@ -598,13 +598,13 @@ describe('GET /api/timeline', () => {
       momentKey: 'email:thread-1:2026-05-01',
       endedAt: new Date('2026-05-01T10:00:00.000Z'),
     });
-    fakes.fakeGetMomentsByPublicIds.mockResolvedValue([focused]);
+    fakes.fakeGetMomentByPublicId.mockResolvedValue(focused);
 
     const body = (await (
       await GET(request(`/api/timeline?moment=${encodeURIComponent('moment:legacy-id')}`))
     ).json()) as { headers: { id: string }[]; focusedMomentId: string | null };
 
-    expect(fakes.fakeGetMomentsByPublicIds).toHaveBeenCalledWith(['moment:legacy-id']);
+    expect(fakes.fakeGetMomentByPublicId).toHaveBeenCalledWith('moment:legacy-id');
     expect(body.headers.map((header) => header.id)).toEqual([
       'moment:chat:telegram:chat-a:s:event-1',
       'moment:email:thread-1:2026-05-01',
@@ -617,7 +617,7 @@ describe('GET /api/timeline', () => {
       request(`/api/timeline?cursor=next-page&moment=${encodeURIComponent('moment:legacy-id')}`),
     );
 
-    expect(fakes.fakeGetMomentsByPublicIds).not.toHaveBeenCalled();
+    expect(fakes.fakeGetMomentByPublicId).not.toHaveBeenCalled();
     expect(fakes.fakeGetMomentForEvent).not.toHaveBeenCalled();
   });
 });

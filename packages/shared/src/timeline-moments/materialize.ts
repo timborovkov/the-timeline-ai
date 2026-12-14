@@ -401,6 +401,61 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
     recordMove(current?.momentId, survivor.id);
   }
 
+  /**
+   * A chat session that lost a message (deleted, moved to a thread) can be
+   * left with a gap longer than a session allows. Its messages after the
+   * first such gap are regrouped as new sessions.
+   */
+  async function splitSessionsAtGaps(): Promise<void> {
+    for (const momentId of [...shrunk]) {
+      const [moment] = await tx
+        .select({ metadata: timelineMoments.metadata })
+        .from(timelineMoments)
+        .where(and(eq(timelineMoments.teamId, teamId), eq(timelineMoments.id, momentId)))
+        .limit(1);
+      const family = (moment?.metadata as Partial<MaterializedMomentMetadata> | null)?.family;
+      if (family !== 'chat_session') continue;
+      const members = await tx
+        .select({ id: timelineMomentEvents.rawEventId, at: timelineMomentEvents.occurredAt })
+        .from(timelineMomentEvents)
+        .where(eq(timelineMomentEvents.momentId, momentId))
+        .orderBy(asc(timelineMomentEvents.occurredAt), asc(timelineMomentEvents.rawEventId));
+      const cut = members.findIndex(
+        (member, index) =>
+          index > 0 &&
+          member.at.getTime() - (members[index - 1]?.at.getTime() ?? 0) > SESSION_GAP_SQL_MS,
+      );
+      if (cut < 0) continue;
+      const kept = members.slice(0, cut);
+      // Narrow the stored bounds first, or the moved messages would rejoin it.
+      await tx
+        .update(timelineMoments)
+        .set({
+          startedAt: kept[0]?.at,
+          endedAt: kept[kept.length - 1]?.at,
+          eventCount: kept.length,
+        })
+        .where(eq(timelineMoments.id, momentId));
+      const moved = await tx
+        .select()
+        .from(rawEvents)
+        .where(
+          and(
+            eq(rawEvents.teamId, teamId),
+            inArray(
+              rawEvents.id,
+              members.slice(cut).map((member) => member.id),
+            ),
+          ),
+        )
+        .orderBy(asc(rawEvents.occurredAt), asc(rawEvents.id));
+      for (const event of moved) {
+        await unlink(event.id, momentId);
+        await assign(event);
+      }
+    }
+  }
+
   async function recompute(momentId: string): Promise<ChangedTimelineMoment | null> {
     const [moment] = await tx
       .select()
@@ -454,11 +509,23 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
     const family =
       (moment.metadata as Partial<MaterializedMomentMetadata> | null)?.family ??
       timelineMomentAssignment(lead, timezone).family;
+    // CI and pull-request titles count runs and reviews; a sample would undercount.
+    const countedEvents =
+      (family === 'github_ci' || family === 'github_pr') && aggregate.total > events.length
+        ? (
+            await tx
+              .select({ event: rawEvents })
+              .from(timelineMomentEvents)
+              .innerJoin(rawEvents, eq(rawEvents.id, timelineMomentEvents.rawEventId))
+              .where(eq(timelineMomentEvents.momentId, momentId))
+          ).map((row) => toMomentEvent(row.event))
+        : undefined;
     const presentation = presentMaterializedMoment({
       key: moment.momentKey,
       family,
       events,
       eventCount: aggregate.total,
+      ...(countedEvents ? { countedEvents } : {}),
       authorMap: new Map(authorRows.map((row) => [row.id, row])),
       timezone,
       previousLegacyKeys: moment.legacyKeys,
@@ -520,7 +587,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       : null;
   }
 
-  return { assign, recompute, dirty, shrunk, sourceChanged };
+  return { assign, splitSessionsAtGaps, recompute, dirty, shrunk, sourceChanged };
 }
 
 /**
@@ -597,6 +664,7 @@ export async function materializeTeamTimelineMoments(
       if (row.rawEventId && row.generation > 0) materializer.sourceChanged.add(row.rawEventId);
     }
     for (const event of events) await materializer.assign(event);
+    await materializer.splitSessionsAtGaps();
     const changed: ChangedTimelineMoment[] = [];
     for (const momentId of materializer.dirty) {
       const result = await materializer.recompute(momentId);
@@ -667,6 +735,11 @@ export async function queueTeamTimelineMomentRebuild(
   return { queued: rows.length, lastId: rows.at(-1)?.id ?? null, done: rows.length < limit };
 }
 
+/** Waits for the team's materializer lock, held until the transaction ends. */
+async function lockTeamMoments(tx: Executor, teamId: string): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${teamId}, 139))`);
+}
+
 /**
  * Drops a team's projection; the next rebuild recreates it from `raw_events`.
  * The ids the dropped moments answered to are stored per event for
@@ -675,6 +748,7 @@ export async function queueTeamTimelineMomentRebuild(
  */
 export async function resetTeamTimelineMoments(db: Db, teamId: string): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockTeamMoments(tx, teamId);
     await tx.execute(sql`
       INSERT INTO ${timelineMomentResetAliases} (team_id, raw_event_id, keys)
       SELECT link.team_id, link.raw_event_id,
@@ -700,6 +774,9 @@ export async function resetTeamTimelineMoments(db: Db, teamId: string): Promise<
  */
 export async function restoreTimelineMomentAliases(db: Db, teamId: string): Promise<number> {
   return db.transaction(async (tx) => {
+    // Drains rewrite legacy keys from what they read; holding their lock keeps
+    // one from overwriting or absorbing a moment mid-restore.
+    await lockTeamMoments(tx, teamId);
     const links = await tx
       .select({
         momentId: timelineMomentEvents.momentId,

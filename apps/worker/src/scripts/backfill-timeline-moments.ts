@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 
-import { closeDb, getDb, rawEvents, type Db } from '@timeline/db';
+import { closeDb, getDb, rawEvents, timelineMoments, type Db } from '@timeline/db';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import {
   materializeTeamTimelineMoments,
@@ -8,7 +8,6 @@ import {
   resetTeamTimelineMoments,
   restoreTimelineMomentAliases,
 } from '@timeline/shared/timeline-moments/materialize';
-import { asc } from 'drizzle-orm';
 
 const QUEUE_PAGE = 2_000;
 const DRAIN_BATCH = 1_000;
@@ -58,12 +57,13 @@ export async function backfillTeamTimelineMoments(
   return { teamId, queued, processed };
 }
 
-async function teamsWithEvents(db: Db): Promise<string[]> {
-  const rows = await db
-    .selectDistinct({ teamId: rawEvents.teamId })
-    .from(rawEvents)
-    .orderBy(asc(rawEvents.teamId));
-  return rows.map((row) => row.teamId);
+/** Workspaces with events, plus those whose moments outlived every event (a reset clears them). */
+async function teamsToBackfill(db: Db): Promise<string[]> {
+  const [withEvents, withMoments] = await Promise.all([
+    db.selectDistinct({ teamId: rawEvents.teamId }).from(rawEvents),
+    db.selectDistinct({ teamId: timelineMoments.teamId }).from(timelineMoments),
+  ]);
+  return [...new Set([...withEvents, ...withMoments].map((row) => row.teamId))].sort();
 }
 
 async function main(): Promise<void> {
@@ -73,7 +73,7 @@ async function main(): Promise<void> {
   if (team && !UUID_RE.test(team)) throw new Error('--team must be a workspace id');
   if (!team && !all) throw new Error('Pass --team <id> or --all');
   const reset = process.argv.includes('--reset');
-  const teamIds = team ? [team] : await teamsWithEvents(db);
+  const teamIds = team ? [team] : await teamsToBackfill(db);
   for (const teamId of teamIds) {
     const report = await backfillTeamTimelineMoments(db, teamId, { reset });
     process.stdout.write(`${JSON.stringify(report)}\n`);

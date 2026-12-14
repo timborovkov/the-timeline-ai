@@ -582,6 +582,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     listEventsForMomentLookup,
     listMomentsPage,
     getMomentsByPublicIds,
+    getMomentByPublicId,
     teamMomentPublicIdsExisting,
     getMoment,
     getMomentForEvent,
@@ -2066,6 +2067,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
 
       listMomentsPage,
       getMomentsByPublicIds,
+      getMomentByPublicId,
       getMoment,
       getMomentForEvent,
       listMomentEvents,
