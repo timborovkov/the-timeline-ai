@@ -536,6 +536,90 @@ describe('materialized timeline moments', () => {
     ).resolves.toEqual({ status: 'stored', title: 'Pilot launch set for Friday' });
     expect(JSON.stringify(chatStructured.mock.calls)).not.toContain('Ada salary');
   });
+  it('drops generated text when a member is redacted to the same length', async () => {
+    const [, second] = await insert([
+      telegram(minutes(0), 'launch plan'),
+      telegram(minutes(1), 'salary 9000'),
+    ]);
+    await drain();
+    const [moment] = await db.select().from(timelineMoments);
+    await db
+      .update(timelineMoments)
+      .set({ aiTitle: 'Launch plan and salary', aiSourceFingerprint: moment?.sourceFingerprint })
+      .where(eq(timelineMoments.id, moment?.id ?? ''));
+
+    await db
+      .update(rawEvents)
+      .set({ contentText: 'redacted###' })
+      .where(eq(rawEvents.id, second ?? ''));
+    await drain();
+
+    const [after] = await db.select().from(timelineMoments);
+    expect(after?.aiTitle).toBeNull();
+  });
+
+  it('drops generated text when a member outside the presented sample is edited', async () => {
+    await insert(
+      Array.from({ length: 250 }, (_, index) =>
+        workflowRun(1000 + index, minutes(index), 'success'),
+      ),
+    );
+    await drain();
+    const [moment] = await db.select().from(timelineMoments);
+    await db
+      .update(timelineMoments)
+      .set({ aiTitle: 'Nightly runs green', aiSourceFingerprint: moment?.sourceFingerprint })
+      .where(eq(timelineMoments.id, moment?.id ?? ''));
+    const [oldest] = await db.select().from(rawEvents).orderBy(rawEvents.occurredAt).limit(1);
+
+    await db
+      .update(rawEvents)
+      .set({ contentText: 'edited at the source' })
+      .where(eq(rawEvents.id, oldest?.id ?? ''));
+    await drain();
+
+    const [after] = await db.select().from(timelineMoments);
+    expect(after?.eventCount).toBe(250);
+    expect(after?.aiTitle).toBeNull();
+  });
+
+  it('discards a headline whose evidence was edited while it was being written', async () => {
+    const [first, second] = await insert([
+      telegram(minutes(0), 'Launch plan for the pilot'),
+      telegram(minutes(1), 'Salary for Ada is 9000'),
+    ]);
+    await drain();
+    const [moment] = await db.select().from(timelineMoments);
+    const chatStructured = vi.fn().mockImplementation(async () => {
+      // The source redacts the message while the model is still answering.
+      await db
+        .update(rawEvents)
+        .set({ contentText: 'Message removed, admin' })
+        .where(eq(rawEvents.id, second ?? ''));
+      await drain();
+      return {
+        object: {
+          title: 'Ada salary agreed',
+          summary: 'Ada will be paid 9000.',
+          topicLabels: [],
+          previewEventIds: [first],
+        },
+        model: 'test-model',
+      };
+    });
+
+    await expect(
+      generateTimelineMomentHeadline(
+        db,
+        { teamId: TEAM, momentId: moment?.id ?? '' },
+        { chatStructured: chatStructured as never },
+      ),
+    ).resolves.toEqual({ status: 'skipped', reason: 'stale' });
+    expect(chatStructured).toHaveBeenCalled();
+    const [after] = await db.select().from(timelineMoments);
+    expect(after?.aiTitle).toBeNull();
+  });
+
   it('keeps a pin when a reset rekeys its session, even if pin cleanup runs mid-reset', async () => {
     // Delivered late: the live session is keyed by the 09:08 message.
     await insert([telegram(minutes(8), 'arrived first')]);

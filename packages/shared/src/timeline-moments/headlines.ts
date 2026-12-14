@@ -195,8 +195,9 @@ export async function generateTimelineMomentHeadline(
     ...(options.chatStructured ? { chatStructured: options.chatStructured } : {}),
   });
   if (generated.status === 'skipped') return { status: 'skipped', reason: generated.reason };
-  // Stamp the fingerprint the headline was written from; a newer event makes it stale.
-  await db
+  // Stamp the fingerprint the headline was written from; evidence that
+  // changed while it was generated leaves the row unmatched and the text unused.
+  const written = await db
     .update(timelineMoments)
     .set({
       aiTitle: generated.suggestion.title,
@@ -213,6 +214,8 @@ export async function generateTimelineMomentHeadline(
         eq(timelineMoments.id, input.momentId),
         eq(timelineMoments.sourceFingerprint, moment.sourceFingerprint),
       ),
-    );
+    )
+    .returning({ id: timelineMoments.id });
+  if (written.length === 0) return { status: 'skipped', reason: 'stale' };
   return { status: 'stored', title: generated.suggestion.title };
 }

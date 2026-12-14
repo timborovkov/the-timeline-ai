@@ -212,7 +212,8 @@ function materializedSourceFingerprint(events: TimelineMomentEvent[]): string {
         .map((event) => [
           event.id,
           new Date(event.occurredAt).toISOString(),
-          event.contentText?.length ?? 0,
+          // The text itself: a same-length redaction is still new evidence.
+          event.contentText ?? '',
         ]),
     ),
   );

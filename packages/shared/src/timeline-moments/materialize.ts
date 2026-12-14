@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   type Db,
   rawEvents,
@@ -27,6 +29,7 @@ import { timelineMomentHeadlineDelayMs } from '#src/timeline-moments/headline-sc
 import {
   parentRawEventId,
   timelineLegacyMomentIds,
+  timelineShortFingerprint,
   type TimelineMomentEvent,
 } from '#src/timeline-moments/index.js';
 import {
@@ -114,12 +117,14 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
   const dirty = new Set<string>();
   /** Moments that lost evidence; generated text may describe what left. */
   const shrunk = new Set<string>();
-  /** Moments whose existing members were requeued, so their content may have been edited. */
+  /** Moments whose existing members changed at the source (not a rebuild replay). */
   const revised = new Set<string>();
+  /** Events queued by a source change rather than a rebuild. */
+  const sourceChanged = new Set<string>();
 
-  function keep(momentId: string): void {
+  function keep(momentId: string, eventId: string): void {
     dirty.add(momentId);
-    revised.add(momentId);
+    if (sourceChanged.has(eventId)) revised.add(momentId);
   }
   /** Where events left each moment for; an emptied moment hands its keys on. */
   const movedTo = new Map<string, Set<string>>();
@@ -332,7 +337,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
     const parent = await parentMoment(event, scopeToken);
     if (parent) {
       if (current?.momentId === parent) {
-        keep(parent);
+        keep(parent, event.id);
         return;
       }
       if (current) await unlink(event.id, current.momentId);
@@ -344,7 +349,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       (await slackRootAssignment(momentEvent)) ?? timelineMomentAssignment(momentEvent, timezone);
     if (assignment.strategy === 'keyed') {
       if (current?.momentKey === assignment.key) {
-        keep(current.momentId);
+        keep(current.momentId, event.id);
         return;
       }
       if (current) await unlink(event.id, current.momentId);
@@ -355,7 +360,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       return;
     }
     if (current?.groupScope === assignment.groupScope) {
-      keep(current.momentId);
+      keep(current.momentId, event.id);
       return;
     }
     if (current) await unlink(event.id, current.momentId);
@@ -461,14 +466,20 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       previousLegacyKeys: moment.legacyKeys,
     });
     if (!presentation) return null;
-    const changed = moment.sourceFingerprint !== presentation.sourceFingerprint;
+    // The fingerprint covers only the presented sample, so a source edit to any
+    // member, sampled or not, gets a fresh one: generated text and in-flight
+    // headline jobs keyed to the old evidence no longer match.
+    const sourceFingerprint = revised.has(momentId)
+      ? timelineShortFingerprint(`${presentation.sourceFingerprint}:${randomUUID()}`)
+      : presentation.sourceFingerprint;
+    const changed = moment.sourceFingerprint !== sourceFingerprint;
     const headlineDelay = timelineMomentHeadlineDelayMs(family);
     await tx
       .update(timelineMoments)
       .set({
         // Generated text read evidence that has since left or changed (withdrawn,
         // deleted, edited, narrowed audience); drop it rather than show a stale summary.
-        ...(shrunk.has(momentId) || (changed && revised.has(momentId))
+        ...(shrunk.has(momentId) || revised.has(momentId)
           ? {
               aiTitle: null,
               aiSummary: null,
@@ -496,7 +507,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
         deterministicTitle: presentation.title,
         deterministicSubtitle: presentation.subtitle,
         deterministicPreview: presentation.preview,
-        sourceFingerprint: presentation.sourceFingerprint,
+        sourceFingerprint,
         metadata: presentation.metadata,
         updatedAt: new Date(),
       })
@@ -506,7 +517,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       : null;
   }
 
-  return { assign, recompute, dirty, shrunk };
+  return { assign, recompute, dirty, shrunk, sourceChanged };
 }
 
 /**
@@ -578,6 +589,9 @@ export async function materializeTeamTimelineMoments(
       // A queued moment lost a hard-deleted member.
       materializer.dirty.add(row.momentId);
       materializer.shrunk.add(row.momentId);
+    }
+    for (const row of batch) {
+      if (row.rawEventId && row.generation > 0) materializer.sourceChanged.add(row.rawEventId);
     }
     for (const event of events) await materializer.assign(event);
     const changed: ChangedTimelineMoment[] = [];
