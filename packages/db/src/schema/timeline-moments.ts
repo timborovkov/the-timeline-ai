@@ -61,6 +61,11 @@ export const timelineMoments = pgTable(
     aiSourceFingerprint: text('ai_source_fingerprint'),
     /** Fingerprint of the member evidence, refreshed with every recompute. */
     sourceFingerprint: text('source_fingerprint').notNull(),
+    /**
+     * Counts source edits to members. Part of the fingerprint, so a rebuild
+     * replay can never restore the fingerprint an older headline was keyed to.
+     */
+    evidenceRevision: integer('evidence_revision').notNull().default(0),
     /** Set when changed evidence needs a generated headline; the worker delivers it. */
     headlineRequestedAt: timestamp('headline_requested_at', { withTimezone: true }),
     metadata: jsonb('metadata').notNull().default({}),

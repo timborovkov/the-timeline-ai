@@ -620,6 +620,52 @@ describe('materialized timeline moments', () => {
     expect(after?.aiTitle).toBeNull();
   });
 
+  it('discards an in-flight headline after a metadata redaction, even across a rebuild replay', async () => {
+    const [first, second] = await insert([
+      telegram(minutes(0), 'Launch plan for the pilot'),
+      telegram(minutes(1), 'Agreed, ship Friday', {
+        sourceMetadata: {
+          tg_chat_id: '-100',
+          tg_chat_title: 'Founders',
+          tg_sender_name: 'Ada Secret',
+        },
+      }),
+    ]);
+    await drain();
+    const [moment] = await db.select().from(timelineMoments);
+    const chatStructured = vi.fn().mockImplementation(async () => {
+      await db
+        .update(rawEvents)
+        .set({
+          sourceMetadata: { tg_chat_id: '-100', tg_chat_title: 'Founders', tg_sender_name: 'Ada' },
+        })
+        .where(eq(rawEvents.id, second ?? ''));
+      await drain();
+      // A routine rebuild replays every event without changing any.
+      await rebuild();
+      return {
+        object: {
+          title: 'Ada Secret agrees to ship Friday',
+          summary: 'Ada Secret agreed to ship the pilot on Friday.',
+          topicLabels: [],
+          previewEventIds: [first],
+        },
+        model: 'test-model',
+      };
+    });
+
+    await expect(
+      generateTimelineMomentHeadline(
+        db,
+        { teamId: TEAM, momentId: moment?.id ?? '' },
+        { chatStructured: chatStructured as never },
+      ),
+    ).resolves.toEqual({ status: 'skipped', reason: 'stale' });
+    expect(chatStructured).toHaveBeenCalled();
+    const [after] = await db.select().from(timelineMoments);
+    expect(after?.aiTitle).toBeNull();
+  });
+
   it('keeps a pin when a reset rekeys its session, even if pin cleanup runs mid-reset', async () => {
     // Delivered late: the live session is keyed by the 09:08 message.
     await insert([telegram(minutes(8), 'arrived first')]);

@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS "timeline_moments" (
   "ai_generated_at" timestamp with time zone,
   "ai_source_fingerprint" text,
   "source_fingerprint" text NOT NULL,
+  "evidence_revision" integer DEFAULT 0 NOT NULL,
   "headline_requested_at" timestamp with time zone,
   "metadata" jsonb DEFAULT '{}'::jsonb NOT NULL,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
