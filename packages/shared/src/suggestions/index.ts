@@ -270,11 +270,7 @@ function reconciliationClusterIdsFromOutputRows(rows: { clusterId: string | null
 }
 
 type ProjectionOutboxAction =
-  | 'create_projection'
-  | 'mark_applied'
-  | 'mark_rejected'
-  | 'mark_failed'
-  | 'mark_superseded';
+  'create_projection' | 'mark_applied' | 'mark_rejected' | 'mark_failed' | 'mark_superseded';
 
 interface SourceRefValidationMetadata {
   ok: true;
