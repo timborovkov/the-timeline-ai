@@ -464,11 +464,13 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       previousLegacyKeys: moment.legacyKeys,
     });
     if (!presentation) return null;
-    // The presented sample cannot show every edit (members outside it, metadata),
-    // so each source edit advances the revision the fingerprint includes.
-    // Generated text and in-flight headline jobs keyed to older evidence then
-    // never match again, even after a rebuild replay.
-    const evidenceRevision = moment.evidenceRevision + (revised.has(momentId) ? 1 : 0);
+    // The presented sample cannot show every change (members outside it,
+    // metadata), so each source edit or lost member advances the revision the
+    // fingerprint includes. Generated text and in-flight headline jobs keyed
+    // to older evidence then never match again, even if the member returns or
+    // a rebuild replays.
+    const evidenceRevision =
+      moment.evidenceRevision + (revised.has(momentId) || shrunk.has(momentId) ? 1 : 0);
     const sourceFingerprint = timelineShortFingerprint(
       `${presentation.sourceFingerprint}:${evidenceRevision}`,
     );
