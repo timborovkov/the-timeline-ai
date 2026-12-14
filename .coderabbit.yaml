@@ -5,9 +5,11 @@ reviews:
   high_level_summary_in_walkthrough: true
   sequence_diagrams: false
   auto_review:
-    # Release PRs target the protected production branch.
+    # Marking ready is a signal for humans; review drafts too.
+    drafts: true
+    # Review release PRs into production and stacked PRs, not only main.
     base_branches:
-      - ^production$
+      - .*
   # CLAUDE.md: never trigger CodeRabbit's fix commands or Finishing Touches.
   finishing_touches:
     unit_tests:
@@ -70,5 +72,3 @@ knowledge_base:
         applyTo: '**/*.tsx,**/*.css'
       - files: docs/testing/README.md
         applyTo: '**/*.test.ts,**/*.test.tsx,e2e/**'
-      - files: docs/security-privacy-trust.md
-        applyTo: 'apps/**,packages/**,integrations/**'
