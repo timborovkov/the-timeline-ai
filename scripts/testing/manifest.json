@@ -2588,6 +2588,9 @@
   "apps/web/src/hooks/use-onboarding-checklist-query.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/hooks/use-timeline-infinite-query.test.tsx": {
+    "group": "dom"
+  },
   "apps/web/scripts/telegram-bot-provision.test.ts": {
     "group": "unit"
   },

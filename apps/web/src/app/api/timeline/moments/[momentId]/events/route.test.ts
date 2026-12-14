@@ -11,7 +11,6 @@ const fakes = vi.hoisted(() => ({
   fakeResolveActiveTeam: vi.fn(),
   fakeWithTeam: vi.fn(),
   fakeRequireMembership: vi.fn(),
-  fakeGetMoment: vi.fn(),
   fakeListMomentEvents: vi.fn(),
   fakeListImpactItems: vi.fn(),
   fakeListArtifactClusters: vi.fn(),
@@ -91,13 +90,11 @@ beforeEach(() => {
   fakes.fakeWithTeam.mockReturnValue({
     requireMembership: fakes.fakeRequireMembership,
     timeline: {
-      getMoment: fakes.fakeGetMoment,
       listMomentEvents: fakes.fakeListMomentEvents,
       listImpactItems: fakes.fakeListImpactItems,
       listArtifactClusters: fakes.fakeListArtifactClusters,
     },
   });
-  fakes.fakeGetMoment.mockResolvedValue({ id: MOMENT_ID, eventCount: 2 });
   fakes.fakeListMomentEvents.mockResolvedValue([rawEvent(1), rawEvent(2)]);
   fakes.fakeListImpactItems.mockResolvedValue({});
   fakes.fakeListArtifactClusters.mockResolvedValue({});
@@ -122,14 +119,15 @@ describe('GET /api/timeline/moments/[momentId]/events', () => {
     expect(fakes.fakeRequireMembership).toHaveBeenCalled();
   });
 
-  it('answers 404 for a moment outside the viewer audience without reading its events', async () => {
-    fakes.fakeGetMoment.mockResolvedValue(null);
+  it('answers 404 for a moment outside the viewer audience without reading event details', async () => {
+    fakes.fakeListMomentEvents.mockResolvedValue(null);
 
     const response = await call();
 
     expect(response.status).toBe(404);
     await expect(response.json()).resolves.toEqual({ error: 'not_found' });
-    expect(fakes.fakeListMomentEvents).not.toHaveBeenCalled();
+    expect(fakes.fakeListImpactItems).not.toHaveBeenCalled();
+    expect(fakes.fakeDbSelect).not.toHaveBeenCalled();
   });
 
   it('answers 404 for a malformed moment id', async () => {
@@ -139,23 +137,35 @@ describe('GET /api/timeline/moments/[momentId]/events', () => {
     expect(fakes.fakeWithTeam).not.toHaveBeenCalled();
   });
 
-  it('returns the bounded event list with only list columns and no shared caching', async () => {
-    fakes.fakeGetMoment.mockResolvedValue({ id: MOMENT_ID, eventCount: 450 });
-
+  it('returns the event list with only list columns and no shared caching', async () => {
     const response = await call();
 
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('private, no-store');
-    expect(fakes.fakeListMomentEvents).toHaveBeenCalledWith(MOMENT_ID, { limit: 200 });
     const body = (await response.json()) as {
       momentId: string;
       truncated: boolean;
       items: Record<string, unknown>[];
     };
     expect(body.momentId).toBe(MOMENT_ID);
-    expect(body.truncated).toBe(true);
+    expect(body.truncated).toBe(false);
     expect(body.items.map((item) => item.id)).toEqual(['event-1', 'event-2']);
     expect(body.items[0]).not.toHaveProperty('embeddingStatus');
     expect(body.items[0]).toMatchObject({ occurredAt: '2026-06-01T10:01:00.000Z' });
+  });
+
+  it('keeps the newest 200 events and marks the list truncated when more exist', async () => {
+    fakes.fakeListMomentEvents.mockResolvedValue(
+      Array.from({ length: 201 }, (_, index) => rawEvent(index)),
+    );
+
+    const response = await call();
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { truncated: boolean; items: { id: string }[] };
+    expect(body.truncated).toBe(true);
+    expect(body.items).toHaveLength(200);
+    expect(body.items[0]?.id).toBe('event-1');
+    expect(body.items.at(-1)?.id).toBe('event-200');
   });
 });

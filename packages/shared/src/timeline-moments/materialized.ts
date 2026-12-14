@@ -24,7 +24,14 @@ export interface MaterializedMomentMetadata {
   prNumber?: number;
   issueNumber?: number;
   prState?: 'open' | 'merged' | 'closed';
-  ci?: { runs: number; passed: number; failed: number; cancelled: number; other: number };
+  ci?: {
+    runs: number;
+    passed: number;
+    failed: number;
+    cancelled: number;
+    other: number;
+    running: number;
+  };
   reviews?: number;
   comments?: number;
   commits?: number;
@@ -87,15 +94,34 @@ function ciConclusion(event: TimelineMomentEvent): 'passed' | 'failed' | 'cancel
   return 'other';
 }
 
-/** One run can have several attempts; its latest attempt decides the outcome. */
+/** Older pollers stored queued and in-progress deliveries too. */
+function ciCompleted(event: TimelineMomentEvent): boolean {
+  const run = github(event);
+  return text(run.status) === 'completed' || text(run.conclusion) !== null;
+}
+
+/**
+ * One run can have several attempts; its latest completed attempt decides the
+ * outcome. A run with no completed delivery is still running, never finished.
+ */
 function ciSummary(events: TimelineMomentEvent[]) {
   const latestByRun = new Map<string, TimelineMomentEvent>();
+  const unfinished = new Set<string>();
   for (const event of newestFirst(events)) {
     if (text(github(event).type) !== 'workflow_run') continue;
     const run = text(meta(event).external_object_id) ?? event.id;
-    if (!latestByRun.has(run)) latestByRun.set(run, event);
+    if (!ciCompleted(event)) unfinished.add(run);
+    else if (!latestByRun.has(run)) latestByRun.set(run, event);
   }
-  const summary = { runs: latestByRun.size, passed: 0, failed: 0, cancelled: 0, other: 0 };
+  for (const run of latestByRun.keys()) unfinished.delete(run);
+  const summary = {
+    runs: latestByRun.size + unfinished.size,
+    passed: 0,
+    failed: 0,
+    cancelled: 0,
+    other: 0,
+    running: unfinished.size,
+  };
   for (const event of latestByRun.values()) summary[ciConclusion(event)] += 1;
   return { summary, latest: [...latestByRun.values()] };
 }
@@ -106,6 +132,7 @@ function ciOutcomeText(summary: NonNullable<MaterializedMomentMetadata['ci']>): 
     summary.failed ? `${String(summary.failed)} failed` : null,
     summary.cancelled ? `${String(summary.cancelled)} cancelled` : null,
     summary.other ? `${String(summary.other)} other` : null,
+    summary.running ? `${String(summary.running)} in progress` : null,
   ]
     .filter(Boolean)
     .join(', ');
@@ -114,6 +141,11 @@ function ciOutcomeText(summary: NonNullable<MaterializedMomentMetadata['ci']>): 
 function ciTitle(events: TimelineMomentEvent[], repo: string) {
   const { summary, latest } = ciSummary(events);
   const only = latest[0];
+  if (summary.runs === 1 && summary.running === 1) {
+    const first = events.find((event) => text(github(event).type) === 'workflow_run');
+    const name = (first && workflowNameFromContent(first)) ?? 'Workflow';
+    return { title: `${name} started on ${repo}`, summary };
+  }
   if (summary.runs === 1 && only) {
     const name = workflowNameFromContent(only) ?? 'Workflow';
     const state = ciConclusion(only);

@@ -3,6 +3,7 @@ import { UUID_RE } from '@timeline/shared/identifiers';
 import { withTeam } from '@timeline/shared/team-scope';
 import type { TimelineMomentHeader } from '@timeline/shared/timeline-moments/header';
 import { inArray } from 'drizzle-orm';
+import { X } from 'lucide-react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import type { ComponentProps } from 'react';
@@ -382,14 +383,24 @@ function TimelineFilterPanel({
                   value: upcomingActive
                     ? `Upcoming · ${String(TIMELINE_UPCOMING_DAYS)} days`
                     : 'On',
-                  href: timelineHref(baseParams, {
-                    author: null,
-                    from: null,
-                    to: null,
-                    source: null,
-                    origin: null,
-                    impact: null,
-                  }),
+                  // The server's baseParams miss a client-side switch to All events.
+                  clear: (
+                    <TimelineModeLink
+                      href={timelineHref(baseParams, {
+                        author: null,
+                        from: null,
+                        to: null,
+                        source: null,
+                        origin: null,
+                        impact: null,
+                      })}
+                      scroll={false}
+                      aria-label="Remove timeline filters"
+                      className="inline-flex size-6 items-center justify-center rounded-sm hover:bg-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
+                    >
+                      <X aria-hidden="true" className="size-3" />
+                    </TimelineModeLink>
+                  ),
                 },
               ]
             : []

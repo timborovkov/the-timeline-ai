@@ -32,11 +32,14 @@ export async function GET(_req: Request, { params }: Props): Promise<Response> {
 
   const scope = withTeam(db, active.teamId, session.user.id);
   await scope.requireMembership();
-  const moment = await scope.timeline.getMoment(momentId);
-  // A moment outside the viewer's audience reads as missing, never as forbidden.
-  if (!moment) return Response.json({ error: 'not_found' }, { status: 404 });
-  const rows = await scope.timeline.listMomentEvents(momentId, { limit: MOMENT_EVENT_LIMIT });
-  if (!rows) return Response.json({ error: 'not_found' }, { status: 404 });
+  // The member read checks the moment's audience itself and stays available
+  // while a pending change holds the header back. A moment outside the
+  // viewer's audience reads as missing, never as forbidden.
+  const read = await scope.timeline.listMomentEvents(momentId, { limit: MOMENT_EVENT_LIMIT + 1 });
+  if (!read) return Response.json({ error: 'not_found' }, { status: 404 });
+  // Oldest first: an extra row means older events were left out.
+  const truncated = read.length > MOMENT_EVENT_LIMIT;
+  const rows = truncated ? read.slice(read.length - MOMENT_EVENT_LIMIT) : read;
 
   const items = rows.map((row) =>
     serializeTimelineEvent({
@@ -74,7 +77,7 @@ export async function GET(_req: Request, { params }: Props): Promise<Response> {
   const payload: TimelineMomentEventsPayload = {
     momentId,
     items,
-    truncated: moment.eventCount > items.length,
+    truncated,
     authors: Object.fromEntries(authorRows.map((row) => [row.id, row])),
     audioUrls,
     impactItems,

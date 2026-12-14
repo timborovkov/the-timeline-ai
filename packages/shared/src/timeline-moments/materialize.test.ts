@@ -2,6 +2,7 @@
 import {
   type Db,
   rawEvents,
+  timelineMomentEvents,
   timelineMomentRefreshQueue,
   timelineMoments,
   userPins,
@@ -16,6 +17,7 @@ import { createResettablePGliteTestDb, type ResettablePGliteTestDb } from '#src/
 import { generateTimelineMomentHeadline } from '#src/timeline-moments/headlines.js';
 import { timelineLegacyMomentIds } from '#src/timeline-moments/index.js';
 import {
+  listTeamsWithInterruptedTimelineMomentReset,
   materializeTeamTimelineMoments,
   queueTeamTimelineMomentRebuild,
   resetTeamTimelineMoments,
@@ -288,6 +290,34 @@ describe('materialized timeline moments', () => {
     expect((await moments())[0]?.deterministicTitle).toBe('Nightly E2E passed on acme/app');
   });
 
+  it('never calls a run finished from an in-progress delivery an older poller stored', async () => {
+    const running = (id: number, at: Date): EventInput => ({
+      ...workflowRun(id, at, 'in_progress'),
+      sourceMetadata: {
+        provider: 'github',
+        event_type: 'workflow_run.in_progress',
+        external_object_id: `acme/app#workflow_run:${String(id)}`,
+        github: {
+          type: 'workflow_run',
+          repo: 'acme/app',
+          workflow_name: id === 1 ? 'Nightly E2E' : 'CI',
+          status: 'in_progress',
+          conclusion: null,
+        },
+      },
+    });
+    await insert([running(1, minutes(0))]);
+    await drain();
+    expect((await moments())[0]?.deterministicTitle).toBe('Nightly E2E started on acme/app');
+
+    // The completed delivery decides the run; a second unfinished run stays apart.
+    await insert([workflowRun(1, minutes(5), 'success'), running(2, minutes(6))]);
+    await drain();
+    expect((await moments())[0]?.deterministicTitle).toBe(
+      'CI on acme/app: 1 passed, 1 in progress',
+    );
+  });
+
   it('never merges a private message into a team moment, even for an owner', async () => {
     await insert([
       telegram(minutes(0), 'team message'),
@@ -396,6 +426,35 @@ describe('materialized timeline moments', () => {
     expect(await counts()).toEqual(expected);
   });
 
+  it("brings a Slack root's attachment along when the root joins its thread", async () => {
+    const rootTs = (base / 1000).toFixed(6);
+    const slack = (at: Date, meta: Record<string, unknown>): EventInput => ({
+      source: 'slack',
+      occurredAt: at,
+      contentText: 'slack message',
+      sourceMetadata: { slack_channel_id: 'C1', slack_channel_name: 'eng', ...meta },
+    });
+    const [root] = await insert([slack(minutes(0), { slack_message_ts: rootTs })]);
+    const [audio] = await insert([
+      {
+        ...slack(minutes(0), { slack_attachment_kind: 'audio', slack_parent_raw_event_id: root }),
+        contentText: null,
+      },
+    ]);
+    await drain();
+    expect((await moments()).map((row) => row.eventCount)).toEqual([2]);
+
+    await insert([slack(minutes(5), { slack_message_ts: '3.0', slack_thread_ts: rootTs })]);
+    await drain();
+    const links = await db
+      .select({ rawEventId: timelineMomentEvents.rawEventId, key: timelineMoments.momentKey })
+      .from(timelineMomentEvents)
+      .innerJoin(timelineMoments, eq(timelineMoments.id, timelineMomentEvents.momentId));
+    const keyOf = (id: string | undefined) => links.find((link) => link.rawEventId === id)?.key;
+    expect(keyOf(root)).toMatch(/^slack:thread:/);
+    expect(keyOf(audio)).toBe(keyOf(root));
+  });
+
   it('splits a channel session when its middle message moves into a thread', async () => {
     const rootTs = ((base + 8 * 60_000) / 1000).toFixed(6);
     const slack = (at: Date, meta: Record<string, unknown>): EventInput => ({
@@ -438,7 +497,9 @@ describe('materialized timeline moments', () => {
       CREATE TRIGGER test_edit_during_drain AFTER INSERT ON timeline_moment_events
       FOR EACH ROW EXECUTE FUNCTION test_edit_during_drain()`);
     try {
-      await materializeTeamTimelineMoments(db, TEAM, { wait: true });
+      const result = await materializeTeamTimelineMoments(db, TEAM, { wait: true });
+      // A backfill stops draining when nothing remains, so the survivor must count.
+      expect(result.remaining).toBe(true);
     } finally {
       await db.execute(sql`DROP TRIGGER test_edit_during_drain ON timeline_moment_events`);
       await db.execute(sql`DROP FUNCTION test_edit_during_drain()`);
@@ -476,6 +537,9 @@ describe('materialized timeline moments', () => {
       .where(eq(rawEvents.id, second ?? ''));
     // getMoment does not drain: the withdrawn message must not stay readable through the header.
     await expect(timeline.getMoment(moment?.id ?? '')).resolves.toBeNull();
+    // An already-shown row still expands to the members this viewer can read.
+    const members = await timeline.listMomentEvents(moment?.id ?? '');
+    expect(members?.map((event) => event.contentText)).toEqual(['launch plan']);
 
     await drain();
     const [after] = await moments(OWNER);
@@ -791,6 +855,23 @@ describe('materialized timeline moments', () => {
     expect(chatStructured).not.toHaveBeenCalled();
   });
 
+  it('spends no model call on one short chat message, even with a weak title', async () => {
+    await insert([telegram(minutes(0), 'Activity tomorrow')]);
+    await drain();
+    const [moment] = await db.select().from(timelineMoments);
+    expect(moment?.deterministicTitle).toMatch(/activity/i);
+    const chatStructured = vi.fn();
+
+    await expect(
+      generateTimelineMomentHeadline(
+        db,
+        { teamId: TEAM, momentId: moment?.id ?? '' },
+        { chatStructured: chatStructured as never },
+      ),
+    ).resolves.toEqual({ status: 'skipped', reason: 'not_eligible' });
+    expect(chatStructured).not.toHaveBeenCalled();
+  });
+
   it('keeps a pin when a reset rekeys its session, even if pin cleanup runs mid-reset', async () => {
     // Delivered late: the live session is keyed by the 09:08 message.
     await insert([telegram(minutes(8), 'arrived first')]);
@@ -833,9 +914,12 @@ describe('materialized timeline moments', () => {
     // The first run stops after rebuilding, before handing ids on.
     await resetTeamTimelineMoments(db, TEAM);
     await rebuild();
+    // A rerun across all workspaces must still find this one.
+    expect(await listTeamsWithInterruptedTimelineMomentReset(db)).toEqual([TEAM]);
     await resetTeamTimelineMoments(db, TEAM);
     await rebuild();
     await restoreTimelineMomentAliases(db, TEAM);
+    expect(await listTeamsWithInterruptedTimelineMomentReset(db)).toEqual([]);
 
     const [rebuilt] = await db.select().from(timelineMoments);
     expect(`moment:${rebuilt?.momentKey ?? ''}`).not.toBe(saved);

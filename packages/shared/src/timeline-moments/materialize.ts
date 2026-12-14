@@ -320,7 +320,31 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
     for (const root of candidates) {
       if (slackThreadRootKey(toMomentEvent(root), timezone) !== threadKey) continue;
       const link = await currentLink(root.id);
-      if (link?.momentKey !== threadKey) await assign(root);
+      if (link?.momentKey === threadKey) continue;
+      await assign(root);
+      if (link) await followParent(root.id, link.momentId);
+    }
+  }
+
+  /**
+   * Reassigns the children a parent left behind in `fromMomentId`, such as a
+   * Slack audio attachment. Each child rejoins its parent only when their
+   * audiences match; otherwise it keeps its own moment.
+   */
+  async function followParent(parentId: string, fromMomentId: string): Promise<void> {
+    const members = await tx
+      .select({ event: rawEvents })
+      .from(timelineMomentEvents)
+      .innerJoin(rawEvents, eq(rawEvents.id, timelineMomentEvents.rawEventId))
+      .where(
+        and(
+          eq(timelineMomentEvents.teamId, teamId),
+          eq(timelineMomentEvents.momentId, fromMomentId),
+          eq(rawEvents.teamId, teamId),
+        ),
+      );
+    for (const { event } of members) {
+      if (parentRawEventId(toMomentEvent(event)) === parentId) await assign(event);
     }
   }
 
@@ -676,7 +700,22 @@ export async function materializeTeamTimelineMoments(
           SELECT * FROM unnest(${sql.param(batch.map((row) => row.id))}::uuid[], ${sql.param(batch.map((row) => row.generation))}::int[])
         )`,
     );
-    return { locked: true, processed: batch.length, remaining: queued.length > limit, changed };
+    // A change that landed mid-drain survived the acknowledgement above.
+    const remaining =
+      queued.length > limit ||
+      (
+        await tx
+          .select({ id: timelineMomentRefreshQueue.id })
+          .from(timelineMomentRefreshQueue)
+          .where(
+            and(
+              eq(timelineMomentRefreshQueue.teamId, teamId),
+              gte(timelineMomentRefreshQueue.generation, 0),
+            ),
+          )
+          .limit(1)
+      ).length > 0;
+    return { locked: true, processed: batch.length, remaining, changed };
   });
 }
 
@@ -692,6 +731,15 @@ export async function listTeamsWithPendingTimelineMoments(db: Db, limit = 25): P
     .groupBy(timelineMomentRefreshQueue.teamId)
     .orderBy(asc(min(timelineMomentRefreshQueue.queuedAt)))
     .limit(limit);
+  return rows.map((row) => row.teamId);
+}
+
+/** Teams whose reset was interrupted before its saved ids were restored. */
+export async function listTeamsWithInterruptedTimelineMomentReset(db: Db): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ teamId: timelineMomentRefreshQueue.teamId })
+    .from(timelineMomentRefreshQueue)
+    .where(eq(timelineMomentRefreshQueue.generation, RESET_MARKER_GENERATION));
   return rows.map((row) => row.teamId);
 }
 

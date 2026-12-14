@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { closeDb, getDb, rawEvents, timelineMoments, type Db } from '@timeline/db';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import {
+  listTeamsWithInterruptedTimelineMomentReset,
   materializeTeamTimelineMoments,
   queueTeamTimelineMomentRebuild,
   resetTeamTimelineMoments,
@@ -57,13 +58,19 @@ export async function backfillTeamTimelineMoments(
   return { teamId, queued, processed };
 }
 
-/** Workspaces with events, plus those whose moments outlived every event (a reset clears them). */
+/**
+ * Workspaces with events, those whose moments outlived every event (a reset
+ * clears them), and those whose reset stopped after clearing them.
+ */
 async function teamsToBackfill(db: Db): Promise<string[]> {
-  const [withEvents, withMoments] = await Promise.all([
+  const [withEvents, withMoments, interrupted] = await Promise.all([
     db.selectDistinct({ teamId: rawEvents.teamId }).from(rawEvents),
     db.selectDistinct({ teamId: timelineMoments.teamId }).from(timelineMoments),
+    listTeamsWithInterruptedTimelineMomentReset(db),
   ]);
-  return [...new Set([...withEvents, ...withMoments].map((row) => row.teamId))].sort();
+  return [
+    ...new Set([...[...withEvents, ...withMoments].map((row) => row.teamId), ...interrupted]),
+  ].sort();
 }
 
 async function main(): Promise<void> {

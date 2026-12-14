@@ -80,8 +80,19 @@ export function useTimelineInfiniteQuery(
   );
   // The server page belongs to the filters it was rendered for. A client-side
   // view switch keeps that page, so it must never seed or replace another key.
-  const [seed, setSeed] = useState(() => ({ page: initialPage, key: queryKey, at: Date.now() }));
-  if (seed.page !== initialPage) setSeed({ page: initialPage, key: queryKey, at: Date.now() });
+  // The page names its own mode: after Back or Forward the client toggle can
+  // disagree with the page the server sent for that address.
+  const seedKey = (page: TimelinePage) =>
+    page.mode && page.mode !== (stableFilters.mode ?? 'moments')
+      ? queryKeys.timeline({ ...stableFilters, mode: page.mode }, options.timezone)
+      : queryKey;
+  const [seed, setSeed] = useState(() => ({
+    page: initialPage,
+    key: seedKey(initialPage),
+    at: Date.now(),
+  }));
+  if (seed.page !== initialPage)
+    setSeed({ page: initialPage, key: seedKey(initialPage), at: Date.now() });
   const seedsThisKey = hashKey(queryKey) === hashKey(seed.key);
   const firstSeed = useRef(seed);
   useEffect(() => {

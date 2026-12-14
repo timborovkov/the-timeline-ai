@@ -217,9 +217,16 @@ export async function generateTimelineMomentHeadline(
         title: moment.deterministicTitle,
         preview: moment.deterministicPreview,
       };
-      if (!timelineMomentPresentationEligibility(presented).eligible) {
-        return skipped('not_eligible');
-      }
+      const eligibility = timelineMomentPresentationEligibility(presented);
+      // A chat earns a headline from its evidence alone; a weak title does not
+      // make one short message worth a model call.
+      const chat = presented.rawEvents.some(
+        (event) => event.source === 'telegram' || event.source === 'slack',
+      );
+      const chatEvidence = eligibility.reasons.some(
+        (reason) => reason === 'multi_message_chat' || reason === 'long_chat_message',
+      );
+      if (!eligibility.eligible || (chat && !chatEvidence)) return skipped('not_eligible');
       return { status: 'ready', moment, presented } as const;
     },
     { isolationLevel: 'repeatable read', accessMode: 'read only' },

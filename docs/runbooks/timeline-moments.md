@@ -54,9 +54,23 @@ When rolling forward again:
    triggers were gone were never queued, so stored headers and generated
    headlines may describe withdrawn evidence; a plain backfill does not clear
    them, and a reset rebuilds every moment.
-3. Put back the held pins and drop the copy. Pins removed on purpose during
-   the rollback come back too.
+3. Put back the held pins. Pins removed on purpose during the rollback come
+   back too. Pins for deleted users, or for workspaces that are now disabled
+   or deleted, would fail the whole insert, so restore only the rest:
 
-       INSERT INTO user_pins SELECT * FROM timeline_moment_pin_hold
+       INSERT INTO user_pins SELECT h.* FROM timeline_moment_pin_hold h
+         JOIN users u ON u.id = h.user_id
+         JOIN teams t ON t.id = h.team_id
+         WHERE t.disabled_at IS NULL AND t.deletion_started_at IS NULL
+           AND t.deleted_at IS NULL
          ON CONFLICT DO NOTHING;
+
+4. List the held pins that were not restored. Drop the copy once each one is
+   accounted for; a workspace that is re-enabled later needs the insert again.
+
+       SELECT h.team_id, count(*) FROM timeline_moment_pin_hold h
+         WHERE NOT EXISTS (SELECT 1 FROM user_pins p
+           WHERE p.team_id = h.team_id AND p.user_id = h.user_id
+             AND p.target_kind = h.target_kind AND p.target_key = h.target_key)
+         GROUP BY h.team_id;
        DROP TABLE timeline_moment_pin_hold;
