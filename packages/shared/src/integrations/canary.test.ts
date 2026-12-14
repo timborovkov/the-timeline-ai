@@ -50,7 +50,7 @@ describe('OpenRouter authenticated ZDR model canaries', () => {
     expect(targets).toEqual([
       {
         kind: 'structured',
-        modelId: 'deepseek/deepseek-v4.1-flash-1017',
+        modelId: 'deepseek/deepseek-v4.1-flash',
         roles: ['extraction', 'agent', 'summarization', 'taskCategorization'],
       },
       {
@@ -219,17 +219,17 @@ describe('inspectOpenRouterZdrRegistry', () => {
       inspectOpenRouterZdrRegistry(
         {
           data: [
-            { model_id: 'deepseek/deepseek-v4.1-flash-1017', provider_name: 'Provider A' },
+            { model_id: 'deepseek/deepseek-v4.1-flash', provider_name: 'Provider A' },
             { model_id: 'google/gemini-3.8-flash', provider_name: 'Provider B' },
-            { model_id: 'deepseek/deepseek-v4.1-flash-1017', provider_name: 'Provider C' },
+            { model_id: 'deepseek/deepseek-v4.1-flash', provider_name: 'Provider C' },
           ],
         },
-        ['deepseek/deepseek-v4.1-flash-1017', 'google/gemini-3.8-flash'],
+        ['deepseek/deepseek-v4.1-flash', 'google/gemini-3.8-flash'],
       ),
     ).toEqual({
       ok: true,
       models: [
-        { endpointCount: 2, modelId: 'deepseek/deepseek-v4.1-flash-1017' },
+        { endpointCount: 2, modelId: 'deepseek/deepseek-v4.1-flash' },
         { endpointCount: 1, modelId: 'google/gemini-3.8-flash' },
       ],
     });
@@ -239,10 +239,10 @@ describe('inspectOpenRouterZdrRegistry', () => {
     expect(
       inspectOpenRouterZdrRegistry(
         {
-          data: [{ model_id: 'deepseek/deepseek-v4.1-flash-1017', provider_name: 'Provider A' }],
+          data: [{ model_id: 'deepseek/deepseek-v4.1-flash', provider_name: 'Provider A' }],
         },
         [
-          'deepseek/deepseek-v4.1-flash-1017',
+          'deepseek/deepseek-v4.1-flash',
           'google/gemini-3.8-flash',
           'openai/text-embedding-3-small',
         ],
@@ -276,7 +276,7 @@ describe('inspectOpenRouterZdrRegistry', () => {
       detail: 'ZDR registry response.data[0].model_id is not a non-empty string',
     },
   ])('rejects a malformed registry payload: $detail', ({ payload, detail }) => {
-    expect(inspectOpenRouterZdrRegistry(payload, ['deepseek/deepseek-v4.1-flash-1017'])).toEqual({
+    expect(inspectOpenRouterZdrRegistry(payload, ['deepseek/deepseek-v4.1-flash'])).toEqual({
       ok: false,
       reason: 'invalid_response',
       detail,

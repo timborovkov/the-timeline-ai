@@ -20,14 +20,14 @@ function uniqueModelsByPrivacyMode(privacyMode: ModelPrivacyMode): TimelineModel
 describe('TIMELINE_MODELS', () => {
   it('matches OpenRouter metadata for OSS chat-capable roles', () => {
     expect(TIMELINE_MODELS.extraction).toMatchObject({
-      id: 'deepseek/deepseek-v4.1-flash-1017',
+      id: 'deepseek/deepseek-v4.1-flash',
       provider: 'openrouter',
       privacyMode: 'zdr_required',
       contextWindowTokens: 1_048_576,
       capabilities: ['chat', 'structured', 'tools'],
     });
     expect(TIMELINE_MODELS.agent).toMatchObject({
-      id: 'deepseek/deepseek-v4.1-flash-1017',
+      id: 'deepseek/deepseek-v4.1-flash',
       provider: 'openrouter',
       privacyMode: 'zdr_required',
       contextWindowTokens: 1_048_576,
@@ -41,14 +41,14 @@ describe('TIMELINE_MODELS', () => {
       capabilities: ['chat', 'structured', 'tools'],
     });
     expect(TIMELINE_MODELS.summarization).toMatchObject({
-      id: 'deepseek/deepseek-v4.1-flash-1017',
+      id: 'deepseek/deepseek-v4.1-flash',
       provider: 'openrouter',
       privacyMode: 'zdr_required',
       contextWindowTokens: 1_048_576,
       capabilities: ['chat', 'structured', 'tools'],
     });
     expect(TIMELINE_MODELS.taskCategorization).toMatchObject({
-      id: 'deepseek/deepseek-v4.1-flash-1017',
+      id: 'deepseek/deepseek-v4.1-flash',
       provider: 'openrouter',
       privacyMode: 'zdr_required',
       contextWindowTokens: 1_048_576,
@@ -95,7 +95,7 @@ describe('TIMELINE_MODELS', () => {
   });
 
   it('classifies every code-owned role under the current privacy policy', () => {
-    expect(TIMELINE_AI_PRIVACY_POLICY_VERSION).toBe('2026-08-21.1');
+    expect(TIMELINE_AI_PRIVACY_POLICY_VERSION).toBe('2026-12-14.1');
     expect(timelineModelEntries()).toHaveLength(Object.keys(TIMELINE_MODELS).length);
     expect(uniqueModelsByPrivacyMode('retained_no_training_exception')).toEqual([
       TIMELINE_MODELS.transcription,
