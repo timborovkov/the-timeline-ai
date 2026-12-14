@@ -22,6 +22,7 @@ import {
 import { timelineLegacyMomentIds } from '#src/timeline-moments/index.js';
 import {
   listTeamsWithInterruptedTimelineMomentReset,
+  listTeamsWithPendingTimelineMoments,
   materializeTeamTimelineMoments,
   queueTeamTimelineMomentRebuild,
   resetTeamTimelineMoments,
@@ -931,6 +932,29 @@ describe('materialized timeline moments', () => {
     expect(rebuilt?.legacyKeys).toContain(saved);
   });
 
+  it('keeps a saved id when a second reset starts before the first one finishes', async () => {
+    await insert([telegram(minutes(8), 'arrived first')]);
+    await drain();
+    await insert([telegram(minutes(0), 'sent first, delivered late')]);
+    await drain();
+    const [live] = await db.select().from(timelineMoments);
+    const saved = `moment:${live?.momentKey ?? ''}`;
+
+    const first = await resetTeamTimelineMoments(db, TEAM);
+    await rebuild();
+    // A workspace retry starts while the all-workspace run is about to finish.
+    const second = await resetTeamTimelineMoments(db, TEAM);
+    await expect(restoreTimelineMomentAliases(db, TEAM, first)).resolves.toBeNull();
+    expect(await listTeamsWithInterruptedTimelineMomentReset(db)).toEqual([TEAM]);
+    await rebuild();
+    await restoreTimelineMomentAliases(db, TEAM, second);
+
+    const [rebuilt] = await db.select().from(timelineMoments);
+    expect(`moment:${rebuilt?.momentKey ?? ''}`).not.toBe(saved);
+    expect(rebuilt?.legacyKeys).toContain(saved);
+    expect(await listTeamsWithInterruptedTimelineMomentReset(db)).toEqual([]);
+  });
+
   it('keeps walking a rebuild when the event a page ended on is deleted', async () => {
     const [first, second, third] = await insert([
       telegram(minutes(0), 'one'),
@@ -995,6 +1019,42 @@ describe('materialized timeline moments', () => {
     expect((await listDueTimelineMomentHeadlines(db, later)).map((due) => due.momentId)).toEqual([
       moment?.id,
     ]);
+  });
+
+  it('leaves a disabled workspace queued until it is active again', async () => {
+    await insert([telegram(minutes(0), 'launch plan'), telegram(minutes(1), 'ship Friday')]);
+    await drain();
+    await insert([telegram(minutes(2), 'one more thing')]);
+    const later = { now: new Date(Date.now() + 24 * 60 * 60 * 1000) };
+    await db.execute(sql`UPDATE teams SET disabled_at = now() WHERE id = ${TEAM}`);
+
+    expect(await listTeamsWithPendingTimelineMoments(db)).toEqual([]);
+    expect(await listDueTimelineMomentHeadlines(db, later)).toEqual([]);
+
+    await db.execute(sql`UPDATE teams SET disabled_at = NULL WHERE id = ${TEAM}`);
+    expect(await listTeamsWithPendingTimelineMoments(db)).toEqual([TEAM]);
+    expect(await listDueTimelineMomentHeadlines(db, later)).toHaveLength(1);
+  });
+
+  it('leaves a headline to the newer request while the conversation is still going', async () => {
+    await insert([telegram(minutes(0), 'launch plan'), telegram(minutes(1), 'ship Friday')]);
+    await drain();
+    const [moment] = await db.select().from(timelineMoments);
+    const chatStructured = vi.fn();
+
+    // This job was queued for a request made before the latest messages arrived.
+    await expect(
+      generateTimelineMomentHeadline(
+        db,
+        {
+          teamId: TEAM,
+          momentId: moment?.id ?? '',
+          requestedAt: new Date(Date.now() - 86_400_000),
+        },
+        { chatStructured: chatStructured as never },
+      ),
+    ).resolves.toEqual({ status: 'skipped', reason: 'not_due' });
+    expect(chatStructured).not.toHaveBeenCalled();
   });
 
   it('keeps every old id when one batch adds more members than presentation reads', async () => {

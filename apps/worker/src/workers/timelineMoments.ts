@@ -41,7 +41,11 @@ export async function drainTimelineMoments(deps: TimelineMomentsWorkerDeps) {
   for (const request of await listDueTimelineMomentHeadlines(deps.db)) {
     try {
       const job = await enqueueHeadline(
-        { teamId: request.teamId, momentId: request.momentId },
+        {
+          teamId: request.teamId,
+          momentId: request.momentId,
+          requestedAt: request.requestedAt.toISOString(),
+        },
         { delayMs: 0 },
       );
       // A headline already running read older evidence; ask again next tick.
@@ -76,6 +80,7 @@ export function startTimelineMomentsWorker(
         : generateTimelineMomentHeadline(deps.db, {
             teamId: job.data.teamId,
             momentId: job.data.momentId,
+            ...(job.data.requestedAt ? { requestedAt: new Date(job.data.requestedAt) } : {}),
           }),
   });
 }

@@ -21,6 +21,7 @@ import {
   type SQLWrapper,
 } from 'drizzle-orm';
 
+import { activeWorkspaceCondition } from '#src/platform-admin/runtime.js';
 import {
   momentVisibilityScope,
   visibilityScopeToken,
@@ -74,6 +75,8 @@ export async function listDueTimelineMomentHeadlines(
           OR ${timelineMoments.headlineRequestedAt} <= ${conversationDue.toISOString()}::timestamptz)`,
         // Requests wait out a reset and are delivered once it completes.
         not(resetPending(timelineMoments.teamId)),
+        // A paused workspace keeps its requests until it is active again.
+        activeWorkspaceCondition(timelineMoments.teamId),
       ),
     )
     .orderBy(asc(timelineMoments.headlineRequestedAt))
@@ -120,7 +123,7 @@ function resetPending(teamId: SQLWrapper) {
  */
 export async function generateTimelineMomentHeadline(
   db: Db,
-  input: { teamId: string; momentId: string },
+  input: { teamId: string; momentId: string; requestedAt?: Date },
   options: Pick<GenerateTimelineMomentPresentationOptions, 'chatStructured' | 'model'> = {},
 ): Promise<TimelineMomentHeadlineResult> {
   // The header, its members and the refresh queue are read from one snapshot,
@@ -154,8 +157,18 @@ export async function generateTimelineMomentHeadline(
       }
       const family =
         (moment.metadata as { family?: TimelineMomentFamily } | null)?.family ?? 'other';
-      if (timelineMomentHeadlineDelayMs(family) === null) {
-        return skipped('deterministic');
+      const delay = timelineMomentHeadlineDelayMs(family);
+      if (delay === null) return skipped('deterministic');
+      // Evidence that arrived after this job was queued asked again; that
+      // request runs once the conversation has been quiet long enough.
+      const newer = moment.headlineRequestedAt;
+      if (
+        input.requestedAt &&
+        newer &&
+        newer > input.requestedAt &&
+        newer.getTime() > Date.now() - delay
+      ) {
+        return skipped('not_due');
       }
 
       const rows = await tx

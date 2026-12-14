@@ -11,7 +11,7 @@ import {
 import { DEFAULT_WORKSPACE_TIMEZONE } from '@timeline/db/contracts/workspace-time';
 import { and, asc, count, desc, eq, gte, inArray, lte, max, min, sql } from 'drizzle-orm';
 
-import { operatorContext } from '#src/platform-admin/runtime.js';
+import { activeWorkspaceCondition, operatorContext } from '#src/platform-admin/runtime.js';
 import {
   chatSessionKey,
   chooseChatSession,
@@ -739,7 +739,13 @@ export async function listTeamsWithPendingTimelineMoments(db: Db, limit = 25): P
       oldest: min(timelineMomentRefreshQueue.queuedAt),
     })
     .from(timelineMomentRefreshQueue)
-    .where(gte(timelineMomentRefreshQueue.generation, 0))
+    .where(
+      and(
+        gte(timelineMomentRefreshQueue.generation, 0),
+        // Disabled, suspended or deleting workspaces keep their queue untouched.
+        activeWorkspaceCondition(timelineMomentRefreshQueue.teamId),
+      ),
+    )
     .groupBy(timelineMomentRefreshQueue.teamId)
     .orderBy(asc(min(timelineMomentRefreshQueue.queuedAt)))
     .limit(limit);
@@ -811,10 +817,11 @@ async function lockTeamMoments(tx: Executor, teamId: string): Promise<void> {
  * Drops a team's projection; the next rebuild recreates it from `raw_events`.
  * The ids the dropped moments answered to are stored per event for
  * `restoreTimelineMomentAliases` once the rebuild has drained. Rerunning an
- * interrupted reset keeps the ids an earlier run stored.
+ * interrupted reset keeps the ids an earlier run stored. Returns this run's
+ * reset marker; a later reset replaces it, so only the latest run finishes.
  */
-export async function resetTeamTimelineMoments(db: Db, teamId: string): Promise<void> {
-  await db.transaction(async (tx) => {
+export async function resetTeamTimelineMoments(db: Db, teamId: string): Promise<string> {
+  return db.transaction(async (tx) => {
     await lockTeamMoments(tx, teamId);
     await tx.execute(sql`
       INSERT INTO ${timelineMomentResetAliases} (team_id, raw_event_id, keys)
@@ -828,22 +835,52 @@ export async function resetTeamTimelineMoments(db: Db, teamId: string): Promise<
       )
     `);
     await tx
+      .delete(timelineMomentRefreshQueue)
+      .where(
+        and(
+          eq(timelineMomentRefreshQueue.teamId, teamId),
+          eq(timelineMomentRefreshQueue.generation, RESET_MARKER_GENERATION),
+        ),
+      );
+    const [marker] = await tx
       .insert(timelineMomentRefreshQueue)
-      .values({ teamId, generation: RESET_MARKER_GENERATION });
+      .values({ teamId, generation: RESET_MARKER_GENERATION })
+      .returning({ id: timelineMomentRefreshQueue.id });
     await tx.delete(timelineMoments).where(eq(timelineMoments.teamId, teamId));
+    if (!marker) throw new Error('reset marker was not stored');
+    return marker.id;
   });
 }
 
 /**
  * Gives each rebuilt moment the ids of every dropped moment it took events
  * from, so pins and links saved before a reset keep resolving, then ends the
- * reset.
+ * reset. Given the marker its reset returned, it returns null and changes
+ * nothing once a later reset has replaced that marker: the later run's rows
+ * may not be rebuilt yet, and it finishes the reset itself.
  */
-export async function restoreTimelineMomentAliases(db: Db, teamId: string): Promise<number> {
+export async function restoreTimelineMomentAliases(
+  db: Db,
+  teamId: string,
+  marker?: string,
+): Promise<number | null> {
   return db.transaction(async (tx) => {
     // Drains rewrite legacy keys from what they read; holding their lock keeps
     // one from overwriting or absorbing a moment mid-restore.
     await lockTeamMoments(tx, teamId);
+    if (marker) {
+      const [current] = await tx
+        .select({ id: timelineMomentRefreshQueue.id })
+        .from(timelineMomentRefreshQueue)
+        .where(
+          and(
+            eq(timelineMomentRefreshQueue.teamId, teamId),
+            eq(timelineMomentRefreshQueue.id, marker),
+          ),
+        )
+        .limit(1);
+      if (!current) return null;
+    }
     const links = await tx
       .select({
         momentId: timelineMomentEvents.momentId,

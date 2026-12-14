@@ -1521,7 +1521,9 @@ export async function enqueueTimelineMomentPresentationJob(
 }
 
 export type TimelineMomentsJobData =
-  { type: 'drain' } | { type: 'headline'; teamId: string; momentId: string };
+  | { type: 'drain' }
+  // `requestedAt` (ISO) is the request this job delivers; absent on older jobs.
+  | { type: 'headline'; teamId: string; momentId: string; requestedAt?: string };
 
 const timelineMomentsQueue = defineQueue<TimelineMomentsJobData>(QUEUE_NAMES.timelineMoments, {
   attempts: 3,
@@ -1546,7 +1548,7 @@ export async function scheduleTimelineMomentDrain(): Promise<void> {
  * its delay, so a busy conversation is titled once it goes quiet.
  */
 export async function enqueueTimelineMomentHeadlineJob(
-  data: { teamId: string; momentId: string },
+  data: { teamId: string; momentId: string; requestedAt?: string },
   opts: { delayMs: number },
 ): Promise<{ enqueued: boolean; jobId: string }> {
   const jobId = bullmqCustomJobId(['timeline-moment-headline', data.teamId, data.momentId]);

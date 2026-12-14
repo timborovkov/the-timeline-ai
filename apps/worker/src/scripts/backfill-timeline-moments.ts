@@ -32,8 +32,8 @@ export async function backfillTeamTimelineMoments(
   db: Db,
   teamId: string,
   options: { reset?: boolean } = {},
-): Promise<{ teamId: string; queued: number; processed: number }> {
-  if (options.reset) await resetTeamTimelineMoments(db, teamId);
+): Promise<{ teamId: string; queued: number; processed: number; superseded?: true }> {
+  const marker = options.reset ? await resetTeamTimelineMoments(db, teamId) : null;
   let queued = 0;
   let after: TimelineMomentRebuildCursor | null = null;
   let processed = 0;
@@ -55,7 +55,10 @@ export async function backfillTeamTimelineMoments(
     }
     if (page.done) break;
   }
-  if (options.reset) await restoreTimelineMomentAliases(db, teamId);
+  // A reset started meanwhile for the same workspace finishes it instead.
+  if (marker && (await restoreTimelineMomentAliases(db, teamId, marker)) === null) {
+    return { teamId, queued, processed, superseded: true };
+  }
   return { teamId, queued, processed };
 }
 
