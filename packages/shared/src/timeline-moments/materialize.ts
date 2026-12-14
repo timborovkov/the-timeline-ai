@@ -4,6 +4,7 @@ import {
   teamCalendarSettings,
   timelineMomentEvents,
   timelineMomentRefreshQueue,
+  timelineMomentResetAliases,
   timelineMoments,
   users,
 } from '@timeline/db';
@@ -23,7 +24,11 @@ import {
   type TimelineMomentFamily,
 } from '#src/timeline-moments/assignment.js';
 import { timelineMomentHeadlineDelayMs } from '#src/timeline-moments/headline-schedule.js';
-import { parentRawEventId, type TimelineMomentEvent } from '#src/timeline-moments/index.js';
+import {
+  parentRawEventId,
+  timelineLegacyMomentIds,
+  type TimelineMomentEvent,
+} from '#src/timeline-moments/index.js';
 import {
   presentMaterializedMoment,
   type MaterializedMomentMetadata,
@@ -158,9 +163,17 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       .values({ teamId, momentId, rawEventId: event.id, occurredAt: event.occurredAt });
     // Keep the bounds current inside the batch: later events in the same
     // batch decide session membership from them before the full recompute.
+    // Each event's old public ids are recorded as it joins; the recompute
+    // reads only the newest members, so it cannot collect them all itself.
+    const aliases = timelineLegacyMomentIds(toMomentEvent(event), timezone);
     await tx
       .update(timelineMoments)
       .set({
+        ...(aliases.length > 0
+          ? {
+              legacyKeys: sql`ARRAY(SELECT DISTINCT unnest(${timelineMoments.legacyKeys} || ${sql.param(aliases)}::text[]))`,
+            }
+          : {}),
         startedAt: sql`LEAST(${timelineMoments.startedAt}, ${event.occurredAt.toISOString()}::timestamptz)`,
         endedAt: sql`GREATEST(${timelineMoments.endedAt}, ${event.occurredAt.toISOString()}::timestamptz)`,
         eventCount: sql`${timelineMoments.eventCount} + 1`,
@@ -637,61 +650,77 @@ export async function queueTeamTimelineMomentRebuild(
   return { queued: rows.length, lastId: rows.at(-1)?.id ?? null, done: rows.length < limit };
 }
 
-/** Every public id each dropped moment answered to, by member event. */
-export type TimelineMomentAliasSnapshot = Map<string, readonly string[]>;
-
 /**
  * Drops a team's projection; the next rebuild recreates it from `raw_events`.
- * Returns the ids the dropped moments answered to, for
- * `restoreTimelineMomentAliases` once the rebuild has drained.
+ * The ids the dropped moments answered to are stored per event for
+ * `restoreTimelineMomentAliases` once the rebuild has drained. Rerunning an
+ * interrupted reset keeps the ids an earlier run stored.
  */
-export async function resetTeamTimelineMoments(
-  db: Db,
-  teamId: string,
-): Promise<TimelineMomentAliasSnapshot> {
-  return db.transaction(async (tx) => {
-    const moments = await tx
-      .select({
-        id: timelineMoments.id,
-        key: timelineMoments.momentKey,
-        legacyKeys: timelineMoments.legacyKeys,
-      })
-      .from(timelineMoments)
-      .where(eq(timelineMoments.teamId, teamId));
-    const keysByMoment = new Map(
-      moments.map((row) => [row.id, [`moment:${row.key}`, ...row.legacyKeys]] as const),
-    );
-    const links = await tx
-      .select({
-        momentId: timelineMomentEvents.momentId,
-        rawEventId: timelineMomentEvents.rawEventId,
-      })
-      .from(timelineMomentEvents)
-      .where(eq(timelineMomentEvents.teamId, teamId));
-    const snapshot: TimelineMomentAliasSnapshot = new Map();
-    for (const link of links) {
-      const keys = keysByMoment.get(link.momentId);
-      if (keys) snapshot.set(link.rawEventId, keys);
-    }
+export async function resetTeamTimelineMoments(db: Db, teamId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`
+      INSERT INTO ${timelineMomentResetAliases} (team_id, raw_event_id, keys)
+      SELECT link.team_id, link.raw_event_id,
+        ARRAY['moment:' || moment.moment_key] || moment.legacy_keys
+      FROM ${timelineMomentEvents} link
+      JOIN ${timelineMoments} moment ON moment.id = link.moment_id
+      WHERE link.team_id = ${teamId}
+      ON CONFLICT (team_id, raw_event_id) DO UPDATE SET keys = ARRAY(
+        SELECT DISTINCT unnest(${timelineMomentResetAliases}.keys || excluded.keys)
+      )
+    `);
     await tx
       .insert(timelineMomentRefreshQueue)
       .values({ teamId, generation: RESET_MARKER_GENERATION });
     await tx.delete(timelineMoments).where(eq(timelineMoments.teamId, teamId));
-    return snapshot;
   });
 }
 
 /**
  * Gives each rebuilt moment the ids of every dropped moment it took events
- * from, so pins and links saved before a reset keep resolving.
+ * from, so pins and links saved before a reset keep resolving, then ends the
+ * reset.
  */
-export async function restoreTimelineMomentAliases(
-  db: Db,
-  teamId: string,
-  snapshot: TimelineMomentAliasSnapshot,
-): Promise<number> {
-  const finish = () =>
-    db
+export async function restoreTimelineMomentAliases(db: Db, teamId: string): Promise<number> {
+  return db.transaction(async (tx) => {
+    const links = await tx
+      .select({
+        momentId: timelineMomentEvents.momentId,
+        key: timelineMoments.momentKey,
+        saved: timelineMomentResetAliases.keys,
+      })
+      .from(timelineMomentEvents)
+      .innerJoin(timelineMoments, eq(timelineMoments.id, timelineMomentEvents.momentId))
+      .leftJoin(
+        timelineMomentResetAliases,
+        and(
+          eq(timelineMomentResetAliases.teamId, timelineMomentEvents.teamId),
+          eq(timelineMomentResetAliases.rawEventId, timelineMomentEvents.rawEventId),
+        ),
+      )
+      .where(eq(timelineMomentEvents.teamId, teamId));
+    // An id a rebuilt moment still owns stays its own; it is never an alias.
+    const ownIds = new Set(links.map((link) => `moment:${link.key}`));
+    const aliases = new Map<string, Set<string>>();
+    for (const link of links) {
+      if (!link.saved) continue;
+      const target = aliases.get(link.momentId) ?? new Set<string>();
+      for (const key of link.saved) if (!ownIds.has(key)) target.add(key);
+      aliases.set(link.momentId, target);
+    }
+    for (const [momentId, keys] of aliases) {
+      if (keys.size === 0) continue;
+      await tx
+        .update(timelineMoments)
+        .set({
+          legacyKeys: sql`ARRAY(SELECT DISTINCT unnest(${timelineMoments.legacyKeys} || ${sql.param([...keys])}::text[]))`,
+        })
+        .where(and(eq(timelineMoments.teamId, teamId), eq(timelineMoments.id, momentId)));
+    }
+    await tx
+      .delete(timelineMomentResetAliases)
+      .where(eq(timelineMomentResetAliases.teamId, teamId));
+    await tx
       .delete(timelineMomentRefreshQueue)
       .where(
         and(
@@ -699,38 +728,6 @@ export async function restoreTimelineMomentAliases(
           eq(timelineMomentRefreshQueue.generation, RESET_MARKER_GENERATION),
         ),
       );
-  if (snapshot.size === 0) {
-    await finish();
-    return 0;
-  }
-  const links = await db
-    .select({
-      momentId: timelineMomentEvents.momentId,
-      rawEventId: timelineMomentEvents.rawEventId,
-      key: timelineMoments.momentKey,
-    })
-    .from(timelineMomentEvents)
-    .innerJoin(timelineMoments, eq(timelineMoments.id, timelineMomentEvents.momentId))
-    .where(eq(timelineMomentEvents.teamId, teamId));
-  // An id a rebuilt moment still owns stays its own; it is never an alias.
-  const ownIds = new Set(links.map((link) => `moment:${link.key}`));
-  const aliases = new Map<string, Set<string>>();
-  for (const link of links) {
-    const keys = snapshot.get(link.rawEventId);
-    if (!keys) continue;
-    const target = aliases.get(link.momentId) ?? new Set<string>();
-    for (const key of keys) if (!ownIds.has(key)) target.add(key);
-    aliases.set(link.momentId, target);
-  }
-  for (const [momentId, keys] of aliases) {
-    if (keys.size === 0) continue;
-    await db
-      .update(timelineMoments)
-      .set({
-        legacyKeys: sql`ARRAY(SELECT DISTINCT unnest(${timelineMoments.legacyKeys} || ${sql.param([...keys])}::text[]))`,
-      })
-      .where(and(eq(timelineMoments.teamId, teamId), eq(timelineMoments.id, momentId)));
-  }
-  await finish();
-  return aliases.size;
+    return aliases.size;
+  });
 }

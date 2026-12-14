@@ -1085,51 +1085,57 @@ export function createTimelineReadScope({
   }
 
   /** Whether every active event is projected; until then a missing moment proves nothing. */
-  async function momentProjectionComplete(): Promise<boolean> {
-    const [pending] = await db
+  async function momentProjectionComplete(tx: DbTx): Promise<boolean> {
+    const [pending] = await tx
       .select({ id: timelineMomentRefreshQueue.id })
       .from(timelineMomentRefreshQueue)
       .where(eq(timelineMomentRefreshQueue.teamId, teamId))
       .limit(1);
     if (pending) return false;
-    const [[projected], [active]] = await Promise.all([
-      db
-        .select({ total: count() })
-        .from(timelineMomentEvents)
-        .where(eq(timelineMomentEvents.teamId, teamId)),
-      db
-        .select({ total: count() })
-        .from(rawEvents)
-        .where(and(eq(rawEvents.teamId, teamId), activeRawEventFilter)),
-    ]);
+    const [projected] = await tx
+      .select({ total: count() })
+      .from(timelineMomentEvents)
+      .where(eq(timelineMomentEvents.teamId, teamId));
+    const [active] = await tx
+      .select({ total: count() })
+      .from(rawEvents)
+      .where(and(eq(rawEvents.teamId, teamId), activeRawEventFilter));
     return (projected?.total ?? 0) === (active?.total ?? 0);
   }
 
   /**
    * Team-wide existence check for pin cleanup; distinguishes deleted from
    * hidden. Null while the projection is incomplete (before a backfill, or
-   * with refreshes queued), when absence cannot mean deletion.
+   * with refreshes queued), when absence cannot mean deletion. One snapshot
+   * covers both checks, so a reset committing between them cannot read as
+   * a complete projection with its moments gone.
    */
   async function teamMomentPublicIdsExisting(publicIds: string[]): Promise<Set<string> | null> {
     const ids = [...new Set(publicIds.filter((id) => id.startsWith('moment:')))];
     if (ids.length === 0) return new Set();
     await drainMomentQueue();
-    if (!(await momentProjectionComplete())) return null;
-    const rows = await db
-      .select({ momentKey: timelineMoments.momentKey, legacyKeys: timelineMoments.legacyKeys })
-      .from(timelineMoments)
-      .where(
-        and(
-          eq(timelineMoments.teamId, teamId),
-          or(
-            inArray(
-              timelineMoments.momentKey,
-              ids.map((id) => id.slice('moment:'.length)),
+    const rows = await db.transaction(
+      async (tx) => {
+        if (!(await momentProjectionComplete(tx))) return null;
+        return tx
+          .select({ momentKey: timelineMoments.momentKey, legacyKeys: timelineMoments.legacyKeys })
+          .from(timelineMoments)
+          .where(
+            and(
+              eq(timelineMoments.teamId, teamId),
+              or(
+                inArray(
+                  timelineMoments.momentKey,
+                  ids.map((id) => id.slice('moment:'.length)),
+                ),
+                sql`${timelineMoments.legacyKeys} && ${sql.param(ids)}::text[]`,
+              ),
             ),
-            sql`${timelineMoments.legacyKeys} && ${sql.param(ids)}::text[]`,
-          ),
-        ),
-      );
+          );
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+    if (!rows) return null;
     const existing = new Set<string>();
     for (const row of rows) {
       existing.add(`moment:${row.momentKey}`);

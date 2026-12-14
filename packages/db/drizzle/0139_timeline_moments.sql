@@ -85,6 +85,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS "timeline_moment_refresh_queue_moment_unq"
 CREATE INDEX IF NOT EXISTS "timeline_moment_refresh_queue_team_queued_idx"
   ON "timeline_moment_refresh_queue" USING btree ("team_id", "queued_at");
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "timeline_moment_reset_aliases" (
+  "team_id" uuid NOT NULL,
+  "raw_event_id" uuid NOT NULL REFERENCES "raw_events"("id") ON DELETE CASCADE,
+  "keys" text[] NOT NULL,
+  CONSTRAINT "timeline_moment_reset_aliases_team_id_raw_event_id_pk" PRIMARY KEY ("team_id", "raw_event_id")
+);
+--> statement-breakpoint
 -- Every raw_events writer is covered without touching it: the trigger queues
 -- the event and the shared materializer assigns it to a moment.
 CREATE OR REPLACE FUNCTION queue_timeline_moment_refresh() RETURNS trigger

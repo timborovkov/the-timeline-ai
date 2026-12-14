@@ -32,7 +32,7 @@ export async function backfillTeamTimelineMoments(
   teamId: string,
   options: { reset?: boolean } = {},
 ): Promise<{ teamId: string; queued: number; processed: number }> {
-  const aliases = options.reset ? await resetTeamTimelineMoments(db, teamId) : null;
+  if (options.reset) await resetTeamTimelineMoments(db, teamId);
   let queued = 0;
   let afterId: string | null = null;
   let processed = 0;
@@ -54,7 +54,7 @@ export async function backfillTeamTimelineMoments(
     }
     if (page.done) break;
   }
-  if (aliases) await restoreTimelineMomentAliases(db, teamId, aliases);
+  if (options.reset) await restoreTimelineMomentAliases(db, teamId);
   return { teamId, queued, processed };
 }
 

@@ -137,3 +137,20 @@ export const timelineMomentRefreshQueue = pgTable(
     index('timeline_moment_refresh_queue_team_queued_idx').on(table.teamId, table.queuedAt),
   ],
 );
+
+/**
+ * Ids of the moments a reset dropped, per event, kept until the rebuild hands
+ * them on. Stored rather than held in memory so an interrupted reset can be
+ * rerun without losing the ids saved pins and links still use.
+ */
+export const timelineMomentResetAliases = pgTable(
+  'timeline_moment_reset_aliases',
+  {
+    teamId: uuid('team_id').notNull(),
+    rawEventId: uuid('raw_event_id')
+      .notNull()
+      .references(() => rawEvents.id, { onDelete: 'cascade' }),
+    keys: text('keys').array().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.teamId, table.rawEventId] })],
+);

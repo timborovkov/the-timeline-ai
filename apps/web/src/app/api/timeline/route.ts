@@ -100,7 +100,9 @@ export async function GET(req: Request): Promise<Response> {
     includeMomentDiagnostics,
   ]);
   if (mode === 'moments') {
-    const page = await cachedJson(key, 30, async () => {
+    // Not cached: headers are stored rows, and a cached page would keep
+    // serving a header after its evidence was withdrawn.
+    const page = await (async () => {
       const result = await collectTimelineMomentHeaderPage({
         cursor,
         impact,
@@ -149,7 +151,7 @@ export async function GET(req: Request): Promise<Response> {
         artifactClusters: {},
         capturedFiles: {},
       };
-    });
+    })();
     return Response.json(page);
   }
 
