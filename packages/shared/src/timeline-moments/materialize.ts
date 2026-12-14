@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import {
   type Db,
   rawEvents,
@@ -466,12 +464,14 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       previousLegacyKeys: moment.legacyKeys,
     });
     if (!presentation) return null;
-    // The fingerprint covers only the presented sample, so a source edit to any
-    // member, sampled or not, gets a fresh one: generated text and in-flight
-    // headline jobs keyed to the old evidence no longer match.
-    const sourceFingerprint = revised.has(momentId)
-      ? timelineShortFingerprint(`${presentation.sourceFingerprint}:${randomUUID()}`)
-      : presentation.sourceFingerprint;
+    // The presented sample cannot show every edit (members outside it, metadata),
+    // so each source edit advances the revision the fingerprint includes.
+    // Generated text and in-flight headline jobs keyed to older evidence then
+    // never match again, even after a rebuild replay.
+    const evidenceRevision = moment.evidenceRevision + (revised.has(momentId) ? 1 : 0);
+    const sourceFingerprint = timelineShortFingerprint(
+      `${presentation.sourceFingerprint}:${evidenceRevision}`,
+    );
     const changed = moment.sourceFingerprint !== sourceFingerprint;
     const headlineDelay = timelineMomentHeadlineDelayMs(family);
     await tx
@@ -508,6 +508,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
         deterministicSubtitle: presentation.subtitle,
         deterministicPreview: presentation.preview,
         sourceFingerprint,
+        evidenceRevision,
         metadata: presentation.metadata,
         updatedAt: new Date(),
       })
