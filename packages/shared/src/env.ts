@@ -3,10 +3,10 @@ import { z } from 'zod';
 
 import { REVIEWED_POSTHOG_EU_ORIGIN, reviewedPostHogHost } from '#src/analytics/posthog-host.js';
 import {
-  isCurrentOpenRouterPrivacyAttestation,
+  OPENROUTER_OFFICIAL_BASE_URL,
+  isOfficialOpenRouterBaseUrl,
   isValidOpenRouterGuardrailId,
-} from '#src/llm/privacy-attestation.js';
-import { OPENROUTER_OFFICIAL_BASE_URL, isOfficialOpenRouterBaseUrl } from '#src/llm/privacy.js';
+} from '#src/llm/privacy.js';
 import { isValidRecallWebhookSecret } from '#src/meeting-bots/svix.js';
 
 // Deploy templates can render an unset reference as the literal string "undefined".
@@ -220,7 +220,6 @@ const DOCUMENT_EXTRACT_PROCESS_ENV_ALLOWLIST = new Set([
   'OPENROUTER_API_KEY',
   'OPENROUTER_BASE_URL',
   'OPENROUTER_GUARDRAIL_ID',
-  'OPENROUTER_PRIVACY_POLICY_ATTESTATION',
   'S3_ENDPOINT',
   'S3_PUBLIC_ENDPOINT',
   'S3_REGION',
@@ -456,12 +455,6 @@ const baseSchema = z.object({
       .refine(isValidOpenRouterGuardrailId, 'OPENROUTER_GUARDRAIL_ID is not a valid opaque id')
       .optional(),
   ),
-  /**
-   * Generated non-secret drift token for the shared production inference key.
-   * It binds policy version, model-catalog digest, inference-key fingerprint,
-   * and guardrail id. It does not prove the provider-side guardrail assignment.
-   */
-  OPENROUTER_PRIVACY_POLICY_ATTESTATION: z.preprocess(emptyStringAsUnset, z.string().optional()),
   /**
    * Emergency stop for task categories. When true, the env transform forces
    * classification, enqueue, the worker, backfill, and the UI off together.
@@ -744,28 +737,6 @@ const schema = baseSchema
           path: ['OPENROUTER_GUARDRAIL_ID'],
           message: 'OPENROUTER_GUARDRAIL_ID is required with OPENROUTER_API_KEY in production',
         });
-      } else {
-        let currentAttestation = false;
-        try {
-          currentAttestation = isCurrentOpenRouterPrivacyAttestation(
-            env.OPENROUTER_PRIVACY_POLICY_ATTESTATION,
-            {
-              apiKey: env.OPENROUTER_API_KEY,
-              guardrailId: env.OPENROUTER_GUARDRAIL_ID,
-            },
-          );
-        } catch {
-          // Keep validation errors generic so neither the key nor its fingerprint
-          // can be copied into process logs.
-        }
-        if (!currentAttestation) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['OPENROUTER_PRIVACY_POLICY_ATTESTATION'],
-            message:
-              'OPENROUTER_PRIVACY_POLICY_ATTESTATION must be regenerated for the current inference key, guardrail id, model catalog, and privacy policy',
-          });
-        }
       }
     }
     if (

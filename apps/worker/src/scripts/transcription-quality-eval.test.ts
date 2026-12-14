@@ -1,9 +1,4 @@
-import {
-  TIMELINE_AI_PRIVACY_POLICY_VERSION,
-  TIMELINE_MODELS,
-  buildOpenRouterPrivacyAttestationPayload,
-  buildOpenRouterPrivacyAttestationToken,
-} from '@timeline/shared/llm';
+import { TIMELINE_AI_PRIVACY_POLICY_VERSION, TIMELINE_MODELS } from '@timeline/shared/llm';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
@@ -11,7 +6,7 @@ import { describe, it } from 'bun:test';
 import {
   DEFAULT_TRANSCRIPTION_QUALITY_BASELINE_MODEL,
   parseTranscriptionQualityEvalArgs,
-  requireCurrentOpenRouterPrivacyAttestation,
+  requireOpenRouterGuardrailId,
   runTranscriptionQualityEvalCli,
   TranscriptionQualityEvalUsageError,
 } from '#src/scripts/transcription-quality-eval.js';
@@ -28,18 +23,9 @@ import { buildValidTranscriptionEvalManifest } from '#src/transcription-eval/tes
 
 const TEST_API_KEY = 'sk-or-v1-synthetic-cli-eval-key';
 const TEST_GUARDRAIL_ID = 'synthetic-cli-eval-guardrail';
-const TEST_PRIVACY_ATTESTATION = buildOpenRouterPrivacyAttestationPayload({
-  apiKey: TEST_API_KEY,
-  guardrailId: TEST_GUARDRAIL_ID,
-});
-const TEST_PRIVACY_ATTESTATION_TOKEN = buildOpenRouterPrivacyAttestationToken({
-  apiKey: TEST_API_KEY,
-  guardrailId: TEST_GUARDRAIL_ID,
-});
 const PRIVACY_DEPS = {
   apiKey: TEST_API_KEY,
   guardrailId: TEST_GUARDRAIL_ID,
-  privacyPolicyAttestationToken: TEST_PRIVACY_ATTESTATION_TOKEN,
 } as const;
 
 function aggregateReport(status: 'candidate_passed' | 'no_candidate_passed') {
@@ -68,10 +54,9 @@ function aggregateReport(status: 'candidate_passed' | 'no_candidate_passed') {
     baselineModelId: DEFAULT_TRANSCRIPTION_QUALITY_BASELINE_MODEL,
     candidateModelIds: ['example/zdr-candidate'],
     languageHintMode: 'auto_detect',
-    privacyPolicyAttestation: {
-      ...TEST_PRIVACY_ATTESTATION,
-      evidenceKind: 'operator_attestation',
-      isProviderProof: false,
+    privacyPolicy: {
+      version: TIMELINE_AI_PRIVACY_POLICY_VERSION,
+      guardrailId: TEST_GUARDRAIL_ID,
     },
     requestBudgetMs: 120_000,
     thresholds: TRANSCRIPTION_QUALITY_GATES,
@@ -149,7 +134,7 @@ describe('transcription quality eval CLI', () => {
       expect.objectContaining({
         baselineModelId: DEFAULT_TRANSCRIPTION_QUALITY_BASELINE_MODEL,
         candidateModelIds: ['example/zdr-candidate'],
-        privacyPolicyAttestation: TEST_PRIVACY_ATTESTATION,
+        guardrailId: TEST_GUARDRAIL_ID,
       }),
     );
     expect(writeReport).toHaveBeenCalledWith('/secure/evidence/run.json', report);
@@ -228,14 +213,10 @@ describe('transcription quality eval CLI', () => {
     ).toThrow(/current production transcription model/u);
   });
 
-  it('validates the key-bound current operator attestation before loading the corpus', async () => {
-    expect(
-      requireCurrentOpenRouterPrivacyAttestation({
-        apiKey: TEST_API_KEY,
-        guardrailId: TEST_GUARDRAIL_ID,
-        token: TEST_PRIVACY_ATTESTATION_TOKEN,
-      }),
-    ).toEqual(TEST_PRIVACY_ATTESTATION);
+  it('requires a valid OpenRouter guardrail id before loading the corpus', async () => {
+    expect(requireOpenRouterGuardrailId(TEST_GUARDRAIL_ID)).toBe(TEST_GUARDRAIL_ID);
+    expect(() => requireOpenRouterGuardrailId(undefined)).toThrow(/OPENROUTER_GUARDRAIL_ID/u);
+    expect(() => requireOpenRouterGuardrailId(' guardrail')).toThrow(/OPENROUTER_GUARDRAIL_ID/u);
 
     const loadManifest = vi.fn();
     const args = parseTranscriptionQualityEvalArgs([
@@ -246,10 +227,10 @@ describe('transcription quality eval CLI', () => {
     await expect(
       runTranscriptionQualityEvalCli(args, {
         ...PRIVACY_DEPS,
-        apiKey: `${TEST_API_KEY}-rotated`,
+        guardrailId: ' guardrail',
         loadManifest,
       }),
-    ).rejects.toThrow(/must be regenerated/u);
+    ).rejects.toThrow(/OPENROUTER_GUARDRAIL_ID/u);
     expect(loadManifest).not.toHaveBeenCalled();
   });
 

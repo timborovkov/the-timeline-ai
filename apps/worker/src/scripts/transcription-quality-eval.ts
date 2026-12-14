@@ -14,12 +14,7 @@ import { writeFile } from 'node:fs/promises';
 import { loadEnvFile } from 'node:process';
 import { pathToFileURL } from 'node:url';
 
-import {
-  TIMELINE_MODELS,
-  isCurrentOpenRouterPrivacyAttestation,
-  parseOpenRouterPrivacyAttestationToken,
-  type OpenRouterPrivacyAttestationPayload,
-} from '@timeline/shared/llm';
+import { TIMELINE_MODELS, isValidOpenRouterGuardrailId } from '@timeline/shared/llm';
 
 import {
   runTranscriptionQualityEval,
@@ -55,7 +50,6 @@ export interface TranscriptionQualityEvalCliDeps {
   setExitCode?: (code: number) => void;
   apiKey?: string;
   guardrailId?: string;
-  privacyPolicyAttestationToken?: string;
 }
 
 export class TranscriptionQualityEvalUsageError extends Error {
@@ -154,33 +148,13 @@ export function parseTranscriptionQualityEvalArgs(
   };
 }
 
-export function requireCurrentOpenRouterPrivacyAttestation(input: {
-  apiKey: string | undefined;
-  guardrailId: string | undefined;
-  token: string | undefined;
-}): OpenRouterPrivacyAttestationPayload {
-  const { apiKey, guardrailId, token } = input;
-  if (!apiKey || !guardrailId || !token) {
+export function requireOpenRouterGuardrailId(guardrailId: string | undefined): string {
+  if (!guardrailId || !isValidOpenRouterGuardrailId(guardrailId)) {
     throw new TranscriptionQualityEvalUsageError(
-      'OPENROUTER_API_KEY, OPENROUTER_GUARDRAIL_ID, and OPENROUTER_PRIVACY_POLICY_ATTESTATION are required',
+      'OPENROUTER_GUARDRAIL_ID is required and must be a non-empty opaque id without surrounding whitespace or control characters',
     );
   }
-  try {
-    if (!isCurrentOpenRouterPrivacyAttestation(token, { apiKey, guardrailId })) {
-      throw new Error('stale attestation');
-    }
-  } catch {
-    throw new TranscriptionQualityEvalUsageError(
-      'OPENROUTER_PRIVACY_POLICY_ATTESTATION must be regenerated for the current inference key, guardrail, model catalog, and privacy policy',
-    );
-  }
-  const payload = parseOpenRouterPrivacyAttestationToken(token);
-  if (!payload) {
-    throw new TranscriptionQualityEvalUsageError(
-      'OPENROUTER_PRIVACY_POLICY_ATTESTATION is invalid',
-    );
-  }
-  return payload;
+  return guardrailId;
 }
 
 async function writeNewReport(
@@ -205,11 +179,9 @@ export async function runTranscriptionQualityEvalCli(
   deps: TranscriptionQualityEvalCliDeps = {},
 ): Promise<void> {
   const apiKey = deps.apiKey ?? process.env.OPENROUTER_API_KEY;
-  const privacyPolicyAttestation = requireCurrentOpenRouterPrivacyAttestation({
-    apiKey,
-    guardrailId: deps.guardrailId ?? process.env.OPENROUTER_GUARDRAIL_ID,
-    token: deps.privacyPolicyAttestationToken ?? process.env.OPENROUTER_PRIVACY_POLICY_ATTESTATION,
-  });
+  const guardrailId = requireOpenRouterGuardrailId(
+    deps.guardrailId ?? process.env.OPENROUTER_GUARDRAIL_ID,
+  );
   const loadedManifest = await (deps.loadManifest ?? loadTranscriptionEvalManifest)(
     args.manifestPath,
   );
@@ -219,7 +191,7 @@ export async function runTranscriptionQualityEvalCli(
       loadedManifest,
       baselineModelId: args.baselineModelId,
       candidateModelIds: args.candidateModelIds,
-      privacyPolicyAttestation,
+      guardrailId,
       requestBudgetMs: args.requestBudgetMs,
       concurrency: args.concurrency,
     });
@@ -234,7 +206,7 @@ export async function runTranscriptionQualityEvalCli(
         loadedManifest,
         baselineModelId: args.baselineModelId,
         candidateModelIds: args.candidateModelIds,
-        privacyPolicyAttestation,
+        guardrailId,
         requestBudgetMs: args.requestBudgetMs,
         concurrency: args.concurrency,
       },
@@ -251,7 +223,7 @@ export async function runTranscriptionQualityEvalCli(
         corpusManifestSha256: report.corpus.manifestSha256,
         corpusAudioSha256: report.corpus.audioSha256,
         baselineModelId: report.baselineModelId,
-        privacyPolicyVersion: report.privacyPolicyAttestation.policyVersion,
+        privacyPolicyVersion: report.privacyPolicy.version,
         candidateCount: report.candidateModelIds.length,
         selection: report.selection,
       },

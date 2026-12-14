@@ -5,6 +5,7 @@ import {
   OPENROUTER_DISABLE_CACHE_HEADERS,
   OPENROUTER_OFFICIAL_BASE_URL,
   isOfficialOpenRouterBaseUrl,
+  isValidOpenRouterGuardrailId,
   openRouterPrivateProviderOptions,
   openRouterPrivateProviderRouting,
 } from '#src/llm/privacy.js';
@@ -61,5 +62,12 @@ describe('OpenRouter privacy routing', () => {
     expect(isOfficialOpenRouterBaseUrl('https://openrouter.ai/api/v1?proxy=1')).toBe(false);
     expect(isOfficialOpenRouterBaseUrl('https://proxy.example.test/api/v1')).toBe(false);
     expect(isOfficialOpenRouterBaseUrl('http://openrouter.ai/api/v1')).toBe(false);
+  });
+
+  it('accepts opaque OpenRouter guardrail ids without whitespace or control characters', () => {
+    expect(isValidOpenRouterGuardrailId('opaque_guardrail-id:1')).toBe(true);
+    expect(isValidOpenRouterGuardrailId(' guardrail')).toBe(false);
+    expect(isValidOpenRouterGuardrailId('guardrail\n')).toBe(false);
+    expect(isValidOpenRouterGuardrailId('')).toBe(false);
   });
 });

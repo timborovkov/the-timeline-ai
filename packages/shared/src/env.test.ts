@@ -9,17 +9,9 @@ import {
   isFirecrawlConfigured,
   resetEnvForTests,
 } from '#src/env.js';
-import { buildOpenRouterPrivacyAttestationToken } from '#src/llm/privacy-attestation.js';
 const ENV_BACKUP = { ...process.env };
 const TEST_OPENROUTER_API_KEY = 'sk-or-test';
 const TEST_OPENROUTER_GUARDRAIL_ID = 'guardrail-test-production';
-
-function testOpenRouterAttestation(
-  apiKey = TEST_OPENROUTER_API_KEY,
-  guardrailId = TEST_OPENROUTER_GUARDRAIL_ID,
-): string {
-  return buildOpenRouterPrivacyAttestationToken({ apiKey, guardrailId });
-}
 
 function setBaseEnv(overrides: Record<string, string | undefined> = {}): void {
   const next: Record<string, string | undefined> = {
@@ -49,7 +41,6 @@ function setExtractProductionEnv(overrides: Record<string, string | undefined> =
     DAYTONA_API_KEY: 'dtn_test',
     OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
     OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-    OPENROUTER_PRIVACY_POLICY_ATTESTATION: testOpenRouterAttestation(),
     S3_ENDPOINT: 'http://localhost:9000',
     S3_REGION: 'us-east-1',
     S3_ACCESS_KEY_ID: 'key',
@@ -85,17 +76,15 @@ describe('getEnv', () => {
     const env = getEnv();
     expect(env.OPENROUTER_API_KEY).toBeUndefined();
     expect(env.OPENROUTER_GUARDRAIL_ID).toBeUndefined();
-    expect(env.OPENROUTER_PRIVACY_POLICY_ATTESTATION).toBeUndefined();
     expect(env.TIMELINE_DEPLOYMENT_MODE).toBe('hosted');
     expect(env.LEGAL_PUBLICATION_READY).toBe(false);
   });
 
-  it('requires a guardrail id and generated model/privacy attestation in hosted production', () => {
+  it('requires a guardrail id in hosted production when an OpenRouter key is set', () => {
     setBaseEnv({
       NODE_ENV: 'production',
       OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
       OPENROUTER_GUARDRAIL_ID: undefined,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: undefined,
     });
     expect(() => getEnv()).toThrow(/OPENROUTER_GUARDRAIL_ID/);
 
@@ -103,45 +92,8 @@ describe('getEnv', () => {
       NODE_ENV: 'production',
       OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
       OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: undefined,
     });
-    expect(() => getEnv()).toThrow(/OPENROUTER_PRIVACY_POLICY_ATTESTATION/);
-
-    setBaseEnv({
-      NODE_ENV: 'production',
-      OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
-      OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: '2026-08-21.1',
-    });
-    expect(() => getEnv()).toThrow(/must be regenerated/u);
-
-    const attestation = testOpenRouterAttestation();
-    setBaseEnv({
-      NODE_ENV: 'production',
-      OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
-      OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: attestation,
-    });
-    expect(getEnv().OPENROUTER_PRIVACY_POLICY_ATTESTATION).toBe(attestation);
-  });
-
-  it('invalidates the production attestation on key rotation or guardrail change', () => {
-    const staleAttestation = testOpenRouterAttestation();
-    setBaseEnv({
-      NODE_ENV: 'production',
-      OPENROUTER_API_KEY: `${TEST_OPENROUTER_API_KEY}-rotated`,
-      OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: staleAttestation,
-    });
-    expect(() => getEnv()).toThrow(/must be regenerated/u);
-
-    setBaseEnv({
-      NODE_ENV: 'production',
-      OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
-      OPENROUTER_GUARDRAIL_ID: `${TEST_OPENROUTER_GUARDRAIL_ID}-replacement`,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: staleAttestation,
-    });
-    expect(() => getEnv()).toThrow(/must be regenerated/u);
+    expect(getEnv().OPENROUTER_GUARDRAIL_ID).toBe(TEST_OPENROUTER_GUARDRAIL_ID);
   });
 
   it('allows only the official OpenRouter API boundary in hosted production', () => {
@@ -149,7 +101,6 @@ describe('getEnv', () => {
       NODE_ENV: 'production',
       OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
       OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: testOpenRouterAttestation(),
       OPENROUTER_BASE_URL: 'https://proxy.example.test/api/v1',
     });
     expect(() => getEnv()).toThrow(/OPENROUTER_BASE_URL/);
@@ -158,7 +109,6 @@ describe('getEnv', () => {
       NODE_ENV: 'production',
       OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
       OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: testOpenRouterAttestation(),
       OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1/',
     });
     expect(getEnv().OPENROUTER_BASE_URL).toBe('https://openrouter.ai/api/v1/');
@@ -170,7 +120,6 @@ describe('getEnv', () => {
       TIMELINE_DEPLOYMENT_MODE: 'self-managed',
       OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
       OPENROUTER_GUARDRAIL_ID: undefined,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: undefined,
       OPENROUTER_BASE_URL: 'https://operator-inference.example.test/v1',
     });
 
@@ -855,9 +804,6 @@ describe('isAllowedDocumentExtractProcessEnvKey', () => {
     expect(isAllowedDocumentExtractProcessEnvKey('DAYTONA_SNAPSHOT_ENSURE')).toBe(true);
     expect(isAllowedDocumentExtractProcessEnvKey('S3_SECRET_ACCESS_KEY')).toBe(true);
     expect(isAllowedDocumentExtractProcessEnvKey('OPENROUTER_GUARDRAIL_ID')).toBe(true);
-    expect(isAllowedDocumentExtractProcessEnvKey('OPENROUTER_PRIVACY_POLICY_ATTESTATION')).toBe(
-      true,
-    );
     expect(isAllowedDocumentExtractProcessEnvKey('TIMELINE_DEPLOYMENT_MODE')).toBe(true);
     expect(isAllowedDocumentExtractProcessEnvKey('LEGAL_PUBLICATION_READY')).toBe(true);
     expect(isAllowedDocumentExtractProcessEnvKey('RAILWAY_ENVIRONMENT')).toBe(true);

@@ -81,7 +81,6 @@ Shared variables for `web` and `worker` (not the credential-thin `document-extra
     OPENROUTER_API_KEY=<openrouter key>
     OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
     OPENROUTER_GUARDRAIL_ID=<official guardrail id>
-    OPENROUTER_PRIVACY_POLICY_ATTESTATION=<generated orpa1 token>
     CROSS_SOURCE_EVIDENCE_MODE=off
     LANGSMITH_TRACING=false
     TELEGRAM_BOT_TOKEN=<botfather token>
@@ -165,7 +164,6 @@ Copy `TELEGRAM_BOT_TOKEN` to both `web` and `worker`. The web service authentica
     OPENROUTER_API_KEY=<openrouter key>
     OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
     OPENROUTER_GUARDRAIL_ID=<official guardrail id>
-    OPENROUTER_PRIVACY_POLICY_ATTESTATION=<generated orpa1 token>
     S3_ENDPOINT=http://${{ RustFS.RAILWAY_PRIVATE_DOMAIN }}:9000
     S3_ACCESS_KEY_ID=<from RustFS service vars>
     S3_SECRET_ACCESS_KEY=<from RustFS service vars>
@@ -191,7 +189,7 @@ App runtimes use Bun canary, pinned in `.bun-version`, `package.json` (`packageM
 
 Keep `NODE_ENV` set to `production` in both staging and production Railway environments. Use Railway's environment name and `SENTRY_ENVIRONMENT` for labels such as `staging`; the framework and the app env schema only accept `development`, `test`, or `production`. Set `TIMELINE_DEPLOYMENT_MODE=hosted` on every Timeline-operated service; only a separately licensed and operated deployment may select `self-managed` and assume responsibility for different provider-retention choices.
 
-Production env validation rejects `LANGSMITH_TRACING=true` because rich traces can include private prompt and output content. Use LangSmith only in controlled development or evaluation environments with synthetic or explicitly approved data. The hosted production OpenRouter key must be restricted to the code-owned model catalog with applicable ZDR guardrails for every `zdr_required` role. Hosted production also requires `OPENROUTER_GUARDRAIL_ID` and the generated `OPENROUTER_PRIVACY_POLICY_ATTESTATION`. The token invalidates on inference-key, guardrail, catalog, or policy drift; it does not create or prove the provider settings. Verify the actual key assignment, `allowed_models`, and guardrail settings with a separate operator-only management-key deployment check and dated evidence. Never store the management key in web, worker, or document-extract runtime variables. The voice-transcription role remains the separately disclosed retained, no-training quality exception.
+Production env validation rejects `LANGSMITH_TRACING=true` because rich traces can include private prompt and output content. Use LangSmith only in controlled development or evaluation environments with synthetic or explicitly approved data. The hosted production OpenRouter key must be restricted to the code-owned model catalog with applicable ZDR guardrails for every `zdr_required` role. Hosted production also requires `OPENROUTER_GUARDRAIL_ID`. Verify the actual key assignment, `allowed_models`, and guardrail settings with a separate operator-only management-key deployment check and dated evidence. Never store the management key in web, worker, or document-extract runtime variables. The voice-transcription role remains the separately disclosed retained, no-training quality exception.
 
 Use Railway's "shared variables" feature at the project level for anything used by 2+ services (everything except service-local overrides).
 

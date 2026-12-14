@@ -47,6 +47,16 @@ export function isOfficialOpenRouterBaseUrl(value: string): boolean {
   }
 }
 
+/** Opaque OpenRouter guardrail id assigned to the shared hosted inference key. */
+export function isValidOpenRouterGuardrailId(guardrailId: string): boolean {
+  return (
+    guardrailId.length > 0 &&
+    guardrailId.length <= 256 &&
+    guardrailId.trim() === guardrailId &&
+    !/[\u0000-\u001f\u007f]/u.test(guardrailId)
+  );
+}
+
 type ProviderOptions = NonNullable<Parameters<typeof generateText>[0]['providerOptions']>;
 type ProviderJsonObject = ProviderOptions[string];
 type OpenRouterRequestOptions = ProviderJsonObject & {
