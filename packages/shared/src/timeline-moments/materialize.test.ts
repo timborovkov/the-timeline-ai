@@ -15,7 +15,10 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { registerOperatorContextResolver } from '#src/platform-admin/runtime.js';
 import { withTeam } from '#src/team-scope.js';
 import { createResettablePGliteTestDb, type ResettablePGliteTestDb } from '#src/test/pglite.js';
-import { generateTimelineMomentHeadline } from '#src/timeline-moments/headlines.js';
+import {
+  generateTimelineMomentHeadline,
+  listDueTimelineMomentHeadlines,
+} from '#src/timeline-moments/headlines.js';
 import { timelineLegacyMomentIds } from '#src/timeline-moments/index.js';
 import {
   listTeamsWithInterruptedTimelineMomentReset,
@@ -966,6 +969,32 @@ describe('materialized timeline moments', () => {
     }
     expect(await db.select().from(timelineMoments)).toEqual([]);
     expect(await db.select().from(timelineMomentRefreshQueue)).toHaveLength(1);
+  });
+
+  it('holds headlines back until a pending reset completes', async () => {
+    await insert([telegram(minutes(0), 'launch plan'), telegram(minutes(1), 'ship Friday')]);
+    await drain();
+    const [moment] = await db.select().from(timelineMoments);
+    expect(moment?.headlineRequestedAt).not.toBeNull();
+    const later = { now: new Date(Date.now() + 24 * 60 * 60 * 1000) };
+    // An application rollback marks every workspace this way before rolling forward.
+    await db.insert(timelineMomentRefreshQueue).values({ teamId: TEAM, generation: -1 });
+    const chatStructured = vi.fn();
+
+    expect(await listDueTimelineMomentHeadlines(db, later)).toEqual([]);
+    await expect(
+      generateTimelineMomentHeadline(
+        db,
+        { teamId: TEAM, momentId: moment?.id ?? '' },
+        { chatStructured: chatStructured as never },
+      ),
+    ).resolves.toEqual({ status: 'skipped', reason: 'pending_reset' });
+    expect(chatStructured).not.toHaveBeenCalled();
+
+    await restoreTimelineMomentAliases(db, TEAM);
+    expect((await listDueTimelineMomentHeadlines(db, later)).map((due) => due.momentId)).toEqual([
+      moment?.id,
+    ]);
   });
 
   it('keeps every old id when one batch adds more members than presentation reads', async () => {

@@ -47,13 +47,22 @@ every capture. Leave the tables in place and drop only the triggers:
     DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_delete ON raw_events;
     TRUNCATE timeline_moment_refresh_queue;
 
+Edits made from here on are never queued, so stored titles and previews can
+fall behind their events. Mark every workspace as mid-reset: this version then
+sends no headline to the model until the roll-forward reset has rebuilt them,
+including headline jobs already waiting in Redis.
+
+    INSERT INTO timeline_moment_refresh_queue (team_id, generation)
+      SELECT DISTINCT team_id, -1 FROM timeline_moments;
+
 When rolling forward again:
 
 1. Recreate the triggers from the migration.
 2. Run the backfill with `--all --reset`. Edits and deletions made while the
    triggers were gone were never queued, so stored headers and generated
    headlines may describe withdrawn evidence; a plain backfill does not clear
-   them, and a reset rebuilds every moment.
+   them, and a reset rebuilds every moment. It finds every workspace marked
+   above and clears the mark when that workspace is rebuilt.
 3. Put back the held pins. Pins removed on purpose during the rollback come
    back too. Pins for deleted users, or for workspaces that are now disabled
    or deleted, would fail the whole insert, so restore only the rest:

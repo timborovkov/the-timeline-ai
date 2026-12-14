@@ -6,7 +6,20 @@ import {
   timelineMoments,
   users,
 } from '@timeline/db';
-import { and, asc, desc, eq, gt, inArray, isNotNull, lte, not, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  lte,
+  not,
+  or,
+  sql,
+  type SQLWrapper,
+} from 'drizzle-orm';
 
 import {
   momentVisibilityScope,
@@ -18,6 +31,7 @@ import {
   buildTimelineMomentFromGroup,
   type TimelineMomentEvent,
 } from '#src/timeline-moments/index.js';
+import { RESET_MARKER_GENERATION } from '#src/timeline-moments/materialize.js';
 import {
   generateTimelineMomentPresentation,
   timelineMomentPresentationEligibility,
@@ -58,6 +72,8 @@ export async function listDueTimelineMomentHeadlines(
         lte(timelineMoments.headlineRequestedAt, workDue),
         sql`(${timelineMoments.metadata}->>'family' NOT IN ('chat_session', 'slack_thread')
           OR ${timelineMoments.headlineRequestedAt} <= ${conversationDue.toISOString()}::timestamptz)`,
+        // Requests wait out a reset and are delivered once it completes.
+        not(resetPending(timelineMoments.teamId)),
       ),
     )
     .orderBy(asc(timelineMoments.headlineRequestedAt))
@@ -85,15 +101,23 @@ export async function clearTimelineMomentHeadlineRequest(
 export type TimelineMomentHeadlineResult =
   { status: 'stored'; title: string } | { status: 'skipped'; reason: string };
 
+function skipped(reason: string): { status: 'skipped'; reason: string } {
+  return { status: 'skipped', reason };
+}
+
+/** A team whose reset has not finished: its moments are about to be replaced. */
+function resetPending(teamId: SQLWrapper) {
+  return sql`EXISTS (
+    SELECT 1 FROM ${timelineMomentRefreshQueue} AS marker
+    WHERE marker.team_id = ${teamId} AND marker.generation = ${RESET_MARKER_GENERATION}
+  )`;
+}
+
 /**
  * Writes an AI headline onto one materialized moment. The model reads only
  * the moment's own events, and a moment never spans audiences, so the
  * headline is visible to exactly the people who can read its sources.
  */
-function skipped(reason: string): { status: 'skipped'; reason: string } {
-  return { status: 'skipped', reason };
-}
-
 export async function generateTimelineMomentHeadline(
   db: Db,
   input: { teamId: string; momentId: string },
@@ -112,6 +136,19 @@ export async function generateTimelineMomentHeadline(
         )
         .limit(1);
       if (!moment) return skipped('moment_missing');
+      // Stored text may predate edits that were never queued (an application
+      // rollback drops the triggers); a reset rebuilds it before any prompt.
+      const [pendingReset] = await tx
+        .select({ id: timelineMomentRefreshQueue.id })
+        .from(timelineMomentRefreshQueue)
+        .where(
+          and(
+            eq(timelineMomentRefreshQueue.teamId, input.teamId),
+            eq(timelineMomentRefreshQueue.generation, RESET_MARKER_GENERATION),
+          ),
+        )
+        .limit(1);
+      if (pendingReset) return skipped('pending_reset');
       if (moment.aiSourceFingerprint === moment.sourceFingerprint) {
         return skipped('current');
       }

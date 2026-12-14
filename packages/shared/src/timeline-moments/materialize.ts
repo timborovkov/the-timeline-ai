@@ -48,9 +48,10 @@ const SLACK_ROOT_WINDOW_MS = 60_000;
 /**
  * Queue generation of a reset marker: no drain consumes it, and while it is
  * queued the projection reads as incomplete, so pin cleanup waits until the
- * rebuilt moments have taken over the dropped moments' ids.
+ * rebuilt moments have taken over the dropped moments' ids, and no headline
+ * is written from moments the reset is about to replace.
  */
-const RESET_MARKER_GENERATION = -1;
+export const RESET_MARKER_GENERATION = -1;
 
 /** Where a rebuild walk stopped: the last queued event's exact time and id. */
 export interface TimelineMomentRebuildCursor {
