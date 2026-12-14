@@ -6851,6 +6851,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       suggestion.source !== 'background' ||
       suggestion.visibility !== 'team' ||
       suggestion.confidence === 'low' ||
+      Object.hasOwn(metadata, 'unverified_grounding') ||
       Object.hasOwn(recordFromUnknown(item.metadata), 'proposal_edited_by_user_id') ||
       (merge
         ? metadata.cleanup_kind !== 'merge' && !auditedConversation
@@ -7355,6 +7356,8 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
             eq(agentSuggestions.teamId, teamId),
             eq(agentSuggestions.visibility, 'team'),
             ne(agentSuggestions.confidence, 'low'),
+            // Proposals with claims the verifier could not substantiate wait for a person.
+            sql`NOT (${agentSuggestions.metadata} ? 'unverified_grounding')`,
             ...(cursor ? [gt(agentSuggestionItems.id, cursor)] : []),
             ...(itemIds ? [inArray(agentSuggestionItems.id, itemIds)] : []),
             eq(agentSuggestions.source, 'background'),
