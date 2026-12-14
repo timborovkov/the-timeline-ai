@@ -189,30 +189,61 @@ function useTimelinePageData(pages: TimelinePage[], mode: TimelineMode) {
 export function TimelineFeed({
   initialPage,
   filters,
+  live = true,
+  emptyLabel,
+  emptyAction,
+  emptyStates,
+  mode: modeProp = 'moments',
+  ...rest
+}: Props) {
+  const mode = useTimelineMode()?.mode ?? modeProp;
+  const query = useTimelineInfiniteQuery({ ...filters, mode }, initialPage, {
+    enabled: live,
+    timezone: rest.timezone,
+  });
+  const pages = query.data?.pages ?? EMPTY_PAGES;
+  // A view opened for the first time has no page yet; its empty state would flash.
+  if (pages.length === 0 && query.isLoading) {
+    return <TimelineFeedSkeleton count={rest.compact ? 3 : 8} />;
+  }
+  return (
+    <LoadedTimelineFeed
+      {...rest}
+      query={query}
+      pages={pages}
+      mode={mode}
+      emptyLabel={emptyStates?.[mode].emptyLabel ?? emptyLabel}
+      emptyAction={emptyStates?.[mode].emptyAction ?? emptyAction}
+    />
+  );
+}
+
+type LoadedTimelineFeedProps = Omit<
+  Props,
+  'initialPage' | 'filters' | 'live' | 'emptyStates' | 'mode'
+> & {
+  query: ReturnType<typeof useTimelineInfiniteQuery>;
+  pages: TimelinePage[];
+  mode: TimelineMode;
+};
+
+function LoadedTimelineFeed({
+  query,
+  pages,
+  mode,
   currentUserId,
   isAdmin,
   members,
   compact = false,
   maxMoments,
-  emptyLabel: emptyLabelProp,
-  emptyAction: emptyActionProp,
-  emptyStates,
+  emptyLabel,
+  emptyAction,
   impactFilter = 'all',
   focusEventId = null,
   focusMomentId = null,
-  live = true,
   timezone,
-  mode: modeProp = 'moments',
-}: Props) {
-  const mode = useTimelineMode()?.mode ?? modeProp;
+}: LoadedTimelineFeedProps) {
   const workspaceTimezone = useWorkspaceTimezone();
-  const emptyLabel = emptyStates?.[mode].emptyLabel ?? emptyLabelProp;
-  const emptyAction = emptyStates?.[mode].emptyAction ?? emptyActionProp;
-  const query = useTimelineInfiniteQuery({ ...filters, mode }, initialPage, {
-    enabled: live,
-    timezone,
-  });
-  const pages = query.data?.pages ?? EMPTY_PAGES;
   const {
     events,
     authorMap,
@@ -234,11 +265,6 @@ export function TimelineFeed({
         if (!query.hasNextPage || query.isFetchingNextPage) return;
         void query.fetchNextPage();
       };
-
-  // A view opened for the first time has no page yet; its empty state would flash.
-  if (pages.length === 0 && query.isLoading) {
-    return <TimelineFeedSkeleton count={compact ? 3 : 8} />;
-  }
 
   return (
     <div className="space-y-3">
