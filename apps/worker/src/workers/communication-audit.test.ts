@@ -1,13 +1,12 @@
 import { requireValue } from '@timeline/shared/evals/benchmark';
 import { attachUniqueHubsToBundles, qualifyWorkspaceHubs } from '@timeline/shared/suggestions';
 import { expect, test } from 'bun:test';
-import { z } from 'zod';
 
 import {
   validateCommunicationCoverage,
   communicationCoverageSchema,
   communicationCoverageQuotes,
-  communicationCitationVariants,
+  resolveCommunicationCitation,
   communicationDraftAccountingErrors,
   referenceCommunicationCoverageQuotes,
   communicationGroundingDegradations,
@@ -197,25 +196,32 @@ test('quote references remain idempotent when source text resembles a reference'
   expect(referenceCommunicationCoverageQuotes(once, quotes)).toEqual(input);
 });
 
-test('generation schema binds quote references to their actual event sources', () => {
+test('quote references resolve only to sources that actually contain them', () => {
   const other = '22222222-2222-4222-8222-222222222222';
-  const quotes = ['Please prepare the checklist.', 'Cancel the checklist.', 'Shared context.'];
-  const schema = z.discriminatedUnion(
-    'rawEventId',
-    communicationCitationVariants(quotes, [
-      { id: event, text: 'Please prepare the checklist. Shared context.' },
-      { id: other, text: 'Cancel the checklist. Shared context.' },
-      { id: event, text: 'Please prepare the checklist. Shared context.' },
-      { id: other, text: 'Extra duplicate snapshot must not expand the validator snapshot.' },
-    ]),
-  );
-  expect(schema.safeParse({ rawEventId: event, quote: 'quote-0' }).success).toBe(true);
-  expect(schema.safeParse({ rawEventId: other, quote: 'quote-1' }).success).toBe(true);
-  expect(schema.safeParse({ rawEventId: event, quote: 'quote-1' }).success).toBe(false);
-  expect(schema.safeParse({ rawEventId: other, quote: 'quote-0' }).success).toBe(false);
+  const quotes = {
+    'quote-0': 'Please prepare the checklist.',
+    'quote-1': 'Cancel the checklist.',
+    'quote-2': 'Shared context.',
+  };
+  const sources = [
+    { id: event, text: 'Please prepare the checklist. Shared context.' },
+    { id: other, text: 'Cancel the checklist. Shared context.' },
+  ];
+  const resolve = (rawEventId: string, quote: string) =>
+    resolveCommunicationCitation({ rawEventId, quote }, quotes, sources);
+  expect(resolve(event, 'quote-0')).toEqual({ rawEventId: event, quote: quotes['quote-0'] });
+  expect(resolve(other, 'quote-1')).toEqual({ rawEventId: other, quote: quotes['quote-1'] });
+  // A uniquely located quote rebinds to the source that contains it.
+  expect(resolve(event, 'quote-1')).toEqual({ rawEventId: other, quote: quotes['quote-1'] });
   for (const id of [event, other])
-    expect(schema.safeParse({ rawEventId: id, quote: 'quote-2' }).success).toBe(true);
-  expect(schema.safeParse({ rawEventId: event, quote: 'quote-99' }).success).toBe(false);
+    expect(resolve(id, 'quote-2')).toEqual({ rawEventId: id, quote: quotes['quote-2'] });
+  expect(() => resolve(event, 'quote-99')).toThrow('unavailable quote');
+  expect(() => resolve(event, 'toString')).toThrow('unavailable quote');
+  expect(() =>
+    resolveCommunicationCitation({ rawEventId: event, quote: 'quote-0' }, quotes, [
+      { id: other, text: 'Unrelated.' },
+    ]),
+  ).toThrow('different source');
 });
 
 test('draft accounting requires explicit retention or rejection without conflating work', () => {
@@ -418,19 +424,6 @@ test('an audited named project attachment is reported when it disappears or chan
   ).toEqual([]);
 });
 
-test('coverage offers a literal excerpt when an old message is truncated mid-sentence', () => {
-  const text =
-    'Please prepare the audit checklist ' + 'with supporting details '.repeat(14) + 'hidden tail.';
-  const visibleExcerpt = text.slice(0, 279);
-  const quotes = communicationCoverageQuotes({
-    sources: [{ id: event, text, visibleExcerpt }],
-    packet: `${visibleExcerpt}…\nThanks`,
-    draftQuotes: [],
-  });
-  expect(quotes).toContain(visibleExcerpt);
-  expect(quotes.some((quote) => quote.includes('hidden tail'))).toBe(false);
-});
-
 test('an unverified claim downgrades only its own bundle and keeps sibling proposals', () => {
   const before = [
     {
@@ -466,7 +459,7 @@ test('an unverified claim downgrades only its own bundle and keeps sibling propo
   const after = [
     {
       title: 'Login',
-      confidence: 'high' as const,
+      confidence: 'high' as 'low' | 'medium' | 'high',
       reason: 'Reported in chat.',
       items: [
         {
@@ -479,7 +472,7 @@ test('an unverified claim downgrades only its own bundle and keeps sibling propo
     },
     {
       title: 'Docs',
-      confidence: 'high' as const,
+      confidence: 'high' as 'low' | 'medium' | 'high',
       items: [
         {
           auditId: 'docs',

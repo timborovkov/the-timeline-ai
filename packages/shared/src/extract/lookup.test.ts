@@ -70,4 +70,50 @@ describe('lookupMentions', () => {
       await pg.close();
     }
   }, 60_000);
+
+  it('links through mention aliases, legal suffixes and every workspace object type', async () => {
+    const { pg, db } = await createTestDb();
+    try {
+      const rows = await db
+        .insert(entities)
+        .values([
+          { teamId: TEAM_ID, type: 'company', canonicalName: 'Northwind Oy' },
+          { teamId: TEAM_ID, type: 'deal', canonicalName: 'Northwind renewal' },
+          { teamId: TEAM_ID, type: 'task', canonicalName: 'Fix checkout timeout' },
+          { teamId: TEAM_ID, type: 'incident', canonicalName: 'Checkout outage' },
+          { teamId: TEAM_ID, type: 'decision', canonicalName: 'Adopt usage pricing' },
+          { teamId: TEAM_ID, type: 'project', canonicalName: 'Helix' },
+        ])
+        .returning();
+      const id = (name: string) => rows.find((row) => row.canonicalName === name)?.id;
+      expect(
+        await lookupMentions(
+          db,
+          TEAM_ID,
+          [
+            { name: 'Northwind, Inc.', type: 'company', role: 'subject' },
+            { name: 'the renewal', type: 'deal', role: 'object', aliases: ['Northwind renewal'] },
+            { name: 'fix checkout timeout', type: 'task', role: 'object' },
+            { name: 'Checkout outage', type: 'incident', role: 'topic' },
+            { name: 'Adopt usage pricing', type: 'decision', role: 'topic' },
+            { name: 'Helix', type: 'topic', role: 'topic' },
+            { name: 'Helix', type: 'company', role: 'topic' },
+          ],
+          'Northwind renewal depends on the checkout fix.',
+        ),
+      ).toEqual([
+        id('Northwind Oy'),
+        id('Northwind renewal'),
+        id('Fix checkout timeout'),
+        id('Checkout outage'),
+        id('Adopt usage pricing'),
+        // A generic topic may link to the single object with that name.
+        id('Helix'),
+        // A specific type still never links across types.
+        null,
+      ]);
+    } finally {
+      await pg.close();
+    }
+  }, 60_000);
 });

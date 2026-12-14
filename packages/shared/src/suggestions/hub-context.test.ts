@@ -7,6 +7,7 @@ import {
   hubMentionedInText,
   hubsChanged,
   mentionKeysForHub,
+  qualifyWorkspaceContainerHubs,
   qualifyWorkspaceHubs,
   recallRelatedOpenWork,
   selectPromptObjects,
@@ -278,6 +279,39 @@ describe('qualifyWorkspaceHubs from container labels', () => {
       'project-acme',
       'project-clover',
     ]);
+  });
+});
+
+describe('qualifyWorkspaceContainerHubs', () => {
+  const route = (conversationText: string, slack_channel_name = 'acme-project-development') =>
+    qualifyWorkspaceContainerHubs({
+      hubs: [acmeProject, cloverProject, cloverCompany],
+      sourceMetadata: { slack_channel_name },
+      conversationText,
+    })?.uniqueProject?.id;
+
+  it('routes a dedicated channel even when the chat uses ordinary hedges and prepositions', () => {
+    for (const text of [
+      'If the login still fails, could you look at it? Not urgent, maybe tomorrow.',
+      'I might fix the export for Friday without the new API.',
+      'Acme wants the login fixed before the demo.',
+      'Can you ship the login for review by Friday?',
+    ])
+      expect(route(text)).toBe('project-acme');
+  });
+
+  it('yields when the chat names a different project or company, or rules out the container', () => {
+    for (const text of [
+      'Can someone fix the Clover website redesign header?',
+      'This is for the Zephyr project, not this channel.',
+      'The export bug is not part of Acme, it is internal.',
+      'Unrelated to this channel: please renew the office lease.',
+      'Please ship the login as standalone work.',
+      'Please ship the login for orion portal.',
+      'Please ship the login. It is probably for Clover.',
+    ])
+      expect(route(text)).toBeUndefined();
+    expect(route('Please fix the login.', 'general')).toBeUndefined();
   });
 });
 

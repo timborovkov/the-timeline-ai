@@ -519,6 +519,9 @@ const baseSchema = z.object({
   WEBSITE_MAX_DAILY_PAGES: z.coerce.number().int().min(5).default(10_000),
   WEBSITE_COOLDOWN_MS: z.coerce.number().int().min(1).default(3_600_000),
   WEBSITE_GLOBAL_CONCURRENCY: z.coerce.number().int().min(1).default(2),
+  /** Parallel LLM jobs per worker process; suggestions still run one at a time per team. */
+  EXTRACT_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+  SUGGESTION_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
   WEBSITE_HOST_DELAY_MS: z.coerce.number().int().min(1).default(10_000),
   FIRECRAWL_COST_EUR_PER_CREDIT: z.preprocess(
     emptyStringAsUnset,
