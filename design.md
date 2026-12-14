@@ -241,6 +241,8 @@ The `IndexStrip` is restricted to explicit audit/operator views. Timeline uses
 a sticky collection toolbar under the 48px shell header instead of an index
 strip or loaded-count heading. Its Moments / All events control is a pressed-state
 toggle that switches in place and keeps the URL in sync, not a page navigation.
+The view follows the URL, so links, Back and Forward restore the view they name;
+a view opened for the first time shows the feed skeleton until its page loads.
 
 ## States and responsive behavior
 

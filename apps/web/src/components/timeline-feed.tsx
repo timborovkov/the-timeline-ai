@@ -4,6 +4,7 @@ import { useMemo, type ComponentProps } from 'react';
 
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { InlineError } from '@/components/inline-error';
+import { TimelineFeedSkeleton } from '@/components/loading-states';
 import { TimelineList } from '@/components/timeline-list';
 import { useTimelineMode } from '@/components/timeline-mode';
 import { TimelineMomentList } from '@/components/timeline-moment-list';
@@ -233,6 +234,11 @@ export function TimelineFeed({
         if (!query.hasNextPage || query.isFetchingNextPage) return;
         void query.fetchNextPage();
       };
+
+  // A view opened for the first time has no page yet; its empty state would flash.
+  if (pages.length === 0 && query.isLoading) {
+    return <TimelineFeedSkeleton count={compact ? 3 : 8} />;
+  }
 
   return (
     <div className="space-y-3">

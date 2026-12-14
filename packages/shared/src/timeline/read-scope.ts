@@ -30,7 +30,10 @@ import type {
 import type { TimelineMomentHeaderRow } from '#src/timeline-moments/header.js';
 import { timelineEventMatchesGroup } from '#src/timeline-moments/index.js';
 import type { TimelineMomentLookupPlan } from '#src/timeline-moments/index.js';
-import { materializeTeamTimelineMoments } from '#src/timeline-moments/materialize.js';
+import {
+  materializeTeamTimelineMoments,
+  RESET_MARKER_GENERATION,
+} from '#src/timeline-moments/materialize.js';
 import { resolveMomentPublicIds } from '#src/timeline-moments/public-ids.js';
 import {
   rawEventIsActive,
@@ -944,9 +947,14 @@ export function createTimelineReadScope({
    * Hides a header while a change to one of its members is still queued: an
    * edit, deletion or narrowed audience must not stay readable through the
    * stored title until a drain catches up. Rebuild rows (generation 0) and new
-   * events change no existing member, so they never hide anything.
+   * events change no existing member, so they never hide anything. While a
+   * reset is pending every header is hidden: after an application rollback,
+   * stored text may predate edits that were never queued.
    */
-  const momentSettledFilter = sql`${timelineMoments.id} NOT IN (
+  const momentSettledFilter = sql`NOT EXISTS (
+    SELECT 1 FROM ${timelineMomentRefreshQueue} AS marker
+    WHERE marker.team_id = ${teamId}::uuid AND marker.generation = ${RESET_MARKER_GENERATION}
+  ) AND ${timelineMoments.id} NOT IN (
     SELECT pending.moment_id FROM ${timelineMomentRefreshQueue} AS pending
     WHERE pending.team_id = ${teamId}::uuid AND pending.moment_id IS NOT NULL
     UNION ALL

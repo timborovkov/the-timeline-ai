@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   createContext,
   use,
@@ -29,16 +30,19 @@ function urlWithMode(href: string, mode: TimelineMode): string {
 
 /**
  * Holds the Moments/All events view on the client. Switching keeps the page
- * mounted and only rewrites the address, so both views stay cached.
+ * mounted and only rewrites the address, so both views stay cached. The page
+ * stays mounted across navigation too, so the view follows the address
+ * whenever links, Back or Forward change its `mode`.
  */
-export function TimelineModeProvider({
-  initialMode,
-  children,
-}: {
-  initialMode: TimelineMode;
-  children: ReactNode;
-}) {
-  const [mode, setModeState] = useState(initialMode);
+export function TimelineModeProvider({ children }: { children: ReactNode }) {
+  const addressMode: TimelineMode =
+    useSearchParams().get('mode') === 'events' ? 'events' : 'moments';
+  const [mode, setModeState] = useState(addressMode);
+  const [followed, setFollowed] = useState(addressMode);
+  if (followed !== addressMode) {
+    setFollowed(addressMode);
+    setModeState(addressMode);
+  }
   const setMode = useCallback((next: TimelineMode) => {
     setModeState(next);
     window.history.replaceState(window.history.state, '', urlWithMode(window.location.href, next));

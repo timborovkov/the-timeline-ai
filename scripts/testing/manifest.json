@@ -1127,6 +1127,9 @@
   "apps/web/src/components/timeline-list.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/components/timeline-mode.test.tsx": {
+    "group": "dom"
+  },
   "apps/web/src/components/timeline-search-field.test.tsx": {
     "group": "dom"
   },

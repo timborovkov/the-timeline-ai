@@ -7,8 +7,9 @@ derived from `raw_events`. Source events are never changed by these commands.
 
 A trigger queues every new or changed raw event, and the worker's
 `timeline-moments` queue drains it. Events captured before the migration are
-**not** queued, so an existing workspace shows an empty Moments view until it is
-backfilled. All events mode is unaffected.
+**not** queued, so an existing workspace shows an empty Moments view, Home
+activity and pinned moments until it is backfilled. All events mode is
+unaffected. Disabled, suspended and deleting workspaces are skipped.
 
     bun run --filter @timeline/worker backfill-timeline-moments -- --team <teamId>
     bun run --filter @timeline/worker backfill-timeline-moments -- --all
@@ -20,8 +21,8 @@ headlines. Add `--reset` only when the grouping rules changed in a way that
 existing moments cannot follow. A reset regenerates headlines; each rebuilt
 moment inherits the ids of the dropped moments whose events it took, so pins
 and links saved before the reset keep resolving. Events deleted before the
-reset carry no ids forward. Pin cleanup pauses for the team until the reset
-finishes. If a reset is interrupted, rerun it: the saved ids are kept between
+reset carry no ids forward. Moment headers are hidden and pin cleanup pauses
+for the team until the reset finishes. If a reset is interrupted, rerun it: the saved ids are kept between
 runs, and cleanup resumes when the rerun completes.
 
 Generated headlines are queued as moments change and run through the shared

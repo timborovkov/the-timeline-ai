@@ -509,6 +509,26 @@ describe('TimelineFeed', () => {
     expect(refetch).not.toHaveBeenCalled();
   });
 
+  it('shows a loading skeleton, not the empty state, while a view loads its first page', () => {
+    fakes.pages = [];
+    fakes.queryOverrides = { isLoading: true, isFetching: true, hasNextPage: false };
+
+    render(
+      createElement(TimelineFeed, {
+        initialPage: page([]),
+        filters: {},
+        currentUserId: 'user-1',
+        isAdmin: false,
+        members: [],
+        emptyLabel: 'No moments yet',
+      }),
+    );
+
+    expect(screen.getByLabelText('Loading timeline')).toBeTruthy();
+    expect(fakes.timelineList).not.toHaveBeenCalled();
+    expect(screen.queryByText('No older activity')).toBeNull();
+  });
+
   it('announces that older activity is exhausted without a Load more button', () => {
     const initialPage = page([timelineEvent('event-1')]);
     fakes.pages = [initialPage];

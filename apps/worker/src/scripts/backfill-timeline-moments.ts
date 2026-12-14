@@ -1,7 +1,8 @@
 import { pathToFileURL } from 'node:url';
 
-import { closeDb, getDb, rawEvents, timelineMoments, type Db } from '@timeline/db';
+import { closeDb, getDb, rawEvents, teams, timelineMoments, type Db } from '@timeline/db';
 import { UUID_RE } from '@timeline/shared/identifiers';
+import { activeWorkspaceCondition } from '@timeline/shared/platform-admin/runtime';
 import {
   listTeamsWithInterruptedTimelineMomentReset,
   materializeTeamTimelineMoments,
@@ -10,6 +11,7 @@ import {
   restoreTimelineMomentAliases,
   type TimelineMomentRebuildCursor,
 } from '@timeline/shared/timeline-moments/materialize';
+import { and, eq } from 'drizzle-orm';
 
 const QUEUE_PAGE = 2_000;
 const DRAIN_BATCH = 1_000;
@@ -32,7 +34,18 @@ export async function backfillTeamTimelineMoments(
   db: Db,
   teamId: string,
   options: { reset?: boolean } = {},
-): Promise<{ teamId: string; queued: number; processed: number; superseded?: true }> {
+): Promise<{
+  teamId: string;
+  queued: number;
+  processed: number;
+  superseded?: true;
+  inactive?: true;
+}> {
+  // Disabled, suspended and deleting workspaces are left alone; the writers
+  // also refuse them, so one deactivated mid-run stops being written.
+  if (!(await isActiveWorkspace(db, teamId))) {
+    return { teamId, queued: 0, processed: 0, inactive: true };
+  }
   const marker = options.reset ? await resetTeamTimelineMoments(db, teamId) : null;
   let queued = 0;
   let after: TimelineMomentRebuildCursor | null = null;
@@ -55,11 +68,21 @@ export async function backfillTeamTimelineMoments(
     }
     if (page.done) break;
   }
-  // A reset started meanwhile for the same workspace finishes it instead.
+  // A reset started meanwhile for the same workspace finishes it instead, and
+  // a workspace deactivated meanwhile keeps its reset marker until a rerun.
   if (marker && (await restoreTimelineMomentAliases(db, teamId, marker)) === null) {
     return { teamId, queued, processed, superseded: true };
   }
   return { teamId, queued, processed };
+}
+
+async function isActiveWorkspace(db: Db, teamId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.id, teamId), activeWorkspaceCondition(teams.id)))
+    .limit(1);
+  return !!row;
 }
 
 /**

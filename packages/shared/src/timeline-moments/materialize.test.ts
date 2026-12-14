@@ -429,6 +429,7 @@ describe('materialized timeline moments', () => {
 
     await resetTeamTimelineMoments(db, TEAM);
     await rebuild();
+    await restoreTimelineMomentAliases(db, TEAM);
     expect(await counts()).toEqual(expected);
   });
 
@@ -516,6 +517,21 @@ describe('materialized timeline moments', () => {
     expect(queued).toEqual([{ rawEventId: id }]);
     await drain();
     expect(await db.select().from(timelineMomentRefreshQueue)).toEqual([]);
+  });
+
+  it('hides stored headers while a reset is pending after an application rollback', async () => {
+    await insert([telegram(minutes(0), 'launch plan'), telegram(minutes(1), 'ship Friday')]);
+    await drain();
+    const [moment] = await db.select().from(timelineMoments);
+    const timeline = withTeam(db, TEAM, OWNER).timeline;
+    expect(await timeline.getMoment(moment?.id ?? '')).not.toBeNull();
+
+    // Edits made while the triggers were dropped were never queued.
+    await db.insert(timelineMomentRefreshQueue).values({ teamId: TEAM, generation: -1 });
+    await expect(timeline.getMoment(moment?.id ?? '')).resolves.toBeNull();
+
+    await restoreTimelineMomentAliases(db, TEAM);
+    expect(await timeline.getMoment(moment?.id ?? '')).not.toBeNull();
   });
 
   it('holds back a header while a member change is pending and then drops its generated text', async () => {
@@ -1034,6 +1050,36 @@ describe('materialized timeline moments', () => {
     await db.execute(sql`UPDATE teams SET disabled_at = NULL WHERE id = ${TEAM}`);
     expect(await listTeamsWithPendingTimelineMoments(db)).toEqual([TEAM]);
     expect(await listDueTimelineMomentHeadlines(db, later)).toHaveLength(1);
+  });
+
+  it('writes no projection for a disabled or deleting workspace, even when asked directly', async () => {
+    await insert([telegram(minutes(0), 'hello')]);
+    await db.execute(sql`UPDATE teams SET deletion_started_at = now() WHERE id = ${TEAM}`);
+
+    await expect(materializeTeamTimelineMoments(db, TEAM, { wait: true })).resolves.toMatchObject({
+      processed: 0,
+      remaining: false,
+    });
+    await expect(queueTeamTimelineMomentRebuild(db, TEAM)).resolves.toMatchObject({ queued: 0 });
+    await expect(resetTeamTimelineMoments(db, TEAM)).rejects.toThrow('not active');
+    expect(await db.select().from(timelineMoments)).toEqual([]);
+  });
+
+  it('places an event again when its time changes', async () => {
+    const [, , late] = await insert([
+      telegram(minutes(0), 'launch plan'),
+      telegram(minutes(1), 'ship Friday'),
+      telegram(minutes(40), 'one more thing'),
+    ]);
+    await drain();
+    expect((await moments()).map((row) => row.eventCount).sort()).toEqual([1, 2]);
+
+    await db
+      .update(rawEvents)
+      .set({ occurredAt: minutes(2) })
+      .where(eq(rawEvents.id, late ?? ''));
+    await drain();
+    expect((await moments()).map((row) => row.eventCount)).toEqual([3]);
   });
 
   it('leaves a headline to the newer request while the conversation is still going', async () => {

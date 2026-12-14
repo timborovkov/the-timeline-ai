@@ -153,7 +153,9 @@ Timeline is the strongest archive expression. Chrome is a sticky
 `CollectionToolbar` under the 48px shell header. The row includes **Search
 timeline**, a Filters trigger (source, origin, author, impact, and dates),
 and **Moments** / **All events** as the view control. Switching mode is
-instant and the URL updates in place without a page navigation. A mode left
+instant and the URL updates in place without a page navigation. Links, Back and
+Forward restore the view their URL names. A mode opened for the first time shows
+the feed skeleton until its first page arrives. A mode left
 for more than five minutes reloads from its first page when it returns. Source presets occupy a separate horizontally scrollable row beneath the toolbar. Search
 submits on Enter and opens global search with the current source and date
 filters. Moments group related activity and give rows

@@ -2,6 +2,7 @@ import {
   type Db,
   rawEvents,
   teamCalendarSettings,
+  teams,
   timelineMomentEvents,
   timelineMomentRefreshQueue,
   timelineMomentResetAliases,
@@ -148,6 +149,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
         momentId: timelineMomentEvents.momentId,
         momentKey: timelineMoments.momentKey,
         groupScope: timelineMoments.groupScope,
+        occurredAt: timelineMomentEvents.occurredAt,
       })
       .from(timelineMomentEvents)
       .innerJoin(timelineMoments, eq(timelineMoments.id, timelineMomentEvents.momentId))
@@ -362,11 +364,14 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       if (current) await unlink(event.id, current.momentId);
       return;
     }
+    // A moved timestamp can change the day or session an event belongs to, so
+    // the event is placed again rather than kept where it was.
+    const retimed = current !== null && current.occurredAt.getTime() !== event.occurredAt.getTime();
     const momentEvent = toMomentEvent(event);
     const scopeToken = visibilityScopeToken(momentVisibilityScope(momentEvent));
     const parent = await parentMoment(event, scopeToken);
     if (parent) {
-      if (current?.momentId === parent) {
+      if (!retimed && current?.momentId === parent) {
         keep(parent, event.id);
         return;
       }
@@ -378,7 +383,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
     const assignment =
       (await slackRootAssignment(momentEvent)) ?? timelineMomentAssignment(momentEvent, timezone);
     if (assignment.strategy === 'keyed') {
-      if (current?.momentKey === assignment.key) {
+      if (!retimed && current?.momentKey === assignment.key) {
         keep(current.momentId, event.id);
         return;
       }
@@ -389,7 +394,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
       if (assignment.family === 'slack_thread') await adoptSlackRoot(momentEvent, assignment.key);
       return;
     }
-    if (current?.groupScope === assignment.groupScope) {
+    if (!retimed && current?.groupScope === assignment.groupScope) {
       keep(current.momentId, event.id);
       return;
     }
@@ -647,6 +652,8 @@ export async function materializeTeamTimelineMoments(
       : ((lockResult as { rows?: Record<string, unknown>[] }).rows ?? []);
     if (!lockRows[0]?.acquired)
       return { locked: false, processed: 0, remaining: true, changed: [] };
+    if (!(await lockActiveTeam(tx, teamId)))
+      return { locked: true, processed: 0, remaining: false, changed: [] };
     // Time order within a queueing wave keeps session keys stable across rebuilds.
     const queued = await tx
       .select({
@@ -773,39 +780,58 @@ export async function queueTeamTimelineMomentRebuild(
 ): Promise<{ queued: number; next: TimelineMomentRebuildCursor | null; done: boolean }> {
   const limit = Math.min(Math.max(options.limit ?? 1_000, 1), 10_000);
   const after = options.after;
-  const rows = await db
-    .select({
-      id: rawEvents.id,
-      // Text keeps the microseconds a JS Date drops.
-      at: sql<string>`${rawEvents.occurredAt}::text`,
-    })
-    .from(rawEvents)
-    .where(
-      and(
-        eq(rawEvents.teamId, teamId),
-        // The cursor carries its own position, so deleting the row it names
-        // between pages cannot end the walk early.
-        after
-          ? sql`(${rawEvents.occurredAt}, ${rawEvents.id}) > (${after.at}::timestamptz, ${after.id}::uuid)`
-          : undefined,
-      ),
-    )
-    .orderBy(asc(rawEvents.occurredAt), asc(rawEvents.id))
-    .limit(limit);
-  if (rows.length > 0) {
-    await db
-      .insert(timelineMomentRefreshQueue)
-      // Generation 0 marks a rebuild rather than a source change, so reads keep
-      // showing the current headers while it drains.
-      .values(rows.map((row) => ({ teamId, rawEventId: row.id, generation: 0 })))
-      .onConflictDoNothing();
-  }
-  const last = rows.at(-1);
-  return {
-    queued: rows.length,
-    next: last ? { at: last.at, id: last.id } : null,
-    done: rows.length < limit,
-  };
+  return db.transaction(async (tx) => {
+    if (!(await lockActiveTeam(tx, teamId))) return { queued: 0, next: null, done: true };
+    const rows = await tx
+      .select({
+        id: rawEvents.id,
+        // Text keeps the microseconds a JS Date drops.
+        at: sql<string>`${rawEvents.occurredAt}::text`,
+      })
+      .from(rawEvents)
+      .where(
+        and(
+          eq(rawEvents.teamId, teamId),
+          // The cursor carries its own position, so deleting the row it names
+          // between pages cannot end the walk early.
+          after
+            ? sql`(${rawEvents.occurredAt}, ${rawEvents.id}) > (${after.at}::timestamptz, ${after.id}::uuid)`
+            : undefined,
+        ),
+      )
+      .orderBy(asc(rawEvents.occurredAt), asc(rawEvents.id))
+      .limit(limit);
+    if (rows.length > 0) {
+      await tx
+        .insert(timelineMomentRefreshQueue)
+        // Generation 0 marks a rebuild rather than a source change, so reads keep
+        // showing the current headers while it drains.
+        .values(rows.map((row) => ({ teamId, rawEventId: row.id, generation: 0 })))
+        .onConflictDoNothing();
+    }
+    const last = rows.at(-1);
+    return {
+      queued: rows.length,
+      next: last ? { at: last.at, id: last.id } : null,
+      done: rows.length < limit,
+    };
+  });
+}
+
+/**
+ * Holds the workspace row until the transaction ends and reports whether the
+ * workspace is active. Disabling or deleting it updates that row, so neither
+ * starts while a projection write is in flight, and a write that starts after
+ * either one sees it and writes nothing; a purge cannot be refilled.
+ */
+async function lockActiveTeam(tx: Executor, teamId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.id, teamId), activeWorkspaceCondition(teams.id)))
+    .for('share')
+    .limit(1);
+  return !!row;
 }
 
 /** Waits for the team's materializer lock, held until the transaction ends. */
@@ -823,6 +849,7 @@ async function lockTeamMoments(tx: Executor, teamId: string): Promise<void> {
 export async function resetTeamTimelineMoments(db: Db, teamId: string): Promise<string> {
   return db.transaction(async (tx) => {
     await lockTeamMoments(tx, teamId);
+    if (!(await lockActiveTeam(tx, teamId))) throw new Error('workspace is not active');
     await tx.execute(sql`
       INSERT INTO ${timelineMomentResetAliases} (team_id, raw_event_id, keys)
       SELECT link.team_id, link.raw_event_id,
@@ -857,7 +884,8 @@ export async function resetTeamTimelineMoments(db: Db, teamId: string): Promise<
  * from, so pins and links saved before a reset keep resolving, then ends the
  * reset. Given the marker its reset returned, it returns null and changes
  * nothing once a later reset has replaced that marker: the later run's rows
- * may not be rebuilt yet, and it finishes the reset itself.
+ * may not be rebuilt yet, and it finishes the reset itself. It also returns
+ * null for a workspace that is no longer active.
  */
 export async function restoreTimelineMomentAliases(
   db: Db,
@@ -868,6 +896,7 @@ export async function restoreTimelineMomentAliases(
     // Drains rewrite legacy keys from what they read; holding their lock keeps
     // one from overwriting or absorbing a moment mid-restore.
     await lockTeamMoments(tx, teamId);
+    if (!(await lockActiveTeam(tx, teamId))) return null;
     if (marker) {
       const [current] = await tx
         .select({ id: timelineMomentRefreshQueue.id })

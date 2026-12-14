@@ -251,7 +251,7 @@ function TimelineBrowserSection({
   maxUpcomingInput: string;
 }) {
   return (
-    <TimelineModeProvider initialMode={mode}>
+    <TimelineModeProvider>
       <section>
         <TimelineToolbarFrame>
           <TimelineFilterPanel
