@@ -2098,6 +2098,67 @@ describe('processSuggestionJob', () => {
     }
   });
 
+  it('shows the model an older record the conversation names past short-alias noise', async () => {
+    const rawEventId = '6a0f6b8e-1f7c-4d5e-9b0a-3c2d1e0f9a8b';
+    const old = new Date('2025-01-01T00:00:00.000Z');
+    const [incident] = await db
+      .insert(entities)
+      .values({
+        teamId: TEAM_ID,
+        type: 'incident',
+        canonicalName: 'Checkout Outage',
+        createdAt: old,
+        updatedAt: old,
+      })
+      .returning({ id: entities.id });
+    if (!incident) throw new Error('expected incident fixture');
+    // Newer records fill the recency window, and many carry an alias that only
+    // occurs inside a longer word of the message.
+    await db.insert(entities).values(
+      Array.from({ length: 900 }, (_, index) => ({
+        teamId: TEAM_ID,
+        type: 'topic' as const,
+        canonicalName: `Recent topic ${String(index)}`,
+        aliases: index >= 500 ? ['out'] : [],
+      })),
+    );
+    await seedRawEvent(db as never, {
+      id: rawEventId,
+      source: 'slack',
+      text: 'We resolved Checkout Outage this morning.',
+      sourceMetadata: {
+        extracted_at: REFERENCE_DATE.toISOString(),
+        extraction_model_version: 'fixture',
+      },
+    });
+    const chat = vi.fn().mockResolvedValue({ model: MODEL_ID, object: { bundles: [] } });
+
+    await processSuggestionJob(
+      { db: db as never },
+      { rawEventId, teamId: TEAM_ID },
+      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+    );
+
+    const prompt = (chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt;
+    expect(prompt).toContain(incident.id);
+  });
+
+  it('keeps workspace context that already fit beside required evidence', () => {
+    const requiredEvidence = '# Email thread evidence\n' + 'r'.repeat(236_000);
+    const prompt = assembleSuggestionPrompt(
+      {
+        workspace: '# Team members\n' + 'w'.repeat(84_000),
+        evidence: '',
+        anchor: '',
+        requiredEvidence,
+      },
+      SUGGESTION_PROMPT_MAX_INPUT_TOKENS,
+    );
+    // About 59k tokens of evidence leave room for 20k tokens of workspace.
+    expect(prompt.length - requiredEvidence.length).toBeGreaterThan(70_000);
+    expect(llm.estimateTextTokens(prompt)).toBeLessThanOrEqual(SUGGESTION_PROMPT_MAX_INPUT_TOKENS);
+  });
+
   it('reserves prompt budget for the full enforced evidence pack', () => {
     const rawEventId = '99999999-6677-4677-8677-667766776677';
     const prompt = assembleSuggestionPrompt(

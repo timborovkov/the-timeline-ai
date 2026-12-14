@@ -498,3 +498,32 @@ test('an unverified claim downgrades only its own bundle and keeps sibling propo
   expect(marked.bundles[1]).toEqual(after[1]);
   expect(marked.unverified[1]).toEqual([]);
 });
+
+test('a retained update that loses its rename or stage is marked, and the note survives a long reason', () => {
+  const update = (proposedPayload: Record<string, unknown>) => ({
+    auditId: 'deal',
+    title: 'Acme renewal',
+    operation: 'update',
+    targetKind: 'object',
+    proposedPayload,
+  });
+  const before = [
+    { items: [update({ canonicalName: 'Acme renewal 2027', stage: 'proposal', dueAt: 'x' })] },
+  ];
+  const after = [
+    {
+      title: 'Acme renewal',
+      confidence: 'high' as 'low' | 'medium' | 'high',
+      reason: 'r'.repeat(1_000),
+      items: [update({ dueAt: 'x' })],
+    },
+  ];
+  const degradations = communicationGroundingDegradations(before, after);
+  expect(degradations).toEqual([
+    { auditId: 'deal', title: 'Acme renewal', omitted: false, fields: ['stage', 'canonicalName'] },
+  ]);
+  const [bundle] = markUnverifiedGrounding(before, after, degradations).bundles;
+  expect(bundle?.confidence).toBe('low');
+  expect(bundle?.reason).toContain('stage and name for “Acme renewal”');
+  expect(bundle?.reason.length).toBeLessThanOrEqual(1_000);
+});

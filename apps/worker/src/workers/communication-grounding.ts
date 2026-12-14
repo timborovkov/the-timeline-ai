@@ -113,24 +113,75 @@ function recordState(text: string, name: string, type: string, field: 'status' |
   )?.[0];
   return status ? { value: status, denied: Boolean(denial) } : undefined;
 }
-/** Event verbs people use instead of “<Name> is <state>”, e.g. “We won Acme”. */
-const RECORD_STATE_EVENTS: Record<string, Record<string, readonly string[]>> = {
+/**
+ * Event verbs people use instead of “<Name> is <state>”, e.g. “We won Acme”.
+ * Each entry is [past form, base form]; the base form only counts after a
+ * negation (“We did not win Acme”). A bare “closed” deal is not a win.
+ */
+const RECORD_STATE_EVENTS: Record<
+  string,
+  Record<string, readonly (readonly [string, string])[]>
+> = {
   project: {
-    active: ['started', 'kicked off', 'resumed', 'restarted', 'unpaused'],
-    on_hold: ['paused', 'put on hold', 'froze', 'frozen'],
-    shipped: ['shipped', 'launched', 'went live', 'released', 'delivered', 'completed', 'finished'],
-    cancelled: ['cancelled', 'canceled', 'killed', 'dropped', 'scrapped'],
+    active: [
+      ['started', 'start'],
+      ['kicked off', 'kick off'],
+      ['resumed', 'resume'],
+      ['restarted', 'restart'],
+      ['unpaused', 'unpause'],
+    ],
+    on_hold: [
+      ['paused', 'pause'],
+      ['put on hold', 'put on hold'],
+      ['froze', 'freeze'],
+      ['frozen', 'freeze'],
+    ],
+    shipped: [
+      ['shipped', 'ship'],
+      ['launched', 'launch'],
+      ['went live', 'go live'],
+      ['released', 'release'],
+      ['delivered', 'deliver'],
+      ['completed', 'complete'],
+      ['finished', 'finish'],
+    ],
+    cancelled: [
+      ['cancelled', 'cancel'],
+      ['canceled', 'cancel'],
+      ['killed', 'kill'],
+      ['dropped', 'drop'],
+      ['scrapped', 'scrap'],
+    ],
   },
   deal: {
-    won: ['won', 'signed', 'closed', 'closed won'],
-    lost: ['lost', 'closed lost'],
+    won: [
+      ['won', 'win'],
+      ['signed', 'sign'],
+      ['closed won', 'close'],
+    ],
+    lost: [
+      ['lost', 'lose'],
+      ['closed lost', 'close'],
+    ],
   },
   incident: {
-    mitigated: ['mitigated'],
-    resolved: ['resolved', 'fixed'],
+    mitigated: [['mitigated', 'mitigate']],
+    resolved: [
+      ['resolved', 'resolve'],
+      ['fixed', 'fix'],
+    ],
   },
-  decision: { accepted: ['accepted', 'approved'], rejected: ['rejected', 'declined'] },
-  hiring_loop: { hired: ['hired'], closed: ['closed'] },
+  decision: {
+    accepted: [
+      ['accepted', 'accept'],
+      ['approved', 'approve'],
+    ],
+    rejected: [
+      ['rejected', 'reject'],
+      ['declined', 'decline'],
+    ],
+  },
+  hiring_loop: { hired: [['hired', 'hire']], closed: [['closed', 'close']] },
 };
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -138,24 +189,21 @@ function declarativeRecordState(clause: string, identity: string, type: string) 
   const events = RECORD_STATE_EVENTS[type];
   if (!events) return undefined;
   const name = escapeRegExp(identity);
-  const negation = "(?:(?:did not|didn[’']t|have not|haven[’']t|has not|hasn[’']t|not|never) )";
+  const negation = "(?:did not|didn[’']t|have not|haven[’']t|has not|hasn[’']t|not|never)";
   for (const [status, verbs] of Object.entries(events)) {
-    const verbAlternatives = verbs.map((verb) => escapeRegExp(verb)).join('|');
-    // Present-tense forms after a negation (“did not sign”) are covered by the stem.
-    const stems = verbs
-      .flatMap((verb) => [verb.replace(/ed$/u, ''), verb.replace(/d$/u, '')])
-      .map((stem) => escapeRegExp(stem))
-      .filter((stem) => stem.length > 2)
-      .join('|');
+    const past = verbs.map(([form]) => escapeRegExp(form)).join('|');
+    const base = verbs.map(([, form]) => escapeRegExp(form)).join('|');
+    // An affirmative event uses the past form; a denial may use either form.
+    const verb = `(?:(${negation}) (?:${past}|${base})|(?:${past}))`;
     const patterns = [
-      // “We won Acme”, “We have paused Northstar”, “We just signed Acme”.
+      // “We won Acme”, “We have paused Northstar”, “We did not win Acme”.
       new RegExp(
-        `^(?:we|the team|our team) (?:just |finally |officially )?(?:have |has )?(${negation})?(?:${verbAlternatives}|${stems}) (?:the )?${name}(?: (?:deal|project|account|contract))?(?: today| this week| yesterday)?$`,
+        `^(?:we|the team|our team) (?:just |finally |officially )?(?:have |has )?${verb} (?:the )?${name}(?: (?:deal|project|account|contract))?(?: today| this week| yesterday)?$`,
         'u',
       ),
-      // “Acme signed”, “Northstar went live”, “Northstar has shipped”.
+      // “Acme signed”, “Northstar went live”, “Northstar has not shipped”.
       new RegExp(
-        `^(?:the )?${name}(?: (?:deal|project|account|contract))? (?:just |finally |officially )?(?:has |have |was |were )?(?:been )?(${negation})?(?:${verbAlternatives}|${stems})(?: today| this week| yesterday)?$`,
+        `^(?:the )?${name}(?: (?:deal|project|account|contract))? (?:just |finally |officially )?(?:has |have |was |were |did )?(?:been )?${verb}(?: today| this week| yesterday)?$`,
         'u',
       ),
     ];
@@ -271,18 +319,25 @@ function wordStems(word: string): string[] {
   return [...stems];
 }
 
-/** Index of an evidence word (or adjacent pair, “timing out” → timeout) matching a title word. */
-function evidenceWordIndex(evidence: string[], word: string, from = 0): number {
+/**
+ * Position of an evidence word (or adjacent pair, “timing out” → timeout)
+ * matching a title word, with how many evidence words the match consumed.
+ */
+function evidenceWordMatch(
+  evidence: string[],
+  word: string,
+  from = 0,
+): { index: number; width: number } | undefined {
   const wanted = new Set(wordStems(word));
   for (let index = from; index < evidence.length; index++) {
     const current = evidence[index] ?? '';
     const stems = wordStems(current);
-    if (stems.some((stem) => wanted.has(stem))) return index;
+    if (stems.some((stem) => wanted.has(stem))) return { index, width: 1 };
     const next = evidence[index + 1];
     if (next && stems.some((stem) => wordStems(next).some((tail) => wanted.has(`${stem}${tail}`))))
-      return index;
+      return { index, width: 2 };
   }
-  return -1;
+  return undefined;
 }
 
 const namesTask = (text: string, name: string, requireActionIdentity = false) => {
@@ -298,7 +353,7 @@ const namesTask = (text: string, name: string, requireActionIdentity = false) =>
   );
   if (!significant.length) return mentions(text, name);
   const evidenceWords: string[] = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-  if (actionCanBeOmitted && evidenceWordIndex(evidenceWords, action) < 0) {
+  if (actionCanBeOmitted && !evidenceWordMatch(evidenceWords, action)) {
     // A different explicit action names different work. Words that are part of
     // the title itself, such as “build” in “Fix build”, are artifacts here.
     if (
@@ -322,11 +377,13 @@ const namesTask = (text: string, name: string, requireActionIdentity = false) =>
   }
   // Directional arguments must remain ordered. Non-directional identities
   // may vary in word order, e.g. a customer prefix or “for Customer”.
-  if (!directional) return significant.every((word) => evidenceWordIndex(evidenceWords, word) >= 0);
-  let previous = -1;
+  if (!directional) return significant.every((word) => evidenceWordMatch(evidenceWords, word));
+  let next = 0;
   return significant.every((word) => {
-    previous = evidenceWordIndex(evidenceWords, word, previous + 1);
-    return previous >= 0;
+    const match = evidenceWordMatch(evidenceWords, word, next);
+    if (!match) return false;
+    next = match.index + match.width;
+    return true;
   });
 };
 const unsafe = (quote: string) =>

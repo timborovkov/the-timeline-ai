@@ -270,7 +270,11 @@ function reconciliationClusterIdsFromOutputRows(rows: { clusterId: string | null
 }
 
 type ProjectionOutboxAction =
-  'create_projection' | 'mark_applied' | 'mark_rejected' | 'mark_failed' | 'mark_superseded';
+  | 'create_projection'
+  | 'mark_applied'
+  | 'mark_rejected'
+  | 'mark_failed'
+  | 'mark_superseded';
 
 interface SourceRefValidationMetadata {
   ok: true;
@@ -9199,7 +9203,9 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
                 visibility: suggestionValues.visibility,
                 visibilityOwnerUserId: suggestionValues.visibilityOwnerUserId,
                 visibilityUserIds: suggestionValues.visibilityUserIds,
-                metadata: sql`${agentSuggestions.metadata} || ${JSON.stringify(suggestionValues.metadata)}::jsonb`,
+                // A regeneration replaces confidence and reason, so the grounding
+                // verdict must come from this revision, not a superseded one.
+                metadata: sql`(${agentSuggestions.metadata} - 'unverified_grounding') || ${JSON.stringify(suggestionValues.metadata)}::jsonb`,
                 updatedAt: new Date(),
               },
               setWhere: sql`${agentSuggestions.status} NOT IN ('accepted', 'rejected', 'superseded')`,

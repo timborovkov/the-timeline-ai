@@ -78,6 +78,7 @@ describe('buildExtractionPrompt', () => {
       current: { occurredAt: '2026-05-20T10:00:00Z', text: 'current' },
       recent,
     });
+    expect(out).toContain('message 8 ');
     expect(out).toContain('message 9 ');
     expect(out).not.toContain('message 0 ');
     expect(out.indexOf('message 8 ')).toBeLessThan(out.indexOf('message 9 '));

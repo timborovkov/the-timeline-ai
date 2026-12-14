@@ -251,6 +251,9 @@ const GROUNDED_FIELD_LABELS: Record<string, string> = {
   status: 'status',
   parentObjectId: 'project',
   createProjectName: 'project',
+  stage: 'stage',
+  // Only a rename on an update is a checked claim; a create always keeps its name.
+  canonicalName: 'name',
 };
 
 export interface GroundingDegradation {
@@ -289,6 +292,7 @@ export function communicationGroundingDegradations(
     const fields = Object.keys(GROUNDED_FIELD_LABELS).filter(
       (field) =>
         Object.hasOwn(item.proposedPayload, field) &&
+        (field !== 'canonicalName' || item.operation === 'update') &&
         !(
           item.proposedPayload[field] === null &&
           ['status', 'assigneeName', 'ownerName', 'createProjectName'].includes(field)
@@ -371,7 +375,8 @@ export function markUnverifiedGrounding<
   const bundles = after.map((bundle, index) => {
     const notes = unverified[index] ?? [];
     if (!notes.length) return bundle;
-    const reason = [bundle.reason?.trim(), ...notes.map(degradationNote)]
+    // The note leads so a long model reason cannot truncate it away.
+    const reason = [...notes.map(degradationNote), bundle.reason?.trim()]
       .filter(Boolean)
       .join(' ')
       .slice(0, 1000);

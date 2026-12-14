@@ -4262,3 +4262,57 @@ test('declarative record events ground lifecycle state for the named record', ()
   expect(check('project', 'Northstar', 'We paused Northstar.', 'shipped')).toBeUndefined();
   expect(check('project', 'Northstar', 'Did we pause Northstar?', 'on_hold')).toBeUndefined();
 });
+
+test('a later denial withdraws a declared deal win, and a bare closure is not a win', () => {
+  const later = '4d1f1d0e-55b6-4a63-9d44-2ac6b4a9e7c1';
+  const check = (texts: string[]) => {
+    const claims: NonNullable<
+      Parameters<typeof groundCommunicationBundles>[0]['verifiedTaskClaims']
+    > = new Map();
+    const ids = [event, later];
+    groundCommunicationBundles({
+      verifiedTaskClaims: claims,
+      bundles: [
+        {
+          title: 'Acme',
+          confidence: 'high',
+          items: [
+            {
+              title: 'Acme',
+              auditId: 'record',
+              operation: 'update',
+              targetKind: 'object',
+              targetId: event,
+              proposedPayload: { status: 'won' },
+              grounding: [
+                {
+                  field: 'status',
+                  rawEventId: event,
+                  quote: texts[0] ?? '',
+                  subject: 'Acme',
+                  value: 'won',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      packet: texts.join('\n'),
+      source: 'slack',
+      timezone: 'UTC',
+      members: [],
+      hubs: [],
+      sources: texts.map((text, index) => ({
+        id: ids[index] ?? event,
+        text,
+        occurredAt: new Date(Date.UTC(2026, 5, 1 + index)),
+        authorUserId: null,
+      })),
+      objects: [{ id: event, type: 'deal', name: 'Acme', aliases: [] }],
+    });
+    return claims.get('record')?.status?.value;
+  };
+  expect(check(['We won Acme.'])).toBe('won');
+  expect(check(['We won Acme.', 'We did not win Acme.'])).toBeUndefined();
+  expect(check(['Acme closed.'])).toBeUndefined();
+});
