@@ -813,7 +813,8 @@ describe('chatStructured', () => {
         // Hang until this attempt's own slice aborts it.
         return new Promise((_resolve, reject) => {
           init.signal?.addEventListener('abort', () => {
-            reject(init.signal?.reason ?? new Error('aborted'));
+            const reason: unknown = init.signal?.reason;
+            reject(reason instanceof Error ? reason : new Error('aborted'));
           });
         });
       }
@@ -860,7 +861,8 @@ describe('chatStructured', () => {
         const timer = setTimeout(resolve, ms);
         signal?.addEventListener('abort', () => {
           clearTimeout(timer);
-          reject(signal.reason ?? new Error('aborted'));
+          const reason: unknown = signal.reason;
+          reject(reason instanceof Error ? reason : new Error('aborted'));
         });
       });
     const fetchStub: ProviderFetch = async (_url, init) => {

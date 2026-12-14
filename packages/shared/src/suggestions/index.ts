@@ -9204,8 +9204,21 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
                 visibilityOwnerUserId: suggestionValues.visibilityOwnerUserId,
                 visibilityUserIds: suggestionValues.visibilityUserIds,
                 // A regeneration replaces confidence and reason, so the grounding
-                // verdict must come from this revision, not a superseded one.
-                metadata: sql`(${agentSuggestions.metadata} - 'unverified_grounding') || ${JSON.stringify(suggestionValues.metadata)}::jsonb`,
+                // verdict comes from this revision. The hold stays while an older
+                // pending item that this revision did not re-check remains.
+                metadata: sql`(CASE WHEN EXISTS (
+                  SELECT 1 FROM ${agentSuggestionItems}
+                  WHERE ${agentSuggestionItems.suggestionId} = ${agentSuggestions.id}
+                    AND ${agentSuggestionItems.status} = 'pending'
+                    AND ${
+                      activeItems.length
+                        ? sql`${agentSuggestionItems.dedupeKey} NOT IN (${sql.join(
+                            activeItems.map((item) => sql`${item.dedupeKey}`),
+                            sql`, `,
+                          )})`
+                        : sql`TRUE`
+                    }
+                ) THEN ${agentSuggestions.metadata} ELSE ${agentSuggestions.metadata} - 'unverified_grounding' END) || ${JSON.stringify(suggestionValues.metadata)}::jsonb`,
                 updatedAt: new Date(),
               },
               setWhere: sql`${agentSuggestions.status} NOT IN ('accepted', 'rejected', 'superseded')`,

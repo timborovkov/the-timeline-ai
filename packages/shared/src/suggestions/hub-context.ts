@@ -418,18 +418,20 @@ export function qualifyWorkspaceContainerHubs(args: {
     STANDALONE_WORK.test(args.conversationText) || HEDGED_ASSOCIATION.test(args.conversationText);
   // “For orion portal” or “for the Zephyr project” names another target, even
   // when it is not a record yet; “for Friday” or “for review” does not.
-  const otherNamedTarget = [...args.conversationText.matchAll(TARGET_PHRASE)].some((match) => {
-    // “For our Zephyr launch” names Zephyr; the possessive is not the target.
-    const phrase = (match[1] ?? '')
-      .trim()
-      .toLowerCase()
-      .replace(/^(?:my|our|your|their|his|her|its) (?=\S)/u, '');
-    const head = phrase.split(/\s+/u)[0] ?? '';
-    if (!head || NON_TARGET_HEADS.has(head) || /^\d/u.test(head)) return false;
-    return !containerNames.some((name) => {
+  const namesContainer = (phrase: string) =>
+    containerNames.some((name) => {
       const candidate = name.trim().toLowerCase();
       return candidate.length > 0 && (phrase === candidate || phrase.startsWith(`${candidate} `));
     });
+  const otherNamedTarget = [...args.conversationText.matchAll(TARGET_PHRASE)].some((match) => {
+    const original = (match[1] ?? '').trim().toLowerCase();
+    // “For Our World” may be the container itself; otherwise “for our orion
+    // portal” names Orion, and the possessive is not the target.
+    if (namesContainer(original)) return false;
+    const phrase = original.replace(/^(?:my|our|your|their|his|her|its) (?=\S)/u, '');
+    const head = phrase.split(/\s+/u)[0] ?? '';
+    if (!head || NON_TARGET_HEADS.has(head) || /^\d/u.test(head)) return false;
+    return !namesContainer(phrase);
   });
   if (negated || standaloneOrHedged || otherNamedTarget) return undefined;
   return { ...qualified, uniqueProject, uniqueCompany };

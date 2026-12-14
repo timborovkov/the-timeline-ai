@@ -623,7 +623,17 @@ export function startExtractWorker(deps: ExtractWorkerDeps): Worker<queue.Extrac
         .set({
           sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
         })
-        .where(eq(rawEvents.id, job.data.rawEventId));
+        .where(
+          and(
+            eq(rawEvents.id, job.data.rawEventId),
+            // An overlapping attempt may already have extracted this event; its
+            // success must not be reported as a failure.
+            sql`COALESCE(${rawEvents.sourceMetadata}->>'extraction_model_version', '') NOT IN (${sql.join(
+              currentExtractionModelVersions().map((version) => sql`${version}`),
+              sql`, `,
+            )})`,
+          ),
+        );
     },
     logCompleted: true,
   });
