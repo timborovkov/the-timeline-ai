@@ -32,29 +32,35 @@ titles.
 ## Rolling back the application only
 
 The older worker's pin janitor does not recognise the moment ids this version
-saves, and deletes those pins as if their moments were gone. Before rolling
-back, hold a copy of the moment pins:
+saves, and deletes those pins as if their moments were gone. The `raw_events`
+triggers keep queueing refresh rows after an application rollback, and an older
+worker does not drain them, so the queue grows with every capture.
 
-    CREATE TABLE timeline_moment_pin_hold AS
-      SELECT * FROM user_pins WHERE target_kind = 'timeline_moment';
+1. Stop this version's web app and worker, and let the worker finish its
+   active jobs. Only this web app creates moment pins, and a headline job
+   that has already read its evidence would still send it to the model.
+2. Hold a copy of the moment pins:
 
-The `raw_events` triggers keep queueing refresh rows after an application
-rollback, and an older worker does not drain them, so the queue grows with
-every capture. Leave the tables in place and drop only the triggers. Edits
-made from then on are never queued, so stored titles and previews can fall
-behind their events; the same transaction marks every workspace as mid-reset,
-so this version sends no headline to the model until the roll-forward reset
-has rebuilt them, including headline jobs already waiting in Redis. Run it as
-one transaction so no edit lands between the two:
+       CREATE TABLE timeline_moment_pin_hold AS
+         SELECT * FROM user_pins WHERE target_kind = 'timeline_moment';
 
-    BEGIN;
-    DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_insert ON raw_events;
-    DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_update ON raw_events;
-    DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_delete ON raw_events;
-    TRUNCATE timeline_moment_refresh_queue;
-    INSERT INTO timeline_moment_refresh_queue (team_id, generation)
-      SELECT DISTINCT team_id, -1 FROM timeline_moments;
-    COMMIT;
+3. Leave the tables in place and drop only the triggers. Edits made from then
+   on are never queued, so stored titles and previews can fall behind their
+   events. The same transaction marks every workspace as mid-reset, so this
+   version starts no headline job until the roll-forward reset has rebuilt
+   them, including jobs still waiting in Redis. Run it as one transaction so
+   no edit lands between the two:
+
+       BEGIN;
+       DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_insert ON raw_events;
+       DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_update ON raw_events;
+       DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_delete ON raw_events;
+       TRUNCATE timeline_moment_refresh_queue;
+       INSERT INTO timeline_moment_refresh_queue (team_id, generation)
+         SELECT DISTINCT team_id, -1 FROM timeline_moments;
+       COMMIT;
+
+4. Deploy the older version.
 
 When rolling forward again:
 
