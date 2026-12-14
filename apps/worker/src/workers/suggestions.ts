@@ -60,7 +60,7 @@ import {
   COMMUNICATION_AUDIT_VERSION,
   communicationCoverageSchema,
   communicationCoverageQuotes,
-  communicationCitationVariants,
+  resolveCommunicationCitation,
   communicationDraftAccountingErrors,
   referenceCommunicationCoverageQuotes,
   validateCommunicationCoverage,
@@ -92,6 +92,9 @@ const SUGGESTION_CODE_VERSION = '2026-11-engine-v4-evidence';
 const CONVERSATION_NO_ACTION_RECONCILIATION_VERSION = 'conversation-no-action-2026-06';
 const RECENT_CONTEXT_LIMIT = 5;
 const OBJECT_PROMPT_LIMIT = 40;
+/** Named records recalled from the conversation text beyond the recency window. */
+const MENTION_RECALL_LIMIT = 100;
+const MENTION_RECALL_MAX_CHARS = 200_000;
 const OBJECT_MATCHING_LIMIT = 500;
 const CALENDAR_CONTEXT_PAST_DAYS = 30;
 const CALENDAR_CONTEXT_FUTURE_DAYS = 180;
@@ -192,25 +195,31 @@ const suggestionItemSchema = suggestionItemObjectSchema
   })
   .superRefine(refineSuggestionItemTarget);
 
+/** Dense meetings and long threads can carry many independent proposals. */
+const SUGGESTION_MAX_BUNDLES = 10;
+const SUGGESTION_MAX_ITEMS = 10;
+/** Proposal items plus existing/no-action entries in one checked audit. */
+const COMMUNICATION_AUDIT_MAX_COVERAGE = 150;
+
 const suggestionBundleBaseSchema = z.object({
   title: z.string().min(1).max(200),
   summary: z.string().max(1000).nullable().optional(),
   reason: z.string().max(1000).nullable().optional(),
   confidence: z.enum(['low', 'medium', 'high']).default('medium'),
   quote: z.string().max(1000).nullable().optional(),
-  items: z.array(suggestionItemBaseSchema).max(5),
+  items: z.array(suggestionItemBaseSchema).max(SUGGESTION_MAX_ITEMS),
 });
 
 const suggestionBundleSchema = suggestionBundleBaseSchema.extend({
-  items: z.array(suggestionItemSchema).max(5),
+  items: z.array(suggestionItemSchema).max(SUGGESTION_MAX_ITEMS),
 });
 
 const suggestionExtractionSchema = z.object({
-  bundles: z.array(suggestionBundleSchema).max(5),
+  bundles: z.array(suggestionBundleSchema).max(SUGGESTION_MAX_BUNDLES),
 });
 
 const suggestionExtractionSchemaLegacy = z.object({
-  bundles: z.array(suggestionBundleBaseSchema).max(5),
+  bundles: z.array(suggestionBundleBaseSchema).max(SUGGESTION_MAX_BUNDLES),
 });
 
 function refineHumanItem(
@@ -265,9 +274,11 @@ const humanItemSchema = suggestionItemObjectSchema
   .superRefine(refineHumanItem);
 const humanBundleSchema = suggestionBundleBaseSchema.extend({
   confidence: z.enum(['low', 'medium', 'high']),
-  items: z.array(humanItemSchema).min(1).max(5),
+  items: z.array(humanItemSchema).min(1).max(SUGGESTION_MAX_ITEMS),
 });
-const humanExtractionSchema = z.object({ bundles: z.array(humanBundleSchema).max(5) });
+const humanExtractionSchema = z.object({
+  bundles: z.array(humanBundleSchema).max(SUGGESTION_MAX_BUNDLES),
+});
 const humanExtractionSchemaCited = z.object({
   bundles: z
     .array(
@@ -282,22 +293,35 @@ const humanExtractionSchemaCited = z.object({
               .superRefine(refineHumanItem),
           )
           .min(1)
-          .max(5),
+          .max(SUGGESTION_MAX_ITEMS),
       }),
     )
-    .max(5),
+    .max(SUGGESTION_MAX_BUNDLES),
 });
 
 /**
- * Suggestion extraction can legitimately return up to 5 bundles × 5 items with
- * long summary/reason/quote/payload fields. Keep this above the global 8k
- * structured default without returning to the old 32k credit reservation.
+ * Suggestion extraction can legitimately return many bundles with long
+ * summary/reason/quote/payload fields. Keep this above the global 8k structured
+ * default; most responses stay far below it.
  */
-const SUGGESTION_EXTRACTION_MAX_OUTPUT_TOKENS = 16_000;
+const SUGGESTION_EXTRACTION_MAX_OUTPUT_TOKENS = 24_000;
 /** Bound hung OpenRouter calls so event-local messy fallback can still mint. */
 const SUGGESTION_EXTRACTION_TIMEOUT_MS = 150_000;
-/** Hard cap for suggestion prompt input — far below the extraction model window. */
-export const SUGGESTION_PROMPT_MAX_INPUT_TOKENS = 24_000;
+/**
+ * Hard cap for suggestion prompt input. Still well below the extraction model
+ * window, but large enough that a long meeting transcript and the workspace
+ * context it needs fit together.
+ */
+export const SUGGESTION_PROMPT_MAX_INPUT_TOKENS = 80_000;
+/** Workspace context (members, projects, pending work) long evidence cannot evict. */
+const SUGGESTION_WORKSPACE_RESERVED_TOKENS = 20_000;
+/** Full-text budget for a chat conversation window; older messages drop first. */
+const CONVERSATION_WINDOW_MAX_TOKENS = 28_000;
+/**
+ * The checked-audit request repeats the prompt, the drafts and the literal quote
+ * table. Its schema no longer grows with the evidence.
+ */
+const COMMUNICATION_AUDIT_MAX_REQUEST_TOKENS = 240_000;
 
 type RawEventRow = typeof rawEvents.$inferSelect;
 
@@ -418,8 +442,6 @@ function minimalEvidenceForBundle(args: {
 function makeModelVersion(modelId: string): string {
   return `${modelId}@${SUGGESTION_CODE_VERSION}`;
 }
-
-const CONVERSATION_WINDOW_EXCERPT_CHARS = 280;
 
 function truncate(s: string, max: number): string {
   return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
@@ -4406,24 +4428,62 @@ async function runSuggestionExtraction(
     .orderBy(desc(entities.updatedAt))
     .limit(OBJECT_PROMPT_LIMIT);
 
-  const matchingEntityRows = await deps.db
-    .select({
-      id: entities.id,
-      teamId: entities.teamId,
-      type: entities.type,
-      name: entities.canonicalName,
-      aliases: entities.aliases,
-      metadata: entities.metadata,
-      status: entities.status,
-      plannedDate: entities.plannedDate,
-      updatedAt: entities.updatedAt,
-    })
+  const matchingColumns = {
+    id: entities.id,
+    teamId: entities.teamId,
+    type: entities.type,
+    name: entities.canonicalName,
+    aliases: entities.aliases,
+    metadata: entities.metadata,
+    status: entities.status,
+    plannedDate: entities.plannedDate,
+    updatedAt: entities.updatedAt,
+  };
+  const liveEntity = and(
+    eq(entities.teamId, teamId),
+    isNull(entities.mergedIntoId),
+    isNull(entities.archivedAt),
+  );
+  const recentEntityRows = await deps.db
+    .select(matchingColumns)
     .from(entities)
-    .where(
-      and(eq(entities.teamId, teamId), isNull(entities.mergedIntoId), isNull(entities.archivedAt)),
-    )
+    .where(liveEntity)
     .orderBy(desc(entities.updatedAt))
     .limit(OBJECT_MATCHING_LIMIT);
+  // Recency alone misses older active records the conversation names explicitly.
+  const mentionText = [
+    text,
+    ...(args.conversation?.window ?? []).map((event) => event.contentText),
+  ]
+    .join('\n')
+    .toLowerCase()
+    .slice(0, MENTION_RECALL_MAX_CHARS);
+  const mentionedEntityRows = await deps.db
+    .select(matchingColumns)
+    .from(entities)
+    .where(
+      and(
+        liveEntity,
+        or(
+          sql`length(${entities.canonicalName}) >= 3 AND strpos(${mentionText}, lower(${entities.canonicalName})) > 0`,
+          sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${entities.aliases}) = 'array' THEN ${entities.aliases} ELSE '[]'::jsonb END) AS alias(value) WHERE length(alias.value) >= 3 AND strpos(${mentionText}, lower(alias.value)) > 0)`,
+        ),
+      ),
+    )
+    .orderBy(desc(entities.updatedAt))
+    // Substring candidates; whole-word mentions are confirmed below.
+    .limit(MENTION_RECALL_LIMIT * 3);
+  const recentIds = new Set(recentEntityRows.map((entity) => entity.id));
+  const matchingEntityRows = [
+    ...recentEntityRows,
+    ...mentionedEntityRows
+      .filter(
+        (entity) =>
+          !recentIds.has(entity.id) &&
+          textMentionsAnyValue(mentionText, [entity.name, ...aliasesForRow(entity)]),
+      )
+      .slice(0, MENTION_RECALL_LIMIT),
+  ];
 
   let repairTarget: (typeof matchingEntityRows)[number] | undefined;
   if (args.repairObjectId) {
@@ -4947,7 +5007,7 @@ async function runSuggestionExtraction(
       model: modelId,
       maxOutputTokens: SUGGESTION_EXTRACTION_MAX_OUTPUT_TOKENS,
       ...(isHumanCommunication(row.source) ? { reasoningEffort: 'low' as const } : {}),
-      abortSignal: AbortSignal.timeout(SUGGESTION_EXTRACTION_TIMEOUT_MS),
+      timeoutMs: SUGGESTION_EXTRACTION_TIMEOUT_MS,
       instructions:
         (auditedSource
           ? 'Extract proposed workspace changes from human communication, including established or prospective customer/company and concrete project context as well as actionable work. '
@@ -5172,10 +5232,6 @@ async function runSuggestionExtraction(
       ...(args.conversation?.window ?? []).map((event) => ({
         id: event.id,
         text: event.contentText,
-        ...(!args.conversation?.completeEmailIds?.has(event.id) &&
-        event.contentText.length > CONVERSATION_WINDOW_EXCERPT_CHARS
-          ? { visibleExcerpt: event.contentText.slice(0, CONVERSATION_WINDOW_EXCERPT_CHARS - 1) }
-          : {}),
       })),
       { id: row.id, text },
     ];
@@ -5210,11 +5266,20 @@ async function runSuggestionExtraction(
     });
     if (!coverageQuotes.length) throw new Error('Communication audit has no visible quote');
 
-    const citationVariants = communicationCitationVariants(
-      coverageQuotes,
-      auditSources.filter((source) => visibleSourceIds.includes(source.id)),
+    const quoteOptions: Record<string, string> = Object.fromEntries(
+      coverageQuotes.map((quote, index) => [`quote-${index}`, quote]),
     );
-    const citationSchema = z.discriminatedUnion('rawEventId', citationVariants);
+    const citedSources = auditSources.filter((source) => visibleSourceIds.includes(source.id));
+    // A compact reference schema: an enum of every quote repeated at each citation
+    // position grows past provider schema limits on long transcripts. Membership
+    // and source binding are checked right after parsing instead.
+    const citationSchema = z.object({
+      rawEventId: sourceIdSchema,
+      quote: z
+        .string()
+        .regex(/^quote-(?:0|[1-9]\d*)$/u)
+        .describe('A quote-N key from COVERAGE_QUOTE_OPTIONS found in the cited source'),
+    });
     const itemCoverageSchema = communicationCoverageSchema.element
       .pick({ kind: true, evidence: true, reason: true })
       .extend({
@@ -5264,7 +5329,7 @@ async function runSuggestionExtraction(
         bundles: z
           .array(
             humanBundleSchema
-              .extend({ items: z.array(auditItemSchema).min(1).max(5) })
+              .extend({ items: z.array(auditItemSchema).min(1).max(SUGGESTION_MAX_ITEMS) })
               .superRefine((bundle, ctx) => {
                 const refs = bundle.items
                   .filter(
@@ -5306,8 +5371,8 @@ async function runSuggestionExtraction(
                 }
               }),
           )
-          .max(5),
-        coverage: z.array(settledCoverage).max(100),
+          .max(SUGGESTION_MAX_BUNDLES),
+        coverage: z.array(settledCoverage).max(COMMUNICATION_AUDIT_MAX_COVERAGE),
         removedDrafts: z
           .array(
             z.object({
@@ -5334,12 +5399,11 @@ async function runSuggestionExtraction(
           audit.pendingAmendments.length +
           audit.rejectedAmendments.length +
           audit.bundles.reduce((count, bundle) => count + bundle.items.length, 0);
-        if (coverageCount < 1 || coverageCount > 100)
+        if (coverageCount < 1 || coverageCount > COMMUNICATION_AUDIT_MAX_COVERAGE)
           ctx.addIssue({
             code: 'custom',
             path: ['coverage'],
-            message:
-              'Return 1–100 total coverage entries, including an evidenced no_action entry when no proposal is needed',
+            message: `Return 1–${COMMUNICATION_AUDIT_MAX_COVERAGE} total coverage entries, including an evidenced no_action entry when no proposal is needed`,
           });
         const decisions = [...audit.pendingAmendments, ...audit.rejectedAmendments];
         for (const candidate of amendmentCandidates) {
@@ -5356,9 +5420,6 @@ async function runSuggestionExtraction(
         }))
           ctx.addIssue({ code: 'custom', path: ['bundles'], message });
       });
-    const quoteOptions = Object.fromEntries(
-      coverageQuotes.map((quote, index) => [`quote-${index}`, quote]),
-    );
     const checkedPrompt = `${auditPrompt}\nCOVERAGE_QUOTE_OPTIONS\n${fenceExternalContent(JSON.stringify(quoteOptions), { source: 'communication-coverage-quotes', eventId: row.id })}\nEND_COVERAGE_QUOTE_OPTIONS`;
     const checkedInstructions = `${COMMUNICATION_AUDIT_VERSION}\n${COMMUNICATION_AUDIT_INSTRUCTIONS}\n${COMMUNICATION_CONTEXT_POLICY}\n${COMMUNICATION_OUTPUT_POLICY}\n${COMMUNICATION_REVIEW_FOCUS}${evidenceCitationSystem}`;
     // Include the serialized schema and the single quote mapping in the request budget.
@@ -5366,7 +5427,7 @@ async function runSuggestionExtraction(
     if (
       llm.estimateTextTokens(
         checkedPrompt + checkedInstructions + JSON.stringify(z.toJSONSchema(auditSchema)),
-      ) > 128_000
+      ) > COMMUNICATION_AUDIT_MAX_REQUEST_TOKENS
     )
       throw new Error('Communication completeness request exceeds budget');
     const checked = await (io.auditCommunication ?? chatStructured)({
@@ -5375,9 +5436,9 @@ async function runSuggestionExtraction(
       model: modelId,
       // Reasoning shares the completion limit. The full replacement plus grounded
       // coverage needs room even when a provider exceeds the requested low effort.
-      maxOutputTokens: 24_000,
+      maxOutputTokens: 40_000,
       ...(isHumanCommunication(row.source) ? { reasoningEffort: 'low' as const } : {}),
-      abortSignal: AbortSignal.timeout(SUGGESTION_EXTRACTION_TIMEOUT_MS),
+      timeoutMs: SUGGESTION_EXTRACTION_TIMEOUT_MS,
       instructions: checkedInstructions,
       prompt: checkedPrompt,
     });
@@ -5404,24 +5465,17 @@ async function runSuggestionExtraction(
       ...audited.pendingAmendments.map((item) => item.coverage),
       ...audited.rejectedAmendments.map((item) => item.coverage),
     ])
-      for (const evidence of coverage.evidence) {
-        const quote = quoteOptions[evidence.quote];
-        if (quote === undefined)
-          throw new Error('Communication audit selected an unavailable quote');
-        evidence.quote = quote;
-      }
+      for (const evidence of coverage.evidence)
+        Object.assign(evidence, resolveCommunicationCitation(evidence, quoteOptions, citedSources));
     for (const item of audited.bundles.flatMap((bundle) => bundle.items)) {
       for (const support of item.grounding) {
-        const quote = quoteOptions[support.quote];
-        if (quote === undefined)
-          throw new Error('Communication audit selected an unavailable grounding quote');
-        support.quote = quote;
-        if (support.context) {
-          const context = quoteOptions[support.context.quote];
-          if (context === undefined)
-            throw new Error('Communication audit selected an unavailable grounding context');
-          support.context.quote = context;
-        }
+        Object.assign(support, resolveCommunicationCitation(support, quoteOptions, citedSources));
+        if (support.context)
+          support.context = resolveCommunicationCitation(
+            support.context,
+            quoteOptions,
+            citedSources,
+          );
       }
     }
     const amendmentIds = audited.pendingAmendments.map((candidate) => candidate.id);
@@ -7018,6 +7072,36 @@ export interface SuggestionPromptParts {
  * Prefer dropping fat workspace dump over evidence/anchor. Anchor is reserved
  * first, then evidence, then workspace fills the remaining token budget.
  */
+/**
+ * Keep every chat message whole so specs, decisions and deadlines in earlier
+ * messages stay citable. When the window exceeds its budget, drop the oldest
+ * messages first; only a single message larger than the budget is cut.
+ */
+function conversationWindowWithinBudget<T extends { contentText: string }>(
+  events: T[],
+  format: (event: T, content: string) => string,
+): string[] {
+  const kept: string[] = [];
+  let remaining = CONVERSATION_WINDOW_MAX_TOKENS;
+  for (const event of [...events].reverse()) {
+    const line = format(event, event.contentText);
+    const tokens = llm.estimateTextTokens(line) + 1;
+    if (tokens <= remaining) {
+      kept.push(line);
+      remaining -= tokens;
+      continue;
+    }
+    if (!kept.length) {
+      const overhead = llm.estimateTextTokens(format(event, '')) + 1;
+      kept.push(
+        format(event, llm.truncateTextToTokenBudget(event.contentText, remaining - overhead)),
+      );
+    }
+    break;
+  }
+  return kept.reverse();
+}
+
 export function assembleSuggestionPrompt(parts: SuggestionPromptParts, maxTokens: number): string {
   const estimate = llm.estimateTextTokens;
   const truncate = llm.truncateTextToTokenBudget;
@@ -7037,17 +7121,23 @@ export function assembleSuggestionPrompt(parts: SuggestionPromptParts, maxTokens
       anchor: '',
     };
     let remainingTokens = maxTokens - requiredTokens;
-    const addOptional = (key: 'workspace' | 'evidence' | 'anchor', value: string) => {
+    const addOptional = (
+      key: 'workspace' | 'evidence' | 'anchor',
+      value: string,
+      cap = Number.POSITIVE_INFINITY,
+    ) => {
       if (!value || remainingTokens <= separatorTokens) return;
-      const budget = remainingTokens - separatorTokens;
+      const budget = Math.min(cap, remainingTokens - separatorTokens);
       const fitted = estimate(value) > budget ? truncate(value, budget) : value;
       if (!fitted) return;
+      remainingTokens += selected[key] ? separatorTokens + estimate(selected[key]) : 0;
       selected[key] = fitted;
       remainingTokens -= separatorTokens + estimate(fitted);
     };
+    addOptional('workspace', parts.workspace, SUGGESTION_WORKSPACE_RESERVED_TOKENS);
     addOptional('anchor', parts.anchor);
     addOptional('evidence', parts.evidence);
-    addOptional('workspace', parts.workspace);
+    if (selected.workspace !== parts.workspace) addOptional('workspace', parts.workspace);
     return [selected.workspace, selected.evidence, selected.requiredEvidence, selected.anchor]
       .filter(Boolean)
       .join('\n\n');
@@ -7056,19 +7146,27 @@ export function assembleSuggestionPrompt(parts: SuggestionPromptParts, maxTokens
   let anchor = parts.anchor;
   let evidence = parts.evidence;
   let workspace = parts.workspace;
+  // Long transcripts must not evict member IDs or existing project identities.
+  const workspaceReserve = Math.min(
+    estimate(workspace),
+    SUGGESTION_WORKSPACE_RESERVED_TOKENS,
+    Math.floor(maxTokens / 4),
+  );
+  const contentBudget = maxTokens - workspaceReserve;
 
-  const anchorTokens = estimate(anchor);
-  if (anchorTokens + 2 * separatorTokens >= maxTokens) {
-    anchor = truncate(anchor, Math.max(1, maxTokens - 2 * separatorTokens));
-    return anchor;
+  let anchorTokens = estimate(anchor);
+  if (anchorTokens + 2 * separatorTokens >= contentBudget) {
+    anchor = truncate(anchor, Math.max(1, contentBudget - 2 * separatorTokens));
+    anchorTokens = estimate(anchor);
+    evidence = '';
   }
 
-  const evidenceBudget = maxTokens - anchorTokens - 2 * separatorTokens;
+  const evidenceBudget = contentBudget - anchorTokens - 2 * separatorTokens;
   if (estimate(evidence) > evidenceBudget) {
     evidence = truncate(evidence, Math.max(1, evidenceBudget));
   }
 
-  const evidenceTokens = estimate(evidence);
+  const evidenceTokens = evidence ? estimate(evidence) : 0;
   const workspaceBudget = maxTokens - anchorTokens - evidenceTokens - 2 * separatorTokens;
   if (workspaceBudget <= 0) {
     return [evidence, anchor].filter(Boolean).join('\n\n');
@@ -7344,17 +7442,13 @@ function buildPromptParts(args: {
       : []),
     args.conversationWindow ? '# Conversation evidence window' : '# Recent context',
     ...(args.conversationWindow
-      ? window
-          .filter(
+      ? conversationWindowWithinBudget(
+          window.filter(
             (event) =>
               !args.completeEmailIds?.has(event.id) && !args.reviewedLaterEmailIds?.has(event.id),
-          )
-          .map((event) =>
-            formatWindowEvent(
-              event,
-              truncate(event.contentText, CONVERSATION_WINDOW_EXCERPT_CHARS),
-            ),
-          )
+          ),
+          formatWindowEvent,
+        )
       : args.recent.map((r) => {
           const occurredAt = r.occurredAt.toISOString();
           return `- [${r.id} ${occurredAt} ${sourceContextForPrompt(
@@ -7473,29 +7567,57 @@ function isRecordMaintenanceJob(data: queue.SuggestionJobData): boolean {
   return 'scope' in data && data.scope === 'record_maintenance';
 }
 
+/** Two sequential LLM passes can take minutes; BullMQ's 30s default would stall them. */
+const SUGGESTION_LOCK_DURATION_MS = 10 * 60_000;
+
+/**
+ * Run tasks for the same key one after another while other keys proceed. A
+ * workspace's proposals depend on its earlier pending proposals, so jobs for
+ * one team keep their order; one slow workspace no longer blocks the rest.
+ */
+function createKeyedSerializer(): <T>(key: string, task: () => Promise<T>) => Promise<T> {
+  const tails = new Map<string, Promise<unknown>>();
+  return (key, task) => {
+    const previous = tails.get(key) ?? Promise.resolve();
+    const run = previous.then(task, task);
+    const tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    tails.set(key, tail);
+    void tail.then(() => {
+      if (tails.get(key) === tail) tails.delete(key);
+    });
+    return run;
+  };
+}
+
 export function startSuggestionWorker(deps: SuggestionWorkerDeps): Worker<queue.SuggestionJobData> {
+  const serializeByTeam = createKeyedSerializer();
   return startQueueWorker<queue.SuggestionJobData, unknown>({
     queue: queue.QUEUE_NAMES.suggestions,
     db: deps.db,
-    concurrency: 1,
+    concurrency: getEnv().SUGGESTION_WORKER_CONCURRENCY,
+    options: { lockDuration: SUGGESTION_LOCK_DURATION_MS, maxStalledCount: 2 },
     billing: {
       operationClass: 'suggestion',
       teamId: (data) => (isRecordMaintenanceJob(data) ? undefined : data.teamId),
     },
-    process: async (job) => {
-      if (isRecordMaintenanceJob(job.data)) {
-        await processSuggestionJob(deps, job.data);
-        return undefined;
-      }
-      const candidates = new Set<string>();
-      const result = await processSuggestionJob(deps, job.data, {
-        dispatchGlobalCleanup: true,
-        recordMaintenanceCandidates: candidates,
-      });
-      if (!result && candidates.size && !queue.isGlobalTickId(job.data.teamId)) {
-        await applyWorkspaceRecordMaintenance(deps.db, job.data.teamId, [...candidates]);
-      }
-      return result;
-    },
+    process: (job) =>
+      serializeByTeam(job.data.teamId, async () => {
+        if (isRecordMaintenanceJob(job.data)) {
+          await processSuggestionJob(deps, job.data);
+          return undefined;
+        }
+        const candidates = new Set<string>();
+        const result = await processSuggestionJob(deps, job.data, {
+          dispatchGlobalCleanup: true,
+          recordMaintenanceCandidates: candidates,
+        });
+        if (!result && candidates.size && !queue.isGlobalTickId(job.data.teamId)) {
+          await applyWorkspaceRecordMaintenance(deps.db, job.data.teamId, [...candidates]);
+        }
+        return result;
+      }),
   });
 }

@@ -82,7 +82,7 @@ async function loadExtractRecentContext(
         ? sql`${rawEvents.sourceMetadata} ->> 'calendar_event_id' = ${calendarEventId}`
         : eq(rawEvents.source, row.source);
 
-  return db
+  const newestFirst = await db
     .select({
       id: rawEvents.id,
       contentText: rawEvents.contentText,
@@ -101,6 +101,8 @@ async function loadExtractRecentContext(
     )
     .orderBy(desc(rawEvents.occurredAt))
     .limit(RECENT_CONTEXT_LIMIT);
+  // Both branches return context oldest-first, like the conversation window.
+  return newestFirst.reverse();
 }
 
 export interface ExtractProcessorIO {
@@ -255,6 +257,17 @@ export async function processExtractJob(
     typeof meta.extraction_model_version === 'string' &&
     currentModelVersions.includes(meta.extraction_model_version)
   ) {
+    // A previous attempt extracted the facts but could not hand off to
+    // suggestions. Finish that hand-off instead of skipping it forever.
+    if (typeof meta.suggestion_enqueue_failed_at === 'string') {
+      await (io.enqueueSuggestionJob ?? queue.enqueueSuggestionJob)({ rawEventId, teamId });
+      await deps.db
+        .update(rawEvents)
+        .set({
+          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'suggestion_enqueue_failed_at'`,
+        })
+        .where(eq(rawEvents.id, rawEventId));
+    }
     return { rawEventId, skipped: true, modelVersion: meta.extraction_model_version };
   }
 
@@ -277,22 +290,26 @@ export async function processExtractJob(
 
   const recentRows = await loadExtractRecentContext(deps.db, row, teamId);
 
-  const prompt = llm.truncateTextToTokenBudget(
-    extract.buildExtractionPrompt({
-      current: { occurredAt: row.occurredAt.toISOString(), text },
-      recent: recentRows
-        .map((r) => ({
-          occurredAt: r.occurredAt.toISOString(),
-          text: embedding.renderRawEventForAi({
-            source: r.source,
-            contentText: r.contentText,
-            sourceMetadata: r.sourceMetadata,
-          }),
-        }))
-        .filter((r): r is { occurredAt: string; text: string } => Boolean(r.text)),
-    }),
-    llm.inputTokenBudgetFor(llm.TIMELINE_MODELS.extraction),
-  );
+  const promptBudget = llm.inputTokenBudgetFor(llm.TIMELINE_MODELS.extraction);
+  const current = { occurredAt: row.occurredAt.toISOString(), text };
+  let recent = recentRows
+    .map((r) => ({
+      occurredAt: r.occurredAt.toISOString(),
+      text: embedding.renderRawEventForAi({
+        source: r.source,
+        contentText: r.contentText,
+        sourceMetadata: r.sourceMetadata,
+      }),
+    }))
+    .filter((r): r is { occurredAt: string; text: string } => Boolean(r.text));
+  let prompt = extract.buildExtractionPrompt({ current, recent });
+  // Context goes first, oldest message first; the current event is cut only
+  // when it alone exceeds the budget.
+  while (recent.length > 0 && llm.estimateTextTokens(prompt) > promptBudget) {
+    recent = recent.slice(1);
+    prompt = extract.buildExtractionPrompt({ current, recent });
+  }
+  prompt = llm.truncateTextToTokenBudget(prompt, promptBudget);
 
   const evaluation = withTeam(deps.db, teamId, NIL_UUID, {
     skipMembershipCheck: true,
@@ -449,15 +466,26 @@ export async function processExtractJob(
       .where(eq(rawEvents.id, rawEventId));
   });
 
+  let suggestionEnqueueError: unknown = null;
   try {
     await (io.enqueueSuggestionJob ?? queue.enqueueSuggestionJob)({ rawEventId, teamId });
   } catch (err) {
+    suggestionEnqueueError = err;
     log.error({ err, rawEventId }, 'failed to enqueue suggestion job');
     captureWorkerException(err, {
       component: 'worker_handoff',
       queueName: queue.QUEUE_NAMES.suggestions,
       operation: 'enqueue_suggestion_after_extract',
     });
+    // The completed extraction would otherwise make every retry skip this hand-off.
+    await deps.db
+      .update(rawEvents)
+      .set({
+        sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${JSON.stringify({
+          suggestion_enqueue_failed_at: new Date().toISOString(),
+        })}::jsonb`,
+      })
+      .where(eq(rawEvents.id, rawEventId));
   }
 
   const objectSummaryScope = withTeam(deps.db, teamId, NIL_UUID, { skipMembershipCheck: true });
@@ -529,6 +557,10 @@ export async function processExtractJob(
       });
   }
 
+  if (suggestionEnqueueError)
+    throw new Error('extract: suggestion hand-off failed; retrying', {
+      cause: suggestionEnqueueError,
+    });
   return { rawEventId, factsInserted, modelVersion: resultModelVersion };
 }
 
@@ -562,8 +594,8 @@ export function startExtractWorker(deps: ExtractWorkerDeps): Worker<queue.Extrac
   return startQueueWorker<queue.ExtractJobData, unknown>({
     queue: queue.QUEUE_NAMES.extract,
     db: deps.db,
-    // Extraction is heavier per job than transcription and gains less from parallelism.
-    concurrency: 1,
+    // Each event holds its own advisory lock, so events extract independently.
+    concurrency: getEnv().EXTRACT_WORKER_CONCURRENCY,
     options: {
       lockDuration: EXTRACT_LOCK_DURATION_MS,
       // Allow one stall recovery before BullMQ marks the job unrecoverable.

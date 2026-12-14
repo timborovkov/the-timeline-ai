@@ -8,7 +8,7 @@ export interface PromptContextEvent {
 export interface BuildPromptInput {
   /** The event being extracted. */
   current: PromptContextEvent;
-  /** Up to N prior events from the same team, newest first. */
+  /** Up to N prior events from the same team, oldest first. */
   recent: PromptContextEvent[];
 }
 
@@ -23,13 +23,14 @@ Rules:
 - Do NOT output message mechanics as facts: shared/sent/forwarded a link, posted a tweet, mentioned an app, reacted, forwarded a file, or otherwise described how a message was transmitted. When the same passage states a business outcome, retain that outcome as a fact.
 - Mentions of tools, apps, platforms, generic categories, handles, and link targets are not entities unless the current event states durable work context about them.
 - Do NOT create entities for generic noun phrases or broad categories such as "financial data", "company financial data", "customer relationships", "audit firms", "PE firms", "healthcare providers", "AI in robotics", "SaaS tools", "link", "post", "tweet", "url", "cost", "details", or "information". Keep the fact text, but omit those generic mentions.
-- Do NOT create entities for public registries, authorities, or data sources when they are only the source of data, e.g. Verottaja, Tax Administration, KILA, or Finlex. Keep those names in the fact text and anchor the fact to the vendor, product, project, or decision that uses the data.
+- Do NOT create entities for public registries, government authorities, or data sources when they are only the source of data, such as a tax authority or a public legal database. Keep those names in the fact text and anchor the fact to the vendor, product, project, or decision that uses the data.
 - Do NOT treat everyday SaaS/tools/platforms as companies just because they are mentioned, e.g. GitHub, Google Drive, TikTok, LinkedIn, X, Slack, Zoom. If the event records a durable choice about a tool, represent the durable choice as a decision or object update instead.
-- Entity mentions: extract people, companies, projects, and topics referenced by the fact. Use the role established by the source. A file title alone cannot identify an individual or establish a project.
+- Entity mentions: extract the people, companies, projects, work items and topics referenced by the fact. Use the role established by the source. A file title alone cannot identify an individual or establish a project.
   - "person": individual humans (first name + last name when known, otherwise just the available form).
-  - "company": organisations, brands, products acting as orgs.
-  - "project": named initiatives, deals, ongoing pieces of work.
-  - "topic": subject matter ("SaaS licensing", "Q3 roadmap") that isn't a person/company/project.
+  - "company": organisations, brands, products acting as orgs. "vendor" for a supplier the team buys from.
+  - "project": named initiatives and ongoing pieces of work.
+  - "deal": a named commercial opportunity. "task" or "follow_up": a named piece of work or reminder. "incident": a named outage or problem. "decision": a named decision.
+  - "topic": subject matter ("SaaS licensing", "Q3 roadmap") that isn't one of the above.
   - "other": only when none of the above fits.
 - Each mention has a role inside its fact: "subject" (the actor), "object" (acted upon), or "topic" (what it is about).
 - Use the recent context only to disambiguate pronouns and short references in the current event. Never emit facts about events that only appear in the context.
@@ -62,8 +63,10 @@ export function buildExtractionPrompt(input: BuildPromptInput): string {
   const lines: string[] = [];
   if (input.recent.length > 0) {
     lines.push('# Recent events (context only — DO NOT extract facts from these)');
+    // Keep the newest context that fits, then present it in chronological order.
     let budget = MAX_CONTEXT_CHARS;
-    for (const ev of input.recent) {
+    const entries: string[] = [];
+    for (const ev of [...input.recent].reverse()) {
       const text = fenceExternalContent(
         truncate(ev.text, MAX_PER_EVENT_CHARS),
         'raw-event-context',
@@ -71,9 +74,10 @@ export function buildExtractionPrompt(input: BuildPromptInput): string {
       );
       const entry = `- [${ev.occurredAt}] ${text}`;
       if (entry.length > budget) break;
-      lines.push(entry);
+      entries.push(entry);
       budget -= entry.length;
     }
+    lines.push(...entries.reverse());
     lines.push('');
   }
   lines.push('# Current event (extract facts FROM this)');

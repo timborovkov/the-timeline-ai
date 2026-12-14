@@ -235,6 +235,8 @@ const projectMembershipTerms = '(?:under|within|part of|belongs? to|in (?:the )?
 const projectRoutingTerms = `(?:${projectMembershipTerms}|for|in|on)`;
 const projectRoutingCue = new RegExp(`\\b${projectRoutingTerms}\\b`, 'i');
 const mentions = (text: string, name: string) => normalize(text).includes(normalize(name));
+// Verbs that name a different piece of work. Words that double as outcomes or
+// nouns (“complete”, “the update”, “the email”) would reject valid evidence.
 const TASK_ACTIONS = new Set([
   'prepare',
   'review',
@@ -243,27 +245,15 @@ const TASK_ACTIONS = new Set([
   'create',
   'send',
   'fix',
-  'update',
   'investigate',
-  'resolve',
-  'add',
-  'remove',
-  'finish',
-  'complete',
   'submit',
   'deliver',
   'schedule',
-  'book',
-  'call',
-  'email',
-  'share',
   'publish',
   'deploy',
   'migrate',
   'implement',
-  'set',
   'debug',
-  'handle',
 ]);
 
 /** Cheap English inflection variants: “timing” → time, “shipped” → ship, “fixes” → fix. */
