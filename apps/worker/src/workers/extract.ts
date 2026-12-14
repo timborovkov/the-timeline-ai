@@ -259,12 +259,20 @@ export async function processExtractJob(
   ) {
     // A previous attempt extracted the facts but could not hand off to
     // suggestions. Finish that hand-off instead of skipping it forever.
-    if (typeof meta.suggestion_enqueue_failed_at === 'string') {
+    if (typeof meta.suggestion_handoff_pending_at === 'string') {
       await (io.enqueueSuggestionJob ?? queue.enqueueSuggestionJob)({ rawEventId, teamId });
+      // Clear only the failure this retry observed; a failure recorded
+      // concurrently (for example by transcription) must stay visible.
+      const observedFailure =
+        typeof meta.extraction_failed_at === 'string' ? meta.extraction_failed_at : null;
       await deps.db
         .update(rawEvents)
         .set({
-          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'suggestion_enqueue_failed_at' - 'extraction_failed_at' - 'extraction_error'`,
+          sourceMetadata: sql`(CASE
+            WHEN ${rawEvents.sourceMetadata}->>'extraction_failed_at' IS NOT DISTINCT FROM ${observedFailure}::text
+              THEN COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'extraction_failed_at' - 'extraction_error'
+            ELSE COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb)
+          END) - 'suggestion_handoff_pending_at'`,
         })
         .where(eq(rawEvents.id, rawEventId));
     }
@@ -454,9 +462,12 @@ export async function processExtractJob(
       }
     }
 
+    // The pending hand-off commits with the extraction, so a retry that sees
+    // the current version still delivers suggestions until enqueue succeeds.
     const patch = JSON.stringify({
       extracted_at: new Date().toISOString(),
       extraction_model_version: resultModelVersion,
+      suggestion_handoff_pending_at: new Date().toISOString(),
     });
     await tx
       .update(rawEvents)
@@ -477,20 +488,18 @@ export async function processExtractJob(
       queueName: queue.QUEUE_NAMES.suggestions,
       operation: 'enqueue_suggestion_after_extract',
     });
-    // The completed extraction would otherwise make every retry skip this hand-off.
-    // If the marker cannot be written either, the summary and embedding hand-offs
-    // below still run; the job then fails as before.
+  }
+  if (!suggestionEnqueueError) {
+    // A marker left behind only costs a deduplicated re-enqueue on retry.
     try {
       await deps.db
         .update(rawEvents)
         .set({
-          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${JSON.stringify(
-            { suggestion_enqueue_failed_at: new Date().toISOString() },
-          )}::jsonb`,
+          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'suggestion_handoff_pending_at'`,
         })
         .where(eq(rawEvents.id, rawEventId));
     } catch (markerErr) {
-      log.error({ err: markerErr, rawEventId }, 'failed to record suggestion hand-off failure');
+      log.error({ err: markerErr, rawEventId }, 'failed to clear suggestion hand-off marker');
     }
   }
 
@@ -620,7 +629,7 @@ async function markExtractionFailed(db: Db, rawEventId: string, err: Error): Pro
             currentExtractionModelVersions().map((version) => sql`${version}`),
             sql`, `,
           )})`,
-          sql`${rawEvents.sourceMetadata} ? 'suggestion_enqueue_failed_at'`,
+          sql`${rawEvents.sourceMetadata} ? 'suggestion_handoff_pending_at'`,
         ),
       ),
     );

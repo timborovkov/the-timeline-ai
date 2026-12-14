@@ -23,7 +23,7 @@ import { withTeam } from '@timeline/shared/team-scope';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
@@ -546,6 +546,7 @@ describe('processExtractJob', () => {
     });
     expect(row?.sourceMetadata).toHaveProperty('extracted_at');
     expect(row?.sourceMetadata).toHaveProperty('embedded_at');
+    expect(row?.sourceMetadata).not.toHaveProperty('suggestion_handoff_pending_at');
   });
 
   it('stamps zero-fact extraction and skips idempotent reruns without calling the model again', async () => {
@@ -945,9 +946,49 @@ describe('processExtractJob', () => {
       .select({ sourceMetadata: rawEvents.sourceMetadata })
       .from(rawEvents)
       .where(eq(rawEvents.id, rawEventId));
-    expect(row?.sourceMetadata).not.toHaveProperty('suggestion_enqueue_failed_at');
+    expect(row?.sourceMetadata).not.toHaveProperty('suggestion_handoff_pending_at');
     expect(row?.sourceMetadata).not.toHaveProperty('extraction_failed_at');
     expect(row?.sourceMetadata).not.toHaveProperty('extraction_error');
+  });
+
+  it('keeps a failure recorded while a retried hand-off is enqueueing', async () => {
+    const rawEventId = 'cccccccc-0000-4000-8000-000000000004';
+    const [currentVersion] = currentExtractionModelVersions();
+    await seedEvent(db, {
+      id: rawEventId,
+      text: 'Acme signed the pilot.',
+      metadata: {
+        extraction_model_version: currentVersion,
+        suggestion_handoff_pending_at: '2026-06-01T12:00:00.000Z',
+        extraction_failed_at: '2026-06-01T12:00:00.000Z',
+        extraction_error: 'suggestion hand-off failed',
+      },
+    });
+    const enqueueSuggestionJob = vi.fn(async () => {
+      await db
+        .update(rawEvents)
+        .set({
+          sourceMetadata: sql`${rawEvents.sourceMetadata} || ${JSON.stringify({
+            extraction_failed_at: '2026-06-01T12:05:00.000Z',
+            extraction_error: 'extract enqueue failed',
+          })}::jsonb`,
+        })
+        .where(eq(rawEvents.id, rawEventId));
+      return { enqueued: true, jobId: 'suggestions' };
+    });
+
+    await processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, io({ enqueueSuggestionJob }));
+
+    expect(enqueueSuggestionJob).toHaveBeenCalledWith({ rawEventId, teamId: TEAM_ID });
+    const [row] = await db
+      .select({ sourceMetadata: rawEvents.sourceMetadata })
+      .from(rawEvents)
+      .where(eq(rawEvents.id, rawEventId));
+    expect(row?.sourceMetadata).toMatchObject({
+      extraction_failed_at: '2026-06-01T12:05:00.000Z',
+      extraction_error: 'extract enqueue failed',
+    });
+    expect(row?.sourceMetadata).not.toHaveProperty('suggestion_handoff_pending_at');
   });
 
   it('reports a failed suggestion hand-off for recovery but not an overlapping success', async () => {
@@ -966,7 +1007,7 @@ describe('processExtractJob', () => {
       text: 'Acme signed the pilot.',
       metadata: {
         extraction_model_version: currentVersion,
-        suggestion_enqueue_failed_at: '2026-06-01T12:00:00.000Z',
+        suggestion_handoff_pending_at: '2026-06-01T12:00:00.000Z',
       },
     });
     await extractWorkerInternals.markExtractionFailed(
