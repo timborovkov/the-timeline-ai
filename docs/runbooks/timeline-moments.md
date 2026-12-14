@@ -40,20 +40,21 @@ back, hold a copy of the moment pins:
 
 The `raw_events` triggers keep queueing refresh rows after an application
 rollback, and an older worker does not drain them, so the queue grows with
-every capture. Leave the tables in place and drop only the triggers:
+every capture. Leave the tables in place and drop only the triggers. Edits
+made from then on are never queued, so stored titles and previews can fall
+behind their events; the same transaction marks every workspace as mid-reset,
+so this version sends no headline to the model until the roll-forward reset
+has rebuilt them, including headline jobs already waiting in Redis. Run it as
+one transaction so no edit lands between the two:
 
+    BEGIN;
     DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_insert ON raw_events;
     DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_update ON raw_events;
     DROP TRIGGER IF EXISTS raw_events_queue_timeline_moment_delete ON raw_events;
     TRUNCATE timeline_moment_refresh_queue;
-
-Edits made from here on are never queued, so stored titles and previews can
-fall behind their events. Mark every workspace as mid-reset: this version then
-sends no headline to the model until the roll-forward reset has rebuilt them,
-including headline jobs already waiting in Redis.
-
     INSERT INTO timeline_moment_refresh_queue (team_id, generation)
       SELECT DISTINCT team_id, -1 FROM timeline_moments;
+    COMMIT;
 
 When rolling forward again:
 
