@@ -351,13 +351,25 @@ describe('suggestion scope', () => {
     for (const item of flagged.items) await settle(item.id);
     expect(await automation.applyPendingRecordMaintenance()).toBe(0);
 
-    // A clean revision that no longer re-checks the export item keeps the hold.
-    await propose({}, 'high', [loginItem]);
+    const heldConfidence = async () =>
+      (await db.execute(sql`SELECT confidence FROM agent_suggestions WHERE id = ${flagged.id}`))
+        .rows[0]?.confidence;
+
+    // An amendment without a grounding verdict keeps the hold, and keeps the
+    // bundle low-confidence for consumers that only read confidence.
+    await propose({}, 'high', [loginItem, exportItem]);
+    for (const item of flagged.items) await settle(item.id);
+    expect(await automation.applyPendingRecordMaintenance()).toBe(0);
+    expect(await heldConfidence()).toBe('low');
+
+    // A clean verdict that no longer re-checks the export item keeps the hold.
+    await propose({ grounding_verified: true }, 'high', [loginItem]);
     for (const item of flagged.items) await settle(item.id);
     expect(await automation.applyPendingRecordMaintenance()).toBe(0);
 
-    await propose({}, 'high', [loginItem, exportItem]);
+    await propose({ grounding_verified: true }, 'high', [loginItem, exportItem]);
     for (const item of flagged.items) await settle(item.id);
+    expect(await heldConfidence()).toBe('high');
     expect(await automation.applyPendingRecordMaintenance()).toBe(2);
   });
 

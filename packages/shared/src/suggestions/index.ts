@@ -9186,6 +9186,24 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
 
           return { row: resolvedSuggestion, changed: false, supersededItems: [] };
         }
+        // A bundle held for unverified grounding is released only by a revision
+        // that carries a clean verdict and re-checked every pending item.
+        const groundingHoldLifted =
+          recordFromUnknown(suggestionValues.metadata).grounding_verified === true
+            ? sql`NOT EXISTS (
+                SELECT 1 FROM ${agentSuggestionItems}
+                WHERE ${agentSuggestionItems.suggestionId} = ${agentSuggestions.id}
+                  AND ${agentSuggestionItems.status} = 'pending'
+                  AND ${
+                    activeItems.length
+                      ? sql`${agentSuggestionItems.dedupeKey} NOT IN (${sql.join(
+                          activeItems.map((item) => sql`${item.dedupeKey}`),
+                          sql`, `,
+                        )})`
+                      : sql`TRUE`
+                  }
+              )`
+            : sql`FALSE`;
         const insertSuggestion = async (candidateDedupeKey: string) => {
           const [row] = await tx
             .insert(agentSuggestions)
@@ -9199,26 +9217,15 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
                 title: input.title,
                 summary: input.summary ?? null,
                 reason: input.reason ?? null,
-                confidence: input.confidence ?? 'medium',
+                // A retained hold also keeps confidence low, so consumers that
+                // predate the marker cannot auto-apply the bundle either.
+                confidence: sql`CASE WHEN ${agentSuggestions.metadata} ? 'unverified_grounding' AND NOT ${groundingHoldLifted} THEN 'low' ELSE ${input.confidence ?? 'medium'} END`,
                 visibility: suggestionValues.visibility,
                 visibilityOwnerUserId: suggestionValues.visibilityOwnerUserId,
                 visibilityUserIds: suggestionValues.visibilityUserIds,
-                // A regeneration replaces confidence and reason, so the grounding
-                // verdict comes from this revision. The hold stays while an older
-                // pending item that this revision did not re-check remains.
-                metadata: sql`(CASE WHEN EXISTS (
-                  SELECT 1 FROM ${agentSuggestionItems}
-                  WHERE ${agentSuggestionItems.suggestionId} = ${agentSuggestions.id}
-                    AND ${agentSuggestionItems.status} = 'pending'
-                    AND ${
-                      activeItems.length
-                        ? sql`${agentSuggestionItems.dedupeKey} NOT IN (${sql.join(
-                            activeItems.map((item) => sql`${item.dedupeKey}`),
-                            sql`, `,
-                          )})`
-                        : sql`TRUE`
-                    }
-                ) THEN ${agentSuggestions.metadata} ELSE ${agentSuggestions.metadata} - 'unverified_grounding' END) || ${JSON.stringify(suggestionValues.metadata)}::jsonb`,
+                // Only an explicit clean grounding verdict that re-checked every
+                // pending item lifts an earlier hold; see groundingHoldLifted.
+                metadata: sql`(CASE WHEN ${groundingHoldLifted} THEN ${agentSuggestions.metadata} - 'unverified_grounding' ELSE ${agentSuggestions.metadata} END - 'grounding_verified') || ${JSON.stringify(suggestionValues.metadata)}::jsonb`,
                 updatedAt: new Date(),
               },
               setWhere: sql`${agentSuggestions.status} NOT IN ('accepted', 'rejected', 'superseded')`,

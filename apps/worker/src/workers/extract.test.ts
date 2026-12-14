@@ -934,4 +934,40 @@ describe('processExtractJob', () => {
       .where(eq(rawEvents.id, rawEventId));
     expect(row?.sourceMetadata).not.toHaveProperty('suggestion_enqueue_failed_at');
   });
+
+  it('reports a failed suggestion hand-off for recovery but not an overlapping success', async () => {
+    const [currentVersion] = currentExtractionModelVersions();
+    const metadataOf = async (rawEventId: string) =>
+      (
+        await db
+          .select({ sourceMetadata: rawEvents.sourceMetadata })
+          .from(rawEvents)
+          .where(eq(rawEvents.id, rawEventId))
+      )[0]?.sourceMetadata;
+
+    const handOffFailed = 'cccccccc-0000-4000-8000-000000000002';
+    await seedEvent(db, {
+      id: handOffFailed,
+      text: 'Acme signed the pilot.',
+      metadata: {
+        extraction_model_version: currentVersion,
+        suggestion_enqueue_failed_at: '2026-06-01T12:00:00.000Z',
+      },
+    });
+    await extractWorkerInternals.markExtractionFailed(
+      db,
+      handOffFailed,
+      new Error('suggestion hand-off failed'),
+    );
+    expect(await metadataOf(handOffFailed)).toHaveProperty('extraction_failed_at');
+
+    const extracted = 'cccccccc-0000-4000-8000-000000000003';
+    await seedEvent(db, {
+      id: extracted,
+      text: 'Acme signed the pilot.',
+      metadata: { extraction_model_version: currentVersion },
+    });
+    await extractWorkerInternals.markExtractionFailed(db, extracted, new Error('lock lost'));
+    expect(await metadataOf(extracted)).not.toHaveProperty('extraction_failed_at');
+  });
 });
