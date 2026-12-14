@@ -2563,6 +2563,64 @@ describe('processEmbedJob', () => {
     expect(embed).not.toHaveBeenCalled();
   });
 
+  it('does not finish a document chunk replaced mid-embed until Qdrant confirms its points are gone', async () => {
+    const { documents, documentVersions, documentChunks } = await import('@timeline/db');
+    const [document] = await db
+      .insert(documents)
+      .values({ teamId: TEAM_ID, fileKind: 'captured', name: 'Notes.md', visibility: 'team' })
+      .returning();
+    if (!document) throw new Error('Missing document fixture');
+    const [version] = await db
+      .insert(documentVersions)
+      .values({
+        teamId: TEAM_ID,
+        documentId: document.id,
+        version: 1,
+        objectKey: 'docs/notes.md',
+        processingStatus: 'chunked',
+      })
+      .returning();
+    if (!version) throw new Error('Missing version fixture');
+    const [chunk] = await db
+      .insert(documentChunks)
+      .values({
+        teamId: TEAM_ID,
+        documentId: document.id,
+        documentVersionId: version.id,
+        chunkIndex: 0,
+        text: 'Quarterly plan',
+        tokenCount: 2,
+      })
+      .returning();
+    if (!chunk) throw new Error('Missing chunk fixture');
+    // Qdrant acknowledges a delete before applying it; only a confirming
+    // read shows the freshly written point is still there.
+    const pointStands = { value: true };
+    const fakes = {
+      ...qdrantFakes(),
+      deletePointsForSource: vi.fn((input: { verifyDeleted?: boolean }) =>
+        input.verifyDeleted && pointStands.value
+          ? Promise.reject(new Error('points still present'))
+          : Promise.resolve(),
+      ),
+    };
+    const job = { scope: 'doc_chunk' as const, teamId: TEAM_ID, documentChunkId: chunk.id };
+    const run = () =>
+      processEmbedJob({ db: db as never }, job, {
+        getEnv: testEnv,
+        // Re-extraction replaces the chunk while the provider embeds it.
+        embed: async () => {
+          await db.delete(documentChunks).where(eq(documentChunks.id, chunk.id));
+          return { vector: [1, 2, 3, 4], model: llm.TIMELINE_MODELS.embedding.id };
+        },
+        getQdrantClient: vi.fn(() => fakes as never),
+      });
+
+    await expect(run()).rejects.toThrow('points still present');
+    pointStands.value = false;
+    expect(await run()).toEqual({ skipped: true, reason: 'source_withdrawn' });
+  });
+
   it('fails a withdrawal whose points Qdrant has not yet removed', async () => {
     const goneChunkId = 'dddddddd-dddd-4ddd-8ddd-ddddddddddde';
     // Qdrant acknowledges the delete before applying it; only a confirming

@@ -77,6 +77,8 @@ describe('viewer-scoped semantic search', () => {
       qdrantSearch: (...args) => client.search(...args),
       qdrantStoredEventSearch: (...args) => client.searchByStoredEventVectors(...args),
       enqueueRawEventEmbed: ({ rawEventId }) => embedRawEvent(rawEventId),
+      enqueueFactEmbed: ({ rawEventId, factId }) =>
+        embedPlan({ scope: 'fact', teamId: TEAM, rawEventId, factId }, 'fact'),
     });
   }
 
@@ -174,6 +176,32 @@ describe('viewer-scoped semantic search', () => {
     );
     expect(vectors.length).toBeGreaterThan(0);
     expect(vectors.every((point) => point.payload.visibility === 'private')).toBe(true);
+  });
+
+  it('keeps an event’s fact vectors on the event’s audience as it narrows and widens', async () => {
+    const fact = '00000000-0000-4000-8000-0000000000f1';
+    await pg.exec(`
+      INSERT INTO facts (id, team_id, raw_event_id, statement, confidence, model_version)
+      VALUES ('${fact}', '${TEAM}', '${SHARED_EVENT}', 'Acme renews in June.', 0.9, 'test');
+    `);
+    await embedPlan(
+      { scope: 'fact', teamId: TEAM, rawEventId: SHARED_EVENT, factId: fact },
+      'fact',
+    );
+    const factPoints = () =>
+      [...memory.points.values()].filter((point) => point.payload.fact_id === fact);
+    const teamHits = async () =>
+      (await client.search(TEAM, OWNER, VECTOR, { limit: 50 })).map((hit) => hit.payload.fact_id);
+
+    expect(await teamHits()).toContain(fact);
+
+    await scopeFor(AUTHOR).timeline.setEventVisibility(SHARED_EVENT, { visibility: 'private' });
+    expect(await teamHits()).not.toContain(fact);
+    expect(factPoints().map((point) => point.payload.visibility)).toEqual(['private']);
+
+    await scopeFor(AUTHOR).timeline.setEventVisibility(SHARED_EVENT, { visibility: 'team' });
+    expect(factPoints().map((point) => point.payload.visibility)).toEqual(['team']);
+    expect(await teamHits()).toContain(fact);
   });
 
   it('lets a calendar creator find an event shared only with others, without broadening other sources', async () => {

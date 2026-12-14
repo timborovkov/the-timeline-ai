@@ -9417,6 +9417,137 @@ describe('processSuggestionJob', () => {
     });
   });
 
+  it('supersedes a Slack channel review whose only other new message is private', async () => {
+    const privateId = 'e9c4a4d7-6f5b-4a0c-9d2e-3f4a5b6c7d81';
+    const rootId = 'f0d5b5e8-7a6c-4b1d-8e3f-4a5b6c7d8e92';
+    const replyId = 'a1e6c6f9-8b7d-4c2e-9f4a-5b6c7d8e9fa3';
+    const channelKey = `slack:${TEAM_ID}:T1:C9`;
+    const meta = (ts: string, threadTs?: string) => ({
+      slack_workspace_id: 'T1',
+      slack_channel_id: 'C9',
+      slack_message_ts: ts,
+      ...(threadTs ? { slack_thread_ts: threadTs } : {}),
+    });
+    await seedRawEvent(db as never, {
+      id: privateId,
+      source: 'slack',
+      text: 'Only I can see this.',
+      visibility: 'private',
+      occurredAt: new Date('2026-05-27T10:00:00.000Z'),
+      sourceMetadata: meta('1716810000.000100'),
+    });
+    await seedRawEvent(db as never, {
+      id: rootId,
+      source: 'slack',
+      text: 'Sarah can send the Acme deck Friday.',
+      occurredAt: new Date('2026-05-27T10:01:00.000Z'),
+      sourceMetadata: meta('1716810060.000150'),
+    });
+    await seedRawEvent(db as never, {
+      id: replyId,
+      source: 'slack',
+      text: 'Cancel that, nobody should send the deck.',
+      occurredAt: new Date('2026-05-27T10:02:00.000Z'),
+      sourceMetadata: meta('1716810120.000200', '1716810060.000150'),
+    });
+
+    for (const rawEventId of [privateId, rootId, replyId]) {
+      await processSuggestionJob(
+        { db: db as never },
+        { rawEventId, teamId: TEAM_ID },
+        {
+          getEnv: env,
+          chatStructured: emptyModel(),
+          modelId: MODEL_ID,
+          enqueueSuggestionJob: vi.fn().mockResolvedValue(undefined),
+        },
+      );
+    }
+
+    const channelReview = (await db.select().from(conversationReviews)).find(
+      (review) => review.conversationKey === channelKey,
+    );
+    expect(channelReview).toMatchObject({ status: 'completed', reviewedThroughRawEventId: rootId });
+  });
+
+  it('does not re-extract reviewed Slack messages when a channel review falls back from a thread-owned root', async () => {
+    const reviewedId = 'b2f7d7a0-9c8e-4d3f-8a5b-6c7d8e9fa0b4';
+    const rootId = 'c3a8e8b1-0d9f-4e4a-9b6c-7d8e9fa0b1c5';
+    const replyId = 'd4b9f9c2-1e0a-4f5b-8c7d-8e9fa0b1c2d6';
+    const channelKey = `slack:${TEAM_ID}:T1:C10`;
+    const meta = (ts: string, threadTs?: string) => ({
+      slack_workspace_id: 'T1',
+      slack_channel_id: 'C10',
+      slack_message_ts: ts,
+      ...(threadTs ? { slack_thread_ts: threadTs } : {}),
+    });
+    await seedRawEvent(db as never, {
+      id: reviewedId,
+      source: 'slack',
+      text: 'Alex should draft the weekly recap.',
+      occurredAt: new Date('2026-05-27T10:00:00.000Z'),
+      sourceMetadata: meta('1716810000.000100'),
+    });
+    await seedRawEvent(db as never, {
+      id: rootId,
+      source: 'slack',
+      text: 'Sarah can send the Acme deck Friday.',
+      occurredAt: new Date('2026-05-27T10:01:00.000Z'),
+      sourceMetadata: meta('1716810060.000150'),
+    });
+    for (const rawEventId of [reviewedId, rootId]) {
+      await processSuggestionJob(
+        { db: db as never },
+        { rawEventId, teamId: TEAM_ID },
+        {
+          getEnv: env,
+          chatStructured: emptyModel(),
+          modelId: MODEL_ID,
+          enqueueSuggestionJob: vi.fn().mockResolvedValue(undefined),
+        },
+      );
+    }
+    const channelReviewFor = async () =>
+      (await db.select().from(conversationReviews)).find(
+        (review) => review.conversationKey === channelKey,
+      );
+    // An earlier channel review already extracted the first message; the
+    // root then claimed the review and a thread reply arrived before it ran.
+    await db
+      .update(conversationReviews)
+      .set({
+        reviewedThroughRawEventId: reviewedId,
+        reviewedThroughOccurredAt: new Date('2026-05-27T10:00:00.000Z'),
+        quietUntil: new Date('2026-05-27T09:00:00.000Z'),
+      })
+      .where(eq(conversationReviews.conversationKey, channelKey));
+    await seedRawEvent(db as never, {
+      id: replyId,
+      source: 'slack',
+      text: 'Cancel that, nobody should send the deck.',
+      occurredAt: new Date('2026-05-27T10:02:00.000Z'),
+      sourceMetadata: meta('1716810120.000200', '1716810060.000150'),
+    });
+    const chat = vi.fn().mockResolvedValue({ model: MODEL_ID, object: { bundles: [] } });
+
+    await processSuggestionJob(
+      { db: db as never },
+      {
+        scope: 'conversation_review',
+        conversationReviewId:
+          (await channelReviewFor())?.id ?? '00000000-0000-0000-0000-000000000000',
+        teamId: TEAM_ID,
+      },
+      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+    );
+
+    expect(chat).not.toHaveBeenCalled();
+    expect(await channelReviewFor()).toMatchObject({
+      status: 'completed',
+      reviewedThroughRawEventId: rootId,
+    });
+  });
+
   it('keeps a Slack root in the channel review when its only reply has no text', async () => {
     const rootId = 'a1c4e6f8-2b3d-5e7f-9a1b-3c5d7e9f1a20';
     const replyId = 'b2d5f7a9-3c4e-5f8a-8b2c-4d6e8f0a2b31';

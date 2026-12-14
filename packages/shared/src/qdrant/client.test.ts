@@ -122,7 +122,7 @@ function makeFetcher(
       );
     }
     // POST /collections/<name>/points/delete
-    if (method === 'POST' && url.endsWith('/points/delete')) {
+    if (method === 'POST' && url.includes('/points/delete')) {
       return Promise.resolve(new Response(JSON.stringify({ result: true }), { status: 200 }));
     }
     if (method === 'POST' && url.endsWith('/points/count')) {
@@ -323,7 +323,7 @@ describe('createQdrantClient', () => {
       model: 'openai/text-embedding-3-small',
     });
 
-    const del = calls.find((c) => c.url.endsWith('/points/delete'));
+    const del = calls.find((c) => c.url.includes('/points/delete'));
     expect(del?.body).toEqual({
       filter: {
         must: [
@@ -334,6 +334,23 @@ describe('createQdrantClient', () => {
         ],
       },
     });
+  });
+
+  it('asks Qdrant to apply a verified source delete before it confirms the points are gone', async () => {
+    const { fetcher, calls } = makeFetcher({ collectionExists: true });
+    const client = createQdrantClient({ fetcher });
+    const source = {
+      teamId: 'team-A',
+      scope: 'event' as const,
+      sourceId: 'ev-1',
+      model: 'openai/text-embedding-3-small',
+    };
+
+    await client.deletePointsForSource(source);
+    await client.deletePointsForSource({ ...source, verifyDeleted: true });
+
+    const deletes = calls.filter((c) => c.url.includes('/points/delete'));
+    expect(deletes.map((c) => new URL(c.url).searchParams.get('wait'))).toEqual([null, 'true']);
   });
 
   it('deletes only stale tail chunks for a source by payload range filter', async () => {
@@ -348,7 +365,7 @@ describe('createQdrantClient', () => {
       minChunkIndex: 3,
     });
 
-    const del = calls.find((c) => c.url.endsWith('/points/delete'));
+    const del = calls.find((c) => c.url.includes('/points/delete'));
     expect(del?.body).toEqual({
       filter: {
         must: [
@@ -1370,7 +1387,7 @@ describe('Qdrant cold-start recovery', () => {
       url,
       init,
     ) => {
-      if (fetchUrl(url).endsWith('/points/delete')) {
+      if (fetchUrl(url).includes('/points/delete')) {
         await new Promise((resolve) => setTimeout(resolve, 45_000));
         return new Response(JSON.stringify({ result: true }));
       }

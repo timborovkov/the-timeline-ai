@@ -221,6 +221,15 @@ async function enqueueRawEventEmbed(input: { teamId: string; rawEventId: string 
   await enqueueEmbedJob({ scope: 'raw_event', teamId: input.teamId, rawEventId: input.rawEventId });
 }
 
+async function enqueueFactEmbed(input: {
+  teamId: string;
+  rawEventId: string;
+  factId: string;
+}): Promise<void> {
+  const { enqueueEmbedJob } = await import(/* webpackIgnore: true */ '#src/queue/queues.js');
+  await enqueueEmbedJob({ scope: 'fact', ...input });
+}
+
 async function normalizeRawEventEvidence(input: {
   db: Db;
   teamId: string;
@@ -479,6 +488,12 @@ export interface TeamScopeDeps {
   /** Inject raw-event embedding enqueue. Keeping this dependency lazy avoids
    *  pulling BullMQ worker internals into read-only web server bundles. */
   enqueueRawEventEmbed?: (input: { teamId: string; rawEventId: string }) => Promise<void>;
+  /** Inject fact embedding enqueue; facts carry their raw event's audience. */
+  enqueueFactEmbed?: (input: {
+    teamId: string;
+    rawEventId: string;
+    factId: string;
+  }) => Promise<void>;
   /** Inject structured chat for suggestion adjudication in tests. Production
    *  falls back to the shared OpenRouter-backed llm wrapper. */
   chatStructured?: typeof chatStructured;
@@ -1827,6 +1842,24 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
             // above cleared `embedded_at`, so the orphan reconciler re-embeds
             // an admitted row; deferred rows wait for the accepted-source flush.
           });
+          // Fact points carry the event's audience too: a narrowing deleted
+          // them above, and a widening left their restricted payloads behind.
+          const factRows = await db
+            .select({ id: factsTable.id })
+            .from(factsTable)
+            .where(and(eq(factsTable.teamId, teamId), eq(factsTable.rawEventId, id)));
+          for (const fact of factRows) {
+            await (deps.enqueueFactEmbed ?? enqueueFactEmbed)({
+              teamId,
+              rawEventId: id,
+              factId: fact.id,
+            }).catch((err: unknown) => {
+              log.warn(
+                { err, teamId, rawEventId: id, factId: fact.id },
+                'fact re-embed enqueue failed',
+              );
+            });
+          }
         }
         if (existing.visibility === 'team' && updated.visibility !== 'team') {
           await invalidateObjectSummariesForRawEvent(db, core, id, {

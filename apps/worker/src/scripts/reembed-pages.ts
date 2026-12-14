@@ -7,10 +7,25 @@ import {
   facts,
   meetings,
   meetingTranscriptChunks,
+  objectChanges,
+  objectNotes,
   rawEvents,
 } from '@timeline/db';
 import { EVENT_VISIBILITIES, type EventVisibility } from '@timeline/db/contracts/workspace-access';
-import { and, type AnyColumn, asc, count, eq, gt, isNull, or, type SQL, sql } from 'drizzle-orm';
+import type { qdrant } from '@timeline/shared';
+import {
+  and,
+  type AnyColumn,
+  asc,
+  count,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 
 import {
   incompleteRebuilds,
@@ -382,58 +397,172 @@ export async function pruneWithdrawnChunkSources(args: {
   return withdrawn.length;
 }
 
+/** Source kinds a rebuild pass marks; each maps to its `--skip-*` flag. */
+export type RebuildSourceKind =
+  | 'raw_event'
+  | 'fact'
+  | 'object'
+  | 'entity'
+  | 'object_note'
+  | 'object_change'
+  | 'calendar_event'
+  | 'doc_chunk'
+  | 'meeting_chunk';
+
+function markedSource(
+  data: Parameters<typeof markRebuildComplete>[2],
+): { kind: RebuildSourceKind; scope: qdrant.PointScope; sourceId: string } | null {
+  if (!('scope' in data) || data.scope === 'raw_event') {
+    if (!('rawEventId' in data)) return null;
+    if ('factId' in data && data.factId) {
+      return { kind: 'fact', scope: 'fact', sourceId: data.factId };
+    }
+    return { kind: 'raw_event', scope: 'event', sourceId: data.rawEventId };
+  }
+  switch (data.scope) {
+    case 'fact':
+      return { kind: 'fact', scope: 'fact', sourceId: data.factId };
+    case 'object':
+      return { kind: 'object', scope: 'object', sourceId: data.objectId };
+    case 'entity':
+      return { kind: 'entity', scope: 'entity', sourceId: data.entityId };
+    case 'object_note':
+      return { kind: 'object_note', scope: 'object_note', sourceId: data.noteId };
+    case 'object_change':
+      return { kind: 'object_change', scope: 'object_change', sourceId: data.changeId };
+    case 'calendar_event':
+      return { kind: 'calendar_event', scope: 'calendar_event', sourceId: data.calendarEventId };
+    case 'doc_chunk':
+      return { kind: 'doc_chunk', scope: 'doc_chunk', sourceId: data.documentChunkId };
+    case 'meeting_chunk':
+      return { kind: 'meeting_chunk', scope: 'meeting_chunk', sourceId: data.meetingChunkId };
+  }
+}
+
+/** The ids among `ids` that a rebuild pass of this kind still selects. */
+async function selectedSourceIds(
+  db: Db,
+  teamId: string,
+  kind: RebuildSourceKind,
+  ids: string[],
+): Promise<Set<string>> {
+  if (kind === 'calendar_event' || kind === 'doc_chunk' || kind === 'meeting_chunk') {
+    return new Set(Object.values(await sourceIdsByAudience(db, teamId, kind)).flat());
+  }
+  const selected = new Set<string>();
+  for (let i = 0; i < ids.length; i += PAGE_SIZE) {
+    const batch = ids.slice(i, i + PAGE_SIZE);
+    let rows: { id: string }[];
+    if (kind === 'raw_event') {
+      rows = await db
+        .select({ id: rawEvents.id })
+        .from(rawEvents)
+        .where(and(...reembedRawEventConditions(teamId), inArray(rawEvents.id, batch)));
+    } else if (kind === 'fact') {
+      rows = await db
+        .select({ id: facts.id })
+        .from(facts)
+        .innerJoin(rawEvents, eq(facts.rawEventId, rawEvents.id))
+        .where(and(eq(facts.teamId, teamId), inArray(facts.id, batch)));
+    } else if (kind === 'object' || kind === 'entity') {
+      rows = await db
+        .select({ id: entities.id })
+        .from(entities)
+        .where(
+          and(
+            eq(entities.teamId, teamId),
+            isNull(entities.mergedIntoId),
+            inArray(entities.id, batch),
+          ),
+        );
+    } else if (kind === 'object_note') {
+      rows = await db
+        .select({ id: objectNotes.id })
+        .from(objectNotes)
+        .where(
+          and(
+            eq(objectNotes.teamId, teamId),
+            isNull(objectNotes.deletedAt),
+            inArray(objectNotes.id, batch),
+          ),
+        );
+    } else {
+      rows = await db
+        .select({ id: objectChanges.id })
+        .from(objectChanges)
+        .where(and(eq(objectChanges.teamId, teamId), inArray(objectChanges.id, batch)));
+    }
+    for (const row of rows) selected.add(row.id);
+  }
+  return selected;
+}
+
 /**
- * Clears the rebuild marks of chunks that no longer exist, once their points
- * are gone from the rebuilt collection. No later pass names a deleted chunk,
- * so a job for it that failed every attempt would hold the gate closed for
- * good. A chunk that returns with a restored document is named again by the
- * next pass, as for pruning. A chunk whose points cannot be confirmed gone
- * keeps its mark, and the run stops. Run on a drained queue: a job still running for
- * the chunk could otherwise rewrite its points after they are deleted here.
+ * Clears the rebuild marks of sources a pass no longer selects (deleted,
+ * merged, replaced or deferred), once their points are gone from the rebuilt
+ * collection. No later pass names such a source, so a job for it that failed
+ * every attempt would hold the gate closed for good. A source that becomes
+ * selectable again is named by the next pass. A source whose points cannot be
+ * confirmed gone keeps its mark, and the run stops. Run on a drained queue: a
+ * job still running for the source could otherwise rewrite its points after
+ * they are deleted here.
  */
-export async function reconcileWithdrawnChunkMarkers(args: {
+export async function reconcileWithdrawnRebuildMarkers(args: {
   db: Db;
   store: RebuildMarkerStore;
-  client: Pick<PrunableCollection, 'deletePointsForSource'>;
+  client: {
+    deletePointsForSource(input: {
+      teamId: string;
+      scope: qdrant.PointScope;
+      sourceId: string;
+      model: string;
+      verifyDeleted?: boolean;
+    }): Promise<void>;
+  };
   teamId: string;
   collection: string;
   model: string;
-  /** Chunk kinds this run rebuilds; marks of other kinds are left alone. */
-  kinds: readonly ('doc_chunk' | 'meeting_chunk')[];
+  /** Source kinds this run rebuilds; marks of other kinds are left alone. */
+  kinds: readonly RebuildSourceKind[];
 }): Promise<number> {
-  const withdrawn: {
-    kind: 'doc_chunk' | 'meeting_chunk';
-    sourceId: string;
-    data: Parameters<typeof markRebuildComplete>[2];
-  }[] = [];
+  const marked = new Map<
+    RebuildSourceKind,
+    {
+      scope: qdrant.PointScope;
+      sourceId: string;
+      data: Parameters<typeof markRebuildComplete>[2];
+    }[]
+  >();
   for await (const data of incompleteRebuildSources(args.store, args.collection, args.teamId)) {
-    if (data.scope !== 'doc_chunk' && data.scope !== 'meeting_chunk') continue;
-    if (!args.kinds.includes(data.scope)) continue;
-    const sourceId = data.scope === 'doc_chunk' ? data.documentChunkId : data.meetingChunkId;
-    withdrawn.push({ kind: data.scope, sourceId, data });
-  }
-  if (withdrawn.length === 0) return 0;
-  // Rows are read after the marks, so a chunk created meanwhile is kept.
-  const existing = new Set<string>();
-  for (const kind of args.kinds) {
-    for (const ids of Object.values(await sourceIdsByAudience(args.db, args.teamId, kind))) {
-      for (const id of ids) existing.add(id);
-    }
+    const source = markedSource(data);
+    if (!source || !args.kinds.includes(source.kind)) continue;
+    const list = marked.get(source.kind) ?? [];
+    list.push({ scope: source.scope, sourceId: source.sourceId, data });
+    marked.set(source.kind, list);
   }
   let cleared = 0;
-  for (const { kind, sourceId, data } of withdrawn) {
-    if (existing.has(sourceId)) continue;
-    await args.client.deletePointsForSource({
-      teamId: args.teamId,
-      scope: kind,
-      sourceId,
-      model: args.model,
-      // Qdrant can acknowledge a delete before applying it, and the mark is
-      // the only record left once it is cleared.
-      verifyDeleted: true,
-    });
-    await markRebuildComplete(args.store, args.collection, data);
-    cleared += 1;
+  for (const [kind, sources] of marked) {
+    // Rows are read after the marks, so a source created meanwhile is kept.
+    const selected = await selectedSourceIds(
+      args.db,
+      args.teamId,
+      kind,
+      sources.map((source) => source.sourceId),
+    );
+    for (const { scope, sourceId, data } of sources) {
+      if (selected.has(sourceId)) continue;
+      await args.client.deletePointsForSource({
+        teamId: args.teamId,
+        scope,
+        sourceId,
+        model: args.model,
+        // Qdrant can acknowledge a delete before applying it, and the mark is
+        // the only record left once it is cleared.
+        verifyDeleted: true,
+      });
+      await markRebuildComplete(args.store, args.collection, data);
+      cleared += 1;
+    }
   }
   return cleared;
 }

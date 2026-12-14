@@ -831,9 +831,15 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
   async function deletePoints(ids: string[], opts: DeletePointsOpts = {}): Promise<void> {
     if (ids.length === 0) return;
     await ensureCollection();
-    await request('write', 'POST', `/collections/${encodeURIComponent(collection)}/points/delete`, {
-      points: ids,
-    });
+    // Qdrant acknowledges a delete before applying it unless asked to wait;
+    // a verifying read right after an unapplied delete would still find the points.
+    const wait = opts.verifyDeleted ? '?wait=true' : '';
+    await request(
+      'write',
+      'POST',
+      `/collections/${encodeURIComponent(collection)}/points/delete${wait}`,
+      { points: ids },
+    );
     if (opts.verifyDeleted) {
       // The collection-wide 404 from `request` is treated as OK, which is
       // right for idempotent re-delete but wrong for redaction. Verify
@@ -875,9 +881,13 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
     verifyDeleted?: boolean;
   }): Promise<void> {
     await ensureCollection();
-    await request('write', 'POST', `/collections/${encodeURIComponent(collection)}/points/delete`, {
-      filter: sourceFilter(input),
-    });
+    const wait = input.verifyDeleted ? '?wait=true' : '';
+    await request(
+      'write',
+      'POST',
+      `/collections/${encodeURIComponent(collection)}/points/delete${wait}`,
+      { filter: sourceFilter(input) },
+    );
     if (input.verifyDeleted) {
       const remaining = await scrollPointPayloads(sourceFilter(input), ['source_id'], 1);
       if (remaining.length > 0) {

@@ -21,7 +21,8 @@ import {
   pruneWithdrawnChunkSources,
   rawEventAudienceCoverage,
   rebuildJobStatus,
-  reconcileWithdrawnChunkMarkers,
+  reconcileWithdrawnRebuildMarkers,
+  type RebuildSourceKind,
   sourceIdsByAudience,
   withRebuildPassLock,
 } from '#src/scripts/reembed-pages.js';
@@ -418,8 +419,8 @@ describe('reembed candidate pages', () => {
           return Promise.resolve();
         },
       };
-      const reconcile = (kinds: ('doc_chunk' | 'meeting_chunk')[]) =>
-        reconcileWithdrawnChunkMarkers({
+      const reconcile = (kinds: RebuildSourceKind[]) =>
+        reconcileWithdrawnRebuildMarkers({
           db,
           store,
           client,
@@ -461,6 +462,88 @@ describe('reembed candidate pages', () => {
         () => Promise.reject(new Error('unexpected deferral')),
       );
       expect((await rebuildJobStatus(drained, store, teamId, 'events_v2')).passes).toBe(true);
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it('clears the marks of facts and events a pass no longer selects after their jobs failed', async () => {
+    const pg = new PGlite();
+    try {
+      await applyDbMigrations(pg);
+      const liveEvent = rowId(920);
+      const deferredEvent = rowId(921);
+      const liveFact = rowId(922);
+      await pg.exec(`
+        INSERT INTO teams (id, slug, name) VALUES ('${teamId}', 'reembed', 'Reembed');
+        INSERT INTO raw_events (id, team_id, source, content_text, occurred_at, visibility, source_metadata)
+        VALUES
+          ('${liveEvent}', '${teamId}', 'web', 'Live note', '2026-06-01T09:00:00Z', 'team', '{}'::jsonb),
+          ('${deferredEvent}', '${teamId}', 'web', 'Over quota', '2026-06-01T10:00:00Z', 'private', '{"billing_enrichment_deferred":"true"}'::jsonb);
+        INSERT INTO facts (id, team_id, raw_event_id, statement, confidence, model_version)
+        VALUES ('${liveFact}', '${teamId}', '${liveEvent}', 'Live fact', 0.9, 'test');
+      `);
+      const db = drizzle(pg) as unknown as Db;
+      const sets = new Map<string, Set<string>>();
+      const set = (key: string) => sets.get(key) ?? sets.set(key, new Set()).get(key) ?? new Set();
+      const store: RebuildMarkerStore = {
+        sadd: (key, member) => Promise.resolve(set(key).add(member).size),
+        srem: (key, member) => Promise.resolve(set(key).delete(member) ? 1 : 0),
+        scard: (key) => Promise.resolve(set(key).size),
+        srandmember: (key, count) => Promise.resolve([...set(key)].slice(0, count)),
+        sscan: (key) => Promise.resolve(['0', [...set(key)]]),
+      };
+      const target = { targetCollection: 'events_v2' };
+      const event = (rawEventId: string) => ({ scope: 'raw_event' as const, teamId, rawEventId });
+      const fact = (factId: string) => ({
+        scope: 'fact' as const,
+        teamId,
+        rawEventId: liveEvent,
+        factId,
+      });
+      // These jobs failed every attempt; then one event was deferred for
+      // billing and one fact was replaced by re-extraction.
+      const jobs = [event(liveEvent), event(deferredEvent), fact(liveFact), fact(rowId(923))];
+      for (const job of jobs) {
+        await enqueueRebuildJob(store, 'events', { ...job, ...target }, () => Promise.resolve());
+        await trackRebuild(
+          store,
+          'events_v2',
+          { ...job, ...target },
+          () => Promise.reject(new Error('qdrant unavailable')),
+          () => Promise.reject(new Error('unexpected deferral')),
+        ).catch(() => undefined);
+      }
+      const deleted: string[] = [];
+      const reconcile = (kinds: RebuildSourceKind[]) =>
+        reconcileWithdrawnRebuildMarkers({
+          db,
+          store,
+          client: {
+            deletePointsForSource: (input) => {
+              expect(input.verifyDeleted).toBe(true);
+              deleted.push(`${input.scope}:${input.sourceId}`);
+              return Promise.resolve();
+            },
+          },
+          teamId,
+          collection: 'events_v2',
+          model: 'embed-model',
+          kinds,
+        });
+
+      // A run that skips facts leaves their marks alone.
+      expect(await reconcile(['raw_event'])).toBe(1);
+      expect(deleted).toEqual([`event:${deferredEvent}`]);
+
+      expect(await reconcile(['raw_event', 'fact'])).toBe(1);
+      expect(deleted).toEqual([`event:${deferredEvent}`, `fact:${rowId(923)}`]);
+      // The live event and fact can still be rebuilt, so they still hold the gate.
+      const drained = { getJobs: () => Promise.resolve([]) };
+      expect(await rebuildJobStatus(drained, store, teamId, 'events_v2')).toMatchObject({
+        incomplete: 2,
+        passes: false,
+      });
     } finally {
       await pg.close();
     }

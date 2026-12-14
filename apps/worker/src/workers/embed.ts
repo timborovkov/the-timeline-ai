@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { type Db, documentChunks, rawEvents, sourceIndexReceipts } from '@timeline/db';
+import { type Db, rawEvents, sourceIndexReceipts } from '@timeline/db';
 import { chunkText, embedding, getEnv, integrations, llm, qdrant, queue } from '@timeline/shared';
 import { isBillingAdmissionError } from '@timeline/shared/billing';
 import { getRedisConnection } from '@timeline/shared/redis';
@@ -735,23 +735,6 @@ export async function processEmbedJob(
     const pointId = qdrant.buildChunkedPointId(plan.scope, plan.sourceId, chunk.model, chunk.index);
     pointIds.push(pointId);
     await client.upsertVector(pointId, chunk.vector, { ...payload, chunk_index: chunk.index });
-  }
-
-  // A correction may replace this source while the provider is embedding it.
-  if (plan.scope === 'doc_chunk') {
-    const [current] = await deps.db
-      .select({ id: documentChunks.id })
-      .from(documentChunks)
-      .where(and(eq(documentChunks.teamId, data.teamId), eq(documentChunks.id, plan.sourceId)));
-    if (!current) {
-      await client.deletePointsForSource({
-        teamId: data.teamId,
-        scope: plan.scope,
-        sourceId: plan.sourceId,
-        model,
-      });
-      return { skipped: true, reason: 'superseded_document_chunk' };
-    }
   }
 
   // The plan was read before the provider call. If the source was deleted or

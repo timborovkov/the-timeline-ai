@@ -61,7 +61,8 @@ import {
   listReembedRawEventsPage,
   PAGE_SIZE,
   pruneWithdrawnChunkSources,
-  reconcileWithdrawnChunkMarkers,
+  reconcileWithdrawnRebuildMarkers,
+  type RebuildSourceKind,
   withRebuildPassLock,
 } from '#src/scripts/reembed-pages.js';
 import { enqueueRebuildJob } from '#src/workers/embed-rebuild-markers.js';
@@ -150,6 +151,31 @@ function parseArgs(): Args {
   };
   if (targetCollection) result.targetCollection = targetCollection;
   return result;
+}
+
+function rebuiltKinds(args: Args): RebuildSourceKind[] {
+  const skipped: Partial<Record<RebuildSourceKind, boolean>> = {
+    fact: args.skipFacts,
+    object: args.skipObjects,
+    object_note: args.skipNotes,
+    object_change: args.skipChanges,
+    entity: args.skipEntities,
+    calendar_event: args.skipCalendar,
+    doc_chunk: args.skipDocuments,
+    meeting_chunk: args.skipMeetings,
+  };
+  const kinds: RebuildSourceKind[] = [
+    'raw_event',
+    'fact',
+    'object',
+    'entity',
+    'object_note',
+    'object_change',
+    'calendar_event',
+    'doc_chunk',
+    'meeting_chunk',
+  ];
+  return kinds.filter((kind) => !skipped[kind]);
 }
 
 interface PhaseResult {
@@ -425,19 +451,16 @@ async function runPass(args: Args): Promise<number> {
   if (args.targetCollection && !args.dryRun) {
     await assertRebuildDrained(queue.getEmbedQueue(), args.teamId, args.targetCollection);
     // Only a drained queue makes the marks final enough to clear.
-    const cleared = await reconcileWithdrawnChunkMarkers({
+    const cleared = await reconcileWithdrawnRebuildMarkers({
       db: getDb(),
       store: getRedisConnection('request'),
       client: qdrant.getQdrantClient({ collection: args.targetCollection, requireExisting: true }),
       teamId: args.teamId,
       collection: args.targetCollection,
       model: llm.TIMELINE_MODELS.embedding.id,
-      kinds: [
-        ...(args.skipDocuments ? [] : (['doc_chunk'] as const)),
-        ...(args.skipMeetings ? [] : (['meeting_chunk'] as const)),
-      ],
+      kinds: rebuiltKinds(args),
     });
-    console.log(`[reembed] withdrawn chunk marks cleared in ${args.targetCollection}: ${cleared}`);
+    console.log(`[reembed] withdrawn source marks cleared in ${args.targetCollection}: ${cleared}`);
   }
 
   function remaining(used: number): number {

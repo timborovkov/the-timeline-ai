@@ -6297,13 +6297,23 @@ async function processConversationReviewJob(
     (await conversationReview.isSlackThreadOwnedRoot(deps.db, last))
   ) {
     const latest = window.at(-1);
-    const [replacement] = latest
-      ? await deps.db
-          .select()
-          .from(rawEvents)
-          .where(and(eq(rawEvents.teamId, review.teamId), eq(rawEvents.id, latest.id)))
-          .limit(1)
-      : [];
+    // Messages through the review's checkpoint were already extracted; with
+    // nothing newer left, the review only records the root as covered.
+    const alreadyReviewed =
+      latest &&
+      review.reviewedThroughOccurredAt &&
+      review.reviewedThroughRawEventId &&
+      (latest.occurredAt < review.reviewedThroughOccurredAt ||
+        (latest.occurredAt.getTime() === review.reviewedThroughOccurredAt.getTime() &&
+          latest.id <= review.reviewedThroughRawEventId));
+    const [replacement] =
+      latest && !alreadyReviewed
+        ? await deps.db
+            .select()
+            .from(rawEvents)
+            .where(and(eq(rawEvents.teamId, review.teamId), eq(rawEvents.id, latest.id)))
+            .limit(1)
+        : [];
     if (!replacement) {
       await markReviewComplete(deps.db, review.id, last);
       return;
@@ -6543,7 +6553,12 @@ async function supersedePendingSlackChannelReviewForThreadReply(
             AND ${rawEvents.source} = 'slack'
             AND ${rawEvents.sourceMetadata} ->> 'slack_workspace_id' = ${thread.workspaceId}
             AND ${rawEvents.sourceMetadata} ->> 'slack_channel_id' = ${thread.channelId}
-            AND ${rawEvents.sourceMetadata} ->> 'slack_thread_ts' IS NULL`;
+            AND ${rawEvents.sourceMetadata} ->> 'slack_thread_ts' IS NULL
+            AND ${rawEvents.visibility} = 'team'
+            AND COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'
+            AND ${rawEvents.contentText} ~ '\\S'`;
+  // Only messages the channel review would read count: a private, deleted or
+  // blank one leaves nothing for it to review.
   // The thread review covers its root, so a pending channel review is only
   // redundant when that root is the sole top-level message it has not yet
   // reviewed. Any other unreviewed top-level message keeps the channel review.
