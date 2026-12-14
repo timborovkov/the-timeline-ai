@@ -6,8 +6,8 @@
  * positive .N revision for a further material update on the same day.
  */
 export const TERMS_VERSION = '2026-11-28';
-export const PRIVACY_VERSION = '2026-11-28';
-export const PRIVACY_EFFECTIVE_DATE = 'November 28, 2026';
+export const PRIVACY_VERSION = '2026-12-14';
+export const PRIVACY_EFFECTIVE_DATE = 'December 14, 2026';
 export const LEGAL_EFFECTIVE_DATE = 'November 28, 2026';
 
 /** Optional evaluation processing requires renewed privacy acknowledgment. */
