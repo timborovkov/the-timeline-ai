@@ -10,7 +10,8 @@ import {
   communicationCitationVariants,
   communicationDraftAccountingErrors,
   referenceCommunicationCoverageQuotes,
-  assertCommunicationClaimsRetained,
+  communicationGroundingDegradations,
+  markUnverifiedGrounding,
   type CommunicationCoverage,
 } from '#src/workers/communication-audit.js';
 const event = '11111111-1111-4111-8111-111111111111';
@@ -85,19 +86,13 @@ test('existing disposition cannot reference an unavailable record', () => {
     });
   }).toThrow();
 });
-test('checked field or item removal fails the whole attempt', () => {
+test('checked field or item removal is reported for review', () => {
   const original = [
     { items: [{ auditId: 'task', proposedPayload: { status: 'done', assigneeUserId: null } }] },
   ];
-  expect(() => {
-    assertCommunicationClaimsRetained(original, original);
-  }).not.toThrow();
-  expect(() => {
-    assertCommunicationClaimsRetained(original, bundles);
-  }).toThrow();
-  expect(() => {
-    assertCommunicationClaimsRetained(original, []);
-  }).toThrow();
+  expect(communicationGroundingDegradations(original, original)).toEqual([]);
+  expect(communicationGroundingDegradations(original, bundles)).not.toEqual([]);
+  expect(communicationGroundingDegradations(original, [])).not.toEqual([]);
 });
 
 test('no-action may preserve a known object but cannot invent one', () => {
@@ -300,9 +295,7 @@ test('generated vendor relationships preserve the audited task identity', () => 
   expect(after[0]?.items).toHaveLength(2);
   expect(after[0]?.items[0]?.auditId).toBe('checked-task');
   expect(after[0]?.items[1]?.auditId).toBeUndefined();
-  expect(() => {
-    assertCommunicationClaimsRetained(before, after);
-  }).not.toThrow();
+  expect(communicationGroundingDegradations(before, after)).toEqual([]);
 });
 
 test('short literal acknowledgments can receive no-action coverage', () => {
@@ -358,11 +351,9 @@ test('create-to-update resolution drops only an unsupported new-task default', (
       ],
     },
   ];
-  expect(() => {
-    assertCommunicationClaimsRetained(before, after);
-  }).not.toThrow();
-  expect(() => {
-    assertCommunicationClaimsRetained(
+  expect(communicationGroundingDegradations(before, after)).toEqual([]);
+  expect(
+    communicationGroundingDegradations(
       [
         {
           items: [
@@ -374,25 +365,25 @@ test('create-to-update resolution drops only an unsupported new-task default', (
         },
       ],
       after,
-    );
-  }).toThrow('status claim');
-  expect(() => {
-    assertCommunicationClaimsRetained(before, [
+    ).flatMap((entry) => entry.fields),
+  ).toContain('status');
+  expect(
+    communicationGroundingDegradations(before, [
       {
         items: [
           { auditId: 'task', operation: 'create', proposedPayload: { parentObjectId: 'project' } },
         ],
       },
-    ]);
-  }).toThrow('status claim');
-  expect(() => {
-    assertCommunicationClaimsRetained(before, [
+    ]).flatMap((entry) => entry.fields),
+  ).toContain('status');
+  expect(
+    communicationGroundingDegradations(before, [
       { items: [{ auditId: 'task', operation: 'update', proposedPayload: {} }] },
-    ]);
-  }).toThrow('parentObjectId claim');
+    ]).flatMap((entry) => entry.fields),
+  ).toContain('parentObjectId');
 });
 
-test('an audited named project attachment cannot disappear or change identity', () => {
+test('an audited named project attachment is reported when it disappears or changes identity', () => {
   const before = [
     {
       items: [
@@ -408,23 +399,23 @@ test('an audited named project attachment cannot disappear or change identity', 
   const resultingTask = (proposedPayload: Record<string, unknown>) => [
     { items: [{ auditId: 'task', operation: 'create', proposedPayload }] },
   ];
-  expect(() => {
-    assertCommunicationClaimsRetained(before, resultingTask({}));
-  }).toThrow('createProjectName claim');
-  expect(() => {
-    assertCommunicationClaimsRetained(
+  expect(
+    communicationGroundingDegradations(before, resultingTask({})).flatMap((entry) => entry.fields),
+  ).toContain('createProjectName');
+  expect(
+    communicationGroundingDegradations(
       before,
       resultingTask({ parentObjectId: 'wrong-project', projectName: 'Compliance rollout' }),
       projects,
-    );
-  }).toThrow('createProjectName claim');
-  expect(() => {
-    assertCommunicationClaimsRetained(
+    ).flatMap((entry) => entry.fields),
+  ).toContain('createProjectName');
+  expect(
+    communicationGroundingDegradations(
       before,
       resultingTask({ parentObjectId: 'project', projectName: 'Compliance program' }),
       projects,
-    );
-  }).not.toThrow();
+    ),
+  ).toEqual([]);
 });
 
 test('coverage offers a literal excerpt when an old message is truncated mid-sentence', () => {
@@ -438,4 +429,79 @@ test('coverage offers a literal excerpt when an old message is truncated mid-sen
   });
   expect(quotes).toContain(visibleExcerpt);
   expect(quotes.some((quote) => quote.includes('hidden tail'))).toBe(false);
+});
+
+test('an unverified claim downgrades only its own bundle and keeps sibling proposals', () => {
+  const before = [
+    {
+      items: [
+        {
+          auditId: 'login',
+          title: 'Fix login',
+          operation: 'create',
+          targetKind: 'task',
+          proposedPayload: { canonicalName: 'Fix login', assigneeUserId: event, dueAt: 'x' },
+        },
+        {
+          auditId: 'acme',
+          title: 'Acme',
+          operation: 'create',
+          targetKind: 'object',
+          proposedPayload: { type: 'company', canonicalName: 'Acme' },
+        },
+      ],
+    },
+    {
+      items: [
+        {
+          auditId: 'docs',
+          title: 'Update docs',
+          operation: 'create',
+          targetKind: 'task',
+          proposedPayload: { canonicalName: 'Update docs' },
+        },
+      ],
+    },
+  ];
+  const after = [
+    {
+      title: 'Login',
+      confidence: 'high' as const,
+      reason: 'Reported in chat.',
+      items: [
+        {
+          auditId: 'login',
+          operation: 'create',
+          targetKind: 'task',
+          proposedPayload: { canonicalName: 'Fix login' },
+        },
+      ],
+    },
+    {
+      title: 'Docs',
+      confidence: 'high' as const,
+      items: [
+        {
+          auditId: 'docs',
+          operation: 'create',
+          targetKind: 'task',
+          proposedPayload: { canonicalName: 'Update docs' },
+        },
+      ],
+    },
+  ];
+  const degradations = communicationGroundingDegradations(before, after);
+  expect(degradations).toEqual([
+    { auditId: 'login', title: 'Fix login', omitted: false, fields: ['assigneeUserId', 'dueAt'] },
+    { auditId: 'acme', title: 'Acme', omitted: true, fields: [] },
+  ]);
+  const marked = markUnverifiedGrounding(before, after, degradations);
+  expect(marked.bundles).toHaveLength(2);
+  expect(marked.bundles[0]?.confidence).toBe('low');
+  expect(marked.bundles[0]?.items).toEqual(after[0]?.items);
+  expect(marked.bundles[0]?.reason).toContain('assignee and deadline for “Fix login”');
+  expect(marked.bundles[0]?.reason).toContain('“Acme” could not be verified');
+  expect(marked.unverified[0]).toHaveLength(2);
+  expect(marked.bundles[1]).toEqual(after[1]);
+  expect(marked.unverified[1]).toEqual([]);
 });

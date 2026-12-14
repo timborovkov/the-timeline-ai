@@ -64,7 +64,8 @@ import {
   communicationDraftAccountingErrors,
   referenceCommunicationCoverageQuotes,
   validateCommunicationCoverage,
-  assertCommunicationClaimsRetained,
+  communicationGroundingDegradations,
+  markUnverifiedGrounding,
 } from '#src/workers/communication-audit.js';
 import {
   communicationGroundingSchema,
@@ -5797,7 +5798,7 @@ async function runSuggestionExtraction(
     }
   }
   const deduplicatedRelationshipAuditIds = new Set<string>();
-  const bundles = suggestions
+  const finalBundles = suggestions
     .stripAmbiguousLifecycleUpdates({
       bundles: suggestions.stampUniqueWorkItemAliasesOntoBundles({
         bundles: routedBundles,
@@ -5834,32 +5835,42 @@ async function runSuggestionExtraction(
           deduplicatedRelationshipAuditIds.add(item.auditId);
       return repairRelationshipBundle(deduplicated, relationshipDedupe.resolveName);
     });
-  if (auditedSource)
-    assertCommunicationClaimsRetained(
-      auditedBaseline.map((bundle) => ({
-        ...bundle,
-        items: bundle.items.filter(
-          (item) => !item.auditId || !deduplicatedRelationshipAuditIds.has(item.auditId),
+  // Strict for automatic approval, graceful for review: a claim the verifier could
+  // not substantiate is left out and its bundle drops to low confidence with a
+  // note, instead of failing every proposal from the conversation.
+  const groundingBaseline = auditedBaseline.map((bundle) => ({
+    ...bundle,
+    items: bundle.items.filter(
+      (item) => !item.auditId || !deduplicatedRelationshipAuditIds.has(item.auditId),
+    ),
+  }));
+  const groundingReview = auditedSource
+    ? markUnverifiedGrounding(
+        groundingBaseline,
+        finalBundles,
+        communicationGroundingDegradations(
+          groundingBaseline,
+          finalBundles.map((bundle) => ({
+            ...bundle,
+            items: bundle.items.map((item) => ({
+              ...item,
+              proposedPayload: normalizeSuggestionItemPayload(
+                item,
+                matchingEntityRows.find((object) => object.id === item.targetId)?.type,
+              ),
+            })),
+          })),
+          matchingRowsForCreates
+            .filter((object) => object.type === 'project')
+            .map((object) => ({
+              id: object.id,
+              name: object.canonicalName,
+              aliases: aliasesForRow(object),
+            })),
         ),
-      })),
-      bundles.map((bundle) => ({
-        ...bundle,
-        items: bundle.items.map((item) => ({
-          ...item,
-          proposedPayload: normalizeSuggestionItemPayload(
-            item,
-            matchingEntityRows.find((object) => object.id === item.targetId)?.type,
-          ),
-        })),
-      })),
-      matchingRowsForCreates
-        .filter((object) => object.type === 'project')
-        .map((object) => ({
-          id: object.id,
-          name: object.canonicalName,
-          aliases: aliasesForRow(object),
-        })),
-    );
+      )
+    : null;
+  const bundles = groundingReview?.bundles ?? finalBundles;
 
   let enforcedEvidenceByBundle: suggestions.SuggestionEvidenceInput[][] | null = null;
   if (evidencePackEnforced && evidencePack) {
@@ -6003,6 +6014,14 @@ async function runSuggestionExtraction(
             }
           : {}),
         suggestion_model_version: modelVersion,
+        ...(groundingReview?.unverified[bundleIndex]?.length
+          ? {
+              unverified_grounding: groundingReview.unverified[bundleIndex].map((entry) => ({
+                omitted: entry.omitted,
+                fields: entry.fields,
+              })),
+            }
+          : {}),
         ...(evidencePack
           ? {
               cross_source_evidence_mode: evidencePackMode,
