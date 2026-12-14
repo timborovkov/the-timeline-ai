@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  hashKey,
   type InfiniteData,
   useInfiniteQuery,
   useMutation,
@@ -8,7 +9,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import type { ExtractedRepresentationKind } from '@timeline/db/contracts/document-kinds';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { readJson } from '@/lib/api-response';
 import type { DocumentListPage } from '@/lib/document-list';
@@ -49,7 +50,6 @@ export function useTimelineInfiniteQuery(
   options: { enabled?: boolean; timezone?: string } = {},
 ) {
   const queryClient = useQueryClient();
-  const mounted = useRef(false);
   const stableFilters = useMemo(
     () => ({
       author: filters.author,
@@ -78,17 +78,34 @@ export function useTimelineInfiniteQuery(
     () => queryKeys.timeline(stableFilters, options.timezone),
     [options.timezone, stableFilters],
   );
+  // The server page belongs to the filters it was rendered for. A client-side
+  // view switch keeps that page, so it must never seed or replace another key.
+  // The page names its own mode: after Back or Forward the client toggle can
+  // disagree with the page the server sent for that address.
+  const seedKey = (page: TimelinePage) =>
+    page.mode && page.mode !== (stableFilters.mode ?? 'moments')
+      ? queryKeys.timeline({ ...stableFilters, mode: page.mode }, options.timezone)
+      : queryKey;
+  const [seed, setSeed] = useState(() => ({
+    page: initialPage,
+    key: seedKey(initialPage),
+    at: Date.now(),
+  }));
+  if (seed.page !== initialPage)
+    setSeed({ page: initialPage, key: seedKey(initialPage), at: Date.now() });
+  const seedsThisKey = hashKey(queryKey) === hashKey(seed.key);
+  const firstSeed = useRef(seed);
   useEffect(() => {
-    if (!mounted.current) {
-      mounted.current = true;
-      return;
-    }
+    if (firstSeed.current === seed) return;
+    // A fresh server render is current: store it as fresh so a remount does
+    // not fetch the same page again.
     queryClient.setQueryData<InfiniteData<TimelinePage, string | null> | undefined>(
-      queryKey,
+      seed.key,
       (previous) =>
-        replaceFirstPage(previous, initialPage) as InfiniteData<TimelinePage, string | null>,
+        replaceFirstPage(previous, seed.page) as InfiniteData<TimelinePage, string | null>,
+      { updatedAt: seed.at },
     );
-  }, [initialPage, queryClient, queryKey]);
+  }, [queryClient, seed]);
   return useInfiniteQuery({
     queryKey,
     enabled: options.enabled ?? true,
@@ -108,7 +125,12 @@ export function useTimelineInfiniteQuery(
       return readJson<TimelinePage>(await fetch(`/api/timeline?${params.toString()}`));
     },
     getNextPageParam: (lastPage) => lastPage.nextCursor,
-    initialData: initialInfiniteData(initialPage, null as string | null),
+    ...(seedsThisKey
+      ? {
+          initialData: initialInfiniteData(seed.page, null as string | null),
+          initialDataUpdatedAt: seed.at,
+        }
+      : {}),
   });
 }
 

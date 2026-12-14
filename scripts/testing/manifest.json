@@ -290,6 +290,9 @@
   "apps/web/src/app/api/timeline/route.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/app/api/timeline/moments/[momentId]/events/route.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/api/webhooks/github/route.test.ts": {
     "group": "unit"
   },
@@ -1124,6 +1127,9 @@
   "apps/web/src/components/timeline-list.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/components/timeline-mode.test.tsx": {
+    "group": "dom"
+  },
   "apps/web/src/components/timeline-search-field.test.tsx": {
     "group": "dom"
   },
@@ -1668,6 +1674,9 @@
   "apps/worker/src/workers/teamExport.test.ts": {
     "group": "integration"
   },
+  "apps/worker/src/workers/timelineMoments.test.ts": {
+    "group": "db"
+  },
   "apps/worker/src/workers/timelineMomentPresentation.test.ts": {
     "group": "unit"
   },
@@ -2179,6 +2188,9 @@
   "packages/shared/src/messaging/digest.mapreduce.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/messaging/digest.moments.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/messaging/digest.suppression.test.ts": {
     "group": "unit"
   },
@@ -2579,6 +2591,9 @@
   "apps/web/src/hooks/use-onboarding-checklist-query.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/hooks/use-timeline-infinite-query.test.tsx": {
+    "group": "dom"
+  },
   "apps/web/scripts/telegram-bot-provision.test.ts": {
     "group": "unit"
   },
@@ -2605,5 +2620,8 @@
   },
   "apps/web/src/lib/timeline-captured-files.test.ts": {
     "group": "unit"
+  },
+  "packages/shared/src/timeline-moments/materialize.test.ts": {
+    "group": "db"
   }
 }

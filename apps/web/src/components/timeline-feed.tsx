@@ -1,10 +1,14 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, type ComponentProps } from 'react';
 
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { InlineError } from '@/components/inline-error';
+import { TimelineFeedSkeleton } from '@/components/loading-states';
 import { TimelineList } from '@/components/timeline-list';
+import { useTimelineMode } from '@/components/timeline-mode';
+import { TimelineMomentList } from '@/components/timeline-moment-list';
+import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
 import { useTimelineInfiniteQuery } from '@/hooks/use-paginated-queries';
 import type {
   ImpactKind,
@@ -34,6 +38,11 @@ interface Props {
   maxMoments?: number;
   emptyLabel?: string;
   emptyAction?: { href: string; label: string; body: string };
+  /** Per-view empty states, for pages that switch views on the client. */
+  emptyStates?: Record<
+    'moments' | 'events',
+    { emptyLabel: string; emptyAction: { href: string; label: string; body: string } }
+  >;
   impactFilter?: ImpactKind | ImpactKind[] | 'all';
   focusEventId?: string | null;
   focusMomentId?: string | null;
@@ -41,6 +50,11 @@ interface Props {
   timezone?: string;
   mode?: 'moments' | 'events';
 }
+
+type TimelineMode = 'moments' | 'events';
+
+const EMPTY_PAGES: TimelinePage[] = [];
+const EMPTY_AUTHORS: ComponentProps<typeof TimelineList>['authorMap'] = new Map();
 
 function hydrateServerMoment(
   moment: WebTimelineMomentDto,
@@ -85,28 +99,8 @@ function hydrateServerMoments(
   return sawServerMoments ? hydratedMoments : undefined;
 }
 
-export function TimelineFeed({
-  initialPage,
-  filters,
-  currentUserId,
-  isAdmin,
-  members,
-  compact = false,
-  maxMoments,
-  emptyLabel,
-  emptyAction,
-  impactFilter = 'all',
-  focusEventId = null,
-  focusMomentId = null,
-  live = true,
-  timezone,
-  mode = 'moments',
-}: Props) {
-  const query = useTimelineInfiniteQuery({ ...filters, mode }, initialPage, {
-    enabled: live,
-    timezone,
-  });
-  const pages = query.data.pages;
+/** Merges the loaded pages into the maps both timeline renderers read. */
+function useTimelinePageData(pages: TimelinePage[], mode: TimelineMode) {
   const events = useMemo(() => {
     const seen = new Set<string>();
     return pages.flatMap((page) =>
@@ -152,53 +146,190 @@ export function TimelineFeed({
       ) as TimelinePage['capturedFiles'],
     [pages],
   );
-  const serverMoments = useMemo(() => hydrateServerMoments(pages, mode), [pages, mode]);
+  const headers = useMemo(() => {
+    if (
+      mode !== 'moments' ||
+      pages.length === 0 ||
+      !pages.every((page) => Array.isArray(page.headers))
+    ) {
+      return null;
+    }
+    const seen = new Set<string>();
+    return pages.flatMap((page) =>
+      (page.headers ?? []).filter((header) => {
+        if (seen.has(header.id)) return false;
+        seen.add(header.id);
+        return true;
+      }),
+    );
+  }, [pages, mode]);
+  const focusedHeaderId = pages[0]?.focusedMomentId ?? null;
+  const serverMoments = useMemo(
+    () => (headers ? undefined : hydrateServerMoments(pages, mode)),
+    [headers, pages, mode],
+  );
   const pinnedMomentIds = useMemo(
     () => new Set(pages.flatMap((page) => page.pinnedMomentIds ?? [])),
     [pages],
   );
-  const queryErrorDetails = query.error instanceof Error ? query.error.message : undefined;
-  const hasTimelineContent = events.length > 0 || (serverMoments?.length ?? 0) > 0;
-  const hasLoadMoreError = query.isFetchNextPageError && hasTimelineContent;
+  return {
+    events,
+    authorMap,
+    audioUrlMap,
+    impactItemsByEventId,
+    artifactClustersByEventId,
+    capturedFilesByEventId,
+    headers,
+    focusedHeaderId,
+    serverMoments,
+    pinnedMomentIds,
+  };
+}
+
+export function TimelineFeed({
+  initialPage,
+  filters,
+  live = true,
+  emptyLabel,
+  emptyAction,
+  emptyStates,
+  mode: modeProp = 'moments',
+  ...rest
+}: Props) {
+  const mode = useTimelineMode()?.mode ?? modeProp;
+  const query = useTimelineInfiniteQuery({ ...filters, mode }, initialPage, {
+    enabled: live,
+    timezone: rest.timezone,
+  });
+  const pages = query.data?.pages ?? EMPTY_PAGES;
+  // A view opened for the first time has no page yet; its empty state would flash.
+  if (pages.length === 0 && query.isLoading) {
+    return <TimelineFeedSkeleton count={rest.compact ? 3 : 8} />;
+  }
+  return (
+    <LoadedTimelineFeed
+      {...rest}
+      query={query}
+      pages={pages}
+      mode={mode}
+      emptyLabel={emptyStates?.[mode].emptyLabel ?? emptyLabel}
+      emptyAction={emptyStates?.[mode].emptyAction ?? emptyAction}
+    />
+  );
+}
+
+type LoadedTimelineFeedProps = Omit<
+  Props,
+  'initialPage' | 'filters' | 'live' | 'emptyStates' | 'mode'
+> & {
+  query: ReturnType<typeof useTimelineInfiniteQuery>;
+  pages: TimelinePage[];
+  mode: TimelineMode;
+};
+
+function LoadedTimelineFeed({
+  query,
+  pages,
+  mode,
+  currentUserId,
+  isAdmin,
+  members,
+  compact = false,
+  maxMoments,
+  emptyLabel,
+  emptyAction,
+  impactFilter = 'all',
+  focusEventId = null,
+  focusMomentId = null,
+  timezone,
+}: LoadedTimelineFeedProps) {
+  const workspaceTimezone = useWorkspaceTimezone();
+  const {
+    events,
+    authorMap,
+    audioUrlMap,
+    impactItemsByEventId,
+    artifactClustersByEventId,
+    capturedFilesByEventId,
+    headers,
+    focusedHeaderId,
+    serverMoments,
+    pinnedMomentIds,
+  } = useTimelinePageData(pages, mode);
+  const hasTimelineContent =
+    events.length > 0 || (serverMoments?.length ?? 0) > 0 || (headers?.length ?? 0) > 0;
+  const loadMore = compact
+    ? undefined
+    : () => {
+        // The virtualizer reports the end on every scroll frame near the bottom.
+        if (!query.hasNextPage || query.isFetchingNextPage) return;
+        void query.fetchNextPage();
+      };
 
   return (
     <div className="space-y-3">
-      <TimelineList
-        events={events}
-        authorMap={authorMap}
-        audioUrlMap={audioUrlMap}
-        currentUserId={currentUserId}
-        isAdmin={isAdmin}
-        members={members}
-        compact={compact}
-        maxMoments={maxMoments}
-        serverMoments={serverMoments}
-        pinnedMomentIds={pinnedMomentIds}
-        emptyLabel={emptyLabel}
-        emptyAction={emptyAction}
-        impactFilter={impactFilter}
-        impactItemsByEventId={impactItemsByEventId}
-        artifactClustersByEventId={artifactClustersByEventId}
-        capturedFilesByEventId={capturedFilesByEventId}
-        focusEventId={focusEventId}
-        focusMomentId={focusMomentId}
-        timezone={timezone}
-        mode={mode}
-        onEndReached={
-          compact
-            ? undefined
-            : () => {
-                // The virtualizer reports the end on every scroll frame near the bottom.
-                if (!query.hasNextPage || query.isFetchingNextPage) return;
-                void query.fetchNextPage();
-              }
-        }
-      />
+      {headers ? (
+        <MomentHeadersView
+          headers={typeof maxMoments === 'number' ? headers.slice(0, maxMoments) : headers}
+          loading={query.isFetching}
+          pinnedMomentIds={pinnedMomentIds}
+          focusedMomentId={focusedHeaderId}
+          compact={compact}
+          onEndReached={loadMore}
+          currentUserId={currentUserId}
+          isAdmin={isAdmin}
+          members={members}
+          timezone={timezone ?? workspaceTimezone}
+          emptyLabel={emptyLabel}
+          emptyAction={emptyAction}
+        />
+      ) : (
+        <TimelineList
+          events={events}
+          authorMap={authorMap}
+          audioUrlMap={audioUrlMap}
+          currentUserId={currentUserId}
+          isAdmin={isAdmin}
+          members={members}
+          compact={compact}
+          maxMoments={maxMoments}
+          serverMoments={serverMoments}
+          pinnedMomentIds={pinnedMomentIds}
+          emptyLabel={emptyLabel}
+          emptyAction={emptyAction}
+          impactFilter={impactFilter}
+          impactItemsByEventId={impactItemsByEventId}
+          artifactClustersByEventId={artifactClustersByEventId}
+          capturedFilesByEventId={capturedFilesByEventId}
+          focusEventId={focusEventId}
+          focusMomentId={focusMomentId}
+          timezone={timezone}
+          mode={mode}
+          onEndReached={loadMore}
+        />
+      )}
+      <TimelineFeedFooter query={query} compact={compact} hasTimelineContent={hasTimelineContent} />
+    </div>
+  );
+}
+
+function TimelineFeedFooter({
+  query,
+  compact,
+  hasTimelineContent,
+}: {
+  query: ReturnType<typeof useTimelineInfiniteQuery>;
+  compact: boolean;
+  hasTimelineContent: boolean;
+}) {
+  const hasLoadMoreError = query.isFetchNextPageError && hasTimelineContent;
+  return (
+    <>
       {query.isError ? (
         <TimelineLoadError
           hasLoadMoreError={hasLoadMoreError}
           hasTimelineContent={hasTimelineContent}
-          queryErrorDetails={queryErrorDetails}
+          queryErrorDetails={query.error instanceof Error ? query.error.message : undefined}
           query={query}
         />
       ) : null}
@@ -212,7 +343,7 @@ export function TimelineFeed({
           boundLabel="No older activity"
         />
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -246,6 +377,31 @@ function TimelineLoadError({
       }}
       retryLabel={hasLoadMoreError ? 'Retry loading more' : 'Retry timeline'}
       retrying={hasLoadMoreError ? query.isFetchingNextPage : query.isRefetching}
+    />
+  );
+}
+
+function MomentHeadersView({
+  loading,
+  emptyLabel,
+  emptyAction,
+  ...listProps
+}: ComponentProps<typeof TimelineMomentList> & {
+  loading: boolean;
+  emptyLabel: Props['emptyLabel'];
+  emptyAction: Props['emptyAction'];
+}) {
+  if (listProps.headers.length > 0 || loading) return <TimelineMomentList {...listProps} />;
+  return (
+    <TimelineList
+      events={[]}
+      authorMap={EMPTY_AUTHORS}
+      currentUserId={listProps.currentUserId}
+      isAdmin={listProps.isAdmin}
+      serverMoments={[]}
+      emptyLabel={emptyLabel}
+      emptyAction={emptyAction}
+      mode="moments"
     />
   );
 }

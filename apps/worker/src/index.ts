@@ -29,6 +29,7 @@ import { startTaskCategoryWorker } from '#src/workers/taskCategory.js';
 import { startTeamExportWorker } from '#src/workers/teamExport.js';
 import { startTeamLifecycleWorker } from '#src/workers/teamLifecycle.js';
 import { startTimelineMomentPresentationWorker } from '#src/workers/timelineMomentPresentation.js';
+import { startTimelineMomentsWorker } from '#src/workers/timelineMoments.js';
 import { startTranscribeWorker } from '#src/workers/transcribe.js';
 import { startWebhookDeliveryWorker } from '#src/workers/webhookDelivery.js';
 import { startWebsiteScanWorker, startWebsiteSchedulerWorker } from '#src/workers/websiteScan.js';
@@ -181,6 +182,11 @@ runWorkerProcess({
       {
         name: queue.QUEUE_NAMES.timelineMomentPresentation,
         start: () => startTimelineMomentPresentationWorker({ db }),
+      },
+      {
+        name: queue.QUEUE_NAMES.timelineMoments,
+        start: () => startTimelineMomentsWorker({ db }),
+        schedule: queue.scheduleTimelineMomentDrain,
       },
       {
         name: queue.QUEUE_NAMES.dailyDigest,

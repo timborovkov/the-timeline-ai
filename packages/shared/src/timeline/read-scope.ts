@@ -7,12 +7,16 @@ import {
   slackConversationBindings,
   slackWorkspaces,
   telegramChatBindings,
+  timelineMomentEvents,
+  timelineMomentRefreshQueue,
+  timelineMoments,
   timelineSourceFacetGenerations,
 } from '@timeline/db';
-import { and, desc, eq, gte, inArray, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, lt, notInArray, or, sql, type SQL } from 'drizzle-orm';
 
 import { cachedJson, cacheKey } from '#src/cache.js';
 import { calendarCreatorRawEventAccess } from '#src/calendar/visibility.js';
+import { childLogger } from '#src/logger.js';
 import { decodeCursor, encodeCursor, pageWindow } from '#src/pagination.js';
 import { likePattern } from '#src/sql-like.js';
 import type {
@@ -23,12 +27,36 @@ import type {
   TimelineOriginFilter,
   TimelineSourceFacet,
 } from '#src/timeline/types.js';
+import type { TimelineMomentHeaderRow } from '#src/timeline-moments/header.js';
 import { timelineEventMatchesGroup } from '#src/timeline-moments/index.js';
 import type { TimelineMomentLookupPlan } from '#src/timeline-moments/index.js';
-import { rawEventIsActive, rawEventVisibleToUser } from '#src/visibility.js';
+import {
+  materializeTeamTimelineMoments,
+  RESET_MARKER_GENERATION,
+} from '#src/timeline-moments/materialize.js';
+import { resolveMomentPublicIds } from '#src/timeline-moments/public-ids.js';
+import {
+  rawEventIsActive,
+  rawEventVisibleToUser,
+  visibilityEnvelopeVisibleToUser,
+} from '#src/visibility.js';
 import { obsoleteWebsiteEventIds } from '#src/websites/retrieval.js';
 
 const RECENT_SOURCE_FACET_EVENT_LIMIT = 2_000;
+/** A read drains at most this much queued work before serving the projection. */
+const READ_DRAIN_BATCHES = 4;
+const READ_DRAIN_BATCH_SIZE = 500;
+const log = childLogger('timeline-moments');
+
+export interface TimelineMomentListFilters extends EventListFilters {
+  /** Restrict to moments containing one of these events. */
+  rawEventIds?: string[];
+}
+
+export interface TimelineMomentHeaderPage {
+  items: TimelineMomentHeaderRow[];
+  nextCursor: string | null;
+}
 const SOURCE_FACET_CACHE_TTL_SECONDS = 60;
 
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -195,11 +223,9 @@ export function createTimelineReadScope({
     return rows[0] ?? null;
   }
 
-  async function listEvents(
-    filters: EventListFilters = {},
-  ): Promise<(typeof rawEvents.$inferSelect)[]> {
-    await ensureMember();
-    const conditions = [eq(rawEvents.teamId, teamId), visibilityFilter, activeRawEventFilter];
+  /** Event-level filters shared by the event list and the moment list. */
+  async function eventFilterConditions(filters: EventListFilters): Promise<(SQL | undefined)[]> {
+    const conditions: (SQL | undefined)[] = [];
     const authorUserId = filters.authorUserId;
     if (Array.isArray(authorUserId) && authorUserId.length > 0) {
       conditions.push(inArray(rawEvents.authorUserId, authorUserId));
@@ -247,6 +273,19 @@ export function createTimelineReadScope({
     }
     const originCondition = timelineOriginFilterCondition(filters.origins);
     if (originCondition) conditions.push(originCondition);
+    return conditions;
+  }
+
+  async function listEvents(
+    filters: EventListFilters = {},
+  ): Promise<(typeof rawEvents.$inferSelect)[]> {
+    await ensureMember();
+    const conditions = [
+      eq(rawEvents.teamId, teamId),
+      visibilityFilter,
+      activeRawEventFilter,
+      ...(await eventFilterConditions(filters)),
+    ];
     const cursor = decodeCursor(filters.cursor);
     if (filters.cursor && !cursor) throw new Error('Invalid cursor');
     if (cursor) conditions.push(rawEventKeysetBefore(cursor));
@@ -894,6 +933,376 @@ export function createTimelineReadScope({
     return listEventsForMomentLookupBase(plan, false);
   }
 
+  const momentVisibilityFilter = visibilityEnvelopeVisibleToUser(
+    {
+      visibility: timelineMoments.visibility,
+      visibilityOwnerUserId: timelineMoments.visibilityOwnerUserId,
+      visibilityUserIds: timelineMoments.visibilityUserIds,
+    },
+    userId,
+    timelineMoments.visibilityAuthorUserId,
+  );
+
+  /**
+   * Hides a header while a change to one of its members is still queued: an
+   * edit, deletion or narrowed audience must not stay readable through the
+   * stored title until a drain catches up. Rebuild rows (generation 0) and new
+   * events change no existing member, so they never hide anything. While a
+   * reset is pending every header is hidden: after an application rollback,
+   * stored text may predate edits that were never queued.
+   */
+  const momentSettledFilter = sql`NOT EXISTS (
+    SELECT 1 FROM ${timelineMomentRefreshQueue} AS marker
+    WHERE marker.team_id = ${teamId}::uuid AND marker.generation = ${RESET_MARKER_GENERATION}
+  ) AND ${timelineMoments.id} NOT IN (
+    SELECT pending.moment_id FROM ${timelineMomentRefreshQueue} AS pending
+    WHERE pending.team_id = ${teamId}::uuid AND pending.moment_id IS NOT NULL
+    UNION ALL
+    SELECT member.moment_id FROM ${timelineMomentRefreshQueue} AS pending
+    INNER JOIN ${timelineMomentEvents} AS member
+      ON member.team_id = pending.team_id AND member.raw_event_id = pending.raw_event_id
+    WHERE pending.team_id = ${teamId}::uuid AND pending.generation > 0
+  )`;
+  const momentReadableFilter = and(momentVisibilityFilter, momentSettledFilter);
+
+  const momentHeaderColumns = {
+    id: timelineMoments.id,
+    momentKey: timelineMoments.momentKey,
+    kind: timelineMoments.kind,
+    eventClass: timelineMoments.eventClass,
+    visualWeight: timelineMoments.visualWeight,
+    source: timelineMoments.source,
+    sourceLabel: timelineMoments.sourceLabel,
+    actorLabel: timelineMoments.actorLabel,
+    contextLabel: timelineMoments.contextLabel,
+    deterministicTitle: timelineMoments.deterministicTitle,
+    deterministicSubtitle: timelineMoments.deterministicSubtitle,
+    deterministicPreview: timelineMoments.deterministicPreview,
+    aiTitle: timelineMoments.aiTitle,
+    aiSummary: timelineMoments.aiSummary,
+    startedAt: timelineMoments.startedAt,
+    endedAt: timelineMoments.endedAt,
+    eventCount: timelineMoments.eventCount,
+    metadata: timelineMoments.metadata,
+  };
+
+  /**
+   * Catch the projection up before a read. The trigger queues every write, so
+   * a read never misses an event; a busy lock means a drain is already running.
+   */
+  async function drainMomentQueue(): Promise<void> {
+    try {
+      for (let batch = 0; batch < READ_DRAIN_BATCHES; batch++) {
+        const result = await materializeTeamTimelineMoments(db, teamId, {
+          limit: READ_DRAIN_BATCH_SIZE,
+        });
+        if (!result.locked || !result.remaining) return;
+      }
+    } catch (err) {
+      log.warn({ err, teamId }, 'timeline moment drain failed; serving the last projection');
+    }
+  }
+
+  async function momentFilterConditions(
+    filters: TimelineMomentListFilters,
+  ): Promise<(SQL | undefined)[]> {
+    const { from, to, rawEventIds, cursor: _cursor, limit: _limit, ...eventFilters } = filters;
+    const conditions: (SQL | undefined)[] = [
+      eq(timelineMoments.teamId, teamId),
+      momentReadableFilter,
+      // A moment spans a window when its activity overlaps it.
+      from ? gte(timelineMoments.endedAt, from) : undefined,
+      to ? lt(timelineMoments.startedAt, to) : undefined,
+    ];
+    const memberConditions = (await eventFilterConditions(eventFilters)).filter(
+      (condition): condition is SQL => condition !== undefined,
+    );
+    if (rawEventIds) {
+      if (rawEventIds.length === 0) return [sql`false`];
+      memberConditions.push(inArray(timelineMomentEvents.rawEventId, rawEventIds));
+    }
+    if (memberConditions.length > 0) {
+      conditions.push(sql`EXISTS (
+        SELECT 1 FROM ${timelineMomentEvents}
+        INNER JOIN ${rawEvents} ON ${rawEvents.id} = ${timelineMomentEvents.rawEventId}
+        WHERE ${timelineMomentEvents.momentId} = ${timelineMoments.id}
+          AND ${and(...memberConditions)}
+      )`);
+    }
+    return conditions;
+  }
+
+  /** Newest moments first, keyset-paged on `(ended_at, id)`. */
+  async function listMomentsPage(
+    filters: TimelineMomentListFilters = {},
+  ): Promise<TimelineMomentHeaderPage> {
+    await ensureMember();
+    await drainMomentQueue();
+    const limit = Math.min(Math.max(filters.limit ?? 30, 1), 100);
+    const cursor = decodeCursor(filters.cursor);
+    if (filters.cursor && !cursor) throw new Error('Invalid cursor');
+    const conditions = await momentFilterConditions(filters);
+    if (cursor) {
+      conditions.push(
+        sql`(${timelineMoments.endedAt}, ${timelineMoments.id}) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)`,
+      );
+    }
+    const rows = await db
+      .select({
+        ...momentHeaderColumns,
+        // Microsecond cursor: a JS Date would drop precision and skip rows.
+        cursorAt: sql<string>`to_char(${timelineMoments.endedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      })
+      .from(timelineMoments)
+      .where(and(...conditions))
+      .orderBy(desc(timelineMoments.endedAt), desc(timelineMoments.id))
+      .limit(limit + 1);
+    const page = rows.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      items: page.map(({ cursorAt: _cursorAt, ...row }) => row),
+      nextCursor:
+        rows.length > limit && last ? encodeCursor({ at: last.cursorAt, id: last.id }) : null,
+    };
+  }
+
+  /** The visible moment a public id addresses, resolved as pins resolve it. */
+  async function getMomentByPublicId(
+    publicId: string,
+  ): Promise<(TimelineMomentHeaderRow & { legacyKeys: string[] }) | null> {
+    const moments = await getMomentsByPublicIds([publicId]);
+    return resolveMomentPublicIds([publicId], moments).get(publicId) ?? null;
+  }
+
+  /** Visible moments addressed by public id, including legacy aliases. */
+  async function getMomentsByPublicIds(
+    publicIds: string[],
+  ): Promise<(TimelineMomentHeaderRow & { legacyKeys: string[] })[]> {
+    const ids = [...new Set(publicIds.filter((id) => id.startsWith('moment:')))];
+    if (ids.length === 0) return [];
+    await ensureMember();
+    await drainMomentQueue();
+    return db
+      .select({ ...momentHeaderColumns, legacyKeys: timelineMoments.legacyKeys })
+      .from(timelineMoments)
+      .where(
+        and(
+          eq(timelineMoments.teamId, teamId),
+          momentReadableFilter,
+          or(
+            inArray(
+              timelineMoments.momentKey,
+              ids.map((id) => id.slice('moment:'.length)),
+            ),
+            sql`${timelineMoments.legacyKeys} && ${sql.param(ids)}::text[]`,
+          ),
+        ),
+      )
+      .orderBy(desc(timelineMoments.endedAt), desc(timelineMoments.id));
+  }
+
+  /** Whether every active event is projected; until then a missing moment proves nothing. */
+  async function momentProjectionComplete(tx: DbTx): Promise<boolean> {
+    const [pending] = await tx
+      .select({ id: timelineMomentRefreshQueue.id })
+      .from(timelineMomentRefreshQueue)
+      .where(eq(timelineMomentRefreshQueue.teamId, teamId))
+      .limit(1);
+    if (pending) return false;
+    const [projected] = await tx
+      .select({ total: count() })
+      .from(timelineMomentEvents)
+      .where(eq(timelineMomentEvents.teamId, teamId));
+    const [active] = await tx
+      .select({ total: count() })
+      .from(rawEvents)
+      .where(and(eq(rawEvents.teamId, teamId), activeRawEventFilter));
+    return (projected?.total ?? 0) === (active?.total ?? 0);
+  }
+
+  /**
+   * Team-wide existence check for pin cleanup; distinguishes deleted from
+   * hidden. Null while the projection is incomplete (before a backfill, or
+   * with refreshes queued), when absence cannot mean deletion. One snapshot
+   * covers both checks, so a reset committing between them cannot read as
+   * a complete projection with its moments gone.
+   */
+  async function teamMomentPublicIdsExisting(publicIds: string[]): Promise<Set<string> | null> {
+    const ids = [...new Set(publicIds.filter((id) => id.startsWith('moment:')))];
+    if (ids.length === 0) return new Set();
+    await drainMomentQueue();
+    const rows = await db.transaction(
+      async (tx) => {
+        if (!(await momentProjectionComplete(tx))) return null;
+        return tx
+          .select({ momentKey: timelineMoments.momentKey, legacyKeys: timelineMoments.legacyKeys })
+          .from(timelineMoments)
+          .where(
+            and(
+              eq(timelineMoments.teamId, teamId),
+              or(
+                inArray(
+                  timelineMoments.momentKey,
+                  ids.map((id) => id.slice('moment:'.length)),
+                ),
+                sql`${timelineMoments.legacyKeys} && ${sql.param(ids)}::text[]`,
+              ),
+            ),
+          );
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+    if (!rows) return null;
+    const existing = new Set<string>();
+    for (const row of rows) {
+      existing.add(`moment:${row.momentKey}`);
+      for (const key of row.legacyKeys) existing.add(key);
+    }
+    return new Set(ids.filter((id) => existing.has(id)));
+  }
+
+  async function getMoment(momentId: string): Promise<TimelineMomentHeaderRow | null> {
+    await ensureMember();
+    const [row] = await db
+      .select(momentHeaderColumns)
+      .from(timelineMoments)
+      .where(
+        and(
+          eq(timelineMoments.teamId, teamId),
+          eq(timelineMoments.id, momentId),
+          momentReadableFilter,
+        ),
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
+  async function momentVisible(momentId: string): Promise<boolean> {
+    await ensureMember();
+    const [row] = await db
+      .select({ id: timelineMoments.id })
+      .from(timelineMoments)
+      .where(
+        and(
+          eq(timelineMoments.teamId, teamId),
+          eq(timelineMoments.id, momentId),
+          momentVisibilityFilter,
+        ),
+      )
+      .limit(1);
+    return !!row;
+  }
+
+  /** The visible moment that holds a visible event. */
+  async function getMomentForEvent(eventId: string): Promise<TimelineMomentHeaderRow | null> {
+    await ensureMember();
+    await drainMomentQueue();
+    const [row] = await db
+      .select(momentHeaderColumns)
+      .from(timelineMomentEvents)
+      .innerJoin(timelineMoments, eq(timelineMoments.id, timelineMomentEvents.momentId))
+      .where(
+        and(
+          eq(timelineMomentEvents.teamId, teamId),
+          eq(timelineMomentEvents.rawEventId, eventId),
+          momentReadableFilter,
+        ),
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
+  /**
+   * A visible moment's member events, oldest first. The event audience check
+   * repeats the moment's: membership never widens what a viewer can read.
+   */
+  async function listMomentEvents(
+    momentId: string,
+    options: { limit?: number } = {},
+  ): Promise<(typeof rawEvents.$inferSelect)[] | null> {
+    // Members are filtered live, so they stay listable while the header is held back.
+    if (!(await momentVisible(momentId))) return null;
+    const limit = Math.min(Math.max(options.limit ?? 200, 1), 500);
+    const rows = await db
+      .select({ event: rawEvents })
+      .from(timelineMomentEvents)
+      .innerJoin(rawEvents, eq(rawEvents.id, timelineMomentEvents.rawEventId))
+      .where(
+        and(
+          eq(timelineMomentEvents.teamId, teamId),
+          eq(timelineMomentEvents.momentId, momentId),
+          eq(rawEvents.teamId, teamId),
+          visibilityFilter,
+          activeRawEventFilter,
+        ),
+      )
+      .orderBy(desc(timelineMomentEvents.occurredAt), desc(timelineMomentEvents.rawEventId))
+      .limit(limit);
+    return rows.map((row) => row.event).reverse();
+  }
+
+  /** Visible member event ids per visible moment, for filters that need member facts. */
+  async function listMomentEventIds(momentIds: string[]): Promise<Record<string, string[]>> {
+    const ids = [...new Set(momentIds)];
+    if (ids.length === 0) return {};
+    await ensureMember();
+    const rows = await db
+      .select({
+        momentId: timelineMomentEvents.momentId,
+        rawEventId: timelineMomentEvents.rawEventId,
+      })
+      .from(timelineMomentEvents)
+      .innerJoin(timelineMoments, eq(timelineMoments.id, timelineMomentEvents.momentId))
+      .innerJoin(rawEvents, eq(rawEvents.id, timelineMomentEvents.rawEventId))
+      .where(
+        and(
+          eq(timelineMomentEvents.teamId, teamId),
+          inArray(timelineMomentEvents.momentId, ids),
+          momentVisibilityFilter,
+          eq(rawEvents.teamId, teamId),
+          visibilityFilter,
+          activeRawEventFilter,
+        ),
+      );
+    const out: Record<string, string[]> = {};
+    for (const row of rows) (out[row.momentId] ??= []).push(row.rawEventId);
+    return out;
+  }
+
+  /** Which visible moment each visible event belongs to. */
+  async function listMomentsForEvents(eventIds: string[]): Promise<{
+    moments: TimelineMomentHeaderRow[];
+    momentIdByEventId: Record<string, string>;
+  }> {
+    const ids = [...new Set(eventIds)];
+    if (ids.length === 0) return { moments: [], momentIdByEventId: {} };
+    await ensureMember();
+    await drainMomentQueue();
+    const rows = await db
+      .select({ ...momentHeaderColumns, rawEventId: timelineMomentEvents.rawEventId })
+      .from(timelineMomentEvents)
+      .innerJoin(timelineMoments, eq(timelineMoments.id, timelineMomentEvents.momentId))
+      .where(
+        and(
+          eq(timelineMomentEvents.teamId, teamId),
+          inArray(timelineMomentEvents.rawEventId, ids),
+          momentReadableFilter,
+        ),
+      );
+    const moments = new Map<string, TimelineMomentHeaderRow>();
+    const momentIdByEventId: Record<string, string> = {};
+    for (const { rawEventId, ...row } of rows) {
+      moments.set(row.id, row);
+      momentIdByEventId[rawEventId] = row.id;
+    }
+    return {
+      moments: [...moments.values()].sort(
+        (a, b) => b.endedAt.getTime() - a.endedAt.getTime() || b.id.localeCompare(a.id),
+      ),
+      momentIdByEventId,
+    };
+  }
+
   return {
     listEventsPage,
     listAllEventsInWindow,
@@ -907,5 +1316,14 @@ export function createTimelineReadScope({
     listEventsForMomentLookups,
     // Pin cleanup must distinguish deleted moments from moments hidden from the current user.
     listTeamEventsForMomentLookup,
+    listMomentsPage,
+    getMomentsByPublicIds,
+    getMomentByPublicId,
+    teamMomentPublicIdsExisting,
+    getMoment,
+    getMomentForEvent,
+    listMomentEvents,
+    listMomentEventIds,
+    listMomentsForEvents,
   };
 }

@@ -6,6 +6,9 @@ import { classifyCapturedEvent } from '#src/event-class.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import type { TimelineMoment, TimelineMomentEvent } from '#src/timeline-moments/index.js';
 
+/** A single chat message this long is worth a headline of its own. */
+const LONG_CHAT_MESSAGE = 120;
+
 export const TIMELINE_MOMENT_PRESENTATION_PROMPT_VERSION = 'timeline_moment_presentation.v1';
 
 export const timelineMomentPresentationSuggestionSchema = z.object({
@@ -184,8 +187,13 @@ export function timelineMomentPresentationEligibility(
 ): TimelineMomentPresentationEligibility {
   const sourceSet = new Set(moment.rawEvents.map((event) => event.source));
   const reasons: string[] = [];
-  if ((sourceSet.has('telegram') || sourceSet.has('slack')) && moment.rawEvents.length >= 3) {
-    reasons.push('multi_message_chat');
+  if (sourceSet.has('telegram') || sourceSet.has('slack')) {
+    if (moment.rawEvents.length >= 2) reasons.push('multi_message_chat');
+    else if (
+      moment.rawEvents.some((event) => (event.contentText ?? '').trim().length > LONG_CHAT_MESSAGE)
+    ) {
+      reasons.push('long_chat_message');
+    }
   }
   if (sourceSet.has('integration') && moment.rawEvents.length >= 2) {
     const lead = moment.rawEvents[0];

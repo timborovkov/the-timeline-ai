@@ -46,12 +46,13 @@ import { displayObjectTitle, OBJECT_TYPES } from '#src/objects/types.js';
 import { activeWorkspaceCondition } from '#src/platform-admin/runtime.js';
 import { withTeam } from '#src/team-scope.js';
 import type { TeamScope } from '#src/team-scope.js';
-import { buildTimelineMoments, type TimelineMoment } from '#src/timeline-moments/index.js';
+import { presentText } from '#src/timeline-moments/header.js';
 import {
-  applyTimelineMomentPresentationCache,
-  buildTimelineMomentPresentationCacheFingerprint,
-  buildTimelineMomentPresentationCacheKey,
-} from '#src/timeline-moments/presentation-contract.js';
+  buildTimelineMomentFromGroup,
+  buildTimelineMoments,
+  type TimelineMoment,
+  type TimelineMomentEvent,
+} from '#src/timeline-moments/index.js';
 
 export {
   defaultDigestWindow,
@@ -757,25 +758,63 @@ function truncateForPrompt(value: string | null | undefined, max = 700): string 
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-async function applyCachedDigestMomentPresentations(input: {
-  teamId: string;
-  moments: TimelineMoment[];
-  listMomentPresentations: TeamScope['timeline']['listMomentPresentations'];
-}): Promise<TimelineMoment[]> {
-  if (input.moments.length === 0) return [];
-  const cacheKeys = input.moments.map((moment) =>
-    buildTimelineMomentPresentationCacheKey({ teamId: input.teamId, moment }),
+/**
+ * Window events grouped by the materialized moments they belong to, newest
+ * first, headlined by the projection. The digest counts and summarizes the
+ * same moments the timeline shows.
+ */
+async function materializedDigestMoments<TEvent extends TimelineMomentEvent>(
+  timeline: Pick<TeamScope['timeline'], 'listMomentsForEvents'>,
+  events: TEvent[],
+  timezone: string,
+): Promise<TimelineMoment<TEvent>[]> {
+  if (events.length === 0) return [];
+  const { moments, momentIdByEventId } = await timeline.listMomentsForEvents(
+    events.map((event) => event.id),
   );
-  const presentations = await input.listMomentPresentations(cacheKeys);
-  return input.moments.map((moment, index) => {
-    const cacheKey = cacheKeys[index];
-    if (!cacheKey) return moment;
-    return applyTimelineMomentPresentationCache(
-      moment,
-      presentations[buildTimelineMomentPresentationCacheFingerprint(cacheKey)],
-      { teamId: input.teamId },
-    );
+  const eventsByMoment = new Map<string, TEvent[]>();
+  // Events not yet projected, or whose moment is held back for a pending
+  // change, are still digested; they group live as the timeline once did.
+  const unmapped: TEvent[] = [];
+  for (const event of events) {
+    const momentId = momentIdByEventId[event.id];
+    if (!momentId) {
+      unmapped.push(event);
+      continue;
+    }
+    const group = eventsByMoment.get(momentId);
+    if (group) group.push(event);
+    else eventsByMoment.set(momentId, [event]);
+  }
+  const context = {
+    now: new Date(),
+    hydrated: {},
+    artifactClustersByEventId: {},
+    timezone,
+    groupingMode: 'moments' as const,
+    hasAuthoritativeHydration: false,
+  };
+  const stored = moments.flatMap((row) => {
+    const group = eventsByMoment.get(row.id) ?? [];
+    const built = buildTimelineMomentFromGroup(row.momentKey, group, new Map(), context);
+    if (!built) return [];
+    // Stored headlines describe the whole moment; one that reaches outside the
+    // window would report activity the digest did not cover.
+    if (group.length !== row.eventCount) return [built];
+    return [
+      {
+        ...built,
+        title: presentText(row.aiTitle) ?? row.deterministicTitle,
+        summary: presentText(row.aiSummary) ?? built.summary,
+      },
+    ];
   });
+  const live = buildTimelineMoments(unmapped, new Map(), { now: context.now, timezone });
+  return [...stored, ...live].sort((a, b) => momentLatestAt(b) - momentLatestAt(a));
+}
+
+function momentLatestAt(moment: TimelineMoment): number {
+  return Math.max(...moment.rawEvents.map((event) => new Date(event.occurredAt).getTime()));
 }
 
 function sanitizeMomentBriefForPrompt(brief: MomentBrief): MomentBrief {
@@ -1120,10 +1159,12 @@ export async function previewWorkspaceUpdate(
       limit: 50,
     }),
   ]);
-  const grouped = (rows: typeof recentEvents) =>
-    buildTimelineMoments(rows, new Map(), { timezone, groupingMode: 'moments' });
-  const recent = grouped(recentEvents).slice(0, 20);
-  const late = grouped(lateEvents).slice(0, 4);
+  const [recentMoments, lateMoments] = await Promise.all([
+    materializedDigestMoments(scope.timeline, recentEvents, timezone),
+    materializedDigestMoments(scope.timeline, lateEvents, timezone),
+  ]);
+  const recent = recentMoments.slice(0, 20);
+  const late = lateMoments.slice(0, 4);
   const moments = [...recent, ...late];
   const evidenceIds = [
     ...new Set(moments.flatMap((moment) => moment.rawEvents.map((event) => event.id))),
@@ -1588,10 +1629,7 @@ export async function generateDailyDigest(
 
   const teamName = team?.name ?? 'your team';
   const user = persist ? (userRows[0] ?? null) : null;
-  const builtMoments = buildTimelineMoments(events, new Map(), {
-    timezone: preference.timezone,
-    groupingMode: 'moments',
-  });
+  const builtMoments = await materializedDigestMoments(scope.timeline, events, preference.timezone);
   const activity = {
     newMoments: builtMoments.length,
     newProposals: newProposalCount,
@@ -1665,11 +1703,7 @@ export async function generateDailyDigest(
           skipped: true,
         };
   }
-  const moments = await applyCachedDigestMomentPresentations({
-    teamId: input.teamId,
-    moments: builtMoments,
-    listMomentPresentations: scope.timeline.listMomentPresentations,
-  });
+  const moments = builtMoments;
   const fallback = fallbackSummary({
     momentCount: moments.length,
     newProposalCount,

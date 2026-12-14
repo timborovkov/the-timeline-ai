@@ -39,6 +39,8 @@ export const QUEUE_NAMES = {
   taskCategory: 'task-category',
   reconciliation: 'reconciliation',
   timelineMomentPresentation: 'timeline-moment-presentation',
+  // Drains the materialized-moment refresh queue and writes moment headlines.
+  timelineMoments: 'timeline-moments',
   // Durable direct-message agent work. The UUID job id matches the persisted turn.
   conversationAgent: 'conversation-agent',
   chatDelivery: 'chat-delivery',
@@ -1515,6 +1517,55 @@ export async function enqueueTimelineMomentPresentationJob(
     jobId,
     ...(opts.delayMs ? { delay: opts.delayMs } : {}),
   });
+  return { enqueued: true, jobId };
+}
+
+export type TimelineMomentsJobData =
+  | { type: 'drain' }
+  // `requestedAt` (ISO) is the request this job delivers; absent on older jobs.
+  | { type: 'headline'; teamId: string; momentId: string; requestedAt?: string };
+
+const timelineMomentsQueue = defineQueue<TimelineMomentsJobData>(QUEUE_NAMES.timelineMoments, {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 5000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
+
+export const getTimelineMomentsQueue = timelineMomentsQueue.get;
+
+/** Catches every team's projection up between reads. */
+export async function scheduleTimelineMomentDrain(): Promise<void> {
+  await getTimelineMomentsQueue().upsertJobScheduler(
+    'timeline-moments-drain',
+    { every: 5000 },
+    { name: 'drain', data: { type: 'drain' }, opts: { removeOnComplete: true, removeOnFail: 20 } },
+  );
+}
+
+/**
+ * Queues one moment's headline. A pending job for the same moment restarts
+ * its delay, so a busy conversation is titled once it goes quiet.
+ */
+export async function enqueueTimelineMomentHeadlineJob(
+  data: { teamId: string; momentId: string; requestedAt?: string },
+  opts: { delayMs: number },
+): Promise<{ enqueued: boolean; jobId: string }> {
+  const jobId = bullmqCustomJobId(['timeline-moment-headline', data.teamId, data.momentId]);
+  const q = getTimelineMomentsQueue();
+  const existing = (await q.getJob(jobId)) as ExistingJobLike | null;
+  if (existing) {
+    const state = await existing.getState?.().catch(() => null);
+    if (state === 'active' || !existing.remove) return { enqueued: false, jobId };
+    // BullMQ ignores an add whose job id still exists, so a failed removal
+    // means nothing was queued; the caller keeps its request and retries.
+    const removed = await existing.remove().then(
+      () => true,
+      () => false,
+    );
+    if (!removed) return { enqueued: false, jobId };
+  }
+  await q.add('headline', { type: 'headline', ...data }, { jobId, delay: opts.delayMs });
   return { enqueued: true, jobId };
 }
 

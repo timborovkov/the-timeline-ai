@@ -239,7 +239,10 @@ Ask, Work, Documents, Meetings, Connections, Usage, and Team.
 
 The `IndexStrip` is restricted to explicit audit/operator views. Timeline uses
 a sticky collection toolbar under the 48px shell header instead of an index
-strip or loaded-count heading.
+strip or loaded-count heading. Its Moments / All events control is a pressed-state
+toggle that switches in place and keeps the URL in sync, not a page navigation.
+The view follows the URL, so links, Back and Forward restore the view they name;
+a view opened for the first time shows the feed skeleton until its page loads.
 
 ## States and responsive behavior
 
@@ -272,6 +275,9 @@ Inline warnings and errors use a content-width label that wraps on small screens
 - Active navigation uses `aria-current`; selected settings/work sections remain
   understandable without color.
 - Citation syntax gets a human screen-reader label.
+- Inline row disclosures, such as an expanded Timeline moment, expose
+  `aria-expanded` and `aria-controls`, collapse with Escape, and return focus to
+  their toggle.
 - Critical state never uses `--fg-dim` and never relies on color alone.
 - The first interactive element is a visible-on-focus skip link.
 

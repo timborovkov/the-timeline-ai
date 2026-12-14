@@ -263,6 +263,24 @@
       "import": "./dist/timeline-moments/generation.js",
       "default": "./dist/timeline-moments/generation.js"
     },
+    "./timeline-moments/header": {
+      "types": "./src/timeline-moments/header.ts",
+      "development": "./src/timeline-moments/header.ts",
+      "import": "./dist/timeline-moments/header.js",
+      "default": "./dist/timeline-moments/header.js"
+    },
+    "./timeline-moments/materialize": {
+      "types": "./src/timeline-moments/materialize.ts",
+      "development": "./src/timeline-moments/materialize.ts",
+      "import": "./dist/timeline-moments/materialize.js",
+      "default": "./dist/timeline-moments/materialize.js"
+    },
+    "./timeline-moments/headlines": {
+      "types": "./src/timeline-moments/headlines.ts",
+      "development": "./src/timeline-moments/headlines.ts",
+      "import": "./dist/timeline-moments/headlines.js",
+      "default": "./dist/timeline-moments/headlines.js"
+    },
     "./test/pglite": {
       "types": "./src/test/pglite.ts",
       "development": "./src/test/pglite.ts",

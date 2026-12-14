@@ -9,6 +9,7 @@ Use the specific runbook before changing infrastructure or retained data. Produc
 | Isolated PostgreSQL, object, and vector recovery | [Restore runbook](runbooks/restore.md) |
 | Re-extract, re-embed, vector collection migration | [Vector maintenance](runbooks/reindex.md) |
 | Document extraction snapshots | [Extraction operations](runbooks/document-extract.md) |
+| Timeline moment backfill and rebuild | [Timeline moments](runbooks/timeline-moments.md) |
 | Email delivery/capture and replay | [Resend](setup/resend.md) |
 | Member billing conversion, webhook delays, reconciliation | [Polar](setup/polar.md) |
 | Privileged support access | [Platform administration](platform-admin.md) |
