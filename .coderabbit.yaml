@@ -1,3 +1,77 @@
 # yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
 reviews:
   profile: chill
+  # Leave the PR description to the author and the pull request template.
+  high_level_summary: false
+  high_level_summary_in_walkthrough: true
+  sequence_diagrams: false
+  auto_review:
+    # Release PRs target the protected production branch.
+    base_branches:
+      - production
+  # CLAUDE.md: never trigger CodeRabbit's fix commands or Finishing Touches.
+  finishing_touches:
+    unit_tests:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+  path_filters:
+    - '!bun.lock'
+    - '!packages/db/drizzle/meta/**'
+    - '!e2e/**/*-snapshots/**'
+    - '!**/__snapshots__/**'
+    - '!apps/web/AGENTS.md'
+    - '!apps/web/next-env.d.ts'
+  path_instructions:
+    - path: '{apps,packages,integrations}/**/*.{ts,tsx}'
+      instructions: >-
+        Workspace data access must go through withTeam(db, teamId, userId)
+        (packages/shared/src/team-scope.ts) and its named modules. Flag raw
+        queries against team-owned tables and any path where owner or admin
+        roles bypass private or restricted visibility. Inference must go
+        through the shared layer in packages/shared/src/llm; flag direct
+        provider SDK or HTTP calls. External URLs must pass the shared SSRF
+        guard (packages/shared/src/http/external-fetch.ts). Integration and
+        OAuth secrets must be encrypted through packages/shared/src/crypto/secrets.ts.
+        Flag credentials, personal or customer data in logs and fixtures.
+    - path: 'packages/shared/src/qdrant/**'
+      instructions: >-
+        Every Qdrant read or write must use the team-filtering wrapper. Vector
+        copies, migrations and deletion follow their runbooks in docs/runbooks.
+    - path: 'packages/db/**'
+      instructions: >-
+        Captured source content is immutable. Review migrations for data loss,
+        locking and rollback; schema upgrades follow the runbooks in docs/.
+    - path: '**/*.test.{ts,tsx}'
+      instructions: >-
+        Apply docs/testing/README.md#what-a-test-must-prove. Tests must prove
+        caller-visible behavior; flag source-text, class/CSS, copy,
+        constant/config or mock-echo tests outside the documented exceptions.
+        Never suggest skipping or weakening a test to make CI pass.
+    - path: '**/*.{ts,tsx}'
+      instructions: >-
+        tsconfig uses erasableSyntaxOnly: flag enums, value namespaces,
+        constructor parameter properties, and import =/export =. Web source
+        imports use @/; worker/shared/db packages use #src/; cross-package
+        imports use exported @timeline/* subpaths.
+    - path: 'docs/**/*.md'
+      instructions: >-
+        Docs record maintainer setup, testing, deployment and cross-cutting
+        traps. Flag feature catalogs, enumerations of fields or constants,
+        control-flow narration, file catalogs and PR changelogs. Public or
+        trust claims must not exceed evidenced controls.
+knowledge_base:
+  code_guidelines:
+    filePatterns:
+      - CLAUDE.md
+      - AGENTS.md
+      - files: design.md
+        applyTo: '**/*.tsx,**/*.css'
+      - files: docs/testing/README.md
+        applyTo: '**/*.test.ts,**/*.test.tsx,e2e/**'
+      - files: docs/security-privacy-trust.md
+        applyTo: 'apps/**,packages/**,integrations/**'
