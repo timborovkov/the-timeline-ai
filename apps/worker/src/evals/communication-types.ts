@@ -76,6 +76,8 @@ export interface CommunicationObservation extends SuggestionObservation {
   nodes: ObservedNode[];
   edges: ObservedEdge[];
   executionFailureDetails?: string[];
+  /** Bundles the grounding gate kept for review because some claims went unverified. */
+  groundingHolds?: { title: string; confidence: string; unverified: unknown }[];
   acceptanceErrors: number;
   acceptanceFailureReasons: string[];
   approvalOutcomes?: {
