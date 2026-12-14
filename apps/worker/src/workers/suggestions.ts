@@ -6099,7 +6099,11 @@ async function runSuggestionExtraction(
                 fields: entry.fields,
               })),
             }
-          : {}),
+          : // An explicit clean verdict is what may lift an earlier hold; other
+            // writers to this bundle (such as association amendments) never do.
+            groundingReview
+            ? { grounding_verified: true }
+            : {}),
         ...(evidencePack
           ? {
               cross_source_evidence_mode: evidencePackMode,

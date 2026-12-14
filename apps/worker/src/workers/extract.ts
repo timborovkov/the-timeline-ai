@@ -19,7 +19,7 @@ import { NIL_UUID } from '@timeline/shared/identifiers';
 import { fireAndForgetObjectSummaryRefresh } from '@timeline/shared/objects';
 import { withTeam } from '@timeline/shared/team-scope';
 import { UnrecoverableError, type Worker, type Job } from 'bullmq';
-import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { startQueueWorker } from '#src/job-runner.js';
 import { captureWorkerException } from '#src/monitoring.js';
@@ -596,6 +596,36 @@ function isBullMqStallFailure(err: unknown): boolean {
   return err instanceof Error && /job stalled more than allowable limit/i.test(err.message);
 }
 
+async function markExtractionFailed(db: Db, rawEventId: string, err: Error): Promise<void> {
+  // Stall deaths are infra/deploy lock-loss, not bad event content. Do not
+  // stamp extraction_failed_* so job-recovery / re-enqueue can retry.
+  if (isBullMqStallFailure(err)) return;
+  const patch = JSON.stringify({
+    extraction_failed_at: new Date().toISOString(),
+    extraction_error: err.message.slice(0, 500),
+  });
+  await db
+    .update(rawEvents)
+    .set({
+      sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
+    })
+    .where(
+      and(
+        eq(rawEvents.id, rawEventId),
+        // An overlapping attempt may already have extracted this event; its
+        // success must not be reported as a failure. A pending suggestion
+        // hand-off still is one, so job recovery can retry it.
+        or(
+          sql`COALESCE(${rawEvents.sourceMetadata}->>'extraction_model_version', '') NOT IN (${sql.join(
+            currentExtractionModelVersions().map((version) => sql`${version}`),
+            sql`, `,
+          )})`,
+          sql`${rawEvents.sourceMetadata} ? 'suggestion_enqueue_failed_at'`,
+        ),
+      ),
+    );
+}
+
 export function startExtractWorker(deps: ExtractWorkerDeps): Worker<queue.ExtractJobData> {
   return startQueueWorker<queue.ExtractJobData, unknown>({
     queue: queue.QUEUE_NAMES.extract,
@@ -610,33 +640,13 @@ export function startExtractWorker(deps: ExtractWorkerDeps): Worker<queue.Extrac
     billing: { operationClass: 'extraction', teamId: (data) => data.teamId },
     process: (job) => processExtractJob(deps, job.data),
     failure: { tags: extractFailureTags },
-    onTerminalFailure: async (job, err) => {
-      // Stall deaths are infra/deploy lock-loss, not bad event content. Do not
-      // stamp extraction_failed_* so job-recovery / re-enqueue can retry.
-      if (isBullMqStallFailure(err)) return;
-      const patch = JSON.stringify({
-        extraction_failed_at: new Date().toISOString(),
-        extraction_error: err.message.slice(0, 500),
-      });
-      await deps.db
-        .update(rawEvents)
-        .set({
-          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
-        })
-        .where(
-          and(
-            eq(rawEvents.id, job.data.rawEventId),
-            // An overlapping attempt may already have extracted this event; its
-            // success must not be reported as a failure.
-            sql`COALESCE(${rawEvents.sourceMetadata}->>'extraction_model_version', '') NOT IN (${sql.join(
-              currentExtractionModelVersions().map((version) => sql`${version}`),
-              sql`, `,
-            )})`,
-          ),
-        );
-    },
+    onTerminalFailure: (job, err) => markExtractionFailed(deps.db, job.data.rawEventId, err),
     logCompleted: true,
   });
 }
 
-export const extractWorkerInternals = { extractFailureTags, isBullMqStallFailure };
+export const extractWorkerInternals = {
+  extractFailureTags,
+  isBullMqStallFailure,
+  markExtractionFailed,
+};
