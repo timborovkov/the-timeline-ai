@@ -141,7 +141,7 @@ services:
       NODE_ENV: production
       # Compose app profile is operator-run, not Timeline-hosted Railway.
       # Default self-managed so a custom OPENROUTER_BASE_URL is accepted without
-      # hosted OpenRouter guardrail/attestation variables.
+      # hosted OpenRouter guardrail variables.
       TIMELINE_DEPLOYMENT_MODE: ${TIMELINE_DEPLOYMENT_MODE:-self-managed}
       DATABASE_URL: postgres://timeline:timeline_dev@postgres:5432/timeline
       REDIS_URL: redis://redis:6379

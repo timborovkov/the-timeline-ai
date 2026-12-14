@@ -46,7 +46,7 @@ Copy [`.env.example`](../.env.example) to `.env` and fill at least:
 - `TIMELINE_DEPLOYMENT_MODE=self-managed` — required for any production-like
   process (`NODE_ENV=production`) that you operate. The schema defaults to
   `hosted`, which rejects non-OpenRouter origins and requires Timeline-hosted
-  OpenRouter guardrail/attestation variables. Self-managed means you own the
+  OpenRouter guardrail variables. Self-managed means you own the
   AI endpoint, retention, and compliance posture.
 - `AUTH_SECRET` — session/auth secret (`openssl rand -base64 32`)
 - `SECRETS_ENCRYPTION_KEY` — 32-byte base64 key for integration/MCP secrets at rest
@@ -67,7 +67,7 @@ Sentry, Resend, meeting bots, billing, Turnstile, and others) are configured by
 you with the corresponding env vars. Leave unused keys empty. Setup details live
 under [`docs/setup/`](setup/).
 
-Do not reuse Timeline-hosted OpenRouter ZDR, guardrail, or attestation claims for
+Do not reuse Timeline-hosted OpenRouter ZDR or guardrail claims for
 a deployment you operate. Hosted production settings are documented for Railway
 in [railway.md](railway.md) and [setup/openrouter.md](setup/openrouter.md).
 
@@ -99,7 +99,7 @@ For an existing PostgreSQL 16 or 18 volume, follow the
      absent from `.env`). A copied `.env.example` still sets
      `TIMELINE_DEPLOYMENT_MODE=hosted` — change it to `self-managed` before
      this path, or startup validation expects hosted OpenRouter
-     guardrail/attestation variables and rejects a custom base URL.
+     guardrail variables and rejects a custom base URL.
 6. Open the web origin you configured (local default `http://localhost:3000`).
 
 Longer walkthroughs, demo seeding, PostgreSQL upgrades, and service-specific

@@ -34,8 +34,7 @@ The evidence artifact contains only:
 - aggregate quality, error, latency, availability, cost, and route metrics;
 - aggregate actual-route verification counts for missing, matched-ZDR, and
   non-ZDR provider metadata;
-- the parsed non-secret operator-attestation fields bound to the policy,
-  model-catalog digest, inference-key fingerprint, and guardrail id;
+- the current privacy-policy version and configured OpenRouter guardrail id;
 - language and capture-source aggregate slices; and
 - gate results and the eligible-model ranking.
 
@@ -43,9 +42,9 @@ It never contains audio, base64, file paths, case IDs, references, hypotheses,
 provider error bodies, or generation IDs. The command uses OpenRouter's ordinary
 generation-metadata endpoint only to aggregate the actual upstream provider,
 data region, and fallback cost. It never requests the generation-content
-endpoint. Neither the inference key nor the attestation token is written to the
-report. The output file is created with owner-only permissions and refuses to
-overwrite an existing artifact.
+endpoint. The inference key is never written to the report. The output file is
+created with owner-only permissions and refuses to overwrite an existing
+artifact.
 
 ## Corpus contract
 
@@ -114,10 +113,8 @@ because they are evidence, not product transcription.
 ## Running the bake-off
 
 Keep the API key and manifest outside source control. The ignored environment
-file must contain `OPENROUTER_API_KEY`, `OPENROUTER_GUARDRAIL_ID`, and the
-current generated `OPENROUTER_PRIVACY_POLICY_ATTESTATION`. Generate that
-non-secret `orpa1` token with `bun run openrouter:attestation --
---env-file=/secure/operator.env`, then point the eval to the complete file:
+file must contain `OPENROUTER_API_KEY` and `OPENROUTER_GUARDRAIL_ID`. Point the
+eval to that complete file:
 
 ```bash
 TRANSCRIPTION_QUALITY_EVAL_ENV_FILE=/secure/eval.env \
@@ -152,12 +149,12 @@ provider-name check is secondary evidence rather than endpoint isolation because
 provider names do not distinguish regular and ZDR tags. These are
 provider-reported route observations, not cryptographic proof.
 
-The generated attestation must match the exact inference key, guardrail id,
-code-owned model-catalog digest, and privacy-policy version before the corpus is
-loaded or any live request can run. Its parsed fields are operator evidence of
-the intended configuration, not proof of provider-side key assignment or
-guardrail settings. Preserve the separate management-key check and dated
-deployment evidence described in the OpenRouter setup guide.
+`OPENROUTER_GUARDRAIL_ID` must be set before the corpus is loaded or any live
+request can run. The report records the current privacy-policy version and that
+guardrail id as operator evidence of the intended configuration, not proof of
+provider-side key assignment or guardrail settings. Preserve the separate
+management-key check and dated deployment evidence described in the OpenRouter
+setup guide.
 
 The command exits non-zero by default when no candidate passes. The optional
 `--require-passing-candidate` flag makes that promotion intent explicit but does

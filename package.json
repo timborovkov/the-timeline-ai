@@ -35,7 +35,6 @@
     "telegram:provision": "bun --no-env-file --conditions=development apps/web/scripts/provision-telegram.ts",
     "canary:integrations": "bun --conditions=development scripts/check-live-integrations.ts",
     "canary:integrations:strict": "bun --conditions=development scripts/check-live-integrations.ts --strict",
-    "openrouter:attestation": "bun --conditions=development scripts/print-openrouter-privacy-attestation.ts",
     "repair:monday": "bun --conditions=development scripts/repair-monday-helper-boards.ts",
     "billing:operator": "bun --conditions=development scripts/billing-operator.ts",
     "billing:polar-setup": "bun --conditions=development scripts/billing-polar-setup.ts",

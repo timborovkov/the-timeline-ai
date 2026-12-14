@@ -50,7 +50,7 @@ Use these states in reviews and internal records:
 Repository code can establish **Enforced**, but it cannot by itself establish a
 production region, account retention setting, signed DPA, staff-access history,
 or successful deletion from backups. A checkbox or environment variable that
-attests to an external setting is a deployment gate, not independent proof that
+records an external setting is a deployment gate, not independent proof that
 the setting remains correct.
 
 ### Public-copy maintenance
@@ -266,8 +266,8 @@ meeting transcription is the deliberate exception: it stays behind the shared
 meeting-bots provider boundary and is not a voice-note model route.
 
 `packages/shared/src/llm/models.ts` is the source of truth for each exact model
-pin and its privacy class. The shared privacy-policy module owns the attestation version. Each
-role must be classified as one of:
+pin, its privacy class, and `TIMELINE_AI_PRIVACY_POLICY_VERSION`. Each role must
+be classified as one of:
 
 - `zdr_required`: generation, structured extraction, summarization, task
   classification, multimodal extraction, and embeddings. A request must use an
@@ -287,9 +287,10 @@ The required hosted routing policy is:
 - OpenRouter may select any eligible ZDR upstream for a `zdr_required` model;
   Timeline does not pin an infrastructure provider;
 - the single production key is restricted to the exact code-owned model
-  catalog and production refuses to start unless its generated attestation
-  binds the current policy version, canonical model-catalog SHA-256, inference
-  key SHA-256 fingerprint, and configured OpenRouter guardrail id;
+  catalog and production refuses to start unless `OPENROUTER_GUARDRAIL_ID` is
+  set for that inference key. The env var is a startup gate only; Timeline does
+  not send it on OpenRouter requests. Enforcement happens because the matching
+  guardrail is assigned to the inference key in OpenRouter;
 - production prompt logging, input/output sharing for model improvement,
   Broadcast, and persistent response caching or presets remain disabled; and
 - General LangSmith prompt/output tracing remains prohibited in production. The sole scoped exception is [workspace-opted-in source extraction](workspace-evaluation-tracing.md), gated on processor review and current workspace permission. Development/evaluation runs otherwise use synthetic or specifically approved data.
@@ -301,12 +302,12 @@ caching may also be compatible with a provider's ZDR definition. Timeline stores
 the source records and generated results needed to provide the product.
 
 A model identifier is not a privacy control because OpenRouter can change or
-add endpoints. The following OpenRouter guardrail, official-origin, and local
-attestation requirements apply to Timeline-hosted production. A separately
-operated self-managed deployment owns and documents its provider/proxy policy
-and must not reuse Timeline-hosted provider assurances. Before changing a
-hosted model, fallback, privacy class, API surface, provider key, or guardrail,
-the change owner must:
+add endpoints. The following OpenRouter guardrail and official-origin
+requirements apply to Timeline-hosted production. A separately operated
+self-managed deployment owns and documents its provider/proxy policy and must
+not reuse Timeline-hosted provider assurances. Before changing a hosted model,
+fallback, privacy class, API surface, provider key, or guardrail, the change
+owner must:
 
 1. confirm the live endpoint appears in OpenRouter's ZDR registry and does not
    permit training;
@@ -322,16 +323,13 @@ the change owner must:
 6. run quality and cost evaluations because privacy-safe routing can change
    model behavior; and
 7. bump the privacy-policy version whenever the hosted model/privacy contract
-   changes, regenerate `OPENROUTER_PRIVACY_POLICY_ATTESTATION` with
-   `bun run openrouter:attestation`, then update deployment evidence and public
-   copy from the registry.
+   changes, then update deployment evidence and public copy from the registry.
 
-The generated attestation is a local drift detector, not proof that OpenRouter
-accepted the intended configuration. Provider-side guardrail assignment,
-`allowed_models`, ZDR enforcement, logging, sharing, Broadcast, and cache
-settings require the separate management-key canary/deployment check and dated
-evidence. OpenRouter management credentials are operator-only and must never be
-stored in application, web, worker, or document-extract runtime environments.
+Provider-side guardrail assignment, `allowed_models`, ZDR enforcement, logging,
+sharing, Broadcast, and cache settings require the separate management-key
+canary/deployment check and dated evidence. OpenRouter management credentials
+are operator-only and must never be stored in application, web, worker, or
+document-extract runtime environments.
 
 Dedicated voice-note transcription is separate from Recall meeting
 transcription. The current code keeps `openai/gpt-4o-transcribe` as the

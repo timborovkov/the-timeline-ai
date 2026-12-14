@@ -23,9 +23,9 @@ export interface RetainedNoTrainingDisclosure {
 }
 
 /**
- * Bump whenever the hosted OpenRouter model/privacy contract changes. The
- * production environment attests to this exact version after the key and
- * account settings have been reviewed.
+ * Bump whenever the hosted OpenRouter model/privacy contract changes. Keep
+ * deployment evidence and public copy aligned with this exact version after
+ * the key and account settings have been reviewed.
  */
 export const TIMELINE_AI_PRIVACY_POLICY_VERSION = '2026-12-14.1' as const;
 
