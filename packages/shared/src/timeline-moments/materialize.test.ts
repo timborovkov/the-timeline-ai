@@ -12,6 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, it } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
+import { registerOperatorContextResolver } from '#src/platform-admin/runtime.js';
 import { withTeam } from '#src/team-scope.js';
 import { createResettablePGliteTestDb, type ResettablePGliteTestDb } from '#src/test/pglite.js';
 import { generateTimelineMomentHeadline } from '#src/timeline-moments/headlines.js';
@@ -942,6 +943,29 @@ describe('materialized timeline moments', () => {
     expect(rest.queued).toBe(2);
     expect(rest.next?.id).toBe(third);
     expect(second).toBeDefined();
+  });
+
+  it('writes nothing while a suspended workspace is inspected read-only', async () => {
+    await insert([telegram(minutes(0), 'hello')]);
+    registerOperatorContextResolver(() =>
+      Promise.resolve({
+        actorUserId: MEMBER,
+        actorEmail: 'operator@example.test',
+        effectiveUserId: OWNER,
+        teamId: TEAM,
+        sessionId: '99999999-9999-4999-8999-999999999999',
+        readOnly: true,
+      }),
+    );
+    try {
+      await expect(materializeTeamTimelineMoments(db, TEAM, { wait: true })).resolves.toMatchObject(
+        { processed: 0 },
+      );
+    } finally {
+      registerOperatorContextResolver(() => Promise.resolve(null));
+    }
+    expect(await db.select().from(timelineMoments)).toEqual([]);
+    expect(await db.select().from(timelineMomentRefreshQueue)).toHaveLength(1);
   });
 
   it('keeps every old id when one batch adds more members than presentation reads', async () => {

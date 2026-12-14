@@ -11,6 +11,7 @@ import {
 import { DEFAULT_WORKSPACE_TIMEZONE } from '@timeline/db/contracts/workspace-time';
 import { and, asc, count, desc, eq, gte, inArray, lte, max, min, sql } from 'drizzle-orm';
 
+import { operatorContext } from '#src/platform-admin/runtime.js';
 import {
   chatSessionKey,
   chooseChatSession,
@@ -631,6 +632,10 @@ export async function materializeTeamTimelineMoments(
   options: { limit?: number; wait?: boolean } = {},
 ): Promise<MaterializeTimelineMomentsResult> {
   const limit = Math.min(Math.max(options.limit ?? 500, 1), 5_000);
+  // Suspended inspection is read-only: reads that drain on the way serve the
+  // last projection instead of writing headers, links or headline requests.
+  if ((await operatorContext())?.readOnly)
+    return { locked: false, processed: 0, remaining: true, changed: [] };
   return db.transaction(async (tx) => {
     const lockSql = options.wait
       ? sql`SELECT pg_advisory_xact_lock(hashtextextended(${teamId}, 139)) IS NOT NULL AS acquired`
