@@ -169,6 +169,7 @@ function mockAuthorRows(rows: unknown[]): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fakes.fakeCachedJson.mockImplementation((_key, _ttl, load) => load());
   fakes.fakeAuth.mockResolvedValue({ user: { id: USER_ID } });
   fakes.fakeResolveActiveTeam.mockResolvedValue({
     active: { teamId: TEAM_ID, teamName: 'Timeline E2E' },
@@ -548,6 +549,26 @@ describe('GET /api/timeline', () => {
       title: 'Friday launch confirmed after QA',
       aiGenerated: true,
     });
+  });
+
+  it('reads moment headers fresh on every request, never from the page cache', async () => {
+    // A cached page could keep showing a header whose evidence was withdrawn.
+    fakes.fakeCachedJson.mockImplementation(() => ({
+      headers: [{ title: 'Stale cached header' }],
+    }));
+    fakes.fakeListMomentsPage
+      .mockResolvedValueOnce({
+        items: [momentRow({ aiTitle: 'Before withdrawal' })],
+        nextCursor: null,
+      })
+      .mockResolvedValueOnce({ items: [], nextCursor: null });
+
+    const first = (await (await GET(request())).json()) as { headers: { title: string }[] };
+    const second = (await (await GET(request())).json()) as { headers: { title: string }[] };
+
+    expect(first.headers.map((header) => header.title)).toEqual(['Before withdrawal']);
+    expect(second.headers).toEqual([]);
+    expect(fakes.fakeListMomentsPage).toHaveBeenCalledTimes(2);
   });
 
   it('keeps only moments whose events carry the requested impact', async () => {

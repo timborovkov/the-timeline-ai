@@ -21,7 +21,8 @@ existing moments cannot follow. A reset regenerates headlines; each rebuilt
 moment inherits the ids of the dropped moments whose events it took, so pins
 and links saved before the reset keep resolving. Events deleted before the
 reset carry no ids forward. Pin cleanup pauses for the team until the reset
-finishes; if a reset is interrupted, rerun it to resume cleanup.
+finishes. If a reset is interrupted, rerun it: the saved ids are kept between
+runs, and cleanup resumes when the rerun completes.
 
 Generated headlines are queued as moments change and run through the shared
 inference layer, so a large backfill produces model spend for conversation,

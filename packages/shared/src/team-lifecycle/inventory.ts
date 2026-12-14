@@ -38,6 +38,7 @@ export const RETAINED_TEAM_TABLES = [
 export const PURGED_TEAM_TABLES = [
   'timeline_source_facet_generations',
   'timeline_moment_refresh_queue',
+  'timeline_moment_reset_aliases',
   'timeline_moment_events',
   'timeline_moments',
   'calendar_reminder_preferences',

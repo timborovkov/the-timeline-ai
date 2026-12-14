@@ -14,6 +14,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { withTeam } from '#src/team-scope.js';
 import { createResettablePGliteTestDb, type ResettablePGliteTestDb } from '#src/test/pglite.js';
 import { generateTimelineMomentHeadline } from '#src/timeline-moments/headlines.js';
+import { timelineLegacyMomentIds } from '#src/timeline-moments/index.js';
 import {
   materializeTeamTimelineMoments,
   queueTeamTimelineMomentRebuild,
@@ -471,9 +472,9 @@ describe('materialized timeline moments', () => {
       expect.arrayContaining(['moment:saved-before-merge', `moment:${later?.momentKey ?? ''}`]),
     );
 
-    const snapshot = await resetTeamTimelineMoments(db, TEAM);
+    await resetTeamTimelineMoments(db, TEAM);
     await rebuild();
-    await restoreTimelineMomentAliases(db, TEAM, snapshot);
+    await restoreTimelineMomentAliases(db, TEAM);
     const [rebuilt] = await db.select().from(timelineMoments);
     expect(rebuilt?.legacyKeys).toEqual(
       expect.arrayContaining(['moment:saved-before-merge', `moment:${later?.momentKey ?? ''}`]),
@@ -552,18 +553,54 @@ describe('materialized timeline moments', () => {
     });
     const pins = withTeam(db, TEAM, OWNER).pins;
 
-    const snapshot = await resetTeamTimelineMoments(db, TEAM);
+    await resetTeamTimelineMoments(db, TEAM);
     await rebuild();
     const [rebuilt] = await db.select().from(timelineMoments);
     // Chronological replay keys the session by the 09:00 message instead.
     expect(`moment:${rebuilt?.momentKey ?? ''}`).not.toBe(saved);
     await expect(pins.pruneDeletedTimelineMomentPins()).resolves.toBe(0);
 
-    await restoreTimelineMomentAliases(db, TEAM, snapshot);
+    await restoreTimelineMomentAliases(db, TEAM);
     const current = `moment:${rebuilt?.momentKey ?? ''}`;
     await expect(pins.isPinnedMany([{ kind: 'timeline_moment', key: current }])).resolves.toEqual({
       [`timeline_moment:${current}`]: true,
     });
     await expect(pins.pruneDeletedTimelineMomentPins()).resolves.toBe(0);
+  });
+  it('keeps a saved id when an interrupted reset is run again', async () => {
+    await insert([telegram(minutes(8), 'arrived first')]);
+    await drain();
+    await insert([telegram(minutes(0), 'sent first, delivered late')]);
+    await drain();
+    const [live] = await db.select().from(timelineMoments);
+    const saved = `moment:${live?.momentKey ?? ''}`;
+
+    // The first run stops after rebuilding, before handing ids on.
+    await resetTeamTimelineMoments(db, TEAM);
+    await rebuild();
+    await resetTeamTimelineMoments(db, TEAM);
+    await rebuild();
+    await restoreTimelineMomentAliases(db, TEAM);
+
+    const [rebuilt] = await db.select().from(timelineMoments);
+    expect(`moment:${rebuilt?.momentKey ?? ''}`).not.toBe(saved);
+    expect(rebuilt?.legacyKeys).toContain(saved);
+  });
+
+  it('keeps every old id when one batch adds more members than presentation reads', async () => {
+    await insert(
+      Array.from({ length: 250 }, (_, index) =>
+        workflowRun(1000 + index, minutes(index), 'success'),
+      ),
+    );
+    const result = await materializeTeamTimelineMoments(db, TEAM, { wait: true });
+    expect(result.processed).toBe(250);
+    const [rollup] = await db.select().from(timelineMoments);
+    expect(rollup?.eventCount).toBe(250);
+    // The oldest runs fall outside the newest-200 presentation sample.
+    const oldest = await db.select().from(rawEvents).orderBy(rawEvents.occurredAt).limit(5);
+    const expected = oldest.flatMap((event) => timelineLegacyMomentIds(event, 'UTC'));
+    expect(expected.length).toBeGreaterThan(0);
+    expect(rollup?.legacyKeys).toEqual(expect.arrayContaining(expected));
   });
 });
