@@ -1,18 +1,25 @@
 import { createHash } from 'node:crypto';
 
-import { type Db, documentChunks, rawEvents, sourceIndexReceipts } from '@timeline/db';
+import { type Db, rawEvents, sourceIndexReceipts } from '@timeline/db';
 import { chunkText, embedding, getEnv, integrations, llm, qdrant, queue } from '@timeline/shared';
 import { isBillingAdmissionError } from '@timeline/shared/billing';
+import { getRedisConnection } from '@timeline/shared/redis';
 import { completeWebsiteChunk } from '@timeline/shared/websites';
 import { UnrecoverableError, type Worker, type Job } from 'bullmq';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { trackProductEventBestEffort } from '#src/analytics.js';
 import { startQueueWorker } from '#src/job-runner.js';
+import {
+  rebuildCollection,
+  trackRebuild,
+  markRebuildIncomplete,
+} from '#src/workers/embed-rebuild-markers.js';
 
 const EMBEDDING_OVERLAP_TOKENS = 120;
 const EMBEDDING_CHUNKS_PER_JOB = 16;
 const EMBEDDING_CHUNKING_VERSION = 'exact-token-v1';
+const REBUILD_MARK_RETRY_MS = 30_000;
 
 interface EmbedWorkerDeps {
   db: Db;
@@ -150,14 +157,22 @@ function continuationJob(
   nextChunk: number,
   sourceHash: string,
   model: string,
+  audience: string,
 ): queue.EmbedJobData {
   return {
     ...data,
     embeddingStartChunk: nextChunk,
     embeddingSourceHash: sourceHash,
     embeddingChunkingVersion: EMBEDDING_CHUNKING_VERSION,
+    embeddingAudience: audience,
     embeddingModel: model,
   };
+}
+
+/** Audience a continuation's earlier batches published; null for older jobs. */
+function expectedEmbeddingAudience(data: queue.EmbedJobData): string | null {
+  const value = 'embeddingAudience' in data ? data.embeddingAudience : undefined;
+  return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
 function restartJob(data: queue.EmbedJobData): queue.EmbedJobData {
@@ -165,10 +180,60 @@ function restartJob(data: queue.EmbedJobData): queue.EmbedJobData {
     embeddingStartChunk: _start,
     embeddingSourceHash: _hash,
     embeddingChunkingVersion: _chunkingVersion,
+    embeddingAudience: _audience,
     embeddingModel: _model,
     ...rest
   } = data;
   return rest;
+}
+
+/**
+ * The audience a published point admits. Interactive search trusts these
+ * payload fields, so a job may publish only while they still match the row.
+ */
+function publicationAudience(plan: embedding.EmbeddingPlan): string {
+  const overrides = plan.payloadOverrides;
+  return JSON.stringify([
+    overrides.event_id ?? null,
+    overrides.visibility ?? 'team',
+    overrides.visibility_owner_user_id ?? null,
+    [...(overrides.visibility_user_ids ?? [])].sort(),
+    overrides.author_user_id ?? plan.authorUserId,
+  ]);
+}
+
+/** Audience plus text: a source whose version differs needs its points rebuilt. */
+function publicationVersion(plan: embedding.EmbeddingPlan): string {
+  return `${publicationAudience(plan)}:${embeddingSourceHash(plan.text)}`;
+}
+
+/** Current plan for the job's source, or null once the source is gone. */
+async function currentEmbeddingPlan(
+  db: Db,
+  data: queue.EmbedJobData,
+  scope: qdrant.PointScope,
+): Promise<embedding.EmbeddingPlan | null> {
+  try {
+    return await embedding.buildEmbeddingPlan(db, data, scope);
+  } catch (err) {
+    if (err instanceof UnrecoverableError) return null;
+    throw err;
+  }
+}
+
+/** Source id for a scope whose withdrawn rows still need their points removed. */
+function withdrawnSourceId(data: queue.EmbedJobData, scope: qdrant.PointScope): string | null {
+  if (scope === 'calendar_event' && 'calendarEventId' in data && data.calendarEventId) {
+    return data.calendarEventId;
+  }
+  // A deleted chunk, or one whose document was deleted, keeps no points.
+  if (scope === 'doc_chunk' && 'documentChunkId' in data && data.documentChunkId) {
+    return data.documentChunkId;
+  }
+  if (scope === 'meeting_chunk' && 'meetingChunkId' in data && data.meetingChunkId) {
+    return data.meetingChunkId;
+  }
+  return null;
 }
 
 function vectorForChunk(result: llm.EmbedManyResult, index: number): number[] {
@@ -330,6 +395,19 @@ async function embedTextBatch(
   }
 }
 
+async function readVisibilityStamp(
+  db: Db,
+  teamId: string,
+  rawEventId: string,
+): Promise<string | null> {
+  const rows = await db
+    .select({ stamp: sql<string | null>`${rawEvents.sourceMetadata} ->> 'visibility_generation'` })
+    .from(rawEvents)
+    .where(and(eq(rawEvents.id, rawEventId), eq(rawEvents.teamId, teamId)))
+    .limit(1);
+  return rows[0]?.stamp ?? null;
+}
+
 async function finalizeSourceEmbedding(input: {
   db: Db;
   client: qdrant.QdrantClient;
@@ -339,8 +417,17 @@ async function finalizeSourceEmbedding(input: {
   sourceId: string;
   model: string;
   chunkCount: number;
-  publishWebsiteVersion: boolean;
-}): Promise<void> {
+  /** False for a shadow rebuild: shared readiness markers describe the active collection. */
+  writesActiveCollection: boolean;
+  /** Audience the published points carry; the indexed marker needs a match. */
+  audience: Pick<qdrant.QdrantPayload, 'visibility' | 'visibility_user_ids'>;
+  /** False once the source no longer matches what this job published. */
+  stillPublished: () => Promise<boolean>;
+}): Promise<boolean> {
+  // A newer version may already have published past this job's chunk count.
+  // Check before trimming, so a crash between the trim and the repair below
+  // cannot leave that version without its tail.
+  if (!(await input.stillPublished())) return false;
   await input.client.deletePointsForSourceFromChunk({
     teamId: input.data.teamId,
     scope: input.scope,
@@ -348,9 +435,25 @@ async function finalizeSourceEmbedding(input: {
     model: input.model,
     minChunkIndex: input.chunkCount,
   });
+  // The trim keys on chunk index alone. A newer job for a changed source may
+  // already have published chunks past this job's count, and the trim just
+  // removed them. Do not mark the source indexed; the caller rebuilds it.
+  // Read the visibility generation before that check. Every visibility change
+  // advances it, and so does the change's later point delete; a change and
+  // its reversal restore the audience but not the generation, so the marker
+  // write below matches only if no change or delete ran since the check.
+  const visibilityStamp =
+    input.writesActiveCollection && input.scope === 'event' && 'rawEventId' in input.data
+      ? await readVisibilityStamp(input.db, input.data.teamId, input.data.rawEventId)
+      : null;
+  if (!(await input.stillPublished())) return false;
 
   // Shadow-collection rebuilds must not change readiness in the live retrieval index.
-  if (input.publishWebsiteVersion && input.scope === 'doc_chunk' && 'documentChunkId' in input.data)
+  if (
+    input.writesActiveCollection &&
+    input.scope === 'doc_chunk' &&
+    'documentChunkId' in input.data
+  )
     await completeWebsiteChunk(
       input.db,
       input.data.teamId,
@@ -358,7 +461,7 @@ async function finalizeSourceEmbedding(input: {
       input.model,
     );
 
-  if (input.publishWebsiteVersion && input.sourceUpdatedAt) {
+  if (input.writesActiveCollection && input.sourceUpdatedAt) {
     await input.db
       .insert(sourceIndexReceipts)
       .values({
@@ -378,23 +481,38 @@ async function finalizeSourceEmbedding(input: {
         setWhere: sql`${sourceIndexReceipts.sourceUpdatedAt} <= ${input.sourceUpdatedAt.toISOString()}::timestamptz`,
       });
   }
-  if (input.scope === 'event' && 'rawEventId' in input.data) {
+  if (input.writesActiveCollection && input.scope === 'event' && 'rawEventId' in input.data) {
     const successPatch = JSON.stringify({
       embedded_at: new Date().toISOString(),
       embedding_model: input.model,
       embedding_chunks: input.chunkCount,
     });
-    await input.db
+    const marked = await input.db
       .update(rawEvents)
       .set({
-        sourceMetadata: sql`(COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'embedding_failed_at' - 'embedding_error') || ${successPatch}::jsonb`,
+        // A legacy visibility skip no longer applies once the event is indexed.
+        sourceMetadata: sql`(COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'embedding_failed_at' - 'embedding_error' - 'embedding_skipped_at' - 'embedding_skipped_reason') || ${successPatch}::jsonb`,
       })
-      .where(eq(rawEvents.id, input.data.rawEventId));
+      .where(
+        and(
+          eq(rawEvents.id, input.data.rawEventId),
+          // An audience change after the publish check clears `embedded_at`
+          // and re-embeds; do not restamp the row as indexed for the old one.
+          eq(rawEvents.visibility, input.audience.visibility),
+          sql`(${rawEvents.sourceMetadata} ->> 'visibility_generation') IS NOT DISTINCT FROM ${visibilityStamp}::text`,
+          sql`COALESCE(${rawEvents.visibilityUserIds}, '{}'::uuid[]) = ${`{${(input.audience.visibility_user_ids ?? []).join(',')}}`}::uuid[]`,
+        ),
+      )
+      .returning({ id: rawEvents.id });
+    // An audience change since the publish check matched no row: the change
+    // re-embeds the event, so this job did not leave it indexed.
+    if (marked.length === 0) return false;
   }
   if (input.scope === 'event')
     trackProductEventBestEffort({ kind: 'team', teamId: input.data.teamId }, 'source_indexed', {
       source: 'event',
     });
+  return true;
 }
 
 export async function processEmbedJob(
@@ -413,11 +531,37 @@ export async function processEmbedJob(
 
   const scope = embedding.resolveEmbeddingScope(data);
   const plan = await embedding.buildEmbeddingPlan(deps.db, data, scope);
+  // Removes a withdrawn source's points. A restore that published before the
+  // delete just lost its points, so republish it; a restore that commits
+  // later enqueues its own job, which runs after this delete.
+  const withdraw = async (
+    client: qdrant.QdrantClient,
+    target: { scope: qdrant.PointScope; sourceId: string; model: string },
+  ): Promise<'source_withdrawn' | 'restored_during_withdrawal'> => {
+    // Success clears a rebuild mark, so the points must be confirmed gone, not
+    // only acknowledged; a failed check throws and the job retries.
+    await client.deletePointsForSource({ teamId: data.teamId, ...target, verifyDeleted: true });
+    if (!(await currentEmbeddingPlan(deps.db, data, scope))) return 'source_withdrawn';
+    await (io.enqueueEmbedJob ?? queue.enqueueEmbedJob)(restartJob(data));
+    return 'restored_during_withdrawal';
+  };
   if (!plan) {
-    // No-op (e.g. visibility-skipped raw event already stamped,
-    // object_change with empty summary, or doc-chunk whose parent
-    // document was soft-deleted between enqueue and process).
-    // Success path with no Qdrant write.
+    // No-op (e.g. object_change with empty summary). A deleted calendar event
+    // or chunk also drops its points: deletion cleanup is best-effort, and
+    // this job is how a failed cleanup converges.
+    const withdrawnId = withdrawnSourceId(data, scope);
+    if (withdrawnId) {
+      const getQdrantClient = io.getQdrantClient ?? qdrant.getQdrantClient;
+      const client = getQdrantClient(
+        data.targetCollection ? { collection: data.targetCollection, requireExisting: true } : {},
+      );
+      const reason = await withdraw(client, {
+        scope,
+        sourceId: withdrawnId,
+        model: embeddingModel(data),
+      });
+      return { skipped: true, reason };
+    }
     return { skipped: true };
   }
 
@@ -467,9 +611,15 @@ export async function processEmbedJob(
   const sourceHash = embeddingSourceHash(plan.text);
   const expectedSourceHash = expectedEmbeddingSourceHash(data);
   const expectedChunkingVersion = expectedEmbeddingChunkingVersion(data);
+  const expectedAudience = expectedEmbeddingAudience(data);
   if (
     startChunk > 0 &&
-    (expectedSourceHash !== sourceHash || expectedChunkingVersion !== EMBEDDING_CHUNKING_VERSION)
+    (expectedSourceHash !== sourceHash ||
+      expectedChunkingVersion !== EMBEDDING_CHUNKING_VERSION ||
+      // An audience change since the earlier batches removed their points. A
+      // continuation queued before audiences were carried cannot prove it
+      // missed one, so it restarts too.
+      expectedAudience !== publicationAudience(plan))
   ) {
     const enqueueEmbedJob = io.enqueueEmbedJob ?? queue.enqueueEmbedJob;
     await enqueueEmbedJob(restartJob(data));
@@ -485,9 +635,47 @@ export async function processEmbedJob(
   const client = getQdrantClient(
     data.targetCollection ? { collection: data.targetCollection, requireExisting: true } : {},
   );
+  // Any audience change deletes every point for the source, even one that
+  // later returns to the original audience. The previous batch's last point
+  // shows whether the earlier batches survived; that batch wrote it under the
+  // model this continuation carries.
+  if (startChunk > 0) {
+    const previous = qdrant.buildChunkedPointId(
+      plan.scope,
+      plan.sourceId,
+      embeddingModel(data),
+      Math.min(startChunk, chunks.length) - 1,
+    );
+    if (!(await client.pointsExist([previous])).has(previous)) {
+      await (io.enqueueEmbedJob ?? queue.enqueueEmbedJob)(restartJob(data));
+      return {
+        skipped: true,
+        reason: 'stale_continuation',
+        scope: plan.scope,
+        sourceId: plan.sourceId,
+      };
+    }
+  }
+  const publishedVersion = publicationVersion(plan);
+  const stillPublished = async (model: string): Promise<boolean> => {
+    const latest = await currentEmbeddingPlan(deps.db, data, scope);
+    if (latest && publicationVersion(latest) === publishedVersion) {
+      // An audience change and its reversal while this job ran leave the same
+      // version but delete the source's points; only the points show it.
+      const ids = qdrant.buildChunkedPointIds(plan.scope, plan.sourceId, model, chunks.length);
+      const stored = await client.pointsExist(ids);
+      if (ids.every((id) => stored.has(id))) return true;
+    }
+    if (latest) {
+      await (io.enqueueEmbedJob ?? queue.enqueueEmbedJob)(restartJob(data));
+    } else {
+      await withdraw(client, { scope: plan.scope, sourceId: plan.sourceId, model });
+    }
+    return false;
+  };
   if (chunksForJob.length === 0) {
     const model = embeddingModel(data);
-    await finalizeSourceEmbedding({
+    const finalized = await finalizeSourceEmbedding({
       db: deps.db,
       client,
       data,
@@ -496,12 +684,17 @@ export async function processEmbedJob(
       ...(plan.sourceUpdatedAt ? { sourceUpdatedAt: plan.sourceUpdatedAt } : {}),
       model,
       chunkCount: chunks.length,
-      publishWebsiteVersion:
+      writesActiveCollection:
         !data.targetCollection || data.targetCollection === env.QDRANT_COLLECTION,
+      audience: {
+        visibility: plan.payloadOverrides.visibility ?? 'team',
+        visibility_user_ids: plan.payloadOverrides.visibility_user_ids ?? null,
+      },
+      stillPublished: () => stillPublished(model),
     });
     return {
       skipped: true,
-      reason: 'empty_continuation_finalized',
+      reason: finalized ? 'empty_continuation_finalized' : 'superseded_during_finalize',
       scope: plan.scope,
       sourceId: plan.sourceId,
       ...(plan.sourceUpdatedAt ? { sourceUpdatedAt: plan.sourceUpdatedAt } : {}),
@@ -544,29 +737,41 @@ export async function processEmbedJob(
     await client.upsertVector(pointId, chunk.vector, { ...payload, chunk_index: chunk.index });
   }
 
-  // A correction may replace this source while the provider is embedding it.
-  if (plan.scope === 'doc_chunk') {
-    const [current] = await deps.db
-      .select({ id: documentChunks.id })
-      .from(documentChunks)
-      .where(and(eq(documentChunks.teamId, data.teamId), eq(documentChunks.id, plan.sourceId)));
-    if (!current) {
-      await client.deletePointsForSource({
-        teamId: data.teamId,
-        scope: plan.scope,
-        sourceId: plan.sourceId,
-        model,
-      });
-      return { skipped: true, reason: 'superseded_document_chunk' };
-    }
+  // The plan was read before the provider call. If the source was deleted or
+  // its audience changed meanwhile, these points may carry a stale audience
+  // and may have overwritten a newer job's points. Re-read after the upsert:
+  // any change that committed earlier is caught here, and a later change runs
+  // its own point deletion and re-embed after this write.
+  const current = await currentEmbeddingPlan(deps.db, data, scope);
+  if (!current) {
+    const reason = await withdraw(client, { scope: plan.scope, sourceId: plan.sourceId, model });
+    return { skipped: true, reason };
+  }
+  if (publicationAudience(current) !== publicationAudience(plan)) {
+    await client.deletePointsForSource({
+      teamId: data.teamId,
+      scope: plan.scope,
+      sourceId: plan.sourceId,
+      model,
+    });
+    const enqueueEmbedJob = io.enqueueEmbedJob ?? queue.enqueueEmbedJob;
+    await enqueueEmbedJob(restartJob(data));
+    return {
+      skipped: true,
+      reason: 'audience_changed',
+      scope: plan.scope,
+      sourceId: plan.sourceId,
+    };
   }
 
   const nextChunk = startChunk + embeddedChunks.length;
   if (nextChunk < chunks.length) {
     const enqueueEmbedJob = io.enqueueEmbedJob ?? queue.enqueueEmbedJob;
-    await enqueueEmbedJob(continuationJob(data, nextChunk, sourceHash, model));
+    await enqueueEmbedJob(
+      continuationJob(data, nextChunk, sourceHash, model, publicationAudience(plan)),
+    );
   } else {
-    await finalizeSourceEmbedding({
+    const finalized = await finalizeSourceEmbedding({
       db: deps.db,
       client,
       data,
@@ -575,9 +780,22 @@ export async function processEmbedJob(
       ...(plan.sourceUpdatedAt ? { sourceUpdatedAt: plan.sourceUpdatedAt } : {}),
       model,
       chunkCount: chunks.length,
-      publishWebsiteVersion:
+      writesActiveCollection:
         !data.targetCollection || data.targetCollection === env.QDRANT_COLLECTION,
+      audience: {
+        visibility: plan.payloadOverrides.visibility ?? 'team',
+        visibility_user_ids: plan.payloadOverrides.visibility_user_ids ?? null,
+      },
+      stillPublished: () => stillPublished(model),
     });
+    if (!finalized) {
+      return {
+        skipped: true,
+        reason: 'superseded_during_finalize',
+        scope: plan.scope,
+        sourceId: plan.sourceId,
+      };
+    }
   }
 
   return { scope: plan.scope, sourceId: plan.sourceId, model, pointId: pointIds[0], pointIds };
@@ -607,15 +825,44 @@ export function startEmbedWorker(deps: EmbedWorkerDeps): Worker<queue.EmbedJobDa
     // hammering the embedding provider.
     concurrency: 4,
     billing: { operationClass: 'embedding', teamId: (data) => data.teamId },
-    process: (job) =>
-      processEmbedJob(
-        deps,
+    process: async (job, context) => {
+      const attempt = { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 };
+      const rebuild = rebuildCollection(job.data, getEnv().QDRANT_COLLECTION);
+      if (!rebuild) return processEmbedJob(deps, job.data, {}, attempt);
+      return trackRebuild(
+        getRedisConnection('queue'),
+        rebuild,
         job.data,
-        {},
-        { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 },
-      ),
+        (handOff) =>
+          processEmbedJob(
+            deps,
+            job.data,
+            {
+              // Every follow-up this job enqueues continues the same source.
+              enqueueEmbedJob: async (next) => {
+                await queue.enqueueEmbedJob(next);
+                handOff();
+              },
+            },
+            attempt,
+          ),
+        // Deferral keeps the attempt and leaves the job queued, so the
+        // cutover gate stays closed until the mark can be written.
+        () => context.defer(REBUILD_MARK_RETRY_MS),
+        // A rate-limited job is deferred and runs again before it publishes.
+        integrations.isDelayedIngestResult,
+      );
+    },
     failure: { tags: embedFailureTags },
     onTerminalFailure: async (job, err) => {
+      const rebuild = rebuildCollection(job.data, getEnv().QDRANT_COLLECTION);
+      if (rebuild) {
+        // Shared markers describe the active collection; the rebuild's own
+        // mark, set before the job ran, stays set instead. Re-marking covers
+        // a duplicate job for the same source that succeeded meanwhile.
+        await markRebuildIncomplete(getRedisConnection('queue'), rebuild, job.data);
+        return;
+      }
       // Only raw-event-scope failures land on raw_events.source_metadata, which
       // the UI surfaces. Other scopes are recovered via the reembed script.
       const scope = embedding.resolveEmbeddingScope(job.data);
@@ -645,4 +892,5 @@ export const embedWorkerInternals = {
   embeddingOverlapTokens: EMBEDDING_OVERLAP_TOKENS,
   embeddingChunksPerJob: EMBEDDING_CHUNKS_PER_JOB,
   embeddingChunkingVersion: EMBEDDING_CHUNKING_VERSION,
+  publicationAudience,
 };

@@ -16,6 +16,42 @@ await vi.mock(
   () => import('#src/http/external-fetch.js'),
 );
 
+// In-memory stand-in for Redis; off unless a test opts in so other tests keep
+// reading fresh rows.
+const testCache = { enabled: false, store: new Map<string, string>() };
+await vi.mock(
+  import.meta.resolve('#src/cache.js'),
+  async () => ({
+    ...(await import('#src/cache.js')),
+    cachedJson: async <T>(key: string, _ttl: number, load: () => Promise<T>): Promise<T> => {
+      if (!testCache.enabled) return load();
+      const hit = testCache.store.get(key);
+      if (hit) return JSON.parse(hit) as T;
+      const value = await load();
+      testCache.store.set(key, JSON.stringify(value));
+      return value;
+    },
+  }),
+  () => import('#src/cache.js'),
+);
+
+// Lets a test run work while an event's vector points are being deleted.
+const sourcePointDeletes: { during: (() => Promise<void>) | null } = { during: null };
+await vi.mock(
+  import.meta.resolve('#src/qdrant/source-points.js'),
+  async () => {
+    const actual = await import('#src/qdrant/source-points.js');
+    return {
+      ...actual,
+      deleteSourcePoints: async (...args: Parameters<typeof actual.deleteSourcePoints>) => {
+        if (sourcePointDeletes.during) return sourcePointDeletes.during();
+        return actual.deleteSourcePoints(...args);
+      },
+    };
+  },
+  () => import('#src/qdrant/source-points.js'),
+);
+
 const { PGlite } = await import('@electric-sql/pglite');
 const {
   accounts,
@@ -1521,7 +1557,7 @@ describe('withTeam namespaced port', () => {
     });
 
     expect(qdrantSearch.mock.calls[0]?.[3]).toMatchObject({
-      sourceKind: ['raw_event', 'fact', 'doc_chunk', 'meeting_chunk'],
+      sourceKind: ['raw_event', 'integration_event', 'fact', 'doc_chunk', 'meeting_chunk'],
     });
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({
@@ -1702,6 +1738,43 @@ describe('withTeam namespaced port', () => {
 
     const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
     expect(row?.visibility).toBe('team');
+  });
+
+  it('keeps an event unindexed when a job marks it while its narrowing deletes points', async () => {
+    const enqueueRawEventEmbed = vi.fn().mockRejectedValue(new Error('queue down'));
+    const ownerScope = withTeam(db as never, TEAM_A, USER_A, { enqueueRawEventEmbed });
+    const event = await ownerScope.timeline.createEvent({
+      authorUserId: USER_A,
+      visibilityOwnerUserId: USER_A,
+      source: 'web',
+      contentText: 'note narrowed while an embed job finalizes',
+    });
+    // An embed job for the new audience runs after the change commits and
+    // before its point delete: it reads the visibility generation, finds its
+    // points, and marks the row indexed.
+    let generationSeenByJob: unknown;
+    sourcePointDeletes.during = async () => {
+      const [current] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
+      const metadata = current?.sourceMetadata as Record<string, unknown> | null;
+      generationSeenByJob = metadata?.visibility_generation;
+      await db
+        .update(rawEvents)
+        .set({ sourceMetadata: { ...metadata, embedded_at: new Date().toISOString() } })
+        .where(eq(rawEvents.id, event.id));
+    };
+    try {
+      await ownerScope.timeline.setEventVisibility(event.id, { visibility: 'private' });
+    } finally {
+      sourcePointDeletes.during = null;
+    }
+
+    const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
+    expect(row?.visibility).toBe('private');
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+    // A job that marks the row only after the delete must also miss: the
+    // generation it read no longer matches.
+    expect(generationSeenByJob).toBe(1);
+    expect(row?.sourceMetadata).toMatchObject({ visibility_generation: 2 });
   });
 
   it('does not embed a billing-deferred event when it becomes team-visible', async () => {
@@ -1905,6 +1978,172 @@ describe('withTeam namespaced port', () => {
         }),
       ],
     });
+  });
+
+  it('hydrates direct-write impact when the requested event is any cited source ref', async () => {
+    const scope = withTeam(db as never, TEAM_A, USER_A);
+    const object = await scope.objects.createObject({
+      type: 'task',
+      canonicalName: 'Cite the second source ref',
+      actor: { kind: 'user', userId: USER_A },
+    });
+    const [output] = await db
+      .select()
+      .from(reconciliationOutputs)
+      .where(eq(reconciliationOutputs.targetId, object.id));
+    const sourceRefs = output?.sourceRefs as { rawEventId?: unknown }[] | undefined;
+    const rawEventId = sourceRefs?.find((ref) => typeof ref.rawEventId === 'string')?.rawEventId;
+    if (!output || typeof rawEventId !== 'string') throw new Error('expected direct-write ref');
+    const unrequestedEventId = '00000000-0000-4000-8000-0000000007a1';
+    await db
+      .update(reconciliationOutputs)
+      .set({
+        sourceRefs: [
+          'legacy-string-ref',
+          { rawEventId: unrequestedEventId },
+          ...(sourceRefs ?? []),
+        ],
+      })
+      .where(eq(reconciliationOutputs.id, output.id));
+
+    const impacts = await scope.timeline.listImpactItems([rawEventId]);
+    expect(Object.keys(impacts)).toEqual([rawEventId]);
+    expect(impacts[rawEventId]).toEqual([
+      expect.objectContaining({ kind: 'task', label: 'Cite the second source ref' }),
+    ]);
+    await expect(
+      withTeam(db as never, TEAM_B, USER_A).timeline.listImpactItems([rawEventId]),
+    ).resolves.toEqual({});
+  });
+
+  it('pages events sharing one occurred_at without duplicates or gaps', async () => {
+    const occurredAt = '2026-06-21T09:00:00.000Z';
+    const ids = Array.from(
+      { length: 5 },
+      (_, index) => `00000000-0000-4000-8000-00000000080${String(index)}`,
+    );
+    for (const id of ids) {
+      await pg.query(
+        `INSERT INTO raw_events (id, team_id, author_user_id, visibility_owner_user_id, visibility, source, content_text, occurred_at)
+         VALUES ($1, $2, $3, $3, 'team', 'web', 'Same instant', $4)`,
+        [id, TEAM_A, USER_A, occurredAt],
+      );
+    }
+    const scope = withTeam(db as never, TEAM_A, USER_A);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let pageIndex = 0; pageIndex < 5; pageIndex++) {
+      const page = await scope.timeline.listEventsPage({ limit: 2, ...(cursor ? { cursor } : {}) });
+      seen.push(...page.items.map((item) => item.id));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+
+    expect(seen).toEqual([...ids].reverse());
+  });
+
+  it('bounds artifact cluster evidence to five visible members per cluster', async () => {
+    const ownerScope = withTeam(db as never, TEAM_A, USER_A);
+    const teammateScope = withTeam(db as never, TEAM_A, USER_B);
+    const events = [];
+    for (let index = 0; index < 7; index++) {
+      events.push(
+        await ownerScope.timeline.createEvent({
+          authorUserId: USER_A,
+          source: 'web',
+          contentText: `Review https://example.com/specs/bounded update ${String(index)}`,
+          visibility: index === 6 ? 'private' : 'team',
+          occurredAt: new Date(`2026-06-2${String(index)}T10:00:00Z`),
+        }),
+      );
+    }
+    const [firstEvent] = events;
+    if (!firstEvent) throw new Error('expected events');
+    // Evidence-only association: the raw event id lives on the evidence row.
+    await db
+      .update(artifactEvidenceAssociations)
+      .set({ rawEventId: null })
+      .where(eq(artifactEvidenceAssociations.rawEventId, firstEvent.id));
+
+    const ownerClusters = await ownerScope.timeline.listArtifactClusters([firstEvent.id]);
+    expect(ownerClusters[firstEvent.id]?.relatedEvidence.map((item) => item.rawEventId)).toEqual(
+      events
+        .slice(2)
+        .reverse()
+        .map((event) => event.id),
+    );
+    const teammateClusters = await teammateScope.timeline.listArtifactClusters([
+      firstEvent.id,
+      events[6]?.id ?? '',
+    ]);
+    expect(Object.keys(teammateClusters)).toEqual([firstEvent.id]);
+    expect(teammateClusters[firstEvent.id]?.relatedEvidence.map((item) => item.rawEventId)).toEqual(
+      events
+        .slice(1, 6)
+        .reverse()
+        .map((event) => event.id),
+    );
+    expect(teammateClusters[firstEvent.id]?.relatedEvidence[0]?.snippet).toBe(
+      'Review https://example.com/specs/bounded update 5',
+    );
+  });
+
+  it('caches source facets per viewer without sharing private sources', async () => {
+    testCache.enabled = true;
+    testCache.store.clear();
+    try {
+      await pg.query(
+        `INSERT INTO raw_events
+          (id, team_id, author_user_id, visibility_owner_user_id, visibility, source, content_text, occurred_at, source_metadata)
+         VALUES ($1, $2, $3, $3, 'private', 'slack', 'Private channel note', now(), $4::jsonb)`,
+        [
+          '00000000-0000-4000-8000-000000000901',
+          TEAM_A,
+          USER_A,
+          JSON.stringify({
+            slack_workspace_id: 'T1',
+            slack_channel_id: 'CPRIVATE',
+            slack_channel_name: 'private-plans',
+          }),
+        ],
+      );
+      const ownerFacets = await withTeam(db as never, TEAM_A, USER_A).timeline.listSourceFacets();
+      const teammateFacets = await withTeam(
+        db as never,
+        TEAM_A,
+        USER_B,
+      ).timeline.listSourceFacets();
+      expect(ownerFacets.map((facet) => facet.label)).toContain('#private-plans');
+      expect(teammateFacets.map((facet) => facet.label)).not.toContain('#private-plans');
+
+      await pg.query(
+        `INSERT INTO raw_events
+          (id, team_id, author_user_id, visibility_owner_user_id, visibility, source, content_text, occurred_at, source_metadata)
+         VALUES ($1, $2, $3, $3, 'team', 'slack', 'Fresh channel note', now(), $4::jsonb)`,
+        [
+          '00000000-0000-4000-8000-000000000902',
+          TEAM_A,
+          USER_A,
+          JSON.stringify({
+            slack_workspace_id: 'T1',
+            slack_channel_id: 'CFRESH',
+            slack_channel_name: 'fresh',
+          }),
+        ],
+      );
+      await expect(
+        withTeam(db as never, TEAM_A, USER_A).timeline.listSourceFacets(),
+      ).resolves.toEqual(ownerFacets);
+      testCache.store.clear();
+      await expect(
+        withTeam(db as never, TEAM_A, USER_A).timeline.listSourceFacets(),
+      ).resolves.toEqual(
+        expect.arrayContaining([expect.objectContaining({ label: '#fresh', eventCount: 1 })]),
+      );
+    } finally {
+      testCache.enabled = false;
+      testCache.store.clear();
+    }
   });
 
   it('does not hydrate object impact from legacy source_event_id pointers', async () => {
@@ -3417,5 +3656,152 @@ describe('withTeam namespaced port', () => {
         expect.objectContaining({ userId: USER_C, role: 'admin' }),
       ]),
     );
+  });
+});
+
+describe('event audience changes and derived indexes', () => {
+  let pg: PGlite;
+  let db: ReturnType<typeof drizzle>;
+
+  beforeEach(async () => {
+    process.env.SECRETS_ENCRYPTION_KEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+    resetEnvForTests();
+    resetSecretsKeyCacheForTests();
+    pg = new PGlite();
+    await applyDbMigrations(pg);
+    await seed(pg);
+    db = drizzle(pg);
+  });
+
+  afterEach(async () => {
+    testCache.enabled = false;
+    testCache.store.clear();
+    await pg.close();
+  });
+
+  it('drops every viewer’s cached source facets when an event turns private', async () => {
+    testCache.enabled = true;
+    testCache.store.clear();
+    const owner = withTeam(db as never, TEAM_A, USER_A);
+    const event = await owner.timeline.createEvent({
+      authorUserId: USER_A,
+      visibilityOwnerUserId: USER_A,
+      source: 'slack',
+      contentText: 'Channel note',
+      sourceMetadata: {
+        slack_workspace_id: 'T1',
+        slack_channel_id: 'CNARROW',
+        slack_channel_name: 'narrowing',
+      },
+    });
+    const teammate = () => withTeam(db as never, TEAM_A, USER_B).timeline.listSourceFacets();
+    expect((await teammate()).map((facet) => facet.label)).toContain('#narrowing');
+
+    await owner.timeline.setEventVisibility(event.id, { visibility: 'private' });
+
+    expect((await teammate()).map((facet) => facet.label)).not.toContain('#narrowing');
+    const ownerFacets = await withTeam(db as never, TEAM_A, USER_A).timeline.listSourceFacets();
+    expect(ownerFacets.map((facet) => facet.label)).toContain('#narrowing');
+  });
+
+  it('drops every viewer’s cached source facets when an integration turns private', async () => {
+    testCache.enabled = true;
+    testCache.store.clear();
+    const integrationId = '00000000-0000-4000-8000-000000000321';
+    await db.insert(integrations).values({
+      id: integrationId,
+      teamId: TEAM_A,
+      connectedByUserId: USER_A,
+      provider: 'monday',
+      displayName: 'Narrowing Monday',
+      externalAccountId: 'narrowing-monday',
+      visibilityDefault: 'team',
+    });
+    await db.insert(integrationSelections).values({
+      integrationId,
+      selectionKind: 'monday.board',
+      externalId: 'narrowing-board',
+      externalLabel: 'Narrowing board',
+    });
+    const teammate = () => withTeam(db as never, TEAM_A, USER_B).timeline.listSourceFacets();
+    expect((await teammate()).map((facet) => facet.label)).toContain('Narrowing board');
+
+    await withTeam(db as never, TEAM_A, USER_A).integrations.setIntegrationVisibilityDefault(
+      integrationId,
+      'private',
+    );
+
+    expect((await teammate()).map((facet) => facet.label)).not.toContain('Narrowing board');
+  });
+
+  it('drops the former connector’s cached facets when a private integration is reconnected', async () => {
+    testCache.enabled = true;
+    testCache.store.clear();
+    const integrationId = '00000000-0000-4000-8000-000000000322';
+    await db.insert(integrations).values({
+      id: integrationId,
+      teamId: TEAM_A,
+      connectedByUserId: USER_B,
+      provider: 'monday',
+      displayName: 'Handover Monday',
+      externalAccountId: 'handover-monday',
+      visibilityDefault: 'private',
+    });
+    await db.insert(integrationSelections).values({
+      integrationId,
+      selectionKind: 'monday.board',
+      externalId: 'handover-board',
+      externalLabel: 'Handover board',
+    });
+    const formerConnector = () => withTeam(db as never, TEAM_A, USER_B).timeline.listSourceFacets();
+    expect((await formerConnector()).map((facet) => facet.label)).toContain('Handover board');
+
+    // An admin reconnects the same account; the private audience moves with it.
+    await withTeam(db as never, TEAM_A, USER_C).integrations.createIntegration({
+      provider: 'monday',
+      displayName: 'Handover Monday',
+      externalAccountId: 'handover-monday',
+      scopes: ['boards:read'],
+      tokens: { access_token: 'admin-token' },
+    });
+
+    expect((await formerConnector()).map((facet) => facet.label)).not.toContain('Handover board');
+  });
+
+  it('keeps an indexed event recoverable when its re-embed cannot be queued', async () => {
+    const enqueueRawEventEmbed = vi.fn().mockRejectedValue(new Error('redis down'));
+    const owner = withTeam(db as never, TEAM_A, USER_A, { enqueueRawEventEmbed });
+    const event = await owner.timeline.createEvent({
+      authorUserId: USER_A,
+      visibilityOwnerUserId: USER_A,
+      source: 'web',
+      contentText: 'Indexed note',
+    });
+    await db
+      .update(rawEvents)
+      .set({
+        sourceMetadata: {
+          embedded_at: '2026-01-01T00:00:00.000Z',
+          embedding_model: 'test',
+          embedding_skipped_at: '2025-12-01T00:00:00.000Z',
+          embedding_skipped_reason: 'visibility=private',
+        },
+      })
+      .where(eq(rawEvents.id, event.id));
+
+    await expect(
+      owner.timeline.setEventVisibility(event.id, {
+        visibility: 'specific_users',
+        visibilityUserIds: [USER_B],
+      }),
+    ).resolves.toMatchObject({ visibility: 'specific_users' });
+    expect(enqueueRawEventEmbed).toHaveBeenCalledTimes(1);
+
+    // The orphan reconciler re-embeds rows without `embedded_at` or a skip.
+    const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
+    const metadata = row?.sourceMetadata as Record<string, unknown>;
+    expect(metadata).not.toHaveProperty('embedded_at');
+    expect(metadata).not.toHaveProperty('embedding_skipped_at');
+    expect(metadata.visibility_changed_at).toEqual(expect.any(String));
   });
 });

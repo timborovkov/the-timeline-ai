@@ -20,7 +20,16 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 
 import { removeConversationalEventAction } from '@/app/actions/events';
@@ -104,6 +113,8 @@ interface Props {
 const EMPTY_MEMBERS: NonNullable<Props['members']> = [];
 const EMPTY_ARTIFACT_CLUSTERS_BY_EVENT_ID: NonNullable<Props['artifactClustersByEventId']> = {};
 const EMPTY_CAPTURED_FILES_BY_EVENT_ID: NonNullable<Props['capturedFilesByEventId']> = {};
+const EMPTY_PINNED_MOMENT_IDS: ReadonlySet<string> = new Set<string>();
+const EMPTY_MOMENTS: TimelineMoment[] = [];
 
 const IMPACT_LABEL: Record<ImpactItem['kind'], string> = {
   task: 'Task',
@@ -1376,35 +1387,24 @@ function timelineMomentTimeLabel(moment: TimelineMoment, region: RegionalFormat)
   return startTime === endTime ? startTime : `${startTime}–${endTime}`;
 }
 
-function TimelineMomentRow({
+// Memoized so inspector changes re-render only the rows whose `selected` flips.
+const TimelineMomentRow = memo(function TimelineMomentRow({
   moment,
-  audioUrlMap,
-  currentUserId,
-  isAdmin,
-  members,
-  capturedFilesByEventId,
-  focused,
+  selected,
   compact,
   pinned,
-  timezone,
+  onOpen,
 }: {
   moment: TimelineMoment;
-  audioUrlMap?: Map<string, string>;
-  currentUserId: string;
-  isAdmin: boolean;
-  members: { id: string; label: string }[];
-  capturedFilesByEventId: Record<string, TimelineCapturedFile[]>;
-  focused: boolean;
+  selected: boolean;
   compact: boolean;
   pinned: boolean;
-  timezone: string;
+  onOpen: (moment: TimelineMoment) => void;
 }) {
   const region = useRegionalFormat();
   const regionalTimeLabel = timelineMomentTimeLabel(moment, region);
 
-  const inspector = useInspector();
   const {
-    selected,
     title,
     pulse,
     KindIcon,
@@ -1413,7 +1413,7 @@ function TimelineMomentRow({
     subtitleParts,
     transcriptionStatus,
     meetingHref,
-  } = timelineMomentPresentation(focused, inspector, moment);
+  } = timelineMomentPresentation(moment);
   const selectedChatBinder = selected ? <MomentChatContext moment={moment} title={title} /> : null;
   if (compact) {
     return (
@@ -1499,17 +1499,7 @@ function TimelineMomentRow({
             type="button"
             aria-label={[title, previewText, regionalTimeLabel, cue].filter(Boolean).join(' · ')}
             onClick={() => {
-              inspector.show(
-                momentInspectorContent({
-                  moment,
-                  audioUrlMap,
-                  currentUserId,
-                  isAdmin,
-                  members,
-                  capturedFilesByEventId,
-                  timezone,
-                }),
-              );
+              onOpen(moment);
             }}
             className="block w-full rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
           >
@@ -1557,7 +1547,7 @@ function TimelineMomentRow({
       </div>
     </div>
   );
-}
+});
 
 function MomentChatContext({ moment, title }: { moment: TimelineMoment; title: string }) {
   return (
@@ -1571,12 +1561,7 @@ function MomentChatContext({ moment, title }: { moment: TimelineMoment; title: s
     />
   );
 }
-function timelineMomentPresentation(
-  focused: boolean,
-  inspector: ReturnType<typeof useInspector>,
-  moment: TimelineMoment,
-) {
-  const selected = focused || (inspector.open && inspector.content?.id === moment.id);
+function timelineMomentPresentation(moment: TimelineMoment) {
   const meetingHref = meetingDetailHrefForMoment(moment);
   const transcriptionStatus = momentTranscriptionStatus(moment);
   const KindIcon = MOMENT_KIND_ICON[moment.kind];
@@ -1587,7 +1572,6 @@ function timelineMomentPresentation(
   const contextParts = rowContextParts(moment);
   const subtitleParts = contextParts;
   return {
-    selected,
     title,
     pulse,
     KindIcon,
@@ -1609,7 +1593,7 @@ export function TimelineList({
   compact = false,
   maxMoments,
   serverMoments,
-  pinnedMomentIds = new Set<string>(),
+  pinnedMomentIds = EMPTY_PINNED_MOMENT_IDS,
   emptyLabel = 'No events yet',
   emptyAction,
   impactFilter = 'all',
@@ -1626,30 +1610,72 @@ export function TimelineList({
   const resolvedTimezone = timezone ?? workspaceTimezone;
   const inspector = useInspector();
   const autoOpenedFocusRef = useRef<string | null>(null);
+  const hasServerMoments = serverMoments !== undefined;
   const localMoments = useMemo(
     () =>
-      buildTimelineMoments(
-        events,
-        authorMap,
-        impactItemsByEventId === undefined
-          ? { artifactClustersByEventId, timezone: resolvedTimezone, groupingMode: mode }
-          : {
-              impactItemsByEventId,
-              artifactClustersByEventId,
-              timezone: resolvedTimezone,
-              groupingMode: mode,
-            },
+      hasServerMoments
+        ? EMPTY_MOMENTS
+        : buildTimelineMoments(
+            events,
+            authorMap,
+            impactItemsByEventId === undefined
+              ? { artifactClustersByEventId, timezone: resolvedTimezone, groupingMode: mode }
+              : {
+                  impactItemsByEventId,
+                  artifactClustersByEventId,
+                  timezone: resolvedTimezone,
+                  groupingMode: mode,
+                },
+          ),
+    [
+      hasServerMoments,
+      events,
+      authorMap,
+      impactItemsByEventId,
+      artifactClustersByEventId,
+      resolvedTimezone,
+      mode,
+    ],
+  );
+  const { focusKey, focusedMoment, visibleMoments, dateGroups } = useMemo(
+    () =>
+      timelineVisibleMoments(
+        serverMoments,
+        localMoments,
+        focusEventId,
+        focusMomentId,
+        impactFilter,
+        maxMoments,
       ),
-    [events, authorMap, impactItemsByEventId, artifactClustersByEventId, resolvedTimezone, mode],
+    [serverMoments, localMoments, focusEventId, focusMomentId, impactFilter, maxMoments],
   );
-  const { focusKey, focusedMoment, visibleMoments, dateGroups } = timelineVisibleMoments(
-    serverMoments,
-    localMoments,
-    focusEventId,
-    focusMomentId,
-    impactFilter,
-    maxMoments,
+  const archiveRows = useMemo(() => timelineArchiveRows(dateGroups), [dateGroups]);
+  const showInspector = inspector.show;
+  const openMoment = useCallback(
+    (moment: TimelineMoment) => {
+      showInspector(
+        momentInspectorContent({
+          moment,
+          audioUrlMap,
+          currentUserId,
+          isAdmin,
+          members,
+          capturedFilesByEventId,
+          timezone: resolvedTimezone,
+        }),
+      );
+    },
+    [
+      showInspector,
+      audioUrlMap,
+      currentUserId,
+      isAdmin,
+      members,
+      capturedFilesByEventId,
+      resolvedTimezone,
+    ],
   );
+  const inspectedMomentId = inspector.open ? (inspector.content?.id ?? null) : null;
 
   useEffect(() => {
     if (!focusKey || !focusedMoment) return;
@@ -1729,15 +1755,10 @@ export function TimelineList({
                 <TimelineMomentRow
                   key={moment.id}
                   moment={moment}
-                  audioUrlMap={audioUrlMap}
-                  currentUserId={currentUserId}
-                  isAdmin={isAdmin}
-                  members={members}
-                  capturedFilesByEventId={capturedFilesByEventId}
-                  focused={moment.id === focusedMoment?.id}
+                  selected={moment.id === focusedMoment?.id || moment.id === inspectedMomentId}
                   compact={compact}
                   pinned={pinnedMomentIds.has(moment.id)}
-                  timezone={resolvedTimezone}
+                  onOpen={openMoment}
                 />
               ))}
             </ol>
@@ -1745,7 +1766,7 @@ export function TimelineList({
         ))
       ) : (
         <VirtualList
-          items={timelineArchiveRows(dateGroups)}
+          items={archiveRows}
           getItemKey={({ kind, moment }) => (kind === 'day' ? `day:${moment.dateKey}` : moment.id)}
           estimateSize={({ kind, moment }) =>
             kind === 'day' ? 36 : moment.visualWeight === 'pulse' ? 52 : 64
@@ -1765,15 +1786,10 @@ export function TimelineList({
             ) : (
               <TimelineMomentRow
                 moment={moment}
-                audioUrlMap={audioUrlMap}
-                currentUserId={currentUserId}
-                isAdmin={isAdmin}
-                members={members}
-                capturedFilesByEventId={capturedFilesByEventId}
-                focused={moment.id === focusedMoment?.id}
+                selected={moment.id === focusedMoment?.id || moment.id === inspectedMomentId}
                 compact={compact}
                 pinned={pinnedMomentIds.has(moment.id)}
-                timezone={resolvedTimezone}
+                onOpen={openMoment}
               />
             )
           }

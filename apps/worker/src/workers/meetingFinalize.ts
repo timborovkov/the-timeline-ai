@@ -186,7 +186,6 @@ async function enqueueAdmittedMeetingEnrichment(input: {
   rawEventId: string;
   meetingChunkIds: string[];
   calendarEventId: string | null | undefined;
-  embedCalendar: boolean;
 }): Promise<void> {
   const admitted = await admitMeetingSourceEnrichment({
     db: input.db,
@@ -198,9 +197,8 @@ async function enqueueAdmittedMeetingEnrichment(input: {
   await Promise.all([
     enqueueRawEventPipeline(input.env, input.io, input.rawEventId, input.teamId),
     enqueueMeetingChunkEmbeds(input.env, input.io, input.meetingChunkIds, input.teamId),
-    input.embedCalendar
-      ? enqueueCalendarEventPipeline(input.env, input.io, input.calendarEventId, input.teamId)
-      : Promise.resolve(),
+    // Calendar mirrors are indexed for every audience; the payload carries it.
+    enqueueCalendarEventPipeline(input.env, input.io, input.calendarEventId, input.teamId),
   ]);
 }
 
@@ -722,7 +720,6 @@ export async function processMeetingFinalizeJob(
         rawEventId,
         meetingChunkIds: chunks.map((c) => c.id),
         calendarEventId,
-        embedCalendar: meeting.defaultVisibility === 'team',
       });
     }
     const [usage] = await deps.db
@@ -1017,7 +1014,6 @@ export async function processMeetingFinalizeJob(
           rawEventId: finalized.rawEventId,
           meetingChunkIds: finalized.meetingChunkIds,
           calendarEventId: finalized.calendarEventId,
-          embedCalendar: meeting.defaultVisibility === 'team',
         });
       }
 

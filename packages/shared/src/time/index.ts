@@ -75,15 +75,28 @@ export interface ResolvedTimeRange {
   explanation: string;
 }
 
+// Validation builds an Intl formatter, which is costly on hot render paths.
+const TIMEZONE_VALIDITY_CACHE_LIMIT = 100;
+const timezoneValidity = new Map<string, boolean>();
+
 /** True for any time zone the runtime's Intl data accepts (IANA names and offsets). */
 export function isValidTimezone(timezone: string): boolean {
   if (!timezone) return false;
+  const cached = timezoneValidity.get(timezone);
+  if (cached !== undefined) return cached;
+  let valid: boolean;
   try {
     new Intl.DateTimeFormat('en', { timeZone: timezone });
-    return true;
+    valid = true;
   } catch {
-    return false;
+    valid = false;
   }
+  if (timezoneValidity.size >= TIMEZONE_VALIDITY_CACHE_LIMIT) {
+    const oldest = timezoneValidity.keys().next();
+    if (!oldest.done) timezoneValidity.delete(oldest.value);
+  }
+  timezoneValidity.set(timezone, valid);
+  return valid;
 }
 
 /** The given time zone when valid, otherwise UTC. */

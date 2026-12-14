@@ -14,6 +14,7 @@ import {
   QdrantUnavailableError,
   type QdrantOperationContext,
 } from '#src/qdrant/operation.js';
+import { createMemoryQdrant } from '#src/test/qdrant-memory.js';
 
 function fetchUrl(input: Parameters<typeof fetch>[0]): string {
   return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -121,7 +122,7 @@ function makeFetcher(
       );
     }
     // POST /collections/<name>/points/delete
-    if (method === 'POST' && url.endsWith('/points/delete')) {
+    if (method === 'POST' && url.includes('/points/delete')) {
       return Promise.resolve(new Response(JSON.stringify({ result: true }), { status: 200 }));
     }
     if (method === 'POST' && url.endsWith('/points/count')) {
@@ -322,7 +323,7 @@ describe('createQdrantClient', () => {
       model: 'openai/text-embedding-3-small',
     });
 
-    const del = calls.find((c) => c.url.endsWith('/points/delete'));
+    const del = calls.find((c) => c.url.includes('/points/delete'));
     expect(del?.body).toEqual({
       filter: {
         must: [
@@ -333,6 +334,23 @@ describe('createQdrantClient', () => {
         ],
       },
     });
+  });
+
+  it('asks Qdrant to apply a verified source delete before it confirms the points are gone', async () => {
+    const { fetcher, calls } = makeFetcher({ collectionExists: true });
+    const client = createQdrantClient({ fetcher });
+    const source = {
+      teamId: 'team-A',
+      scope: 'event' as const,
+      sourceId: 'ev-1',
+      model: 'openai/text-embedding-3-small',
+    };
+
+    await client.deletePointsForSource(source);
+    await client.deletePointsForSource({ ...source, verifyDeleted: true });
+
+    const deletes = calls.filter((c) => c.url.includes('/points/delete'));
+    expect(deletes.map((c) => new URL(c.url).searchParams.get('wait'))).toEqual([null, 'true']);
   });
 
   it('deletes only stale tail chunks for a source by payload range filter', async () => {
@@ -347,7 +365,7 @@ describe('createQdrantClient', () => {
       minChunkIndex: 3,
     });
 
-    const del = calls.find((c) => c.url.endsWith('/points/delete'));
+    const del = calls.find((c) => c.url.includes('/points/delete'));
     expect(del?.body).toEqual({
       filter: {
         must: [
@@ -373,6 +391,43 @@ describe('createQdrantClient', () => {
     await expect(client.countDistinctSources('team-A', { sourceKind: 'raw_event' })).resolves.toBe(
       2,
     );
+  });
+
+  it('counts only the sources indexed for one audience', async () => {
+    const memory = createMemoryQdrant(4);
+    const client = createQdrantClient({ fetcher: memory.fetcher, vectorSize: 4 });
+    const point = (id: string, sourceId: string, visibility: string, chunk = 0) =>
+      client.upsertVector(id, [1, 0, 0, 0], {
+        ...samplePayload,
+        source_kind: 'calendar_event',
+        source_scope: 'calendar_event',
+        source_id: sourceId,
+        chunk_index: chunk,
+        visibility,
+      } as QdrantPayload);
+    await point('00000000-0000-4000-8000-000000000001', 'cal-team', 'team');
+    await point('00000000-0000-4000-8000-000000000002', 'cal-private', 'private');
+    await point('00000000-0000-4000-8000-000000000003', 'cal-private', 'private', 1);
+    await point('00000000-0000-4000-8000-000000000004', 'cal-restricted', 'specific_users');
+
+    await expect(
+      client.countDistinctSources('team-A', {
+        sourceKind: 'calendar_event',
+        visibility: 'private',
+      }),
+    ).resolves.toBe(1);
+    await expect(
+      client.countDistinctSources('team-A', { sourceKind: 'calendar_event', visibility: 'team' }),
+    ).resolves.toBe(1);
+    await expect(
+      client.countDistinctSources('team-A', { sourceKind: 'calendar_event' }),
+    ).resolves.toBe(3);
+    await expect(
+      client.listDistinctSourceIds('team-A', {
+        sourceKind: 'calendar_event',
+        visibility: 'private',
+      }),
+    ).resolves.toEqual(['cal-private']);
   });
 
   it('countAllPoints uses an unfiltered exact count', async () => {
@@ -614,7 +669,7 @@ describe('createQdrantClient', () => {
     // `min_should: 1` is not valid in Qdrant's API spec — verify it is
     // absent so a future version doesn't reject the filter.
     expect(body.filter.min_should).toBeUndefined();
-    expect(body.filter.should).toHaveLength(4);
+    expect(body.filter.should).toHaveLength(5);
     // Branch 2: private + own author
     expect(body.filter.should[1]).toMatchObject({
       must: [
@@ -634,6 +689,14 @@ describe('createQdrantClient', () => {
       must: [
         { key: 'visibility', match: { value: 'specific_users' } },
         { key: 'visibility_user_ids', match: { any: ['user-1'] } },
+      ],
+    });
+    // Branch 5: a calendar creator reaches restricted moments they created
+    expect(body.filter.should[4]).toMatchObject({
+      must: [
+        { key: 'visibility', match: { value: 'specific_users' } },
+        { key: 'source_kind', match: { value: 'calendar_event' } },
+        { key: 'visibility_owner_user_id', match: { value: 'user-1' } },
       ],
     });
   });
@@ -1324,7 +1387,7 @@ describe('Qdrant cold-start recovery', () => {
       url,
       init,
     ) => {
-      if (fetchUrl(url).endsWith('/points/delete')) {
+      if (fetchUrl(url).includes('/points/delete')) {
         await new Promise((resolve) => setTimeout(resolve, 45_000));
         return new Response(JSON.stringify({ result: true }));
       }

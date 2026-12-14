@@ -79,6 +79,8 @@ type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const SORT_GAP = 1024n;
 const SORT_SAFETY_MIN = -9_000_000_000_000_000_000n;
 const PIN_LIST_BATCH = 100;
+// Mirrors the row cap of the combined lookup in timeline/read-scope.ts.
+const COMBINED_MOMENT_LOOKUP_CAP = 5_000;
 const log = childLogger('pins');
 
 function encodePinCursor(cursor: PinCursor): string {
@@ -678,42 +680,108 @@ export function createPinScope(deps: PinScopeDeps) {
     return Boolean(row);
   }
 
+  // Pages call this with every visible row, and resolving timeline moments can
+  // fan out into per-moment raw-event lookups. Read the user's own pins first
+  // and resolve only refs that could match one of them: a ref is pinned only
+  // when its canonical key or a legacy alias of it is stored.
   async function isPinnedMany(refs: PinTargetRef[]): Promise<Record<string, boolean>> {
     await scope.requireMembership();
-    const canonical = await canonicalizeMany(refs);
-    const valid = canonical.filter((ref): ref is PinTargetRef => ref !== null);
-    if (valid.length === 0) return {};
-    const aliases = await equivalentTargetKeysMany(valid);
-    const conditions = valid.map((ref) =>
-      and(
-        eq(userPins.targetKind, ref.kind),
-        inArray(userPins.targetKey, aliases.get(`${ref.kind}:${ref.key}`) ?? [ref.key]),
-      ),
-    );
-    const rows = await db
+    if (refs.length === 0) return {};
+    const normalized = refs.map((ref) => {
+      try {
+        assertRef(ref);
+        return normalizeRef(ref);
+      } catch {
+        return null;
+      }
+    });
+    const kinds = [...new Set(normalized.flatMap((ref) => (ref ? [ref.kind] : [])))];
+    if (kinds.length === 0) return {};
+    const allFalse = (): Record<string, boolean> =>
+      Object.fromEntries(refs.map((ref) => [`${ref.kind}:${ref.key}`, false]));
+    const stored = await db
       .select({ kind: userPins.targetKind, key: userPins.targetKey })
       .from(userPins)
       .where(
         and(
           eq(userPins.teamId, scope.teamId),
           eq(userPins.userId, scope.userId),
-          or(...conditions),
+          inArray(userPins.targetKind, kinds),
         ),
       );
-    const pinned = new Set(rows.map((row) => `${row.kind}:${row.key}`));
-    return Object.fromEntries(
-      refs.map((ref, index) => {
-        const normalized = canonical[index];
-        return [
-          `${ref.kind}:${ref.key}`,
-          normalized
-            ? (aliases.get(`${normalized.kind}:${normalized.key}`) ?? [normalized.key]).some(
-                (key) => pinned.has(`${normalized.kind}:${key}`),
-              )
-            : false,
-        ];
-      }),
+    if (stored.length === 0) return allFalse();
+    const pinned = new Set(stored.map((row) => `${row.kind}:${row.key}`));
+    const storedKinds = new Set(stored.map((row) => row.kind));
+
+    const storedMomentKeys = stored.flatMap((row) =>
+      row.kind === 'timeline_moment' ? [row.key] : [],
     );
+    const reachableMomentKeys = new Set(storedMomentKeys);
+    // Find legacy aliases from whichever side needs fewer lookups. Stored keys
+    // resolve even when requested themselves: a requested legacy key can
+    // resolve to another requested current moment. Once the stored side is
+    // larger, resolving the requested refs instead keeps the work bounded by
+    // the page, not by how many moments the user has pinned.
+    const storedPlans = storedMomentKeys.flatMap((key) => {
+      const plan = timelineMomentLookupPlan(key);
+      return plan ? [plan] : [];
+    });
+    const unpinnedRequestedMoments = new Set(
+      normalized.flatMap((ref) =>
+        ref?.kind === 'timeline_moment' && !pinned.has(`${ref.kind}:${ref.key}`) ? [ref.key] : [],
+      ),
+    ).size;
+    const resolveRequestedMoments = storedPlans.length > unpinnedRequestedMoments;
+    if (storedPlans.length > 0 && !resolveRequestedMoments) {
+      let storedEvents = await listEventsForMomentLookups(storedPlans);
+      // The combined lookup is capped and ordered by time, so a full result can
+      // drop an older pin's events entirely. Only then read each plan alone, so
+      // every stored pin still resolves the way single-item isPinned sees it.
+      const combinedLimit = Math.min(
+        storedPlans.reduce((sum, plan) => sum + plan.limit, 0),
+        COMBINED_MOMENT_LOOKUP_CAP,
+      );
+      if (storedPlans.length > 1 && storedEvents.length >= combinedLimit) {
+        const perPlan = await Promise.all(
+          storedPlans.map((plan) => listEventsForMomentLookups([plan])),
+        );
+        storedEvents = [...new Map(perPlan.flat().map((row) => [row.id, row])).values()];
+      }
+      const storedMoments = buildTimelineMoments(storedEvents, new Map(), {
+        timezone: await getTimezone(),
+      });
+      for (const moment of storedMoments) {
+        reachableMomentKeys.add(moment.id);
+        for (const legacyId of moment.legacyIds ?? []) reachableMomentKeys.add(legacyId);
+      }
+    }
+
+    // Calendar refs canonicalize to their series key, so they cannot be
+    // filtered by stored key; they resolve in one batched lookup.
+    const candidates = refs.flatMap((ref, index) => {
+      const current = normalized[index];
+      if (!current || !storedKinds.has(current.kind)) return [];
+      if (current.kind === 'calendar_event') return [ref];
+      if (current.kind === 'timeline_moment') {
+        return resolveRequestedMoments || reachableMomentKeys.has(current.key) ? [ref] : [];
+      }
+      return pinned.has(`${current.kind}:${current.key}`) ? [ref] : [];
+    });
+    const result = allFalse();
+    if (candidates.length === 0) return result;
+
+    const canonical = await canonicalizeMany(candidates);
+    const valid = canonical.filter((ref): ref is PinTargetRef => ref !== null);
+    if (valid.length === 0) return result;
+    const aliases = await equivalentTargetKeysMany(valid);
+    for (const [position, ref] of candidates.entries()) {
+      const current = canonical[position];
+      if (!current) continue;
+      result[`${ref.kind}:${ref.key}`] = (
+        aliases.get(`${current.kind}:${current.key}`) ?? [current.key]
+      ).some((key) => pinned.has(`${current.kind}:${key}`));
+    }
+    return result;
   }
 
   async function list(

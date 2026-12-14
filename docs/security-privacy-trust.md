@@ -272,7 +272,10 @@ be classified as one of:
 - `zdr_required`: generation, structured extraction, summarization, task
   classification, multimodal extraction, and embeddings. A request must use an
   endpoint OpenRouter identifies as zero data retention or fail closed. It must
-  never downgrade to weaker retention during an outage.
+  never downgrade to weaker retention during an outage. Embedding input includes
+  `private` and `specific_users` events, meeting transcript chunks and calendar
+  text, so that each viewer can search their own items; it carries the same
+  ZDR requirement.
 - `retained_no_training_exception`: the non-meeting voice-note transcription
   role may retain its quality-proven model when no ZDR candidate passes the
   documented multilingual non-inferiority gate. The exception must name the
@@ -370,7 +373,7 @@ services and volumes, not Qdrant Cloud or RustFS Cloud subprocessors.
 | --- | --- | --- |
 | PostgreSQL | Accounts, membership, customer records, content, permissions, job state, audit data | Team-scoped queries, least-privileged credentials, migration review, backup/restore control |
 | Redis/BullMQ | Rate limits, caches, queues, transient job payloads | Minimized payloads, bounded lifetime, no unnecessary source content, private network |
-| Qdrant | Embeddings and visibility metadata | `team_id` plus visibility filters and derived-data deletion; application traffic uses private networking, while an API-key-protected public operator endpoint remains |
+| Qdrant | Embeddings, including `private` and `specific_users` content, with their audience metadata | `team_id` plus viewer visibility filters on interactive search, team-only filters for background, proposal and system callers, PostgreSQL revalidation before results return, stale vectors deleted when visibility narrows, and derived-data deletion; application traffic uses private networking, while an API-key-protected public operator endpoint remains |
 | RustFS | Voice notes, attachments, documents, and exports | Non-public buckets, team-authorized short-lived signed URLs, scoped object keys, deletion and backup controls |
 
 Internal service traffic should use Railway private networking. Public exposure

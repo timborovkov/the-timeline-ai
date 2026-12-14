@@ -12,7 +12,6 @@ import {
 } from '@timeline/db';
 import { expect } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { renderRawEventForAi } from '#src/embedding/raw-event-renderer.js';
@@ -45,12 +44,13 @@ describe('embedding source plans', () => {
     await pg.close();
   });
 
-  it('skips non-team raw events and stamps the skip metadata', async () => {
+  it('embeds private raw events with the viewer audience on the payload', async () => {
     const rawEventId = '10000000-0000-0000-0000-000000000001';
     await db.insert(rawEvents).values({
       id: rawEventId,
       teamId: TEAM_ID,
       authorUserId: USER_ID,
+      visibilityOwnerUserId: USER_ID,
       source: 'web',
       contentText: 'private note',
       occurredAt: new Date('2026-05-26T10:00:00Z'),
@@ -58,16 +58,20 @@ describe('embedding source plans', () => {
       sourceMetadata: {},
     });
 
-    await expect(
-      buildEmbeddingPlan(db as never, { scope: 'raw_event', teamId: TEAM_ID, rawEventId }, 'event'),
-    ).resolves.toBeNull();
-
-    const rows = await db
-      .select({ sourceMetadata: rawEvents.sourceMetadata })
-      .from(rawEvents)
-      .where(eq(rawEvents.id, rawEventId));
-    expect(rows[0]?.sourceMetadata).toMatchObject({
-      embedding_skipped_reason: 'visibility=private',
+    const plan = await buildEmbeddingPlan(
+      db as never,
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      'event',
+    );
+    expect(plan).toMatchObject({
+      sourceKind: 'raw_event',
+      payloadOverrides: {
+        event_id: rawEventId,
+        visibility: 'private',
+        author_user_id: USER_ID,
+        visibility_owner_user_id: USER_ID,
+        visibility_user_ids: null,
+      },
     });
   });
 
@@ -743,7 +747,7 @@ describe('embedding source plans', () => {
     });
   });
 
-  it('skips meeting chunks unless the meeting is team-visible', async () => {
+  it('embeds restricted meeting chunks with their audience', async () => {
     const meetingId = '30000000-0000-0000-0000-000000000001';
     const chunkId = '30000000-0000-0000-0000-000000000002';
     await db.insert(meetings).values({
@@ -771,10 +775,18 @@ describe('embedding source plans', () => {
         { scope: 'meeting_chunk', teamId: TEAM_ID, meetingChunkId: chunkId },
         'meeting_chunk',
       ),
-    ).resolves.toBeNull();
+    ).resolves.toMatchObject({
+      authorUserId: USER_ID,
+      payloadOverrides: {
+        visibility: 'specific_users',
+        visibility_owner_user_id: USER_ID,
+        visibility_user_ids: [USER_ID],
+        meeting_chunk_id: chunkId,
+      },
+    });
   });
 
-  it('skips calendar events unless the event is team-visible', async () => {
+  it('embeds private calendar events with their audience', async () => {
     const calendarEventId = '40000000-0000-0000-0000-000000000001';
     await db.insert(calendarEvents).values({
       id: calendarEventId,
@@ -794,6 +806,13 @@ describe('embedding source plans', () => {
         { scope: 'calendar_event', teamId: TEAM_ID, calendarEventId },
         'calendar_event',
       ),
-    ).resolves.toBeNull();
+    ).resolves.toMatchObject({
+      authorUserId: USER_ID,
+      payloadOverrides: {
+        visibility: 'private',
+        visibility_owner_user_id: USER_ID,
+        visibility_user_ids: null,
+      },
+    });
   });
 });

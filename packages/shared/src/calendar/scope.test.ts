@@ -1625,4 +1625,23 @@ describe('calendar scope', () => {
       teammateScope.calendar.getLinkedEntities('cccccccc-cccc-cccc-cccc-ccccccccccce'),
     ).resolves.toEqual([]);
   });
+
+  it('queues a cleanup embed job when deleting a private event cannot remove its points', async () => {
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const event = await scope.calendar.createCalendarEvent({
+      title: 'Private review',
+      startAt: new Date('2026-07-20T16:00:00Z'),
+      endAt: new Date('2026-07-20T16:30:00Z'),
+      timezone: 'UTC',
+      visibility: 'private',
+    });
+    fakes.enqueueCalendarEventEmbedJob.mockClear();
+    fakes.deletePointsForSource.mockRejectedValue(new Error('qdrant down'));
+
+    await expect(scope.calendar.deleteCalendarEvent(event.id)).resolves.toBe(true);
+
+    // The embed worker removes points for a deleted event, so this job retries
+    // the cleanup that just failed.
+    expect(fakes.enqueueCalendarEventEmbedJob).toHaveBeenCalledWith(TEAM_ID, event.id);
+  });
 });

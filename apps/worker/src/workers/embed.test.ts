@@ -20,10 +20,21 @@ const START_RAW_EVENT_ID = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 type EnqueueEmbed = (data: queue.EmbedJobData) => Promise<void>;
 type DeletePointsForSourceFromChunk = qdrant.QdrantClient['deletePointsForSourceFromChunk'];
 
-function currentEmbeddingContinuationIdentity(text: string) {
+/** Qdrant still holds every point a continuation asks about. */
+const earlierBatchesPresent = (ids: string[]) => Promise.resolve(new Set(ids));
+
+/** What the worker records on a continuation for this raw event as it stands. */
+async function currentEmbeddingContinuationIdentity(db: unknown, rawEventId: string, text: string) {
+  const plan = await embedding.buildEmbeddingPlan(
+    db as never,
+    { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+    'event',
+  );
+  if (!plan) throw new Error('expected an embedding plan');
   return {
     embeddingSourceHash: createHash('sha256').update(text).digest('hex'),
     embeddingChunkingVersion: embedWorkerInternals.embeddingChunkingVersion,
+    embeddingAudience: embedWorkerInternals.publicationAudience(plan),
   };
 }
 
@@ -216,6 +227,7 @@ describe('processEmbedJob', () => {
       getQdrantClient: () =>
         ({
           upsertVector,
+          pointsExist: earlierBatchesPresent,
           deletePointsForSourceFromChunk: () => Promise.resolve(undefined),
         }) as never,
     };
@@ -280,7 +292,13 @@ describe('processEmbedJob', () => {
           ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
         embed,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -389,6 +407,7 @@ describe('processEmbedJob', () => {
             deletePointsForSource: vi.fn(),
             deletePointsForSourceFromChunk,
             upsertVector,
+            pointsExist: earlierBatchesPresent,
           }) as never,
       ),
     };
@@ -461,7 +480,13 @@ describe('processEmbedJob', () => {
         embed,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -546,7 +571,13 @@ describe('processEmbedJob', () => {
           ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
         embedMany,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -619,7 +650,13 @@ describe('processEmbedJob', () => {
         embedMany,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -686,7 +723,13 @@ describe('processEmbedJob', () => {
         embedMany,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -735,7 +778,12 @@ describe('processEmbedJob', () => {
           embedMany,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
       ),
@@ -794,7 +842,13 @@ describe('processEmbedJob', () => {
         embedMany,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
       { attemptsMade: 5, maxAttempts: 6 },
@@ -860,7 +914,13 @@ describe('processEmbedJob', () => {
         embedMany,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
       { attemptsMade: 5, maxAttempts: 6 },
@@ -917,7 +977,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
         { attemptsMade: 4, maxAttempts: 6 },
@@ -967,7 +1032,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
       ),
@@ -1021,7 +1091,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
         { attemptsMade: 5, maxAttempts: 6 },
@@ -1076,7 +1151,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
         { attemptsMade: 5, maxAttempts: 6 },
@@ -1136,7 +1216,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
         { attemptsMade: 5, maxAttempts: 6 },
@@ -1195,7 +1280,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
         { attemptsMade: 5, maxAttempts: 6 },
@@ -1248,7 +1338,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
       ),
@@ -1302,7 +1397,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
       ),
@@ -1350,7 +1450,7 @@ describe('processEmbedJob', () => {
         teamId: TEAM_ID,
         rawEventId,
         embeddingStartChunk: embedWorkerInternals.embeddingChunksPerJob,
-        ...currentEmbeddingContinuationIdentity(longText),
+        ...(await currentEmbeddingContinuationIdentity(db, rawEventId, longText)),
       },
       {
         getEnv: () =>
@@ -1358,7 +1458,13 @@ describe('processEmbedJob', () => {
         embed,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -1412,7 +1518,7 @@ describe('processEmbedJob', () => {
         teamId: TEAM_ID,
         rawEventId,
         embeddingStartChunk: embedWorkerInternals.embeddingChunksPerJob,
-        ...currentEmbeddingContinuationIdentity('Shorter replacement text'),
+        ...(await currentEmbeddingContinuationIdentity(db, rawEventId, 'Shorter replacement text')),
         embeddingModel: 'test-embed-model',
       },
       {
@@ -1421,7 +1527,13 @@ describe('processEmbedJob', () => {
         embed,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -1497,7 +1609,12 @@ describe('processEmbedJob', () => {
           enqueueEmbedJob,
           getQdrantClient: vi.fn(
             () =>
-              ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+              ({
+                deletePointsForSource,
+                deletePointsForSourceFromChunk,
+                upsertVector,
+                pointsExist: earlierBatchesPresent,
+              }) as never,
           ),
         },
       ),
@@ -1551,7 +1668,13 @@ describe('processEmbedJob', () => {
         embed,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -1566,6 +1689,346 @@ describe('processEmbedJob', () => {
     expect(upsertVector).not.toHaveBeenCalled();
     expect(deletePointsForSource).not.toHaveBeenCalled();
     expect(deletePointsForSourceFromChunk).not.toHaveBeenCalled();
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+  });
+
+  it('restarts a continuation whose source changed audience after its first batch', async () => {
+    const rawEventId = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+    const longText = Array.from(
+      { length: 10_000 },
+      (_, i) => `Audience continuation sentence ${String(i)} with a useful detail.`,
+    ).join(' ');
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: longText,
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'team',
+      visibilityOwnerUserId: USER_ID,
+      sourceMetadata: {},
+    });
+    const io = (enqueueEmbedJob: EnqueueEmbed, upsertVector = vi.fn()) => ({
+      getEnv: () => ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
+      embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+      enqueueEmbedJob,
+      getQdrantClient: vi.fn(
+        () =>
+          ({
+            deletePointsForSource: vi.fn().mockResolvedValue(undefined),
+            deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
+            upsertVector,
+            pointsExist: earlierBatchesPresent,
+          }) as never,
+      ),
+    });
+    const firstEnqueue = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      io(firstEnqueue),
+    );
+    const continuation = firstEnqueue.mock.calls[0]?.[0];
+    if (!continuation) throw new Error('expected a continuation job');
+
+    // The owner narrows the event before the continuation runs; that change
+    // removed the first batch's points.
+    await db.update(rawEvents).set({ visibility: 'private' }).where(eq(rawEvents.id, rawEventId));
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    const upsertVector = vi.fn();
+    const result = await processEmbedJob(
+      { db: db as never },
+      continuation,
+      io(enqueueEmbedJob, upsertVector),
+    );
+
+    expect(result).toMatchObject({ skipped: true, reason: 'stale_continuation' });
+    expect(upsertVector).not.toHaveBeenCalled();
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+  });
+
+  it('restarts a continuation whose earlier batches were deleted', async () => {
+    const rawEventId = '88888888-9999-4aaa-8bbb-cccccccccccc';
+    const longText = Array.from(
+      { length: 10_000 },
+      (_, i) => `Deleted prefix sentence ${String(i)} with a useful detail.`,
+    ).join(' ');
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: longText,
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'private',
+      visibilityOwnerUserId: USER_ID,
+      sourceMetadata: {},
+    });
+    const stored = new Set<string>();
+    const io = (enqueueEmbedJob: EnqueueEmbed, upsertVector = vi.fn()) => ({
+      getEnv: () => ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
+      embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+      enqueueEmbedJob,
+      getQdrantClient: vi.fn(
+        () =>
+          ({
+            deletePointsForSource: vi.fn().mockResolvedValue(undefined),
+            deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
+            upsertVector: (id: string, ...rest: unknown[]) => {
+              stored.add(id);
+              return upsertVector(id, ...rest) as unknown;
+            },
+            pointsExist: (ids: string[]) =>
+              Promise.resolve(new Set(ids.filter((id) => stored.has(id)))),
+          }) as never,
+      ),
+    });
+    const firstEnqueue = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      io(firstEnqueue),
+    );
+    const continuation = firstEnqueue.mock.calls[0]?.[0];
+    if (!continuation) throw new Error('expected a continuation job');
+
+    // The owner widened the event and narrowed it back before the
+    // continuation ran: each change deleted the source's points, and the
+    // audience now matches the continuation again.
+    stored.clear();
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    const upsertVector = vi.fn();
+    const result = await processEmbedJob(
+      { db: db as never },
+      continuation,
+      io(enqueueEmbedJob, upsertVector),
+    );
+
+    expect(result).toMatchObject({ skipped: true, reason: 'stale_continuation' });
+    expect(upsertVector).not.toHaveBeenCalled();
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+  });
+
+  it('does not mark a source embedded when its earlier batches vanish mid-run', async () => {
+    const rawEventId = '99999999-aaaa-4bbb-8ccc-dddddddddddd';
+    const longText = Array.from(
+      { length: 8_000 },
+      (_, i) => `Mid-run deletion sentence ${String(i)} with a useful detail.`,
+    ).join(' ');
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: longText,
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'private',
+      visibilityOwnerUserId: USER_ID,
+      sourceMetadata: {},
+    });
+    const stored = new Set<string>();
+    const io = (enqueueEmbedJob: EnqueueEmbed, duringEmbed: () => void = () => undefined) => ({
+      getEnv: () => ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
+      embed: () => {
+        duringEmbed();
+        return Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' });
+      },
+      enqueueEmbedJob,
+      getQdrantClient: vi.fn(
+        () =>
+          ({
+            deletePointsForSource: vi.fn().mockResolvedValue(undefined),
+            deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
+            upsertVector: (id: string) => {
+              stored.add(id);
+              return Promise.resolve();
+            },
+            pointsExist: (ids: string[]) =>
+              Promise.resolve(new Set(ids.filter((id) => stored.has(id)))),
+          }) as never,
+      ),
+    });
+    const firstEnqueue = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      io(firstEnqueue),
+    );
+    const continuation = firstEnqueue.mock.calls[0]?.[0];
+    if (!continuation) throw new Error('expected a continuation job');
+    const finalBatchProbe = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    await processEmbedJob({ db: db as never }, continuation, io(finalBatchProbe));
+    // The text spans exactly two batches, so the continuation finalizes.
+    expect(finalBatchProbe).not.toHaveBeenCalled();
+    await db.update(rawEvents).set({ sourceMetadata: {} }).where(eq(rawEvents.id, rawEventId));
+
+    // The resume check passes; then, while the final batch is being embedded,
+    // the owner widens the event and narrows it back. Both changes delete the
+    // source's points, and the audience matches again by finalization.
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    await processEmbedJob(
+      { db: db as never },
+      continuation,
+      io(enqueueEmbedJob, () => {
+        stored.clear();
+      }),
+    );
+
+    const row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+  });
+
+  // Finalization checks the points before and after its trim. In each case the
+  // last check passes and the source changes before the marker write, with
+  // every follow-up re-embed failing to enqueue.
+  async function finalizeAcrossVisibilityWork(
+    rawEventId: string,
+    initialMetadata: Record<string, unknown>,
+    afterLastCheck: (stored: Set<string>) => Promise<void>,
+  ) {
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'A private note whose visibility work races its finalization.',
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'private',
+      visibilityOwnerUserId: USER_ID,
+      sourceMetadata: initialMetadata,
+    });
+    const stored = new Set<string>();
+    let pointChecks = 0;
+    const result = await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      {
+        getEnv: testEnv,
+        embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+        enqueueEmbedJob: vi.fn<EnqueueEmbed>().mockResolvedValue(undefined),
+        getQdrantClient: vi.fn(
+          () =>
+            ({
+              deletePointsForSource: vi.fn().mockResolvedValue(undefined),
+              deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
+              upsertVector: (id: string) => {
+                stored.add(id);
+                return Promise.resolve();
+              },
+              pointsExist: async (ids: string[]) => {
+                const found = new Set(ids.filter((id) => stored.has(id)));
+                pointChecks += 1;
+                if (pointChecks === 2) await afterLastCheck(stored);
+                return found;
+              },
+            }) as never,
+        ),
+      },
+    );
+    expect(pointChecks).toBe(2);
+    // The marker write matched no row, so the job does not report the event indexed.
+    expect(result).toMatchObject({ skipped: true, reason: 'superseded_during_finalize' });
+    const row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
+    expect(row?.visibility).toBe('private');
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+  }
+
+  it('does not mark an event embedded when its audience changes and reverts after the point check', async () => {
+    const rawEventId = '99999999-aaaa-4bbb-8ccc-eeeeeeeeeeee';
+    // The owner widens the event and narrows it back: two committed changes.
+    await finalizeAcrossVisibilityWork(rawEventId, {}, async () => {
+      await db
+        .update(rawEvents)
+        .set({ sourceMetadata: { visibility_generation: 2 } })
+        .where(eq(rawEvents.id, rawEventId));
+    });
+  });
+
+  it('does not mark an event embedded when a committed change deletes its points after the point check', async () => {
+    const rawEventId = '99999999-aaaa-4bbb-8ccc-ffffffffffff';
+    // The change to `private` committed before this re-embed started. Its own
+    // point delete runs late: after this job's last check, before its marker
+    // write. The audience never changes during the job.
+    await finalizeAcrossVisibilityWork(rawEventId, { visibility_generation: 1 }, async (stored) => {
+      stored.clear();
+      await db
+        .update(rawEvents)
+        .set({ sourceMetadata: { visibility_generation: 2 } })
+        .where(eq(rawEvents.id, rawEventId));
+    });
+  });
+
+  it('restarts a continuation queued before audiences were carried', async () => {
+    const rawEventId = '77777777-8888-4999-8aaa-bbbbbbbbbbbb';
+    const longText = Array.from(
+      { length: 10_000 },
+      (_, i) => `Legacy audience sentence ${String(i)} with a useful detail.`,
+    ).join(' ');
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: longText,
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'team',
+      visibilityOwnerUserId: USER_ID,
+      sourceMetadata: {},
+    });
+    const io = (enqueueEmbedJob: EnqueueEmbed, upsertVector = vi.fn()) => ({
+      getEnv: () => ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
+      embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+      enqueueEmbedJob,
+      getQdrantClient: vi.fn(
+        () =>
+          ({
+            deletePointsForSource: vi.fn().mockResolvedValue(undefined),
+            deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
+            upsertVector,
+            pointsExist: earlierBatchesPresent,
+          }) as never,
+      ),
+    });
+    const firstEnqueue = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      io(firstEnqueue),
+    );
+    const continuation = firstEnqueue.mock.calls[0]?.[0];
+    if (!continuation) throw new Error('expected a continuation job');
+    // Same text and chunking, but queued by a worker that did not record the
+    // audience, so nothing shows whether the earlier batches still exist.
+    const { embeddingAudience: _audience, ...legacy } = continuation;
+
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    const upsertVector = vi.fn();
+    const result = await processEmbedJob(
+      { db: db as never },
+      legacy,
+      io(enqueueEmbedJob, upsertVector),
+    );
+
+    expect(result).toMatchObject({ skipped: true, reason: 'stale_continuation' });
+    expect(upsertVector).not.toHaveBeenCalled();
     expect(enqueueEmbedJob).toHaveBeenCalledWith({
       scope: 'raw_event',
       teamId: TEAM_ID,
@@ -1615,7 +2078,13 @@ describe('processEmbedJob', () => {
         embed,
         enqueueEmbedJob,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -1655,7 +2124,13 @@ describe('processEmbedJob', () => {
           ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
         embed,
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
         ),
       },
     );
@@ -1667,7 +2142,7 @@ describe('processEmbedJob', () => {
     expect(deletePointsForSourceFromChunk).not.toHaveBeenCalled();
   });
 
-  it('skips non-team raw events without embedding or Qdrant writes', async () => {
+  it('embeds private raw events with a viewer-scoped payload and clears a legacy skip', async () => {
     const rawEventId = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
     await db.insert(rawEvents).values({
       id: rawEventId,
@@ -1678,36 +2153,497 @@ describe('processEmbedJob', () => {
       occurredAt: new Date('2026-05-27T12:00:00Z'),
       visibility: 'private',
       visibilityOwnerUserId: USER_ID,
-      sourceMetadata: {},
+      sourceMetadata: {
+        embedding_skipped_at: '2026-05-27T12:00:01Z',
+        embedding_skipped_reason: 'visibility=private',
+      },
     });
-    const embed = vi.fn();
-    const upsertVector = vi.fn();
+    const embed = vi.fn(() =>
+      Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+    );
+    const upsertVector = vi.fn().mockResolvedValue(undefined);
 
-    await expect(
-      processEmbedJob(
-        { db: db as never },
-        { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
-        {
-          getEnv: () =>
-            ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
-          embed,
-          getQdrantClient: vi.fn(
-            () =>
-              ({
-                deletePointsForSource: vi.fn(),
-                deletePointsForSourceFromChunk: vi.fn(),
-                upsertVector,
-              }) as never,
-          ),
-        },
-      ),
-    ).resolves.toEqual({ skipped: true });
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      {
+        getEnv: () =>
+          ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
+        embed,
+        getQdrantClient: vi.fn(
+          () =>
+            ({
+              deletePointsForSource: vi.fn(),
+              deletePointsForSourceFromChunk: vi.fn(),
+              upsertVector,
+              pointsExist: earlierBatchesPresent,
+            }) as never,
+        ),
+      },
+    );
 
-    expect(embed).not.toHaveBeenCalled();
-    expect(upsertVector).not.toHaveBeenCalled();
+    expect(upsertVector).toHaveBeenCalledWith(
+      expect.any(String),
+      [0.1, 0.2, 0.3, 0.4],
+      expect.objectContaining({
+        event_id: rawEventId,
+        visibility: 'private',
+        author_user_id: USER_ID,
+        visibility_owner_user_id: USER_ID,
+      }),
+    );
     const row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
-    expect(row?.sourceMetadata).toMatchObject({
-      embedding_skipped_reason: 'visibility=private',
+    expect(row?.sourceMetadata).toHaveProperty('embedded_at');
+    expect(row?.sourceMetadata).not.toHaveProperty('embedding_skipped_reason');
+  });
+
+  it('leaves the active collection markers alone when rebuilding a shadow collection', async () => {
+    const rawEventId = 'ffffffff-ffff-4fff-8fff-fffffffffff3';
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'Private thing',
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'private',
+      visibilityOwnerUserId: USER_ID,
+      sourceMetadata: {
+        embedding_skipped_at: '2026-05-27T12:00:01Z',
+        embedding_skipped_reason: 'visibility=private',
+      },
     });
+    const fakes = qdrantFakes();
+    const getQdrantClient = vi.fn(() => fakes as never);
+
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId, targetCollection: 'events_v2' },
+      {
+        getEnv: () =>
+          ({
+            OPENROUTER_API_KEY: 'test-key',
+            QDRANT_URL: 'http://qdrant.test',
+            QDRANT_COLLECTION: 'events',
+          }) as never,
+        embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+        getQdrantClient,
+      },
+    );
+
+    expect(getQdrantClient).toHaveBeenCalledWith({
+      collection: 'events_v2',
+      requireExisting: true,
+    });
+    expect(fakes.upsertVector).toHaveBeenCalled();
+    // The active collection still lacks this vector, so its row stays visibly unindexed.
+    const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId));
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+    expect(row?.sourceMetadata).toHaveProperty('embedding_skipped_reason');
+  });
+
+  function qdrantFakes() {
+    return {
+      upsertVector: vi.fn().mockResolvedValue(undefined),
+      deletePointsForSource: vi.fn().mockResolvedValue(undefined),
+      deletePointsForSourceFromChunk: vi.fn().mockResolvedValue(undefined),
+      pointsExist: earlierBatchesPresent,
+    };
+  }
+
+  const testEnv = () =>
+    ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never;
+
+  it('withdraws points and re-embeds when the audience changes during the provider call', async () => {
+    const rawEventId = 'ffffffff-ffff-4fff-8fff-fffffffffff1';
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'Shared note',
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'team',
+      visibilityOwnerUserId: USER_ID,
+    });
+    const fakes = qdrantFakes();
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+    // The owner narrows the audience while this job waits on the provider.
+    const embed = vi.fn(async () => {
+      await db
+        .update(rawEvents)
+        .set({ visibility: 'specific_users', visibilityUserIds: [USER_ID] })
+        .where(eq(rawEvents.id, rawEventId));
+      return { vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' };
+    });
+
+    const stale = await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      { getEnv: testEnv, embed, enqueueEmbedJob, getQdrantClient: vi.fn(() => fakes as never) },
+    );
+
+    expect(stale).toMatchObject({ skipped: true, reason: 'audience_changed' });
+    expect(fakes.deletePointsForSource).toHaveBeenCalledWith({
+      teamId: TEAM_ID,
+      scope: 'event',
+      sourceId: rawEventId,
+      model: 'test-embed-model',
+    });
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+    let row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+
+    // The re-embed publishes the current audience and marks the row indexed.
+    const fresh = qdrantFakes();
+    await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      {
+        getEnv: testEnv,
+        embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+        getQdrantClient: vi.fn(() => fresh as never),
+      },
+    );
+    expect(fresh.upsertVector).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Array),
+      expect.objectContaining({ visibility: 'specific_users', visibility_user_ids: [USER_ID] }),
+    );
+    expect(fresh.deletePointsForSource).not.toHaveBeenCalled();
+    row = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
+    expect(row?.sourceMetadata).toHaveProperty('embedded_at');
+  });
+
+  it('leaves a newer version untrimmed when it lands before this job finalizes', async () => {
+    const rawEventId = 'ffffffff-ffff-4fff-8fff-fffffffffff3';
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'Short note',
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'private',
+      visibilityOwnerUserId: USER_ID,
+    });
+    const fakes = qdrantFakes();
+    // The note is edited while this job writes its points; the edit's job
+    // may already have published more chunks than this one has.
+    fakes.upsertVector.mockImplementation(async () => {
+      await db
+        .update(rawEvents)
+        .set({ contentText: 'Short note, now with a much longer edit' })
+        .where(eq(rawEvents.id, rawEventId));
+    });
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+
+    const result = await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      {
+        getEnv: testEnv,
+        embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+        enqueueEmbedJob,
+        getQdrantClient: vi.fn(() => fakes as never),
+      },
+    );
+
+    expect(result).toMatchObject({ skipped: true, reason: 'superseded_during_finalize' });
+    expect(fakes.deletePointsForSourceFromChunk).not.toHaveBeenCalled();
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+  });
+
+  it('rebuilds a source whose newer version landed while this job trimmed its tail', async () => {
+    const rawEventId = 'ffffffff-ffff-4fff-8fff-fffffffffff2';
+    await db.insert(rawEvents).values({
+      id: rawEventId,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'Short note',
+      occurredAt: new Date('2026-05-27T12:00:00Z'),
+      visibility: 'team',
+      visibilityOwnerUserId: USER_ID,
+    });
+    const fakes = qdrantFakes();
+    // A newer, restricted version publishes after this job's audience check,
+    // so the trim below removes chunks that belong to that newer version.
+    fakes.deletePointsForSourceFromChunk.mockImplementation(async () => {
+      await db
+        .update(rawEvents)
+        .set({ visibility: 'specific_users', visibilityUserIds: [USER_ID] })
+        .where(eq(rawEvents.id, rawEventId));
+    });
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+
+    const result = await processEmbedJob(
+      { db: db as never },
+      { scope: 'raw_event', teamId: TEAM_ID, rawEventId },
+      {
+        getEnv: testEnv,
+        embed: () => Promise.resolve({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' }),
+        enqueueEmbedJob,
+        getQdrantClient: vi.fn(() => fakes as never),
+      },
+    );
+
+    expect(result).toMatchObject({ skipped: true, reason: 'superseded_during_finalize' });
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId,
+    });
+    const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId));
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+  });
+
+  async function insertPrivateCalendarEvent(deletedAt: Date | null = null): Promise<void> {
+    await db.insert(calendarEvents).values({
+      id: CALENDAR_EVENT_ID,
+      teamId: TEAM_ID,
+      createdByUserId: USER_ID,
+      title: 'Private review',
+      startAt: new Date('2026-05-27T09:00:00Z'),
+      endAt: new Date('2026-05-27T10:00:00Z'),
+      timezone: 'UTC',
+      visibility: 'private',
+      metadata: {},
+      deletedAt,
+    });
+  }
+
+  it('removes the points a stale job wrote when the calendar event was deleted mid-job', async () => {
+    await insertPrivateCalendarEvent();
+    const fakes = qdrantFakes();
+    const embed = vi.fn(async () => {
+      await db
+        .update(calendarEvents)
+        .set({ deletedAt: new Date() })
+        .where(eq(calendarEvents.id, CALENDAR_EVENT_ID));
+      return { vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' };
+    });
+
+    const result = await processEmbedJob(
+      { db: db as never },
+      { scope: 'calendar_event', teamId: TEAM_ID, calendarEventId: CALENDAR_EVENT_ID },
+      { getEnv: testEnv, embed, getQdrantClient: vi.fn(() => fakes as never) },
+    );
+
+    expect(result).toEqual({ skipped: true, reason: 'source_withdrawn' });
+    expect(fakes.upsertVector).toHaveBeenCalled();
+    expect(fakes.deletePointsForSource).toHaveBeenCalledWith({
+      teamId: TEAM_ID,
+      scope: 'calendar_event',
+      sourceId: CALENDAR_EVENT_ID,
+      model: 'test-embed-model',
+      verifyDeleted: true,
+    });
+  });
+
+  it('republishes a calendar event restored while its withdrawal cleanup ran', async () => {
+    await insertPrivateCalendarEvent(new Date('2026-05-28T00:00:00Z'));
+    const fakes = qdrantFakes();
+    // The restore and its own embed job finish just before this job's delete
+    // reaches Qdrant, so the delete removes the restored event's points.
+    fakes.deletePointsForSource.mockImplementation(async () => {
+      await db
+        .update(calendarEvents)
+        .set({ deletedAt: null })
+        .where(eq(calendarEvents.id, CALENDAR_EVENT_ID));
+    });
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+
+    const result = await processEmbedJob(
+      { db: db as never },
+      { scope: 'calendar_event', teamId: TEAM_ID, calendarEventId: CALENDAR_EVENT_ID },
+      {
+        getEnv: testEnv,
+        embed: vi.fn(),
+        enqueueEmbedJob,
+        getQdrantClient: vi.fn(() => fakes as never),
+      },
+    );
+
+    expect(result).toEqual({ skipped: true, reason: 'restored_during_withdrawal' });
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'calendar_event',
+      teamId: TEAM_ID,
+      calendarEventId: CALENDAR_EVENT_ID,
+    });
+  });
+
+  it('republishes a calendar event restored while a mid-job withdrawal ran', async () => {
+    await insertPrivateCalendarEvent();
+    const fakes = qdrantFakes();
+    const embed = vi.fn(async () => {
+      await db
+        .update(calendarEvents)
+        .set({ deletedAt: new Date() })
+        .where(eq(calendarEvents.id, CALENDAR_EVENT_ID));
+      return { vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed-model' };
+    });
+    // The restore publishes before this job's delete reaches Qdrant.
+    fakes.deletePointsForSource.mockImplementation(async () => {
+      await db
+        .update(calendarEvents)
+        .set({ deletedAt: null })
+        .where(eq(calendarEvents.id, CALENDAR_EVENT_ID));
+    });
+    const enqueueEmbedJob = vi.fn<EnqueueEmbed>().mockResolvedValue(undefined);
+
+    const result = await processEmbedJob(
+      { db: db as never },
+      { scope: 'calendar_event', teamId: TEAM_ID, calendarEventId: CALENDAR_EVENT_ID },
+      { getEnv: testEnv, embed, enqueueEmbedJob, getQdrantClient: vi.fn(() => fakes as never) },
+    );
+
+    expect(result).toEqual({ skipped: true, reason: 'restored_during_withdrawal' });
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'calendar_event',
+      teamId: TEAM_ID,
+      calendarEventId: CALENDAR_EVENT_ID,
+    });
+  });
+
+  it('removes leftover points for a calendar event that is already deleted', async () => {
+    await insertPrivateCalendarEvent(new Date('2026-05-28T00:00:00Z'));
+    const fakes = qdrantFakes();
+    const embed = vi.fn();
+
+    const result = await processEmbedJob(
+      { db: db as never },
+      { scope: 'calendar_event', teamId: TEAM_ID, calendarEventId: CALENDAR_EVENT_ID },
+      { getEnv: testEnv, embed, getQdrantClient: vi.fn(() => fakes as never) },
+    );
+
+    expect(result).toEqual({ skipped: true, reason: 'source_withdrawn' });
+    expect(embed).not.toHaveBeenCalled();
+    expect(fakes.upsertVector).not.toHaveBeenCalled();
+    expect(fakes.deletePointsForSource).toHaveBeenCalledWith({
+      teamId: TEAM_ID,
+      scope: 'calendar_event',
+      sourceId: CALENDAR_EVENT_ID,
+      model: llm.TIMELINE_MODELS.embedding.id,
+      verifyDeleted: true,
+    });
+  });
+
+  it('withdraws the points of a chunk that re-extraction already replaced', async () => {
+    const fakes = qdrantFakes();
+    const embed = vi.fn();
+    const goneChunkId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+    for (const job of [
+      { scope: 'doc_chunk' as const, teamId: TEAM_ID, documentChunkId: goneChunkId },
+      { scope: 'meeting_chunk' as const, teamId: TEAM_ID, meetingChunkId: goneChunkId },
+    ]) {
+      const result = await processEmbedJob({ db: db as never }, job, {
+        getEnv: testEnv,
+        embed,
+        getQdrantClient: vi.fn(() => fakes as never),
+      });
+      expect(result).toEqual({ skipped: true, reason: 'source_withdrawn' });
+      expect(fakes.deletePointsForSource).toHaveBeenCalledWith({
+        teamId: TEAM_ID,
+        scope: job.scope,
+        sourceId: goneChunkId,
+        model: llm.TIMELINE_MODELS.embedding.id,
+        verifyDeleted: true,
+      });
+    }
+    expect(embed).not.toHaveBeenCalled();
+  });
+
+  it('does not finish a document chunk replaced mid-embed until Qdrant confirms its points are gone', async () => {
+    const { documents, documentVersions, documentChunks } = await import('@timeline/db');
+    const [document] = await db
+      .insert(documents)
+      .values({ teamId: TEAM_ID, fileKind: 'captured', name: 'Notes.md', visibility: 'team' })
+      .returning();
+    if (!document) throw new Error('Missing document fixture');
+    const [version] = await db
+      .insert(documentVersions)
+      .values({
+        teamId: TEAM_ID,
+        documentId: document.id,
+        version: 1,
+        objectKey: 'docs/notes.md',
+        processingStatus: 'chunked',
+      })
+      .returning();
+    if (!version) throw new Error('Missing version fixture');
+    const [chunk] = await db
+      .insert(documentChunks)
+      .values({
+        teamId: TEAM_ID,
+        documentId: document.id,
+        documentVersionId: version.id,
+        chunkIndex: 0,
+        text: 'Quarterly plan',
+        tokenCount: 2,
+      })
+      .returning();
+    if (!chunk) throw new Error('Missing chunk fixture');
+    // Qdrant acknowledges a delete before applying it; only a confirming
+    // read shows the freshly written point is still there.
+    const pointStands = { value: true };
+    const fakes = {
+      ...qdrantFakes(),
+      deletePointsForSource: vi.fn((input: { verifyDeleted?: boolean }) =>
+        input.verifyDeleted && pointStands.value
+          ? Promise.reject(new Error('points still present'))
+          : Promise.resolve(),
+      ),
+    };
+    const job = { scope: 'doc_chunk' as const, teamId: TEAM_ID, documentChunkId: chunk.id };
+    const run = () =>
+      processEmbedJob({ db: db as never }, job, {
+        getEnv: testEnv,
+        // Re-extraction replaces the chunk while the provider embeds it.
+        embed: async () => {
+          await db.delete(documentChunks).where(eq(documentChunks.id, chunk.id));
+          return { vector: [1, 2, 3, 4], model: llm.TIMELINE_MODELS.embedding.id };
+        },
+        getQdrantClient: vi.fn(() => fakes as never),
+      });
+
+    await expect(run()).rejects.toThrow('points still present');
+    pointStands.value = false;
+    expect(await run()).toEqual({ skipped: true, reason: 'source_withdrawn' });
+  });
+
+  it('fails a withdrawal whose points Qdrant has not yet removed', async () => {
+    const goneChunkId = 'dddddddd-dddd-4ddd-8ddd-ddddddddddde';
+    // Qdrant acknowledges the delete before applying it; only a confirming
+    // read shows the point is still there.
+    const pointStands = { value: true };
+    const fakes = {
+      ...qdrantFakes(),
+      deletePointsForSource: vi.fn((input: { verifyDeleted?: boolean }) =>
+        input.verifyDeleted && pointStands.value
+          ? Promise.reject(new Error('points still present'))
+          : Promise.resolve(),
+      ),
+    };
+    const job = { scope: 'doc_chunk' as const, teamId: TEAM_ID, documentChunkId: goneChunkId };
+    const run = () =>
+      processEmbedJob({ db: db as never }, job, {
+        getEnv: testEnv,
+        embed: vi.fn(),
+        getQdrantClient: vi.fn(() => fakes as never),
+      });
+
+    await expect(run()).rejects.toThrow('points still present');
+    pointStands.value = false;
+    expect(await run()).toEqual({ skipped: true, reason: 'source_withdrawn' });
   });
 });

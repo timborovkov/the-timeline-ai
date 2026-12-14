@@ -580,8 +580,8 @@ describe('collectTimelinePage', () => {
     expect(page.nextCursor).toBe('older-sibling');
   });
 
-  it('summarizes missing provider metadata in moment diagnostics', async () => {
-    const page = await collectTimelinePage({
+  it('summarizes missing provider metadata in moment diagnostics only on request', async () => {
+    const options = {
       fetchPage: () =>
         Promise.resolve({
           items: [
@@ -596,7 +596,20 @@ describe('collectTimelinePage', () => {
           ],
           nextCursor: null,
         }),
-      hydrateImpact: (ids) => Promise.resolve(Object.fromEntries(ids.map((id) => [id, []]))),
+      hydrateImpact: (ids: string[]) =>
+        Promise.resolve(Object.fromEntries(ids.map((id) => [id, []]))),
+    };
+    const defaultPage = await collectTimelinePage(options);
+    expect(defaultPage.diagnostics.providerMetadata).toEqual({
+      total: 0,
+      affectedEventCount: 0,
+      byProvider: {},
+      diagnostics: [],
+    });
+
+    const page = await collectTimelinePage({
+      ...options,
+      includeProviderMetadataDiagnostics: true,
     });
 
     expect(page.diagnostics.providerMetadata).toMatchObject({

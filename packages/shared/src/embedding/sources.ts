@@ -16,10 +16,9 @@ import {
 } from '@timeline/db';
 import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { UnrecoverableError } from 'bullmq';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import { renderRawEventForAi } from '#src/embedding/raw-event-renderer.js';
-import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { type PointScope, type QdrantPayload, type SourceKind } from '#src/qdrant/client.js';
 import { type EmbedJobData } from '#src/queue/queues.js';
 
@@ -152,18 +151,22 @@ export function documentChunkEmbeddable(row: {
   return !row.documentDeletedAt && row.text.trim().length > 0;
 }
 
+// Private and specific_users sources are embedded with their audience on the
+// payload so the viewer's own Ask/Search can find them. Interactive search
+// filters by `teamVisibilityFilter`; background and team-output callers pass
+// `teamVisibleOnly`.
 export function meetingChunkEmbeddable(row: {
   meetingVisibility: EventVisibility;
   text: string;
 }): boolean {
-  return row.meetingVisibility === 'team' && row.text.trim().length > 0;
+  return row.text.trim().length > 0;
 }
 
 export function calendarEventEmbeddable(row: {
   deletedAt: Date | null;
   visibility: EventVisibility;
 }): boolean {
-  return !row.deletedAt && row.visibility === 'team';
+  return !row.deletedAt;
 }
 
 async function buildEventOrFactPlan(
@@ -198,21 +201,6 @@ async function buildEventOrFactPlan(
     throw new UnrecoverableError(
       `raw event ${rawEventId} team mismatch (job=${teamId}, row=${row.teamId})`,
     );
-  }
-
-  if (row.visibility !== 'team') {
-    const skipPatch = JSON.stringify({
-      embedding_skipped_at: new Date().toISOString(),
-      embedding_skipped_reason: `visibility=${row.visibility}`,
-      embedding_model: TIMELINE_MODELS.embedding.id,
-    });
-    await db
-      .update(rawEvents)
-      .set({
-        sourceMetadata: sql`(COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'embedding_failed_at' - 'embedding_error') || ${skipPatch}::jsonb`,
-      })
-      .where(eq(rawEvents.id, rawEventId));
-    return null;
   }
 
   const payloadOverrides: Partial<QdrantPayload> = {
@@ -436,7 +424,8 @@ async function buildDocChunkPlan(db: Db, data: EmbedJobData): Promise<EmbeddingP
     .where(eq(documentChunks.id, data.documentChunkId))
     .limit(1);
   const hit = rows[0];
-  if (!hit) throw new UnrecoverableError(`document chunk ${data.documentChunkId} not found`);
+  // Re-extraction deletes replaced chunks; the job then withdraws their points.
+  if (!hit) return null;
   if (hit.chunk.teamId !== data.teamId) {
     throw new UnrecoverableError(
       `chunk ${data.documentChunkId} team mismatch (job=${data.teamId}, row=${hit.chunk.teamId})`,
@@ -519,7 +508,8 @@ async function buildMeetingChunkPlan(db: Db, data: EmbedJobData): Promise<Embedd
     .where(eq(meetingTranscriptChunks.id, data.meetingChunkId))
     .limit(1);
   const hit = rows[0];
-  if (!hit) throw new UnrecoverableError(`meeting chunk ${data.meetingChunkId} not found`);
+  // A deleted chunk has nothing to publish; the job withdraws its points.
+  if (!hit) return null;
   if (hit.chunk.teamId !== data.teamId) {
     throw new UnrecoverableError(
       `meeting chunk ${data.meetingChunkId} team mismatch (job=${data.teamId}, row=${hit.chunk.teamId})`,
@@ -544,6 +534,7 @@ async function buildMeetingChunkPlan(db: Db, data: EmbedJobData): Promise<Embedd
       source: 'meeting',
       event_id: hit.chunk.rawEventId,
       visibility: hit.meeting.defaultVisibility,
+      visibility_owner_user_id: hit.meeting.createdByUserId,
       visibility_user_ids: hit.meeting.visibilityUserIds,
       meeting_id: hit.meeting.id,
       meeting_chunk_id: hit.chunk.id,
@@ -590,6 +581,7 @@ async function buildCalendarEventPlan(db: Db, data: EmbedJobData): Promise<Embed
       source: 'calendar',
       event_id: row.startAtRawEventId ?? row.scheduledRawEventId,
       visibility: row.visibility,
+      visibility_owner_user_id: row.createdByUserId,
       visibility_user_ids: row.visibilityUserIds,
     },
   };

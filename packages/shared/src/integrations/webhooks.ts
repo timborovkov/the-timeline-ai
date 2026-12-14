@@ -29,6 +29,28 @@ export function webhookDeliveryDedupKey(
   return `${provider}:body:${sha256Hex(body)}`;
 }
 
+/**
+ * Whether a delivery with this dedup key is already persisted. A provider
+ * redelivery of it adds no new work, so callers need not charge it quota.
+ */
+export async function webhookDeliveryRecorded(
+  db: Db,
+  provider: NativeProviderId,
+  dedupKey: string,
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: integrationWebhookDeliveries.id })
+    .from(integrationWebhookDeliveries)
+    .where(
+      and(
+        eq(integrationWebhookDeliveries.provider, provider),
+        eq(integrationWebhookDeliveries.dedupKey, dedupKey),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
 export interface WebhookDeliveryTargetInput {
   teamId: string;
   integrationId: string;

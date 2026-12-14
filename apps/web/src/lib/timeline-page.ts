@@ -83,6 +83,8 @@ interface CollectTimelinePageOptions {
   fetchEventsForMoment?: (momentId: string) => Promise<TimelineEvent[]>;
   cursorForEvent?: (event: TimelineEvent) => string;
   hydrateImpact: (eventIds: string[]) => Promise<Record<string, ImpactItem[]>>;
+  /** Provider-metadata diagnostics rebuild every scanned moment; opt in for debug views. */
+  includeProviderMetadataDiagnostics?: boolean;
 }
 
 interface SerializableTimelineEvent {
@@ -215,6 +217,7 @@ export async function collectTimelinePage({
   fetchEventsForMoment,
   cursorForEvent,
   hydrateImpact,
+  includeProviderMetadataDiagnostics = false,
 }: CollectTimelinePageOptions): Promise<TimelinePageData> {
   const hasImpactFilter = Array.isArray(impact) ? impact.length > 0 : Boolean(impact);
   if (!hasImpactFilter) {
@@ -233,6 +236,7 @@ export async function collectTimelinePage({
         fetchEventsForMoment,
         cursorForEvent,
         hydrateImpact,
+        includeProviderMetadataDiagnostics,
       });
       return page;
     }
@@ -250,7 +254,10 @@ export async function collectTimelinePage({
         returnedMomentCount: null,
         maxScanPagesReached: false,
         boundaryCursorAdjusted: false,
-        providerMetadata: summarizeProviderMetadataDiagnostics(items, timezone),
+        providerMetadata: summarizeProviderMetadataDiagnostics(
+          includeProviderMetadataDiagnostics ? items : [],
+          timezone,
+        ),
       },
     };
   }
@@ -335,7 +342,10 @@ export async function collectTimelinePage({
       returnedMomentCount: matchingMoments.length,
       maxScanPagesReached,
       boundaryCursorAdjusted: false,
-      providerMetadata: summarizeProviderMetadataDiagnostics([...scannedEvents.values()], timezone),
+      providerMetadata: summarizeProviderMetadataDiagnostics(
+        includeProviderMetadataDiagnostics ? [...scannedEvents.values()] : [],
+        timezone,
+      ),
     },
   };
 }
@@ -354,6 +364,7 @@ async function collectMomentBackedPage({
   fetchEventsForMoment,
   cursorForEvent = timelineCursorForEvent,
   hydrateImpact,
+  includeProviderMetadataDiagnostics,
 }: Required<
   Pick<
     CollectTimelinePageOptions,
@@ -370,6 +381,7 @@ async function collectMomentBackedPage({
     | 'fetchRelatedEventsForFocus'
     | 'fetchEventsForMoment'
     | 'cursorForEvent'
+    | 'includeProviderMetadataDiagnostics'
   >): Promise<TimelinePageData> {
   const scannedEvents = new Map<string, TimelineEvent>();
   let scanCursor = cursor ?? null;
@@ -434,7 +446,10 @@ async function collectMomentBackedPage({
       returnedMomentCount: Math.min(moments.length, limit),
       maxScanPagesReached,
       boundaryCursorAdjusted,
-      providerMetadata: summarizeProviderMetadataDiagnostics([...scannedEvents.values()], timezone),
+      providerMetadata: summarizeProviderMetadataDiagnostics(
+        includeProviderMetadataDiagnostics ? [...scannedEvents.values()] : [],
+        timezone,
+      ),
     },
   };
 }

@@ -178,7 +178,7 @@ After `OPENROUTER_API_KEY`, `REDIS_URL`, and `QDRANT_URL` are set, with the dock
 
 5.  Use global search on `/app/search` and query `licensing discussion with Apple`. The events above rank in the top results even though one does not contain the word "licensing".
 
-6.  Mark a note as `private` in the capture form before posting. The embed worker stamps `embedding_skipped_reason=visibility=private` on `source_metadata` and writes nothing to Qdrant. Teammates running the same query do not see the private row in their search results — the Qdrant wrapper's filter and `withTeam`'s second-line check both drop it.
+6.  Mark a note as `private` in the capture form before posting. The embed worker writes it to Qdrant with its audience in the payload. You find it with the same query; teammates, including owners and admins, do not, because the Qdrant wrapper's viewer filter and `withTeam`'s PostgreSQL check both drop it. Private items written before viewer-scoped embedding carry `embedding_skipped_reason` and stay unindexed until re-embedded.
 
 Without `OPENROUTER_API_KEY` or `QDRANT_URL`, global search uses scoped keyword
 matching for Timeline and Documents and reports that coverage. Notes still

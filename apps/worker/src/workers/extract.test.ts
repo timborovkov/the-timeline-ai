@@ -536,6 +536,8 @@ describe('processExtractJob', () => {
     const upsertVector = vi.fn().mockResolvedValue(undefined);
     const deletePointsForSource = vi.fn().mockResolvedValue(undefined);
     const deletePointsForSourceFromChunk = vi.fn().mockResolvedValue(undefined);
+    // Every point this run wrote is still stored when the worker checks.
+    const pointsExist = (ids: string[]) => Promise.resolve(new Set(ids));
     for (const job of embedJobs) {
       const embedJob = job.factId
         ? {
@@ -550,7 +552,13 @@ describe('processExtractJob', () => {
           ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
         embed: vi.fn().mockResolvedValue({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed' }),
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist,
+            }) as never,
         ),
       });
     }

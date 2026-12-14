@@ -63,17 +63,25 @@ export function VirtualList<T>({
       );
     };
     const observer = new ResizeObserver(measureOffset);
-    // Changes in preceding groups or dialog controls move this list without
-    // resizing the scrollport. Observe their layout boxes as well.
-    for (let ancestor: Element | null = list; ancestor; ancestor = ancestor.parentElement) {
-      observer.observe(ancestor);
-      if (ancestor.parentElement) {
-        for (const sibling of ancestor.parentElement.children) observer.observe(sibling);
-      }
-      if (ancestor === scrollElement) break;
+    // Content inserted before the list later (a selection bar, a banner) is
+    // not a resize target yet. Watch each ancestor's direct children only, so
+    // rows rendered inside the list never trigger this.
+    const structure = new MutationObserver(() => {
+      observer.disconnect();
+      observePrecedingContent(observer, list, scrollElement);
+      measureOffset();
+    });
+    for (
+      let node: Element | null = list.parentElement;
+      node;
+      node = node === scrollElement ? null : node.parentElement
+    ) {
+      structure.observe(node, { childList: true });
     }
+    observePrecedingContent(observer, list, scrollElement);
     measureOffset();
     return () => {
+      structure.disconnect();
       observer.disconnect();
     };
   }, [getScrollElement, offsetWithinScrollElement]);
@@ -210,6 +218,26 @@ export function VirtualList<T>({
       </div>
     </div>
   );
+}
+
+// Only content before the list can move its top edge. The list and its
+// ancestors grow on every row measurement while scrolling, so observing them
+// would force a layout read per scroll frame.
+function observePrecedingContent(
+  observer: ResizeObserver,
+  list: Element,
+  scrollElement: Element,
+): void {
+  observer.observe(scrollElement);
+  for (let node: Element | null = list; node && node !== scrollElement; node = node.parentElement) {
+    for (
+      let sibling = node.previousElementSibling;
+      sibling;
+      sibling = sibling.previousElementSibling
+    ) {
+      observer.observe(sibling);
+    }
+  }
 }
 
 function groupVirtualRows(rows: VirtualItem[], headerIndexes: Set<number>): VirtualItem[][] {

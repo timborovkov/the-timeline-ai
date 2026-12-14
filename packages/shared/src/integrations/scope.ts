@@ -107,6 +107,7 @@ import type { CreateObjectInput } from '#src/objects/index.js';
 import { activeWorkspaceCondition } from '#src/platform-admin/runtime.js';
 import { getDocumentsBucket, getS3Client } from '#src/s3/client.js';
 import { deleteObject } from '#src/s3/objects.js';
+import { invalidateTimelineSourceFacets } from '#src/timeline/read-scope.js';
 import { rawEventVisibleToUser, validateVisibilityUserIds } from '#src/visibility.js';
 
 // Phase 11 — Team-scoped integration helpers. Every read/write goes
@@ -976,6 +977,9 @@ export function createIntegrationScope(deps: {
         .returning();
       const row = rows[0];
       if (!row) throw new Error('Failed to create integration');
+      // A reconnect can change the connector, and with it who sees a
+      // restricted integration in source facets.
+      await invalidateTimelineSourceFacets(tx, teamId);
       await tx.insert(auditLog).values({
         teamId,
         actorUserId: userId,
@@ -1062,6 +1066,8 @@ export function createIntegrationScope(deps: {
       if (!rows[0]) throw new Error('Integration not found');
       if (visibilityDefault !== 'team')
         await pauseUnavailableImports(tx, teamId, rows[0].provider, rows[0].externalAccountId);
+      // Source facets label repositories by integration audience.
+      await invalidateTimelineSourceFacets(tx, teamId);
     });
   }
 
@@ -2031,6 +2037,8 @@ export function createIntegrationScope(deps: {
         .returning();
       const integration = integrationRows[0];
       if (!integration) throw new Error('Failed to activate sources');
+      // Activation can replace the connector of a restricted integration.
+      await invalidateTimelineSourceFacets(tx, teamId);
       let historyExpanded = false;
       if (supportsTeamHistory(connection.provider) && shares.length > 0) {
         const [state] = await tx

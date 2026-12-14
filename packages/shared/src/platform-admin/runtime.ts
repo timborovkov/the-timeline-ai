@@ -82,29 +82,56 @@ export function isInactiveWorkspaceError(error: unknown): boolean {
 }
 
 export async function assertActivePrincipal(db: Db, teamId: string, userId?: string) {
-  const [team] = await db
+  // One round trip: a team-scoped page admits every operation, and a
+  // single-connection transaction should not wait on three sequential reads.
+  const [principal] = await db
     .select({
       disabledAt: teams.disabledAt,
       deleting: teams.deletionStartedAt,
       deletedAt: teams.deletedAt,
+      securityState: teamBillingAccounts.securityState,
+      suspendedAt: users.suspendedAt,
     })
     .from(teams)
-    .where(eq(teams.id, teamId));
-  if (!team || team.disabledAt || team.deleting || team.deletedAt)
+    .leftJoin(teamBillingAccounts, eq(teamBillingAccounts.teamId, teams.id))
+    .leftJoin(users, userId ? eq(users.id, userId) : sql`false`)
+    .where(eq(teams.id, teamId))
+    .limit(1);
+  if (!principal || principal.disabledAt || principal.deleting || principal.deletedAt)
     throw new InactiveWorkspaceError('Workspace is suspended (disabled)');
-  const [account] = await db
-    .select({ state: teamBillingAccounts.securityState })
-    .from(teamBillingAccounts)
-    .where(eq(teamBillingAccounts.teamId, teamId));
-  if (isInactiveWorkspaceSecurityState(account?.state))
+  if (isInactiveWorkspaceSecurityState(principal.securityState))
     throw new InactiveWorkspaceError('Workspace is suspended');
-  if (userId) {
-    const [user] = await db
-      .select({ suspendedAt: users.suspendedAt })
-      .from(users)
-      .where(eq(users.id, userId));
-    if (user?.suspendedAt) throw new PlatformAccessError('Account is suspended');
-  }
+  if (userId && principal.suspendedAt) throw new PlatformAccessError('Account is suspended');
+}
+
+// A withTeam scope admits every top-level operation. Within one short window,
+// reuse that scope's principal-status lookup instead of repeating it for each
+// call a page makes. Only handles registered by withTeam opt in; failures are
+// never cached; operator checks, read-only gating and audit stay per operation.
+const PRINCIPAL_ADMISSION_REUSE_MS = 2_000;
+const reusableAdmissionHandles = new WeakSet();
+const reusedAdmissions = new WeakMap<
+  object,
+  { key: string; startedAt: number; admission: Promise<void> }
+>();
+
+export function reuseScopedAdmission(db: Db): void {
+  reusableAdmissionHandles.add(db);
+}
+
+function admitPrincipal(db: Db, teamId: string, userId: string): Promise<void> {
+  if (!reusableAdmissionHandles.has(db)) return assertActivePrincipal(db, teamId, userId);
+  const key = `${teamId}:${userId}`;
+  const now = Date.now();
+  const cached = reusedAdmissions.get(db);
+  if (cached?.key === key && now - cached.startedAt < PRINCIPAL_ADMISSION_REUSE_MS)
+    return cached.admission;
+  const entry = { key, startedAt: now, admission: assertActivePrincipal(db, teamId, userId) };
+  reusedAdmissions.set(db, entry);
+  entry.admission.catch(() => {
+    if (reusedAdmissions.get(db) === entry) reusedAdmissions.delete(db);
+  });
+  return entry.admission;
 }
 export async function guardTeamAccess(db: Db, teamId: string, userId: string, system = false) {
   const context = await operatorContext();
@@ -133,7 +160,7 @@ export async function guardTeamAccess(db: Db, teamId: string, userId: string, sy
   // first scoped ops like withTeam(tx) inside db.transaction still check
   // suspension. Admitted nested calls reuse this store instead of querying
   // again (which deadlocks a single-connection transaction).
-  await assertActivePrincipal(db, teamId, userId);
+  await admitPrincipal(db, teamId, userId);
 }
 const WRAPPED_OPERATOR_METHOD = Symbol('timeline.guardOperatorWrapped');
 const wrappedOperatorScopes = new WeakSet();

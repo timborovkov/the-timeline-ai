@@ -720,8 +720,9 @@ Task details and board cards show the evidence behind a connection. A visible na
 
 Semantic relevance ranks already eligible evidence. It never admits evidence
 into a proposal pack. Proposal ranking averages the current-model vectors
-already stored for visible anchor events, then searches only the directly
-qualified candidate IDs through the team-and-viewer Qdrant filter. Missing
+already stored for team-visible anchor events, then searches only the directly
+qualified candidate IDs through a team-only Qdrant filter, so viewer-scoped
+private vectors never rank shared proposal evidence. Missing
 stored vectors skip this tie-breaker; they never trigger a new embedding or
 model call. Stored-vector lookup follows the anchor raw-event ID across raw,
 integration, and calendar-event point scopes, requests capacity for every

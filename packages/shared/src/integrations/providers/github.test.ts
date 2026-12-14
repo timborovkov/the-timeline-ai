@@ -637,8 +637,57 @@ describe('githubProvider.handleWebhook', () => {
         triggeredBy: 'webhook',
         resourceType: 'github.repo',
         externalId: 'acme/app',
+        surface: 'commits',
         reason: 'github_repo_webhook',
       },
+    ]);
+    const surfaceOf = (result: typeof pullRequestResult) =>
+      normalize(result).syncTasks.map((task) => task.surface);
+    expect(surfaceOf(pullRequestResult)).toEqual(['prs']);
+    expect(surfaceOf(issueResult)).toEqual(['issues']);
+    expect(surfaceOf(reviewResult)).toEqual(['prs']);
+    expect(surfaceOf(releaseResult)).toEqual(['releases']);
+    expect(surfaceOf(workflowResult)).toEqual(['workflow_runs']);
+  });
+
+  it('targets the comment and workflow surfaces and keeps unknown events on the full catch-up', async () => {
+    const integration = { id: 'integration-1', teamId: 'team-1' } as never;
+    const handle = githubProvider.handleWebhook?.bind(githubProvider);
+    if (!handle) throw new Error('no handleWebhook');
+    const surfacesFor = async (payload: Record<string, unknown>) => {
+      const result = await handle({
+        integration,
+        payload: { repository: { full_name: 'acme/app' }, ...payload },
+      });
+      return (Array.isArray(result) ? [] : result.syncTasks).map((task) => ({
+        externalId: task.externalId,
+        surface: task.surface,
+      }));
+    };
+    const comment = {
+      id: 21,
+      body: 'Please add a test',
+      html_url: 'https://github.com/acme/app/pull/7#discussion_r21',
+      created_at: '2026-06-25T10:00:00Z',
+      updated_at: '2026-06-25T10:00:00Z',
+      user: { login: 'reviewer' },
+    };
+
+    await expect(
+      surfacesFor({
+        action: 'created',
+        issue: { id: 8, number: 8, title: 'Bug', state: 'open', updated_at: comment.updated_at },
+        comment,
+      }),
+    ).resolves.toEqual([{ externalId: 'acme/app', surface: 'issue_comments' }]);
+    await expect(
+      surfacesFor({ action: 'created', pull_request: { id: 7, number: 7 }, comment }),
+    ).resolves.toEqual([{ externalId: 'acme/app', surface: 'pr_review_comments' }]);
+    await expect(
+      surfacesFor({ action: 'completed', workflow_job: { id: 31, run_id: 11 } }),
+    ).resolves.toEqual([{ externalId: 'acme/app', surface: 'workflow_runs' }]);
+    await expect(surfacesFor({ action: 'created', starred_at: null })).resolves.toEqual([
+      { externalId: 'acme/app', surface: undefined },
     ]);
   });
 
@@ -3290,6 +3339,50 @@ describe('githubProvider.incrementalSync', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('polls only the pull request surface for a pull request webhook target', async () => {
+    const fetchMock = vi.fn<
+      (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>
+    >((input) => {
+      const base = emptyGithubFetch(input);
+      return Promise.resolve(base ?? jsonResponse([]));
+    });
+    /* Fetch's optional Bun connection hint is irrelevant to this request mock. */ globalThis.fetch =
+      Object.assign(fetchMock, { preconnect: vi.fn() });
+
+    await githubProvider.incrementalSync({
+      integration: {} as never,
+      tokens: installedTestTokens(),
+      selections: [{ kind: 'github.repo', externalId: 'acme/app' }],
+      target: {
+        resourceType: 'github.repo',
+        externalId: 'acme/app',
+        surface: 'prs',
+        reason: 'github_repo_webhook',
+      },
+      ctx: {
+        writeEvents: vi.fn().mockResolvedValue([]),
+        recordAudit: vi.fn().mockResolvedValue(undefined),
+        saveCursor: vi.fn().mockResolvedValue(undefined),
+        loadCursor: vi.fn().mockResolvedValue({}),
+        persistTokens: vi.fn(),
+      },
+    });
+
+    const repoPaths = fetchMock.mock.calls
+      .map(([input]) => {
+        const requestUrl =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        return new URL(requestUrl).pathname;
+      })
+      .filter((path) => path.startsWith('/repos/acme/app/'));
+    expect(repoPaths.some((path) => path.startsWith('/repos/acme/app/pulls'))).toBe(true);
+    expect(
+      repoPaths.filter((path) =>
+        /\/(issues|commits|releases|actions\/runs)(\/|$)|\/pulls\/comments$/u.test(path),
+      ),
+    ).toEqual([]);
   });
 
   it('uses a targeted conversation continuation only for its requested surface', async () => {

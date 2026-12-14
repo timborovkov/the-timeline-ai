@@ -29,8 +29,11 @@ key, include the root message as evidence even when the original root event was
 captured before Slack supplied thread metadata, and keep unthreaded channel
 reviews from absorbing replies from unrelated threads. When a reply arrives for
 an initially unthreaded root, the pending unthreaded channel review for that
-Slack channel is superseded by the thread review, even if the channel review
-anchor has already advanced to a later unthreaded message.
+Slack channel is superseded by the thread review only when that root is the
+channel review's sole unreviewed top-level message; the root then counts as
+reviewed for the channel. A channel review that also covers an unrelated
+top-level message stays pending, and a later top-level message reopens a
+superseded channel review, so a thread never blocks channel proposals.
 
 The first implementation should prioritize proposal quality over retrieval
 enrichment, while keeping the evidence-window helper reusable by retrieval.

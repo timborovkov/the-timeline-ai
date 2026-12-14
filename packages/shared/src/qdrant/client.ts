@@ -13,7 +13,7 @@ import {
 import { withQdrantOperation, type QdrantOperationContext } from '#src/qdrant/operation.js';
 import { buildPointId, type PointScope } from '#src/qdrant/point-id.js';
 import { qdrantRequest, type QdrantRequestKind } from '#src/qdrant/transport.js';
-import { teamVisibilityFilter } from '#src/qdrant/visibility-filter.js';
+import { teamOnlyVisibilityFilter, teamVisibilityFilter } from '#src/qdrant/visibility-filter.js';
 
 /**
  * Payload schema stored alongside every vector. Every field is used by the
@@ -137,6 +137,12 @@ export interface QdrantPayload {
 
 export interface SearchOpts {
   operation?: QdrantOperationContext;
+  /**
+   * Restrict to team-visible vectors regardless of the viewer. Required for
+   * background and team-output callers; private and specific_users vectors
+   * are only for the viewer's own interactive search.
+   */
+  teamVisibleOnly?: boolean;
   from?: Date;
   to?: Date;
   source?: QdrantPayload['source'];
@@ -267,7 +273,15 @@ export interface QdrantClient {
    * paths — Qdrant's `exact: true` count walks the collection.
    */
   countPoints(teamId: string, opts?: { sourceKind?: SourceKind }): Promise<number>;
-  countDistinctSources(teamId: string, opts?: { sourceKind?: SourceKind }): Promise<number>;
+  countDistinctSources(
+    teamId: string,
+    opts?: { sourceKind?: SourceKind; visibility?: EventVisibility },
+  ): Promise<number>;
+  /** Distinct source ids for one team, optionally narrowed to a kind and audience. */
+  listDistinctSourceIds(
+    teamId: string,
+    opts?: { sourceKind?: SourceKind; visibility?: EventVisibility },
+  ): Promise<string[]>;
   /**
    * Exact collection-wide point count (no team filter). Used by operator
    * team discovery before a filtered copy; verify itself counts per team.
@@ -562,7 +576,9 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
     if (!userId) throw new Error('Qdrant search requires userId');
     await ensureCollection();
 
-    const filter = teamVisibilityFilter(teamId, userId);
+    const filter = searchOpts.teamVisibleOnly
+      ? teamOnlyVisibilityFilter(teamId)
+      : teamVisibilityFilter(teamId, userId);
 
     const extraMust: unknown[] = [];
     if (searchOpts.from || searchOpts.to) {
@@ -732,6 +748,8 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
         filter: {
           must: [
             { key: 'team_id', match: { value: teamId } },
+            // Proposal ranking is team output: never read viewer-scoped vectors.
+            { key: 'visibility', match: { value: 'team' } },
             { key: 'embedding_model', match: { value: TIMELINE_MODELS.embedding.id } },
             { key: 'event_id', match: { any: uniqueQueryIds } },
             {
@@ -788,6 +806,7 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
         vectors.reduce((total, vector) => total + (vector[index] ?? 0), 0) / vectors.length,
     );
     return search(teamId, userId, centroid, {
+      teamVisibleOnly: true,
       eventIds: uniqueCandidateIds,
       sourceKind: STORED_EVENT_SOURCE_KINDS,
       limit: uniqueCandidateIds.length * STORED_EVENT_SOURCE_KINDS.length,
@@ -812,9 +831,15 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
   async function deletePoints(ids: string[], opts: DeletePointsOpts = {}): Promise<void> {
     if (ids.length === 0) return;
     await ensureCollection();
-    await request('write', 'POST', `/collections/${encodeURIComponent(collection)}/points/delete`, {
-      points: ids,
-    });
+    // Qdrant acknowledges a delete before applying it unless asked to wait;
+    // a verifying read right after an unapplied delete would still find the points.
+    const wait = opts.verifyDeleted ? '?wait=true' : '';
+    await request(
+      'write',
+      'POST',
+      `/collections/${encodeURIComponent(collection)}/points/delete${wait}`,
+      { points: ids },
+    );
     if (opts.verifyDeleted) {
       // The collection-wide 404 from `request` is treated as OK, which is
       // right for idempotent re-delete but wrong for redaction. Verify
@@ -856,9 +881,13 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
     verifyDeleted?: boolean;
   }): Promise<void> {
     await ensureCollection();
-    await request('write', 'POST', `/collections/${encodeURIComponent(collection)}/points/delete`, {
-      filter: sourceFilter(input),
-    });
+    const wait = input.verifyDeleted ? '?wait=true' : '';
+    await request(
+      'write',
+      'POST',
+      `/collections/${encodeURIComponent(collection)}/points/delete${wait}`,
+      { filter: sourceFilter(input) },
+    );
     if (input.verifyDeleted) {
       const remaining = await scrollPointPayloads(sourceFilter(input), ['source_id'], 1);
       if (remaining.length > 0) {
@@ -1124,13 +1153,21 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
 
   async function countDistinctSources(
     teamId: string,
-    opts: { sourceKind?: SourceKind } = {},
+    opts: { sourceKind?: SourceKind; visibility?: EventVisibility } = {},
   ): Promise<number> {
+    return (await listDistinctSourceIds(teamId, opts)).length;
+  }
+
+  async function listDistinctSourceIds(
+    teamId: string,
+    opts: { sourceKind?: SourceKind; visibility?: EventVisibility } = {},
+  ): Promise<string[]> {
     await ensureCollection();
     const must: unknown[] = [{ key: 'team_id', match: { value: teamId } }];
     if (opts.sourceKind) {
       must.push({ key: 'source_kind', match: { value: opts.sourceKind } });
     }
+    if (opts.visibility) must.push({ key: 'visibility', match: { value: opts.visibility } });
     const payloads = await scrollPointPayloads({ must }, [
       'source_id',
       'event_id',
@@ -1142,8 +1179,13 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
       'document_chunk_id',
       'meeting_chunk_id',
     ]);
-    return new Set(payloads.map((p) => sourceIdFromPayload(p, opts.sourceKind)).filter(Boolean))
-      .size;
+    return [
+      ...new Set(
+        payloads
+          .map((p) => sourceIdFromPayload(p, opts.sourceKind))
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
   }
 
   return {
@@ -1177,6 +1219,8 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
       withQdrantOperation({}, () => countPoints(...args), 'countPoints'),
     countDistinctSources: (...args: Parameters<typeof countDistinctSources>) =>
       withQdrantOperation({}, () => countDistinctSources(...args), 'countDistinctSources'),
+    listDistinctSourceIds: (...args: Parameters<typeof listDistinctSourceIds>) =>
+      withQdrantOperation({}, () => listDistinctSourceIds(...args), 'listDistinctSourceIds'),
     countAllPoints: (...args: Parameters<typeof countAllPoints>) =>
       withQdrantOperation({}, () => countAllPoints(...args), 'countAllPoints'),
     scrollPoints: (...args: Parameters<typeof scrollPoints>) =>

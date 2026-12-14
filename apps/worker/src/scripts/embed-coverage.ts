@@ -12,6 +12,11 @@
  * no source row — can happen briefly between a soft-delete and a deletion
  * sweep, and is not flagged as an error.
  *
+ * Row counts span every audience the worker indexes (team, private,
+ * specific_users). Raw events are also checked per audience from the markers
+ * the worker stamps; any row still carrying the legacy visibility skip marker
+ * fails the audit until reembed has run and the queue has drained.
+ *
  * Caveats:
  *   - raw_event / fact pre-Phase-8 points lack the `source_kind` payload
  *     field. Until those points are re-upserted (run reembed), the count for
@@ -19,9 +24,16 @@
  *     happens. Phase 8 kinds (object, object_note, object_change, entity)
  *     always stamp source_kind, so their counts are reliable.
  *
+ * Calendar events, document chunks and meeting chunks are also compared per
+ * audience against Qdrant sources with zero tolerance: any audience whose
+ * indexed ids differ from its rows fails.
+ * Pass --collection to audit a replacement collection before cutover, or a
+ * previous collection before rolling back to it.
+ *
  * Usage:
  *   bun run --filter @timeline/worker embed-coverage -- --team=<uuid> \
  *     [--threshold=0.01]   # default 1%
+ *     [--collection=<name>]   # default QDRANT_COLLECTION
  */
 import {
   calendarEvents,
@@ -37,30 +49,47 @@ import {
   objectNotes as objectNotesTable,
   rawEvents,
 } from '@timeline/db';
-import { qdrant } from '@timeline/shared';
+import { qdrant, queue as queues } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
-import { and, count, eq, isNotNull, isNull, not, or, sql } from 'drizzle-orm';
+import { closeAllRedisConnections, getRedisConnection } from '@timeline/shared/redis';
+import { and, count, eq, isNotNull, isNull, ne, not, or, sql } from 'drizzle-orm';
+
+import {
+  audienceSourceDrift,
+  hasEmbeddableText,
+  rawEventAudienceCoverage,
+  rebuildJobStatus,
+} from '#src/scripts/reembed-pages.js';
 
 interface Args {
   teamId: string;
   threshold: number;
+  collection?: string;
 }
 
 function parseArgs(): Args {
   let teamId: string | undefined;
   let threshold = 0.01;
+  let collection: string | undefined;
   for (const arg of process.argv.slice(2)) {
     if (arg.startsWith('--team=')) teamId = arg.slice('--team='.length);
-    else if (arg.startsWith('--threshold=')) {
+    else if (arg === '--collection' || arg.startsWith('--collection=')) {
+      // An unset shell variable must not silently audit the active collection.
+      collection = arg.slice('--collection='.length).trim();
+      if (!collection) {
+        console.error('embed-coverage: --collection needs a collection name');
+        process.exit(2);
+      }
+    } else if (arg.startsWith('--threshold=')) {
       const v = Number.parseFloat(arg.slice('--threshold='.length));
       if (Number.isFinite(v) && v >= 0) threshold = v;
     }
   }
   if (!teamId || !UUID_RE.test(teamId)) {
-    console.error('Usage: embed-coverage --team=<uuid> [--threshold=0.01]');
+    console.error('Usage: embed-coverage --team=<uuid> [--threshold=0.01] [--collection=<name>]');
     process.exit(2);
   }
-  return { teamId, threshold };
+  return collection ? { teamId, threshold, collection } : { teamId, threshold };
 }
 
 interface KindReport {
@@ -71,6 +100,9 @@ interface KindReport {
 
 async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, number>> {
   const db = getDb();
+  // Rows awaiting accepted-source admission are intentionally unindexed and
+  // `reembed` skips them too, so counting them would report permanent drift.
+  const billingAdmitted = sql`COALESCE(${rawEvents.sourceMetadata} ->> 'billing_enrichment_deferred', '') <> 'true'`;
   // entities backs both `object` and `entity` source kinds — same row, two
   // point types. One query feeds both counts.
   const [
@@ -87,18 +119,20 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
     db
       .select({ n: count() })
       .from(rawEvents)
+      // Integration rows are indexed as `integration_event`, counted below.
       .where(
         and(
           eq(rawEvents.teamId, teamId),
-          eq(rawEvents.visibility, 'team'),
-          isNotNull(rawEvents.contentText),
+          hasEmbeddableText(rawEvents.contentText),
+          ne(rawEvents.source, 'integration'),
+          billingAdmitted,
         ),
       ),
     db
       .select({ n: count() })
       .from(factsTable)
       .innerJoin(rawEvents, eq(factsTable.rawEventId, rawEvents.id))
-      .where(and(eq(factsTable.teamId, teamId), eq(rawEvents.visibility, 'team'))),
+      .where(eq(factsTable.teamId, teamId)),
     db
       .select({ n: count() })
       .from(entitiesTable)
@@ -124,10 +158,9 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
         ),
       ),
     // Phase 9 doc_chunk: chunks whose parent document is active (not
-    // soft-deleted), team-visible, and non-empty after trimming. Mirrors
-    // buildDocChunkPlan's skip rules — soft-deleted/private docs and empty
-    // chunks are intentionally not in Qdrant, so excluding them from the
-    // row count keeps drift honest.
+    // soft-deleted) and non-empty after trimming, in every audience. Mirrors
+    // documentChunkEmbeddable — soft-deleted docs and empty chunks are
+    // intentionally not in Qdrant, so excluding them keeps drift honest.
     db
       .select({ n: count() })
       .from(documentChunks)
@@ -136,12 +169,10 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
         and(
           eq(documentChunks.teamId, teamId),
           isNull(documents.deletedAt),
-          eq(documents.visibility, 'team'),
-          sql`length(trim(${documentChunks.text})) > 0`,
+          hasEmbeddableText(documentChunks.text),
         ),
       ),
-    // Phase 10 meeting_chunk: chunks whose parent meeting is team-visibility
-    // and whose text is non-empty after trimming.
+    // Phase 10 meeting_chunk: non-empty chunks in every meeting audience.
     db
       .select({ n: count() })
       .from(meetingTranscriptChunks)
@@ -149,37 +180,27 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
       .where(
         and(
           eq(meetingTranscriptChunks.teamId, teamId),
-          eq(meetingsTable.defaultVisibility, 'team'),
-          sql`length(trim(${meetingTranscriptChunks.text})) > 0`,
+          hasEmbeddableText(meetingTranscriptChunks.text),
         ),
       ),
-    // Phase 11 integration_event: subset of raw_events whose source is
-    // 'integration'. These also count under raw_event above, but Qdrant
-    // indexes them as source_kind='integration_event' so we track drift
-    // for that kind separately.
+    // Phase 11 integration_event: raw_events whose source is 'integration',
+    // which Qdrant indexes as source_kind='integration_event'.
     db
       .select({ n: count() })
       .from(rawEvents)
       .where(
         and(
           eq(rawEvents.teamId, teamId),
-          eq(rawEvents.visibility, 'team'),
-          isNotNull(rawEvents.contentText),
+          hasEmbeddableText(rawEvents.contentText),
           eq(rawEvents.source, 'integration'),
+          billingAdmitted,
         ),
       ),
-    // Phase 11 calendar_event: only active, team-visible calendar events
-    // are embedded by buildCalendarEventPlan.
+    // Phase 11 calendar_event: active calendar events in every audience.
     db
       .select({ n: count() })
       .from(calendarEvents)
-      .where(
-        and(
-          eq(calendarEvents.teamId, teamId),
-          isNull(calendarEvents.deletedAt),
-          eq(calendarEvents.visibility, 'team'),
-        ),
-      ),
+      .where(and(eq(calendarEvents.teamId, teamId), isNull(calendarEvents.deletedAt))),
   ]);
 
   const entityCount = entityRows[0]?.n ?? 0;
@@ -199,10 +220,15 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
 
 async function main(): Promise<void> {
   const args = parseArgs();
-  console.log(`[embed-coverage] team=${args.teamId} threshold=${args.threshold}`);
+  console.log(
+    `[embed-coverage] team=${args.teamId} threshold=${args.threshold} collection=${args.collection ?? '(active)'}`,
+  );
 
   const rowCounts = await countTeamRows(args.teamId);
-  const client = qdrant.getQdrantClient();
+  // A named collection must already exist: auditing must never create one.
+  const client = args.collection
+    ? qdrant.getQdrantClient({ collection: args.collection, requireExisting: true })
+    : qdrant.getQdrantClient();
   const kinds: qdrant.SourceKind[] = [
     'raw_event',
     'fact',
@@ -236,15 +262,80 @@ async function main(): Promise<void> {
   }
 
   console.log('');
+  console.log('source audience                    rows     sources   missing   surplus');
+  for (const d of await audienceSourceDrift(getDb(), client, args.teamId)) {
+    console.log(
+      `${d.failed ? '⚠' : ' '} ${`${d.kind}/${d.audience}`.padEnd(30)} ${String(d.rows).padStart(7)}   ${String(d.sources).padStart(9)}   ${String(d.missing).padStart(7)}   ${String(d.surplus).padStart(7)}`,
+    );
+    if (d.failed) exitCode = 1;
+  }
+
+  // Qdrant source counts above span every audience, so a private gap can hide
+  // behind team rows. Raw events carry worker markers; check them per audience.
+  const audiences = await rawEventAudienceCoverage(getDb(), args.teamId);
+  if (args.collection) {
+    const queue = queues.getEmbedQueue();
+    const rebuild = await rebuildJobStatus(
+      queue,
+      getRedisConnection('request'),
+      args.teamId,
+      args.collection,
+    );
+    await queue.close();
+    console.log('');
+    console.log(
+      `rebuild jobs for ${args.collection}: unfinished=${rebuild.unfinished} incomplete=${rebuild.incomplete}`,
+    );
+    for (const example of rebuild.examples) console.log(`  incomplete source ${example}`);
+    if (!rebuild.passes) exitCode = 1;
+    // The markers describe the active collection; a shadow rebuild does not
+    // stamp them. Count the named collection's raw-event sources instead.
+    console.log('');
+    console.log('raw_event audience   eligible     sources    missing');
+    for (const a of audiences) {
+      let sources = 0;
+      for (const sourceKind of ['raw_event', 'integration_event'] as const) {
+        sources += await client.countDistinctSources(args.teamId, {
+          sourceKind,
+          visibility: a.audience,
+        });
+      }
+      const missing = Math.max(0, a.eligible - sources);
+      const failed = missing > 0 && missing / Math.max(1, a.eligible) > args.threshold;
+      console.log(
+        `${failed ? '⚠' : ' '} ${a.audience.padEnd(18)} ${String(a.eligible).padStart(9)}   ${String(sources).padStart(9)}   ${String(missing).padStart(8)}`,
+      );
+      if (failed) exitCode = 1;
+    }
+    return finish(args, exitCode);
+  }
+  console.log('');
+  console.log('raw_event audience   eligible    embedded    pending   legacy-skip   failed');
+  for (const a of audiences) {
+    // Pending is informational: rows queued now, or indexed before the worker
+    // stamped `embedded_at`, have no marker yet.
+    const pending = a.eligible - a.embedded;
+    const flagged = a.legacySkipped > 0 || a.failed > 0;
+    console.log(
+      `${flagged ? '⚠' : ' '} ${a.audience.padEnd(18)} ${String(a.eligible).padStart(9)}   ${String(a.embedded).padStart(9)}   ${String(pending).padStart(7)}   ${String(a.legacySkipped).padStart(11)}   ${String(a.failed).padStart(6)}`,
+    );
+    if (flagged) exitCode = 1;
+  }
+  return finish(args, exitCode);
+}
+
+async function finish(args: Args, exitCode: number): Promise<void> {
+  console.log('');
   if (exitCode !== 0) {
     console.log(
-      `[embed-coverage] drift exceeded threshold. Run: bun run --filter @timeline/worker reembed -- --team=${args.teamId}`,
+      `[embed-coverage] drift exceeded threshold. Run: bun run --filter @timeline/worker reembed -- --team=${args.teamId}${args.collection ? ` --target-collection=${args.collection}` : ''}`,
     );
   } else {
     console.log('[embed-coverage] coverage within threshold');
   }
 
   await closeDb();
+  await closeAllRedisConnections();
   process.exit(exitCode);
 }
 

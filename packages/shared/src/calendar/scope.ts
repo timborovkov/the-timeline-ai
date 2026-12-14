@@ -56,7 +56,7 @@ import { validateVisibilityUserIds } from '#src/visibility.js';
 type CalendarEventSource = 'internal' | 'google' | 'caldav';
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type DbOrTx = Db | DbTx;
-type CalendarQdrantAction = 'embed' | 'delete' | null;
+type CalendarQdrantAction = 'embed' | 'replace' | null;
 
 export interface CalendarLinkedObjectRow {
   calendarEventId: string;
@@ -361,10 +361,12 @@ function mergeMetadata(
 async function deleteCalendarEventPoints(teamId: string, eventId: string): Promise<void> {
   try {
     await deleteSourcePoints(teamId, [{ scope: 'calendar_event', sourceId: eventId }]);
-  } catch {
+  } catch (err) {
     // Calendar deletion should not fail just because semantic search cleanup
-    // is temporarily unavailable. The embed coverage/reembed scripts can
-    // reconcile stale points later.
+    // is temporarily unavailable. An embed job for a deleted event removes its
+    // points, so queue one to retry the cleanup.
+    log.warn({ err, teamId, eventId }, 'calendar point cleanup failed; queueing retry');
+    await enqueueCalendarEventEmbedding(teamId, eventId);
   }
 }
 
@@ -836,11 +838,11 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
         return { created: redactIfNeeded(updated), materializedIds };
       });
 
-      if (created.visibility === 'team') {
-        await runOrDeferPostCommit(() =>
-          enqueueCalendarEventEmbeddings(teamId, [created.id, ...materializedIds]),
-        );
-      }
+      // Every audience is embedded; the payload carries visibility and search
+      // filters by viewer.
+      await runOrDeferPostCommit(() =>
+        enqueueCalendarEventEmbeddings(teamId, [created.id, ...materializedIds]),
+      );
 
       return created;
     },
@@ -1166,7 +1168,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
               'rrule',
               'recurrenceEditMode',
             ] as (keyof UpdateCalendarEventInput)[],
-            qdrantAction: hydrated.visibility === 'team' ? ('embed' as const) : null,
+            qdrantAction: 'embed' as const,
             deletedOccurrenceIds,
             materializedIds,
           };
@@ -1465,11 +1467,11 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
         );
 
         let qdrantAction: CalendarQdrantAction = null;
-        // If the event is still team-visible, re-embed with updated content.
-        // If it went non-team, delete the old Qdrant point so stale content
-        // doesn't surface in semantic search.
+        // Re-embed with updated content and audience. A non-team audience
+        // drops the old points first so a broader payload cannot outlive the
+        // change while the embed job is queued.
         if (hasEmbeddingChange) {
-          qdrantAction = newVis === 'team' ? 'embed' : 'delete';
+          qdrantAction = newVis === 'team' ? 'embed' : 'replace';
         }
 
         const rematerialized =
@@ -1506,19 +1508,18 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
       const cancelledProposalEventIds =
         'cancelledProposalEventIds' in result ? (result.cancelledProposalEventIds ?? []) : [];
       await runOrDeferPostCommit(async () => {
-        if (result.qdrantAction === 'embed') {
-          await enqueueCalendarEventEmbeddings(teamId, [result.event.id, ...materializedIds]);
-        } else if (result.qdrantAction === 'delete') {
+        if (result.qdrantAction === 'replace') {
           await deleteCalendarEventPointsForIds(teamId, [result.event.id, ...materializedIds]);
+        }
+        if (result.qdrantAction === 'embed' || result.qdrantAction === 'replace') {
+          await enqueueCalendarEventEmbeddings(teamId, [result.event.id, ...materializedIds]);
         }
         if (deletedOccurrenceIds.length > 0) {
           await deleteCalendarEventPointsForIds(teamId, deletedOccurrenceIds);
         }
         if (rematerialized) {
           await deleteCalendarEventPointsForIds(teamId, rematerialized.deletedIds);
-          if (result.event.visibility === 'team') {
-            await enqueueCalendarEventEmbeddings(teamId, rematerialized.materializedIds);
-          }
+          await enqueueCalendarEventEmbeddings(teamId, rematerialized.materializedIds);
         }
         if (cancelledProposalEventIds.length > 0) {
           await Promise.all(
@@ -1921,22 +1922,15 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
       opts: Omit<MaterializeRecurringEventsInput, 'parentId'> = {},
     ): Promise<string[]> {
       await ensureMember();
-      const [parent] = await db
-        .select({ visibility: calendarEvents.visibility })
-        .from(calendarEvents)
-        .where(and(eq(calendarEvents.id, id), eq(calendarEvents.teamId, teamId)))
-        .limit(1);
       const ids = await db.transaction((tx) => materializeParentById(tx, id, opts));
-      if (parent?.visibility === 'team') {
-        await enqueueCalendarEventEmbeddings(teamId, ids);
-      }
+      await enqueueCalendarEventEmbeddings(teamId, ids);
       return ids;
     },
 
     async materializeRecurringEvents(opts: MaterializeRecurringEventsInput = {}): Promise<number> {
       await ensureMember();
       let count = 0;
-      const teamVisibleIds: string[] = [];
+      const materializedIds: string[] = [];
       let lastParentId: string | null = null;
 
       for (;;) {
@@ -1967,7 +1961,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
               continue;
             const ids = await materializeParent(tx, parent as CalendarEventRow, opts);
             count += ids.length;
-            if (parent.visibility === 'team') teamVisibleIds.push(...ids);
+            materializedIds.push(...ids);
           }
         });
 
@@ -1976,7 +1970,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
         if (!lastParentId) break;
       }
 
-      await enqueueCalendarEventEmbeddings(teamId, teamVisibleIds);
+      await enqueueCalendarEventEmbeddings(teamId, materializedIds);
       return count;
     },
 

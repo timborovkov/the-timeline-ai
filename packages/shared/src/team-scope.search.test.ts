@@ -189,6 +189,12 @@ describe('withTeam timeline semantic search', () => {
     expect(await scope.pins.isPinnedMany([ref])).toEqual({
       [`timeline_moment:${current.id}`]: true,
     });
+    const legacyRef = { kind: 'timeline_moment' as const, key: legacy };
+    expect(await scope.pins.isPinned(legacyRef)).toBe(true);
+    expect(await scope.pins.isPinnedMany([legacyRef, ref])).toEqual({
+      [`timeline_moment:${legacy}`]: true,
+      [`timeline_moment:${current.id}`]: true,
+    });
     await scope.pins.pin(ref);
     expect((await scope.pins.list()).items).toHaveLength(1);
     expect(await scope.pins.unpin(ref)).toBe(true);
@@ -247,6 +253,152 @@ describe('withTeam timeline semantic search', () => {
     expect(await scope.pins.isPinned(currentRef)).toBe(true);
     expect(await scope.pins.unpin(currentRef)).toBe(true);
     expect((await scope.pins.list()).items).toHaveLength(0);
+  });
+
+  it('answers pin checks without reading events when nothing on the page is pinned', async () => {
+    for (const [id, run, time] of [
+      [TEAM_EVENT, 'run-a', '2026-06-27T18:00:00Z'],
+      [RELATED_EVENT, 'run-b', '2026-06-27T18:05:00Z'],
+    ]) {
+      await pg.query(
+        `UPDATE raw_events SET source='integration', content_text='Workflow CI succeeded', occurred_at=$2, source_metadata=$3::jsonb WHERE id=$1`,
+        [
+          id,
+          time,
+          JSON.stringify({
+            provider: 'github',
+            external_object_id: run,
+            github: { type: 'workflow_run', repo: 'fixture/repo', workflow_name: 'CI' },
+          }),
+        ],
+      );
+    }
+    const scope = scopeFor(OWNER);
+    const refs = buildTimelineMoments(
+      await scope.timeline.getEventsByIds([TEAM_EVENT, RELATED_EVENT]),
+      new Map(),
+    ).map((moment) => ({ kind: 'timeline_moment' as const, key: moment.id }));
+    const [first, second] = refs;
+    if (!first || !second || refs.length !== 2) throw new Error('Expected two workflow moments');
+    const query = vi.spyOn(pg, 'query');
+    const rawEventReads = () =>
+      query.mock.calls.filter(([text]) => text.includes('"raw_events"')).length;
+    try {
+      expect(await scope.pins.isPinnedMany([])).toEqual({});
+      expect(await scope.pins.isPinnedMany(refs)).toEqual({
+        [`timeline_moment:${first.key}`]: false,
+        [`timeline_moment:${second.key}`]: false,
+      });
+      await pg.query(
+        `INSERT INTO user_pins (team_id,user_id,target_kind,target_key,sort_key) VALUES ($1,$2,'object',$3,0)`,
+        [TEAM_A, OWNER, ENTITY_ID],
+      );
+      expect(await scope.pins.isPinnedMany(refs)).toEqual({
+        [`timeline_moment:${first.key}`]: false,
+        [`timeline_moment:${second.key}`]: false,
+      });
+      expect(rawEventReads()).toBe(0);
+    } finally {
+      query.mockRestore();
+    }
+    await scope.pins.pin(second);
+    expect(await scope.pins.isPinnedMany(refs)).toEqual({
+      [`timeline_moment:${first.key}`]: false,
+      [`timeline_moment:${second.key}`]: true,
+    });
+  });
+
+  it('finds an older legacy workflow pin when newer pinned workflows fill the shared lookup', async () => {
+    await pg.query(
+      `UPDATE raw_events SET source='integration', content_text='Workflow succeeded', occurred_at='2026-06-27T01:00:00Z', source_metadata=$2::jsonb WHERE id=$1`,
+      [
+        TEAM_EVENT,
+        JSON.stringify({
+          provider: 'github',
+          external_object_id: 'run-oldest',
+          github: { type: 'workflow_run', repo: 'fixture/oldest', head_branch: 'main' },
+        }),
+      ],
+    );
+    // Seventeen newer pinned workflows with 300 runs each exceed the shared
+    // lookup's row cap and would crowd the oldest pin's single run out.
+    await pg.query(
+      `INSERT INTO raw_events (team_id, author_user_id, source, content_text, occurred_at, visibility, source_metadata)
+      SELECT $1::uuid, $2::uuid, 'integration', 'Workflow succeeded',
+        '2026-06-27T10:00:00Z'::timestamptz + (n * interval '1 second'), 'team',
+        jsonb_build_object('provider','github','external_object_id','run-' || r || '-' || n,
+          'github', jsonb_build_object('type','workflow_run','repo','fixture/repo-' || r,'head_branch','main'))
+      FROM generate_series(1, 17) r, generate_series(1, 300) n`,
+      [TEAM_A, OWNER],
+    );
+    const scope = scopeFor(OWNER);
+    const current = buildTimelineMoments(
+      await scope.timeline.getEventsByIds([TEAM_EVENT]),
+      new Map(),
+    )[0];
+    const legacy = current?.legacyIds?.find((id) => id.includes('fixture/oldest'));
+    if (!current || !legacy) throw new Error('Expected a legacy workflow moment');
+    const keys = [
+      legacy,
+      ...Array.from(
+        { length: 17 },
+        (_, index) =>
+          `moment:integration:github:workflow_run:fixture/repo-${String(index + 1)}:workflow:main:2026-06-27`,
+      ),
+    ];
+    for (const [index, key] of keys.entries()) {
+      await pg.query(
+        `INSERT INTO user_pins (team_id,user_id,target_kind,target_key,sort_key) VALUES ($1,$2,'timeline_moment',$3,$4)`,
+        [TEAM_A, OWNER, key, index],
+      );
+    }
+    const ref = { kind: 'timeline_moment' as const, key: current.id };
+    // A page at least as large as the pin list resolves through the stored pins.
+    const page = [
+      ref,
+      ...Array.from({ length: 17 }, (_, index) => ({
+        kind: 'timeline_moment' as const,
+        key: `moment:email:unpinned-${String(index)}`,
+      })),
+    ];
+    expect(await scope.pins.isPinned(ref)).toBe(true);
+    expect(await scope.pins.isPinnedMany(page)).toEqual(
+      Object.fromEntries(page.map((item) => [`timeline_moment:${item.key}`, item === ref])),
+    );
+  });
+
+  it('bounds alias lookups by the page when many moments are pinned elsewhere', async () => {
+    await pg.query(
+      `UPDATE raw_events SET source='calendar', content_text='Scheduled: Digest', source_metadata='{"action":"scheduled","calendar_event_id":"calendar-a"}'::jsonb WHERE id=$1`,
+      [TEAM_EVENT],
+    );
+    await pg.query(
+      `INSERT INTO user_pins (team_id,user_id,target_kind,target_key,sort_key)
+      SELECT $1::uuid, $2::uuid, 'timeline_moment', 'moment:calendar:' || key, sort
+      FROM (SELECT 'off-page-' || n AS key, n AS sort FROM generate_series(1, 40) n
+        UNION ALL SELECT 'calendar-a', 0) pins`,
+      [TEAM_A, OWNER],
+    );
+    const scope = scopeFor(OWNER);
+    const current = buildTimelineMoments(
+      await scope.timeline.getEventsByIds([TEAM_EVENT]),
+      new Map(),
+    )[0];
+    if (!current) throw new Error('Expected notice');
+    const ref = { kind: 'timeline_moment' as const, key: current.id };
+    const query = vi.spyOn(pg, 'query');
+    try {
+      expect(await scope.pins.isPinnedMany([ref])).toEqual({
+        [`timeline_moment:${current.id}`]: true,
+      });
+      const rawEventReads = query.mock.calls.filter(([text]) =>
+        text.includes('"raw_events"'),
+      ).length;
+      expect(rawEventReads).toBeLessThan(10);
+    } finally {
+      query.mockRestore();
+    }
+    expect(await scope.pins.isPinned(ref)).toBe(true);
   });
 
   it('finds and preserves a pinned notice beyond unrelated lookup candidates', async () => {
@@ -542,6 +694,22 @@ describe('withTeam timeline semantic search', () => {
         snippet: 'Acme renewal needs pricing by Friday.',
       }),
     ]);
+  });
+
+  it('includes connected-tool integration events in default timeline search', async () => {
+    hits = [
+      hit(RELATED_EVENT, 0.9, { source_kind: 'integration_event', source: 'integration' }),
+      hit(TEAM_EVENT, 0.7),
+    ];
+
+    const results = await scopeFor(MEMBER).timeline.searchEvents({ query: 'Acme PR' });
+
+    expect(qdrantCalls[0]?.opts.sourceKind).toContain('integration_event');
+    expect(results.map((row) => row.eventId)).toEqual([RELATED_EVENT, TEAM_EVENT]);
+    expect(results[0]).toMatchObject({
+      source: 'integration',
+      snippet: 'GitHub PR merged for the Acme pricing proposal.',
+    });
   });
 
   it('uses Postgres hydration as a second visibility filter for private and specific-user hits', async () => {
