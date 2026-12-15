@@ -25,6 +25,7 @@ import { DueDateDisplay } from '@/components/due-date-display';
 import { EmptyState } from '@/components/empty-state';
 import { DiscussionCountBadge } from '@/components/objects/discussion-count-badge';
 import { useObjectListScrollElement } from '@/components/objects/object-list-viewport';
+import { ObjectRowAge } from '@/components/objects/object-row-age';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
 import {
   LiveTaskCategoryBadge,
@@ -46,6 +47,9 @@ import { statusLabel } from '@/lib/status-labels';
 import { EMPTY_FILTER_PARAMS, filterParamsKey } from '@/lib/work-href';
 
 type PinnableObjectRow = objects.ObjectRow & { pinned?: boolean };
+
+const DIRECTORY_OBJECT_TYPES: ReadonlySet<string> = new Set(['person', 'company']);
+const DIRECTORY_DEFAULT_STATUSES: ReadonlySet<string> = new Set(['open', 'active']);
 
 interface Props {
   rows: PinnableObjectRow[];
@@ -391,6 +395,8 @@ type ObjectEditableValue = PinnableObjectRow[ObjectEditableKey];
 interface ObjectFieldOverlay {
   value: ObjectEditableValue;
   pendingValues: ObjectEditableValue[];
+  /** When this view made the edit, shown as the row age until server rows catch up. */
+  editedAt: Date;
 }
 
 function objectFieldLabel(key: ObjectEditableKey): string {
@@ -406,6 +412,55 @@ function sameObjectFieldValue(left: ObjectEditableValue, right: ObjectEditableVa
     );
   }
   return left === right;
+}
+
+type ObjectFieldOverlays = Partial<Record<ObjectEditableKey, ObjectFieldOverlay>>;
+
+function effectiveObjectField(
+  object: PinnableObjectRow,
+  overlay: ObjectFieldOverlay | undefined,
+  key: ObjectEditableKey,
+): ObjectEditableValue {
+  const serverValue = object[key];
+  if (!overlay || sameObjectFieldValue(serverValue, overlay.value)) return serverValue;
+  return overlay.pendingValues.some((value) => sameObjectFieldValue(serverValue, value))
+    ? overlay.value
+    : serverValue;
+}
+
+/** The edit time of an overlay that is still shown in place of the server value. */
+function shownOverlayEditTime(
+  object: PinnableObjectRow,
+  overlay: ObjectFieldOverlay | undefined,
+  key: ObjectEditableKey,
+): Date | null {
+  if (!overlay) return null;
+  return sameObjectFieldValue(effectiveObjectField(object, overlay, key), object[key])
+    ? null
+    : overlay.editedAt;
+}
+
+function latestShownEditTime(
+  object: PinnableObjectRow,
+  overlays: ObjectFieldOverlays,
+): Date | null {
+  let latest: Date | null = null;
+  for (const key of ['status', 'priority', 'dueAt'] as const) {
+    const at = shownOverlayEditTime(object, overlays[key], key);
+    if (at && (!latest || at > latest)) latest = at;
+  }
+  return latest;
+}
+
+/** Row age times, preferring this view's pending edits until server rows catch up. */
+function rowAgeTimes(
+  object: PinnableObjectRow,
+  overlays: ObjectFieldOverlays,
+): Pick<PinnableObjectRow, 'updatedAt' | 'completedAt'> {
+  return {
+    updatedAt: latestShownEditTime(object, overlays) ?? object.updatedAt,
+    completedAt: shownOverlayEditTime(object, overlays.status, 'status') ?? object.completedAt,
+  };
 }
 
 function ObjectCollectionItem({
@@ -426,21 +481,15 @@ function ObjectCollectionItem({
   onToggle: () => void;
 }) {
   const router = useRouter();
-  const [overlays, setOverlays] = useState<Partial<Record<ObjectEditableKey, ObjectFieldOverlay>>>(
-    {},
-  );
+  const [overlays, setOverlays] = useState<ObjectFieldOverlays>({});
   const [saving, setSaving] = useState<ObjectEditableKey | null>(null);
 
   function effectiveValue(key: ObjectEditableKey): ObjectEditableValue {
-    const overlay = overlays[key];
-    const serverValue = object[key];
-    if (!overlay || sameObjectFieldValue(serverValue, overlay.value)) return serverValue;
-    return overlay.pendingValues.some((value) => sameObjectFieldValue(serverValue, value))
-      ? overlay.value
-      : serverValue;
+    return effectiveObjectField(object, overlays[key], key);
   }
 
   const status = displayStatusForType(object.type, String(effectiveValue('status')));
+  const age = rowAgeTimes(object, overlays);
   const priority = effectiveValue('priority') as number | null;
   const dueAt = effectiveValue('dueAt') as Date | null;
 
@@ -453,6 +502,7 @@ function ObjectCollectionItem({
       ...existing,
       [key]: {
         value,
+        editedAt: new Date(),
         pendingValues: [
           ...(previous?.pendingValues ?? []),
           current,
@@ -479,7 +529,7 @@ function ObjectCollectionItem({
         run: async () => {
           setOverlays((existing) => ({
             ...existing,
-            [key]: { value: current, pendingValues: [] },
+            [key]: { value: current, pendingValues: [], editedAt: new Date() },
           }));
           const result = await updateObjectAction({
             id: object.id,
@@ -497,6 +547,10 @@ function ObjectCollectionItem({
   }
 
   const statusOptions = statusOptionsForType(object.type, status);
+  // People and companies have no lifecycle; their default status is noise in the directory.
+  const showStatus = !(
+    DIRECTORY_OBJECT_TYPES.has(object.type) && DIRECTORY_DEFAULT_STATUSES.has(status)
+  );
   const previewParams = new URLSearchParams(returnTo.split('?')[1] ?? '');
   previewParams.set('object', object.id);
   const previewHref = `/app/objects?${previewParams.toString()}`;
@@ -525,7 +579,7 @@ function ObjectCollectionItem({
           <Link
             href={previewHref}
             scroll={false}
-            className="block whitespace-normal [overflow-wrap:anywhere] hover:underline"
+            className="whitespace-normal [overflow-wrap:anywhere] hover:underline"
           >
             {displayText(object.canonicalName)}
           </Link>
@@ -554,37 +608,17 @@ function ObjectCollectionItem({
                 </EditableMetadata.Editor>
               </EditableMetadata>
             ) : null}
-            <EditableMetadata
-              label={`Status for ${displayText(object.canonicalName)}`}
-              pending={saving === 'status'}
-            >
-              <EditableMetadata.Value>
-                <CollectionStatus
-                  value={status}
-                  label={statusLabel(status)}
-                  tone={statusTone(status)}
-                />
-              </EditableMetadata.Value>
-              <EditableMetadata.Editor>
-                <select
-                  aria-label="Status"
-                  value={status}
-                  onChange={(event) => {
-                    save('status', event.currentTarget.value);
-                  }}
-                  className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
-                >
-                  {statusOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {statusLabel(option)}
-                    </option>
-                  ))}
-                  {!statusOptions.includes(status) ? (
-                    <option value={status}>{statusLabel(status)}</option>
-                  ) : null}
-                </select>
-              </EditableMetadata.Editor>
-            </EditableMetadata>
+            {showStatus ? (
+              <ObjectStatusMetadata
+                title={displayText(object.canonicalName)}
+                status={status}
+                options={statusOptions}
+                pending={saving === 'status'}
+                onChange={(value) => {
+                  save('status', value);
+                }}
+              />
+            ) : null}
             {priority !== null || isSchedulableObjectType(object.type) ? (
               <EditableMetadata
                 label={`Priority for ${displayText(object.canonicalName)}`}
@@ -643,6 +677,7 @@ function ObjectCollectionItem({
                 </EditableMetadata.Editor>
               </EditableMetadata>
             ) : null}
+            <ObjectRowAge status={status} updatedAt={age.updatedAt} completedAt={age.completedAt} />
           </>
         </CollectionRow.Metadata>
         <CollectionRow.Actions>
@@ -656,5 +691,45 @@ function ObjectCollectionItem({
         </CollectionRow.Actions>
       </CollectionRow>
     </div>
+  );
+}
+
+// react-doctor-disable-next-line react-doctor/no-multi-comp -- The status editor is private to object directory rows.
+function ObjectStatusMetadata({
+  title,
+  status,
+  options,
+  pending,
+  onChange,
+}: {
+  title: string;
+  status: string;
+  options: string[];
+  pending: boolean;
+  onChange: (status: string) => void;
+}) {
+  return (
+    <EditableMetadata label={`Status for ${title}`} pending={pending}>
+      <EditableMetadata.Value>
+        <CollectionStatus value={status} label={statusLabel(status)} tone={statusTone(status)} />
+      </EditableMetadata.Value>
+      <EditableMetadata.Editor>
+        <select
+          aria-label="Status"
+          value={status}
+          onChange={(event) => {
+            onChange(event.currentTarget.value);
+          }}
+          className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
+        >
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {statusLabel(option)}
+            </option>
+          ))}
+          {!options.includes(status) ? <option value={status}>{statusLabel(status)}</option> : null}
+        </select>
+      </EditableMetadata.Editor>
+    </EditableMetadata>
   );
 }

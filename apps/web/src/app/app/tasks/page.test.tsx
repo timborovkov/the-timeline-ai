@@ -48,6 +48,7 @@ await vi.mock(
     withTeam: () => ({
       objects: {
         listObjects: fakes.listObjects,
+        withCompletionTimes: (rows: unknown[]) => Promise.resolve(rows),
         countObjects: fakes.countObjects,
         getObject: fakes.getObject,
         isObjectPinned: fakes.isObjectPinned,

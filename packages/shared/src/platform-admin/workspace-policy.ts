@@ -200,6 +200,7 @@ export const WORKSPACE_OPERATOR_POLICY = {
   'objects.unarchiveObject': write,
   'objects.mergeObjects': write,
   'objects.listPrimaryProjectsForTasks': read,
+  'objects.withCompletionTimes': read,
   'objects.auditTaskPrimaryProjectEdges': write,
   'objects.setTaskProject': write,
   'objects.listPrimaryCompaniesForPeople': read,
