@@ -418,10 +418,10 @@ explains the next step without duplicating the header action. The Saved tab
 lists saved meeting links only; captures stay on Captures. Saved meeting edit
 is one closed **Edit details** disclosure that opens the editor, never a nested
 second “Edit saved meeting” control. Join, archive, and skip are tooltiped icon
-buttons. Captures group under an Upcoming band (soonest first) and then month
-bands; the tabs and bands replace a visible section heading. Each capture row
-leads with a weekday and day tile and shows its start time; upcoming rows add
-relative age. Completed is the expected outcome and carries no status label.
+buttons. Captures group under In progress, then Upcoming (soonest first), then
+month bands; the tabs and bands replace a visible section heading. Each capture row
+leads with a weekday and day tile and shows its start time; in-progress and upcoming
+rows add relative age. Completed is the expected outcome and carries no status label.
 The capture status filter applies on change without an Apply button. Meeting
 mutations use the shared toast contract.
 

@@ -182,7 +182,7 @@ describe('MeetingsPage', () => {
     expect(html).toContain('href="/app/meetings"');
   });
 
-  it('lists upcoming captures first, then past captures under their month', async () => {
+  it('lists live, then upcoming, then past captures under their month', async () => {
     fakes.listMeetings.mockResolvedValue([
       meetingRow({
         id: 'meeting-oct',
@@ -196,6 +196,12 @@ describe('MeetingsPage', () => {
         createdAt: new Date('2026-11-20T09:00:00Z'),
       }),
       meetingRow({
+        id: 'meeting-live',
+        title: 'Live design review',
+        status: 'active',
+        createdAt: new Date('2026-12-15T09:00:00Z'),
+      }),
+      meetingRow({
         id: 'meeting-next',
         title: 'Next planning',
         status: 'scheduled',
@@ -206,6 +212,8 @@ describe('MeetingsPage', () => {
 
     const html = renderToStaticMarkup(await MeetingsPage({}));
     const order = [
+      'In progress',
+      'Live design review',
       'Upcoming',
       'Next planning',
       'November 2026',

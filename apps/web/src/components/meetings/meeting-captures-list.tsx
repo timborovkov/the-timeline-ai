@@ -31,11 +31,11 @@ export interface MeetingCaptureItem {
   pinned: boolean;
 }
 
-const UPCOMING_STATUSES = new Set(['scheduled', 'pending', 'joining', 'active', 'processing']);
+const IN_PROGRESS_STATUSES = new Set(['pending', 'joining', 'active', 'processing']);
 
 type CaptureRow =
   | { kind: 'group'; key: string; label: string }
-  | { kind: 'meeting'; key: string; meeting: MeetingCaptureItem; upcoming: boolean };
+  | { kind: 'meeting'; key: string; meeting: MeetingCaptureItem; current: boolean };
 
 function meetingStartsAt(meeting: MeetingCaptureItem): string {
   return meeting.scheduledStartAt ?? meeting.createdAt;
@@ -45,21 +45,34 @@ function startTime(meeting: MeetingCaptureItem): number {
   return new Date(meetingStartsAt(meeting)).getTime();
 }
 
-/** Upcoming and live captures first (soonest on top), then past captures by month. */
+/** In-progress captures, then upcoming ones (soonest first), then past captures by month. */
 function groupCaptureRows(meetings: MeetingCaptureItem[], region: RegionalFormat): CaptureRow[] {
-  const upcoming = meetings
-    .filter((meeting) => UPCOMING_STATUSES.has(meeting.status))
-    .sort((a, b) => startTime(a) - startTime(b));
-  const past = meetings
-    .filter((meeting) => !UPCOMING_STATUSES.has(meeting.status))
-    .sort((a, b) => startTime(b) - startTime(a));
   const rows: CaptureRow[] = [];
-  if (upcoming.length > 0) {
-    rows.push({ kind: 'group', key: 'group:upcoming', label: 'Upcoming' });
-    for (const meeting of upcoming) {
-      rows.push({ kind: 'meeting', key: meeting.id, meeting, upcoming: true });
-    }
-  }
+  const pushBand = (key: string, label: string, items: MeetingCaptureItem[]) => {
+    if (items.length === 0) return;
+    rows.push({ kind: 'group', key, label });
+    for (const meeting of items)
+      rows.push({ kind: 'meeting', key: meeting.id, meeting, current: true });
+  };
+  pushBand(
+    'group:in-progress',
+    'In progress',
+    meetings
+      .filter((meeting) => IN_PROGRESS_STATUSES.has(meeting.status))
+      .sort((a, b) => startTime(b) - startTime(a)),
+  );
+  pushBand(
+    'group:upcoming',
+    'Upcoming',
+    meetings
+      .filter((meeting) => meeting.status === 'scheduled')
+      .sort((a, b) => startTime(a) - startTime(b)),
+  );
+  const past = meetings
+    .filter(
+      (meeting) => meeting.status !== 'scheduled' && !IN_PROGRESS_STATUSES.has(meeting.status),
+    )
+    .sort((a, b) => startTime(b) - startTime(a));
   let month: string | null = null;
   for (const meeting of past) {
     const label = formatDisplayDateParts(meetingStartsAt(meeting), region, {
@@ -70,7 +83,7 @@ function groupCaptureRows(meetings: MeetingCaptureItem[], region: RegionalFormat
       month = label;
       rows.push({ kind: 'group', key: `group:${label}`, label });
     }
-    rows.push({ kind: 'meeting', key: meeting.id, meeting, upcoming: false });
+    rows.push({ kind: 'meeting', key: meeting.id, meeting, current: false });
   }
   return rows;
 }
@@ -193,7 +206,7 @@ export function MeetingCapturesList({
               {row.label}
             </h3>
           ) : (
-            <MeetingCaptureRow meeting={row.meeting} upcoming={row.upcoming} region={region} />
+            <MeetingCaptureRow meeting={row.meeting} current={row.current} region={region} />
           )
         }
       />
@@ -227,11 +240,11 @@ function MeetingDateTile({ value, region }: { value: string; region: RegionalFor
 
 function MeetingCaptureRow({
   meeting,
-  upcoming,
+  current,
   region,
 }: {
   meeting: MeetingCaptureItem;
-  upcoming: boolean;
+  current: boolean;
   region: RegionalFormat;
 }) {
   const label = displayMeetingLabel(meeting);
@@ -255,7 +268,7 @@ function MeetingCaptureRow({
           <time dateTime={startsAt} className="font-mono text-[11px] tabular-nums text-fg-muted">
             {formatDisplayTime(startsAt, region)}
           </time>
-          {upcoming ? <RelativeTimestamp value={startsAt} /> : null}
+          {current ? <RelativeTimestamp value={startsAt} /> : null}
           {/* Completed is the expected outcome; only states that differ need a label. */}
           {meeting.status === 'completed' ? null : <CollectionStatus value={meeting.status} />}
         </>

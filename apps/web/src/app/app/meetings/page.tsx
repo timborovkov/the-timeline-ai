@@ -251,7 +251,10 @@ function MeetingSearchControls({
     <DebouncedFilterForm
       id={MEETING_FILTER_FORM_ID}
       basePath="/app/meetings"
-      preservedParams={tab === 'saved' ? SAVED_TAB_PARAMS : undefined}
+      // The status select mounts only while Filters is open, so searches keep it here.
+      preservedParams={
+        tab === 'saved' ? SAVED_TAB_PARAMS : filter !== 'all' ? { status: filter } : undefined
+      }
     >
       <search>
         <CollectionToolbar
@@ -386,23 +389,23 @@ function SavedMeetingsSection({
             <li
               id={`saved-meeting-${saved.id}`}
               key={saved.id}
-              className="scroll-mt-24"
-              style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 64px' }}
+              // The row and its Edit details disclosure share one full-bleed rule.
+              data-slot="collection-band"
+              className="scroll-mt-24 border-b border-border/80"
             >
-              <CollectionRow>
+              <CollectionRow className="border-b-0">
                 <CollectionRow.Title>{displayMeetingLabel(saved)}</CollectionRow.Title>
-                <CollectionRow.Context>
-                  {saved.description ??
-                    (saved.aliases.length ? saved.aliases.join(', ') : 'No aliases')}
-                </CollectionRow.Context>
+                {saved.description || saved.aliases.length > 0 ? (
+                  <CollectionRow.Subtitle>
+                    {saved.description ?? saved.aliases.join(', ')}
+                  </CollectionRow.Subtitle>
+                ) : null}
+                <CollectionRow.Context>{displaySourceLabel(saved.platform)}</CollectionRow.Context>
                 <CollectionRow.Metadata>
-                  <>
-                    <span>{displaySourceLabel(saved.platform)}</span>
-                    <CollectionStatus
-                      value={saved.autoJoinEnabled ? 'active' : 'manual'}
-                      label={saved.autoJoinEnabled ? 'Auto-join' : 'Manual join'}
-                    />
-                  </>
+                  <CollectionStatus
+                    value={saved.autoJoinEnabled ? 'active' : 'manual'}
+                    label={saved.autoJoinEnabled ? 'Auto-join' : 'Manual join'}
+                  />
                 </CollectionRow.Metadata>
                 <CollectionRow.Actions>
                   <ItemActionGroup label={`Actions for ${displayMeetingLabel(saved)}`}>
