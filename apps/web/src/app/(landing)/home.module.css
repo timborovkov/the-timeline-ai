@@ -3705,8 +3705,9 @@
   .showcasePanels {
     display: flex;
     gap: 0.75rem;
-    margin-inline: calc(50% - 50vw);
-    padding-inline: calc(50vw - 50%);
+    /* The scene clips overflow, so a viewport breakout hides the next card
+       in the page gutter. Keep the row in the column and leave that card
+       in view; centering in the wider scrollport would slide the peek away. */
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scroll-snap-type: x mandatory;
@@ -3716,10 +3717,10 @@
   .showcasePanel,
   .showcase:has(input:checked) .showcasePanel {
     display: grid;
-    flex: 0 0 min(88%, 30rem);
+    flex: 0 0 min(calc(100% - 3.5rem), 30rem);
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
-    scroll-snap-align: center;
+    scroll-snap-align: start;
     animation: none;
     box-shadow: none;
   }

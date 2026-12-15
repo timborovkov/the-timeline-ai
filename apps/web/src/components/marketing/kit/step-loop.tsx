@@ -67,12 +67,22 @@ export function StepLoop({
   useEffect(() => {
     if (!running) return;
     const delay = step === null ? 0 : step >= steps ? hold : interval;
-    const timer = window.setTimeout(() => {
-      if (document.hidden) setStep((current) => current ?? 0);
-      else setStep((current) => (current === null || current >= steps ? 0 : current + 1));
-    }, delay);
+    let timer = 0;
+    // Setting the current step while the tab is hidden is a no-op, so the
+    // effect would not schedule another tick. Wait for the tab instead.
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      timer = window.setTimeout(() => {
+        if (document.hidden) return;
+        setStep((current) => (current === null || current >= steps ? 0 : current + 1));
+      }, delay);
+    };
+    document.addEventListener('visibilitychange', schedule);
+    schedule();
     return () => {
       window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', schedule);
     };
   }, [running, step, steps, interval, hold]);
 

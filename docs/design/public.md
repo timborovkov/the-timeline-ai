@@ -97,7 +97,9 @@ product views inside one “See it in the product” showcase: a labelled view
 switcher (Timeline, Answers, Daily update, Voice notes, Boards, Company record)
 over a single panel that pairs the copy with its screenshot. The switcher is a
 radio group that works without JavaScript. Below the desktop breakpoint every
-view stays rendered in a horizontally swipeable row. Put review guidance beside
+view stays rendered in a horizontally swipeable row inside the page column, with
+the next view left partly in frame so the row is discoverable without the
+switcher. Put review guidance beside
 the relevant evidence and approval visuals.
 
 Secondary-page closing CTAs use one shared closing panel: heading and one
