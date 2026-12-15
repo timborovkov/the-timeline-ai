@@ -52,6 +52,7 @@ import { TRUST_FLOW_CHIPS, TRUST_FLOW_STEPS } from '@/components/marketing/trust
 import { USE_CASE_ROLES } from '@/components/marketing/use-cases/content';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PublicAnalyticsChoice } from '@/components/public-analytics';
+import { preloadPublicFonts } from '@/components/public-fonts';
 import { PublicFooter } from '@/components/public-footer';
 import { PublicHeader } from '@/components/public-header';
 import { PublicSessionBranch } from '@/components/public-session-branch';
@@ -109,6 +110,8 @@ export const metadata: Metadata = {
 const LOGIN_EVENTS = PUBLIC_DEMO_STORY.landing.events;
 
 export default function LandingPage() {
+  preloadPublicFonts();
+
   return (
     <div className={cn(publicSite.canvas, styles.page)} data-home-root>
       <StructuredData />
@@ -192,7 +195,6 @@ function ClaimScene() {
             {PRODUCT_POSITIONING.headline}
           </h1>
           <p className={styles.heroIntro}>{PRODUCT_POSITIONING.hero}</p>
-          <p className={styles.heroSummary}>{PRODUCT_POSITIONING.summary}</p>
           <div className={styles.heroActions}>
             <PublicSessionBranch
               signedOut={
@@ -473,7 +475,12 @@ function ComparisonScene() {
 
 function BrainScene() {
   return (
-    <section id="memory" className={styles.scene} aria-labelledby="brain-title" data-scene="05-memory">
+    <section
+      id="memory"
+      className={styles.scene}
+      aria-labelledby="brain-title"
+      data-scene="05-memory"
+    >
       <SceneHeading
         id="brain-title"
         title={<>Isn’t this just another company brain?</>}

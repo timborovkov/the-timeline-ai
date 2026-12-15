@@ -3,7 +3,7 @@
 The public site helps context-heavy small remote teams and their AI agents
 understand shared work memory and how to try it on internal work. The
 [product brief](../product-brief.md) owns positioning and the selected opening.
-Preserve the official Timeline mark, Switzer typography, one green signal and
+Preserve the official Timeline mark, the public type pairing, one green signal and
 source-backed explanations. Start free is the primary action; Take the tour
 opens the product walkthrough. Warm paper and near-black are plain,
 theme-matched surfaces. Panels are lighter than the paper in light mode, so
@@ -171,7 +171,7 @@ comparisons, enterprise contact, support, and self-hosting. `/faq` gathers the
 existing pricing, how-it-works, and use-case answers; it does not add a second
 FAQ list. GitHub and the session-aware
 account action sit in the brand row. Legal and cookie controls use the bottom row.
-The footer uses sentence-case Switzer labels and two
+The footer uses sentence-case labels and two
 columns on phones, with 44px-tall link and cookie-setting targets. Mobile homepage scenes keep 48px vertical padding;
 the hero starts at 40px and stacks its evidence example below the opening copy.
 Features are explained within How it works. Person-based catch-up belongs in
@@ -222,12 +222,14 @@ capture. Describe the daily update where it is pictured. Eligible routine
 changes can apply under workspace policy and appear in history. Changes that
 need a decision go to Approvals. Do not claim WhatsApp, Teams chat, or Slack Connect.
 
-Public pages use responsive Switzer display headings, readable body copy and
-Commit Mono for source metadata. The root layout preloads `/fonts/switzer`
-with `font-display: swap` so marketing heroes can paint in Switzer instead of
-the system fallback. Acquisition pages share one heading scale:
-H1 is Switzer 600, section H2 is Switzer 500, and card headings are Switzer
-500. Those weights live in `--public-h1-weight`, `--public-h2-weight`, and
+Public pages set headings (H1–H3) in Bricolage Grotesque, text and controls in
+Inter, and source metadata in Commit Mono. The signed-in app stays on Switzer,
+so the public stacks are replaced only inside the public canvas
+(`public-site.module.css`), and the two faces are preloaded from the public
+shell and landing page rather than the root layout. Both are self-hosted under
+`/fonts` with `font-display: swap`. Social cards still render in Switzer.
+Acquisition pages share one heading scale: H1 is 600, section H2 is 500, and
+card headings are 500. Those weights live in `--public-h1-weight`, `--public-h2-weight`, and
 `--public-card-heading-weight`, applied through `public-heading.module.css`
 (`.h1`, `.h2`, `.cardTitle`) and the matching CSS-module title classes. Do not
 override them with one-off `font-semibold` or `font-medium` on headings.
@@ -426,7 +428,7 @@ Use-case, integration, Trust and agents pages use `MarketingContainer` at
 `max-w-6xl` with responsive gutters. Headings, prose, screenshots, walkthroughs
 and related links share the page grid. Prose keeps a shorter reading measure
 without narrowing its surrounding section. The homepage owns its independent
-layout. Plain Switzer headings, moderate tracking and restrained signal accents
+layout. Plain Bricolage Grotesque headings, moderate tracking and restrained signal accents
 connect these surfaces; legal prose and private app screens retain their own
 contracts. Commit Mono identifies timestamps, citations, counts and commands,
 not decorative section labels. Use readable sentence-case labels instead of
