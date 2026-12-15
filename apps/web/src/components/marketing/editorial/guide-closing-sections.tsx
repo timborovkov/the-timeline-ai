@@ -7,101 +7,76 @@ import {
   GUIDES_ROUTE,
 } from '@/components/marketing/editorial/content';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
+import styles from '@/components/marketing/editorial/editorial.module.css';
+import { GuideSourceLogos } from '@/components/marketing/editorial/guide-sources';
 import type { EditorialGuide } from '@/components/marketing/editorial/guide-types';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
-import heading from '@/components/marketing/public-heading.module.css';
+import { kit, PublicSection } from '@/components/marketing/kit/page-hero';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
+import { cn } from '@/lib/utils';
+
 export function GuideClosingSections({ guide }: { guide: EditorialGuide }) {
   return (
     <>
       {guide.limitations.length > 0 ? (
-        <section className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-20">
-          <h2 className={`${heading.h2} text-xl`}>Limits</h2>
-          <ul className="mt-6 grid max-w-3xl gap-0">
-            {guide.limitations.map((limitation, index) => (
-              <li
-                key={limitation}
-                className="grid grid-cols-[2.5rem_1fr] gap-3 border-b border-border py-4 text-sm leading-7"
-              >
-                <span className="font-mono text-[0.62rem] tracking-[0.1em] text-signal">
-                  {String(index + 1).padStart(2, '0')}
-                </span>
+        <PublicSection>
+          <EditorialSectionHeading title="Limits" />
+          <ul className={cn(kit.panel, styles.limits)}>
+            {guide.limitations.map((limitation) => (
+              <li key={limitation}>
                 <span>{limitation}</span>
               </li>
             ))}
           </ul>
-        </section>
+        </PublicSection>
       ) : null}
 
-      <section className="border-y border-border bg-surface/45">
-        <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-20">
-          <EditorialSectionHeading title="Common follow-up questions" />
-          <div className="mt-8 border-t border-border">
-            {guide.faqs.map((faq) => (
-              <details key={faq.question} className="group border-b border-border">
-                <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-5 rounded-sm py-4 text-base font-semibold outline-none marker:content-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
-                  {faq.question}
-                  <span
-                    aria-hidden="true"
-                    className="font-mono text-lg text-signal group-open:rotate-45 motion-safe:transition-transform motion-safe:duration-200"
-                  >
-                    +
-                  </span>
-                </summary>
-                <div className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
-                  <p>{faq.answer}</p>
-                  <EditorialMoreLink more={faq.more} />
-                </div>
-              </details>
-            ))}
-          </div>
+      <PublicSection tint>
+        <EditorialSectionHeading title="Common follow-up questions" />
+        <div className={cn(kit.panel, styles.disclosures)}>
+          {guide.faqs.map((faq) => (
+            <details key={faq.question} className={styles.disclosure}>
+              <summary>
+                {faq.question}
+                <span aria-hidden="true" className={styles.disclosureMark} />
+              </summary>
+              <div className={styles.disclosureBody}>
+                <p>{faq.answer}</p>
+                <EditorialMoreLink more={faq.more} />
+              </div>
+            </details>
+          ))}
         </div>
-      </section>
+      </PublicSection>
 
-      <section className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-20">
+      <PublicSection>
         <EditorialSectionHeading title="Related walkthroughs" />
-        <Link
-          href={GUIDES_ROUTE}
-          className="mt-5 inline-flex min-h-11 items-center text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          Browse all guides
-        </Link>
-        <div className="mt-8 grid gap-px overflow-hidden rounded-md border border-border bg-border md:grid-cols-2">
+        <div className={styles.relatedCards}>
           {guide.relatedRoutes.map((route) => {
             const related = findEditorialGuideByRoute(route);
             return (
               <Link
                 key={related.route}
                 href={related.route}
-                className="group bg-bg p-6 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:p-8"
+                className={cn(kit.card, styles.relatedCard)}
               >
-                <p className="font-mono text-[0.62rem] tracking-[0.12em] text-signal uppercase">
-                  {related.nativeConnectors.join(' + ')}
-                </p>
-                <h3 className={`${heading.cardTitle} mt-5 max-w-xl text-xl sm:text-2xl`}>
-                  {related.title}
-                </h3>
-                <span className="mt-7 inline-flex items-center gap-2 text-sm font-semibold">
+                <GuideSourceLogos sources={related.nativeConnectors} />
+                <h3 className={kit.cardTitle}>{related.title}</h3>
+                <span className={kit.cardMore}>
                   Read walkthrough
-                  <ArrowRight
-                    aria-hidden="true"
-                    className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
-                  />
+                  <ArrowRight aria-hidden="true" size={15} />
                 </span>
               </Link>
             );
           })}
         </div>
-      </section>
-
-      <nav
-        aria-label="Guide resources"
-        className="mx-auto flex max-w-5xl flex-wrap gap-6 px-4 pb-10 text-sm underline underline-offset-4 sm:px-6"
-      >
-        <Link href="/help">Setup and help</Link>
-        <Link href="/trust">Trust and data privacy</Link>
-        <Link href={HOW_IT_WORKS_ROUTE}>How it works</Link>
-      </nav>
+        <nav aria-label="Guide resources" className={styles.resourceLinks}>
+          <Link href={GUIDES_ROUTE}>Browse all guides</Link>
+          <Link href="/help">Setup and help</Link>
+          <Link href="/trust">Trust and data privacy</Link>
+          <Link href={HOW_IT_WORKS_ROUTE}>How it works</Link>
+        </nav>
+      </PublicSection>
 
       <MarketingCtaBand
         title={guide.cta.title}

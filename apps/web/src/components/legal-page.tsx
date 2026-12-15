@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import kit from '@/components/marketing/kit/kit.module.css';
 import { PublicShell } from '@/components/public-shell';
 import { DEFAULT_SUPPORT_EMAIL } from '@/lib/support-links';
 import { cn } from '@/lib/utils';
@@ -16,8 +17,8 @@ export function LegalPage({ children, eyebrow, title, description, className }: 
   return (
     <PublicShell width="reading" footerLabel="The Timeline legal">
       <main id="main" className="mx-auto max-w-4xl px-4 py-12 sm:px-6 sm:py-16">
-        <p className="text-xs font-medium text-fg-muted">{eyebrow}</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-fg sm:text-4xl">{title}</h1>
+        <p className={kit.kicker}>{eyebrow}</p>
+        <h1 className="text-3xl font-semibold tracking-tight text-fg sm:text-4xl">{title}</h1>
         <p className="mt-4 max-w-[70ch] text-base leading-7 text-fg-muted">{description}</p>
         <article
           className={cn(

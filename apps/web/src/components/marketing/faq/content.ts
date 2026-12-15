@@ -31,6 +31,12 @@ export const FAQ_GROUPS = [
           'Direct connectors give an agent sources to investigate. Timeline maintains connected records and their history so the next person or agent can reuse the team’s context. Retrieval selects relevant records and evidence for the task. Background summaries can be pending or stale; MCP access does not automatically inject context into every session.',
       },
       {
+        question: 'How is this different from a company brain or enterprise search?',
+        answer:
+          'Search finds what was written and returns the matches. Timeline keeps decisions, owners and open work as records with their history, each linked to its sources. An accepted decision, a change waiting for review and a claim made in a source stay labelled as different things. It is built for work that is still moving: new activity from the sources you selected adds to the record, and changes that need a decision wait for review.',
+        more: { href: '/guides/what-is-a-company-brain', label: 'What a company brain is' },
+      },
+      {
         question: 'What should I add first?',
         answer:
           'Start with one real question. Add a relevant note or document, or connect the source where the work happens. After processing, ask about it and open the supporting source.',

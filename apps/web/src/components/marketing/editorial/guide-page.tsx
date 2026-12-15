@@ -1,21 +1,27 @@
-import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 
 import { START_FREE_HREF } from '@/components/marketing/copy';
 import { GUIDES_ROUTE } from '@/components/marketing/editorial/content';
+import { EditorialBreadcrumb } from '@/components/marketing/editorial/editorial-breadcrumb';
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { GuideClosingSections } from '@/components/marketing/editorial/guide-closing-sections';
 import { GuideComparison } from '@/components/marketing/editorial/guide-comparison';
 import { GuideExampleTable, GuideFieldCards } from '@/components/marketing/editorial/guide-example';
 import { GuideMethodSections } from '@/components/marketing/editorial/guide-method-sections';
+import { guideSourceLogo } from '@/components/marketing/editorial/guide-sources';
 import type { EditorialGuide } from '@/components/marketing/editorial/guide-types';
 import { ProvenanceDiagram } from '@/components/marketing/editorial/provenance-diagram';
 import { TelegramGroupIllustration } from '@/components/marketing/editorial/telegram-group-illustration';
 import { findConnectorByName } from '@/components/marketing/integrations/connector-content';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
+import { MemoryVsSearch } from '@/components/marketing/kit/explainers';
+import { ArrowLink, kit, PublicSection } from '@/components/marketing/kit/page-hero';
+import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingScreenshotBlock } from '@/components/marketing/product-screenshot';
 import { StartFreeLink } from '@/components/marketing/start-free-cta';
+import { ProviderLogo } from '@/components/provider-logo';
+import { cn } from '@/lib/utils';
 
 function guideSourceHref(connectorName: EditorialGuide['nativeConnectors'][number]): string | null {
   if (connectorName === 'Granola') return '/integrations/granola';
@@ -32,67 +38,43 @@ export function EditorialGuidePage({ guide }: { guide: EditorialGuide }) {
   return (
     <main id="main" tabIndex={-1}>
       <article>
-        <header className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
-          <nav aria-label="Breadcrumb" className="mb-9">
-            <ol className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
-              <li>
-                <Link
-                  href="/"
-                  className="rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  Home
-                </Link>
-              </li>
-              <li aria-hidden="true">
-                <ChevronRight className="size-3.5" />
-              </li>
-              <li>
-                <Link
-                  href={GUIDES_ROUTE}
-                  className="rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  Guides
-                </Link>
-              </li>
-              <li aria-hidden="true">
-                <ChevronRight className="size-3.5" />
-              </li>
-              <li aria-current="page" className="text-fg">
-                {guide.shortTitle}
-              </li>
-            </ol>
-          </nav>
-          <div className="max-w-4xl">
-            <div>
-              <h1 className={styles.guideTitle}>{guide.title}</h1>
-              <p className="mt-7 max-w-2xl text-lg leading-8 text-fg-muted sm:text-xl">
-                {guide.summary}
-              </p>
-              <div className="mt-8 flex flex-wrap gap-2" aria-label="Sources in this walkthrough">
+        <header className={kit.hero}>
+          <MarketingContainer>
+            <EditorialBreadcrumb
+              items={[
+                { href: '/', label: 'Home' },
+                { href: GUIDES_ROUTE, label: 'Guides' },
+                { label: guide.shortTitle },
+              ]}
+            />
+            <div className={kit.heroSolo}>
+              <h1 className={cn(kit.heroTitle, styles.articleTitle)}>{guide.title}</h1>
+              <p className={kit.heroLede}>{guide.summary}</p>
+              <ul className={styles.sourceLinks} aria-label="Sources in this walkthrough">
                 {guide.nativeConnectors.map((connectorName) => {
                   const href = guideSourceHref(connectorName);
                   return href ? (
-                    <Link
-                      key={connectorName}
-                      href={href}
-                      className="inline-flex min-h-10 items-center border border-border bg-surface px-3 font-mono text-[0.65rem] tracking-[0.1em] text-fg-muted uppercase outline-none hover:border-border-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    >
-                      {connectorName}
-                    </Link>
+                    <li key={connectorName}>
+                      <Link href={href} className={styles.sourceLink}>
+                        <ProviderLogo src={guideSourceLogo(connectorName)} size="xs" />
+                        {connectorName}
+                      </Link>
+                    </li>
                   ) : null;
                 })}
-              </div>
-              <div className="mt-8">
+              </ul>
+              <div className={kit.heroActions}>
                 <StartFreeLink
                   href={startHref}
                   analyticsCta={
                     guide.ctaSourceIntent ? `start_free_${guide.ctaSourceIntent}` : 'start_free'
                   }
-                  className="inline-flex min-h-12 items-center gap-3 rounded-sm bg-signal px-5 font-semibold text-signal-fg outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className={kit.button}
                 />
+                <ArrowLink href={GUIDES_ROUTE}>Browse all guides</ArrowLink>
               </div>
             </div>
-          </div>
+          </MarketingContainer>
         </header>
 
         {guide.fields ? <GuideFieldCards fields={guide.fields} /> : null}
@@ -103,29 +85,34 @@ export function EditorialGuidePage({ guide }: { guide: EditorialGuide }) {
         ) : null}
 
         {!guide.exampleTable && !guide.illustration ? (
-          <section aria-label="Worked example" className="mx-auto max-w-6xl px-4 pb-12 sm:px-6">
+          <PublicSection rule={false} aria-label="Worked example" className={styles.leadFigure}>
             <ProvenanceDiagram diagram={guide.diagram} />
-          </section>
+          </PublicSection>
         ) : null}
 
-        <section className="border-y border-border bg-surface/45">
-          <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-16">
-            <EditorialSectionHeading title={guide.contextHeading} />
-            <div className={`${styles.readingMeasure} mt-6 space-y-5 text-base leading-8`}>
-              {guide.context.map((paragraph) => (
-                <p key={paragraph}>{paragraph}</p>
-              ))}
-            </div>
+        <PublicSection tint>
+          <EditorialSectionHeading title={guide.contextHeading} />
+          <div className={styles.prose}>
+            {guide.context.map((paragraph) => (
+              <p key={paragraph}>{paragraph}</p>
+            ))}
           </div>
-        </section>
+        </PublicSection>
+
+        {guide.figure?.kind === 'memory-vs-search' ? (
+          <PublicSection aria-label={guide.figure.heading}>
+            <EditorialSectionHeading title={guide.figure.heading} intro={guide.figure.intro} />
+            <MemoryVsSearch />
+          </PublicSection>
+        ) : null}
 
         {guide.comparison ? <GuideComparison comparison={guide.comparison} /> : null}
 
         <GuideMethodSections guide={guide} />
         {guide.screenshots && guide.screenshots.length > 0 ? (
-          <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+          <PublicSection>
             <MarketingScreenshotBlock shots={guide.screenshots} priorityFirst />
-          </div>
+          </PublicSection>
         ) : null}
 
         <GuideClosingSections guide={guide} />

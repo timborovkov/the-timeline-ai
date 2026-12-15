@@ -1,0 +1,47 @@
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.form {
+  min-width: 0;
+  padding: clamp(1.25rem, 3vw, 2rem);
+}
+
+.aside {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.note {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1.5rem;
+  color: var(--fg-muted);
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+
+.email {
+  color: var(--fg-muted);
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+
+@media (min-width: 64rem) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+    gap: 2.5rem;
+  }
+
+  .form {
+    order: -1;
+  }
+
+  .aside {
+    position: sticky;
+    top: 6rem;
+  }
+}

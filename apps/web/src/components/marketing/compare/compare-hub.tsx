@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Plug, Search } from 'lucide-react';
 import Link from 'next/link';
 
 import {
@@ -6,93 +6,124 @@ import {
   COMPARE_HUB_ROUTE,
   COMPARE_PAGES,
 } from '@/components/marketing/compare/content';
-import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import styles from '@/components/marketing/editorial/editorial.module.css';
-import { MarketingContainer } from '@/components/marketing/marketing-layout';
-import heading from '@/components/marketing/public-heading.module.css';
+import { kit, PageHero, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
+import { cn } from '@/lib/utils';
 
 const hubDocument = PUBLIC_DOCUMENT_REGISTRY.require(COMPARE_HUB_ROUTE);
+
+const LEAD_ORDER = ['GBrain', 'Granola', 'Geekbot', 'Suda', 'MemoryCrow', 'Achiral'];
+const ADJACENT = ['Day AI', 'Folk', 'Glean'];
+
+/* The two questions most visitors bring; each is answered on the homepage. */
+const FIRST_QUESTIONS = [
+  {
+    href: '/#memory',
+    icon: Search,
+    title: 'Isn’t this a company brain?',
+    body: 'Search finds what was written and returns the matches. Timeline keeps what was decided, who owns it and what is still open, with the history behind each.',
+    more: 'See search beside a record',
+  },
+  {
+    href: '/#connectors',
+    icon: Plug,
+    title: 'Why not connect Claude to Slack and GitHub?',
+    body: 'Connectors give your agent sources to investigate. Timeline maintains the decisions, progress and history it can reuse.',
+    more: 'See one question answered both ways',
+  },
+] as const;
 
 export function CompareHubPage() {
   return (
     <main id="main" tabIndex={-1} data-compare-hub>
       <StructuredDataScript data={buildPublicStructuredData(hubDocument, getSiteUrl())} />
-      <header className="border-b border-border">
-        <MarketingContainer className="py-16 sm:py-24 lg:py-28">
-          <h1 className={styles.displayTitle}>{COMPARE_HUB.title}</h1>
-          <p className="mt-7 max-w-2xl text-lg leading-8 text-fg-muted sm:text-xl">
-            {COMPARE_HUB.summary}
-          </p>
-        </MarketingContainer>
-      </header>
+      <PageHero kicker="Compare" title={COMPARE_HUB.title} lede={COMPARE_HUB.summary} />
 
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
-        <EditorialSectionHeading
-          title="Shared context, meetings and updates"
-          intro="Start with the workflow you are choosing. Each comparison includes dated first-party references."
+      <PublicSection aria-labelledby="compare-questions-title">
+        <SectionHeading
+          id="compare-questions-title"
+          title="Two questions to settle first"
+          lede="Before comparing products, check how Timeline differs from search and from connecting an agent to your tools directly."
+          split
         />
-        <div className="mt-10 grid gap-px bg-border sm:grid-cols-2 sm:[&>:last-child:nth-child(odd)]:col-span-2">
-          {COMPARE_PAGES.filter((page) => !['Day AI', 'Folk', 'Glean'].includes(page.name))
-            .sort(
-              (a, b) =>
-                ['GBrain', 'Granola', 'Geekbot', 'Suda', 'MemoryCrow', 'Achiral'].indexOf(a.name) -
-                ['GBrain', 'Granola', 'Geekbot', 'Suda', 'MemoryCrow', 'Achiral'].indexOf(b.name),
-            )
-            .map((page) => (
-              <Link
-                key={page.route}
-                href={page.route}
-                className="group flex flex-col bg-bg p-6 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:p-8"
-              >
-                <h2 className={`${heading.cardTitle} text-2xl`}>{page.navLabel}</h2>
-                <p className="mt-3 grow text-sm leading-7 text-fg-muted">{page.summary}</p>
-                <span className="mt-6 inline-flex items-center gap-2 text-sm font-medium">
-                  Read the comparison
-                  <ArrowRight
-                    aria-hidden="true"
-                    className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
-                  />
+        <ul className={styles.guideCards}>
+          {FIRST_QUESTIONS.map((question) => (
+            <li key={question.href}>
+              <Link href={question.href} className={kit.card}>
+                <span className={kit.cardIcon}>
+                  <question.icon aria-hidden="true" size={18} />
+                </span>
+                <h3 className={kit.cardTitle}>{question.title}</h3>
+                <p className={kit.cardBody}>{question.body}</p>
+                <span className={kit.cardMore}>
+                  {question.more} <ArrowRight aria-hidden="true" size={15} />
                 </span>
               </Link>
+            </li>
+          ))}
+        </ul>
+      </PublicSection>
+
+      <PublicSection tint aria-labelledby="compare-products-title">
+        <SectionHeading
+          id="compare-products-title"
+          title="Shared context, meetings and updates"
+          lede="Start with the workflow you are choosing. Each comparison includes dated first-party references."
+          split
+        />
+        <ul className={kit.cards}>
+          {COMPARE_PAGES.filter((page) => !ADJACENT.includes(page.name))
+            .sort((a, b) => LEAD_ORDER.indexOf(a.name) - LEAD_ORDER.indexOf(b.name))
+            .map((page) => (
+              <li key={page.route}>
+                <Link href={page.route} className={cn(kit.card, styles.relatedCard)}>
+                  <h3 className={kit.cardTitle}>{page.navLabel}</h3>
+                  <p className={kit.cardBody}>{page.summary}</p>
+                  <span className={kit.cardMore}>
+                    Read the comparison
+                    <ArrowRight aria-hidden="true" size={15} />
+                  </span>
+                </Link>
+              </li>
             ))}
+        </ul>
+        <div className={cn(kit.panel, styles.disclosures, 'mt-4 max-w-none')}>
+          <details className={styles.disclosure}>
+            <summary>
+              Sales tools and enterprise search
+              <span aria-hidden="true" className={styles.disclosureMark} />
+            </summary>
+            <div className={cn(styles.disclosureBody, 'max-w-none')}>
+              <p>
+                These tools serve different primary jobs. Use these short comparisons if they are
+                already part of your evaluation.
+              </p>
+              <ul className={styles.secondaryList}>
+                {COMPARE_PAGES.filter((page) => ADJACENT.includes(page.name)).map((page) => (
+                  <li key={page.route}>
+                    <Link href={page.route} className={styles.inlineLink}>
+                      {page.navLabel}
+                    </Link>
+                    <p>{page.summary}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </details>
         </div>
-        <details className="mt-10 text-sm leading-7">
-          <summary className="cursor-pointer py-2 font-medium focus-visible:outline-2">
-            Sales tools and enterprise search
-          </summary>
-          <p className="mt-3 text-fg-muted">
-            These tools serve different primary jobs. Use these short comparisons if they are
-            already part of your evaluation.
-          </p>
-          <ul className="mt-3 grid gap-6 sm:grid-cols-3">
-            {COMPARE_PAGES.filter((page) => ['Day AI', 'Folk', 'Glean'].includes(page.name)).map(
-              (page) => (
-                <li key={page.route}>
-                  <Link href={page.route} className="underline underline-offset-4">
-                    {page.navLabel}
-                  </Link>
-                  <p className="mt-2 text-fg-muted">{page.summary}</p>
-                </li>
-              ),
-            )}
-          </ul>
-        </details>
-        <p className="mt-10 max-w-2xl text-sm leading-7 text-fg-muted">
+        <p className={styles.afterNote}>
           How existing tools plug into The Timeline lives on{' '}
-          <Link
-            href="/integrations"
-            className="rounded-sm font-medium text-fg underline decoration-border-strong underline-offset-4 outline-none hover:decoration-fg focus-visible:ring-2 focus-visible:ring-ring"
-          >
+          <Link href="/integrations" className={styles.inlineLink}>
             Integrations
           </Link>
           , with setup guidance and availability limits for implemented connections.
         </p>
-      </section>
+      </PublicSection>
 
       <MarketingCtaBand
         title="Start with a real project."

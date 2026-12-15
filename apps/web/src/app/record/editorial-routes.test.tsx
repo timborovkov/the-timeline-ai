@@ -108,7 +108,8 @@ describe('how-it-works and guide routes', () => {
       } else {
         expect(html).not.toContain('>Limits<');
       }
-      expect(html).not.toContain('Illustrative');
+      // An opted-in explainer figure carries its own “Illustrative example” caption.
+      if (!guide.figure) expect(html).not.toContain('Illustrative');
       expect(html).not.toContain('not a live');
       expect(html).not.toContain('fictional team');
       expect(html).not.toContain('Fictional Acme example, not customer data.');

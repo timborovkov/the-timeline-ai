@@ -1,12 +1,16 @@
 import { ArrowRight, CalendarClock, History, Quote } from 'lucide-react';
 import Link from 'next/link';
 
+import { IntegrationPreview } from '@/components/marketing/integrations/connector-preview';
 import { WEBSITES_PUBLIC_DOCUMENT } from '@/components/marketing/integrations/connector-public-documents';
 import styles from '@/components/marketing/integrations/integration-detail.module.css';
-import { IntegrationSourceFeed } from '@/components/marketing/integrations/integration-source-feed';
-import { MarketingContainer } from '@/components/marketing/marketing-layout';
+import {
+  IntegrationFaqList,
+  IntegrationHero,
+} from '@/components/marketing/integrations/integration-page-parts';
+import { kit, PublicSection } from '@/components/marketing/kit/page-hero';
+import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { PublicShell } from '@/components/public-shell';
-import { Button } from '@/components/ui/button';
 import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 
 export const metadata = metadataForPublicDocument(WEBSITES_PUBLIC_DOCUMENT);
@@ -29,117 +33,115 @@ const benefits = [
   },
 ];
 
+const details = [
+  {
+    question: 'What can I scan?',
+    answer:
+      'Up to five public pages on the same site, with permission to submit them. Login-protected pages aren’t supported. Captures are visible to your team. Any resulting record changes follow your workspace policy.',
+  },
+  {
+    question: 'How do schedules and limits work?',
+    answer:
+      'Members can scan on demand. Admins can set daily or weekly schedules in the team’s timezone once scheduling is enabled, on every plan. Up to 100 websites per team, one scan at a time, and at least an hour between scans of the same site. Billing limits also apply.',
+  },
+  {
+    question: 'Can I scan from chat or an agent?',
+    answer: (
+      <>
+        Use <code>/crawl</code> in Telegram or <code>/timeline crawl</code> in Slack. Both ask you to
+        confirm the scan first. Scoped MCP and HTTP access are also available.
+      </>
+    ),
+  },
+  {
+    question: 'What happens when I remove a website?',
+    answer: (
+      <>
+        Future scans stop; captured history stays. Firecrawl processes public page content. Read our{' '}
+        <Link href="/privacy">Privacy Policy</Link> for provider retention and erasure details.
+      </>
+    ),
+  },
+];
+
 export default function WebsiteIntegrationPage() {
   return (
     <PublicShell currentSection="integrations" footerLabel="Website sources">
-      <main id="main" tabIndex={-1}>
-        <MarketingContainer className={styles.hero}>
-          <Link href="/integrations" className={styles.back}>
-            All integrations
-          </Link>
-          <div className={styles.heroGrid}>
-            <div>
-              <h1 className={styles.title}>
-                Websites change.
-                <br />
-                Keep the context.
-              </h1>
-              <p className="mt-6 max-w-lg text-lg leading-relaxed text-fg-muted">
-                Follow your company’s website or another public site. Bring the changes into your
-                team’s timeline.
-              </p>
-              <Button asChild size="lg" className="mt-8">
-                <Link href="/app/connections/websites">
-                  Add a website
-                  <ArrowRight aria-hidden="true" />
-                </Link>
-              </Button>
-            </div>
-            <figure className={styles.preview}>
-              <div className={styles.previewHeader}>
-                <p>A website, over time.</p>
-                <History size={22} aria-hidden="true" />
-              </div>
-              <IntegrationSourceFeed
-                records={[
-                  {
-                    time: 'Mon',
-                    label: 'Pricing page captured',
-                    detail: 'The current public offer joins the timeline.',
-                  },
-                  {
-                    time: 'Fri',
-                    label: 'A new version captured',
-                    detail:
-                      'The latest ready page can be used in answers. Earlier captures stay available.',
-                  },
-                ]}
-              />
-              <div className={styles.result}>
-                <h2>Keep the source behind the answer.</h2>
-                <p>Inspect the captured page and its history when the live website has moved on.</p>
-              </div>
-              <figcaption>Illustrative example · Public website captures</figcaption>
-            </figure>
-          </div>
-          <div className="my-16 grid gap-8 border-y border-border py-8 sm:grid-cols-3">
+      <main id="main" tabIndex={-1} className={styles.page}>
+        <IntegrationHero
+          identity={
+            <>
+              <span className={styles.blockIcon} aria-hidden="true">
+                <History size={18} />
+              </span>
+              <span>Websites · Public page capture</span>
+            </>
+          }
+          title={
+            <>
+              Websites change.
+              <br />
+              Keep the context.
+            </>
+          }
+          lede="Follow your company’s website or another public site. Bring the changes into your team’s timeline."
+          actions={
+            <Link href="/app/connections/websites" className={kit.button}>
+              Add a website
+              <ArrowRight aria-hidden="true" size={16} />
+            </Link>
+          }
+          visual={
+            <IntegrationPreview
+              title="A website, over time."
+              mark={<History size={20} aria-hidden="true" />}
+              records={[
+                {
+                  time: 'Mon',
+                  label: 'Pricing page captured',
+                  detail: 'The current public offer joins the timeline.',
+                },
+                {
+                  time: 'Fri',
+                  label: 'A new version captured',
+                  detail:
+                    'The latest ready page can be used in answers. Earlier captures stay available.',
+                },
+              ]}
+              resultTitle="Keep the source behind the answer."
+              result="Inspect the captured page and its history when the live website has moved on."
+              caption="Illustrative example · Public website captures"
+            />
+          }
+        />
+
+        <PublicSection aria-label="What website capture gives you">
+          <ul className={kit.cards}>
             {benefits.map(({ icon: Icon, title, text }) => (
-              <section key={title}>
-                <Icon aria-hidden="true" className="mb-5 size-5 text-fg-muted" />
-                <h2 className="text-lg font-semibold">{title}</h2>
-                <p className="mt-2 max-w-sm text-sm leading-6 text-fg-muted">{text}</p>
-              </section>
+              <li key={title} className={kit.card}>
+                <span className={kit.cardIcon} aria-hidden="true">
+                  <Icon size={18} />
+                </span>
+                <h2 className={kit.cardTitle}>{title}</h2>
+                <p className={kit.cardBody}>{text}</p>
+              </li>
             ))}
+          </ul>
+        </PublicSection>
+
+        <PublicSection aria-labelledby="website-details">
+          <div className={styles.split}>
+            <h2 id="website-details" className={styles.splitTitle}>
+              A few useful details
+            </h2>
+            <IntegrationFaqList items={details} />
           </div>
-          <div className="grid gap-6 lg:grid-cols-[1fr_2fr]">
-            <h2 className="text-2xl font-semibold tracking-tight">A few useful details</h2>
-            <div className="divide-y border-y text-sm">
-              <details className="py-5">
-                <summary className="cursor-pointer font-medium focus-visible:outline-2">
-                  What can I scan?
-                </summary>
-                <p className="mt-3 max-w-2xl leading-6 text-fg-muted">
-                  Up to five public pages on the same site, with permission to submit them.
-                  Login-protected pages aren’t supported. Captures are visible to your team. Any
-                  resulting record changes follow your workspace policy.
-                </p>
-              </details>
-              <details className="py-5">
-                <summary className="cursor-pointer font-medium focus-visible:outline-2">
-                  How do schedules and limits work?
-                </summary>
-                <p className="mt-3 max-w-2xl leading-6 text-fg-muted">
-                  Members can scan on demand. Admins can set daily or weekly schedules in the team’s
-                  timezone once scheduling is enabled, on every plan. Up to 100 websites per team,
-                  one scan at a time, and at least an hour between scans of the same site. Billing
-                  limits also apply.
-                </p>
-              </details>
-              <details className="py-5">
-                <summary className="cursor-pointer font-medium focus-visible:outline-2">
-                  Can I scan from chat or an agent?
-                </summary>
-                <p className="mt-3 max-w-2xl leading-6 text-fg-muted">
-                  Use <code>/crawl</code> in Telegram or <code>/timeline crawl</code> in Slack. Both
-                  ask you to confirm the scan first. Scoped MCP and HTTP access are also available.
-                </p>
-              </details>
-              <details className="py-5">
-                <summary className="cursor-pointer font-medium focus-visible:outline-2">
-                  What happens when I remove a website?
-                </summary>
-                <p className="mt-3 max-w-2xl leading-6 text-fg-muted">
-                  Future scans stop; captured history stays. Firecrawl processes public page
-                  content. Read our{' '}
-                  <Link className="underline" href="/privacy">
-                    Privacy Policy
-                  </Link>{' '}
-                  for provider retention and erasure details.
-                </p>
-              </details>
-            </div>
-          </div>
-        </MarketingContainer>
+        </PublicSection>
+
+        <MarketingCtaBand
+          title="Start with one public website."
+          body="Scan it on demand. Captured pages join your team’s timeline with citations back to the source."
+        />
       </main>
     </PublicShell>
   );

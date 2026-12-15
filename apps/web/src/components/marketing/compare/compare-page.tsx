@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
 import {
@@ -6,15 +7,16 @@ import {
   type ComparePageContent,
 } from '@/components/marketing/compare/content';
 import { EditorialBreadcrumb } from '@/components/marketing/editorial/editorial-breadcrumb';
-import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
-import heading from '@/components/marketing/public-heading.module.css';
+import { kit, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
+import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
+import { cn } from '@/lib/utils';
 
 const reviewDateFormat = new Intl.DateTimeFormat('en-US', {
   dateStyle: 'long',
@@ -37,120 +39,117 @@ export function ComparePage({ page }: { page: ComparePageContent }) {
         data={buildPublicStructuredData(PUBLIC_DOCUMENT_REGISTRY.require(page.route), getSiteUrl())}
       />
       <article>
-        <header className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
-          <EditorialBreadcrumb
-            items={[
-              { href: '/', label: 'The Timeline' },
-              { href: COMPARE_HUB.route, label: 'Compare' },
-              { label: page.navLabel },
-            ]}
-          />
-          <h1 className={styles.guideTitle}>{page.title}</h1>
-          <p className="mt-7 max-w-2xl text-lg leading-8 text-fg-muted sm:text-xl">
-            {page.summary}
-          </p>
-          <p className="mt-3 text-sm text-fg-muted">
-            Last reviewed <ReviewDate date={page.dates.reviewed} />
-          </p>
+        <header className={kit.hero}>
+          <MarketingContainer>
+            <EditorialBreadcrumb
+              items={[
+                { href: '/', label: 'The Timeline' },
+                { href: COMPARE_HUB.route, label: 'Compare' },
+                { label: page.navLabel },
+              ]}
+            />
+            <div className={kit.heroSolo}>
+              <h1 className={cn(kit.heroTitle, styles.articleTitle)}>{page.title}</h1>
+              <p className={kit.heroLede}>{page.summary}</p>
+              <p className={styles.heroMeta}>
+                Last reviewed <ReviewDate date={page.dates.reviewed} />
+              </p>
+            </div>
+          </MarketingContainer>
         </header>
 
-        <section className="mx-auto max-w-6xl px-4 pb-12 sm:px-6" aria-label="Comparison">
-          <div className="overflow-x-auto rounded-md border border-border">
-            <table className="w-full min-w-[36rem] border-collapse text-left text-sm leading-7">
+        <PublicSection rule={false} aria-label="Comparison" className={styles.leadFigure}>
+          <div className={cn(styles.comparison, styles.compareTable)}>
+            <table>
               <caption className="sr-only">
                 {page.name} and The Timeline compared by workflow
               </caption>
-              <thead className="bg-surface">
+              <thead>
                 <tr>
-                  <th scope="col" className="p-5">
-                    Your workflow
-                  </th>
-                  <th scope="col" className="p-5">
-                    {page.name}
-                  </th>
-                  <th scope="col" className="p-5">
+                  <th scope="col">Your workflow</th>
+                  <th scope="col">{page.name}</th>
+                  <th scope="col" className={styles.comparisonChoice}>
                     The Timeline
                   </th>
                 </tr>
               </thead>
               <tbody>
                 {page.dimensions.map((row) => (
-                  <tr key={row.label} className="border-t border-border align-top">
-                    <th scope="row" className="p-5 font-medium">
-                      {row.label}
-                    </th>
-                    <td className="w-2/5 p-5 text-fg-muted">{row.competitor}</td>
-                    <td className="w-2/5 p-5 text-fg-muted">{row.timeline}</td>
+                  <tr key={row.label}>
+                    <th scope="row">{row.label}</th>
+                    <td data-label={page.name}>{row.competitor}</td>
+                    <td data-label="The Timeline" className={styles.comparisonChoice}>
+                      {row.timeline}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <details className="mt-6 text-sm leading-7 text-fg-muted">
-            <summary className="cursor-pointer py-2 font-medium text-fg focus-visible:outline-2">
-              Sources and review dates
-            </summary>
-            <ul className="mt-4 grid max-w-3xl gap-4">
-              {page.facts.map((fact) => (
-                <li key={fact.claim}>
-                  {fact.claim}{' '}
-                  <a
-                    href={fact.source.href}
-                    className="underline underline-offset-4"
-                    rel="noreferrer"
-                  >
-                    {fact.source.label}
-                  </a>{' '}
-                  (checked <ReviewDate date={fact.reviewedOn ?? page.factsReviewedOn} />
-                  ).
-                </li>
-              ))}
-            </ul>
-          </details>
-        </section>
+          <div className={cn(kit.panel, styles.disclosures, styles.sourcesDisclosure)}>
+            <details className={styles.disclosure}>
+              <summary>
+                Sources and review dates
+                <span aria-hidden="true" className={styles.disclosureMark} />
+              </summary>
+              <div className={styles.disclosureBody}>
+                <ul className={styles.sourceFacts}>
+                  {page.facts.map((fact) => (
+                    <li key={fact.claim}>
+                      {fact.claim}{' '}
+                      <a href={fact.source.href} rel="noreferrer">
+                        {fact.source.label}
+                      </a>{' '}
+                      (checked <ReviewDate date={fact.reviewedOn ?? page.factsReviewedOn} />
+                      ).
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          </div>
+        </PublicSection>
 
-        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
-          <div className="grid gap-10 lg:grid-cols-2">
-            <div>
-              <EditorialSectionHeading title="When The Timeline fits" intro={page.timelineSide} />
+        <PublicSection tint aria-label="Which one fits">
+          <div className={styles.fitGrid}>
+            <section className={cn(kit.panel, styles.fitPanel)} data-fit="timeline">
+              <h2 className={styles.fitTitle}>When The Timeline fits</h2>
+              <p className={styles.fitBody}>{page.timelineSide}</p>
               <EditorialMoreLink more={page.more} />
-            </div>
-            <div>
-              <h2 className={`${heading.h2} text-2xl sm:text-3xl lg:text-4xl`}>
-                When {page.name} fits
-              </h2>
-              <p className="mt-4 max-w-[68ch] text-base leading-7 text-fg-muted sm:text-lg">
+            </section>
+            <section className={cn(kit.panel, styles.fitPanel)} data-fit="competitor">
+              <h2 className={styles.fitTitle}>When {page.name} fits</h2>
+              <p className={styles.fitBody}>
                 {page.whenCompetitorBetter}{' '}
-                <a
-                  href={page.competitorUrl}
-                  className="rounded-sm font-medium text-fg underline decoration-border-strong underline-offset-4 outline-none hover:decoration-fg focus-visible:ring-2 focus-visible:ring-ring"
-                  rel="noreferrer"
-                >
+                <a href={page.competitorUrl} className={styles.inlineLink} rel="noreferrer">
                   Read {page.name}'s site
                 </a>
                 .
               </p>
-            </div>
+            </section>
           </div>
-        </section>
+        </PublicSection>
 
-        <section className="border-t border-border">
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
-            <EditorialSectionHeading title="Related comparisons" />
-            <div className="mt-10 grid gap-px bg-border sm:grid-cols-2 sm:[&>:last-child:nth-child(odd)]:col-span-2">
-              {related.map((item) => (
-                <Link
-                  key={item.route}
-                  href={item.route}
-                  className="group bg-bg p-6 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:p-8"
-                >
-                  <h3 className={`${heading.cardTitle} text-xl`}>{item.navLabel}</h3>
-                  <p className="mt-3 text-sm leading-7 text-fg-muted">{item.summary}</p>
-                </Link>
-              ))}
-            </div>
+        <PublicSection aria-labelledby="related-comparisons-title">
+          <SectionHeading id="related-comparisons-title" title="Related comparisons" />
+          <div className={styles.relatedCards}>
+            {related.map((item) => (
+              <Link key={item.route} href={item.route} className={cn(kit.card, styles.relatedCard)}>
+                <h3 className={kit.cardTitle}>{item.navLabel}</h3>
+                <p className={kit.cardBody}>{item.summary}</p>
+                <span className={kit.cardMore}>
+                  Read the comparison
+                  <ArrowRight aria-hidden="true" size={15} />
+                </span>
+              </Link>
+            ))}
           </div>
-        </section>
+          <nav aria-label="Comparison resources" className={styles.resourceLinks}>
+            <Link href={COMPARE_HUB.route}>All comparisons</Link>
+            <Link href="/#memory">How Timeline differs from search</Link>
+            <Link href="/#connectors">How it differs from direct connectors</Link>
+          </nav>
+        </PublicSection>
 
         <MarketingCtaBand
           title="Try it with a real project."

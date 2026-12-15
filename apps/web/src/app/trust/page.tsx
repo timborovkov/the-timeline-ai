@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import styles from './trust.module.css';
 
+import { kit } from '@/components/marketing/kit/page-hero';
 import { MarketingDisclosure } from '@/components/marketing/marketing-disclosure';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
@@ -17,6 +18,7 @@ import {
   TRUST_AI_PRIVACY_LABELS,
   TRUST_AI_ROUTES,
 } from '@/lib/trust-claims';
+import { cn } from '@/lib/utils';
 
 export const metadata = metadataForPublicDocument(TRUST_DOCUMENT);
 
@@ -90,33 +92,30 @@ const PROVIDERS = [
 
 function TrustProvidersSection() {
   return (
-    <section id="processors" tabIndex={-1} className="border-b border-border">
-      <MarketingContainer className="py-10 sm:py-14">
+    <section id="processors" tabIndex={-1} className={cn(kit.section, kit.sectionRule)}>
+      <MarketingContainer className={kit.reveal}>
         <div className={styles.sectionBody}>
           <div>
-            <h2 className={styles.heading}>Which services process hosted data?</h2>
-            <p className="mt-5 max-w-3xl text-base leading-8 text-fg-muted">
+            <h2 className={kit.sectionTitle}>Which services process hosted data?</h2>
+            <p className={kit.sectionLede}>
               Services you connect receive only the data and permissions needed for that connection.
               The register below lists the hosted service’s core processors.
             </p>
             <MarketingDisclosure summary="View processors and their roles">
-              <div className="mt-10 overflow-hidden border-y border-border">
+              <div className={cn(kit.panel, styles.register)}>
                 {PROVIDERS.map(([provider, purpose]) => (
-                  <div
-                    key={provider}
-                    className="grid gap-2 border-b border-border py-5 last:border-b-0 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-8"
-                  >
-                    <h3 className="font-semibold text-fg">{provider}</h3>
-                    <p className="text-sm leading-7 text-fg-muted">{purpose}</p>
+                  <div key={provider}>
+                    <h3>{provider}</h3>
+                    <p>{purpose}</p>
                   </div>
                 ))}
               </div>
             </MarketingDisclosure>
-            <nav aria-labelledby="trust-legal-heading" className="mt-10">
-              <h3 id="trust-legal-heading" className="text-xl font-semibold">
+            <nav aria-labelledby="trust-legal-heading" className={cn(kit.panel, styles.legal)}>
+              <h3 id="trust-legal-heading" className={kit.cardTitle}>
                 Legal documents
               </h3>
-              <ul className="mt-4 grid gap-4 text-sm leading-7 text-fg-muted">
+              <ul>
                 <li>
                   <Link className="text-fg underline underline-offset-4" href="/privacy">
                     Privacy Policy
@@ -146,17 +145,19 @@ function TrustProvidersSection() {
 
 function TrustAssuranceSection() {
   return (
-    <section id="assurance" tabIndex={-1} className="border-b border-border bg-surface/45">
-      <MarketingContainer className="py-10 sm:py-14">
+    <section
+      id="assurance"
+      tabIndex={-1}
+      className={cn(kit.section, kit.sectionRule, kit.sectionTint)}
+    >
+      <MarketingContainer className={kit.reveal}>
         <div className={styles.sectionBody}>
           <div>
-            <h2 className={styles.heading}>What assurance is available today?</h2>
+            <h2 className={kit.sectionTitle}>What assurance is available today?</h2>
             <div className={styles.assurance}>
-              <article className={styles.assuranceItem}>
-                <h3 className="mt-5 text-2xl font-semibold tracking-[-0.035em]">
-                  Controls in the application
-                </h3>
-                <p className="mt-4 text-base leading-7 text-fg-muted">
+              <article className={cn(kit.panel, styles.assuranceItem)}>
+                <h3 className={styles.subheading}>Controls in the application</h3>
+                <p className="mt-3 text-base leading-7 text-fg-muted">
                   Public source, team and visibility boundaries, encrypted secrets, meeting consent
                   controls, and a maintained provider register.
                 </p>
@@ -175,10 +176,8 @@ function TrustAssuranceSection() {
                   </p>
                 </MarketingDisclosure>
               </article>
-              <article className={styles.assuranceItem}>
-                <h3 className="mt-5 text-2xl font-semibold tracking-[-0.035em]">
-                  Independent assurance and regulated data
-                </h3>
+              <article className={cn(kit.panel, styles.assuranceItem)}>
+                <h3 className={styles.subheading}>Independent assurance and regulated data</h3>
                 <p className="mt-4 text-sm leading-7 text-fg-muted">
                   Timeline does not currently claim a SOC 2 report, ISO 27001 certification, or
                   HIPAA compliance. Do not submit highly regulated or special-category data without
@@ -203,20 +202,18 @@ function TrustAssuranceSection() {
 
 function TrustDeploymentSection() {
   return (
-    <section id="deployment" tabIndex={-1} className="bg-surface">
-      <MarketingContainer className="space-y-10 py-10 sm:py-14">
-        <div className="max-w-4xl space-y-5">
-          <h2 className="text-balance text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
-            Deployment options
-          </h2>
-          <p className="max-w-3xl text-base leading-8 text-fg-muted">
+    <section id="deployment" tabIndex={-1} className={cn(kit.section, kit.sectionRule)}>
+      <MarketingContainer className={kit.reveal}>
+        <div className={kit.sectionHeading}>
+          <h2 className={kit.sectionTitle}>Deployment options</h2>
+          <p className={kit.sectionLede}>
             Choose hosted Timeline, self-host the source-available repository yourself, or ask us to
             run a managed on-premise or private-cloud deployment. Each path changes who operates the
             stack and which data leaves your network.
           </p>
         </div>
 
-        <div className="grid gap-px border border-border bg-border lg:grid-cols-3">
+        <div className={styles.deployment}>
           <DeploymentOption
             title="Hosted Timeline cloud"
             body="Timeline operates the application, workers, database, search, and object storage. Relevant content is sent to the processors listed on this page to deliver the features you use. Assurance claims stay limited to what this page states — Timeline does not currently claim SOC 2, ISO 27001, or HIPAA."
@@ -231,11 +228,8 @@ function TrustDeploymentSection() {
           />
         </div>
 
-        <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center">
-          <a
-            href="https://github.com/timborovkov/the-timeline-ai"
-            className="inline-flex min-h-12 items-center gap-6 rounded-sm bg-signal px-5 font-semibold text-signal-fg outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-          >
+        <div className={kit.heroActions}>
+          <a href="https://github.com/timborovkov/the-timeline-ai" className={kit.button}>
             Inspect the source
             <ArrowRight aria-hidden="true" className="size-4" />
           </a>
@@ -266,9 +260,9 @@ function TrustDeploymentSection() {
 
 function DeploymentOption({ title, body }: { title: string; body: string }) {
   return (
-    <div className="flex flex-col bg-bg p-5 sm:p-6">
-      <h3 className="text-base font-semibold text-fg">{title}</h3>
-      <p className="mt-3 flex-1 text-sm leading-6 text-fg-muted">{body}</p>
+    <div className={kit.card}>
+      <h3 className={kit.cardTitle}>{title}</h3>
+      <p className={kit.cardBody}>{body}</p>
     </div>
   );
 }
@@ -281,24 +275,27 @@ export default function TrustPage() {
       <main id="main" tabIndex={-1} className={styles.page}>
         <StructuredDataScript data={structuredData} />
 
-        <section className="border-b border-border">
-          <MarketingContainer className="py-10 sm:py-14">
+        <section className={kit.hero}>
+          <MarketingContainer>
             <div className={styles.hero}>
-              <h1 className={styles.title}>Trust, security &amp; data privacy.</h1>
-              <div className="max-w-[46ch] space-y-5 text-base leading-8 text-fg-muted sm:text-lg">
-                <p>
+              <div>
+                <p className={kit.kicker}>Trust center</p>
+                <h1 className={kit.heroTitle}>Trust, security &amp; data privacy.</h1>
+                <p className={kit.heroLede}>
                   How Timeline handles your work, which providers process it, and the policies that
                   govern its use.
                 </p>
-                <p>
+                <p className={kit.heroNote}>
                   Relevant content is sent to service providers to deliver requested features.
                   Timeline policy prohibits using Customer Content to train or fine-tune models.{' '}
                   {PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS.trustIntro}
                 </p>
               </div>
-            </div>
 
-            <nav aria-label="Trust topics" className={styles.topics}>
+              <nav
+                aria-label="Trust topics"
+                className={cn(kit.panel, kit.panelRaised, kit.heroVisual, styles.topics)}
+              >
               {[
                 ['data-path', 'Data & evidence'],
                 ['ai-retention', 'AI & retention'],
@@ -312,10 +309,11 @@ export default function TrustPage() {
                   <ArrowRight aria-hidden="true" className="size-4" />
                 </a>
               ))}
-            </nav>
+              </nav>
+            </div>
             <dl className={styles.facts}>
               {TRUST_SIGNALS.map((signal) => (
-                <div key={signal.label}>
+                <div key={signal.label} className={kit.panel}>
                   <dt>{signal.label}</dt>
                   <dd className={styles.factValue}>{signal.value}</dd>
                   <dd>{signal.detail}</dd>
@@ -329,30 +327,34 @@ export default function TrustPage() {
           </MarketingContainer>
         </section>
 
-        <section id="data-path" tabIndex={-1} className="border-b border-border bg-surface/45">
-          <MarketingContainer className="py-10 sm:py-14">
+        <section
+          id="data-path"
+          tabIndex={-1}
+          className={cn(kit.section, kit.sectionRule, kit.sectionTint)}
+        >
+          <MarketingContainer className={kit.reveal}>
             <div className={styles.sectionBody}>
               <div>
-                <h2 className={styles.heading}>What happens to captured work?</h2>
-                <ol className="mt-10 border-y border-border">
+                <h2 className={kit.sectionTitle}>What happens to captured work?</h2>
+                <ol className={cn(kit.panel, styles.evidence)}>
                   {DATA_PATH.map((step) => (
                     <li key={step.title} className={styles.evidenceRow}>
-                      <h3 className="text-xl font-semibold tracking-[-0.025em]">{step.title}</h3>
-                      <p className="max-w-2xl text-sm leading-7 text-fg-muted">{step.body}</p>
+                      <h3>{step.title}</h3>
+                      <p>{step.body}</p>
                     </li>
                   ))}
                 </ol>
-                <h3 className="mt-8 text-xl font-semibold">What Timeline preserves</h3>
+                <h3 className={cn(styles.subheading, 'mt-10')}>What Timeline preserves</h3>
                 <dl className={styles.preserved}>
-                  <div>
+                  <div className={kit.panel}>
                     <dt>Content</dt>
                     <dd>Kept as received</dd>
                   </div>
-                  <div>
+                  <div className={kit.panel}>
                     <dt>Time</dt>
                     <dd>Placed on one chronology</dd>
                   </div>
-                  <div>
+                  <div className={kit.panel}>
                     <dt>Visibility</dt>
                     <dd>Carried into every answer</dd>
                   </div>
@@ -368,14 +370,14 @@ export default function TrustPage() {
           </MarketingContainer>
         </section>
 
-        <section id="ai-retention" tabIndex={-1} className="border-b border-border">
-          <MarketingContainer className="py-10 sm:py-14">
+        <section id="ai-retention" tabIndex={-1} className={cn(kit.section, kit.sectionRule)}>
+          <MarketingContainer className={kit.reveal}>
             <div className={styles.sectionBody}>
               <div>
                 <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-8">
                   <div>
-                    <h2 className={styles.heading}>How does AI process and retain data?</h2>
-                    <p className="mt-5 max-w-[70ch] text-base leading-7 text-fg-muted">
+                    <h2 className={kit.sectionTitle}>How does AI process and retain data?</h2>
+                    <p className={kit.sectionLede}>
                       Text, multimodal and embedding roles require eligible ZDR endpoints and fail
                       closed rather than accept weaker retention.
                     </p>
@@ -395,12 +397,9 @@ export default function TrustPage() {
                       <p>{PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS.trustDetail}</p>
                     </MarketingDisclosure>
                   </div>
-                  <div className="border-t border-border">
+                  <div className={cn(kit.panel, styles.routes)}>
                     {TRUST_AI_ROUTES.map((route) => (
-                      <div
-                        key={route.job}
-                        className="grid gap-3 border-b border-border py-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)] sm:gap-8"
-                      >
+                      <div key={route.job}>
                         <p className="font-medium text-fg">{route.job}</p>
                         <div>
                           <code className="break-all text-xs leading-6 text-fg-muted">
@@ -427,16 +426,14 @@ export default function TrustPage() {
         <section
           id="access-deletion"
           tabIndex={-1}
-          className="border-b border-border bg-surface/45"
+          className={cn(kit.section, kit.sectionRule, kit.sectionTint)}
         >
-          <MarketingContainer className="py-10 sm:py-14">
+          <MarketingContainer className={kit.reveal}>
             <div className={styles.sectionBody}>
               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-10">
                 <div>
-                  <h2 className="text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
-                    Who can access your work?
-                  </h2>
-                  <p className="mt-5 text-base leading-8 text-fg-muted">
+                  <h2 className={kit.sectionTitle}>Who can access your work?</h2>
+                  <p className={kit.sectionLede}>
                     The hosted architecture uses Railway for the web app, workers, PostgreSQL,
                     Redis, Qdrant vector search, and RustFS object storage.
                   </p>
@@ -447,7 +444,7 @@ export default function TrustPage() {
                   </p>
                 </div>
                 <div>
-                  <h3 className="text-xl font-semibold">Staff access and deletion policy</h3>
+                  <h3 className={styles.subheading}>Staff access and deletion policy</h3>
                   <p className="mt-5 max-w-[70ch] text-base leading-7 text-fg-muted">
                     Staff policy prohibits routine workspace browsing. Access must serve a permitted
                     purpose and be limited to what the task needs.

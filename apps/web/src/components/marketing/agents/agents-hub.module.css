@@ -203,9 +203,8 @@
 }
 
 .exchangeAnswer a {
-  display: inline-block;
-  min-width: 1.5rem;
   margin-inline-start: 0.2rem;
+  padding-block: 0.4rem;
   border-radius: 2px;
   color: var(--signal);
   font-family: var(--font-mono);

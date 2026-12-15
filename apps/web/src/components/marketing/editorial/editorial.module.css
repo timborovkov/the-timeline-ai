@@ -185,6 +185,11 @@
   outline-offset: 3px;
 }
 
+/* The worked example follows the opening directly. */
+.leadFigure.leadFigure {
+  padding-top: 0;
+}
+
 .steps {
   display: grid;
   max-width: 52rem;
@@ -485,7 +490,7 @@
   position: absolute;
   top: 50%;
   left: calc(100% + 1px);
-  width: 2rem;
+  width: 1rem;
   height: 1px;
   content: '';
   background: var(--border-strong);
