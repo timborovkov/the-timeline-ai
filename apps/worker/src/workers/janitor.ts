@@ -3,18 +3,25 @@ import {
   documentVersions,
   entities,
   meetings,
+  boardQualificationRequests,
   mcpOutboundOAuthGrants,
   taskCategoryProjectInvalidations,
   userPins,
 } from '@timeline/db';
 import type { DocumentProcessingStatus } from '@timeline/db/contracts/document-kinds';
-import { childLogger, queue } from '@timeline/shared';
+import { childLogger, llm, queue } from '@timeline/shared';
 import { pruneAgentCredentials } from '@timeline/shared/agent-provisioning';
-import { runBillingMaintenanceTick } from '@timeline/shared/billing';
+import {
+  createCostBearingPauseReader,
+  runBillingMaintenanceTick,
+  teamCostBearingPaused,
+  type CostBearingPauseReader,
+} from '@timeline/shared/billing';
 import { pruneDiagnosticReports } from '@timeline/shared/diagnostics/operator';
 import { flushDeferredEmailEnrichment } from '@timeline/shared/email';
 import { getEnv } from '@timeline/shared/env';
 import { pruneEvaluationTraces } from '@timeline/shared/evaluation-tracing/runtime';
+import { NIL_UUID } from '@timeline/shared/identifiers';
 import {
   flushDeferredAcceptedSourceEnrichment,
   flushDeferredAudioTranscription,
@@ -27,8 +34,12 @@ import {
   isInactiveWorkspaceError,
 } from '@timeline/shared/platform-admin/runtime';
 import { withTeam } from '@timeline/shared/team-scope';
+import {
+  expireTimelineMomentHeadlineRequests,
+  listTeamsWithHeadlineRequestsBefore,
+} from '@timeline/shared/timeline-moments/headlines';
 import type { Job, Worker } from 'bullmq';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { sweepOrphanDriveTransientExtracts } from '#src/integrations/drive-extract-runtime.js';
@@ -45,6 +56,12 @@ const PAGE_SIZE = 500;
 const MAX_REQUEUES_PER_KIND = 5_000;
 
 const PENDING_TASK_CATEGORY_MIN_AGE_MS = 5 * 60 * 1000;
+// A request that waited this long on paused usage is given up, so a workspace
+// that never resumes does not keep its backlog forever.
+const PAUSED_TASK_CATEGORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+// The same bound for other derived work that can be asked for again: board
+// suggestions and moment headlines. Captured sources are never given up.
+const PAUSED_DERIVED_WORK_MAX_AGE_MS = PAUSED_TASK_CATEGORY_MAX_AGE_MS;
 
 const log = childLogger('worker:janitor');
 
@@ -95,8 +112,9 @@ export async function processJanitorTick(deps: JanitorDeps): Promise<JanitorTick
   const enqueueMeeting = deps.enqueueMeetingFinalizeJob ?? queue.enqueueMeetingFinalizeJob;
   const enqueueTaskCategory = deps.enqueueTaskCategoryJob ?? queue.enqueueTaskCategoryJob;
 
+  const usage = createCostBearingPauseReader(deps.db);
   const documentVersionsRequeued = await sweepDocumentVersions(deps.db, enqueueDoc);
-  const meetingsRequeued = await sweepMeetings(deps.db, enqueueMeeting);
+  const meetingsRequeued = await sweepMeetings(deps.db, enqueueMeeting, usage);
   const taskCategoryEnabled =
     deps.taskCategoryEnabled ??
     (getEnv().TASK_CATEGORY_CLASSIFICATION_ENABLED &&
@@ -112,6 +130,7 @@ export async function processJanitorTick(deps: JanitorDeps): Promise<JanitorTick
   const taskCategoryFanoutsRequeued = taskCategoryEnabled
     ? await sweepTaskCategoryProjectInvalidations(deps.db, enqueueTaskCategory)
     : 0;
+  await expirePausedDerivedWork(deps.db, usage);
   const timelineMomentPinsDeleted = await sweepDeletedTimelineMomentPins(deps.db);
   const mcpOAuthDeleted = await sweepExpiredMcpOAuthCredentials(deps.db);
   const sweepDriveExtracts =
@@ -228,11 +247,31 @@ async function sweepTaskCategories(
   attemptLimit: number,
 ): Promise<number> {
   const pendingTasks = alias(entities, 'pending_tasks');
+  // Billing refuses these jobs outright and leaves the task pending, so
+  // re-queueing them every tick only repeats the refusal. They wait here and
+  // are picked up on the first tick after usage resumes.
+  const pausedByTeam = new Map<string, boolean>();
+  const pausedTeamIds = () => [...pausedByTeam].filter(([, paused]) => paused).map(([id]) => id);
+  const isPaused = async (teamId: string): Promise<boolean> => {
+    let teamPaused = pausedByTeam.get(teamId);
+    if (teamPaused === undefined) {
+      try {
+        teamPaused = await teamCostBearingPaused(db, teamId);
+      } catch (err: unknown) {
+        // An unreadable billing state must not strand the task; the job is still gated.
+        log.warn({ err, teamId }, 'janitor: could not read billing state');
+        teamPaused = false;
+      }
+      pausedByTeam.set(teamId, teamPaused);
+    }
+    return teamPaused;
+  };
   let cursor: string | null = null;
   // Redis outages must not turn this bounded sweep into a full-backlog scan.
   let attempts = 0;
   let total = 0;
   while (attempts < attemptLimit) {
+    const paused = pausedTeamIds();
     const rows = await db
       .select({
         id: pendingTasks.id,
@@ -250,6 +289,7 @@ async function sweepTaskCategories(
           isNull(pendingTasks.archivedAt),
           isNull(pendingTasks.mergedIntoId),
           sql`${pendingTasks.taskCategoryUpdatedAt} < now() - make_interval(secs => ${PENDING_TASK_CATEGORY_MIN_AGE_MS / 1000})`,
+          paused.length > 0 ? notInArray(pendingTasks.teamId, paused) : undefined,
           cursor ? gt(pendingTasks.id, cursor) : undefined,
         ),
       )
@@ -259,6 +299,7 @@ async function sweepTaskCategories(
     cursor = rows[rows.length - 1]?.id ?? null;
     for (const row of rows) {
       if (attempts >= attemptLimit || !row.inputHash) break;
+      if (await isPaused(row.teamId)) continue;
       attempts += 1;
       try {
         await enqueue({
@@ -279,7 +320,51 @@ async function sweepTaskCategories(
     }
     if (rows.length < PAGE_SIZE) break;
   }
+  // Looked up on its own so a sweep that stops at its cap still reaches them.
+  const overdue = await db
+    .selectDistinct({ teamId: entities.teamId })
+    .from(entities)
+    .where(and(activeWorkspaceCondition(entities.teamId), overduePausedTaskCategory));
+  for (const { teamId } of overdue) {
+    if (await isPaused(teamId)) await expirePausedTaskCategories(db, teamId);
+  }
   return total;
+}
+
+const overduePausedTaskCategory = and(
+  eq(entities.type, 'task'),
+  eq(entities.taskCategoryMode, 'automatic'),
+  eq(entities.taskCategoryStatus, 'pending'),
+  isNotNull(entities.taskCategoryRequestedInputHash),
+  isNull(entities.archivedAt),
+  isNull(entities.mergedIntoId),
+  sql`${entities.taskCategoryUpdatedAt} < now() - make_interval(secs => ${PAUSED_TASK_CATEGORY_MAX_AGE_MS / 1000})`,
+);
+
+async function expirePausedTaskCategories(db: Db, teamId: string): Promise<void> {
+  const rows = await db
+    .select({ id: entities.id, inputHash: entities.taskCategoryRequestedInputHash })
+    .from(entities)
+    .where(and(eq(entities.teamId, teamId), overduePausedTaskCategory))
+    .orderBy(asc(entities.id))
+    .limit(PAGE_SIZE);
+  if (rows.length === 0) return;
+  const scope = withTeam(db, teamId, NIL_UUID, { skipMembershipCheck: true });
+  try {
+    for (const row of rows) {
+      if (!row.inputHash) continue;
+      await scope.objects.failTaskCategoryClassification({
+        taskId: row.id,
+        inputHash: row.inputHash,
+        model: llm.TIMELINE_MODELS.taskCategorization.id,
+        failureCode: 'usage_paused',
+        latencyMs: 0,
+      });
+    }
+    log.info({ teamId, count: rows.length }, 'janitor: gave up task categories paused too long');
+  } catch (err: unknown) {
+    if (!isInactiveWorkspaceError(err)) throw err;
+  }
 }
 
 async function sweepDocumentVersions(
@@ -384,6 +469,7 @@ async function sweepDocumentVersions(
 async function sweepMeetings(
   db: Db,
   enqueue: (data: queue.MeetingFinalizeJobData) => Promise<void>,
+  usage: CostBearingPauseReader,
 ): Promise<number> {
   let cursor: string | null = null;
   let total = 0;
@@ -393,6 +479,7 @@ async function sweepMeetings(
     // by the Recall webhook lifecycle; a janitor can't make a bot join a
     // call that didn't fire. `processing` means the finalize webhook
     // arrived and our worker either started and died, or never started.
+    const paused = usage.pausedTeamIds();
     const rows: { id: string; teamId: string }[] = await db
       .select({ id: meetings.id, teamId: meetings.teamId })
       .from(meetings)
@@ -401,6 +488,7 @@ async function sweepMeetings(
           activeWorkspaceCondition(meetings.teamId),
           eq(meetings.status, 'processing'),
           sql`${meetings.updatedAt} < now() - make_interval(secs => ${RECOVERY_STALE_AFTER_MS.meetingProcessing / 1000})`,
+          paused.length > 0 ? notInArray(meetings.teamId, paused) : undefined,
           cursor ? gt(meetings.id, cursor) : undefined,
         ),
       )
@@ -412,6 +500,11 @@ async function sweepMeetings(
 
     for (const r of rows) {
       if (total >= MAX_REQUEUES_PER_KIND) break;
+      // The summary is refused while usage is paused and the meeting stays
+      // `processing`, so it would be re-queued on every tick. It waits here
+      // and is finalized on the first tick after usage returns. No new
+      // meeting can be recorded meanwhile, so nothing piles up behind it.
+      if (await usage.isPaused(r.teamId)) continue;
       try {
         await enqueue({ meetingId: r.id, teamId: r.teamId });
         total += 1;
@@ -432,6 +525,41 @@ async function sweepMeetings(
     log.warn({ cap: MAX_REQUEUES_PER_KIND }, 'janitor: hit meetings per-tick cap');
   }
   return total;
+}
+
+/**
+ * Board suggestions and moment headlines wait while usage is paused. A
+ * workspace that never resumes would keep them forever, so old ones are given
+ * up: a board scan or new activity on the moment asks again.
+ */
+async function expirePausedDerivedWork(db: Db, usage: CostBearingPauseReader): Promise<void> {
+  const before = new Date(Date.now() - PAUSED_DERIVED_WORK_MAX_AGE_MS);
+  const expired = { boardRequests: 0, headlineRequests: 0 };
+  const boardTeams = await db
+    .selectDistinct({ teamId: boardQualificationRequests.teamId })
+    .from(boardQualificationRequests)
+    .where(
+      and(
+        lt(boardQualificationRequests.requestedAt, before),
+        activeWorkspaceCondition(boardQualificationRequests.teamId),
+      ),
+    );
+  for (const { teamId } of boardTeams) {
+    if (!(await usage.isPaused(teamId))) continue;
+    try {
+      expired.boardRequests += await withTeam(db, teamId, NIL_UUID, {
+        skipMembershipCheck: true,
+      }).boardQualification.expireRequests(before);
+    } catch (err: unknown) {
+      if (!isInactiveWorkspaceError(err)) throw err;
+    }
+  }
+  for (const teamId of await listTeamsWithHeadlineRequestsBefore(db, before)) {
+    if (!(await usage.isPaused(teamId))) continue;
+    expired.headlineRequests += await expireTimelineMomentHeadlineRequests(db, teamId, before);
+  }
+  if (expired.boardRequests > 0 || expired.headlineRequests > 0)
+    log.info(expired, 'janitor: gave up derived work paused too long');
 }
 
 /** Steps are independent: one failing must not skip the others; the next tick retries it. */

@@ -318,6 +318,48 @@ describe('billing scope', () => {
     expect((await extraScope.getAccount()).spendCapCents).toBe(7);
   });
 
+  it('holds what is left of Free usage for a worst-case AI hold, and refuses once none is left', async () => {
+    const scope = createBillingScope({
+      db,
+      teamId: TEAM_ID,
+      userId: USER_ID,
+      ensureMember: () => Promise.resolve('owner'),
+    });
+    // 77% of Included usage: less than one worst-case background hold remains.
+    await scope.settle({
+      operationId: 'op-ai-most',
+      meterId: 'ai',
+      nativeUnits: 283.36,
+      customerChargeCents: 283,
+    });
+    const exact = await scope.reserve({
+      operationId: 'op-ai-exact',
+      meterId: 'ai',
+      reservedNativeUnits: 100,
+      reservedChargeCents: 100,
+    });
+    expect(exact.ok).toBe(false);
+    const worstCase = await scope.reserve({
+      operationId: 'op-ai-worst-case',
+      meterId: 'ai',
+      reservedNativeUnits: 100,
+      reservedChargeCents: 100,
+      fitAiToFreeAllowance: true,
+    });
+    expect(worstCase.ok).toBe(true);
+    if (worstCase.ok) expect(Number(worstCase.reservation.reservedNativeUnits)).toBeCloseTo(84.64);
+    // The hold now covers everything left, so a second job waits its turn.
+    const second = await scope.reserve({
+      operationId: 'op-ai-second',
+      meterId: 'ai',
+      reservedNativeUnits: 100,
+      reservedChargeCents: 100,
+      fitAiToFreeAllowance: true,
+    });
+    expect(second.ok).toBe(false);
+    if (!second.ok) expect(second.code).toBe('free_allowance_reached');
+  });
+
   it('hard-stops Free AI after AI and capture exhaust the pool in shadow mode', async () => {
     const scope = createBillingScope({
       db,

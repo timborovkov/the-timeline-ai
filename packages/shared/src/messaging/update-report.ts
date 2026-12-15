@@ -26,7 +26,7 @@ import {
   presentDueDate,
   zonedDateTimeFromDate,
 } from '#src/time/index.js';
-import { buildTimelineMoments, type TimelineMoment } from '#src/timeline-moments/index.js';
+import { toTimelineMomentHeader, type TimelineMomentHeader } from '#src/timeline-moments/header.js';
 
 const log = childLogger('update-report');
 const MAX_EVIDENCE_MOMENTS = 75;
@@ -52,22 +52,78 @@ function conciseText(value: string, max: number): string {
   return `${clean.slice(0, cutoff > max / 2 ? cutoff : max - 1)}…`;
 }
 
-function storySource(moment: TimelineMoment, detailLimit: number): UpdateReportItem {
-  const sourceText = (value: string) =>
-    scrubDigestArtifactIds(value.replace(/https?:\/\/\S+/gi, ''));
-  const title = conciseText(sourceText(moment.title), 140) || 'Timeline activity';
-  const detail = conciseText(sourceText(moment.summary), detailLimit);
-  const first = moment.rawEvents[0];
-  const params = new URLSearchParams({ moment: moment.id });
-  if (first) params.set('event', first.id);
+/** A stored title names its record by number; briefs read as prose, so the number goes. */
+function briefTitle(header: TimelineMomentHeader): string {
+  const title = header.aiGenerated
+    ? header.title
+    : header.title.replace(/\b(PR|Issue) #\d+/g, (_match, kind: string) =>
+        kind === 'PR' ? 'Pull request' : 'Issue',
+      );
+  return conciseText(briefText(title), 140) || 'Timeline activity';
+}
+
+function briefText(value: string | null): string {
+  return scrubDigestArtifactIds((value ?? '').replace(/https?:\/\/\S+/gi, ''));
+}
+
+/** Tool records keep their raw payload as preview; their counts read better. */
+function briefContext(header: TimelineMomentHeader): string {
+  return briefText(
+    header.summary ?? (header.source === 'integration' ? header.subtitle : header.preview),
+  );
+}
+
+function storySource(
+  header: TimelineMomentHeader,
+  eventIds: string[],
+  detailLimit: number,
+): UpdateReportItem {
+  const title = briefTitle(header);
+  const detail = conciseText(briefContext(header), detailLimit);
+  const params = new URLSearchParams({ moment: header.id });
+  if (eventIds[0]) params.set('event', eventIds[0]);
+  const bare = (value: string) => value.replace(/[.…]+$/, '');
   return {
     title,
-    ...(detail && detail !== title ? { detail } : {}),
+    ...(detail && bare(detail) !== bare(title) ? { detail } : {}),
     links: [
-      { label: moment.sourceLabel, href: `/app/timeline?${params.toString()}#${moment.anchorId}` },
+      { label: header.sourceLabel, href: `/app/timeline?${params.toString()}#${header.anchorId}` },
     ],
-    evidence: { kind: 'event', ids: moment.rawEvents.map((event) => event.id) },
+    evidence: { kind: 'event', ids: eventIds },
   };
+}
+
+const TOOL_SOURCES = new Set(['integration', 'ingest_webhook', 'calendar', 'system']);
+
+/**
+ * What leads a brief before any model reads it: what people said or captured,
+ * then shipped work, then other tool records, busiest and newest first.
+ */
+function briefRank(header: TimelineMomentHeader): number {
+  if (!TOOL_SOURCES.has(header.source)) return 3;
+  if (header.metadata.prState === 'merged') return 2;
+  return header.source === 'integration' ? 1 : 0;
+}
+
+/** `activity` counts a moment's events inside the report window, not its lifetime size. */
+function byBriefRelevance(activity: (header: TimelineMomentHeader) => number) {
+  return (a: TimelineMomentHeader, b: TimelineMomentHeader): number =>
+    briefRank(b) - briefRank(a) ||
+    Number(b.aiGenerated) - Number(a.aiGenerated) ||
+    Math.min(activity(b), 20) - Math.min(activity(a), 20) ||
+    b.endedAt.localeCompare(a.endedAt);
+}
+
+/** One story per source before a second from any, so one busy tool cannot fill a brief. */
+function spreadAcrossSources(items: UpdateReportItem[], limit: number): UpdateReportItem[] {
+  const seen = new Set<string>();
+  const lead = items.filter((item) => {
+    const label = item.links[0]?.label ?? '';
+    if (seen.has(label)) return false;
+    seen.add(label);
+    return true;
+  });
+  return [...lead, ...items.filter((item) => !lead.includes(item))].slice(0, limit);
 }
 
 export function citeUpdateStories(
@@ -129,34 +185,49 @@ async function activityGroup(input: {
       });
     }),
   );
-  const moments = buildTimelineMoments(
-    [
-      ...new Map(
-        pages
-          .flat()
-          .filter((event) => event.createdAt < windowEnd && event.occurredAt < windowEnd)
-          .map((event) => [event.id, event]),
-      ).values(),
-    ],
-    new Map(),
-    { timezone, groupingMode: 'moments' },
-  ).filter((moment) => moment.visualWeight !== 'pulse');
-  const byDay = new Map<string, TimelineMoment[]>();
-  for (const moment of moments) {
-    const sameDay = byDay.get(moment.dateKey) ?? [];
-    sameDay.push(moment);
-    byDay.set(moment.dateKey, sameDay);
+  const events = [
+    ...new Map(
+      pages
+        .flat()
+        .filter((event) => event.createdAt < windowEnd && event.occurredAt < windowEnd)
+        .map((event) => [event.id, event]),
+    ).values(),
+  ].sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime());
+  // The Timeline's stored moments: a pull request or thread is one story here
+  // too, never one story per comment.
+  const { moments, momentIdByEventId } = await scope.timeline.listMomentsForEvents(
+    events.map((event) => event.id),
+  );
+  const eventIdsByMoment = new Map<string, string[]>();
+  for (const event of events) {
+    const momentId = momentIdByEventId[event.id];
+    if (!momentId) continue;
+    const ids = eventIdsByMoment.get(momentId) ?? [];
+    ids.push(event.id);
+    eventIdsByMoment.set(momentId, ids);
   }
-  const candidates: TimelineMoment[] = [];
-  for (let index = 0; index < moments.length && candidates.length < MAX_EVIDENCE_MOMENTS; index++) {
-    for (const day of byDay.values()) {
-      const moment = day[index];
-      if (moment) candidates.push(moment);
-      if (candidates.length === MAX_EVIDENCE_MOMENTS) break;
-    }
-  }
-  const sources = candidates.map((moment) => storySource(moment, detailLimit));
-  const fallback = { section: 'activity' as const, items: sources.slice(0, limit) };
+  const candidates = moments
+    .map((row) => toTimelineMomentHeader(row, timezone))
+    .filter((header) => header.visualWeight !== 'pulse')
+    .sort(byBriefRelevance((header) => eventIdsByMoment.get(header.momentId)?.length ?? 0))
+    .slice(0, MAX_EVIDENCE_MOMENTS);
+  // A stored headline reads every member, so every member is rechecked before display.
+  const members = await scope.timeline.listMomentEventIds(
+    candidates.map((header) => header.momentId),
+  );
+  const sources = candidates.map((header) =>
+    storySource(
+      header,
+      [
+        ...new Set([
+          ...(eventIdsByMoment.get(header.momentId) ?? []),
+          ...(members[header.momentId] ?? []),
+        ]),
+      ],
+      detailLimit,
+    ),
+  );
+  const fallback = { section: 'activity' as const, items: spreadAcrossSources(sources, limit) };
   if (!synthesize || !sources.length) return fallback;
 
   try {
@@ -172,17 +243,18 @@ async function activityGroup(input: {
           : 'Use at most one short clause of additional context per headline.',
         'Use only evidence in the supplied records. Cite every story using its supporting record numbers.',
         'Distinguish discussions and proposals from actual decisions, and do not infer commitments, outcomes, or dates.',
-        'Omit routine machinery, filler, links, pull request numbers, hashes, ticket identifiers, and UUIDs.',
+        'Omit routine machinery, automated review or bot comments, filler, links, pull request numbers, hashes, ticket identifiers, and UUIDs.',
         `Return at most ${String(limit)} stories and use fewer when the window is quiet. Prioritize material developments across workstreams.`,
       ].join(' '),
       prompt: JSON.stringify(
-        candidates.map((moment, index) => ({
+        candidates.map((header, index) => ({
           record: index + 1,
-          day: moment.dateKey,
-          source: moment.sourceLabel,
+          day: header.dateKey,
+          source: header.sourceLabel,
           title: sources[index]?.title,
-          summary: conciseText(scrubDigestArtifactIds(moment.summary), 430),
-          preview: conciseText(scrubDigestArtifactIds(moment.preview ?? ''), 320),
+          context: conciseText(briefText(header.subtitle), 160),
+          summary: conciseText(briefContext(header), 430),
+          preview: conciseText(briefText(header.preview), 320),
         })),
       ),
     });

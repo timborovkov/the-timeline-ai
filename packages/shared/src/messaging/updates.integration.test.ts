@@ -402,3 +402,52 @@ it('includes late-arriving events and requires every synthesis input to remain v
     .where(eq(rawEvents.id, hiddenId));
   expect((await presentUpdateReport(scope, payload)).update?.groups).toEqual([]);
 });
+
+it('leads with what people captured and keeps one pull request as one story', async () => {
+  const scope = withTeam(db, teamId, member);
+  const comment = (id: number, minute: number) => ({
+    teamId,
+    authorUserId: null,
+    source: 'integration' as const,
+    contentText: `GitHub comment on PR acme/app#41 Author: @review-bot[bot] comment ${String(id)}`,
+    occurredAt: new Date(`2026-11-22T12:${String(minute)}:00Z`),
+    createdAt: new Date(`2026-11-22T12:${String(minute)}:00Z`),
+    sourceMetadata: {
+      provider: 'github',
+      event_type: 'issue_comment.created',
+      external_object_id: `acme/app:comment:${String(id)}`,
+      github: {
+        type: 'issue_comment',
+        repo: 'acme/app',
+        parent: { type: 'pull_request', number: 41 },
+      },
+    },
+  });
+  await db.insert(rawEvents).values([
+    {
+      teamId,
+      authorUserId: owner,
+      source: 'web',
+      contentText: 'Acorn agreed to start the pilot in January.',
+      occurredAt: new Date('2026-11-22T09:00:00Z'),
+      createdAt: new Date('2026-11-22T09:00:00Z'),
+    },
+    comment(7720641665, 10),
+    comment(7714411256, 20),
+  ]);
+  const { schedule, timezone } = await scope.updates.current(HOME_UPDATE_KEY);
+  if (!schedule) throw new Error('Missing Home schedule');
+  const payload = await buildUpdateReport({
+    scope,
+    schedule,
+    timezone,
+    windowEnd: exampleTime,
+    synthesize: false,
+  });
+  const items = payload.update?.groups.find((group) => group.section === 'activity')?.items ?? [];
+  expect(items.map((item) => item.links[0]?.label)).toEqual(['Web', 'GitHub']);
+  expect(items[0]).toMatchObject({ title: 'Acorn agreed to start the pilot in January' });
+  expect(items[0]?.detail).toBeUndefined();
+  expect(items[1]?.evidence?.ids).toHaveLength(2);
+  expect(items[1]?.title).not.toMatch(/\d{6,}/);
+});

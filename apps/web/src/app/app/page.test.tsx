@@ -547,6 +547,71 @@ describe('HomeDashboardPage', () => {
     expect(fakes.getDashboard).toHaveBeenCalledWith({ canManageBilling: true });
   });
 
+  it('tells an admin of a Free workspace that is out of usage what is paused and how to upgrade', async () => {
+    fakes.role = 'owner';
+    fakes.getDashboard.mockResolvedValue({
+      account: { planId: 'free' },
+      freeRemaining: { includedUsageCents: 0 },
+      costBearingPaused: true,
+      nudge: {
+        kind: 'free_exhausted',
+        title: 'Free allowance used up',
+        body: 'New AI processing can resume when Included usage resets.',
+        href: '/app/team?section=billing',
+        ctaLabel: 'View billing',
+      },
+    });
+
+    const html = await renderHome();
+
+    expect(html).toContain('data-billing-banner');
+    expect(html).toContain('Briefs, digest emails and new AI processing are paused');
+    expect(html).toContain('out of Included usage');
+    expect(html).toContain('href="/app/team?section=billing#change-plan"');
+    expect(html).not.toContain('data-billing-nudge');
+  });
+
+  it('does not claim usage ran out when billing paused a workspace with allowance left', async () => {
+    fakes.role = 'owner';
+    fakes.getDashboard.mockResolvedValue({
+      account: { planId: 'free' },
+      freeRemaining: { includedUsageCents: 120 },
+      costBearingPaused: true,
+      nudge: null,
+    });
+
+    const html = await renderHome();
+
+    expect(html).toContain('data-billing-banner');
+    expect(html).toContain('AI usage is paused for this workspace');
+    expect(html).not.toContain('out of Included usage');
+  });
+
+  it('sends a member of a paused workspace to usage, not to billing', async () => {
+    fakes.getDashboard.mockResolvedValue({
+      account: { planId: 'free' },
+      freeRemaining: { includedUsageCents: 0 },
+      costBearingPaused: true,
+      nudge: null,
+    });
+
+    const html = await renderHome();
+
+    expect(html).toContain('data-billing-banner');
+    expect(html).toContain('href="/app/usage"');
+    expect(html).not.toContain('change-plan');
+  });
+
+  it('shows no pause banner while a workspace still has usage left', async () => {
+    fakes.getDashboard.mockResolvedValue({
+      account: { planId: 'free' },
+      costBearingPaused: false,
+      nudge: null,
+    });
+
+    expect(await renderHome()).not.toContain('data-billing-banner');
+  });
+
   it('still renders Home when the billing dashboard fails to load', async () => {
     fakes.getDashboard.mockRejectedValue(new Error('billing unavailable'));
 

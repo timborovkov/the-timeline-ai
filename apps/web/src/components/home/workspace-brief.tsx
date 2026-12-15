@@ -62,7 +62,7 @@ export function WorkspaceBrief({
       </header>
       {billingPaused && (
         <p className="border-b border-border px-4 py-3 text-sm text-fg-muted sm:px-6">
-          Workspace AI usage is paused. Updates that need a summary may be delayed.
+          No new brief is being written while AI usage is paused for this workspace.
         </p>
       )}
       {sourcesNeedAttention && (
