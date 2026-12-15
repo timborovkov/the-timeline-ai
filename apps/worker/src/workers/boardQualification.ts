@@ -30,6 +30,14 @@ async function qualifyDiscoveredRequests(db: Db): Promise<void> {
         db,
       );
     } catch (error) {
+      // Global poll: skip this team for the tick rather than failing the whole job.
+      if (isBillingAdmissionError(error) && error.code === 'costly_worker_busy') {
+        log.warn(
+          { requestId: request.id, teamId: request.teamId },
+          'board qualification skipped; billing worker busy',
+        );
+        continue;
+      }
       if (isBillingAdmissionError(error) || error instanceof UnrecoverableError) throw error;
       // Keep customer/model text out of operational logs. Durable retry state is inspectable.
       log.warn(

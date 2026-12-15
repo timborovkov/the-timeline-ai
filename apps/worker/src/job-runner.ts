@@ -26,11 +26,22 @@ import {
 
 const billingLog = childLogger('worker:billing');
 
-const COSTLY_WORKER_BUSY_RETRY_MS = 15_000;
+/** Short deferral while another billed job holds the workspace costly-worker slot. */
+export const COSTLY_WORKER_BUSY_RETRY_MS = 15_000;
+/**
+ * Cap consecutive busy deferrals (~5 minutes at the default delay) so a stuck
+ * billing lock still fails closed and reaches Sentry.
+ */
+export const COSTLY_WORKER_BUSY_MAX_DELAYS = 20;
+/** Persisted on job.data across moveToDelayed so busy waits do not burn attempts. */
+export const COSTLY_WORKER_BUSY_DELAY_COUNT_KEY = '__costlyWorkerBusyDelays';
+
 const MIN_RETRY_AT_DELAY_MS = 1000;
 
 interface DelayableJob {
   moveToDelayed(timestamp: number, token?: string): Promise<void>;
+  updateData?(data: unknown): Promise<void>;
+  data?: unknown;
 }
 
 /**
@@ -40,6 +51,50 @@ interface DelayableJob {
 export async function deferJob(job: DelayableJob, delayMs: number, token?: string): Promise<never> {
   await job.moveToDelayed(Date.now() + delayMs, token);
   throw new DelayedError();
+}
+
+function busyDelayCount(job: DelayableJob): number {
+  const data = job.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return 0;
+  const raw: unknown = (data as Record<string, unknown>)[COSTLY_WORKER_BUSY_DELAY_COUNT_KEY];
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : 0;
+}
+
+async function bumpBusyDelayCount(job: DelayableJob): Promise<number> {
+  const next = busyDelayCount(job) + 1;
+  if (typeof job.updateData !== 'function') return next;
+  const data = job.data;
+  const base: Record<string, unknown> =
+    data && typeof data === 'object' && !Array.isArray(data)
+      ? { ...(data as Record<string, unknown>) }
+      : {};
+  const updated = { ...base, [COSTLY_WORKER_BUSY_DELAY_COUNT_KEY]: next };
+  await job.updateData(updated);
+  // Keep in-memory job.data aligned for later bound checks in the same process.
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    (data as Record<string, unknown>)[COSTLY_WORKER_BUSY_DELAY_COUNT_KEY] = next;
+  }
+  return next;
+}
+
+/**
+ * Defer a billed job while the workspace costly-worker slot is held. After
+ * {@link COSTLY_WORKER_BUSY_MAX_DELAYS} consecutive deferrals, fail closed.
+ */
+export async function deferForCostlyWorkerBusy(
+  job: DelayableJob,
+  token?: string,
+  delayMs: number = COSTLY_WORKER_BUSY_RETRY_MS,
+): Promise<never> {
+  const next = await bumpBusyDelayCount(job);
+  if (next > COSTLY_WORKER_BUSY_MAX_DELAYS) {
+    throw new UnrecoverableError('Billing admission failed: costly_worker_busy');
+  }
+  billingLog.warn(
+    { delayMs, busyDelays: next, maxBusyDelays: COSTLY_WORKER_BUSY_MAX_DELAYS },
+    'Billing admission deferred: costly_worker_busy',
+  );
+  return deferJob(job, delayMs, token);
 }
 
 /** Provider and delivery errors that carry the earliest time a retry can succeed. */
@@ -55,6 +110,11 @@ function deferUntil(job: DelayableJob, at: Date, token?: string): Promise<never>
 /**
  * Attach billing ALS so LLM wrappers meter native AI usage. Work for a global
  * tick or an unattributed job runs unmetered; its per-workspace fan-out bills.
+ *
+ * `costly_worker_busy` is transient concurrency: when `delayJob` is provided the
+ * job is deferred without consuming an attempt; without a delay hook the error
+ * is rethrown so callers (e.g. global poll fan-out) can skip rather than drop
+ * work via UnrecoverableError.
  */
 export async function withWorkerAiBilling<T>(
   db: Db,
@@ -69,8 +129,15 @@ export async function withWorkerAiBilling<T>(
       ...(options?.jobId ? { operationId: `${operationClass}:${options.jobId}` } : {}),
     });
   } catch (err) {
-    if (isBillingAdmissionError(err) && err.code === 'costly_worker_busy' && options?.delayJob) {
-      return options.delayJob(COSTLY_WORKER_BUSY_RETRY_MS);
+    if (isBillingAdmissionError(err) && err.code === 'costly_worker_busy') {
+      if (options?.delayJob) {
+        billingLog.warn(
+          { code: err.code, teamId, operationClass },
+          `Billing admission busy: ${err.code}`,
+        );
+        return options.delayJob(COSTLY_WORKER_BUSY_RETRY_MS);
+      }
+      throw err;
     }
     if (isBillingAdmissionError(err)) {
       if (isExpectedBillingAdmissionFailure(err)) {
@@ -168,7 +235,7 @@ export function startQueueWorker<T, R>(definition: QueueWorkerDefinition<T, R>):
               () => definition.process(job, context),
               {
                 jobId: billing.operationJobId?.(job) ?? job.id,
-                delayJob: context.defer,
+                delayJob: (delayMs) => deferForCostlyWorkerBusy(job, token, delayMs),
               },
             )
           : await definition.process(job, context);
