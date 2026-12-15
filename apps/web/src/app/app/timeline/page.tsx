@@ -468,38 +468,40 @@ function TimelineFilterPanel({
           <TimelineModeToggle />
         </CollectionToolbar.View>
       </CollectionToolbar>
-      <ScrollableNav
-        label="Timeline presets"
-        cue="Swipe or scroll for more timeline filters."
-        activeKey={currentPreset}
-        className="border-b border-border py-1"
-        itemsClassName="gap-1.5"
-      >
-        <TimelineModeLink
-          href={upcomingHref}
-          aria-current={upcomingCurrent ? 'page' : undefined}
-          className={upcomingClassName}
+      <div data-slot="collection-band" className="border-b border-border">
+        <ScrollableNav
+          label="Timeline presets"
+          cue="Swipe or scroll for more timeline filters."
+          activeKey={currentPreset}
+          className="py-1"
+          itemsClassName="gap-1.5"
         >
-          Upcoming · {TIMELINE_UPCOMING_DAYS} days
-        </TimelineModeLink>
-        {TIMELINE_PRESETS.map((preset) => {
-          const href =
-            'all' in preset
-              ? timelineHref(baseParams, { source: null, origin: null, impact: null })
-              : timelineHref(baseParams, { source: preset.source, origin: null, impact: null });
-          const active = preset === activePreset;
-          return (
-            <TimelineModeLink
-              key={preset.label}
-              href={href}
-              aria-current={preset.label === currentPreset ? 'page' : undefined}
-              className={`inline-flex min-h-11 items-center rounded-sm px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-9 ${active ? 'bg-signal-soft text-signal' : 'text-fg-muted hover:bg-surface hover:text-fg'}`}
-            >
-              {preset.label}
-            </TimelineModeLink>
-          );
-        })}
-      </ScrollableNav>
+          <TimelineModeLink
+            href={upcomingHref}
+            aria-current={upcomingCurrent ? 'page' : undefined}
+            className={upcomingClassName}
+          >
+            Upcoming · {TIMELINE_UPCOMING_DAYS} days
+          </TimelineModeLink>
+          {TIMELINE_PRESETS.map((preset) => {
+            const href =
+              'all' in preset
+                ? timelineHref(baseParams, { source: null, origin: null, impact: null })
+                : timelineHref(baseParams, { source: preset.source, origin: null, impact: null });
+            const active = preset === activePreset;
+            return (
+              <TimelineModeLink
+                key={preset.label}
+                href={href}
+                aria-current={preset.label === currentPreset ? 'page' : undefined}
+                className={`inline-flex min-h-11 items-center rounded-sm px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-9 ${active ? 'bg-signal-soft text-signal' : 'text-fg-muted hover:bg-surface hover:text-fg'}`}
+              >
+                {preset.label}
+              </TimelineModeLink>
+            );
+          })}
+        </ScrollableNav>
+      </div>
       <div className="sr-only">
         {hasPanelFilters ? (
           <TimelineModeLink

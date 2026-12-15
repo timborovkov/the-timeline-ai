@@ -2963,6 +2963,53 @@ describe('object scope — notes and suggestions', () => {
     );
   });
 
+  it('adds completedAt only when the latest audited status change closed the row', async () => {
+    const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
+    const actor = { kind: 'user' as const, userId: USER_OWNER };
+    const closed = await scope.createObject({
+      type: 'task',
+      canonicalName: 'Close the quarter',
+      status: 'todo',
+      actor,
+    });
+    const reopened = await scope.createObject({
+      type: 'task',
+      canonicalName: 'Revisit pricing page',
+      status: 'todo',
+      actor,
+    });
+    const open = await scope.createObject({
+      type: 'task',
+      canonicalName: 'Draft onboarding email',
+      status: 'todo',
+      actor,
+    });
+    await scope.updateObject(closed.id, { status: 'done' }, actor);
+    await scope.updateObject(reopened.id, { status: 'done' }, actor);
+    await scope.updateObject(reopened.id, { status: 'todo' }, actor);
+    // A close without an audit row (such as an imported status) must not reuse the earlier close.
+    await db.update(entities).set({ status: 'done' }).where(eq(entities.id, reopened.id));
+
+    const rows = await scope.listObjects({ id: [closed.id, reopened.id, open.id] });
+    const withTimes = new Map(
+      (await scope.withCompletionTimes(rows)).map((row) => [row.id, row.completedAt]),
+    );
+    const [closeChange] = await db
+      .select({ changedAt: objectChanges.changedAt })
+      .from(objectChanges)
+      .where(
+        and(
+          eq(objectChanges.teamId, TEAM_A),
+          eq(objectChanges.entityId, closed.id),
+          eq(objectChanges.field, 'status'),
+        ),
+      );
+
+    expect(withTimes.get(closed.id)).toEqual(closeChange?.changedAt);
+    expect(withTimes.get(reopened.id)).toBeUndefined();
+    expect(withTimes.get(open.id)).toBeUndefined();
+  });
+
   it('paginates beyond 100 artifact-associated evidence events', async () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const object = await scope.createObject({
