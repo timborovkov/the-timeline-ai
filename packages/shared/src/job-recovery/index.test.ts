@@ -279,6 +279,18 @@ describe('job recovery scope', () => {
     });
   });
 
+  it('does not report calendar or system events as stuck embeddings', async () => {
+    await seedTextRawEvent(pg, RAW_ID, { sourceMetadata: '{}' });
+    await seedTextRawEvent(pg, PRIVATE_RAW_ID, { sourceMetadata: '{}', source: 'calendar' });
+    await seedTextRawEvent(pg, ZERO_FACT_RAW_ID, { sourceMetadata: '{}', source: 'system' });
+
+    const items = await scopeFor(ADMIN_ID, 'admin').listRecoverableJobs();
+
+    expect(
+      items.filter((item) => item.kind === 'embedding').map((item) => item.artifactId),
+    ).toEqual([RAW_ID]);
+  });
+
   it('bulk dismisses failed jobs by kind', async () => {
     await seedRawEventFailure(pg, RAW_ID, TEAM_ID, ADMIN_ID, 'team');
     await seedTextRawEvent(pg, FAILED_EXTRACTION_RAW_ID, {
@@ -1221,7 +1233,7 @@ async function seedManyOldStuckExtractions(pg: PGlite, count: number): Promise<v
 async function seedTextRawEvent(
   pg: PGlite,
   id: string,
-  opts: { sourceMetadata: string },
+  opts: { sourceMetadata: string; source?: 'web' | 'calendar' | 'system' },
 ): Promise<void> {
   await pg.exec(`
     INSERT INTO raw_events (
@@ -1239,7 +1251,7 @@ async function seedTextRawEvent(
       '${id}',
       '${TEAM_ID}',
       '${ADMIN_ID}',
-      'web',
+      '${opts.source ?? 'web'}',
       'Headed out',
       now() - interval '1 hour',
       now() - interval '1 hour',

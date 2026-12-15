@@ -12,7 +12,7 @@ import {
   rawEvents,
 } from '@timeline/db';
 import { EVENT_VISIBILITIES, type EventVisibility } from '@timeline/db/contracts/workspace-access';
-import type { qdrant } from '@timeline/shared';
+import { embedding, type qdrant } from '@timeline/shared';
 import {
   and,
   type AnyColumn,
@@ -117,6 +117,7 @@ function reembedRawEventConditions(teamId: string): SQL[] {
     // still waiting for its transcript.
     hasEmbeddableText(rawEvents.contentText),
     sql`COALESCE(${rawEvents.sourceMetadata} ->> 'billing_enrichment_deferred', '') <> 'true'`,
+    embedding.rawEventSourceEmbedded(),
   ];
 }
 
