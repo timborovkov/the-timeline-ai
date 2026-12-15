@@ -9,7 +9,7 @@ import { renderToString } from 'react-dom/server';
 import { RegionalDate } from '@/components/regional-date';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { WorkspaceTimezoneProvider } from '@/components/workspace-timezone-context';
-import { formatDisplayDateTime, formatRelativeAge } from '@/lib/display-dates';
+import { formatDisplayDateTime, formatFullTimestamp, formatRelativeAge } from '@/lib/display-dates';
 // Test environment: happy-dom
 
 afterEach(() => {
@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 describe('RelativeTimestamp', () => {
-  it('shows relative age and keeps the formatted timestamp for hover', () => {
+  it('shows relative age and reveals the full timestamp on focus', () => {
     const now = new Date('2026-08-19T12:00:00.000Z');
     vi.setSystemTime(now);
     const value = new Date('2026-08-19T05:00:00.000Z');
@@ -32,8 +32,14 @@ describe('RelativeTimestamp', () => {
     const time = screen.getByText('Updated 7 hours ago');
     expect(time.tagName).toBe('TIME');
     expect(time.getAttribute('dateTime')).toBe(value.toISOString());
-    expect(time.getAttribute('title')).toBe(formatDisplayDateTime(value, { timezone: 'UTC' }));
     expect(formatRelativeAge(value, { now })).toBe('7 hours ago');
+
+    act(() => {
+      time.focus();
+    });
+    const full = formatFullTimestamp(value, { timezone: 'UTC' });
+    expect(full).toContain('Wednesday, August 19, 2026');
+    expect(screen.getByRole('tooltip').textContent).toBe(full);
   });
 
   it('hydrates the same absolute date from saved regional preferences', async () => {

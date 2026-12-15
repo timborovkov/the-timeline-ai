@@ -62,6 +62,22 @@ export function formatDisplayDateTime(value: Date | string, options: DisplayDate
   return formatDisplayDateParts(value, options, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** Unambiguous hover detail: weekday, full date, time and zone (date only for all-day values). */
+export function formatFullTimestamp(value: Date | string, options: DisplayDateOptions): string {
+  if (typeof value === 'string' && DATE_ONLY.test(value)) {
+    return formatDisplayDateParts(value, options, { dateStyle: 'full' });
+  }
+  return formatDisplayDateParts(value, options, {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+}
+
 export function formatDisplayDate(value: Date | string, options: DisplayDateOptions): string {
   return formatDisplayDateParts(value, options, { dateStyle: 'medium' });
 }

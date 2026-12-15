@@ -26,6 +26,7 @@ import { EmptyState } from '@/components/empty-state';
 import { EventVisibilityForm, type SavedEventVisibility } from '@/components/event-visibility-form';
 import { useInspector } from '@/components/inspector-context';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
+import { TimestampTooltip } from '@/components/relative-timestamp';
 import { SourceOriginalDisclosure } from '@/components/source-original';
 import { TechnicalDetails } from '@/components/technical-details';
 import { useAppDialog } from '@/components/ui/app-dialog';
@@ -598,7 +599,14 @@ export function TimelineDayLabel({
     () => (occurredAt ? formatDateSection(occurredAt, new Date(), timezone) : fallbackLabel),
     () => fallbackLabel,
   );
-  if (locale === 'en-US' || label === 'Today' || label === 'Yesterday') return label;
+  if (label === 'Today' || label === 'Yesterday') {
+    return (
+      <TimestampTooltip value={dateKey}>
+        <span>{label}</span>
+      </TimestampTooltip>
+    );
+  }
+  if (locale === 'en-US') return label;
   return formatDisplayDateParts(
     dateKey,
     { timezone, locale },

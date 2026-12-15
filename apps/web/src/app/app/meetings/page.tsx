@@ -1,13 +1,14 @@
 import { users } from '@timeline/db';
 import type { SavedMeetingRow } from '@timeline/shared/meetings';
 import { inArray } from 'drizzle-orm';
-import { Video } from 'lucide-react';
+import { Search, Video } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { CollectionRow } from '@/components/collections/collection-row';
 import { CollectionStatus } from '@/components/collections/collection-status';
 import { CollectionToolbar } from '@/components/collections/collection-toolbar';
+import { DebouncedFilterForm } from '@/components/debounced-filter-form';
 import { EmptyState } from '@/components/empty-state';
 import {
   ArchiveSavedMeetingButton,
@@ -18,7 +19,6 @@ import { MeetingCapturesList } from '@/components/meetings/meeting-captures-list
 import { MeetingCreateDialog } from '@/components/meetings/meeting-create-dialog';
 import { PageHeader } from '@/components/page-header';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
-import { SectionHeading } from '@/components/section-heading';
 import { Button } from '@/components/ui/button';
 import { ItemActionGroup } from '@/components/ui/item-actions';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -36,6 +36,8 @@ export const metadata: Metadata = {
 };
 
 type MeetingTab = 'captures' | 'saved';
+const MEETING_FILTER_FORM_ID = 'meeting-filters';
+const SAVED_TAB_PARAMS = { tab: 'saved' };
 interface MemberOption {
   id: string;
   label: string;
@@ -133,8 +135,14 @@ export default async function MeetingsPage({
         title="Meetings"
         subtitle="Invite the silent notetaker or manage meeting links for automatic capture."
         metadata={[
-          { label: 'This month', value: `${String(usedMinutes)} minutes`, mono: true },
-          ...(cap !== null ? [{ label: 'Cap', value: `${String(cap)} minutes`, mono: true }] : []),
+          {
+            label: 'This month',
+            value:
+              cap !== null
+                ? `${String(usedMinutes)} of ${String(cap)} minutes`
+                : `${String(usedMinutes)} minutes`,
+            mono: true,
+          },
         ]}
         trailing={
           <MeetingCreateDialog
@@ -151,36 +159,39 @@ export default async function MeetingsPage({
 
       <MeetingsViewNavigation tab={tab} />
 
-      <MeetingSearchControls
-        clearHref={clearCurrentViewHref}
-        filter={filter}
-        hasItems={capturePage.meetings.length + savedMeetings.length > 0}
-        hasActiveFilters={tab === 'captures' ? hasCaptureFilters : hasSavedSearch}
-        query={query}
-        tab={tab}
-      />
-
-      {tab === 'saved' ? (
-        <SavedMeetingsSection
-          clearHref={clearCurrentViewHref}
-          hasSearch={hasSavedSearch}
-          meetings={filteredSavedMeetings}
-          members={memberOptions}
-          pinState={pinState}
-          timezone={calendarSettings.defaultTimezone}
-          timezones={timezones}
-          totalCount={savedMeetings.length}
-        />
-      ) : (
-        <MeetingCapturesSection
+      {/* The toolbar sits flush against the first group band. */}
+      <div>
+        <MeetingSearchControls
           clearHref={clearCurrentViewHref}
           filter={filter}
-          hasActiveFilters={hasCaptureFilters}
-          meetings={capturePage.meetings}
-          nextCursor={capturePage.nextCursor}
+          hasItems={capturePage.meetings.length + savedMeetings.length > 0}
+          hasActiveFilters={tab === 'captures' ? hasCaptureFilters : hasSavedSearch}
           query={query}
+          tab={tab}
         />
-      )}
+
+        {tab === 'saved' ? (
+          <SavedMeetingsSection
+            clearHref={clearCurrentViewHref}
+            hasSearch={hasSavedSearch}
+            meetings={filteredSavedMeetings}
+            members={memberOptions}
+            pinState={pinState}
+            timezone={calendarSettings.defaultTimezone}
+            timezones={timezones}
+            totalCount={savedMeetings.length}
+          />
+        ) : (
+          <MeetingCapturesSection
+            clearHref={clearCurrentViewHref}
+            filter={filter}
+            hasActiveFilters={hasCaptureFilters}
+            meetings={capturePage.meetings}
+            nextCursor={capturePage.nextCursor}
+            query={query}
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -200,11 +211,7 @@ function filterSavedMeetings(savedMeetings: SavedMeetingRow[], query: string): S
 
 function MeetingsViewNavigation({ tab }: { tab: MeetingTab }) {
   return (
-    <nav
-      data-slot="collection-tabs"
-      aria-label="Meeting views"
-      className="flex gap-1 border-b border-border"
-    >
+    <nav data-slot="collection-tabs" aria-label="Meeting views" className="flex gap-1">
       <Link
         href="/app/meetings"
         aria-current={tab === 'captures' ? 'page' : undefined}
@@ -241,70 +248,93 @@ function MeetingSearchControls({
   if (!hasItems && !hasActiveFilters) return null;
 
   return (
-    <form action="/app/meetings" role="search">
-      <input name="tab" type="hidden" value={tab === 'saved' ? 'saved' : ''} />
-      <CollectionToolbar
-        activeFilters={[
-          ...(query
-            ? [{ key: 'query', label: 'Search', value: query, href: meetingHref({ tab, filter }) }]
-            : []),
-          ...(tab === 'captures' && filter !== 'all'
-            ? [
-                {
-                  key: 'status',
-                  label: 'Status',
-                  value: CAPTURE_FILTERS.find((option) => option.value === filter)?.label ?? filter,
-                  href: meetingHref({ tab, query }),
-                },
-              ]
-            : []),
-        ]}
-      >
-        <CollectionToolbar.Search>
-          <label className="block min-w-0">
-            <span className="sr-only">
-              {tab === 'saved' ? 'Search saved meetings' : 'Search captures'}
-            </span>
-            <input
-              id="meeting-search"
-              name="q"
-              type="search"
-              defaultValue={query}
-              placeholder={
-                tab === 'saved' ? 'Title, alias, or platform' : 'Title, platform, or status'
-              }
-              className="h-9 w-full rounded-sm border-0 bg-transparent px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/40"
-            />
-          </label>
-        </CollectionToolbar.Search>
-        <CollectionToolbar.Filters>
-          {tab === 'captures' ? (
-            <label className="space-y-1">
-              <span className="block text-[11px] text-fg-dim">Capture status</span>
-              <NativeSelect id="capture-status" name="status" defaultValue={filter}>
-                {CAPTURE_FILTERS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </NativeSelect>
+    <DebouncedFilterForm
+      id={MEETING_FILTER_FORM_ID}
+      basePath="/app/meetings"
+      // The status select mounts only while Filters is open, so searches keep it here.
+      preservedParams={
+        tab === 'saved' ? SAVED_TAB_PARAMS : filter !== 'all' ? { status: filter } : undefined
+      }
+    >
+      <search>
+        <CollectionToolbar
+          activeFilters={[
+            ...(query
+              ? [
+                  {
+                    key: 'query',
+                    label: 'Search',
+                    value: query,
+                    href: meetingHref({ tab, filter }),
+                  },
+                ]
+              : []),
+            ...(tab === 'captures' && filter !== 'all'
+              ? [
+                  {
+                    key: 'status',
+                    label: 'Status',
+                    value:
+                      CAPTURE_FILTERS.find((option) => option.value === filter)?.label ?? filter,
+                    href: meetingHref({ tab, query }),
+                  },
+                ]
+              : []),
+          ]}
+        >
+          <CollectionToolbar.Search>
+            <label className="relative block min-w-0">
+              <span className="sr-only">
+                {tab === 'saved' ? 'Search saved meetings' : 'Search captures'}
+              </span>
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-fg-dim"
+              />
+              <input
+                id="meeting-search"
+                name="q"
+                type="search"
+                defaultValue={query}
+                placeholder={
+                  tab === 'saved'
+                    ? 'Search title, alias, or platform'
+                    : 'Search title, platform, or status'
+                }
+                className="h-9 w-full rounded-sm border-0 bg-transparent py-1 pl-8 pr-2 text-sm text-fg outline-none transition-colors placeholder:text-fg-dim focus-visible:ring-2 focus-visible:ring-signal/40"
+              />
             </label>
+          </CollectionToolbar.Search>
+          {tab === 'captures' ? (
+            <CollectionToolbar.Filters>
+              <label className="block max-w-xs space-y-1">
+                <span className="block text-[11px] text-fg-dim">Capture status</span>
+                {/* Filters render in a portal, so the select joins the form by id. */}
+                <NativeSelect
+                  id="capture-status"
+                  name="status"
+                  form={MEETING_FILTER_FORM_ID}
+                  defaultValue={filter === 'all' ? '' : filter}
+                >
+                  {CAPTURE_FILTERS.map((option) => (
+                    <option key={option.value} value={option.value === 'all' ? '' : option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </label>
+            </CollectionToolbar.Filters>
           ) : null}
-        </CollectionToolbar.Filters>
-        <CollectionToolbar.Actions>
-          <div className="flex items-center gap-1">
-            <Button type="submit" size="sm" variant="outline">
-              Apply
-            </Button>
-            {hasActiveFilters ? (
+          {hasActiveFilters ? (
+            <CollectionToolbar.ClearAll>
               <Button asChild size="sm" variant="ghost">
                 <Link href={clearHref}>Clear filters</Link>
               </Button>
-            ) : null}
-          </div>
-        </CollectionToolbar.Actions>
-      </CollectionToolbar>
-    </form>
+            </CollectionToolbar.ClearAll>
+          ) : null}
+        </CollectionToolbar>
+      </search>
+    </DebouncedFilterForm>
   );
 }
 
@@ -328,15 +358,12 @@ function SavedMeetingsSection({
   totalCount: number;
 }) {
   return (
-    <section aria-labelledby="saved-meetings-heading" className="space-y-3">
-      <SectionHeading
-        id="saved-meetings-heading"
-        className={totalCount === 0 ? 'sr-only' : undefined}
-      >
+    <section aria-labelledby="saved-meetings-heading">
+      <h2 id="saved-meetings-heading" className="sr-only">
         Saved meetings
-      </SectionHeading>
+      </h2>
       {hasSearch ? (
-        <p aria-live="polite" className="text-xs tabular-nums text-fg-muted">
+        <p aria-live="polite" className="px-2 pt-3 text-xs tabular-nums text-fg-muted sm:px-3">
           {formatCollectionCount({
             matching: meetings.length,
             total: totalCount,
@@ -362,23 +389,23 @@ function SavedMeetingsSection({
             <li
               id={`saved-meeting-${saved.id}`}
               key={saved.id}
-              className="scroll-mt-24"
-              style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 64px' }}
+              // The row and its Edit details disclosure share one full-bleed rule.
+              data-slot="collection-band"
+              className="scroll-mt-24 border-b border-border/80"
             >
-              <CollectionRow>
+              <CollectionRow className="border-b-0">
                 <CollectionRow.Title>{displayMeetingLabel(saved)}</CollectionRow.Title>
-                <CollectionRow.Context>
-                  {saved.description ??
-                    (saved.aliases.length ? saved.aliases.join(', ') : 'No aliases')}
-                </CollectionRow.Context>
+                {saved.description || saved.aliases.length > 0 ? (
+                  <CollectionRow.Subtitle>
+                    {saved.description ?? saved.aliases.join(', ')}
+                  </CollectionRow.Subtitle>
+                ) : null}
+                <CollectionRow.Context>{displaySourceLabel(saved.platform)}</CollectionRow.Context>
                 <CollectionRow.Metadata>
-                  <>
-                    <span>{displaySourceLabel(saved.platform)}</span>
-                    <CollectionStatus
-                      value={saved.autoJoinEnabled ? 'active' : 'manual'}
-                      label={saved.autoJoinEnabled ? 'Auto-join' : 'Manual join'}
-                    />
-                  </>
+                  <CollectionStatus
+                    value={saved.autoJoinEnabled ? 'active' : 'manual'}
+                    label={saved.autoJoinEnabled ? 'Auto-join' : 'Manual join'}
+                  />
                 </CollectionRow.Metadata>
                 <CollectionRow.Actions>
                   <ItemActionGroup label={`Actions for ${displayMeetingLabel(saved)}`}>
@@ -437,13 +464,11 @@ function MeetingCapturesSection({
   query: string;
 }) {
   return (
-    <section aria-labelledby="meeting-captures-heading" className="space-y-3">
-      <SectionHeading
-        id="meeting-captures-heading"
-        className={meetings.length === 0 ? 'sr-only' : undefined}
-      >
-        Scheduled and captured
-      </SectionHeading>
+    <section aria-labelledby="meeting-captures-heading">
+      {/* Upcoming and month bands carry the visible structure. */}
+      <h2 id="meeting-captures-heading" className="sr-only">
+        Meeting captures
+      </h2>
       <MeetingCapturesList
         clearHref={clearHref}
         filter={filter}
