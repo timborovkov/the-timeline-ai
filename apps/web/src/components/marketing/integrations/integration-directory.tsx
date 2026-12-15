@@ -200,7 +200,10 @@ function LogoRow({ logos }: { logos: readonly string[] }) {
 /** Three example sources arriving in one record. */
 function SourcesToRecord() {
   return (
-    <figure className={kit.figure} aria-label="Activity from connected tools arriving in one record">
+    <figure
+      className={kit.figure}
+      aria-label="Activity from connected tools arriving in one record"
+    >
       <StepLoop steps={4} interval={1400} hold={3600} caption="Illustrative example.">
         <div className={cn(kit.panel, kit.panelRaised, styles.flow)}>
           <p className={styles.flowLabel}>From the tools you connect</p>

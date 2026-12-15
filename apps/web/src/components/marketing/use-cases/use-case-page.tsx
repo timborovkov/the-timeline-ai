@@ -83,9 +83,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
                 <p className={kit.kicker}>{useCase.eyebrow}</p>
                 <h1 className={kit.heroTitle}>{useCase.title}</h1>
                 <p className={kit.heroLede}>{useCase.summary}</p>
-                {useCase.problemLine ? (
-                  <p className={kit.heroNote}>{useCase.problemLine}</p>
-                ) : null}
+                {useCase.problemLine ? <p className={kit.heroNote}>{useCase.problemLine}</p> : null}
                 <div className={kit.heroActions}>
                   <StartFreeLink className={kit.button} />
                   <a href="#product-view" className={kit.textLink}>

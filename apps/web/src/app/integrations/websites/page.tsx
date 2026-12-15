@@ -48,8 +48,8 @@ const details = [
     question: 'Can I scan from chat or an agent?',
     answer: (
       <>
-        Use <code>/crawl</code> in Telegram or <code>/timeline crawl</code> in Slack. Both ask you to
-        confirm the scan first. Scoped MCP and HTTP access are also available.
+        Use <code>/crawl</code> in Telegram or <code>/timeline crawl</code> in Slack. Both ask you
+        to confirm the scan first. Scoped MCP and HTTP access are also available.
       </>
     ),
   },
