@@ -53,43 +53,62 @@ export async function deferJob(job: DelayableJob, delayMs: number, token?: strin
   throw new DelayedError();
 }
 
-function busyDelayCount(job: DelayableJob): number {
+function jobDataRecord(job: DelayableJob): Record<string, unknown> | null {
   const data = job.data;
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return 0;
-  const raw: unknown = (data as Record<string, unknown>)[COSTLY_WORKER_BUSY_DELAY_COUNT_KEY];
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  return data as Record<string, unknown>;
+}
+
+function busyDelayCount(job: DelayableJob): number {
+  const data = jobDataRecord(job);
+  if (!data) return 0;
+  const raw: unknown = data[COSTLY_WORKER_BUSY_DELAY_COUNT_KEY];
   return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : 0;
+}
+
+async function writeBusyDelayCount(job: DelayableJob, next: number | null): Promise<void> {
+  if (typeof job.updateData !== 'function') return;
+  const data = jobDataRecord(job);
+  const base: Record<string, unknown> = {};
+  if (data) {
+    for (const [key, value] of Object.entries(data)) {
+      if (key === COSTLY_WORKER_BUSY_DELAY_COUNT_KEY) continue;
+      base[key] = value;
+    }
+  }
+  if (next !== null) base[COSTLY_WORKER_BUSY_DELAY_COUNT_KEY] = next;
+  await job.updateData(base);
+  // Persist without the key; keep in-memory as 0 so busyDelayCount reads "no streak".
+  if (data) data[COSTLY_WORKER_BUSY_DELAY_COUNT_KEY] = next ?? 0;
 }
 
 async function bumpBusyDelayCount(job: DelayableJob): Promise<number> {
   const next = busyDelayCount(job) + 1;
-  if (typeof job.updateData !== 'function') return next;
-  const data = job.data;
-  const base: Record<string, unknown> =
-    data && typeof data === 'object' && !Array.isArray(data)
-      ? { ...(data as Record<string, unknown>) }
-      : {};
-  const updated = { ...base, [COSTLY_WORKER_BUSY_DELAY_COUNT_KEY]: next };
-  await job.updateData(updated);
-  // Keep in-memory job.data aligned for later bound checks in the same process.
-  if (data && typeof data === 'object' && !Array.isArray(data)) {
-    (data as Record<string, unknown>)[COSTLY_WORKER_BUSY_DELAY_COUNT_KEY] = next;
-  }
+  await writeBusyDelayCount(job, next);
   return next;
+}
+
+/** Drop the consecutive-busy streak after admission succeeds or a manual retry. */
+export async function clearBusyDelayCount(job: DelayableJob): Promise<void> {
+  if (busyDelayCount(job) === 0) return;
+  await writeBusyDelayCount(job, null);
 }
 
 /**
  * Defer a billed job while the workspace costly-worker slot is held. After
- * {@link COSTLY_WORKER_BUSY_MAX_DELAYS} consecutive deferrals, fail closed.
+ * {@link COSTLY_WORKER_BUSY_MAX_DELAYS} consecutive deferrals, fail closed and
+ * clear the counter so a deliberate manual retry gets a fresh window.
  */
 export async function deferForCostlyWorkerBusy(
   job: DelayableJob,
   token?: string,
   delayMs: number = COSTLY_WORKER_BUSY_RETRY_MS,
 ): Promise<never> {
-  const next = await bumpBusyDelayCount(job);
-  if (next > COSTLY_WORKER_BUSY_MAX_DELAYS) {
+  if (busyDelayCount(job) >= COSTLY_WORKER_BUSY_MAX_DELAYS) {
+    await clearBusyDelayCount(job);
     throw new UnrecoverableError('Billing admission failed: costly_worker_busy');
   }
+  const next = await bumpBusyDelayCount(job);
   billingLog.warn(
     { delayMs, busyDelays: next, maxBusyDelays: COSTLY_WORKER_BUSY_MAX_DELAYS },
     'Billing admission deferred: costly_worker_busy',
@@ -121,13 +140,21 @@ export async function withWorkerAiBilling<T>(
   teamId: string | undefined,
   operationClass: string,
   fn: () => Promise<T>,
-  options?: { jobId?: string | undefined; delayJob?: (delayMs: number) => Promise<never> },
+  options?: {
+    jobId?: string | undefined;
+    delayJob?: (delayMs: number) => Promise<never>;
+    /** Clears consecutive busy deferrals after admission succeeds or a non-busy failure. */
+    clearBusyDelays?: () => Promise<void>;
+  },
 ): Promise<T> {
   if (!teamId || isGlobalTickId(teamId)) return fn();
+  const clearBusyDelays = options?.clearBusyDelays;
   try {
-    return await runWorkerBilling(db, teamId, operationClass, fn, {
+    const result = await runWorkerBilling(db, teamId, operationClass, fn, {
       ...(options?.jobId ? { operationId: `${operationClass}:${options.jobId}` } : {}),
     });
+    if (clearBusyDelays) await clearBusyDelays();
+    return result;
   } catch (err) {
     if (isBillingAdmissionError(err) && err.code === 'costly_worker_busy') {
       if (options?.delayJob) {
@@ -139,6 +166,8 @@ export async function withWorkerAiBilling<T>(
       }
       throw err;
     }
+    // Any non-busy exit breaks the consecutive busy streak.
+    if (clearBusyDelays) await clearBusyDelays();
     if (isBillingAdmissionError(err)) {
       if (isExpectedBillingAdmissionFailure(err)) {
         billingLog.warn(
@@ -236,13 +265,18 @@ export function startQueueWorker<T, R>(definition: QueueWorkerDefinition<T, R>):
               {
                 jobId: billing.operationJobId?.(job) ?? job.id,
                 delayJob: (delayMs) => deferForCostlyWorkerBusy(job, token, delayMs),
+                clearBusyDelays: () => clearBusyDelayCount(job),
               },
             )
           : await definition.process(job, context);
     } catch (error) {
       if (isBillingAdmissionError(error)) throw error;
       const retryAt = definition.deferOnRetryAt ? retryAtFromError(error) : null;
-      if (retryAt) return deferUntil(job, retryAt, token);
+      if (retryAt) {
+        // Provider deferrals are not busy refusals; drop the consecutive busy streak.
+        await clearBusyDelayCount(job);
+        return deferUntil(job, retryAt, token);
+      }
       throw error;
     }
     if (isDelayedIngestResult(result)) return context.defer(result.retryAfterMs);

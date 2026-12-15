@@ -70,6 +70,7 @@ const {
   COSTLY_WORKER_BUSY_DELAY_COUNT_KEY,
   COSTLY_WORKER_BUSY_MAX_DELAYS,
   COSTLY_WORKER_BUSY_RETRY_MS,
+  clearBusyDelayCount,
   deferForCostlyWorkerBusy,
   deferJob,
   retryAtFromError,
@@ -205,7 +206,7 @@ describe('deferForCostlyWorkerBusy', () => {
     expect(fakes.captureWorkerJobFailure).not.toHaveBeenCalled();
   });
 
-  it('fails closed after the busy deferral bound', async () => {
+  it('fails closed after the busy deferral bound and clears the count for a manual retry', async () => {
     const { job, moves } = delayableJob({
       data: {
         teamId: TEAM_ID,
@@ -217,6 +218,17 @@ describe('deferForCostlyWorkerBusy', () => {
       message: 'Billing admission failed: costly_worker_busy',
     });
     expect(moves).toHaveLength(0);
+    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(0);
+    await expect(deferForCostlyWorkerBusy(job, 'lock')).rejects.toBeInstanceOf(DelayedError);
+    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(1);
+  });
+
+  it('clearBusyDelayCount drops a recorded streak', async () => {
+    const { job } = delayableJob({
+      data: { teamId: TEAM_ID, [COSTLY_WORKER_BUSY_DELAY_COUNT_KEY]: 4 },
+    });
+    await clearBusyDelayCount(job);
+    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(0);
   });
 });
 
@@ -333,8 +345,40 @@ describe('startQueueWorker', () => {
     });
     await expect(registered(0).processor(job, 'lock')).rejects.toBeInstanceOf(UnrecoverableError);
     expect(moves).toHaveLength(0);
+    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(0);
     failedHandler()(job, new UnrecoverableError('Billing admission failed: costly_worker_busy'));
     expect(fakes.captureWorkerJobFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears consecutive busy delays after admission succeeds', async () => {
+    startQueueWorker({
+      queue: 'embed',
+      db,
+      billing: { operationClass: 'embedding', teamId: (data: { teamId: string }) => data.teamId },
+      process: () => Promise.resolve('done'),
+    });
+    const { job } = delayableJob({
+      data: { teamId: TEAM_ID, [COSTLY_WORKER_BUSY_DELAY_COUNT_KEY]: 7 },
+    });
+    expect(await registered(0).processor(job)).toBe('done');
+    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(0);
+  });
+
+  it('clears consecutive busy delays on a non-busy billing refusal', async () => {
+    fakes.runWorkerBilling.mockImplementationOnce(() => {
+      throw new BillingAdmissionError('usage_limit_reached');
+    });
+    startQueueWorker({
+      queue: 'embed',
+      db,
+      billing: { operationClass: 'embedding', teamId: (data: { teamId: string }) => data.teamId },
+      process: () => Promise.resolve('done'),
+    });
+    const { job } = delayableJob({
+      data: { teamId: TEAM_ID, [COSTLY_WORKER_BUSY_DELAY_COUNT_KEY]: 3 },
+    });
+    await expect(registered(0).processor(job)).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(0);
   });
 
   it('runs terminal failure handling only once the job will not be retried', () => {
