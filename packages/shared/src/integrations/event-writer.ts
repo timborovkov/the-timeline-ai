@@ -17,7 +17,7 @@ import {
 } from '@timeline/db';
 import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { isBoardImportProvider } from '@timeline/db/integration-providers';
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
 
 import {
   reconcileArtifactEvidence,
@@ -28,7 +28,11 @@ import {
   type EvidenceStrength,
 } from '#src/artifacts/index.js';
 import { BILLING_SYSTEM_USER_ID } from '#src/billing/context.js';
-import { meterAcceptedSourceOperation, meterAcceptedSources } from '#src/billing/runtime.js';
+import {
+  createCostBearingPauseReader,
+  meterAcceptedSourceOperation,
+  meterAcceptedSources,
+} from '#src/billing/runtime.js';
 import { createBillingScope } from '#src/billing/scope.js';
 import { sourceMetadataWithConversationArtifacts } from '#src/conversational/contact-artifacts.js';
 import {
@@ -964,7 +968,12 @@ export async function flushDeferredAcceptedSourceEnrichment(db: Db, limit = 50):
   let flushed = 0;
   const maxScan = Math.max(limit * 20, 200);
   let scanned = 0;
+  // Releasing a row while AI usage is paused counts it as an accepted source
+  // and then has its extraction, embedding and proposals refused. It stays
+  // deferred, untouched, and is released on the first flush after usage returns.
+  const usage = createCostBearingPauseReader(db);
   while (flushed < limit && scanned < maxScan) {
+    const paused = usage.pausedTeamIds();
     const rows = await db
       .select({
         id: rawEvents.id,
@@ -980,6 +989,7 @@ export async function flushDeferredAcceptedSourceEnrichment(db: Db, limit = 50):
           sql`${rawEvents.source} <> 'email'`,
           sql`${rawEvents.sourceMetadata}->>'billing_enrichment_deferred' = 'true'`,
           sql`COALESCE(${rawEvents.sourceMetadata}->>'deleted', 'false') <> 'true'`,
+          paused.length > 0 ? notInArray(rawEvents.teamId, paused) : undefined,
         ),
       )
       .orderBy(
@@ -991,6 +1001,11 @@ export async function flushDeferredAcceptedSourceEnrichment(db: Db, limit = 50):
     let progressed = false;
     for (const row of rows) {
       scanned += 1;
+      if (await usage.isPaused(row.teamId)) {
+        // The next page leaves this workspace out.
+        progressed = true;
+        continue;
+      }
       const meetingId = meetingIdFromMetadata(row.sourceMetadata);
       const metered =
         row.source === 'meeting' && meetingId

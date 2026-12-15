@@ -5,6 +5,7 @@ const fakes = vi.hoisted(() => ({
   whereArgs: [] as unknown[],
   queryResults: [] as unknown[][],
   requireRedisQueue: vi.fn(),
+  update: vi.fn(),
 }));
 
 function queryResult(rows: unknown[]) {
@@ -59,6 +60,17 @@ await vi.mock(
   () => import('@timeline/shared/logger'),
 );
 await vi.mock(
+  import.meta.resolve('@timeline/shared/billing'),
+  () => ({
+    createCostBearingPauseReader: () => ({
+      isPaused: () => Promise.resolve(false),
+      pausedTeamIds: () => [],
+      markPaused: () => undefined,
+    }),
+  }),
+  () => import('@timeline/shared/billing'),
+);
+await vi.mock(
   import.meta.resolve('@/lib/queue'),
   () => ({ requireRedisQueue: fakes.requireRedisQueue }),
   () => import('@/lib/queue'),
@@ -67,6 +79,10 @@ await vi.mock(
   import.meta.resolve('@/lib/db'),
   () => ({
     db: {
+      update: () => {
+        fakes.update();
+        return { set: () => ({ where: () => Promise.resolve() }) };
+      },
       select: () => ({
         from: () => ({
           where: (arg: unknown) => {
@@ -118,5 +134,53 @@ describe('reconcileOrphanedJobs', () => {
     expect(extract).not.toContain('transcription_deferred');
     expect(embed).toContain('billing_enrichment_deferred');
     expect(embed).not.toContain('transcription_deferred');
+  });
+
+  it('leaves an orphan alone while its workspace has AI usage paused, with its attempts intact', async () => {
+    const enqueueExtractJob = vi.fn(() => Promise.resolve());
+    const update = vi.fn();
+    fakes.queryResults = [
+      [{ count: 0 }],
+      [],
+      // The extract query's "no facts yet" subquery reads before the query itself.
+      [],
+      [
+        { id: 'event-paused', teamId: 'team-paused' },
+        { id: 'event-active', teamId: 'team-active' },
+      ],
+      [],
+    ];
+    fakes.requireRedisQueue.mockResolvedValue({
+      getTranscribeQueue: () => ({ getJobs: vi.fn(() => Promise.resolve([])) }),
+      getExtractQueue: () => ({ getJobs: vi.fn(() => Promise.resolve([])) }),
+      getEmbedQueue: () => ({ getJobs: vi.fn(() => Promise.resolve([])) }),
+      enqueueExtractJob,
+    });
+    fakes.update = update;
+    const paused = new Set<string>();
+
+    const result = await reconcileOrphanedJobs({
+      now: new Date('2026-06-03T12:00:00.000Z'),
+      usage: {
+        isPaused: (teamId) => {
+          if (teamId === 'team-paused') paused.add(teamId);
+          return Promise.resolve(teamId === 'team-paused');
+        },
+        pausedTeamIds: () => [...paused],
+        markPaused: (teamId) => paused.add(teamId),
+      },
+    });
+
+    expect(result.extractReenqueued).toBe(1);
+    expect(enqueueExtractJob.mock.calls).toEqual([
+      [{ rawEventId: 'event-active', teamId: 'team-active' }],
+    ]);
+    // Only the re-enqueued row has an attempt counted against its cap.
+    expect(update).toHaveBeenCalledTimes(1);
+    // The paused workspace is left out of the batches read after it was found,
+    // so its rows cannot fill them ahead of other workspaces.
+    const embedBatch = fakes.whereArgs.map((where) => JSON.stringify(where)).at(-1);
+    expect(embedBatch).toContain('notInArray');
+    expect(embedBatch).toContain('team-paused');
   });
 });
