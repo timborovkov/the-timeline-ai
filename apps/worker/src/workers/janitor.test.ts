@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import {
   type Db,
+  boardQualificationRequests,
   documentVersions,
   entities,
   entityRelationships,
@@ -12,6 +13,7 @@ import {
   mcpOutboundOAuthGrants,
   mcpOutboundOAuthTokens,
   taskCategoryProjectInvalidations,
+  timelineMoments,
 } from '@timeline/db';
 import { integrations, withTeam } from '@timeline/shared';
 import { expect } from '@timeline/test-support';
@@ -317,6 +319,37 @@ describe('processJanitorTick — meetings sweep', () => {
     expect(result.meetingsRequeued).toBe(1);
     expect(enqueueMeeting).toHaveBeenCalledWith({
       meetingId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeee0001',
+      teamId: TEAM_ID,
+    });
+  });
+
+  it('leaves a stuck meeting waiting while AI usage is paused and re-queues it once usage returns', async () => {
+    await seedMeeting(db as never, {
+      id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeee0006',
+      status: 'processing',
+      updatedMinutesAgo: 60,
+    });
+    await pg.exec(
+      `INSERT INTO team_billing_accounts (team_id, plan_id, billing_state, spend_cap_cents)
+       VALUES ('${TEAM_ID}', 'free', 'restricted', 0);`,
+    );
+    const enqueueMeeting = vi.fn().mockResolvedValue(undefined);
+    const tick = () =>
+      processJanitorTick({
+        db: db as never,
+        enqueueDocumentExtractJob: vi.fn(),
+        enqueueMeetingFinalizeJob: enqueueMeeting,
+      });
+
+    expect((await tick()).meetingsRequeued).toBe(0);
+    expect(enqueueMeeting).not.toHaveBeenCalled();
+
+    await pg.exec(
+      `UPDATE team_billing_accounts SET billing_state = 'free' WHERE team_id = '${TEAM_ID}';`,
+    );
+    expect((await tick()).meetingsRequeued).toBe(1);
+    expect(enqueueMeeting).toHaveBeenCalledWith({
+      meetingId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeee0006',
       teamId: TEAM_ID,
     });
   });
@@ -824,6 +857,64 @@ describe('processJanitorTick — Drive transient extract orphans', () => {
     ).integrations.listDriveExtractCursors({ now });
     expect(homeLeft).toEqual([]);
     expect(awayLeft).toEqual([]);
+  });
+});
+
+describe('processJanitorTick — work waiting on paused usage', () => {
+  it('gives up board suggestions and headlines that waited over 30 days, only while usage is paused', async () => {
+    const days = (count: number) => new Date(Date.now() - count * 24 * 60 * 60 * 1000);
+    const [oldTask, recentTask] = await db
+      .insert(entities)
+      .values([
+        { teamId: TEAM_ID, type: 'task' as const, canonicalName: 'Old request' },
+        { teamId: TEAM_ID, type: 'task' as const, canonicalName: 'Recent request' },
+      ])
+      .returning({ id: entities.id });
+    await db.insert(boardQualificationRequests).values([
+      { teamId: TEAM_ID, userId: USER_ID, entityId: oldTask?.id ?? '', requestedAt: days(31) },
+      { teamId: TEAM_ID, userId: USER_ID, entityId: recentTask?.id ?? '', requestedAt: days(2) },
+    ]);
+    const moment = (key: string, requestedAt: Date) => ({
+      teamId: TEAM_ID,
+      momentKey: key,
+      groupScope: key,
+      kind: 'conversation',
+      eventClass: 'conversation',
+      visualWeight: 'standard',
+      visibility: 'team' as const,
+      source: 'telegram' as const,
+      sourceLabel: 'Telegram',
+      actorLabel: 'Owner',
+      contextLabel: 'Founders',
+      startedAt: requestedAt,
+      endedAt: requestedAt,
+      eventCount: 2,
+      deterministicTitle: key,
+      sourceFingerprint: key,
+      headlineRequestedAt: requestedAt,
+    });
+    await db.insert(timelineMoments).values([moment('old', days(31)), moment('recent', days(2))]);
+    const tick = () =>
+      processJanitorTick({
+        db: db as never,
+        enqueueDocumentExtractJob: vi.fn(),
+        enqueueMeetingFinalizeJob: vi.fn(),
+      });
+    const waiting = async () => ({
+      board: (await db.select().from(boardQualificationRequests)).length,
+      headlines: (await db.select().from(timelineMoments)).filter((row) => row.headlineRequestedAt)
+        .length,
+    });
+
+    // Usage is available: old work is still wanted and will run.
+    await tick();
+    expect(await waiting()).toEqual({ board: 2, headlines: 2 });
+
+    await pg.exec(
+      `UPDATE team_billing_accounts SET billing_state = 'restricted' WHERE team_id = '${TEAM_ID}';`,
+    );
+    await tick();
+    expect(await waiting()).toEqual({ board: 1, headlines: 1 });
   });
 });
 

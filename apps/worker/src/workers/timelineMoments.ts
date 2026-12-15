@@ -1,10 +1,17 @@
 import type { Db } from '@timeline/db';
 import { queue } from '@timeline/shared';
+import {
+  createCostBearingPauseReader,
+  isExpectedBillingAdmissionFailure,
+  readSweepPageWithUsage,
+  type CostBearingPauseReader,
+} from '@timeline/shared/billing';
 import { childLogger } from '@timeline/shared/logger';
 import {
   clearTimelineMomentHeadlineRequest,
   generateTimelineMomentHeadline,
   listDueTimelineMomentHeadlines,
+  restoreTimelineMomentHeadlineRequest,
 } from '@timeline/shared/timeline-moments/headlines';
 import {
   listTeamsWithPendingTimelineMoments,
@@ -18,10 +25,45 @@ const log = childLogger('timeline-moments-worker');
 /** One drain tick bounds its work so a large backlog cannot starve other teams. */
 const TEAMS_PER_TICK = 25;
 const BATCHES_PER_TEAM = 4;
+// The drain runs every few seconds; billing is read at most this often per workspace.
+const USAGE_PAUSE_RECHECK_MS = 60_000;
 
 export interface TimelineMomentsWorkerDeps {
   db: Db;
   enqueueHeadline?: typeof queue.enqueueTimelineMomentHeadlineJob;
+  /** Kept across ticks by the worker so billing is not read on every drain. */
+  usage?: CostBearingPauseReader;
+  generateHeadline?: typeof generateTimelineMomentHeadline;
+}
+
+/**
+ * The drain cleared this request when it queued the job. A refusal for spent
+ * usage puts it back and marks the workspace paused, so the next drain leaves
+ * it waiting instead of queueing it again.
+ */
+export async function runTimelineMomentHeadline(
+  deps: TimelineMomentsWorkerDeps,
+  data: { teamId: string; momentId: string; requestedAt?: string },
+) {
+  const generate = deps.generateHeadline ?? generateTimelineMomentHeadline;
+  const requestedAt = data.requestedAt ? new Date(data.requestedAt) : undefined;
+  try {
+    return await generate(deps.db, {
+      teamId: data.teamId,
+      momentId: data.momentId,
+      ...(requestedAt ? { requestedAt } : {}),
+    });
+  } catch (err) {
+    if (isExpectedBillingAdmissionFailure(err)) {
+      await restoreTimelineMomentHeadlineRequest(deps.db, {
+        teamId: data.teamId,
+        momentId: data.momentId,
+        requestedAt: requestedAt ?? new Date(),
+      });
+      deps.usage?.markPaused(data.teamId);
+    }
+    throw err;
+  }
 }
 
 export async function drainTimelineMoments(deps: TimelineMomentsWorkerDeps) {
@@ -37,8 +79,15 @@ export async function drainTimelineMoments(deps: TimelineMomentsWorkerDeps) {
   }
   // Any drain, including one on the read path, records headline requests on
   // the moment; this tick delivers the ones that have settled.
+  // A headline job for a paused workspace is refused after its request was
+  // cleared, losing the headline. The request stays on the moment instead and
+  // is delivered on the first drain after usage returns.
+  const usage = deps.usage ?? createCostBearingPauseReader(deps.db);
+  const due = await readSweepPageWithUsage(usage, (excludeTeamIds) =>
+    listDueTimelineMomentHeadlines(deps.db, { excludeTeamIds }),
+  );
   let headlines = 0;
-  for (const request of await listDueTimelineMomentHeadlines(deps.db)) {
+  for (const request of due) {
     try {
       const job = await enqueueHeadline(
         {
@@ -63,8 +112,14 @@ export async function drainTimelineMoments(deps: TimelineMomentsWorkerDeps) {
 }
 
 export function startTimelineMomentsWorker(
-  deps: TimelineMomentsWorkerDeps,
+  workerDeps: TimelineMomentsWorkerDeps,
 ): Worker<queue.TimelineMomentsJobData> {
+  const deps = {
+    ...workerDeps,
+    usage:
+      workerDeps.usage ??
+      createCostBearingPauseReader(workerDeps.db, { maxAgeMs: USAGE_PAUSE_RECHECK_MS }),
+  };
   return startQueueWorker<queue.TimelineMomentsJobData, unknown>({
     queue: queue.QUEUE_NAMES.timelineMoments,
     db: deps.db,
@@ -77,10 +132,6 @@ export function startTimelineMomentsWorker(
     process: (job) =>
       job.data.type === 'drain'
         ? drainTimelineMoments(deps)
-        : generateTimelineMomentHeadline(deps.db, {
-            teamId: job.data.teamId,
-            momentId: job.data.momentId,
-            ...(job.data.requestedAt ? { requestedAt: new Date(job.data.requestedAt) } : {}),
-          }),
+        : runTimelineMomentHeadline(deps, job.data),
   });
 }

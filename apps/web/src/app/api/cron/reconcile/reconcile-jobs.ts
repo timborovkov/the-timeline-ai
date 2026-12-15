@@ -1,7 +1,11 @@
 import { facts as factsTable, rawEvents } from '@timeline/db';
+import {
+  createCostBearingPauseReader,
+  type CostBearingPauseReader,
+} from '@timeline/shared/billing';
 import { rawEventSourceEmbedded } from '@timeline/shared/embedding/raw-event-sources';
 import { childLogger } from '@timeline/shared/logger';
-import { and, eq, isNotNull, isNull, lt, notExists, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lt, notExists, notInArray, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { requireRedisQueue } from '@/lib/queue';
@@ -104,8 +108,28 @@ async function bumpAttempts(
  *
  * `now` is injectable so tests can scrub the staleness window.
  */
-export async function reconcileOrphanedJobs(opts: { now?: Date } = {}): Promise<ReconcileResult> {
+export async function reconcileOrphanedJobs(
+  opts: { now?: Date; usage?: CostBearingPauseReader } = {},
+): Promise<ReconcileResult> {
   const now = opts.now ?? new Date();
+  // A paused workspace's job is refused, so re-enqueueing it only spends the
+  // row's attempts and dead-letters it. It is left alone, attempts intact,
+  // and recovered on the first run after usage returns.
+  // Their rows stay eligible, so each batch is read again without them rather
+  // than letting them fill it ahead of other workspaces' lost jobs.
+  const usage = opts.usage ?? createCostBearingPauseReader(db);
+  const runnable = async <T extends { teamId: string }>(
+    read: (notPaused: ReturnType<typeof notInArray> | undefined) => Promise<T[]>,
+  ): Promise<T[]> => {
+    for (let pass = 0; pass < 3; pass++) {
+      const paused = usage.pausedTeamIds();
+      const rows = await read(paused.length > 0 ? notInArray(rawEvents.teamId, paused) : undefined);
+      const kept: T[] = [];
+      for (const row of rows) if (!(await usage.isPaused(row.teamId))) kept.push(row);
+      if (kept.length > 0 || rows.length === 0) return kept;
+    }
+    return [];
+  };
   const staleCutoff = new Date(now.getTime() - STALE_MS);
   const result: ReconcileResult = {
     transcribeReenqueued: 0,
@@ -134,20 +158,23 @@ export async function reconcileOrphanedJobs(opts: { now?: Date } = {}): Promise<
 
   // 1. Transcribe orphans: rows with an audio key but no transcript.
   try {
-    const stuck = await db
-      .select({ id: rawEvents.id, teamId: rawEvents.teamId, audioKey: rawEvents.contentAudioUrl })
-      .from(rawEvents)
-      .where(
-        and(
-          isNotNull(rawEvents.contentAudioUrl),
-          isNull(rawEvents.contentText),
-          lt(rawEvents.createdAt, staleCutoff),
-          sourceMetadataFlagIsNotTrue('billing_enrichment_deferred'),
-          sourceMetadataFlagIsNotTrue('transcription_deferred'),
-          attemptsBelowCap('transcribe'),
-        ),
-      )
-      .limit(BATCH_LIMIT);
+    const stuck = await runnable((notPaused) =>
+      db
+        .select({ id: rawEvents.id, teamId: rawEvents.teamId, audioKey: rawEvents.contentAudioUrl })
+        .from(rawEvents)
+        .where(
+          and(
+            isNotNull(rawEvents.contentAudioUrl),
+            isNull(rawEvents.contentText),
+            lt(rawEvents.createdAt, staleCutoff),
+            sourceMetadataFlagIsNotTrue('billing_enrichment_deferred'),
+            sourceMetadataFlagIsNotTrue('transcription_deferred'),
+            attemptsBelowCap('transcribe'),
+            notPaused,
+          ),
+        )
+        .limit(BATCH_LIMIT),
+    );
 
     const queue = await requireRedisQueue();
     const transcribeQueue = queue.getTranscribeQueue();
@@ -171,26 +198,29 @@ export async function reconcileOrphanedJobs(opts: { now?: Date } = {}): Promise<
 
   // 2. Extract orphans: rows with text but no facts and no inflight extract.
   try {
-    const stuck = await db
-      .select({ id: rawEvents.id, teamId: rawEvents.teamId })
-      .from(rawEvents)
-      .where(
-        and(
-          isNotNull(rawEvents.contentText),
-          eq(rawEvents.visibility, 'team'),
-          lt(rawEvents.createdAt, staleCutoff),
-          sql`NOT (COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ? 'extraction_skipped_at')`,
-          sourceMetadataFlagIsNotTrue('billing_enrichment_deferred'),
-          notExists(
-            db
-              .select({ one: sql`1` })
-              .from(factsTable)
-              .where(eq(factsTable.rawEventId, rawEvents.id)),
+    const stuck = await runnable((notPaused) =>
+      db
+        .select({ id: rawEvents.id, teamId: rawEvents.teamId })
+        .from(rawEvents)
+        .where(
+          and(
+            isNotNull(rawEvents.contentText),
+            eq(rawEvents.visibility, 'team'),
+            lt(rawEvents.createdAt, staleCutoff),
+            sql`NOT (COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ? 'extraction_skipped_at')`,
+            sourceMetadataFlagIsNotTrue('billing_enrichment_deferred'),
+            notExists(
+              db
+                .select({ one: sql`1` })
+                .from(factsTable)
+                .where(eq(factsTable.rawEventId, rawEvents.id)),
+            ),
+            attemptsBelowCap('extract'),
+            notPaused,
           ),
-          attemptsBelowCap('extract'),
-        ),
-      )
-      .limit(BATCH_LIMIT);
+        )
+        .limit(BATCH_LIMIT),
+    );
 
     const queue = await requireRedisQueue();
     const extractQueue = queue.getExtractQueue();
@@ -215,22 +245,25 @@ export async function reconcileOrphanedJobs(opts: { now?: Date } = {}): Promise<
   // embed is enough for the agent's search path; the existing reembed
   // script handles fact-scope backfill if it ever matters.)
   try {
-    const stuck = await db
-      .select({ id: rawEvents.id, teamId: rawEvents.teamId })
-      .from(rawEvents)
-      .where(
-        and(
-          isNotNull(rawEvents.contentText),
-          // Every audience is embedded (viewer-scoped payloads).
-          rawEventSourceEmbedded(),
-          lt(rawEvents.createdAt, staleCutoff),
-          sql`NOT (COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ? 'embedded_at')`,
-          sql`NOT (COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ? 'embedding_skipped_at')`,
-          sourceMetadataFlagIsNotTrue('billing_enrichment_deferred'),
-          attemptsBelowCap('embed'),
-        ),
-      )
-      .limit(BATCH_LIMIT);
+    const stuck = await runnable((notPaused) =>
+      db
+        .select({ id: rawEvents.id, teamId: rawEvents.teamId })
+        .from(rawEvents)
+        .where(
+          and(
+            isNotNull(rawEvents.contentText),
+            // Every audience is embedded (viewer-scoped payloads).
+            rawEventSourceEmbedded(),
+            lt(rawEvents.createdAt, staleCutoff),
+            sql`NOT (COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ? 'embedded_at')`,
+            sql`NOT (COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ? 'embedding_skipped_at')`,
+            sourceMetadataFlagIsNotTrue('billing_enrichment_deferred'),
+            attemptsBelowCap('embed'),
+            notPaused,
+          ),
+        )
+        .limit(BATCH_LIMIT),
+    );
 
     const queue = await requireRedisQueue();
     const embedQueue = queue.getEmbedQueue();
