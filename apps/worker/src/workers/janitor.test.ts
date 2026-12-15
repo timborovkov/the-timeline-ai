@@ -436,6 +436,51 @@ describe('processJanitorTick — task category sweep', () => {
     expect(result.taskCategoriesRequeued).toBe(1);
   });
 
+  it('leaves pending tasks waiting while AI usage is paused, and gives up on old ones', async () => {
+    await pg.exec(
+      `INSERT INTO team_billing_accounts (team_id, plan_id, billing_state, spend_cap_cents)
+       VALUES ('${TEAM_ID}', 'free', 'restricted', 0);`,
+    );
+    const pending = (name: string, ageMs: number, hash: string) => ({
+      teamId: TEAM_ID,
+      type: 'task' as const,
+      canonicalName: name,
+      taskCategoryMode: 'automatic' as const,
+      taskCategoryStatus: 'pending' as const,
+      taskCategoryRequestedInputHash: hash,
+      taskCategoryTaxonomyVersion: 'task-categories-v1',
+      taskCategoryUpdatedAt: new Date(Date.now() - ageMs),
+    });
+    const [recent, old] = await db
+      .insert(entities)
+      .values([
+        pending('Waiting on usage', 10 * 60 * 1000, 'recent-hash'),
+        pending('Waited too long', 31 * 24 * 60 * 60 * 1000, 'old-hash'),
+      ])
+      .returning({ id: entities.id });
+    const enqueue = vi.fn().mockResolvedValue({ enqueued: true });
+
+    const result = await processJanitorTick({
+      db: db as never,
+      enqueueDocumentExtractJob: vi.fn(),
+      enqueueMeetingFinalizeJob: vi.fn(),
+      enqueueTaskCategoryJob: enqueue,
+      taskCategoryEnabled: true,
+    });
+
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(result.taskCategoriesRequeued).toBe(0);
+    const statusOf = async (id: string | undefined) =>
+      (
+        await db
+          .select({ status: entities.taskCategoryStatus })
+          .from(entities)
+          .where(eq(entities.id, id ?? ''))
+      )[0]?.status;
+    expect(await statusOf(recent?.id)).toBe('pending');
+    expect(await statusOf(old?.id)).toBe('failed');
+  });
+
   it('does not re-enqueue a task intentionally left for guarded backfill', async () => {
     await db.insert(entities).values({
       teamId: TEAM_ID,

@@ -99,6 +99,16 @@ function billingScope(ctx: Pick<BillingAlsContext, 'db' | 'teamId' | 'userId'>) 
   });
 }
 
+/** Whether the next costly action in this workspace would be refused. For sweeps that re-queue AI work. */
+export async function teamCostBearingPaused(db: Db, teamId: string): Promise<boolean> {
+  const dashboard = await billingScope({
+    db,
+    teamId,
+    userId: BILLING_SYSTEM_USER_ID,
+  }).getDashboard();
+  return dashboard.costBearingPaused;
+}
+
 async function currentMeterNativeUnits(
   db: Db,
   teamId: string,

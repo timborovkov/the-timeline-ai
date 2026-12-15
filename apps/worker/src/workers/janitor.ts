@@ -8,13 +8,14 @@ import {
   userPins,
 } from '@timeline/db';
 import type { DocumentProcessingStatus } from '@timeline/db/contracts/document-kinds';
-import { childLogger, queue } from '@timeline/shared';
+import { childLogger, llm, queue } from '@timeline/shared';
 import { pruneAgentCredentials } from '@timeline/shared/agent-provisioning';
-import { runBillingMaintenanceTick } from '@timeline/shared/billing';
+import { runBillingMaintenanceTick, teamCostBearingPaused } from '@timeline/shared/billing';
 import { pruneDiagnosticReports } from '@timeline/shared/diagnostics/operator';
 import { flushDeferredEmailEnrichment } from '@timeline/shared/email';
 import { getEnv } from '@timeline/shared/env';
 import { pruneEvaluationTraces } from '@timeline/shared/evaluation-tracing/runtime';
+import { NIL_UUID } from '@timeline/shared/identifiers';
 import {
   flushDeferredAcceptedSourceEnrichment,
   flushDeferredAudioTranscription,
@@ -28,7 +29,7 @@ import {
 } from '@timeline/shared/platform-admin/runtime';
 import { withTeam } from '@timeline/shared/team-scope';
 import type { Job, Worker } from 'bullmq';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { sweepOrphanDriveTransientExtracts } from '#src/integrations/drive-extract-runtime.js';
@@ -45,6 +46,9 @@ const PAGE_SIZE = 500;
 const MAX_REQUEUES_PER_KIND = 5_000;
 
 const PENDING_TASK_CATEGORY_MIN_AGE_MS = 5 * 60 * 1000;
+// A request that waited this long on paused usage is given up, so a workspace
+// that never resumes does not keep its backlog forever.
+const PAUSED_TASK_CATEGORY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 const log = childLogger('worker:janitor');
 
@@ -228,11 +232,17 @@ async function sweepTaskCategories(
   attemptLimit: number,
 ): Promise<number> {
   const pendingTasks = alias(entities, 'pending_tasks');
+  // Billing refuses these jobs outright and leaves the task pending, so
+  // re-queueing them every tick only repeats the refusal. They wait here and
+  // are picked up on the first tick after usage resumes.
+  const pausedByTeam = new Map<string, boolean>();
+  const pausedTeamIds = () => [...pausedByTeam].filter(([, paused]) => paused).map(([id]) => id);
   let cursor: string | null = null;
   // Redis outages must not turn this bounded sweep into a full-backlog scan.
   let attempts = 0;
   let total = 0;
   while (attempts < attemptLimit) {
+    const paused = pausedTeamIds();
     const rows = await db
       .select({
         id: pendingTasks.id,
@@ -250,6 +260,7 @@ async function sweepTaskCategories(
           isNull(pendingTasks.archivedAt),
           isNull(pendingTasks.mergedIntoId),
           sql`${pendingTasks.taskCategoryUpdatedAt} < now() - make_interval(secs => ${PENDING_TASK_CATEGORY_MIN_AGE_MS / 1000})`,
+          paused.length > 0 ? notInArray(pendingTasks.teamId, paused) : undefined,
           cursor ? gt(pendingTasks.id, cursor) : undefined,
         ),
       )
@@ -259,6 +270,18 @@ async function sweepTaskCategories(
     cursor = rows[rows.length - 1]?.id ?? null;
     for (const row of rows) {
       if (attempts >= attemptLimit || !row.inputHash) break;
+      let teamPaused = pausedByTeam.get(row.teamId);
+      if (teamPaused === undefined) {
+        try {
+          teamPaused = await teamCostBearingPaused(db, row.teamId);
+        } catch (err: unknown) {
+          // An unreadable billing state must not strand the task; the job is still gated.
+          log.warn({ err, teamId: row.teamId }, 'janitor: could not read billing state');
+          teamPaused = false;
+        }
+        pausedByTeam.set(row.teamId, teamPaused);
+      }
+      if (teamPaused) continue;
       attempts += 1;
       try {
         await enqueue({
@@ -279,7 +302,47 @@ async function sweepTaskCategories(
     }
     if (rows.length < PAGE_SIZE) break;
   }
+  for (const teamId of pausedTeamIds()) {
+    await expirePausedTaskCategories(db, teamId);
+  }
   return total;
+}
+
+async function expirePausedTaskCategories(db: Db, teamId: string): Promise<void> {
+  const rows = await db
+    .select({ id: entities.id, inputHash: entities.taskCategoryRequestedInputHash })
+    .from(entities)
+    .where(
+      and(
+        eq(entities.teamId, teamId),
+        eq(entities.type, 'task'),
+        eq(entities.taskCategoryMode, 'automatic'),
+        eq(entities.taskCategoryStatus, 'pending'),
+        isNotNull(entities.taskCategoryRequestedInputHash),
+        isNull(entities.archivedAt),
+        isNull(entities.mergedIntoId),
+        sql`${entities.taskCategoryUpdatedAt} < now() - make_interval(secs => ${PAUSED_TASK_CATEGORY_MAX_AGE_MS / 1000})`,
+      ),
+    )
+    .orderBy(asc(entities.id))
+    .limit(PAGE_SIZE);
+  if (rows.length === 0) return;
+  const scope = withTeam(db, teamId, NIL_UUID, { skipMembershipCheck: true });
+  try {
+    for (const row of rows) {
+      if (!row.inputHash) continue;
+      await scope.objects.failTaskCategoryClassification({
+        taskId: row.id,
+        inputHash: row.inputHash,
+        model: llm.TIMELINE_MODELS.taskCategorization.id,
+        failureCode: 'usage_paused',
+        latencyMs: 0,
+      });
+    }
+    log.info({ teamId, count: rows.length }, 'janitor: gave up task categories paused too long');
+  } catch (err: unknown) {
+    if (!isInactiveWorkspaceError(err)) throw err;
+  }
 }
 
 async function sweepDocumentVersions(
