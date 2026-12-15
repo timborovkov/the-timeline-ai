@@ -5,11 +5,11 @@
 }
 
 /* The plans belong to the opening, so the hero hands straight over to them. */
-.hero {
+header.hero {
   padding-bottom: clamp(1.5rem, 3vw, 2.5rem);
 }
 
-.plans {
+section.plans {
   padding-top: 0;
 }
 
@@ -212,6 +212,10 @@
   color: var(--fg-muted);
   font-size: 0.9375rem;
   line-height: 1.65;
+}
+
+.billingLink {
+  margin-top: 0.75rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

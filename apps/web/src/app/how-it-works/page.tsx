@@ -31,7 +31,6 @@ import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-fr
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { ProviderLogo } from '@/components/provider-logo';
 import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
-import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = createHowItWorksMetadata();
 
@@ -230,7 +229,7 @@ export default function HowItWorksPage() {
           <p className={page.figureCaption}>Illustrative example.</p>
         </PublicSection>
 
-        <PublicSection rule={false} className="pt-0" aria-label="The platform flow">
+        <PublicSection rule={false} className={page.flush} aria-label="The platform flow">
           <TimelineFlowDiagram variant="expanded" id="how-it-works-platform-flow" />
           <div className={page.after}>
             <MarketingProductScreenshot
@@ -357,7 +356,7 @@ export default function HowItWorksPage() {
             </li>
           ))}
         </ul>
-        <div className={cn(kit.heroActions, 'mt-4')}>
+        <div className={page.afterRows}>
           <ArrowLink href={featuredGuide.route}>Read the first walkthrough</ArrowLink>
         </div>
       </PublicSection>

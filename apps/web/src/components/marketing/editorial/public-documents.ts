@@ -126,6 +126,7 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
         title: guide.contextHeading,
         body: guide.context.join(' '),
       },
+      ...(guide.figure ? [{ title: guide.figure.heading, body: guide.figure.intro }] : []),
       {
         title: guide.workflowHeading,
         body: guide.workflowIntro,

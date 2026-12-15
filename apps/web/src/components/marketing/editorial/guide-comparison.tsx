@@ -1,13 +1,13 @@
 import { EditorialSectionHeading } from '@/components/marketing/editorial/editorial-section-heading';
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import type { EditorialComparison } from '@/components/marketing/editorial/guide-types';
+import { PublicSection } from '@/components/marketing/kit/page-hero';
 
 export function GuideComparison({ comparison }: { comparison: EditorialComparison }) {
   return (
-    <section className="border-y border-border bg-surface/45" aria-label={comparison.title}>
-      <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
-        <EditorialSectionHeading title={comparison.title} intro={comparison.intro} />
-        <div className={`${styles.comparison} mt-10`}>
+    <PublicSection tint aria-label={comparison.title}>
+      <EditorialSectionHeading title={comparison.title} intro={comparison.intro} />
+      <div className={styles.comparison}>
           <table>
             <caption className="sr-only">{comparison.title}</caption>
             <thead>
@@ -48,8 +48,7 @@ export function GuideComparison({ comparison }: { comparison: EditorialCompariso
               ))}
             </tbody>
           </table>
-        </div>
       </div>
-    </section>
+    </PublicSection>
   );
 }

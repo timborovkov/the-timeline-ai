@@ -157,6 +157,12 @@ export const SEO_GUIDES = [
       'Reference documents explain how things should work. Captured activity explains what happened and what changed. The Timeline brings both into a workspace people and agents can ask.',
     ],
     contextHeading: 'Shared context that survives the next handoff',
+    figure: {
+      kind: 'memory-vs-search',
+      heading: 'Search finds what was written. A record keeps what was decided.',
+      intro:
+        'A company brain built on search returns the closest matches and leaves you to work out which one still holds. Timeline keeps decisions, owners and open work as records with their history, so accepted changes, pending changes and claims in a source stay distinct.',
+    },
     workflowHeading: 'Try it with your team',
     workflowIntro: '',
     workflow: [

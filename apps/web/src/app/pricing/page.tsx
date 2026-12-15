@@ -104,7 +104,7 @@ export default function PricingPage() {
                 </div>
               ))}
             </dl>
-            <ArrowLink href="/help/billing" className="mt-4">
+            <ArrowLink href="/help/billing" className={styles.billingLink}>
               How billing, limits and cancellation work
             </ArrowLink>
           </div>

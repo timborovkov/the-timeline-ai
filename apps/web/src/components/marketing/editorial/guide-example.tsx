@@ -4,35 +4,31 @@ import type {
   EditorialExampleTable,
   EditorialFieldGuide,
 } from '@/components/marketing/editorial/guide-types';
+import { kit, PublicSection } from '@/components/marketing/kit/page-hero';
 
 export function GuideFieldCards({ fields }: { fields: EditorialFieldGuide }) {
   return (
-    <section className="border-y border-border bg-surface/45" aria-label={fields.heading}>
-      <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
-        <EditorialSectionHeading title={fields.heading} intro={fields.intro} />
-        <ul className="mt-12 flex flex-wrap overflow-hidden rounded-md border border-border">
-          {fields.items.map((item) => (
-            <li
-              key={item.label}
-              className="min-w-[16rem] flex-[1_1_16rem] border-r border-b border-border bg-bg p-6 sm:p-8"
-            >
-              <p className="font-mono text-[0.62rem] tracking-[0.12em] text-signal uppercase">
-                {item.label}
-              </p>
-              <p className="mt-4 text-sm leading-7 text-fg-muted sm:text-base">{item.body}</p>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
+    <PublicSection tint aria-label={fields.heading}>
+      <EditorialSectionHeading title={fields.heading} intro={fields.intro} />
+      <ul className={styles.fieldCards}>
+        {fields.items.map((item) => (
+          <li key={item.label}>
+            <div className={kit.card}>
+              <p className={styles.fieldLabel}>{item.label}</p>
+              <p className={kit.cardBody}>{item.body}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </PublicSection>
   );
 }
 
 export function GuideExampleTable({ example }: { example: EditorialExampleTable }) {
   return (
-    <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20" aria-label={example.heading}>
+    <PublicSection aria-label={example.heading}>
       <EditorialSectionHeading title={example.heading} intro={example.intro} />
-      <figure className="mt-10">
+      <figure>
         <div className={styles.exampleTable}>
           <table>
             <thead>
@@ -64,6 +60,6 @@ export function GuideExampleTable({ example }: { example: EditorialExampleTable 
         </div>
         <figcaption className={styles.exampleTableCaption}>{example.caption}</figcaption>
       </figure>
-    </section>
+    </PublicSection>
   );
 }

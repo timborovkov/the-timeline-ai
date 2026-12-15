@@ -205,11 +205,7 @@ export function ContextRace() {
                 <li key={step.text} data-at={index + 1}>
                   <span aria-hidden="true">
                     {typeof step.icon === 'string' ? (
-                      <ProviderLogo
-                        src={`/connectors/${step.icon}.svg`}
-                        size="xs"
-                        className="border-0 bg-transparent"
-                      />
+                      <ProviderLogo src={`/connectors/${step.icon}.svg`} size="xs" />
                     ) : (
                       <step.icon size={14} />
                     )}
