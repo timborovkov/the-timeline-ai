@@ -41,6 +41,12 @@
       "import": "./dist/chunk.js",
       "default": "./dist/chunk.js"
     },
+    "./embedding/raw-event-sources": {
+      "types": "./src/embedding/raw-event-sources.ts",
+      "development": "./src/embedding/raw-event-sources.ts",
+      "import": "./dist/embedding/raw-event-sources.js",
+      "default": "./dist/embedding/raw-event-sources.js"
+    },
     "./integrations": {
       "types": "./src/integrations/index.ts",
       "development": "./src/integrations/index.ts",

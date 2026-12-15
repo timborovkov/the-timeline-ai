@@ -1,4 +1,5 @@
 import { facts as factsTable, rawEvents } from '@timeline/db';
+import { rawEventSourceEmbedded } from '@timeline/shared/embedding/raw-event-sources';
 import { childLogger } from '@timeline/shared/logger';
 import { and, eq, isNotNull, isNull, lt, notExists, sql } from 'drizzle-orm';
 
@@ -221,6 +222,7 @@ export async function reconcileOrphanedJobs(opts: { now?: Date } = {}): Promise<
         and(
           isNotNull(rawEvents.contentText),
           // Every audience is embedded (viewer-scoped payloads).
+          rawEventSourceEmbedded(),
           lt(rawEvents.createdAt, staleCutoff),
           sql`NOT (COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ? 'embedded_at')`,
           sql`NOT (COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ? 'embedding_skipped_at')`,
