@@ -1,9 +1,16 @@
 import { boardQualificationRequests, teamMembers, users, type Db } from '@timeline/db';
 import { activeWorkspaceCondition } from '@timeline/shared/platform-admin/runtime';
-import { and, asc, eq, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, isNull, lte, notInArray } from 'drizzle-orm';
 
-/** One due request per active workspace keeps bulk scans from starving other teams. */
-export function discoverBoardQualificationRequests(db: Db, now = new Date()) {
+/**
+ * One due request per active workspace keeps bulk scans from starving other teams.
+ * `excludeTeamIds` leaves out workspaces whose requests are waiting on paused usage.
+ */
+export function discoverBoardQualificationRequests(
+  db: Db,
+  now = new Date(),
+  excludeTeamIds: readonly string[] = [],
+) {
   const dueByTeam = db
     .selectDistinctOn([boardQualificationRequests.teamId], {
       id: boardQualificationRequests.id,
@@ -30,6 +37,9 @@ export function discoverBoardQualificationRequests(db: Db, now = new Date()) {
       and(
         lte(boardQualificationRequests.availableAt, now),
         activeWorkspaceCondition(boardQualificationRequests.teamId),
+        excludeTeamIds.length > 0
+          ? notInArray(boardQualificationRequests.teamId, [...excludeTeamIds])
+          : undefined,
       ),
     )
     .orderBy(

@@ -109,6 +109,66 @@ export async function teamCostBearingPaused(db: Db, teamId: string): Promise<boo
   return dashboard.costBearingPaused;
 }
 
+export interface CostBearingPauseReader {
+  isPaused(teamId: string): Promise<boolean>;
+  /** Workspaces already read as paused, for excluding their rows from a sweep's next page. */
+  pausedTeamIds(): string[];
+}
+
+/**
+ * Remembers each workspace's answer so a sweep asks once per workspace, not
+ * once per row. A long-lived caller passes `maxAgeMs` so a workspace is read
+ * again and its waiting work resumes once usage returns.
+ */
+export function createCostBearingPauseReader(
+  db: Db,
+  options: { maxAgeMs?: number; now?: () => number } = {},
+): CostBearingPauseReader {
+  const now = options.now ?? Date.now;
+  const known = new Map<string, { paused: boolean; readAt: number }>();
+  const fresh = (entry: { readAt: number }) =>
+    options.maxAgeMs === undefined || now() - entry.readAt < options.maxAgeMs;
+  return {
+    async isPaused(teamId) {
+      const entry = known.get(teamId);
+      if (entry && fresh(entry)) return entry.paused;
+      let paused = false;
+      try {
+        paused = await teamCostBearingPaused(db, teamId);
+      } catch (err: unknown) {
+        // An unreadable billing state must not strand work; the job itself is still gated.
+        log.warn({ err, teamId }, 'could not read billing state; treating usage as available');
+      }
+      known.set(teamId, { paused, readAt: now() });
+      return paused;
+    },
+    pausedTeamIds() {
+      return [...known].filter(([, entry]) => entry.paused && fresh(entry)).map(([id]) => id);
+    },
+  };
+}
+
+/**
+ * One page of a cross-workspace sweep without the rows of paused workspaces.
+ * Their rows are left out of the next read rather than skipped in place, so a
+ * paused workspace's old work cannot fill the page ahead of everyone else.
+ */
+export async function readSweepPageWithUsage<T extends { teamId: string }>(
+  usage: CostBearingPauseReader,
+  read: (excludeTeamIds: string[]) => Promise<T[]>,
+  maxPasses = 3,
+): Promise<T[]> {
+  for (let pass = 0; pass < maxPasses; pass++) {
+    const rows = await read(usage.pausedTeamIds());
+    const runnable: T[] = [];
+    for (const row of rows) {
+      if (!(await usage.isPaused(row.teamId))) runnable.push(row);
+    }
+    if (runnable.length > 0 || rows.length === 0) return runnable;
+  }
+  return [];
+}
+
 async function currentMeterNativeUnits(
   db: Db,
   teamId: string,

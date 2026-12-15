@@ -1,4 +1,5 @@
 import { facts as factsTable, rawEvents } from '@timeline/db';
+import { createCostBearingPauseReader } from '@timeline/shared/billing';
 import { rawEventSourceEmbedded } from '@timeline/shared/embedding/raw-event-sources';
 import { childLogger } from '@timeline/shared/logger';
 import { and, eq, isNotNull, isNull, lt, notExists, sql } from 'drizzle-orm';
@@ -104,8 +105,15 @@ async function bumpAttempts(
  *
  * `now` is injectable so tests can scrub the staleness window.
  */
-export async function reconcileOrphanedJobs(opts: { now?: Date } = {}): Promise<ReconcileResult> {
+export async function reconcileOrphanedJobs(
+  opts: { now?: Date; usagePaused?: (teamId: string) => Promise<boolean> } = {},
+): Promise<ReconcileResult> {
   const now = opts.now ?? new Date();
+  // A paused workspace's job is refused, so re-enqueueing it only spends the
+  // row's attempts and dead-letters it. It is left alone, attempts intact,
+  // and recovered on the first run after usage returns.
+  const usage = createCostBearingPauseReader(db);
+  const usagePaused = opts.usagePaused ?? ((teamId: string) => usage.isPaused(teamId));
   const staleCutoff = new Date(now.getTime() - STALE_MS);
   const result: ReconcileResult = {
     transcribeReenqueued: 0,
@@ -154,6 +162,7 @@ export async function reconcileOrphanedJobs(opts: { now?: Date } = {}): Promise<
     const inflight = await collectInflightRawEventIds(transcribeQueue);
     for (const row of stuck) {
       if (!row.audioKey || inflight.has(row.id)) continue;
+      if (await usagePaused(row.teamId)) continue;
       await queue.enqueueTranscribeJob({
         rawEventId: row.id,
         teamId: row.teamId,
@@ -197,6 +206,7 @@ export async function reconcileOrphanedJobs(opts: { now?: Date } = {}): Promise<
     const inflight = await collectInflightRawEventIds(extractQueue);
     for (const row of stuck) {
       if (inflight.has(row.id)) continue;
+      if (await usagePaused(row.teamId)) continue;
       await queue.enqueueExtractJob({ rawEventId: row.id, teamId: row.teamId });
       await bumpAttempts(row.id, 'extract');
       result.extractReenqueued += 1;
@@ -237,6 +247,7 @@ export async function reconcileOrphanedJobs(opts: { now?: Date } = {}): Promise<
     const inflight = await collectInflightRawEventIds(embedQueue);
     for (const row of stuck) {
       if (inflight.has(row.id)) continue;
+      if (await usagePaused(row.teamId)) continue;
       await queue.enqueueEmbedJob({ rawEventId: row.id, teamId: row.teamId });
       await bumpAttempts(row.id, 'embed');
       result.embedReenqueued += 1;

@@ -1,6 +1,11 @@
 import type { Db } from '@timeline/db';
 import { childLogger, queue } from '@timeline/shared';
-import { isBillingAdmissionError } from '@timeline/shared/billing';
+import {
+  createCostBearingPauseReader,
+  isBillingAdmissionError,
+  readSweepPageWithUsage,
+  type CostBearingPauseReader,
+} from '@timeline/shared/billing';
 import { runGuardedJob } from '@timeline/shared/platform-admin/runtime';
 import { withTeam } from '@timeline/shared/team-scope';
 import { UnrecoverableError } from 'bullmq';
@@ -11,9 +16,23 @@ import { discoverBoardQualificationRequests } from '#src/workers/boardQualificat
 
 const log = childLogger('worker:board-qualification');
 
-async function qualifyDiscoveredRequests(db: Db): Promise<void> {
+// The tick runs every few seconds; billing is read at most this often per workspace.
+const USAGE_PAUSE_RECHECK_MS = 60_000;
+
+/**
+ * Billing refuses a paused workspace's request and leaves it due, so it would
+ * be retried on every claim expiry. Its requests wait instead, without hiding
+ * other workspaces behind them, and run once usage returns.
+ */
+function discoverRunnableRequests(db: Db, usage: CostBearingPauseReader) {
+  return readSweepPageWithUsage(usage, (excludeTeamIds) =>
+    discoverBoardQualificationRequests(db, new Date(), excludeTeamIds),
+  );
+}
+
+async function qualifyDiscoveredRequests(db: Db, usage: CostBearingPauseReader): Promise<void> {
   // Global discovery reads routing metadata only; all tenant work uses the real member scope.
-  const requests = await discoverBoardQualificationRequests(db);
+  const requests = await discoverRunnableRequests(db, usage);
   for (const request of requests) {
     const permit = await queue
       .getQueueRedisConnection()
@@ -56,11 +75,17 @@ async function qualifyDiscoveredRequests(db: Db): Promise<void> {
   }
 }
 
-export function startBoardQualificationWorker({ db }: { db: Db }) {
+export function startBoardQualificationWorker({
+  db,
+  usage = createCostBearingPauseReader(db, { maxAgeMs: USAGE_PAUSE_RECHECK_MS }),
+}: {
+  db: Db;
+  usage?: CostBearingPauseReader;
+}) {
   return startQueueWorker({
     queue: queue.QUEUE_NAMES.boardQualification,
     db,
     concurrency: 1,
-    process: () => qualifyDiscoveredRequests(db),
+    process: () => qualifyDiscoveredRequests(db, usage),
   });
 }

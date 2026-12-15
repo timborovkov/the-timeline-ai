@@ -54,6 +54,13 @@ it('keeps a large workspace backlog from hiding another workspace and skips inac
     expect(requests.every((request) => request.userId === user)).toBe(true);
     expect(requests[0]?.platformOperatorSessionId).toBe(user);
     expect(requests.map((request) => request.teamId)).toEqual([busyTeam, otherTeam]);
+    // A workspace waiting on paused usage must not occupy a slot ahead of the others.
+    const withoutPaused = await discoverBoardQualificationRequests(
+      drizzle(pg) as unknown as Db,
+      new Date('2026-11-12'),
+      [busyTeam],
+    );
+    expect(withoutPaused.map((request) => request.teamId)).toEqual([otherTeam]);
   } finally {
     await pg.close();
   }

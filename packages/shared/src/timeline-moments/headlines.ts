@@ -14,8 +14,10 @@ import {
   gt,
   inArray,
   isNotNull,
+  lt,
   lte,
   not,
+  notInArray,
   or,
   sql,
   type SQLWrapper,
@@ -55,7 +57,7 @@ export interface DueTimelineMomentHeadline {
  */
 export async function listDueTimelineMomentHeadlines(
   db: Db,
-  options: { now?: Date; limit?: number } = {},
+  options: { now?: Date; limit?: number; excludeTeamIds?: readonly string[] } = {},
 ): Promise<DueTimelineMomentHeadline[]> {
   const now = (options.now ?? new Date()).getTime();
   const conversationDue = new Date(now - (timelineMomentHeadlineDelayMs('chat_session') ?? 0));
@@ -77,6 +79,10 @@ export async function listDueTimelineMomentHeadlines(
         not(resetPending(timelineMoments.teamId)),
         // A paused workspace keeps its requests until it is active again.
         activeWorkspaceCondition(timelineMoments.teamId),
+        // Requests waiting on paused usage stay on the moment until it returns.
+        options.excludeTeamIds?.length
+          ? notInArray(timelineMoments.teamId, [...options.excludeTeamIds])
+          : undefined,
       ),
     )
     .orderBy(asc(timelineMoments.headlineRequestedAt))
@@ -99,6 +105,34 @@ export async function clearTimelineMomentHeadlineRequest(
         lte(timelineMoments.headlineRequestedAt, request.requestedAt),
       ),
     );
+}
+
+/** Workspaces holding a headline request older than `before`. */
+export async function listTeamsWithHeadlineRequestsBefore(db: Db, before: Date): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ teamId: timelineMoments.teamId })
+    .from(timelineMoments)
+    .where(
+      and(
+        lt(timelineMoments.headlineRequestedAt, before),
+        activeWorkspaceCondition(timelineMoments.teamId),
+      ),
+    );
+  return rows.map((row) => row.teamId);
+}
+
+/** Gives up one workspace's headline requests older than `before`; the moments keep their plain titles. */
+export async function expireTimelineMomentHeadlineRequests(
+  db: Db,
+  teamId: string,
+  before: Date,
+): Promise<number> {
+  const expired = await db
+    .update(timelineMoments)
+    .set({ headlineRequestedAt: null })
+    .where(and(eq(timelineMoments.teamId, teamId), lt(timelineMoments.headlineRequestedAt, before)))
+    .returning({ id: timelineMoments.id });
+  return expired.length;
 }
 
 export type TimelineMomentHeadlineResult =

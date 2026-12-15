@@ -42,6 +42,7 @@ const {
   slackWorkspaces,
 } = await import('@timeline/db');
 const { insertRestrictedFreeBillingAccount } = await import('#src/billing/capacity.js');
+const { createBillingScope } = await import('#src/billing/scope.js');
 const {
   flushDeferredAcceptedSourceEnrichment,
   flushDeferredAudioTranscription,
@@ -2594,6 +2595,69 @@ describe('writeIntegrationEvents visibility', () => {
     expect(enqueueExtractJob).not.toHaveBeenCalled();
     const [cleared] = await db.select().from(rawEvents).where(eq(rawEvents.id, eventId));
     expect(cleared?.sourceMetadata).toMatchObject({ billing_enrichment_deferred: false });
+  });
+
+  it('keeps accepted-source enrichment deferred while AI usage is paused, then releases it', async () => {
+    await insertRestrictedFreeBillingAccount({ db: db as never, teamId: TEAM_ID });
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: USER_ID,
+        provider: 'github',
+        displayName: 'GitHub',
+        externalAccountId: 'acct-usage-paused',
+        visibilityDefault: 'team',
+      })
+      .returning();
+    if (!integration) throw new Error('integration insert failed');
+    const [eventId] = await writeIntegrationEvents({
+      db: db as never,
+      integration,
+      events: [
+        {
+          dedupKey: 'github:usage-paused:1',
+          provider: 'github',
+          externalObjectId: 'repo#usage-paused',
+          eventType: 'issue.opened',
+          occurredAt: new Date('2026-05-27T09:00:00Z'),
+          contentText: 'Waits for Included usage before it is enriched',
+        },
+      ],
+    });
+    if (!eventId) throw new Error('event insert failed');
+    // The account is in good standing again, but Free Included usage is spent:
+    // the source itself would be admitted while every AI job is refused.
+    await pg.exec(`
+      UPDATE team_billing_accounts
+      SET billing_state = 'free', spend_cap_cents = 0
+      WHERE team_id = '${TEAM_ID}';
+    `);
+    await createBillingScope({
+      db: db as never,
+      teamId: TEAM_ID,
+      userId: USER_ID,
+      ensureMember: () => Promise.resolve('owner'),
+    }).settle({
+      operationId: 'op-ai-spent',
+      meterId: 'ai',
+      nativeUnits: 10_000,
+      customerChargeCents: 10_000,
+    });
+
+    expect(await flushDeferredAcceptedSourceEnrichment(db as never)).toBe(0);
+    expect(enqueueExtractJob).not.toHaveBeenCalled();
+    expect(enqueueEmbedJob).not.toHaveBeenCalled();
+    const [waiting] = await db.select().from(rawEvents).where(eq(rawEvents.id, eventId));
+    expect(waiting?.sourceMetadata).toMatchObject({ billing_enrichment_deferred: true });
+
+    await pg.exec(`DELETE FROM billing_usage_counters WHERE team_id = '${TEAM_ID}';`);
+    expect(await flushDeferredAcceptedSourceEnrichment(db as never)).toBe(1);
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId: eventId,
+    });
   });
 
   it('keeps accepted-source enrichment deferred when Redis enqueue fails', async () => {

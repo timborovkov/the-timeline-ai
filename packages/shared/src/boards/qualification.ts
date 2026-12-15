@@ -13,7 +13,7 @@ import {
   reconciliationOutputs,
   reconciliationRuns,
 } from '@timeline/db';
-import { and, asc, desc, eq, gt, isNull, or, lte, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, lt, or, lte, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { runWithBillingContext } from '#src/billing/context.js';
@@ -252,6 +252,20 @@ export function createBoardQualificationScope(
     });
   }
   return {
+    /** Gives up every member's requests that have waited since before `before`. */
+    async expireRequests(before: Date): Promise<number> {
+      await scope.requireMembership();
+      const expired = await db
+        .delete(boardQualificationRequests)
+        .where(
+          and(
+            eq(boardQualificationRequests.teamId, scope.teamId),
+            lt(boardQualificationRequests.requestedAt, before),
+          ),
+        )
+        .returning({ id: boardQualificationRequests.id });
+      return expired.length;
+    },
     async failRequest(requestId: string, version: number) {
       await scope.requireMembership();
       const [request] = await db

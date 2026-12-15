@@ -121,6 +121,40 @@ describe('timeline moments worker', () => {
     });
   });
 
+  it('keeps a headline request waiting while AI usage is paused and delivers it once usage returns', async () => {
+    const [chat] = await db
+      .select({ id: timelineMoments.id })
+      .from(timelineMoments)
+      .where(eq(timelineMoments.kind, 'conversation'));
+    await db
+      .update(timelineMoments)
+      .set({ headlineRequestedAt: new Date(Date.now() - 11 * 60_000) })
+      .where(eq(timelineMoments.id, chat?.id ?? ''));
+    // An earlier drain read this workspace's billing account into existence.
+    await pg.exec(
+      `UPDATE team_billing_accounts SET billing_state = 'restricted' WHERE team_id = '${TEAM}';`,
+    );
+    const jobs: string[] = [];
+    const enqueueHeadline: NonNullable<TimelineMomentsWorkerDeps['enqueueHeadline']> = (data) => {
+      jobs.push(data.momentId);
+      return Promise.resolve({ enqueued: true, jobId: data.momentId });
+    };
+
+    expect((await drainTimelineMoments({ db, enqueueHeadline })).headlines).toBe(0);
+    expect(jobs).toEqual([]);
+    const [waiting] = await db
+      .select({ requestedAt: timelineMoments.headlineRequestedAt })
+      .from(timelineMoments)
+      .where(eq(timelineMoments.id, chat?.id ?? ''));
+    expect(waiting?.requestedAt).toBeInstanceOf(Date);
+
+    await pg.exec(
+      `UPDATE team_billing_accounts SET billing_state = 'free' WHERE team_id = '${TEAM}';`,
+    );
+    expect((await drainTimelineMoments({ db, enqueueHeadline })).headlines).toBe(1);
+    expect(jobs).toEqual([chat?.id ?? '']);
+  });
+
   it('backfills to the same moments with or without a reset', async () => {
     const before = await snapshot();
     expect(before).toHaveLength(2);

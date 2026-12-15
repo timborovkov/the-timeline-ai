@@ -275,6 +275,7 @@ export const WORKSPACE_OPERATOR_POLICY = {
   'boardQualification.scan': write,
   'boardQualification.processRequest': write,
   'boardQualification.failRequest': write,
+  'boardQualification.expireRequests': write,
   'boards.acceptMembershipRemoval': write,
   'boards.createBoard': write,
   'boards.archiveBoard': write,

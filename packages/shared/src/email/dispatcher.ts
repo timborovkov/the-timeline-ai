@@ -9,11 +9,11 @@ import {
   teams,
   users,
 } from '@timeline/db';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 
 import { assertTeamWriteCapacity } from '#src/billing/capacity.js';
 import { BillingAdmissionError } from '#src/billing/errors.js';
-import { meterEmailUnits } from '#src/billing/runtime.js';
+import { createCostBearingPauseReader, meterEmailUnits } from '#src/billing/runtime.js';
 import { buildDocumentObjectKey } from '#src/documents/object-key.js';
 import {
   inboundEmailSchema,
@@ -1350,7 +1350,12 @@ export async function flushDeferredEmailEnrichment(
   let flushed = 0;
   const maxScan = Math.max(limit * 20, 200);
   let scanned = 0;
+  // Releasing a message while AI usage is paused spends its email unit and
+  // then has its enrichment refused. It stays deferred, untouched, and is
+  // released on the first flush after usage returns.
+  const usage = createCostBearingPauseReader(db);
   while (flushed < limit && scanned < maxScan) {
+    const paused = usage.pausedTeamIds();
     const rows = await db
       .select({
         id: rawEvents.id,
@@ -1369,6 +1374,7 @@ export async function flushDeferredEmailEnrichment(
           isNull(rawEvents.contentAudioUrl),
           sql`${rawEvents.sourceMetadata}->>'billing_enrichment_deferred' = 'true'`,
           sql`COALESCE(${rawEvents.sourceMetadata}->>'deleted', 'false') <> 'true'`,
+          paused.length > 0 ? notInArray(rawEvents.teamId, paused) : undefined,
         ),
       )
       .orderBy(
@@ -1380,6 +1386,11 @@ export async function flushDeferredEmailEnrichment(
     let progressed = false;
     for (const row of rows) {
       scanned += 1;
+      if (await usage.isPaused(row.teamId)) {
+        // The next page leaves this workspace out.
+        progressed = true;
+        continue;
+      }
       const messageId = emailMessageIdFromMetadata(row.sourceMetadata);
       if (!messageId) {
         const stamp = JSON.stringify({
