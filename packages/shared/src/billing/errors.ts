@@ -42,8 +42,10 @@ export function isBillingAdmissionError(err: unknown): err is BillingAdmissionEr
 /**
  * True for allowance / spend / usage caps. Workers wrap these in
  * UnrecoverableError, so message matching stays part of the contract.
- * Unexpected codes such as `costly_worker_busy` and `security_blocked` stay
- * reportable.
+ * `security_blocked` and other unexpected codes stay reportable.
+ * `costly_worker_busy` is transient worker concurrency: billed jobs defer via
+ * moveToDelayed (see job-runner) and only become reportable after the busy
+ * deferral bound is exhausted.
  */
 export function isExpectedBillingAdmissionFailure(err: unknown): boolean {
   if (isBillingAdmissionError(err)) {

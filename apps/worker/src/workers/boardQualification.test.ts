@@ -68,6 +68,12 @@ it.each([
   expect(failRequest).not.toHaveBeenCalled();
 });
 
+it('skips the tick quietly when billing reports costly_worker_busy', async () => {
+  billing.mockRejectedValueOnce(new BillingAdmissionError('costly_worker_busy'));
+  await processor();
+  expect(failRequest).not.toHaveBeenCalled();
+});
+
 it('keeps ordinary qualification failures retryable on their request version', async () => {
   billing.mockRejectedValueOnce(new Error('model failure'));
   await processor();

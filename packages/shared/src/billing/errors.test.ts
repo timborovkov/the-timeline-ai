@@ -17,7 +17,9 @@ describe('isExpectedBillingAdmissionFailure', () => {
     }
   });
 
-  it('keeps unexpected admission codes reportable', () => {
+  it('does not treat costly_worker_busy or security_blocked as expected caps', () => {
+    // Busy is deferred by workers; only the exhausted deferral bound reports.
+    // security_blocked stays immediately reportable / unrecoverable.
     expect(isExpectedBillingAdmissionFailure(new BillingAdmissionError('costly_worker_busy'))).toBe(
       false,
     );

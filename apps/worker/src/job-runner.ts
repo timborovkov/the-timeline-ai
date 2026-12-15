@@ -26,11 +26,22 @@ import {
 
 const billingLog = childLogger('worker:billing');
 
-const COSTLY_WORKER_BUSY_RETRY_MS = 15_000;
+/** Short deferral while another billed job holds the workspace costly-worker slot. */
+export const COSTLY_WORKER_BUSY_RETRY_MS = 15_000;
+/**
+ * Cap consecutive busy deferrals (~5 minutes at the default delay) so a stuck
+ * billing lock still fails closed and reaches Sentry.
+ */
+export const COSTLY_WORKER_BUSY_MAX_DELAYS = 20;
+/** Persisted on job.data across moveToDelayed so busy waits do not burn attempts. */
+export const COSTLY_WORKER_BUSY_DELAY_COUNT_KEY = '__costlyWorkerBusyDelays';
+
 const MIN_RETRY_AT_DELAY_MS = 1000;
 
 interface DelayableJob {
   moveToDelayed(timestamp: number, token?: string): Promise<void>;
+  updateData?(data: unknown): Promise<void>;
+  data?: unknown;
 }
 
 /**
@@ -40,6 +51,69 @@ interface DelayableJob {
 export async function deferJob(job: DelayableJob, delayMs: number, token?: string): Promise<never> {
   await job.moveToDelayed(Date.now() + delayMs, token);
   throw new DelayedError();
+}
+
+function jobDataRecord(job: DelayableJob): Record<string, unknown> | null {
+  const data = job.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  return data as Record<string, unknown>;
+}
+
+function busyDelayCount(job: DelayableJob): number {
+  const data = jobDataRecord(job);
+  if (!data) return 0;
+  const raw: unknown = data[COSTLY_WORKER_BUSY_DELAY_COUNT_KEY];
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : 0;
+}
+
+async function writeBusyDelayCount(job: DelayableJob, next: number | null): Promise<void> {
+  if (typeof job.updateData !== 'function') return;
+  const data = jobDataRecord(job);
+  const base: Record<string, unknown> = {};
+  if (data) {
+    for (const [key, value] of Object.entries(data)) {
+      if (key === COSTLY_WORKER_BUSY_DELAY_COUNT_KEY) continue;
+      base[key] = value;
+    }
+  }
+  if (next !== null) base[COSTLY_WORKER_BUSY_DELAY_COUNT_KEY] = next;
+  await job.updateData(base);
+  // Persist without the key; keep in-memory as 0 so busyDelayCount reads "no streak".
+  if (data) data[COSTLY_WORKER_BUSY_DELAY_COUNT_KEY] = next ?? 0;
+}
+
+async function bumpBusyDelayCount(job: DelayableJob): Promise<number> {
+  const next = busyDelayCount(job) + 1;
+  await writeBusyDelayCount(job, next);
+  return next;
+}
+
+/** Drop the consecutive-busy streak after admission succeeds or a manual retry. */
+export async function clearBusyDelayCount(job: DelayableJob): Promise<void> {
+  if (busyDelayCount(job) === 0) return;
+  await writeBusyDelayCount(job, null);
+}
+
+/**
+ * Defer a billed job while the workspace costly-worker slot is held. After
+ * {@link COSTLY_WORKER_BUSY_MAX_DELAYS} consecutive deferrals, fail closed and
+ * clear the counter so a deliberate manual retry gets a fresh window.
+ */
+export async function deferForCostlyWorkerBusy(
+  job: DelayableJob,
+  token?: string,
+  delayMs: number = COSTLY_WORKER_BUSY_RETRY_MS,
+): Promise<never> {
+  if (busyDelayCount(job) >= COSTLY_WORKER_BUSY_MAX_DELAYS) {
+    await clearBusyDelayCount(job);
+    throw new UnrecoverableError('Billing admission failed: costly_worker_busy');
+  }
+  const next = await bumpBusyDelayCount(job);
+  billingLog.warn(
+    { delayMs, busyDelays: next, maxBusyDelays: COSTLY_WORKER_BUSY_MAX_DELAYS },
+    'Billing admission deferred: costly_worker_busy',
+  );
+  return deferJob(job, delayMs, token);
 }
 
 /** Provider and delivery errors that carry the earliest time a retry can succeed. */
@@ -55,23 +129,45 @@ function deferUntil(job: DelayableJob, at: Date, token?: string): Promise<never>
 /**
  * Attach billing ALS so LLM wrappers meter native AI usage. Work for a global
  * tick or an unattributed job runs unmetered; its per-workspace fan-out bills.
+ *
+ * `costly_worker_busy` is transient concurrency: when `delayJob` is provided the
+ * job is deferred without consuming an attempt; without a delay hook the error
+ * is rethrown so callers (e.g. global poll fan-out) can skip rather than drop
+ * work via UnrecoverableError.
  */
 export async function withWorkerAiBilling<T>(
   db: Db,
   teamId: string | undefined,
   operationClass: string,
   fn: () => Promise<T>,
-  options?: { jobId?: string | undefined; delayJob?: (delayMs: number) => Promise<never> },
+  options?: {
+    jobId?: string | undefined;
+    delayJob?: (delayMs: number) => Promise<never>;
+    /** Clears consecutive busy deferrals after admission succeeds or a non-busy failure. */
+    clearBusyDelays?: () => Promise<void>;
+  },
 ): Promise<T> {
   if (!teamId || isGlobalTickId(teamId)) return fn();
+  const clearBusyDelays = options?.clearBusyDelays;
   try {
-    return await runWorkerBilling(db, teamId, operationClass, fn, {
+    const result = await runWorkerBilling(db, teamId, operationClass, fn, {
       ...(options?.jobId ? { operationId: `${operationClass}:${options.jobId}` } : {}),
     });
+    if (clearBusyDelays) await clearBusyDelays();
+    return result;
   } catch (err) {
-    if (isBillingAdmissionError(err) && err.code === 'costly_worker_busy' && options?.delayJob) {
-      return options.delayJob(COSTLY_WORKER_BUSY_RETRY_MS);
+    if (isBillingAdmissionError(err) && err.code === 'costly_worker_busy') {
+      if (options?.delayJob) {
+        billingLog.warn(
+          { code: err.code, teamId, operationClass },
+          `Billing admission busy: ${err.code}`,
+        );
+        return options.delayJob(COSTLY_WORKER_BUSY_RETRY_MS);
+      }
+      throw err;
     }
+    // Any non-busy exit breaks the consecutive busy streak.
+    if (clearBusyDelays) await clearBusyDelays();
     if (isBillingAdmissionError(err)) {
       if (isExpectedBillingAdmissionFailure(err)) {
         billingLog.warn(
@@ -168,14 +264,19 @@ export function startQueueWorker<T, R>(definition: QueueWorkerDefinition<T, R>):
               () => definition.process(job, context),
               {
                 jobId: billing.operationJobId?.(job) ?? job.id,
-                delayJob: context.defer,
+                delayJob: (delayMs) => deferForCostlyWorkerBusy(job, token, delayMs),
+                clearBusyDelays: () => clearBusyDelayCount(job),
               },
             )
           : await definition.process(job, context);
     } catch (error) {
       if (isBillingAdmissionError(error)) throw error;
       const retryAt = definition.deferOnRetryAt ? retryAtFromError(error) : null;
-      if (retryAt) return deferUntil(job, retryAt, token);
+      if (retryAt) {
+        // Provider deferrals are not busy refusals; drop the consecutive busy streak.
+        await clearBusyDelayCount(job);
+        return deferUntil(job, retryAt, token);
+      }
       throw error;
     }
     if (isDelayedIngestResult(result)) return context.defer(result.retryAfterMs);
