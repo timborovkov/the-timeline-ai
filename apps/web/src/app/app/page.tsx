@@ -448,7 +448,11 @@ async function HomeBillingRestriction({
   if (dashboard?.restrictionReason)
     return <BillingRestrictionNotice reason={dashboard.restrictionReason} />;
   if (!dashboard?.costBearingPaused) return null;
-  const free = dashboard.account.planId === 'free';
+  // Present only on the plan the workspace is billed as; a blocked billing
+  // state pauses usage too, with allowance still left.
+  const included = dashboard.freeRemaining.includedUsageCents;
+  const free = included !== undefined;
+  const exhausted = free && included <= 0;
   const action = !isAdmin
     ? { href: '/app/usage', label: 'View usage' }
     : free
@@ -457,7 +461,7 @@ async function HomeBillingRestriction({
   return (
     <BillingStateBanner
       title={
-        free
+        exhausted
           ? 'This workspace is out of Included usage. Briefs, digest emails and new AI processing are paused until it resets.'
           : 'AI usage is paused for this workspace. Briefs, digest emails and new AI processing are on hold.'
       }
