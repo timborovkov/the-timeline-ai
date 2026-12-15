@@ -1216,6 +1216,17 @@ export function createBillingScope(deps: BillingScopeDeps) {
         } else {
           requestedUnits = input.reservedNativeUnits;
           listChargeCents = input.reservedChargeCents;
+          if (input.fitAiToFreeAllowance && input.meterId === 'ai' && inFreeNativeAllowance) {
+            // Rounded down so the hold never reads as a fraction over what is left.
+            const available =
+              Math.floor(
+                freeIncludedUsageRemainingCents(metersForAdmission) * BILLING_EUR_PER_USD * 1e6,
+              ) / 1e6;
+            if (available > 0) {
+              requestedUnits = Math.min(requestedUnits, available);
+              listChargeCents = Math.min(listChargeCents, available);
+            }
+          }
         }
         const sourceCapacity = CAPACITY_BY_PLAN[entitlementsPlanId].acceptedSourcesPerMonth;
         if (
