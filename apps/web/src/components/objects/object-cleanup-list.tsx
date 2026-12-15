@@ -563,37 +563,15 @@ function ObjectCollectionItem({
               </EditableMetadata>
             ) : null}
             {showStatus ? (
-              <EditableMetadata
-                label={`Status for ${displayText(object.canonicalName)}`}
+              <ObjectStatusMetadata
+                title={displayText(object.canonicalName)}
+                status={status}
+                options={statusOptions}
                 pending={saving === 'status'}
-              >
-                <EditableMetadata.Value>
-                  <CollectionStatus
-                    value={status}
-                    label={statusLabel(status)}
-                    tone={statusTone(status)}
-                  />
-                </EditableMetadata.Value>
-                <EditableMetadata.Editor>
-                  <select
-                    aria-label="Status"
-                    value={status}
-                    onChange={(event) => {
-                      save('status', event.currentTarget.value);
-                    }}
-                    className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
-                  >
-                    {statusOptions.map((option) => (
-                      <option key={option} value={option}>
-                        {statusLabel(option)}
-                      </option>
-                    ))}
-                    {!statusOptions.includes(status) ? (
-                      <option value={status}>{statusLabel(status)}</option>
-                    ) : null}
-                  </select>
-                </EditableMetadata.Editor>
-              </EditableMetadata>
+                onChange={(value) => {
+                  save('status', value);
+                }}
+              />
             ) : null}
             {priority !== null || isSchedulableObjectType(object.type) ? (
               <EditableMetadata
@@ -671,5 +649,45 @@ function ObjectCollectionItem({
         </CollectionRow.Actions>
       </CollectionRow>
     </div>
+  );
+}
+
+// react-doctor-disable-next-line react-doctor/no-multi-comp -- The status editor is private to object directory rows.
+function ObjectStatusMetadata({
+  title,
+  status,
+  options,
+  pending,
+  onChange,
+}: {
+  title: string;
+  status: string;
+  options: string[];
+  pending: boolean;
+  onChange: (status: string) => void;
+}) {
+  return (
+    <EditableMetadata label={`Status for ${title}`} pending={pending}>
+      <EditableMetadata.Value>
+        <CollectionStatus value={status} label={statusLabel(status)} tone={statusTone(status)} />
+      </EditableMetadata.Value>
+      <EditableMetadata.Editor>
+        <select
+          aria-label="Status"
+          value={status}
+          onChange={(event) => {
+            onChange(event.currentTarget.value);
+          }}
+          className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
+        >
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {statusLabel(option)}
+            </option>
+          ))}
+          {!options.includes(status) ? <option value={status}>{statusLabel(status)}</option> : null}
+        </select>
+      </EditableMetadata.Editor>
+    </EditableMetadata>
   );
 }

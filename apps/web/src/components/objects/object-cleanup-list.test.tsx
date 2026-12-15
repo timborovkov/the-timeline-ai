@@ -471,4 +471,30 @@ describe('ObjectCleanupList', () => {
     expect(screen.getByRole('button', { name: 'Status for Grace Hopper' })).toBeTruthy();
     expect(screen.getAllByText(/^Updated /)).toHaveLength(2);
   });
+
+  it('times a status closed in place before refreshed rows arrive', async () => {
+    const user = userEvent.setup();
+    render(
+      <ObjectCleanupList
+        rows={[
+          object({
+            id: 'task-open',
+            canonicalName: 'Draft launch notes',
+            status: 'todo',
+            updatedAt: new Date('2026-06-04T10:00:00.000Z'),
+          }),
+        ]}
+        typeLabels={{ task: 'Task' }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Status for Draft launch notes' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'done');
+
+    await waitFor(() => {
+      expect(document.querySelector('time')?.textContent).toStartWith('Done ');
+    });
+    const shown = new Date(document.querySelector('time')?.dateTime ?? 0).getTime();
+    expect(Date.now() - shown).toBeLessThan(60_000);
+  });
 });
