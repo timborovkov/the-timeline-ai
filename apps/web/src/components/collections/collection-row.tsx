@@ -23,7 +23,7 @@ const ROW_SLOTS = {
 };
 
 const SLOT_LAYER =
-  'relative z-10 pointer-events-none [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_input]:pointer-events-auto [&_label]:pointer-events-auto [&_select]:pointer-events-auto [&_textarea]:pointer-events-auto';
+  'relative z-10 pointer-events-none [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_input]:pointer-events-auto [&_label]:pointer-events-auto [&_select]:pointer-events-auto [&_textarea]:pointer-events-auto [&_time]:pointer-events-auto';
 
 type CollectionRowProps = {
   children?: ReactNode;

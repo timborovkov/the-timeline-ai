@@ -4,7 +4,7 @@ import { useSyncExternalStore, type ReactNode } from 'react';
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
-import { formatDisplayDateTime, formatRelativeAge, parseDisplayDate } from '@/lib/display-dates';
+import { formatFullTimestamp, formatRelativeAge, parseDisplayDate } from '@/lib/display-dates';
 import { cn } from '@/lib/utils';
 
 function unsubscribeClientRender(): void {
@@ -56,24 +56,35 @@ export function RelativeTimestamp({
     );
   }
 
-  const iso = date.toISOString();
-  const absolute = formatDisplayDateTime(value, region);
   const relative = formatRelativeAge(date, region);
   const visible = prefix ? `${prefix} ${relative}` : relative;
 
   return (
+    <TimestampTooltip value={value}>
+      <time
+        dateTime={date.toISOString()}
+        className={cn('font-mono text-[11px] tabular-nums text-fg-dim', className)}
+      >
+        {isClient ? visible : '\u00a0'}
+      </time>
+    </TimestampTooltip>
+  );
+}
+
+/** Shows the full weekday, date, time and zone when a timestamp label is hovered. */
+export function TimestampTooltip({
+  value,
+  children,
+}: {
+  value: Date | string;
+  children: ReactNode;
+}) {
+  const region = useRegionalFormat();
+  return (
     <TooltipProvider delayDuration={200}>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <time
-            dateTime={iso}
-            title={absolute}
-            className={cn('font-mono text-[11px] tabular-nums text-fg-dim', className)}
-          >
-            {isClient ? visible : '\u00a0'}
-          </time>
-        </TooltipTrigger>
-        <TooltipContent>{absolute}</TooltipContent>
+        <TooltipTrigger asChild>{children}</TooltipTrigger>
+        <TooltipContent>{formatFullTimestamp(value, region)}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );

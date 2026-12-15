@@ -12,7 +12,7 @@ import { VirtualList } from '@/components/collections/virtual-list';
 import { EmptyState } from '@/components/empty-state';
 import { SkipScheduledMeetingButton } from '@/components/meeting-forms';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
-import { RelativeTimestamp } from '@/components/relative-timestamp';
+import { RelativeTimestamp, TimestampTooltip } from '@/components/relative-timestamp';
 import { ItemActionGroup } from '@/components/ui/item-actions';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import { formatCollectionCount } from '@/lib/collection-count';
@@ -265,9 +265,11 @@ function MeetingCaptureRow({
       <CollectionRow.Context>{displaySourceLabel(meeting.platform)}</CollectionRow.Context>
       <CollectionRow.Metadata>
         <>
-          <time dateTime={startsAt} className="font-mono text-[11px] tabular-nums text-fg-muted">
-            {formatDisplayTime(startsAt, region)}
-          </time>
+          <TimestampTooltip value={startsAt}>
+            <time dateTime={startsAt} className="font-mono text-[11px] tabular-nums text-fg-muted">
+              {formatDisplayTime(startsAt, region)}
+            </time>
+          </TimestampTooltip>
           {current ? <RelativeTimestamp value={startsAt} /> : null}
           {/* Completed is the expected outcome; only states that differ need a label. */}
           {meeting.status === 'completed' ? null : <CollectionStatus value={meeting.status} />}
