@@ -30,13 +30,6 @@ import {
 } from '@/components/marketing/copy';
 import { WORK_VIEWS } from '@/components/marketing/features-content';
 import { CitedAnswer } from '@/components/marketing/home/cited-answer';
-import {
-  ContextRace,
-  MemoryLoop,
-  MemoryPoints,
-  MemoryVsSearch,
-} from '@/components/marketing/kit/explainers';
-import kit from '@/components/marketing/kit/kit.module.css';
 import { HomeMotion } from '@/components/marketing/home/home-motion';
 import { HOME_PROOF_SHOTS } from '@/components/marketing/home/proof';
 import { RolloutHistory } from '@/components/marketing/home/rollout-history';
@@ -45,6 +38,13 @@ import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-d
 import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
 import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
 import { WORKS_WITH_TOOLS } from '@/components/marketing/integrations/works-with-content';
+import {
+  ContextRace,
+  MemoryLoop,
+  MemoryPoints,
+  MemoryVsSearch,
+} from '@/components/marketing/kit/explainers';
+import kit from '@/components/marketing/kit/kit.module.css';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { PUBLIC_DEMO_STORY, rolloutSourceId } from '@/components/marketing/public-demo-story';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';

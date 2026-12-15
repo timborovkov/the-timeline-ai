@@ -230,8 +230,8 @@ shell and landing page rather than the root layout. Both are self-hosted under
 `/fonts` with `font-display: swap`. Social cards still render in Switzer.
 Acquisition pages share one heading scale: H1 is 600, section H2 is 500, and
 card headings are 500. Those weights live in `--public-h1-weight`, `--public-h2-weight`, and
-`--public-card-heading-weight`, applied through `public-heading.module.css`
-(`.h1`, `.h2`, `.cardTitle`) and the matching CSS-module title classes. Do not
+`--public-card-heading-weight`, applied through the marketing kit's hero,
+section and card title classes. Do not
 override them with one-off `font-semibold` or `font-medium` on headings.
 Every public page is assembled from the marketing kit in
 `apps/web/src/components/marketing/kit`: one hero (small label, H1, lede,

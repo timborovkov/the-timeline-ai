@@ -1,8 +1,8 @@
 import { ArrowRight, CalendarClock, Hand } from 'lucide-react';
 import Link from 'next/link';
 
-import { TELEGRAM_PUBLIC_DOCUMENT } from '@/components/marketing/integrations/connector-public-documents';
 import { IntegrationPreview } from '@/components/marketing/integrations/connector-preview';
+import { TELEGRAM_PUBLIC_DOCUMENT } from '@/components/marketing/integrations/connector-public-documents';
 import styles from '@/components/marketing/integrations/integration-detail.module.css';
 import { IntegrationHero } from '@/components/marketing/integrations/integration-page-parts';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';

@@ -19,20 +19,3 @@ export function MarketingContainer({
     </div>
   );
 }
-
-export function MarketingSectionGrid({
-  children,
-  className,
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div
-      data-marketing-section
-      className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 [&>*]:min-w-0', className)}
-    >
-      {children}
-    </div>
-  );
-}

@@ -5,9 +5,9 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import { EmptyState } from '@/components/empty-state';
-import { TIMELINE_AGENT_HELP_SEARCH_TEXT } from '@/lib/agent-install-content';
 import styles from '@/components/help/help.module.css';
 import kit from '@/components/marketing/kit/kit.module.css';
+import { TIMELINE_AGENT_HELP_SEARCH_TEXT } from '@/lib/agent-install-content';
 import { findHelpPage, HELP_GROUPS, HELP_PAGES } from '@/lib/help-content';
 import { cn } from '@/lib/utils';
 

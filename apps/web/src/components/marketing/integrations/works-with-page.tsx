@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
+import { Logo } from '@/components/brand/logo';
 import { findConnector } from '@/components/marketing/integrations/connector-content';
 import styles from '@/components/marketing/integrations/integration-detail.module.css';
 import { IntegrationHero } from '@/components/marketing/integrations/integration-page-parts';
@@ -13,7 +14,6 @@ import {
   WorksWithGuidance,
   WorksWithSetup,
 } from '@/components/marketing/integrations/works-with-sections';
-import { Logo } from '@/components/brand/logo';
 import { kit, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';

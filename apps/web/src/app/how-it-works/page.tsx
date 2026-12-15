@@ -42,7 +42,12 @@ const PILOT_SOURCES = [
 
 type RowState = 'accepted' | 'pending' | 'claim' | 'open';
 
-type RecordRow = { state: RowState; label: string; value: string; cite?: string };
+interface RecordRow {
+  state: RowState;
+  label: string;
+  value: string;
+  cite?: string;
+}
 
 const TASK_ROWS: readonly RecordRow[] = [
   {

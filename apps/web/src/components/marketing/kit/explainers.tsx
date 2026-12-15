@@ -162,7 +162,7 @@ export function MemoryLoop() {
   );
 }
 
-export const CONNECTOR_PATHS = {
+const CONNECTOR_PATHS = {
   connectors: {
     label: 'With direct connectors',
     title: 'The agent investigates the sources.',
@@ -300,7 +300,7 @@ const SEARCH_RESULTS = [
   },
 ] as const;
 
-export const MEMORY_POINTS = [
+const MEMORY_POINTS = [
   {
     title: 'It tracks the state of work',
     body: 'Decisions, owners and open tasks are records with a history, so the answer says what holds now and how it got there.',

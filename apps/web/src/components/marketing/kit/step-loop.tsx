@@ -9,7 +9,9 @@ import { cn } from '@/lib/utils';
 function subscribeReducedMotion(onChange: () => void) {
   const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
   preference.addEventListener('change', onChange);
-  return () => preference.removeEventListener('change', onChange);
+  return () => {
+    preference.removeEventListener('change', onChange);
+  };
 }
 
 function prefersReducedMotion() {
@@ -51,11 +53,15 @@ export function StepLoop({
     const node = root.current;
     if (!node || !('IntersectionObserver' in window)) return;
     const observer = new IntersectionObserver(
-      ([entry]) => setInView(Boolean(entry?.isIntersecting)),
+      ([entry]) => {
+        setInView(Boolean(entry?.isIntersecting));
+      },
       { threshold: 0.35 },
     );
     observer.observe(node);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -65,7 +71,9 @@ export function StepLoop({
       if (document.hidden) setStep((current) => current ?? 0);
       else setStep((current) => (current === null || current >= steps ? 0 : current + 1));
     }, delay);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [running, step, steps, interval, hold]);
 
   const shownStep = reducedMotion ? null : step;
@@ -84,7 +92,9 @@ export function StepLoop({
           <button
             type="button"
             className={styles.stepLoopControl}
-            onClick={() => setPaused((current) => !current)}
+            onClick={() => {
+              setPaused((current) => !current);
+            }}
           >
             {paused ? (
               <Play aria-hidden="true" size={14} />
