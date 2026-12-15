@@ -320,7 +320,10 @@ async function resolveSelectedTask(
       limit: 1,
     });
     if (selectedTask) {
-      rows = [selectedTask, ...rows];
+      const [selectedTaskWithAge = selectedTask] = await scope.objects.withCompletionTimes([
+        selectedTask,
+      ]);
+      rows = [selectedTaskWithAge, ...rows];
       selectedVisibleTaskId = selectedTask.id;
     }
   }

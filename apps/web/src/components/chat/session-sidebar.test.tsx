@@ -77,8 +77,6 @@ await vi.mock(
 const { cleanup, render, screen, waitFor } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
 const { renderToStaticMarkup } = await import('react-dom/server');
-const { formatDisplayDateTime } = await import('@/lib/display-dates');
-const { DEFAULT_TIMEZONE } = await import('@/lib/timezones');
 
 const { MobileSessionNav, SessionSidebar } = await import('./session-sidebar.js');
 
@@ -221,7 +219,7 @@ describe('MobileSessionNav', () => {
     expect(screen.queryByRole('link', { name: /Launch review/ })).toBeNull();
   });
 
-  it('shows last-activity age, a timestamp title, and short hairlines between rows', () => {
+  it('shows last-activity age, its instant, and short hairlines between rows', () => {
     const older = sessionFixture();
     const newer = sessionFixture({
       id: 'session-2',
@@ -239,9 +237,6 @@ describe('MobileSessionNav', () => {
     expect(screen.getAllByText('14 days ago')).toHaveLength(2);
     const age = screen.getAllByText('7 days ago')[0];
     expect(age?.getAttribute('datetime')).toBe(older.updatedAt);
-    expect(age?.getAttribute('title')).toBe(
-      formatDisplayDateTime(older.updatedAt, { timezone: DEFAULT_TIMEZONE }),
-    );
     expect(container.querySelectorAll('[data-session-rule="true"]')).toHaveLength(2);
     expect(container.querySelector('[data-session-rule="true"]')?.className).toContain('w-[60%]');
   });

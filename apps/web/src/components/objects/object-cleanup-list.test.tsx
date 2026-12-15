@@ -420,4 +420,109 @@ describe('ObjectCleanupList', () => {
     });
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('shows when closed work closed and when other records last changed', () => {
+    render(
+      <ObjectCleanupList
+        rows={[
+          object({
+            id: 'task-done',
+            canonicalName: 'Ship billing fix',
+            status: 'done',
+            updatedAt: new Date('2026-06-05T10:00:00.000Z'),
+            completedAt: new Date('2026-06-03T10:00:00.000Z'),
+          }),
+          object({
+            id: 'task-open',
+            canonicalName: 'Draft launch notes',
+            status: 'todo',
+            updatedAt: new Date('2026-06-04T10:00:00.000Z'),
+          }),
+        ]}
+        typeLabels={{ task: 'Task' }}
+      />,
+    );
+
+    const times = Array.from(document.querySelectorAll('time'));
+    const done = times.find((time) => time.dateTime === '2026-06-03T10:00:00.000Z');
+    const open = times.find((time) => time.dateTime === '2026-06-04T10:00:00.000Z');
+    expect(done?.textContent).toStartWith('Done ');
+    expect(open?.textContent).toStartWith('Updated ');
+    expect(times.some((time) => time.dateTime === '2026-06-05T10:00:00.000Z')).toBe(false);
+  });
+
+  it('keeps default people statuses out of directory rows', () => {
+    render(
+      <ObjectCleanupList
+        rows={[
+          object({ id: 'person-1', type: 'person', canonicalName: 'Ada Lovelace', status: 'open' }),
+          object({
+            id: 'person-2',
+            type: 'person',
+            canonicalName: 'Grace Hopper',
+            status: 'archived',
+          }),
+        ]}
+        typeLabels={{ person: 'People' }}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Status for Ada Lovelace' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Status for Grace Hopper' })).toBeTruthy();
+    expect(screen.getAllByText(/^Updated /)).toHaveLength(2);
+  });
+
+  it('times a status closed in place before refreshed rows arrive', async () => {
+    const user = userEvent.setup();
+    render(
+      <ObjectCleanupList
+        rows={[
+          object({
+            id: 'task-open',
+            canonicalName: 'Draft launch notes',
+            status: 'todo',
+            updatedAt: new Date('2026-06-04T10:00:00.000Z'),
+          }),
+        ]}
+        typeLabels={{ task: 'Task' }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Status for Draft launch notes' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'done');
+
+    await waitFor(() => {
+      expect(document.querySelector('time')?.textContent).toStartWith('Done ');
+    });
+    const shown = new Date(document.querySelector('time')?.dateTime ?? 0).getTime();
+    expect(Date.now() - shown).toBeLessThan(60_000);
+  });
+
+  it('shows a change made elsewhere at its recorded time when refreshed rows arrive', () => {
+    const changedAt = new Date('2026-06-03T10:00:00.000Z');
+    const { rerender } = render(
+      <ObjectCleanupList
+        rows={[object({ id: 'task-1', canonicalName: 'Draft launch notes', status: 'todo' })]}
+        typeLabels={{ task: 'Task' }}
+      />,
+    );
+
+    rerender(
+      <ObjectCleanupList
+        rows={[
+          object({
+            id: 'task-1',
+            canonicalName: 'Draft launch notes',
+            status: 'doing',
+            updatedAt: changedAt,
+          }),
+        ]}
+        typeLabels={{ task: 'Task' }}
+      />,
+    );
+
+    const time = document.querySelector('time');
+    expect(time?.textContent).toStartWith('Updated ');
+    expect(time?.dateTime).toBe(changedAt.toISOString());
+  });
 });

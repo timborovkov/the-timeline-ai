@@ -1510,6 +1510,42 @@ describe('TaskBoard', () => {
     }
   });
 
+  it('ages an in-place close from the edit, then from the server close time', async () => {
+    const user = userEvent.setup();
+    const props = {
+      columns: ['todo', 'doing', 'done', 'blocked', 'cancelled'],
+      selectedTaskId: null,
+      view: 'list' as const,
+      members: [{ id: 'user-1', label: 'Ada Lovelace' }],
+      totalCount: 1,
+      nextCursor: null,
+    };
+    const updatedAt = new Date('2026-06-01T10:00:00.000Z');
+    const { rerender } = render(
+      <TaskBoard {...props} rows={[task({ status: 'todo', updatedAt })]} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Status for Send proposal' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'done');
+    await waitFor(() => {
+      expect(document.querySelector('time')?.textContent).toStartWith('Done ');
+    });
+    expect(
+      Date.now() - new Date(document.querySelector('time')?.dateTime ?? 0).getTime(),
+    ).toBeLessThan(60_000);
+
+    const closedAt = new Date('2026-06-02T09:00:00.000Z');
+    rerender(
+      <TaskBoard
+        {...props}
+        rows={[task({ status: 'done', updatedAt: closedAt, completedAt: closedAt })]}
+      />,
+    );
+    await waitFor(() => {
+      expect(document.querySelector('time')?.dateTime).toBe(closedAt.toISOString());
+    });
+  });
+
   it('keeps saved status patches visible until refreshed rows catch up', async () => {
     const user = userEvent.setup();
     const { rerender } = render(
