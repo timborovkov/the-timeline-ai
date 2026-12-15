@@ -49,7 +49,7 @@ import {
   objectNotes as objectNotesTable,
   rawEvents,
 } from '@timeline/db';
-import { qdrant, queue as queues } from '@timeline/shared';
+import { embedding, qdrant, queue as queues } from '@timeline/shared';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import { closeAllRedisConnections, getRedisConnection } from '@timeline/shared/redis';
 import { and, count, eq, isNotNull, isNull, ne, not, or, sql } from 'drizzle-orm';
@@ -125,6 +125,7 @@ async function countTeamRows(teamId: string): Promise<Record<qdrant.SourceKind, 
           eq(rawEvents.teamId, teamId),
           hasEmbeddableText(rawEvents.contentText),
           ne(rawEvents.source, 'integration'),
+          embedding.rawEventSourceEmbedded(),
           billingAdmitted,
         ),
       ),
