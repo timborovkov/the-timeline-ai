@@ -32,7 +32,7 @@
  *     --team=<uuid> \
  *     [--target-collection=<name>] \
  *     [--limit=N] [--dry-run] \
- *     [--skip-facts] [--skip-objects] [--skip-notes] [--skip-changes] [--skip-entities]
+ *     [--skip-events] [--skip-facts] [--skip-objects] [--skip-notes] [--skip-changes] [--skip-entities]
  *     [--skip-calendar] [--skip-documents] [--skip-meetings]
  */
 import {
@@ -91,6 +91,7 @@ interface Args {
   limit: number;
   dryRun: boolean;
   targetCollection?: string;
+  skipEvents: boolean;
   skipFacts: boolean;
   skipObjects: boolean;
   skipNotes: boolean;
@@ -106,6 +107,7 @@ function parseArgs(): Args {
   let limit = Number.POSITIVE_INFINITY;
   let dryRun = false;
   let targetCollection: string | undefined;
+  let skipEvents = false;
   let skipFacts = false;
   let skipObjects = false;
   let skipNotes = false;
@@ -120,6 +122,7 @@ function parseArgs(): Args {
     else if (name === 'target-collection' && value !== undefined) targetCollection = value;
     else if (value !== undefined) continue;
     else if (name === 'dry-run') dryRun = true;
+    else if (name === 'skip-events') skipEvents = true;
     else if (name === 'skip-facts') skipFacts = true;
     else if (name === 'skip-objects') skipObjects = true;
     else if (name === 'skip-notes') skipNotes = true;
@@ -132,7 +135,7 @@ function parseArgs(): Args {
   if (!teamId || !UUID_RE.test(teamId)) {
     exitWithUsage(
       'Usage: reembed --team=<uuid> [--target-collection=<name>] [--limit=N] [--dry-run]\n' +
-        '                 [--skip-facts] [--skip-objects] [--skip-notes] [--skip-changes] [--skip-entities]\n' +
+        '                 [--skip-events] [--skip-facts] [--skip-objects] [--skip-notes] [--skip-changes] [--skip-entities]\n' +
         '                 [--skip-calendar] [--skip-documents] [--skip-meetings]',
     );
   }
@@ -140,6 +143,7 @@ function parseArgs(): Args {
     teamId,
     limit,
     dryRun,
+    skipEvents,
     skipFacts,
     skipObjects,
     skipNotes,
@@ -155,6 +159,7 @@ function parseArgs(): Args {
 
 function rebuiltKinds(args: Args): RebuildSourceKind[] {
   const skipped: Partial<Record<RebuildSourceKind, boolean>> = {
+    raw_event: args.skipEvents,
     fact: args.skipFacts,
     object: args.skipObjects,
     object_note: args.skipNotes,
@@ -424,7 +429,7 @@ async function main(): Promise<void> {
   console.log(
     `[reembed] team=${args.teamId} target=${args.targetCollection ?? '(default)'} limit=${
       Number.isFinite(args.limit) ? args.limit : 'unbounded'
-    } skip={facts:${args.skipFacts},objects:${args.skipObjects},notes:${args.skipNotes},changes:${args.skipChanges},entities:${args.skipEntities},calendar:${args.skipCalendar},documents:${args.skipDocuments},meetings:${args.skipMeetings}} dryRun=${args.dryRun}`,
+    } skip={events:${args.skipEvents},facts:${args.skipFacts},objects:${args.skipObjects},notes:${args.skipNotes},changes:${args.skipChanges},entities:${args.skipEntities},calendar:${args.skipCalendar},documents:${args.skipDocuments},meetings:${args.skipMeetings}} dryRun=${args.dryRun}`,
   );
   const collection = args.targetCollection;
   const totalEnqueued =
@@ -470,7 +475,9 @@ async function runPass(args: Args): Promise<number> {
 
   let totalEnqueued = 0;
 
-  const events = await enqueueEvents(args, remaining(totalEnqueued));
+  const events = args.skipEvents
+    ? { scanned: 0, enqueued: 0, byAudience: emptyAudienceCounts() }
+    : await enqueueEvents(args, remaining(totalEnqueued));
   totalEnqueued += events.enqueued;
   console.log(
     `[reembed] events scanned=${events.scanned} enqueued=${events.enqueued} by audience: ${formatAudienceCounts(events.byAudience)}`,
