@@ -551,6 +551,7 @@ describe('HomeDashboardPage', () => {
     fakes.role = 'owner';
     fakes.getDashboard.mockResolvedValue({
       account: { planId: 'free' },
+      freeRemaining: { includedUsageCents: 0 },
       costBearingPaused: true,
       nudge: {
         kind: 'free_exhausted',
@@ -565,13 +566,31 @@ describe('HomeDashboardPage', () => {
 
     expect(html).toContain('data-billing-banner');
     expect(html).toContain('Briefs, digest emails and new AI processing are paused');
+    expect(html).toContain('out of Included usage');
     expect(html).toContain('href="/app/team?section=billing#change-plan"');
     expect(html).not.toContain('data-billing-nudge');
+  });
+
+  it('does not claim usage ran out when billing paused a workspace with allowance left', async () => {
+    fakes.role = 'owner';
+    fakes.getDashboard.mockResolvedValue({
+      account: { planId: 'free' },
+      freeRemaining: { includedUsageCents: 120 },
+      costBearingPaused: true,
+      nudge: null,
+    });
+
+    const html = await renderHome();
+
+    expect(html).toContain('data-billing-banner');
+    expect(html).toContain('AI usage is paused for this workspace');
+    expect(html).not.toContain('out of Included usage');
   });
 
   it('sends a member of a paused workspace to usage, not to billing', async () => {
     fakes.getDashboard.mockResolvedValue({
       account: { planId: 'free' },
+      freeRemaining: { includedUsageCents: 0 },
       costBearingPaused: true,
       nudge: null,
     });

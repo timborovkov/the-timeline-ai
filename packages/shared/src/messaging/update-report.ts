@@ -105,13 +105,13 @@ function briefRank(header: TimelineMomentHeader): number {
   return header.source === 'integration' ? 1 : 0;
 }
 
-function byBriefRelevance(a: TimelineMomentHeader, b: TimelineMomentHeader): number {
-  return (
+/** `activity` counts a moment's events inside the report window, not its lifetime size. */
+function byBriefRelevance(activity: (header: TimelineMomentHeader) => number) {
+  return (a: TimelineMomentHeader, b: TimelineMomentHeader): number =>
     briefRank(b) - briefRank(a) ||
     Number(b.aiGenerated) - Number(a.aiGenerated) ||
-    Math.min(b.eventCount, 20) - Math.min(a.eventCount, 20) ||
-    b.endedAt.localeCompare(a.endedAt)
-  );
+    Math.min(activity(b), 20) - Math.min(activity(a), 20) ||
+    b.endedAt.localeCompare(a.endedAt);
 }
 
 /** One story per source before a second from any, so one busy tool cannot fill a brief. */
@@ -209,7 +209,7 @@ async function activityGroup(input: {
   const candidates = moments
     .map((row) => toTimelineMomentHeader(row, timezone))
     .filter((header) => header.visualWeight !== 'pulse')
-    .sort(byBriefRelevance)
+    .sort(byBriefRelevance((header) => eventIdsByMoment.get(header.momentId)?.length ?? 0))
     .slice(0, MAX_EVIDENCE_MOMENTS);
   // A stored headline reads every member, so every member is rechecked before display.
   const members = await scope.timeline.listMomentEventIds(

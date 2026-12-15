@@ -237,6 +237,20 @@ async function sweepTaskCategories(
   // are picked up on the first tick after usage resumes.
   const pausedByTeam = new Map<string, boolean>();
   const pausedTeamIds = () => [...pausedByTeam].filter(([, paused]) => paused).map(([id]) => id);
+  const isPaused = async (teamId: string): Promise<boolean> => {
+    let teamPaused = pausedByTeam.get(teamId);
+    if (teamPaused === undefined) {
+      try {
+        teamPaused = await teamCostBearingPaused(db, teamId);
+      } catch (err: unknown) {
+        // An unreadable billing state must not strand the task; the job is still gated.
+        log.warn({ err, teamId }, 'janitor: could not read billing state');
+        teamPaused = false;
+      }
+      pausedByTeam.set(teamId, teamPaused);
+    }
+    return teamPaused;
+  };
   let cursor: string | null = null;
   // Redis outages must not turn this bounded sweep into a full-backlog scan.
   let attempts = 0;
@@ -270,18 +284,7 @@ async function sweepTaskCategories(
     cursor = rows[rows.length - 1]?.id ?? null;
     for (const row of rows) {
       if (attempts >= attemptLimit || !row.inputHash) break;
-      let teamPaused = pausedByTeam.get(row.teamId);
-      if (teamPaused === undefined) {
-        try {
-          teamPaused = await teamCostBearingPaused(db, row.teamId);
-        } catch (err: unknown) {
-          // An unreadable billing state must not strand the task; the job is still gated.
-          log.warn({ err, teamId: row.teamId }, 'janitor: could not read billing state');
-          teamPaused = false;
-        }
-        pausedByTeam.set(row.teamId, teamPaused);
-      }
-      if (teamPaused) continue;
+      if (await isPaused(row.teamId)) continue;
       attempts += 1;
       try {
         await enqueue({
@@ -302,28 +305,32 @@ async function sweepTaskCategories(
     }
     if (rows.length < PAGE_SIZE) break;
   }
-  for (const teamId of pausedTeamIds()) {
-    await expirePausedTaskCategories(db, teamId);
+  // Looked up on its own so a sweep that stops at its cap still reaches them.
+  const overdue = await db
+    .selectDistinct({ teamId: entities.teamId })
+    .from(entities)
+    .where(and(activeWorkspaceCondition(entities.teamId), overduePausedTaskCategory));
+  for (const { teamId } of overdue) {
+    if (await isPaused(teamId)) await expirePausedTaskCategories(db, teamId);
   }
   return total;
 }
+
+const overduePausedTaskCategory = and(
+  eq(entities.type, 'task'),
+  eq(entities.taskCategoryMode, 'automatic'),
+  eq(entities.taskCategoryStatus, 'pending'),
+  isNotNull(entities.taskCategoryRequestedInputHash),
+  isNull(entities.archivedAt),
+  isNull(entities.mergedIntoId),
+  sql`${entities.taskCategoryUpdatedAt} < now() - make_interval(secs => ${PAUSED_TASK_CATEGORY_MAX_AGE_MS / 1000})`,
+);
 
 async function expirePausedTaskCategories(db: Db, teamId: string): Promise<void> {
   const rows = await db
     .select({ id: entities.id, inputHash: entities.taskCategoryRequestedInputHash })
     .from(entities)
-    .where(
-      and(
-        eq(entities.teamId, teamId),
-        eq(entities.type, 'task'),
-        eq(entities.taskCategoryMode, 'automatic'),
-        eq(entities.taskCategoryStatus, 'pending'),
-        isNotNull(entities.taskCategoryRequestedInputHash),
-        isNull(entities.archivedAt),
-        isNull(entities.mergedIntoId),
-        sql`${entities.taskCategoryUpdatedAt} < now() - make_interval(secs => ${PAUSED_TASK_CATEGORY_MAX_AGE_MS / 1000})`,
-      ),
-    )
+    .where(and(eq(entities.teamId, teamId), overduePausedTaskCategory))
     .orderBy(asc(entities.id))
     .limit(PAGE_SIZE);
   if (rows.length === 0) return;
