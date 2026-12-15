@@ -127,7 +127,7 @@ export function CollectionToolbar({
         ) : null}
       </div>
       {filterCount > 0 ? (
-        <div className="flex min-h-9 items-center gap-1 overflow-x-auto border-t border-border/70 px-2 sm:px-3">
+        <div className="flex min-h-9 items-center gap-1 overflow-x-auto px-2 pb-1.5 sm:px-3">
           {activeFilters.map((filter) => (
             <span
               key={filter.key}

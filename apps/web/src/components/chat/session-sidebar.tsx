@@ -3,43 +3,26 @@
 import { MessageSquare, Plus, Search, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react';
+import { Suspense, useMemo, useRef, useState, useTransition } from 'react';
 
 import { archiveChatSessionAction } from '@/app/actions/chat';
 import { loadChatSessionsPageAction } from '@/app/actions/collection-pages';
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { EmptyState } from '@/components/empty-state';
+import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { useAppDialog } from '@/components/ui/app-dialog';
 import { Button } from '@/components/ui/button';
 import { ItemActionGroup } from '@/components/ui/item-actions';
-import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import {
   chatSessionLabel,
   filterChatSessions,
   type ChatSessionListEntry,
 } from '@/lib/chat-session-list';
-import { formatDisplayDateTime, formatRelativeAge } from '@/lib/display-dates';
 import { notifyAction } from '@/lib/notify';
 import { cn } from '@/lib/utils';
 
 type SessionEntry = ChatSessionListEntry;
-
-function unsubscribeClientRender(): void {
-  return undefined;
-}
-
-function subscribeClientRender(): () => void {
-  return unsubscribeClientRender;
-}
-
-function clientRenderSnapshot(): boolean {
-  return true;
-}
-
-function serverRenderSnapshot(): boolean {
-  return false;
-}
 
 function SurfaceBadge({ surface }: { surface: string }) {
   if (surface === 'web') return null;
@@ -61,25 +44,6 @@ function SurfaceBadge({ surface }: { surface: string }) {
   );
 }
 
-function SessionAge({ updatedAt }: { updatedAt: string }) {
-  const region = useRegionalFormat();
-  const isClient = useSyncExternalStore(
-    subscribeClientRender,
-    clientRenderSnapshot,
-    serverRenderSnapshot,
-  );
-  const absolute = isClient ? formatDisplayDateTime(updatedAt, region) : undefined;
-  return (
-    <time
-      dateTime={updatedAt}
-      title={absolute}
-      className="mt-0.5 block truncate font-mono text-[11px] leading-4 text-fg-dim"
-    >
-      {isClient ? formatRelativeAge(updatedAt, region) : '\u00a0'}
-    </time>
-  );
-}
-
 function SessionSummary({ session }: { session: SessionEntry }) {
   return (
     <>
@@ -92,7 +56,7 @@ function SessionSummary({ session }: { session: SessionEntry }) {
           About {session.pinnedEntityName}
         </span>
       )}
-      <SessionAge updatedAt={session.updatedAt} />
+      <RelativeTimestamp value={session.updatedAt} className="mt-0.5 block truncate leading-4" />
     </>
   );
 }

@@ -4,7 +4,7 @@ import type * as jobRecovery from '@timeline/shared/job-recovery';
 import { JOB_RECOVERY_KINDS } from '@timeline/shared/job-recovery/policy';
 import { Archive, CheckCircle2, CircleAlert, LoaderCircle, RotateCcw, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { CollectionGroup } from '@/components/collections/collection-group';
 import { CollectionRow } from '@/components/collections/collection-row';
@@ -19,6 +19,7 @@ import {
 } from '@/components/job-recovery/jobs-attention';
 import { JobsPageHeader } from '@/components/job-recovery/jobs-page-header';
 import { JobDashboard } from '@/components/jobs/job-dashboard';
+import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { SectionHeading } from '@/components/section-heading';
 import { TechnicalDetails } from '@/components/technical-details';
 import { useAppDialog } from '@/components/ui/app-dialog';
@@ -31,7 +32,7 @@ import {
   useFinishedJobsInfiniteQuery,
 } from '@/hooks/use-paginated-queries';
 import { postJson } from '@/lib/api-response';
-import { formatDisplayDateTime, formatRelativeAge } from '@/lib/display-dates';
+import { formatDisplayDateTime } from '@/lib/display-dates';
 import { isoTimestamp } from '@/lib/iso-timestamp';
 import { notifyProgress as jobsMutationToast } from '@/lib/notify';
 import { notifyAction } from '@/lib/notify';
@@ -656,22 +657,6 @@ function JobRecoveryItems({
   );
 }
 
-function unsubscribeClientRender(): void {
-  return undefined;
-}
-
-function subscribeClientRender(): () => void {
-  return unsubscribeClientRender;
-}
-
-function clientRenderSnapshot(): boolean {
-  return true;
-}
-
-function serverRenderSnapshot(): boolean {
-  return false;
-}
-
 function JobRecoveryRows({
   busy,
   items,
@@ -684,18 +669,12 @@ function JobRecoveryRows({
   retryStates: RetryStates;
 }) {
   const region = useRegionalFormat();
-  const isClient = useSyncExternalStore(
-    subscribeClientRender,
-    clientRenderSnapshot,
-    serverRenderSnapshot,
-  );
   return (
     <ul>
       {items.map((item) => {
         const retry = retryStates[item.id];
         const hint = jobRecoveryRowHint(item, region.timezone, region.locale);
         const iso = isoTimestamp(item.detectedAt);
-        const relative = isClient && iso ? formatRelativeAge(iso, region) : '\u00a0';
         return (
           <li key={item.id}>
             <CollectionRow>
@@ -712,8 +691,8 @@ function JobRecoveryRows({
                 />
               </CollectionRow.Leading>
               <CollectionRow.Title title={hint}>{item.label}</CollectionRow.Title>
-              <CollectionRow.Context title={isClient ? hint : undefined}>
-                {relative}
+              <CollectionRow.Context>
+                <RelativeTimestamp value={iso} />
               </CollectionRow.Context>
               {retry ? (
                 <CollectionRow.Metadata>
@@ -929,11 +908,6 @@ function FinishedJobsArchive({
   query: ReturnType<typeof useFinishedJobsInfiniteQuery>;
 }) {
   const region = useRegionalFormat();
-  const isClient = useSyncExternalStore(
-    subscribeClientRender,
-    clientRenderSnapshot,
-    serverRenderSnapshot,
-  );
   return (
     <section className="space-y-3">
       <SectionHeading>Finished jobs</SectionHeading>
@@ -953,7 +927,6 @@ function FinishedJobsArchive({
           {items.map((item) => {
             const hint = finishedJobHint(item, region);
             const iso = isoTimestamp(item.finishedAt);
-            const relative = isClient && iso ? formatRelativeAge(iso, region) : '\u00a0';
             return (
               <li key={item.id}>
                 <CollectionRow>
@@ -961,8 +934,8 @@ function FinishedJobsArchive({
                     <CollectionStatus value={item.status} />
                   </CollectionRow.Leading>
                   <CollectionRow.Title title={hint}>{item.label}</CollectionRow.Title>
-                  <CollectionRow.Context title={isClient ? hint : undefined}>
-                    {relative}
+                  <CollectionRow.Context>
+                    <RelativeTimestamp value={iso} />
                   </CollectionRow.Context>
                 </CollectionRow>
               </li>
