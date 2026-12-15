@@ -23,6 +23,7 @@ import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 
 import { BillingRestrictionNotice } from '@/components/billing/billing-restriction-notice';
+import { BillingStateBanner } from '@/components/billing/billing-state-banner';
 import { BillingUpgradeNudge } from '@/components/billing/billing-upgrade-nudge';
 import { CaptureForm } from '@/components/capture-form';
 import { ConnectAgentOnboardingCard } from '@/components/connect-agent/connect-agent-onboarding';
@@ -436,12 +437,35 @@ async function HomeProcessing({
 
 type HomeBillingData = Promise<Awaited<ReturnType<TeamScope['billing']['getDashboard']>> | null>;
 
-async function HomeBillingRestriction({ billing }: { billing: HomeBillingData }) {
+async function HomeBillingRestriction({
+  billing,
+  isAdmin,
+}: {
+  billing: HomeBillingData;
+  isAdmin: boolean;
+}) {
   const dashboard = await billing;
+  if (dashboard?.restrictionReason)
+    return <BillingRestrictionNotice reason={dashboard.restrictionReason} />;
+  if (!dashboard?.costBearingPaused) return null;
+  const free = dashboard.account.planId === 'free';
+  const action = !isAdmin
+    ? { href: '/app/usage', label: 'View usage' }
+    : free
+      ? { href: '/app/team?section=billing#change-plan', label: 'Upgrade to Team' }
+      : { href: '/app/team?section=billing', label: 'Review billing' };
   return (
-    dashboard?.restrictionReason && (
-      <BillingRestrictionNotice reason={dashboard.restrictionReason} />
-    )
+    <BillingStateBanner
+      title={
+        free
+          ? 'This workspace is out of Included usage. Briefs, digest emails and new AI processing are paused until it resets.'
+          : 'AI usage is paused for this workspace. Briefs, digest emails and new AI processing are on hold.'
+      }
+    >
+      <Link href={action.href} className="text-sm font-medium underline underline-offset-4">
+        {action.label}
+      </Link>
+    </BillingStateBanner>
   );
 }
 
@@ -462,7 +486,10 @@ async function HomeBillingNudges({
   });
   return (
     <>
-      {isAdmin && dashboard?.nudge ? <BillingUpgradeNudge nudge={dashboard.nudge} /> : null}
+      {/* The pause banner above already says it; a second card would only repeat it. */}
+      {isAdmin && dashboard?.nudge && !dashboard.costBearingPaused ? (
+        <BillingUpgradeNudge nudge={dashboard.nudge} />
+      ) : null}
       {showTeamSuggestion ? (
         <TeamValueNudge storageKey={`tl-coachmark:team:${scope.userId}:${scope.teamId}`} />
       ) : null}
@@ -556,7 +583,7 @@ export default async function HomeDashboardPage() {
         />
       </Suspense>
       <Suspense fallback={null}>
-        <HomeBillingRestriction billing={billing} />
+        <HomeBillingRestriction billing={billing} isAdmin={isAdmin} />
       </Suspense>
       <Suspense fallback={null}>
         <HomeChecklist data={checklist} />

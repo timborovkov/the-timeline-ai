@@ -698,6 +698,7 @@ export async function withAiMetering<T>(
     meterId: 'ai',
     reservedNativeUnits: reservedChargeCents,
     reservedChargeCents,
+    fitAiToFreeAllowance: input.reservedChargeCents === undefined,
     metadata: {
       operation_class: operationClass,
       ...(operationClass === 'vision' ? { vision_budget_cents: VISION_BUDGET_ESTIMATE_CENTS } : {}),

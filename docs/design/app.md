@@ -88,8 +88,11 @@ open tasks, and open objects, using singular labels for one item. Overdue work
 links to the work queue; tasks and objects link to their respective indexes.
 “You’re caught up” replaces an empty work summary. Recent activity follows in the primary column. A supporting column
 holds three personal pins, team inbound email (`#team-email`), agent connection onboarding, and
-**Connections & processing** issues. Actual billing restrictions remain prominent;
-upgrade nudges come last in the supporting column. These columns stack on
+**Connections & processing** issues. Actual billing restrictions remain prominent:
+a workspace whose AI usage is paused says so in a banner above both columns,
+names what stopped (briefs, digest emails, new AI processing) and offers one
+action — upgrade or billing for admins, usage for members. Upgrade nudges come
+last in the supporting column and yield to that banner. These columns stack on
 smaller screens. No synthetic records or empty metric cards fill spare space.
 
 The **Workspace brief** refreshes daily in the workspace timezone and covers the

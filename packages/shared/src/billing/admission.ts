@@ -38,6 +38,12 @@ export type BillingReservationInput = {
       reservedNativeUnits: number;
       reservedChargeCents: number;
       fitRecallToBudget?: never;
+      /**
+       * The amounts are a worst-case hold, not an estimate of this call. On
+       * Free, hold what is left of Included usage instead of refusing work the
+       * workspace can still pay for.
+       */
+      fitAiToFreeAllowance?: boolean;
     }
   | {
       meterId: 'recall_minutes';
