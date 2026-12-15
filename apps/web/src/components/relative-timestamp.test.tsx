@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 describe('RelativeTimestamp', () => {
-  it('shows relative age and reveals the full timestamp on focus', async () => {
+  it('shows relative age and reveals the full timestamp on focus', () => {
     const now = new Date('2026-08-19T12:00:00.000Z');
     vi.setSystemTime(now);
     const value = new Date('2026-08-19T05:00:00.000Z');
@@ -34,7 +34,7 @@ describe('RelativeTimestamp', () => {
     expect(time.getAttribute('dateTime')).toBe(value.toISOString());
     expect(formatRelativeAge(value, { now })).toBe('7 hours ago');
 
-    await act(async () => {
+    act(() => {
       time.focus();
     });
     const full = formatFullTimestamp(value, { timezone: 'UTC' });
