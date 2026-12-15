@@ -156,10 +156,17 @@ describe('reconcileOrphanedJobs', () => {
       enqueueExtractJob,
     });
     fakes.update = update;
+    const paused = new Set<string>();
 
     const result = await reconcileOrphanedJobs({
       now: new Date('2026-06-03T12:00:00.000Z'),
-      usagePaused: (teamId) => Promise.resolve(teamId === 'team-paused'),
+      usage: {
+        isPaused: (teamId) => {
+          if (teamId === 'team-paused') paused.add(teamId);
+          return Promise.resolve(teamId === 'team-paused');
+        },
+        pausedTeamIds: () => [...paused],
+      },
     });
 
     expect(result.extractReenqueued).toBe(1);
@@ -168,5 +175,10 @@ describe('reconcileOrphanedJobs', () => {
     ]);
     // Only the re-enqueued row has an attempt counted against its cap.
     expect(update).toHaveBeenCalledTimes(1);
+    // The paused workspace is left out of the batches read after it was found,
+    // so its rows cannot fill them ahead of other workspaces.
+    const embedBatch = fakes.whereArgs.map((where) => JSON.stringify(where)).at(-1);
+    expect(embedBatch).toContain('notInArray');
+    expect(embedBatch).toContain('team-paused');
   });
 });
