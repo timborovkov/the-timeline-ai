@@ -53,6 +53,11 @@
   font-size: 0.875rem;
 }
 
+.kickerRow.kickerRow {
+  display: flex;
+  margin-top: 0.5rem;
+}
+
 .backLink:hover {
   color: var(--fg);
 }

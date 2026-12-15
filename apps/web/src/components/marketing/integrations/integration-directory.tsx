@@ -47,7 +47,7 @@ const NATIVE_LOGOS = ['github', 'linear', 'notion', 'google-drive', 'hubspot', '
 
 // The Acme rollout, as the connector pages tell it.
 const FLOW_SOURCES = [
-  { logo: 'slack', label: '#acme-rollout', text: 'Staged launch proposed for the beta cohort' },
+  { logo: 'slack', label: '#acme-rollout', text: 'Staged launch proposed' },
   { logo: 'github', label: 'PR #482', text: 'New importer approved' },
   { logo: 'linear', label: 'ENG-241', text: 'Backfill validation raised to urgent' },
 ] as const;

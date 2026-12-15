@@ -774,6 +774,10 @@
   outline-offset: 2px;
 }
 
+.disclosuresWide.disclosuresWide {
+  max-width: none;
+}
+
 .sourcesDisclosure {
   max-width: 52rem;
   margin-top: 1rem;

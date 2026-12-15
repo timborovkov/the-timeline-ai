@@ -39,7 +39,7 @@ export default function SupportPage() {
           <ArrowLeft aria-hidden="true" className="size-4" />
           All guides
         </Link>
-        <p className={cn(kit.kicker, 'mt-3')}>Support</p>
+        <p className={cn(kit.kicker, styles.kickerRow)}>Support</p>
         <h1 className={cn(kit.heroTitle, styles.title)}>Choose the right support channel.</h1>
         <p className={styles.articleLede}>
           Keep account details and sensitive reports private. Use GitHub for reproducible,

@@ -92,7 +92,7 @@ export function CompareHubPage() {
               </li>
             ))}
         </ul>
-        <div className={cn(kit.panel, styles.disclosures, 'mt-4 max-w-none')}>
+        <div className={cn(kit.panel, styles.disclosures, styles.disclosuresWide, 'mt-4')}>
           <details className={styles.disclosure}>
             <summary>
               Sales tools and enterprise search

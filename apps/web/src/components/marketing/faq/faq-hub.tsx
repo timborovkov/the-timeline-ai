@@ -49,7 +49,7 @@ export function FaqHubPage() {
                   <span className={styles.faqCount}>{group.entries.length} questions</span>
                   <ArrowLink href={group.href}>Open {group.heading}</ArrowLink>
                 </div>
-                <div className={cn(kit.panel, styles.disclosures, 'max-w-none')}>
+                <div className={cn(kit.panel, styles.disclosures, styles.disclosuresWide)}>
                   {group.entries.map((entry) => (
                     <details key={entry.question} className={styles.disclosure}>
                       <summary>
