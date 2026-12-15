@@ -55,6 +55,7 @@ import { EmptyState } from '@/components/empty-state';
 import { CompactKanbanCardSkeleton } from '@/components/loading-states';
 import { DiscussionCountBadge } from '@/components/objects/discussion-count-badge';
 import { ObjectPeekPanel } from '@/components/objects/object-peek-panel';
+import { ObjectRowAge } from '@/components/objects/object-row-age';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
 import { TaskCategoryBadge } from '@/components/tasks/task-category-badge';
 import { useTaskCategoryPolling } from '@/components/tasks/task-category-polling';
@@ -1704,6 +1705,11 @@ function TaskListRow({
                 </EditableMetadata.Editor>
               </EditableMetadata>
             ) : null}
+            <ObjectRowAge
+              status={taskDisplayStatus(row.status)}
+              updatedAt={row.updatedAt}
+              completedAt={row.completedAt}
+            />
           </>
         </CollectionRow.Metadata>
         <CollectionRow.Actions>
@@ -2253,6 +2259,11 @@ function TaskCard({
             </select>
           </EditableMetadata.Editor>
         </EditableMetadata>
+        <ObjectRowAge
+          status={taskDisplayStatus(row.status)}
+          updatedAt={row.updatedAt}
+          completedAt={row.completedAt}
+        />
       </div>
     </article>
   );

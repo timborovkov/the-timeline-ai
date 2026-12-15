@@ -25,6 +25,7 @@ import { DueDateDisplay } from '@/components/due-date-display';
 import { EmptyState } from '@/components/empty-state';
 import { DiscussionCountBadge } from '@/components/objects/discussion-count-badge';
 import { useObjectListScrollElement } from '@/components/objects/object-list-viewport';
+import { ObjectRowAge } from '@/components/objects/object-row-age';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
 import {
   LiveTaskCategoryBadge,
@@ -46,6 +47,9 @@ import { statusLabel } from '@/lib/status-labels';
 import { EMPTY_FILTER_PARAMS, filterParamsKey } from '@/lib/work-href';
 
 type PinnableObjectRow = objects.ObjectRow & { pinned?: boolean };
+
+const DIRECTORY_OBJECT_TYPES: ReadonlySet<string> = new Set(['person', 'company']);
+const DIRECTORY_DEFAULT_STATUSES: ReadonlySet<string> = new Set(['open', 'active']);
 
 interface Props {
   rows: PinnableObjectRow[];
@@ -497,6 +501,10 @@ function ObjectCollectionItem({
   }
 
   const statusOptions = statusOptionsForType(object.type, status);
+  // People and companies have no lifecycle; their default status is noise in the directory.
+  const showStatus = !(
+    DIRECTORY_OBJECT_TYPES.has(object.type) && DIRECTORY_DEFAULT_STATUSES.has(status)
+  );
   const previewParams = new URLSearchParams(returnTo.split('?')[1] ?? '');
   previewParams.set('object', object.id);
   const previewHref = `/app/objects?${previewParams.toString()}`;
@@ -525,7 +533,7 @@ function ObjectCollectionItem({
           <Link
             href={previewHref}
             scroll={false}
-            className="block whitespace-normal [overflow-wrap:anywhere] hover:underline"
+            className="whitespace-normal [overflow-wrap:anywhere] hover:underline"
           >
             {displayText(object.canonicalName)}
           </Link>
@@ -554,37 +562,39 @@ function ObjectCollectionItem({
                 </EditableMetadata.Editor>
               </EditableMetadata>
             ) : null}
-            <EditableMetadata
-              label={`Status for ${displayText(object.canonicalName)}`}
-              pending={saving === 'status'}
-            >
-              <EditableMetadata.Value>
-                <CollectionStatus
-                  value={status}
-                  label={statusLabel(status)}
-                  tone={statusTone(status)}
-                />
-              </EditableMetadata.Value>
-              <EditableMetadata.Editor>
-                <select
-                  aria-label="Status"
-                  value={status}
-                  onChange={(event) => {
-                    save('status', event.currentTarget.value);
-                  }}
-                  className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
-                >
-                  {statusOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {statusLabel(option)}
-                    </option>
-                  ))}
-                  {!statusOptions.includes(status) ? (
-                    <option value={status}>{statusLabel(status)}</option>
-                  ) : null}
-                </select>
-              </EditableMetadata.Editor>
-            </EditableMetadata>
+            {showStatus ? (
+              <EditableMetadata
+                label={`Status for ${displayText(object.canonicalName)}`}
+                pending={saving === 'status'}
+              >
+                <EditableMetadata.Value>
+                  <CollectionStatus
+                    value={status}
+                    label={statusLabel(status)}
+                    tone={statusTone(status)}
+                  />
+                </EditableMetadata.Value>
+                <EditableMetadata.Editor>
+                  <select
+                    aria-label="Status"
+                    value={status}
+                    onChange={(event) => {
+                      save('status', event.currentTarget.value);
+                    }}
+                    className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
+                  >
+                    {statusOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {statusLabel(option)}
+                      </option>
+                    ))}
+                    {!statusOptions.includes(status) ? (
+                      <option value={status}>{statusLabel(status)}</option>
+                    ) : null}
+                  </select>
+                </EditableMetadata.Editor>
+              </EditableMetadata>
+            ) : null}
             {priority !== null || isSchedulableObjectType(object.type) ? (
               <EditableMetadata
                 label={`Priority for ${displayText(object.canonicalName)}`}
@@ -643,6 +653,11 @@ function ObjectCollectionItem({
                 </EditableMetadata.Editor>
               </EditableMetadata>
             ) : null}
+            <ObjectRowAge
+              status={status}
+              updatedAt={object.updatedAt}
+              completedAt={object.completedAt}
+            />
           </>
         </CollectionRow.Metadata>
         <CollectionRow.Actions>

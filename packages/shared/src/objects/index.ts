@@ -143,6 +143,7 @@ import {
   MAINTAINED_TASK_FIELDS,
   TASK_PRIMARY_PROJECT_LOOKUP_LIMIT,
   maintainedRecordFields,
+  objectActivityRank,
   type MaintainedRecordField,
   type MaintainedTaskField,
 } from '#src/objects/types.js';
@@ -2666,15 +2667,22 @@ async function listExplicitlyLinkedTaskIds(
   return Array.from(new Set(rows.map((row) => row.id)));
 }
 
+/**
+ * When each record entered its current closed status, from the latest applied
+ * status change. Records whose latest status change is not a close (or that
+ * have none, such as rows created closed) are left out so callers fall back to
+ * `updatedAt` instead of showing an older close that was later reopened.
+ */
 async function appliedCompletionTimes(
   db: Db,
   scope: TeamScopeCore,
   entityIds: string[],
 ): Promise<Map<string, Date>> {
   const completedAtById = new Map<string, Date>();
-  if (entityIds.length === 0) return completedAtById;
+  const ids = Array.from(new Set(entityIds));
+  if (ids.length === 0) return completedAtById;
   const rows = await db
-    .select({
+    .selectDistinctOn([objectChanges.entityId], {
       entityId: objectChanges.entityId,
       newValue: objectChanges.newValue,
       changedAt: objectChanges.changedAt,
@@ -2683,18 +2691,32 @@ async function appliedCompletionTimes(
     .where(
       and(
         eq(objectChanges.teamId, scope.teamId),
-        inArray(objectChanges.entityId, entityIds),
+        inArray(objectChanges.entityId, ids),
         eq(objectChanges.field, 'status'),
         eq(objectChanges.status, 'applied'),
       ),
     )
-    .orderBy(desc(objectChanges.changedAt), desc(objectChanges.id));
+    .orderBy(objectChanges.entityId, desc(objectChanges.changedAt), desc(objectChanges.id));
   for (const row of rows) {
-    if (completedAtById.has(row.entityId)) continue;
-    if (row.newValue !== 'done' && row.newValue !== 'cancelled') continue;
+    if (typeof row.newValue !== 'string' || objectActivityRank(row.newValue) !== 0) continue;
     completedAtById.set(row.entityId, row.changedAt);
   }
   return completedAtById;
+}
+
+/** Adds `completedAt` to closed rows whose latest status change closed them. */
+export async function withCompletionTimes(
+  db: Db,
+  scope: TeamScopeCore,
+  rows: ObjectRow[],
+): Promise<ObjectRow[]> {
+  const closedIds = rows.filter((row) => objectActivityRank(row.status) === 0).map((row) => row.id);
+  if (closedIds.length === 0) return rows;
+  const completionTimes = await appliedCompletionTimes(db, scope, closedIds);
+  return rows.map((row) => {
+    const completedAt = completionTimes.get(row.id);
+    return completedAt ? { ...row, completedAt } : row;
+  });
 }
 
 async function relatedMeetingExcerpts(db: Db, scope: TeamScopeCore, object: ObjectRow) {
@@ -9439,6 +9461,7 @@ export function createObjectScope(db: Db, scope: TeamScopeCore) {
     mergeObjects: (input: Parameters<typeof mergeObjects>[2]) => mergeObjects(db, scope, input),
     listPrimaryProjectsForTasks: (taskIds: string[]) =>
       listPrimaryProjectsForTasks(db, scope, taskIds),
+    withCompletionTimes: (rows: ObjectRow[]) => withCompletionTimes(db, scope, rows),
     auditTaskPrimaryProjectEdges: () => auditTaskPrimaryProjectEdges(db, scope),
     setTaskProject: (
       taskId: string,

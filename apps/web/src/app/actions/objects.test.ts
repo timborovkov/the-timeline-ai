@@ -40,6 +40,7 @@ const fakes = vi.hoisted(() => ({
     deleteNote: vi.fn(),
     enqueueObjectSummaryRefresh: vi.fn(),
     listObjects: vi.fn(),
+    withCompletionTimes: (rows: unknown[]) => Promise.resolve(rows),
     countObjects: vi.fn(),
     getTaskCategoryFilterRefreshState: vi.fn(),
     searchObjects: vi.fn(),
