@@ -1,3 +1,5 @@
+import styles from '@/components/marketing/agents/agents-hub.module.css';
+
 const SOURCES = [
   {
     id: 'claude-mcp-source-1',
@@ -15,38 +17,36 @@ const SOURCES = [
 
 export function ClaudeMcpExample() {
   return (
-    <article
-      data-claude-mcp-example
-      aria-label="Claude MCP example"
-      className="border border-border bg-bg"
-    >
-      <header className="flex justify-between gap-4 border-b border-border px-4 py-3 text-sm text-fg-muted">
+    <article data-claude-mcp-example aria-label="Claude MCP example" className={styles.exchange}>
+      <header className={styles.exchangeHead}>
         <span>Claude</span>
         <span>MCP</span>
       </header>
-      <p className="px-4 pt-4 text-base text-fg">Why are we keeping the old importer?</p>
-      <ol className="mt-3 grid gap-2 px-4">
-        <li className="border-b border-border px-0 py-2">
-          <code className="font-mono text-xs text-signal">timeline.subject</code>
-          <span className="mt-1 block text-sm text-fg-muted">subject: Acme rollout</span>
-        </li>
-        <li className="border-b border-border px-0 py-2">
-          <code className="font-mono text-xs text-signal">timeline.get</code>
-          <span className="mt-1 block text-sm text-fg-muted">name: Backfill validation</span>
-        </li>
-      </ol>
-      <p className="px-4 py-4 text-sm leading-7 text-fg-muted">
-        The team agreed to keep the old importer until backfill validation passes
-        <SourceLink n={1} label="Slack decision" />. Priya owns that check, which is still open
-        <SourceLink n={2} label="Linear validation task" />. The new implementation alone does not
-        settle that condition.
-      </p>
-      <ol className="mx-4 mb-4 grid gap-3 border-t border-border pt-4">
+      <div className={styles.exchangeBody}>
+        <p className={styles.exchangeQuestion}>Why are we keeping the old importer?</p>
+        <ol className={styles.exchangeCalls} aria-label="Timeline tools the agent called">
+          <li>
+            <code>timeline.subject</code>
+            <span>subject: Acme rollout</span>
+          </li>
+          <li>
+            <code>timeline.get</code>
+            <span>name: Backfill validation</span>
+          </li>
+        </ol>
+        <p className={styles.exchangeAnswer}>
+          The team agreed to keep the old importer until backfill validation passes
+          <SourceLink n={1} label="Slack decision" />. Priya owns that check, which is still open
+          <SourceLink n={2} label="Linear validation task" />. The new implementation alone does not
+          settle that condition.
+        </p>
+      </div>
+      <ol className={styles.exchangeSources} aria-label="Sources">
         {SOURCES.map((source) => (
-          <li key={source.id} id={source.id} className="text-sm">
-            <span className="font-mono text-xs text-signal">[{source.n}]</span>{' '}
-            <strong className="font-semibold text-fg">{source.title}</strong>
-            <span className="mt-1 block text-fg-muted">{source.detail}</span>
+          <li key={source.id} id={source.id}>
+            <span>[{source.n}]</span>
+            <strong>{source.title}</strong>
+            <span>{source.detail}</span>
           </li>
         ))}
       </ol>
@@ -56,8 +56,8 @@ export function ClaudeMcpExample() {
 
 function SourceLink({ n, label }: { n: number; label: string }) {
   return (
-    <a href={`#claude-mcp-source-${n}`} className="text-signal">
-      <sup aria-hidden="true">[{n}]</sup>
+    <a href={`#claude-mcp-source-${n}`}>
+      <span aria-hidden="true">[{n}]</span>
       <span className="sr-only">
         Source {n}: {label}
       </span>

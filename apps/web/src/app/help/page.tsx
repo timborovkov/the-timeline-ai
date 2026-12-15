@@ -1,8 +1,10 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, LifeBuoy, ShieldCheck } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { HelpGuideDirectory } from '@/components/help/help-guide-directory';
+import styles from '@/components/help/help.module.css';
+import { kit } from '@/components/marketing/kit/page-hero';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { SupportMailto } from '@/components/support-email-provider';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
@@ -14,9 +16,7 @@ import {
   GITHUB_CONTRIBUTING_URL,
   GITHUB_SECURITY_URL,
 } from '@/lib/support-links';
-
-const supportLinkClass =
-  'rounded-sm text-fg transition-colors hover:text-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
+import { cn } from '@/lib/utils';
 
 const helpDocument = PUBLIC_DOCUMENT_REGISTRY.require('/help');
 
@@ -24,80 +24,85 @@ export const metadata: Metadata = metadataForPublicDocument(helpDocument);
 
 export default function HelpIndexPage() {
   return (
-    <article className="space-y-12">
+    <article className={styles.overview}>
       <StructuredDataScript data={buildPublicStructuredData(helpDocument, getSiteUrl())} />
-      <header className="max-w-[70ch] space-y-4">
-        <h1 className="text-3xl font-semibold tracking-tight text-fg sm:text-4xl">
-          Find the guide for the work in front of you.
-        </h1>
-        <p className="max-w-[62ch] text-lg leading-8 text-fg-muted">
-          Start with one internal source, recover a decision, or connect your agent to shared work
-          memory. These guides explain capture, records, source evidence and access. No account is
-          required to read.
-        </p>
-      </header>
+      <div>
+        <header className={styles.overviewHero}>
+          <p className={kit.kicker}>Help center</p>
+          <h1 className={cn(kit.heroTitle, styles.title)}>
+            Find the guide for the work in front of you.
+          </h1>
+          <p className={kit.heroLede}>
+            Set up a first source, recover a decision, or connect your agent to shared work memory.
+            No account is needed to read.
+          </p>
+        </header>
+        <HelpGuideDirectory />
+      </div>
 
-      <HelpGuideDirectory />
-
-      <section className="grid gap-5 border-y border-border py-7 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-        <div>
-          <h2 className="text-base font-semibold text-fg">Security and data privacy</h2>
-          <p className="mt-1 max-w-[62ch] text-sm leading-6 text-fg-muted">
+      <div className={styles.footPanels}>
+        <section className={cn(kit.panel, styles.footPanel)} aria-labelledby="help-trust-title">
+          <span className={kit.cardIcon}>
+            <ShieldCheck aria-hidden="true" className="size-[1.125rem]" />
+          </span>
+          <h2 id="help-trust-title" className={kit.cardTitle}>
+            Security and data privacy
+          </h2>
+          <p className={kit.cardBody}>
             Review AI training and retention, infrastructure, permissions, meeting media, analytics,
             human access, processors, and current assurance status.
           </p>
-        </div>
-        <Link
-          href="/trust"
-          className="group inline-flex min-h-10 items-center gap-2 rounded-sm text-sm font-semibold text-fg transition-colors hover:text-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-2 focus-visible:ring-offset-bg forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2"
-        >
-          Read the Trust page
-          <ArrowRight
-            aria-hidden="true"
-            className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
-          />
-        </Link>
-      </section>
+          <div className={styles.footLinks}>
+            <Link href="/trust" className={styles.footLink}>
+              Read the Trust page
+              <ArrowRight aria-hidden="true" className="size-4" />
+            </Link>
+          </div>
+        </section>
 
-      <section className="border-y border-border py-7">
-        <div>
-          <h2 className="text-base font-semibold text-fg">Get help or contribute</h2>
-          <p className="mt-1 max-w-[62ch] text-sm leading-6 text-fg-muted">
+        <section className={cn(kit.panel, styles.footPanel)} aria-labelledby="help-support-title">
+          <span className={kit.cardIcon}>
+            <LifeBuoy aria-hidden="true" className="size-[1.125rem]" />
+          </span>
+          <h2 id="help-support-title" className={kit.cardTitle}>
+            Get help or contribute
+          </h2>
+          <p className={kit.cardBody}>
             Send account details privately. Use GitHub only for non-sensitive, reproducible bugs and
             proposed contributions.
           </p>
-        </div>
-        <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold">
-          <Link className={supportLinkClass} href="/help/support">
-            Contact support
-          </Link>
-          <SupportMailto className={supportLinkClass} prefix="Email " />
-          <a
-            className={supportLinkClass}
-            href={GITHUB_BUG_REPORT_URL}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Report a bug
-          </a>
-          <a
-            className={supportLinkClass}
-            href={GITHUB_SECURITY_URL}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Security
-          </a>
-          <a
-            className={supportLinkClass}
-            href={GITHUB_CONTRIBUTING_URL}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Contribute
-          </a>
-        </div>
-      </section>
+          <div className={styles.footLinks}>
+            <Link className={styles.footLink} href="/help/support">
+              Contact support
+            </Link>
+            <SupportMailto className={styles.footLink} prefix="Email " />
+            <a
+              className={styles.footLink}
+              href={GITHUB_BUG_REPORT_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Report a bug
+            </a>
+            <a
+              className={styles.footLink}
+              href={GITHUB_SECURITY_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Security
+            </a>
+            <a
+              className={styles.footLink}
+              href={GITHUB_CONTRIBUTING_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Contribute
+            </a>
+          </div>
+        </section>
+      </div>
     </article>
   );
 }

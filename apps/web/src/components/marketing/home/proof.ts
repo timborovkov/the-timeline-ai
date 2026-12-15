@@ -18,7 +18,7 @@ export const HOME_VOICE_SHOT = {
 
 export const HOME_TIMELINE_SHOT = {
   file: '11-timeline-dark.png',
-  kicker: 'Shared work memory',
+  kicker: 'Timeline',
   alt: 'The Timeline with messages, notes, documents and code activity in order.',
   caption: 'See what changed across your tools.',
   body: [
@@ -40,7 +40,7 @@ export const HOME_ASK_SHOT = {
 
 export const HOME_CLIENT_SHOT = {
   file: '22-client-northstar-dark.png',
-  kicker: 'Inside a company record',
+  kicker: 'Company record',
   alt: 'Client record gathering open tasks, pending approvals, documents and related messages.',
   caption: 'See the work around a company.',
   body: [
@@ -51,7 +51,7 @@ export const HOME_CLIENT_SHOT = {
 
 export const HOME_DIGEST_SHOT = {
   file: '33-digest-dark.png',
-  kicker: 'Commitments and follow-ups',
+  kicker: 'Daily update',
   alt: 'Daily workspace update with highlights, status, follow-ups, new tasks and upcoming calendar.',
   caption: 'Catch up and see what needs attention.',
   body: [
@@ -71,13 +71,14 @@ export const HOME_BOARD_SHOT = {
   ],
 } as const satisfies HomeProofContent;
 
+/** In the order the homepage showcase presents them. */
 export const HOME_PROOF_SHOTS = [
-  HOME_VOICE_SHOT,
   HOME_TIMELINE_SHOT,
   HOME_ASK_SHOT,
-  HOME_CLIENT_SHOT,
-  HOME_BOARD_SHOT,
   HOME_DIGEST_SHOT,
+  HOME_VOICE_SHOT,
+  HOME_BOARD_SHOT,
+  HOME_CLIENT_SHOT,
 ] as const satisfies readonly HomeProofContent[];
 
 export type HomeProofShot = (typeof HOME_PROOF_SHOTS)[number];

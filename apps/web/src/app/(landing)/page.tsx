@@ -30,16 +30,15 @@ import {
 } from '@/components/marketing/copy';
 import { WORK_VIEWS } from '@/components/marketing/features-content';
 import { CitedAnswer } from '@/components/marketing/home/cited-answer';
-import { HomeMotion } from '@/components/marketing/home/home-motion';
 import {
-  HOME_ASK_SHOT,
-  HOME_BOARD_SHOT,
-  HOME_CLIENT_SHOT,
-  HOME_DIGEST_SHOT,
-  HOME_TIMELINE_SHOT,
-  HOME_VOICE_SHOT,
-  type HomeProofShot,
-} from '@/components/marketing/home/proof';
+  ContextRace,
+  MemoryLoop,
+  MemoryPoints,
+  MemoryVsSearch,
+} from '@/components/marketing/kit/explainers';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { HomeMotion } from '@/components/marketing/home/home-motion';
+import { HOME_PROOF_SHOTS } from '@/components/marketing/home/proof';
 import { RolloutHistory } from '@/components/marketing/home/rollout-history';
 import { RolloutReplay } from '@/components/marketing/home/rollout-replay';
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
@@ -56,6 +55,7 @@ import { PublicAnalyticsChoice } from '@/components/public-analytics';
 import { PublicFooter } from '@/components/public-footer';
 import { PublicHeader } from '@/components/public-header';
 import { PublicSessionBranch } from '@/components/public-session-branch';
+import publicSite from '@/components/public-site.module.css';
 import { PRODUCT_POSITIONING, PUBLIC_SITE_NAME } from '@/lib/product-positioning';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { metadataForPublicDocument } from '@/lib/public-site/metadata';
@@ -110,7 +110,7 @@ const LOGIN_EVENTS = PUBLIC_DEMO_STORY.landing.events;
 
 export default function LandingPage() {
   return (
-    <div className={styles.page} data-home-root>
+    <div className={cn(publicSite.canvas, styles.page)} data-home-root>
       <StructuredData />
       <HomeMotion />
       <div className={styles.skipLayer}>
@@ -123,8 +123,10 @@ export default function LandingPage() {
       <PublicAnalyticsChoice />
       <main id="main" tabIndex={-1}>
         <ClaimScene />
+        <LoopScene />
         <ExampleScene />
         <ComparisonScene />
+        <BrainScene />
         <MemoryScene />
         <UseScene />
         <OrganisedScene />
@@ -190,6 +192,7 @@ function ClaimScene() {
             {PRODUCT_POSITIONING.headline}
           </h1>
           <p className={styles.heroIntro}>{PRODUCT_POSITIONING.hero}</p>
+          <p className={styles.heroSummary}>{PRODUCT_POSITIONING.summary}</p>
           <div className={styles.heroActions}>
             <PublicSessionBranch
               signedOut={
@@ -252,21 +255,30 @@ function UseCaseOverview() {
       aria-labelledby="use-case-overview-title"
       data-use-case-overview
     >
-      <h2 id="use-case-overview-title" className={styles.chooserHeading}>
-        Browse by role
-      </h2>
-      <div className={styles.audienceRail}>
+      <SceneHeading
+        id="use-case-overview-title"
+        title={<>See it for your role.</>}
+        copy="Each role starts from its own version of one question: where does this actually stand?"
+      />
+      <ul className={kit.cards}>
         {USE_CASE_ROLES.map((useCase) => (
-          <Link href={useCase.route} key={useCase.route}>
-            <h3>{useCase.cardTitle}</h3>
-            <p>{useCase.title}</p>
-            <span aria-hidden="true">→</span>
-          </Link>
+          <li key={useCase.route}>
+            <Link href={useCase.route} className={kit.card}>
+              <span className={kit.kicker}>{useCase.cardTitle}</span>
+              <h3 className={kit.cardTitle}>{useCase.title}</h3>
+              <p className={kit.cardBody}>{useCase.cardBody}</p>
+              <span className={kit.cardMore}>
+                See this role <span aria-hidden="true">→</span>
+              </span>
+            </Link>
+          </li>
         ))}
-      </div>
-      <Link href="/use-cases" className={styles.textLink}>
-        See every role
-      </Link>
+      </ul>
+      <p className={styles.comparisonNote}>
+        <Link href="/use-cases" className={styles.textLink}>
+          See every use case
+        </Link>
+      </p>
     </section>
   );
 }
@@ -296,12 +308,12 @@ function MemoryScene() {
       id="sources"
       className={styles.scene}
       aria-labelledby="memory-title"
-      data-scene="04-memory"
+      data-scene="06-sources"
     >
       <SceneHeading
         id="memory-title"
         title={<>Built from work already happening.</>}
-        copy={`${PRODUCT_POSITIONING.summary} Choose the channels and tools to connect; notes and agent handoffs add to the same memory.`}
+        copy="Nothing to migrate and no new habit to learn. Choose the channels and tools to connect; notes and agent handoffs add to the same memory."
       />
       <ul className={styles.intakeRow} aria-label="Ways to send work to Timeline">
         {HOME_INTAKE_SURFACES.map((surface) => (
@@ -329,8 +341,6 @@ function MemoryScene() {
         Accepted state, pending changes and claims made in a source stay distinct, so a proposal is
         never presented as a decision.
       </p>
-
-      <HomeProof shot={HOME_VOICE_SHOT} align="copy-first" />
     </section>
   );
 }
@@ -372,7 +382,7 @@ function ExampleScene() {
       id="example"
       className={styles.scene}
       aria-labelledby="example-title"
-      data-scene="02-example"
+      data-scene="03-example"
     >
       <div className={styles.timelineOpening}>
         <SceneHeading
@@ -423,29 +433,18 @@ function ExampleScene() {
   );
 }
 
-const CONNECTOR_PATHS = [
-  {
-    id: 'connectors',
-    label: 'With direct connectors',
-    title: 'The agent investigates the sources.',
-    steps: [
-      'Find the call where the import plan changed',
-      'Search Slack for who took the follow-up',
-      'Dig the latest email out of the customer thread',
-      'Work out which plan holds and what changed since',
-    ],
-  },
-  {
-    id: 'timeline',
-    label: 'With Timeline',
-    title: 'The agent starts from maintained memory.',
-    steps: [
-      'Retrieve the pilot record: the decision, its owner and the open check',
-      'See what changed since, with accepted and pending changes kept apart',
-      'Open a source when something needs checking',
-    ],
-  },
-] as const;
+function LoopScene() {
+  return (
+    <section id="how" className={styles.scene} aria-labelledby="loop-title" data-scene="02-loop">
+      <SceneHeading
+        id="loop-title"
+        title={<>It keeps track, so nobody has to write it up.</>}
+        copy="There is no new place to post updates. Timeline reads the work where it already happens and keeps one record of where things stand."
+      />
+      <MemoryLoop />
+    </section>
+  );
+}
 
 function ComparisonScene() {
   return (
@@ -453,37 +452,42 @@ function ComparisonScene() {
       id="connectors"
       className={styles.scene}
       aria-labelledby="comparison-title"
-      data-scene="03-connectors"
+      data-scene="04-connectors"
     >
       <SceneHeading
         id="comparison-title"
-        title={<>Connectors give your agent sources to investigate.</>}
-        copy="Timeline maintains the decisions, progress and history it can reuse. Reading a source may be cheap; finding the right ones, reading them and reconciling what changed is the work that delays the task."
+        title={<>Why not just connect Claude to Slack and GitHub?</>}
+        copy="You can, and it will answer. Connectors give your agent sources to investigate. Timeline maintains the decisions, progress and history it can reuse. Reading a source is cheap; finding the right ones and reconciling what changed is the work that delays the task."
       />
-      <div className={styles.comparison}>
-        {CONNECTOR_PATHS.map((path) => (
-          <section
-            key={path.id}
-            aria-labelledby={`comparison-${path.id}`}
-            data-comparison={path.id}
-          >
-            <span className={styles.comparisonLabel}>{path.label}</span>
-            <h3 id={`comparison-${path.id}`}>{path.title}</h3>
-            <ol>
-              {path.steps.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
-            <p>Then it starts the task.</p>
-          </section>
-        ))}
-      </div>
+      <ContextRace />
       <p className={styles.comparisonNote}>
-        The same goes for people: instead of asking around three tools, ask Timeline. Agents reach
-        it over MCP, alongside the connectors you already use. The difference is whether each
-        session reconstructs the background or reuses it.{' '}
+        The same goes for people: instead of asking around three tools, ask Timeline. The difference
+        is whether each session reconstructs the background or reuses it.{' '}
         <Link href="/agents" className={styles.textLink}>
           Connect your agent
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+function BrainScene() {
+  return (
+    <section id="memory" className={styles.scene} aria-labelledby="brain-title" data-scene="05-memory">
+      <SceneHeading
+        id="brain-title"
+        title={<>Isn’t this just another company brain?</>}
+        copy="A company brain built on search indexes what your company has written and hands back the closest matches. Timeline is built for work that is still moving: it keeps what was decided, what changed afterwards and what is still open."
+      />
+      <MemoryVsSearch />
+      <MemoryPoints />
+      <p className={styles.comparisonNote}>
+        <Link href="/guides/what-is-a-company-brain" className={styles.textLink}>
+          What a company brain is
+        </Link>{' '}
+        ·{' '}
+        <Link href="/compare" className={styles.textLink}>
+          How Timeline compares
         </Link>
       </p>
     </section>
@@ -507,7 +511,7 @@ const USE_ACTIONS = [
 
 function UseScene() {
   return (
-    <section id="use" className={styles.scene} aria-labelledby="use-title" data-scene="05-use">
+    <section id="use" className={styles.scene} aria-labelledby="use-title" data-scene="07-use">
       <SceneHeading
         id="use-title"
         title={<>Start the next task with the background in hand.</>}
@@ -521,10 +525,8 @@ function UseScene() {
           </li>
         ))}
       </ul>
-      <HomeProof shot={HOME_TIMELINE_SHOT} align="shot-first" />
-      <HomeProof shot={HOME_ASK_SHOT} align="copy-first" />
+      <ProductShowcase />
       <AgentRequests />
-      <HomeProof shot={HOME_DIGEST_SHOT} align="shot-first" />
     </section>
   );
 }
@@ -614,13 +616,12 @@ function AgentRequests() {
 
 function OrganisedScene() {
   return (
-    <section className={styles.scene} aria-labelledby="organised-title" data-scene="06-organised">
+    <section className={styles.scene} aria-labelledby="organised-title" data-scene="08-organised">
       <SceneHeading
         id="organised-title"
         title={<>Organise the memory around your work.</>}
         copy="Projects, tasks, people and boards are ways to use the same memory. Each stays connected to the activity behind it."
       />
-      <HomeProof shot={HOME_BOARD_SHOT} align="shot-first" />
       <div className={styles.recordShowcase} aria-label="Connected work records">
         <div className={styles.recordFlow} aria-label="Illustrative task update">
           <strong>Validate backfill</strong>
@@ -684,7 +685,6 @@ function OrganisedScene() {
           </Link>
         ))}
       </div>
-      <HomeProof shot={HOME_CLIENT_SHOT} align="shot-first" />
     </section>
   );
 }
@@ -695,59 +695,46 @@ function AudienceScene() {
       id="trust"
       className={styles.scene}
       aria-labelledby="trust-title"
-      data-scene="07-trust"
+      data-scene="09-trust"
     >
       <SceneHeading
         id="trust-title"
-        title={<>See what changed and why.</>}
-        copy="Your workspace policy can apply eligible routine changes automatically. Check the record’s history for applied changes and Approvals for changes that need review."
+        title={<>Every answer carries its evidence chain.</>}
+        copy="Access is checked when a source is retrieved, so an answer only uses evidence you can see. Eligible routine changes follow your workspace policy and show in the record’s history. Changes that need a decision wait in Approvals."
       />
-      <div
-        className={styles.trustFlowPanel}
-        data-home-panel-motion
-        aria-labelledby="trust-flow-title"
-      >
-        <header>
-          <h3 id="trust-flow-title">Every answer carries its evidence chain.</h3>
-          <div className={styles.trustIntro}>
-            <p>
-              Access is checked when a source is retrieved. The answer only uses evidence you can
-              see.
-            </p>
-            <p>
-              Hosted by us, self-hosted from the source-available GitHub repo, or a managed
-              on-premise deployment we run for you — see{' '}
-              <Link href="/trust#deployment" className={styles.textLink}>
-                deployment options
-              </Link>
-              .
-            </p>
-            <Link href="/trust" className={styles.trustCta}>
-              Explore trust &amp; security <span aria-hidden="true">↗</span>
-            </Link>
-          </div>
-        </header>
-        <ol className={styles.trustFlow}>
+      <div className={styles.chain}>
+        <ol className={styles.chainSteps}>
           {TRUST_FLOW_STEPS.map((step, index) => {
             const Icon = [Mail, FileText, ShieldCheck, CheckSquare][index] ?? FileText;
             return (
               <li key={step.index}>
-                <div className={styles.trustCardTop}>
-                  <Icon size={24} aria-hidden="true" />
-                  <span>{step.index}</span>
-                </div>
+                <span className={styles.chainIcon}>
+                  <Icon size={18} aria-hidden="true" />
+                </span>
                 <strong>{step.title}</strong>
                 <small>{step.detail}</small>
               </li>
             );
           })}
         </ol>
-        <div className={styles.trustFlowProof} aria-label="Timeline evidence safeguards">
+        <ul className={styles.chainChips} aria-label="Timeline evidence safeguards">
           {TRUST_FLOW_CHIPS.map((chip) => (
-            <span key={chip}>{chip}</span>
+            <li key={chip}>{chip}</li>
           ))}
-        </div>
+        </ul>
       </div>
+      <p className={styles.comparisonNote}>
+        Hosted by us, self-hosted from the source-available GitHub repo, or a managed on-premise
+        deployment we run for you. See{' '}
+        <Link href="/trust#deployment" className={styles.textLink}>
+          deployment options
+        </Link>{' '}
+        or{' '}
+        <Link href="/trust" className={styles.textLink}>
+          explore trust &amp; security
+        </Link>
+        .
+      </p>
     </section>
   );
 }
@@ -757,7 +744,7 @@ function CtaScene() {
     <section
       className={cn(styles.scene, styles.ctaScene)}
       aria-labelledby="cta-title"
-      data-scene="08-start"
+      data-scene="10-start"
     >
       <div className={styles.ctaInner}>
         <div className={styles.ctaCopy}>
@@ -807,30 +794,48 @@ function CtaScene() {
   );
 }
 
-function HomeProof({ shot, align }: { shot: HomeProofShot; align: 'copy-first' | 'shot-first' }) {
+function ProductShowcase() {
   return (
-    <div
-      className={cn(styles.proofStage, align === 'shot-first' && styles.proofShotFirst)}
-      data-home-proof={shot.file}
-    >
-      <div className={styles.proofCopy}>
-        <h3 className={styles.proofCaption}>{shot.caption}</h3>
-        <div className={styles.proofBody}>
-          {shot.body.map((paragraph) => (
-            <p key={paragraph}>{paragraph}</p>
-          ))}
-        </div>
+    <fieldset className={styles.showcase}>
+      <legend className={styles.showcaseLegend}>See it in the product</legend>
+      <div className={styles.showcaseTabs}>
+        {HOME_PROOF_SHOTS.map((shot, index) => (
+          <label key={shot.file}>
+            <input
+              type="radio"
+              name="home-product-view"
+              value={shot.file}
+              defaultChecked={index === 0}
+            />
+            <span>{shot.kicker}</span>
+          </label>
+        ))}
       </div>
-      <div className={styles.proofMedia}>
-        <MarketingProductScreenshot
-          file={shot.file}
-          alt={shot.alt}
-          caption={shot.caption}
-          chrome="media"
-          sizes="(min-width: 1280px) 800px, (min-width: 960px) 62vw, calc(100vw - 3rem)"
-        />
+      <div className={styles.showcasePanels}>
+        {HOME_PROOF_SHOTS.map((shot) => (
+          <div key={shot.file} className={styles.showcasePanel} data-home-proof={shot.file}>
+            <div className={styles.proofCopy}>
+              <p className={styles.showcaseLabel}>{shot.kicker}</p>
+              <h3 className={styles.proofCaption}>{shot.caption}</h3>
+              <div className={styles.proofBody}>
+                {shot.body.map((paragraph) => (
+                  <p key={paragraph}>{paragraph}</p>
+                ))}
+              </div>
+            </div>
+            <div className={styles.proofMedia}>
+              <MarketingProductScreenshot
+                file={shot.file}
+                alt={shot.alt}
+                caption={shot.caption}
+                chrome="media"
+                sizes="(min-width: 1280px) 800px, (min-width: 960px) 62vw, calc(100vw - 3rem)"
+              />
+            </div>
+          </div>
+        ))}
       </div>
-    </div>
+    </fieldset>
   );
 }
 

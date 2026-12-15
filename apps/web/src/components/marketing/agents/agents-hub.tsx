@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { ArrowDown } from 'lucide-react';
 
 import { AgentLoopDiagram } from '@/components/marketing/agents/agent-loop-diagram';
 import { AgentSetupCard } from '@/components/marketing/agents/agent-setup-card';
@@ -6,79 +6,145 @@ import styles from '@/components/marketing/agents/agents-hub.module.css';
 import { AGENTS_HUB } from '@/components/marketing/agents/content';
 import { AGENTS_HUB_DOCUMENT } from '@/components/marketing/agents/public-documents';
 import { ClaudeMcpExample } from '@/components/marketing/claude-mcp-example';
-import { MarketingContainer } from '@/components/marketing/marketing-layout';
-import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
+import { ContextRace } from '@/components/marketing/kit/explainers';
+import {
+  ArrowLink,
+  kit,
+  PageHero,
+  PublicSection,
+  SectionHeading,
+} from '@/components/marketing/kit/page-hero';
+import page from '@/components/marketing/product-pages.module.css';
+import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
 import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
+import { cn } from '@/lib/utils';
 
 export function AgentsHubPage() {
   return (
     <main id="main" tabIndex={-1} data-agents-hub className={styles.page}>
       <StructuredDataScript data={buildPublicStructuredData(AGENTS_HUB_DOCUMENT, getSiteUrl())} />
-      <MarketingContainer>
-        <header className={styles.hero}>
-          <div>
-            <h1>{AGENTS_HUB.title}</h1>
-            <p className={styles.summary}>{AGENTS_HUB.summary}</p>
-            <p>{PRODUCT_POSITIONING.difference}</p>
-            <a href="#agent-access" className={styles.textLink}>
-              How access works
+      <PageHero
+        kicker={AGENTS_HUB.kicker}
+        title={AGENTS_HUB.title}
+        lede={AGENTS_HUB.summary}
+        actions={
+          <>
+            <StartFreeLink className={kit.button} />
+            <a href="#agent-access" className={kit.textLink}>
+              Get the setup command
+              <ArrowDown aria-hidden="true" size={16} />
             </a>
-          </div>
-          <AgentLoopDiagram />
-        </header>
+          </>
+        }
+        visual={<AgentLoopDiagram />}
+      />
 
-        <section className={styles.proof} aria-labelledby="agent-proof-title">
-          <div>
-            <h2 id="agent-proof-title">Start from the decision and its history.</h2>
-            <p>
-              Timeline maintains connected projects, tasks and decisions, source-linked history and
-              background summaries. Your agent retrieves what matters to its task, then expands the
-              supporting evidence. Summaries can be pending or stale.
-            </p>
-            <p>
-              This illustrative exchange recovers why the team is keeping the old importer and who
-              owns the remaining validation.
-            </p>
-          </div>
-          <ClaudeMcpExample />
-        </section>
+      <PublicSection aria-labelledby="agent-why-title">
+        <SectionHeading
+          id="agent-why-title"
+          split
+          title={AGENTS_HUB.why.title}
+          lede={`${AGENTS_HUB.why.lead} ${PRODUCT_POSITIONING.difference}`}
+        />
+        <ContextRace />
+        <ul className={kit.points}>
+          {AGENTS_HUB.why.points.map((point) => (
+            <li key={point.title}>
+              <h3>{point.title}</h3>
+              <p>{point.body}</p>
+            </li>
+          ))}
+        </ul>
+      </PublicSection>
 
-        <section className={styles.contribute} aria-labelledby="report-in-title">
+      <PublicSection tint aria-labelledby="agent-proof-title">
+        <div className={page.split}>
+          <div className={page.splitCopy}>
+            <SectionHeading id="agent-proof-title" title={AGENTS_HUB.proof.title} />
+            {AGENTS_HUB.proof.body.map((paragraph) => (
+              <p key={paragraph} className={page.prose}>
+                {paragraph}
+              </p>
+            ))}
+          </div>
           <div>
-            <h2 id="report-in-title">{AGENTS_HUB.reportIn.title}</h2>
-            <p>{AGENTS_HUB.reportIn.body}</p>
+            <ClaudeMcpExample />
+            <p className={page.figureCaption}>Acme rollout · Illustrative example</p>
+          </div>
+        </div>
+      </PublicSection>
+
+      <PublicSection aria-labelledby="report-in-title">
+        <div className={cn(page.split, page.splitEven)}>
+          <div className={page.splitCopy}>
+            <SectionHeading id="report-in-title" title={AGENTS_HUB.reportIn.title} />
+            <p className={page.prose}>{AGENTS_HUB.reportIn.body}</p>
+            <p className={page.prose}>{AGENTS_HUB.reportIn.when}</p>
           </div>
           <aside className={styles.note} aria-label={AGENTS_HUB.example.label}>
-            <h3>{AGENTS_HUB.example.title}</h3>
-            <blockquote>
-              “The new importer passed the smoke check. Priya’s backfill validation is still open.”
-            </blockquote>
-            <p>{AGENTS_HUB.example.body}</p>
-            <p>Save notes on request or under an established, scoped reporting agreement.</p>
-            <p className={styles.boundary}>{AGENTS_HUB.example.boundary}</p>
+            <h3 className={styles.noteTitle}>{AGENTS_HUB.example.title}</h3>
+            <div className={styles.noteFlow}>
+              <p className={page.label}>The agent’s note</p>
+              <blockquote className={styles.noteQuote}>
+                “The new importer passed the smoke check. Priya’s backfill validation is still
+                open.”
+              </blockquote>
+              <p className={styles.noteArrow} aria-hidden="true">
+                <ArrowDown size={16} />
+              </p>
+              <div className={kit.record}>
+                <div className={kit.recordHead}>
+                  <span>Backfill validation</span>
+                  <span>Task</span>
+                </div>
+                <dl className={kit.recordRows}>
+                  {AGENTS_HUB.example.rows.map((row) => (
+                    <div key={row.label}>
+                      <dt>
+                        <span className={kit.stateDot} data-state={row.state} aria-hidden="true" />
+                        {row.label}
+                      </dt>
+                      <dd>{row.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </div>
+            <p className={styles.noteBody}>{AGENTS_HUB.example.body}</p>
+            <p className={styles.noteBoundary}>{AGENTS_HUB.example.boundary}</p>
           </aside>
-        </section>
+        </div>
+      </PublicSection>
 
-        <section id="agent-access" className={styles.access} aria-labelledby="read-out-title">
-          <div className={styles.accessHeading}>
-            <h2 id="read-out-title">{AGENTS_HUB.readOut.title}</h2>
+      <PublicSection id="agent-access" tint aria-labelledby="read-out-title">
+        <div className={cn(page.split, page.splitEven)}>
+          <div className={page.splitCopy}>
+            <SectionHeading id="read-out-title" title={AGENTS_HUB.readOut.title} />
             <div data-agent-setup-prerequisites>
-              <h3>{AGENTS_HUB.setupPrerequisite.title}</h3>
-              <p>{AGENTS_HUB.setupPrerequisite.body}</p>
+              <h3 className={styles.prerequisiteTitle}>{AGENTS_HUB.setupPrerequisite.title}</h3>
+              <p className={page.prose}>{AGENTS_HUB.setupPrerequisite.body}</p>
             </div>
           </div>
-          <AgentSetupCard variant="compact" className={styles.setup} />
-          <p className={styles.setupNote}>
-            Sign in or create an account, choose your team, and approve access in the browser.
-          </p>
-          <Link className={styles.textLink} href={AGENTS_HUB.installGuide.href}>
-            {AGENTS_HUB.installGuide.label}
-          </Link>
-        </section>
-      </MarketingContainer>
+          <div className={styles.setup}>
+            <AgentSetupCard variant="compact" />
+            <ol className={styles.setupSteps} aria-label="What happens after you paste the command">
+              {AGENTS_HUB.setupSteps.map((step, index) => (
+                <li key={step}>
+                  <span aria-hidden="true">{index + 1}</span>
+                  {step}
+                </li>
+              ))}
+            </ol>
+            <ArrowLink href={AGENTS_HUB.installGuide.href}>
+              {AGENTS_HUB.installGuide.label}
+            </ArrowLink>
+          </div>
+        </div>
+      </PublicSection>
+
       <MarketingCtaBand title={AGENTS_HUB.cta.title} body={AGENTS_HUB.cta.body} />
     </main>
   );

@@ -86,12 +86,12 @@ export function UseCasePreview({ useCase }: { useCase: UseCaseContent }) {
   const preview = previews[useCase.slug];
   return (
     <figure className={styles.preview} data-preview-kind={useCase.slug}>
-      <h2>{preview.title}</h2>
-      <div className={styles.heading}>
-        <span className={styles.mark} aria-hidden="true">
-          <Link2 size={20} />
-        </span>
-        <p>{preview.label}</p>
+      <div className={styles.head}>
+        <p className={styles.title}>{preview.title}</p>
+        <p className={styles.label}>
+          <Link2 size={16} aria-hidden="true" />
+          {preview.label}
+        </p>
       </div>
       {useCase.slug === 'task-board' ? (
         <blockquote>

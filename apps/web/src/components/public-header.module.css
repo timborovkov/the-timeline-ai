@@ -6,7 +6,8 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   min-height: 4rem;
-  padding-inline: clamp(1rem, 3vw, 3rem);
+  /* Brand and account action sit on the edges of the page column. */
+  padding-inline: max(clamp(1rem, 3vw, 1.5rem), (100vw - 72rem) / 2 + 1.5rem);
   border-bottom: 1px solid color-mix(in oklch, var(--border) 70%, transparent);
   background: color-mix(in oklch, var(--bg) 86%, transparent);
   backdrop-filter: blur(12px) saturate(1.2);

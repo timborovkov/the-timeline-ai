@@ -1,26 +1,25 @@
+import { Clock, Eye, FileText } from 'lucide-react';
+
+import page from '@/components/marketing/product-pages.module.css';
+
 const PRESERVED = [
-  { term: 'Content', detail: 'Kept as received' },
-  { term: 'Time', detail: 'Placed on one chronology' },
-  { term: 'Visibility', detail: 'Carried into every answer' },
+  { term: 'Content', detail: 'Kept as received', icon: FileText },
+  { term: 'Time', detail: 'Placed on one chronology', icon: Clock },
+  { term: 'Visibility', detail: 'Carried into every answer', icon: Eye },
 ] as const;
 
 export function PreservesStrip() {
   return (
-    <aside
-      aria-label="What Timeline preserves"
-      data-preserves-strip
-      className="border border-border bg-bg p-6 sm:p-8"
-    >
-      <p className="font-mono text-[0.68rem] tracking-[0.14em] text-signal uppercase">
+    <aside aria-labelledby="preserves-title" data-preserves-strip className={page.preserves}>
+      <h3 id="preserves-title" className={page.preservesTitle}>
         What Timeline preserves
-      </p>
-      <dl className="mt-6 grid gap-6 sm:grid-cols-3">
+      </h3>
+      <dl>
         {PRESERVED.map((item) => (
           <div key={item.term}>
-            <dt className="font-mono text-[0.68rem] tracking-[0.12em] text-fg-dim uppercase">
-              {item.term}
-            </dt>
-            <dd className="mt-2 text-base font-medium text-fg">{item.detail}</dd>
+            <item.icon aria-hidden="true" size={18} />
+            <dt>{item.term}</dt>
+            <dd>{item.detail}</dd>
           </div>
         ))}
       </dl>

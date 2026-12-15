@@ -17,9 +17,20 @@ above the heading “Context shouldn’t be a research project.” The second li
 “The decision was made on a call. The update is in Slack. What changed is buried
 in an email thread.”, followed by the shared-memory sentence and the primary
 actions. Scale the heading so the opening and actions fit together on the first
-screen. Then follow the brief's sequence: one worked example, the
-direct-connector comparison, a short explanation of maintained memory, and ways
-to use it.
+screen. Then answer what a first-time visitor asks, in this order: what it does
+(a three-beat loop: connect where the work happens, Timeline keeps the record,
+ask or let your agent ask), one worked example, “Why not just connect Claude to
+Slack and GitHub?”, “Isn’t this just another company brain?”, where the memory
+comes from, ways to use it, how to organise it, the evidence chain, and roles.
+
+The two objections are section headings in the visitor's own words, each
+answered by one side-by-side figure on the pilot example before any prose. The
+connector figure runs the same request down two lanes: the agent investigating
+sources, and the agent starting from maintained memory. The company-brain figure
+sets search results for the pilot beside the single ordered record, then names
+three differences: state of work, decided versus proposed, and a record that
+moves with the work. Both follow the brief's claim limits: connectors and search
+work, and Timeline is described by what it maintains, not by what others lack.
 
 The worked example answers “Where does the pilot stand, and what still
 needs to happen?” through three events: a customer call that keeps the pilot on
@@ -31,8 +42,11 @@ investigate. Timeline maintains the decisions, progress and history it can
 reuse.” before any protocol detail. The memory section starts from the sources
 the team already uses. Use cases are framed as actions (understand why the plan
 changed, check a decision's sources, get background for the next task) before
-projects, tasks and boards appear as ways to organise the memory. Use-case links
-follow and precede the closing action.
+projects, tasks and boards appear as ways to organise the memory. The trust
+section is one four-step evidence chain (evidence arrives, original stays
+intact, access is checked, changes stay traceable) with the deployment sentence
+below it. Three role cards, each led by that role's version of “where does this
+stand?”, precede the closing action.
 
 People and agents use the same connected records, history and sources. Agent
 notes add attributed evidence on request or under a scoped reporting agreement.
@@ -79,12 +93,17 @@ yet and show empty answer states as “Nothing yet”. Change highlights follow 
 a visitor's choice, never first paint, and reduced motion keeps the step change
 without the highlight. Numbered references match the visible source
 list. Genuine screenshots from other sample records are framed as separate
-product views. Alternate copy and screenshots on desktop, and stack them on
-phones. Put review guidance beside the relevant evidence and approval visuals.
+product views inside one “See it in the product” showcase: a labelled view
+switcher (Timeline, Answers, Daily update, Voice notes, Boards, Company record)
+over a single panel that pairs the copy with its screenshot. The switcher is a
+radio group that works without JavaScript. Below the desktop breakpoint every
+view stays rendered in a horizontally swipeable row. Put review guidance beside
+the relevant evidence and approval visuals.
 
-Secondary-page closing CTAs are open, compact copy-and-action rows, side by side on desktop and
-stacked on phones. Keep the action near the headline without repeated nested
-panels, decorative labels or first-run walkthroughs. The product tour and pricing signup disclosure own the first-run path: create a team, connect one capture source,
+Secondary-page closing CTAs use one shared closing panel: heading and one
+sentence on the left, the action on the right, stacked on phones. Keep the
+action near the headline without nested panels, decorative labels or first-run
+walkthroughs. The product tour and pricing signup disclosure own the first-run path: create a team, connect one capture source,
 then inspect a source-linked record or ask a question. Pricing leads with Start free and no card.
 The homepage closing panel pairs the heading and supporting paragraph on the
 left with a right-hand action column on wider screens. On phones, the action
@@ -104,13 +123,25 @@ an adjacent story rather than implying a matching before/after result. Do not
 recast examples as customer testimonials or measured proof, and avoid repeating
 fictional-workspace disclaimers.
 
-Substantive copy and diagrams are server-rendered and visible from first paint.
-Scrolling and hydration never hide or slide the narrative into place. Motion
-explains provenance or hierarchy; backgrounds remain still. Evidence flows run
-only in view and pause offscreen. Reduced motion keeps the complete static
-explanation and hides decorative packets. Every moving packet follows the exact
-visible path; static paths and nodes do not compete with extra pulse animation.
-The homepage provides a pause control for its repeating motion. Scroll progress
+Substantive copy and diagrams are server-rendered, and the server HTML is the
+finished figure. Hydration never hides the narrative. Motion explains provenance
+or hierarchy; backgrounds remain still. Public pages share one motion
+vocabulary from the marketing kit:
+
+- Hero copy and its visual rise once on load.
+- Sections rise a short distance as they scroll into view. This is a CSS
+  scroll-driven animation behind `@supports` and `prefers-reduced-motion:
+  no-preference`, so browsers without it, and visitors who ask for less motion,
+  get the page fully visible with no script involved.
+- Explainer figures step through their parts in order (sources, then the
+  record, then the answer) and hold on the finished state. They run only in
+  view, show a text Pause/Play control under the figure, and render every step
+  at full strength without JavaScript or with reduced motion.
+
+Evidence flows run only in view and pause offscreen. Reduced motion keeps the
+complete static explanation and hides decorative packets. Every moving packet
+follows the exact visible path; static paths and nodes do not compete with extra
+pulse animation. Any repeating motion has a pause control. Scroll progress
 updates its own indicator.
 
 The complete four-stage loop lives on `/how-it-works`. Its inputs group
@@ -199,7 +230,14 @@ H1 is Switzer 600, section H2 is Switzer 500, and card headings are Switzer
 500. Those weights live in `--public-h1-weight`, `--public-h2-weight`, and
 `--public-card-heading-weight`, applied through `public-heading.module.css`
 (`.h1`, `.h2`, `.cardTitle`) and the matching CSS-module title classes. Do not
-override them with one-off `font-semibold` or `font-medium` on headings. Plain warm surfaces and deliberate whitespace
+override them with one-off `font-semibold` or `font-medium` on headings.
+Every public page is assembled from the marketing kit in
+`apps/web/src/components/marketing/kit`: one hero (small label, H1, lede,
+actions and an optional figure over a still dot field), ruled sections with a
+shared heading block, panels, cards, link rows, the explainer figures and one
+closing action panel. A page that needs a new pattern adds it to the kit rather
+than styling it locally, and the homepage, header and page column share one
+72rem content width. Plain warm surfaces and deliberate whitespace
 separate page jobs without repeating the authenticated application's density. Motion must explain provenance or
 hierarchy, use transforms and opacity, and opt in only under
 `prefers-reduced-motion: no-preference`; the default HTML is a complete static

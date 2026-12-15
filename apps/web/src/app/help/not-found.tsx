@@ -1,36 +1,31 @@
-import { ArrowLeft, Compass } from 'lucide-react';
+import { Compass } from 'lucide-react';
 import Link from 'next/link';
 
-import { Button } from '@/components/ui/button';
+import styles from '@/components/help/help.module.css';
+import { ArrowLink, kit } from '@/components/marketing/kit/page-hero';
+import { cn } from '@/lib/utils';
 
 export default function HelpNotFound() {
   return (
-    <section className="max-w-3xl space-y-6 py-4 sm:py-8">
-      <header className="space-y-3">
-        <p className="text-xs font-medium text-fg-muted">Help center</p>
-        <h1 className="text-3xl font-semibold tracking-tight text-fg sm:text-4xl">
-          Guide not found
-        </h1>
-        <p className="max-w-prose text-base leading-7 text-fg-muted">
+    <section className={styles.article}>
+      <header className={styles.articleHeader}>
+        <p className={kit.kicker}>Help center</p>
+        <h1 className={cn(kit.heroTitle, styles.title)}>Guide not found</h1>
+        <p className={styles.articleLede}>
           This guide is unavailable or may have moved. Your workspace and support requests are
           unchanged.
         </p>
       </header>
-      <div className="border border-border bg-surface p-5 sm:p-6">
-        <div className="flex size-10 items-center justify-center border border-border bg-surface-2 text-fg-muted">
-          <Compass aria-hidden="true" className="size-5" />
-        </div>
-        <div className="mt-5 flex flex-wrap gap-3" aria-label="Continue navigating help">
-          <Button asChild size="sm">
-            <Link href="/help">
-              <ArrowLeft aria-hidden="true" className="size-4" />
-              Browse guides
-            </Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link href="/help/support">Get support</Link>
-          </Button>
-        </div>
+      <div className={cn(kit.panel, styles.footPanel, 'max-w-[44rem]')}>
+        <span className={kit.cardIcon}>
+          <Compass aria-hidden="true" className="size-[1.125rem]" />
+        </span>
+        <nav className={kit.heroActions} aria-label="Continue navigating help">
+          <Link href="/help" className={kit.button}>
+            Browse guides
+          </Link>
+          <ArrowLink href="/help/support">Get support</ArrowLink>
+        </nav>
       </div>
     </section>
   );

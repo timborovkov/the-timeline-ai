@@ -11,8 +11,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense, type ReactNode } from 'react';
 
+import styles from '@/components/help/help.module.css';
 import { SupportForm } from '@/components/help/support-form';
 import { SupportRequestForm } from '@/components/help/support-request-form';
+import { kit } from '@/components/marketing/kit/page-hero';
 import { SupportMailto } from '@/components/support-email-provider';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { metadataForPublicDocument } from '@/lib/public-site/metadata';
@@ -21,45 +23,36 @@ import {
   GITHUB_CONTRIBUTING_URL,
   GITHUB_SECURITY_URL,
 } from '@/lib/support-links';
+import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = metadataForPublicDocument(
   PUBLIC_DOCUMENT_REGISTRY.require('/help/support'),
 );
 
-const supportChannelLinkClass =
-  'mt-5 inline-flex min-h-10 items-center gap-2 rounded-sm text-sm font-semibold text-fg transition-colors hover:text-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
-
 export default function SupportPage() {
   const form = <SupportForm />;
 
   return (
-    <article className="space-y-12">
-      <header className="max-w-3xl space-y-4">
-        <Link
-          href="/help"
-          className="inline-flex min-h-10 items-center gap-2 rounded-sm text-sm font-medium text-fg-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
-        >
+    <article className={styles.article}>
+      <header className={styles.articleHeader}>
+        <Link href="/help" className={styles.backLink}>
           <ArrowLeft aria-hidden="true" className="size-4" />
           All guides
         </Link>
-        <h1 className="text-3xl font-semibold tracking-tight text-fg sm:text-4xl">
-          Choose the right support channel.
-        </h1>
-        <p className="text-lg text-fg-muted">
+        <p className={cn(kit.kicker, 'mt-3')}>Support</p>
+        <h1 className={cn(kit.heroTitle, styles.title)}>Choose the right support channel.</h1>
+        <p className={styles.articleLede}>
           Keep account details and sensitive reports private. Use GitHub for reproducible,
           non-sensitive bugs and proposed contributions.
         </p>
       </header>
 
-      <section
-        aria-label="Support channels"
-        className="grid gap-px border border-border bg-border sm:grid-cols-2"
-      >
+      <section aria-label="Support channels" className={styles.channels}>
         <SupportChannel
           icon={Mail}
           title="Private support"
           body="Send account-specific questions, sensitive bugs, sales requests, or billing questions privately."
-          action={<SupportMailto className={supportChannelLinkClass} prefix="Email " />}
+          action={<SupportMailto className={styles.footLink} prefix="Email " />}
         />
         <SupportChannel
           icon={Bug}
@@ -89,13 +82,13 @@ export default function SupportPage() {
 
       <section
         aria-labelledby="private-support-title"
-        className="max-w-2xl border-t border-border pt-8"
+        className={cn(kit.panel, kit.panelRaised, styles.formPanel)}
       >
-        <div className="mb-7 space-y-2">
-          <h2 id="private-support-title" className="text-2xl font-semibold text-fg">
+        <div className={styles.formIntro}>
+          <h2 id="private-support-title" className={styles.sectionTitle}>
             Send a private request
           </h2>
-          <p className="text-sm leading-6 text-fg-muted">
+          <p className={kit.cardBody}>
             Requests are stored for support handling and emailed to the Timeline team. You can also
             email{' '}
             <SupportMailto className="rounded-sm text-fg underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
@@ -128,16 +121,18 @@ function SupportChannel({
   external?: boolean;
 }) {
   return (
-    <div className="flex flex-col bg-bg p-5 sm:p-6">
-      <Icon aria-hidden="true" className="size-5 text-signal" />
-      <h2 className="mt-4 text-base font-semibold text-fg">{title}</h2>
-      <p className="mt-2 flex-1 text-sm leading-6 text-fg-muted">{body}</p>
+    <div className={cn(kit.panel, styles.channel)}>
+      <span className={kit.cardIcon}>
+        <Icon aria-hidden="true" className="size-[1.125rem]" />
+      </span>
+      <h2 className={kit.cardTitle}>{title}</h2>
+      <p className={kit.cardBody}>{body}</p>
       {action ?? (
         <a
           href={href}
           target={external ? '_blank' : undefined}
           rel={external ? 'noreferrer' : undefined}
-          className={supportChannelLinkClass}
+          className={styles.footLink}
         >
           {label}
           {external ? <ExternalLink aria-hidden="true" className="size-3.5" /> : null}

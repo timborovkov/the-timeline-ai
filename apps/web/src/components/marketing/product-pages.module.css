@@ -1,0 +1,644 @@
+/* Pieces the product pages (how it works, agents, tour, pricing) share on top of the kit. */
+
+/* --- Copy beside a figure ------------------------------------------------ */
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: clamp(2rem, 5vw, 4.5rem);
+  align-items: start;
+}
+
+.split > * {
+  min-width: 0;
+}
+
+.splitEven {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.splitCopy > :first-child {
+  margin-bottom: 0;
+}
+
+.prose {
+  max-width: 58ch;
+  margin: 1rem 0 0;
+  color: var(--fg-muted);
+  font-size: 1rem;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.note {
+  max-width: 68ch;
+  margin: clamp(1.5rem, 3vw, 2rem) 0 0;
+  color: var(--fg-muted);
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+
+.note a,
+.prose a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 0.25em;
+}
+
+.note a:hover,
+.prose a:hover {
+  text-decoration-color: var(--fg);
+}
+
+.note a:focus-visible,
+.prose a:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--signal);
+  outline-offset: 3px;
+}
+
+.after {
+  margin-top: clamp(1.5rem, 3vw, 2.5rem);
+}
+
+.label {
+  margin: 0;
+  color: var(--fg-dim);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+/* A static row of three beats uses the kit classes; this only spaces it. */
+.figureCaption {
+  margin: 0.75rem 0 0;
+  color: var(--fg-dim);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+/* --- Before and after ---------------------------------------------------- */
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: clamp(0.75rem, 2vw, 1.5rem);
+  align-items: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pairSide {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 1rem;
+  padding: clamp(1.1rem, 2.5vw, 1.75rem);
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+}
+
+.pairSide[data-side='after'] {
+  border-color: color-mix(in oklch, var(--signal) 45%, var(--border));
+  box-shadow: var(--panel-shadow);
+}
+
+.pairSide[data-side='after'] .label {
+  color: var(--signal);
+  font-weight: 600;
+}
+
+.pairTitle {
+  margin: 0.3rem 0 0;
+  font-size: clamp(1.15rem, 1rem + 0.7vw, 1.45rem);
+  font-weight: var(--public-card-heading-weight);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.pairBody {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.pairJoin {
+  display: grid;
+  align-self: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--signal);
+}
+
+/* --- What is preserved --------------------------------------------------- */
+
+.preserves {
+  display: grid;
+  grid-template-columns: minmax(0, 0.6fr) minmax(0, 2fr);
+  gap: 1rem 2.5rem;
+  align-items: start;
+  padding: clamp(1.25rem, 2.5vw, 1.75rem);
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+}
+
+.preservesTitle {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: var(--public-card-heading-weight);
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.preserves dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem 2rem;
+  margin: 0;
+}
+
+.preserves dl > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.15rem 0.7rem;
+  align-items: start;
+}
+
+.preserves dl svg {
+  grid-row: span 2;
+  margin-top: 0.15rem;
+  color: var(--signal);
+}
+
+.preserves dt {
+  color: var(--fg-dim);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.preserves dd {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* --- Grouped links ------------------------------------------------------- */
+
+.groups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.group {
+  min-width: 0;
+  padding: 1.5rem 1.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+}
+
+.groupTitle {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+  font-weight: var(--public-card-heading-weight);
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+.groupLinks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.groupLinks li + li {
+  border-top: 1px solid var(--border);
+}
+
+.groupLink {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 0.75rem;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-inline: -0.5rem;
+  padding: 0.8rem 0.5rem;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 140ms ease-out;
+}
+
+.groupLink:hover {
+  background: var(--bg);
+}
+
+.groupLink:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
+}
+
+.groupLink strong {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.groupLink span {
+  grid-column: 1;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.groupLink svg {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  color: var(--signal);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.groupLink:hover svg {
+  transform: translateX(3px);
+}
+
+/* --- Questions ----------------------------------------------------------- */
+
+.faq {
+  border-top: 1px solid var(--border);
+}
+
+.faq details {
+  border-bottom: 1px solid var(--border);
+}
+
+.faq summary {
+  display: flex;
+  min-height: 3.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 1rem 0.25rem;
+  border-radius: 2px;
+  font-size: 1.0625rem;
+  font-weight: 550;
+  line-height: 1.35;
+  list-style: none;
+  cursor: pointer;
+}
+
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq summary:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.faq summary svg {
+  flex: none;
+  color: var(--signal);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.faq details[open] summary svg {
+  transform: rotate(45deg);
+}
+
+.faq details > p {
+  max-width: 68ch;
+  margin: 0;
+  padding: 0 0.25rem 1.4rem;
+  color: var(--fg-muted);
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+/* --- Product tour -------------------------------------------------------- */
+
+.tourMap {
+  padding: clamp(1.1rem, 2.5vw, 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+  box-shadow: var(--panel-shadow);
+}
+
+.tourMapHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.tourMapHead span {
+  color: var(--fg-dim);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.tourMap ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tourMap li {
+  position: relative;
+}
+
+/* The line that joins one step number to the next. */
+.tourMap li + li::before {
+  position: absolute;
+  top: -0.55rem;
+  left: 1.4rem;
+  width: 1px;
+  height: 1.1rem;
+  background: var(--border-strong);
+  content: '';
+}
+
+.tourMapLink {
+  display: grid;
+  grid-template-columns: 1.85rem minmax(0, 1fr) auto;
+  gap: 0.85rem;
+  align-items: center;
+  min-height: 3.25rem;
+  padding: 0.5rem;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 140ms ease-out;
+}
+
+.tourMapLink:hover {
+  background: var(--bg);
+}
+
+.tourMapLink:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
+}
+
+.tourMapLink strong {
+  display: block;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.tourMapLink small {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.tourMapLink svg {
+  color: var(--fg-dim);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tourMapLink:hover svg {
+  color: var(--signal);
+  transform: translateY(2px);
+}
+
+.stepNumber {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: 1.85rem;
+  height: 1.85rem;
+  place-items: center;
+  border: 1px solid color-mix(in oklch, var(--signal) 45%, var(--border));
+  border-radius: 999px;
+  background: var(--signal-soft);
+  color: var(--signal);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1;
+}
+
+.tourSteps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tourStep {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  gap: 0 clamp(1rem, 2.5vw, 2rem);
+  padding-bottom: clamp(3rem, 6vw, 5rem);
+  scroll-margin-top: 5.5rem;
+}
+
+.tourStep:last-child {
+  padding-bottom: 0;
+}
+
+/* The rail runs from this step's number down to the next one. */
+.tourStep::before {
+  position: absolute;
+  top: 2.75rem;
+  bottom: 0;
+  left: 1.375rem;
+  width: 1px;
+  background: var(--border-strong);
+  content: '';
+}
+
+.tourStep:last-child::before {
+  display: none;
+}
+
+.tourStep > .stepNumber {
+  width: 2.75rem;
+  height: 2.75rem;
+  background: color-mix(in oklch, var(--signal) 12%, var(--bg));
+  font-size: 0.8125rem;
+}
+
+.tourStepBody {
+  display: grid;
+  min-width: 0;
+  gap: 1.5rem;
+}
+
+.tourStepCopy {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 0.75rem clamp(1.5rem, 4vw, 3.5rem);
+  align-items: start;
+}
+
+.tourProgress {
+  margin: 0 0 0.45rem;
+  color: var(--fg-dim);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.tourStepTitle {
+  max-width: 18ch;
+  margin: 0;
+  font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2.125rem);
+  font-weight: var(--public-h2-weight);
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.tourStepCaption {
+  max-width: 56ch;
+  margin: 0;
+  padding-top: 1.55rem;
+  color: var(--fg-muted);
+  font-size: 1.0625rem;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.tourNext {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.45rem;
+  justify-self: start;
+  border-radius: 2px;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.tourNext:hover {
+  color: var(--fg);
+}
+
+.tourNext:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 3px;
+}
+
+.tourNext svg {
+  color: var(--signal);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tourNext:hover svg {
+  transform: translateY(2px);
+}
+
+.onlyWide {
+  display: block;
+}
+
+.onlyNarrow {
+  display: none;
+}
+
+/* --- Motion -------------------------------------------------------------- */
+
+@keyframes product-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .rise {
+      animation: product-rise linear both;
+      animation-range: entry 0% entry 28%;
+      animation-timeline: view();
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .groupLink,
+  .groupLink svg,
+  .faq summary svg,
+  .tourMapLink,
+  .tourMapLink svg,
+  .tourNext svg {
+    transition: none;
+  }
+}
+
+/* --- Small screens ------------------------------------------------------- */
+
+@media (max-width: 64rem) {
+  .groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tourStepCopy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tourStepCaption {
+    padding-top: 0;
+  }
+}
+
+@media (max-width: 56rem) {
+  .split,
+  .splitEven,
+  .preserves {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 48rem) {
+  .pair,
+  .preserves dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pairJoin {
+    justify-self: center;
+    transform: rotate(90deg);
+  }
+
+  .tourStep {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .tourStep::before {
+    display: none;
+  }
+
+  .onlyWide {
+    display: none;
+  }
+
+  .onlyNarrow {
+    display: block;
+  }
+}

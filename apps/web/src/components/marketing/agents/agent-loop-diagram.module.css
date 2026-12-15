@@ -2,43 +2,52 @@
   min-width: 0;
   padding: clamp(1.25rem, 3vw, 2rem);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--panel-radius);
   background: var(--surface);
+  box-shadow: var(--panel-shadow);
 }
 .figure h2 {
   max-width: 19ch;
-  font-size: clamp(1.75rem, 2.5vw, 2rem);
-  font-weight: 500;
+  font-size: clamp(1.35rem, 1.1rem + 0.9vw, 1.65rem);
+  font-weight: var(--public-card-heading-weight);
   line-height: 1.15;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
 }
 .subject {
-  margin-top: 0.75rem;
-  color: var(--fg-muted);
-  font-size: 0.875rem;
+  margin-top: 0.4rem;
+  color: var(--fg-dim);
+  font-size: 0.8125rem;
   line-height: 1.5;
 }
 .read {
-  margin-top: 1.75rem;
+  margin-top: 1.5rem;
 }
 .figure h3 {
-  font-size: 1rem;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
   font-weight: 600;
+  line-height: 1.4;
 }
 .read dl {
   margin-top: 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
 }
 .read dl > div {
   display: grid;
-  grid-template-columns: 5rem minmax(0, 1fr);
+  grid-template-columns: 4.5rem minmax(0, 1fr);
   gap: 0.75rem;
-  padding-block: 0.75rem;
-  border-bottom: 1px solid var(--border);
-  line-height: 1.5;
+  padding: 0.65rem 0.85rem;
+  line-height: 1.45;
+}
+.read dl > div + div {
+  border-top: 1px solid var(--border);
 }
 .read dt {
-  color: var(--fg-muted);
-  font-size: 0.875rem;
+  color: var(--fg-dim);
+  font-size: 0.8125rem;
 }
 .read dd {
   font-size: 0.9375rem;
@@ -47,7 +56,7 @@
   position: relative;
   display: grid;
   place-items: center;
-  height: 3rem;
+  height: 2.75rem;
   color: var(--signal);
 }
 .transfer span {
@@ -63,18 +72,23 @@
   background: var(--surface);
 }
 .write blockquote {
-  margin-top: 0.75rem;
-  font-size: 1.25rem;
-  line-height: 1.4;
-  letter-spacing: -0.015em;
+  margin-top: 0.5rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--signal);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
 }
 .write p {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin-top: 1rem;
+  margin-top: 0.75rem;
   color: var(--fg-muted);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   line-height: 1.5;
 }
 .write svg {
@@ -82,8 +96,8 @@
   flex-shrink: 0;
 }
 .figure figcaption {
-  margin-top: 1.5rem;
-  padding-top: 1rem;
+  margin-top: 1.25rem;
+  padding-top: 0.9rem;
   border-top: 1px solid var(--border);
   font-size: 0.875rem;
   line-height: 1.6;

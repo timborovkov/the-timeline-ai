@@ -1,7 +1,7 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Link2 } from 'lucide-react';
 import Link from 'next/link';
 
-import { MarketingContainer } from '@/components/marketing/marketing-layout';
+import { kit, PageHero, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
 import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import {
@@ -13,10 +13,12 @@ import {
   USE_CASE_ROUTES,
 } from '@/components/marketing/use-cases/content';
 import styles from '@/components/marketing/use-cases/use-case-hub.module.css';
+import { USE_CASE_ICONS } from '@/components/marketing/use-cases/use-case-icons';
 import { UseCasePreview } from '@/components/marketing/use-cases/use-case-preview';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { buildPublicStructuredData } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
+import { cn } from '@/lib/utils';
 
 const hubDocument = PUBLIC_DOCUMENT_REGISTRY.require(USE_CASE_HUB.route);
 const record = findUseCaseByRoute(USE_CASE_ROUTES.founders);
@@ -25,66 +27,95 @@ export function UseCaseHubPage() {
   return (
     <main id="main" tabIndex={-1} data-use-cases-hub>
       <StructuredDataScript data={buildPublicStructuredData(hubDocument, getSiteUrl())} />
-      <header>
-        <MarketingContainer className={styles.intro}>
-          <div>
-            <h1 className={styles.title}>{USE_CASE_HUB.title}</h1>
-            <p className={styles.summary}>{USE_CASE_HUB.summary}</p>
-            <div className={styles.actions}>
-              <StartFreeLink className={styles.primary} />
-              <a href="#browse-by-role" className={styles.textLink}>
-                Find your role
-              </a>
-            </div>
-          </div>
-          <UseCasePreview useCase={record} />
-        </MarketingContainer>
-      </header>
+      <PageHero
+        kicker="Use cases"
+        title={USE_CASE_HUB.title}
+        lede={USE_CASE_HUB.summary}
+        actions={
+          <>
+            <StartFreeLink className={kit.button} />
+            <a href="#browse-by-role" className={kit.textLink}>
+              Find your role
+            </a>
+          </>
+        }
+        visual={<UseCasePreview useCase={record} />}
+      />
 
-      <MarketingContainer className={styles.directory}>
-        <div id="browse-by-role" className={styles.directoryHeading}>
-          <h2>{USE_CASE_HUB.directoryHeading}</h2>
-          <p>{USE_CASE_HUB.directoryBody}</p>
+      <PublicSection id="browse-by-role" aria-labelledby="browse-by-role-title">
+        <SectionHeading
+          id="browse-by-role-title"
+          title={USE_CASE_HUB.directoryHeading}
+          lede={USE_CASE_HUB.directoryBody}
+          split
+        />
+        <ul className={cn(kit.cards, styles.roles)}>
+          {USE_CASE_ROLES.map((useCase) => {
+            const Icon = USE_CASE_ICONS[useCase.slug];
+            return (
+              <li key={useCase.route}>
+                <Link href={useCase.route} className={cn(kit.card, styles.role)}>
+                  <span className={kit.cardIcon} aria-hidden="true">
+                    <Icon size={18} />
+                  </span>
+                  <span className={styles.roleLabel}>{useCase.cardTitle}</span>
+                  <h3 className={styles.roleQuestion}>{useCase.title}</h3>
+                  <p className={kit.cardBody}>{useCase.cardBody}</p>
+                  <span className={cn(kit.cardMore, styles.more)}>
+                    See this role <ArrowRight aria-hidden="true" size={16} />
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </PublicSection>
+
+      <PublicSection id="browse-by-feature" aria-labelledby="browse-by-feature-title" tint>
+        <SectionHeading
+          id="browse-by-feature-title"
+          title={USE_CASE_HUB.featureHeading}
+          lede={USE_CASE_HUB.featureBody}
+          split
+        />
+        <div className={styles.groups}>
+          {USE_CASE_JOB_GROUPS.map((group, index) => (
+            <section key={group.title} className={styles.group} aria-label={group.title}>
+              <h3 className={styles.groupTitle}>
+                <span className={kit.mono} aria-hidden="true">
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+                {group.title}
+              </h3>
+              <ul className={styles.jobs}>
+                {group.slugs.map((slug) => {
+                  const useCase = findUseCase(slug);
+                  if (!useCase) throw new Error(`Missing use case: ${slug}`);
+                  const Icon = USE_CASE_ICONS[useCase.slug];
+                  return (
+                    <li key={useCase.route}>
+                      <Link href={useCase.route} className={cn(kit.card, styles.job)}>
+                        <span className={kit.cardIcon} aria-hidden="true">
+                          <Icon size={18} />
+                        </span>
+                        <h4 className={kit.cardTitle}>{useCase.cardTitle}</h4>
+                        <p className={kit.cardBody}>{useCase.cardBody}</p>
+                        <span className={cn(kit.cardMore, styles.more)}>
+                          Read the use case <ArrowRight aria-hidden="true" size={16} />
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
         </div>
-        {USE_CASE_ROLES.map((useCase) => (
-          <section key={useCase.route} className={styles.group} aria-label={useCase.cardTitle}>
-            <h3>{useCase.cardTitle}</h3>
-            <Link href={useCase.route} className={styles.job}>
-              <h4>{useCase.title}</h4>
-              <p>{useCase.cardBody}</p>
-              <ArrowRight aria-hidden="true" className="size-5" />
-            </Link>
-          </section>
-        ))}
-        <div
-          id="browse-by-feature"
-          className={`${styles.directoryHeading} ${styles.featureHeading}`}
-        >
-          <h2>{USE_CASE_HUB.featureHeading}</h2>
-          <p>{USE_CASE_HUB.featureBody}</p>
-        </div>
-        {USE_CASE_JOB_GROUPS.map((group) => (
-          <section key={group.title} className={styles.group} aria-label={group.title}>
-            <h3>{group.title}</h3>
-            <div className={styles.jobs}>
-              {group.slugs.map((slug) => {
-                const useCase = findUseCase(slug);
-                if (!useCase) throw new Error(`Missing use case: ${slug}`);
-                return (
-                  <Link key={useCase.route} href={useCase.route} className={styles.job}>
-                    <h4>{useCase.cardTitle}</h4>
-                    <p>{useCase.cardBody}</p>
-                    <ArrowRight aria-hidden="true" className="size-5" />
-                  </Link>
-                );
-              })}
-            </div>
-          </section>
-        ))}
         <p className={styles.sharedRecord}>
+          <Link2 aria-hidden="true" size={16} />
           Shared work memory, with source, time and visibility attached.
         </p>
-      </MarketingContainer>
+      </PublicSection>
 
       <MarketingCtaBand
         title="Start with the work you want to keep."

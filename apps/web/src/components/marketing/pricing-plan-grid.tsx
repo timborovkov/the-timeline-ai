@@ -4,10 +4,21 @@ import {
   FREE_MONTHLY_USAGE_CENTS,
   TEAM_MONTHLY_USAGE_PER_SEAT_CENTS,
 } from '@timeline/shared/billing/catalog';
+import { Check } from 'lucide-react';
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 
 import styles from '@/components/marketing/pricing-page.module.css';
 import { PublicSessionBranch } from '@/components/public-session-branch';
+
+function Included({ children }: { children: ReactNode }) {
+  return (
+    <li>
+      <Check aria-hidden="true" size={16} />
+      <span>{children}</span>
+    </li>
+  );
+}
 
 export function PricingPlanGrid() {
   return (
@@ -17,9 +28,11 @@ export function PricingPlanGrid() {
         <p className={styles.price}>$0</p>
         <p className={styles.priceNote}>No card required.</p>
         <ul>
-          <li>Up to {FREE_ALLOWANCES.activeMembers} members</li>
-          <li>${FREE_MONTHLY_USAGE_CENTS / 100} in monthly Included usage per workspace</li>
-          <li>Community support</li>
+          <Included>Up to {FREE_ALLOWANCES.activeMembers} members</Included>
+          <Included>
+            ${FREE_MONTHLY_USAGE_CENTS / 100} in monthly Included usage per workspace
+          </Included>
+          <Included>Community support</Included>
         </ul>
         <PublicSessionBranch
           signedOut={
@@ -46,11 +59,11 @@ export function PricingPlanGrid() {
         </p>
         <p className={styles.priceNote}>Starts with one member.</p>
         <ul>
-          <li>
+          <Included>
             ${TEAM_MONTHLY_USAGE_PER_SEAT_CENTS / 100} in monthly Included usage per paid member
-          </li>
-          <li>Optional extra usage with a monthly cap</li>
-          <li>Priority email support</li>
+          </Included>
+          <Included>Optional extra usage with a monthly cap</Included>
+          <Included>Priority email support</Included>
         </ul>
         <PublicSessionBranch
           signedOut={
@@ -77,9 +90,9 @@ export function PricingPlanGrid() {
         <p className={styles.price}>Custom</p>
         <p className={styles.priceNote}>Quoted for your organization.</p>
         <ul>
-          <li>Volume pricing and usage by agreement</li>
-          <li>Managed private cloud or on-premises deployment options</li>
-          <li>Setup and support by agreement</li>
+          <Included>Volume pricing and usage by agreement</Included>
+          <Included>Managed private cloud or on-premises deployment options</Included>
+          <Included>Setup and support by agreement</Included>
         </ul>
         <Link href="/contact/enterprise" className={styles.planAction}>
           Contact sales

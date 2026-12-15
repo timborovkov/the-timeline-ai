@@ -82,10 +82,10 @@ export const USE_CASES: readonly UseCaseContent[] = [
     eyebrow: 'For founders and early-stage teams',
     title: 'Where does the pilot stand?',
     summary:
-      'Your team moves faster than its ticket board. The real status is in the customer call, the Slack thread and the email that moved the date. Ask, and get the current answer with its sources.',
+      'Your team moves faster than its ticket board. Ask where the pilot stands and get the current answer, with the call, the Slack thread and the email behind it.',
     problemLine: 'Nobody updated the board after Tuesday’s call. The plan still changed.',
     howItWorks: [
-      'Connect the places the work already happens: Slack or Telegram, the team email address, meeting notes and the tools you already use.',
+      'Connect where the work already happens: Slack or Telegram, the team email address, meeting notes and the tools you already use.',
       'Ask what changed for the pilot this week, or read the daily update. Each line links to the call, message or email it came from, and only draws on activity you have permission to see.',
     ],
     blocks: [
@@ -182,7 +182,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
     eyebrow: 'For consultancies and agencies',
     title: 'Where’s the client project?',
     summary:
-      'The client moved the date by email, the team agreed a workaround in Slack, and the board still shows last week. Ask before the call and get the current state, with the source for each point.',
+      'Ask before the call and get the current state of the client project, with the source for each point. The client moved the date by email, the team agreed a workaround in Slack, and the board still shows last week.',
     howItWorks: [
       'Capture the client conversations and the internal delivery work: meeting notes, the team email address, Slack or Telegram, and the delivery tools you already use.',
       'Ask “What can I tell the client before our next call?” Open the sources or linked tasks for anything you need to discuss.',
@@ -202,7 +202,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
       },
       {
         title: 'When the project changes hands',
-        body: 'Ask for a handoff brief with the agreed scope, delivered work, decisions and next client contact. A closed task or merged change does not prove deployment or client acceptance, so the incoming owner should check those separately, along with access.',
+        body: 'Ask for a handoff brief with the agreed scope, delivered work, decisions and next client contact. A closed task or merged change does not prove deployment or client acceptance. The incoming owner should check those separately, along with access.',
       },
     ],
     boundary:
@@ -292,7 +292,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
     eyebrow: 'For product and team leads',
     title: 'Where are we on the release?',
     summary:
-      'You’re the one everyone asks. The founder, sales and the customer all want to know where things stand, and your team of people and agents moves faster than its ticket board. The code is in GitHub; the reason it’s waiting is in a customer email and a Slack thread. Ask once, and answer with the sources.',
+      'Everyone asks you where things stand. Ask once and answer with the sources. The code is in GitHub. The reason it’s waiting is in a customer email and a Slack thread, and your team of people and agents moves faster than its ticket board.',
     problemLine:
       'Most of your day goes on answering where things stand, and catching up on what changed while you answered.',
     howItWorks: [
@@ -377,9 +377,9 @@ export const USE_CASES: readonly UseCaseContent[] = [
     eyebrow: 'Use case · Catching up',
     title: 'Catch up on what changed while you were away.',
     summary:
-      'Read highlights and follow-ups from captured activity, then ask about a project, customer or time window.',
+      'Read the highlights and follow-ups from captured activity, then ask about a project, a customer or a time window.',
     howItWorks: [
-      'Read the highlights, follow-ups and open blockers from activity captured across your team’s tools.',
+      'The daily update lists highlights, follow-ups and open blockers from activity captured across your team’s tools.',
       'Ask what a person worked on in a date range, or what changed for a customer or project. Both draw on captured activity you have permission to see.',
     ],
     blocks: [
@@ -455,7 +455,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
     eyebrow: 'Use case · Decisions',
     title: 'Recover the decision and what changed it.',
     summary:
-      'Find the team’s reasoning across selected conversations and documents, with sources you can inspect.',
+      'Ask what was agreed and what changed it. The answer draws on selected conversations and documents, with sources you can inspect.',
     howItWorks: [
       'Ask in the web app, Slack or Telegram about the agreement and any later change.',
       'Open the web answer to inspect source citations. Chat replies are compact; access follows the identity and conversation where you ask.',
@@ -513,7 +513,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
     eyebrow: 'Use case · Customer calls',
     title: 'Prepare for a customer call.',
     summary:
-      'Bring the customer’s requests, your team’s delivery progress and the open commitments into one view.',
+      'See the customer’s requests, your team’s delivery progress and the open commitments in one view before the call.',
     howItWorks: [
       'Capture the customer conversation and the internal delivery work.',
       'Ask “What can I tell the customer before our next call?” Open the sources or linked tasks for anything you need to discuss.',
@@ -596,7 +596,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
     eyebrow: 'Use case · Follow-ups',
     title: 'Keep the reason and next step with the task.',
     summary:
-      'A reported problem becomes a task. Later messages can update the owner, date or status, with the source kept in its history.',
+      'A reported problem can become a proposed task. Later messages can suggest a new owner, date or status, with the source kept in its history.',
     howItWorks: [
       'Eligible routine changes apply under workspace policy and appear in history. Changes that need a decision wait in Approvals.',
       'Kanban and list views use the same records. GitHub, Linear and Monday.com activity can sync in alongside them.',
@@ -666,7 +666,7 @@ export const USE_CASES: readonly UseCaseContent[] = [
     eyebrow: 'Use case · Handoffs',
     title: 'Pick up the work with its context.',
     summary:
-      'Help the next teammate or connected agent recover what was decided, what changed and what remains open.',
+      'The next teammate or connected agent gets what was decided, what changed and what remains open, with sources to check.',
     howItWorks: [
       'Ask for a handoff brief for one project: decisions, current state, blockers, owners and commitments.',
       'Open the sources for consequential claims. The incoming owner can check what is settled, what changed and what still needs confirmation.',

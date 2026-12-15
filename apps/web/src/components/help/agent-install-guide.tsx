@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { ConnectAgentDisclosure } from '@/components/connect-agent/connect-agent-disclosure';
 import { CopyButton } from '@/components/copy-button';
 import { HelpAppLink } from '@/components/help/app-link';
+import styles from '@/components/help/help.module.css';
 import { AgentSetupCard } from '@/components/marketing/agents/agent-setup-card';
+import { kit } from '@/components/marketing/kit/page-hero';
 import { Button } from '@/components/ui/button';
 import {
   TIMELINE_AGENT_ACCESS_FAQS,
@@ -18,6 +20,7 @@ import {
   TIMELINE_PLUGIN_INSTALL_PROMPT,
   TIMELINE_SKILL_INSTALL_PROMPT,
 } from '@/lib/agent-install-content';
+import { cn } from '@/lib/utils';
 
 function CopyPanel({
   value,
@@ -52,27 +55,21 @@ function CopyPanel({
 export function AgentInstallGuide() {
   return (
     <>
-      <header className="space-y-6">
-        <Link
-          href="/help"
-          className="inline-flex min-h-10 items-center gap-2 rounded-sm text-sm font-medium text-fg-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-2 focus-visible:ring-offset-bg forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2"
-        >
+      <header className={styles.articleHeader}>
+        <Link href="/help" className={styles.backLink}>
           <ArrowLeft aria-hidden="true" className="size-4" />
           All guides
         </Link>
-
-        <div className="max-w-3xl space-y-5">
-          <div className="inline-flex items-center gap-2 rounded-sm border border-border bg-surface-2 px-3 py-1.5 font-mono text-xs text-fg-muted">
-            <Bot aria-hidden="true" className="size-4 text-signal" />
-            Agents / Codex / Claude / ChatGPT / MCP
-          </div>
-          <h1 className="max-w-[15ch] text-4xl font-semibold tracking-[-0.035em] text-fg sm:text-5xl lg:text-6xl">
-            Connect your agent
-          </h1>
-          <p className="max-w-[62ch] text-lg leading-7 text-fg-muted sm:text-xl">
-            Give your agent the context behind your work, and let it save what happens next.
-          </p>
+        <div className={styles.articleTitleRow}>
+          <span className={styles.articleIcon}>
+            <Bot aria-hidden="true" className="size-5" />
+          </span>
+          <h1 className={cn(kit.heroTitle, styles.title)}>Connect your agent</h1>
         </div>
+        <p className={styles.articleLede}>
+          Give your agent the context behind your work, and let it save what happens next.
+        </p>
+        <p className={styles.articleMeta}>Codex · Claude · ChatGPT · any MCP client</p>
       </header>
 
       <AgentSetupCard />

@@ -1,120 +1,257 @@
-.hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: clamp(2rem, 5vw, 5rem);
-  padding-block: clamp(3rem, 6vw, 5rem);
-}
-.hero h1 {
-  max-width: 12ch;
-  font-size: clamp(3rem, 5vw, 4.5rem);
-  font-weight: 500;
-  line-height: 1.06;
-  letter-spacing: -0.04em;
-  text-wrap: balance;
-}
-.summary {
-  max-width: 44ch;
-  margin-top: 1.5rem;
-  font-size: 1.25rem;
-  line-height: 1.6;
-  color: var(--fg-muted);
-}
-.setup {
-  margin-top: 2rem;
-}
-.setupNote {
-  margin-block: 1rem 0.5rem;
-  font-size: 0.875rem;
-  line-height: 1.6;
-  color: var(--fg-muted);
-}
-.textLink,
-.access a {
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
-}
-.proof,
-.contribute {
-  display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-  align-items: start;
-  gap: clamp(2rem, 5vw, 5rem);
-  padding-block: clamp(3rem, 6vw, 5rem);
-  border-top: 1px solid var(--border);
-}
-.page section h2 {
-  font-size: clamp(1.75rem, 3vw, 2.5rem);
-  line-height: 1.15;
-  letter-spacing: -0.03em;
-  font-weight: 500;
-}
-.proof > div > p,
-.contribute > div > p,
-.access p {
-  margin-top: 1.25rem;
-  color: var(--fg-muted);
-  line-height: 1.7;
-}
-.contribute {
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr);
-}
-.note {
-  padding: 1.5rem;
-  background: var(--surface);
-  border-radius: 6px;
-}
-.note h3 {
-  font-size: 1.125rem;
-  font-weight: 500;
-}
-.note blockquote {
-  font-size: 1.5rem;
-  line-height: 1.4;
-  letter-spacing: -0.025em;
-  margin-block: 1.5rem;
-}
-.note p {
-  font-size: 0.9375rem;
-  color: var(--fg-muted);
-  line-height: 1.65;
-}
-.note .boundary {
-  margin-top: 1rem;
-  font-size: 0.875rem;
-}
-.access {
-  padding-block: clamp(3rem, 6vw, 5rem);
-  border-top: 1px solid var(--border);
-  scroll-margin-top: 5rem;
-}
-.accessHeading {
-  display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-  gap: clamp(2rem, 5vw, 5rem);
-  margin-bottom: 2.5rem;
-}
-.accessHeading h3 {
-  font-size: 1.125rem;
-  font-weight: 500;
-}
 .page a:focus-visible,
 .page summary:focus-visible {
   outline: 2px solid var(--signal);
-  outline-offset: 5px;
-}
-@media (max-width: 56rem) {
-  .hero,
-  .proof,
-  .contribute,
-  .accessHeading {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2rem;
-  }
+  outline-offset: 3px;
 }
 
-@media (max-width: 40rem) {
-  .hero .setup code {
-    flex-basis: 100%;
-  }
+/* --- The progress note and what it changes ------------------------------- */
+
+.note {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1.1rem, 2.5vw, 1.75rem);
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+  box-shadow: var(--panel-shadow);
+}
+
+.noteTitle {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: var(--public-card-heading-weight);
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+.noteFlow {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.noteQuote {
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--signal);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 1.0625rem;
+  letter-spacing: -0.01em;
+  line-height: 1.45;
+}
+
+.noteArrow {
+  display: grid;
+  margin: 0;
+  place-items: center;
+  color: var(--signal);
+}
+
+.noteBody,
+.noteBoundary {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.noteBoundary {
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+/* --- Setup --------------------------------------------------------------- */
+
+.prerequisiteTitle {
+  margin: 1.5rem 0 0;
+  font-size: 1.0625rem;
+  font-weight: var(--public-card-heading-weight);
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+.prerequisiteTitle + p {
+  margin-top: 0.4rem;
+}
+
+.setup {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+
+.setup > :first-child {
+  width: 100%;
+}
+
+.setupSteps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  list-style: none;
+}
+
+.setupSteps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.setupSteps span {
+  display: grid;
+  width: 1.4rem;
+  height: 1.4rem;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--signal-soft);
+  color: var(--signal);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+}
+
+/* --- The illustrative agent exchange ------------------------------------- */
+
+.exchange {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+  box-shadow: var(--panel-shadow);
+}
+
+.exchangeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+
+.exchangeHead span:first-child {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.exchangeBody {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1.1rem;
+}
+
+.exchangeQuestion {
+  max-width: 92%;
+  margin: 0;
+  padding: 0.6rem 0.85rem;
+  justify-self: end;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.exchangeCalls {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exchangeCalls li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.exchangeCalls code {
+  color: var(--signal);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.exchangeAnswer {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--signal);
+  border-radius: 10px;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.exchangeAnswer a {
+  display: inline-block;
+  min-width: 1.5rem;
+  margin-inline-start: 0.2rem;
+  border-radius: 2px;
+  color: var(--signal);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  text-decoration: none;
+}
+
+.exchangeSources {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.exchangeSources li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.1rem 0.7rem;
+  padding: 0.7rem 1.1rem;
+  scroll-margin-top: 6rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.exchangeSources li + li {
+  border-top: 1px solid var(--border);
+}
+
+.exchangeSources li > span:first-child {
+  grid-row: span 2;
+  color: var(--signal);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.9;
+}
+
+.exchangeSources strong {
+  font-weight: 600;
+}
+
+.exchangeSources li > span:last-child {
+  color: var(--fg-muted);
+}
+
+.exchangeSources li:target {
+  background: var(--signal-soft);
 }

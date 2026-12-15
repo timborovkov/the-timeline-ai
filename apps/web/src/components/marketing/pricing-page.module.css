@@ -1,186 +1,241 @@
 .page a:focus-visible,
 .page summary:focus-visible {
   outline: 2px solid var(--signal);
-  outline-offset: 4px;
+  outline-offset: 3px;
 }
+
+/* The plans belong to the opening, so the hero hands straight over to them. */
 .hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  align-items: center;
-  gap: clamp(2rem, 5vw, 5rem);
-  padding-block: clamp(3rem, 5vw, 4.5rem) 2.5rem;
+  padding-bottom: clamp(1.5rem, 3vw, 2.5rem);
 }
-.hero h1 {
-  /* 13ch in Switzer; em keeps the measure while the fallback face is showing. */
-  max-width: 7.488em;
-  font-size: clamp(2.75rem, 5vw, 4.5rem);
-  font-weight: 500;
-  line-height: 1.06;
-  letter-spacing: -0.04em;
-  text-wrap: balance;
-}
-.hero p {
-  max-width: 46ch;
-  font-size: 1.125rem;
-  line-height: 1.65;
-  color: var(--fg-muted);
-}
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.25rem;
-  align-items: center;
-  margin-top: 1.5rem;
-}
-.textLink {
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
-}
+
 .plans {
-  padding-bottom: clamp(3rem, 5vw, 4rem);
+  padding-top: 0;
 }
+
 .planHeading {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   align-items: baseline;
-  gap: 0.75rem 2rem;
-  margin-bottom: 1.5rem;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  margin-bottom: 1.25rem;
 }
+
 .planHeading h2 {
+  margin: 0;
   font-size: 1.5rem;
-  font-weight: 500;
+  font-weight: var(--public-h2-weight);
   letter-spacing: -0.02em;
+  line-height: 1.2;
 }
+
 .planHeading p {
+  margin: 0;
+  color: var(--fg-muted);
   font-size: 0.875rem;
   line-height: 1.6;
-  color: var(--fg-muted);
 }
+
 .planGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1rem;
 }
+
 .plan {
   display: flex;
-  flex-direction: column;
   min-width: 0;
+  flex-direction: column;
   padding: 1.75rem;
   border: 1px solid var(--border);
   border-radius: var(--panel-radius);
   background: var(--surface);
 }
+
 /* The plan the primary action belongs to is the one that lifts. */
 .plan[data-pricing-plan='free'] {
   border-color: var(--signal);
   box-shadow: var(--panel-shadow);
 }
+
 .plan h3 {
-  font-size: 1.5rem;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: var(--public-card-heading-weight);
+  letter-spacing: -0.02em;
   line-height: 1.3;
-  font-weight: 500;
-  letter-spacing: -0.025em;
 }
+
 .price {
-  margin-top: 1.5rem;
+  margin: 1.25rem 0 0;
   font-size: 2.75rem;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
 }
+
 .price span {
   margin-left: 0.15rem;
-  font-size: 0.9375rem;
-  letter-spacing: 0;
-  font-weight: 400;
   color: var(--fg-muted);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  letter-spacing: 0;
 }
+
 .priceNote {
-  min-height: 3rem;
-  margin-top: 0.5rem;
+  min-height: 1.5rem;
+  margin: 0.4rem 0 0;
+  color: var(--fg-muted);
   font-size: 0.875rem;
   line-height: 1.5;
-  color: var(--fg-muted);
 }
+
 .plan ul {
   display: grid;
-  gap: 0.75rem;
-  margin-block: 1.5rem;
+  gap: 0.7rem;
+  margin: 1.5rem 0;
+  padding: 1.25rem 0 0;
+  border-top: 1px solid var(--border);
   font-size: 0.9375rem;
   line-height: 1.5;
+  list-style: none;
 }
+
+.plan li {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: start;
+}
+
+.plan li svg {
+  margin-top: 0.2rem;
+  color: var(--signal);
+}
+
 .plan > [data-public-session],
 .plan > .planAction {
   margin-top: auto;
 }
+
 .planAction {
   display: flex;
   min-height: 3rem;
   align-items: center;
   justify-content: center;
+  padding: 0.75rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--control-radius);
-  padding: 0.75rem;
   font-size: 0.9375rem;
-  font-weight: 500;
+  font-weight: 600;
+  transition:
+    filter 120ms ease-out,
+    background-color 120ms ease-out;
 }
+
+.planAction:hover {
+  background: var(--bg);
+}
+
 .plan[data-pricing-plan='free'] .planAction {
+  border-color: var(--signal);
   background: var(--signal);
   color: var(--signal-fg);
-  border-color: var(--signal);
 }
-.planAction:hover {
-  filter: brightness(0.95);
+
+.plan[data-pricing-plan='free'] .planAction:hover {
+  background: var(--signal);
+  filter: brightness(0.94);
 }
-.section {
-  padding-block: clamp(3rem, 5vw, 4.5rem);
-  border-top: 1px solid var(--border);
-  scroll-margin-top: 5rem;
+
+/* --- Usage allowance ----------------------------------------------------- */
+
+.allowances {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 24rem;
+  margin: 1.5rem 0 0;
 }
-.sectionHeading {
-  max-width: 45rem;
+
+.allowances > div {
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
 }
-.section h2 {
-  font-size: clamp(1.75rem, 3vw, 2.5rem);
-  font-weight: 500;
-  line-height: 1.15;
-  letter-spacing: -0.03em;
-}
-.sectionHeading > p {
-  margin-top: 1rem;
+
+.allowances dt {
   color: var(--fg-muted);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.allowances dd {
+  margin: 0.25rem 0 0;
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.allowances dd span {
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.rules {
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+
+.rules > div {
+  display: grid;
+  grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr);
+  gap: 0.25rem 1.5rem;
+  padding: 1.1rem 0.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.rules dt {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.rules dd {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.9375rem;
   line-height: 1.65;
 }
-.billing {
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-  gap: clamp(2rem, 5vw, 5rem);
-}
-.billing ul {
-  display: grid;
-  gap: 1.25rem;
-  line-height: 1.7;
-  color: var(--fg-muted);
-}
-.billing a {
-  color: var(--fg);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-@media (max-width: 48rem) {
-  .hero,
-  .billing {
-    grid-template-columns: minmax(0, 1fr);
+
+@media (prefers-reduced-motion: reduce) {
+  .planAction {
+    transition: none;
   }
+}
+
+@media (max-width: 56rem) {
   .planGrid {
     grid-template-columns: minmax(0, 1fr);
   }
+
   .plan {
     padding: 1.5rem 1.25rem;
   }
+
   .priceNote {
     min-height: 0;
+  }
+}
+
+@media (max-width: 36rem) {
+  .rules > div {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

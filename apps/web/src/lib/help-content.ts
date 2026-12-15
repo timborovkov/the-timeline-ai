@@ -5,7 +5,6 @@ import {
   FolderOpen,
   Inbox,
   KanbanSquare,
-  LibraryBig,
   LifeBuoy,
   PlugZap,
 } from 'lucide-react';
@@ -683,14 +682,37 @@ export const HELP_PAGES: HelpPage[] = [
   },
 ];
 
-export const HELP_NAV = [
-  { href: '/help', label: 'Overview', icon: LibraryBig },
-  ...HELP_PAGES.map((page) => ({
-    href: `/help/${page.slug}`,
-    label: page.title,
-    icon: page.icon,
-  })),
-  { href: '/help/support', label: 'Support', icon: LifeBuoy },
+/** Reading order for the help overview and sidebar. Every guide belongs to exactly one group. */
+export const HELP_GROUPS: readonly {
+  id: string;
+  title: string;
+  intro: string;
+  slugs: readonly HelpSlug[];
+}[] = [
+  {
+    id: 'start',
+    title: 'Start here',
+    intro: 'Three guides take you from an empty workspace to an answer you can check.',
+    slugs: ['capture', 'integrations', 'agents'],
+  },
+  {
+    id: 'sources',
+    title: 'Connect sources',
+    intro: 'Set up a chat, add documents and see what each connection can recover.',
+    slugs: ['slack', 'telegram', 'documents', 'capture-limits'],
+  },
+  {
+    id: 'work',
+    title: 'Use the record',
+    intro: 'Follow tasks and decisions, browse records and receive updates.',
+    slugs: ['work', 'objects', 'boards', 'updates'],
+  },
+  {
+    id: 'account',
+    title: 'Plans and billing',
+    intro: 'Plans, Included usage and payment settings.',
+    slugs: ['billing'],
+  },
 ];
 
 export function findHelpPage(slug: string): HelpPage | undefined {

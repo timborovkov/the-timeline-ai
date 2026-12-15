@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
 import {
@@ -5,13 +6,25 @@ import {
   GUIDES_ROUTE,
   HOW_IT_WORKS_ROUTE,
 } from '@/components/marketing/editorial/content';
+import { EditorialBreadcrumb } from '@/components/marketing/editorial/editorial-breadcrumb';
+import styles from '@/components/marketing/editorial/editorial.module.css';
+import { GuideSourceLogos } from '@/components/marketing/editorial/guide-sources';
+import type { EditorialGuide } from '@/components/marketing/editorial/guide-types';
 import {
   buildGuidesStructuredData,
   createGuidesMetadata,
 } from '@/components/marketing/editorial/metadata';
-import heading from '@/components/marketing/public-heading.module.css';
+import {
+  ArrowLink,
+  kit,
+  PublicSection,
+  SectionHeading,
+} from '@/components/marketing/kit/page-hero';
+import { MarketingContainer } from '@/components/marketing/marketing-layout';
+import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { cn } from '@/lib/utils';
 
 export const metadata = createGuidesMetadata();
 
@@ -22,96 +35,143 @@ const reviewDateFormat = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
 });
 
+const GUIDE_GROUPS: readonly {
+  id: string;
+  title: string;
+  lede: string;
+  slugs: readonly EditorialGuide['slug'][];
+}[] = [
+  {
+    id: 'catch-up',
+    title: 'Catch up on work',
+    lede: 'Turn busy channels and delivery activity into an update you can check.',
+    slugs: [
+      'automate-daily-team-updates-in-slack',
+      'summarize-slack-channels',
+      'telegram-summary-bot-for-work-groups',
+      'weekly-engineering-updates-from-slack-linear-and-github',
+    ],
+  },
+  {
+    id: 'decisions',
+    title: 'Recover decisions and context',
+    lede: 'Find what was decided, why, and what changed afterwards.',
+    slugs: [
+      'decision-log-template',
+      'search-slack-and-google-drive-together',
+      'telegram-vs-slack-for-work',
+      'connect-sentry-incidents-to-releases-discussions-and-fixes',
+    ],
+  },
+  {
+    id: 'handover',
+    title: 'Follow through and hand over',
+    lede: 'Keep commitments and open work attached to the project when people change.',
+    slugs: [
+      'granola-meeting-notes-with-slack-email-and-project-updates',
+      'track-action-items-meetings-slack-email',
+      'software-project-handover-checklist-template',
+    ],
+  },
+  {
+    id: 'agents',
+    title: 'Share context with agents',
+    lede: 'Give an agent the same decisions and history your team works from.',
+    slugs: ['shared-team-memory-for-claude-code', 'what-is-a-company-brain'],
+  },
+];
+
+function guidesIn(slugs: readonly string[]) {
+  return slugs.flatMap((slug) => EDITORIAL_GUIDES.filter((guide) => guide.slug === slug));
+}
+
 export default function GuidesPage() {
   const document = PUBLIC_DOCUMENT_REGISTRY.require(GUIDES_ROUTE);
   return (
     <>
       <StructuredDataScript data={buildGuidesStructuredData()} />
-      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
-        <nav aria-label="Breadcrumb" className="mb-9 text-sm text-fg-muted">
-          <ol className="flex flex-wrap items-center gap-3">
-            <li>
-              <Link href="/" className="underline underline-offset-4">
-                Home
-              </Link>
-            </li>
-            <li aria-hidden="true">/</li>
-            <li aria-current="page">Guides</li>
-          </ol>
-        </nav>
-        <header className="max-w-3xl">
-          <h1 className={`${heading.h1} text-4xl sm:text-6xl`}>{document.title}</h1>
-          <p className="mt-7 text-lg leading-8 text-fg-muted">{document.description}</p>
-          <p className="mt-5 leading-7 text-fg-muted">
-            New to The Timeline?{' '}
-            <Link href={HOW_IT_WORKS_ROUTE} className="text-fg underline underline-offset-4">
-              See how it works
-            </Link>
-            , then choose a workflow below.
-          </p>
+      <main id="main" tabIndex={-1}>
+        <header className={kit.hero}>
+          <MarketingContainer>
+            <EditorialBreadcrumb items={[{ href: '/', label: 'Home' }, { label: 'Guides' }]} />
+            <div className={kit.heroGrid}>
+              <div>
+                <h1 className={kit.heroTitle}>{document.title}</h1>
+                <p className={kit.heroLede}>{document.description}</p>
+                <p className={kit.heroNote}>
+                  Each guide follows one piece of work across the tools it touches, with a worked
+                  example and its limits.
+                </p>
+                <div className={kit.heroActions}>
+                  <ArrowLink href={HOW_IT_WORKS_ROUTE}>New here? See how it works</ArrowLink>
+                </div>
+              </div>
+              <nav
+                aria-label="Guide topics"
+                className={cn(kit.panel, kit.panelRaised, kit.heroVisual, styles.topicPanel)}
+              >
+                <ul>
+                  {GUIDE_GROUPS.map((group) => (
+                    <li key={group.id}>
+                      <a href={`#${group.id}`} className={styles.topicLink}>
+                        <span>
+                          <strong>{group.title}</strong>
+                          <span>{group.lede}</span>
+                        </span>
+                        <span className={kit.mono}>
+                          {guidesIn(group.slugs).length} guides
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            </div>
+          </MarketingContainer>
         </header>
-        {[
-          {
-            title: 'Catch up on work',
-            slugs: [
-              'automate-daily-team-updates-in-slack',
-              'summarize-slack-channels',
-              'telegram-summary-bot-for-work-groups',
-              'weekly-engineering-updates-from-slack-linear-and-github',
-            ],
-          },
-          {
-            title: 'Recover decisions and context',
-            slugs: [
-              'decision-log-template',
-              'search-slack-and-google-drive-together',
-              'telegram-vs-slack-for-work',
-              'connect-sentry-incidents-to-releases-discussions-and-fixes',
-            ],
-          },
-          {
-            title: 'Follow through and hand over',
-            slugs: [
-              'granola-meeting-notes-with-slack-email-and-project-updates',
-              'track-action-items-meetings-slack-email',
-              'software-project-handover-checklist-template',
-            ],
-          },
-          {
-            title: 'Share context with agents',
-            slugs: ['shared-team-memory-for-claude-code', 'what-is-a-company-brain'],
-          },
-        ].map((group) => (
-          <section key={group.title} className="mt-14" aria-label={group.title}>
-            <h2 className={`${heading.h2} text-2xl`}>{group.title}</h2>
-            <div className="mt-6 grid gap-6 md:grid-cols-2">
-              {group.slugs
-                .flatMap((slug) => EDITORIAL_GUIDES.filter((guide) => guide.slug === slug))
-                .map((guide) => {
-                  const reviewed = PUBLIC_DOCUMENT_REGISTRY.require(guide.route).dates.reviewed;
-                  return (
-                    <article key={guide.route} className="rounded-md border border-border p-6">
-                      <h3 className={`${heading.cardTitle} text-xl`}>
-                        <Link
-                          href={guide.route}
-                          className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                        >
-                          {guide.shortTitle}
-                        </Link>
-                      </h3>
-                      <p className="mt-3 text-sm leading-7 text-fg-muted">{guide.summary}</p>
-                      <p className="mt-5 text-xs text-fg-muted">
+
+        {GUIDE_GROUPS.map((group, index) => (
+          <PublicSection
+            key={group.id}
+            id={group.id}
+            tint={index % 2 === 1}
+            aria-labelledby={`${group.id}-title`}
+          >
+            <SectionHeading id={`${group.id}-title`} title={group.title} lede={group.lede} split />
+            <div className={styles.guideCards}>
+              {guidesIn(group.slugs).map((guide) => {
+                const reviewed = PUBLIC_DOCUMENT_REGISTRY.require(guide.route).dates.reviewed;
+                return (
+                  <article key={guide.route} className={cn(kit.card, styles.guideCard)}>
+                    <GuideSourceLogos sources={guide.nativeConnectors} />
+                    <h3 className={kit.cardTitle}>
+                      <Link href={guide.route} className={styles.guideCardLink}>
+                        {guide.shortTitle}
+                      </Link>
+                    </h3>
+                    <p className={kit.cardBody}>{guide.summary}</p>
+                    <p className={styles.guideCardFoot}>
+                      <span className={kit.mono}>
                         Reviewed{' '}
                         <time dateTime={reviewed}>
                           {reviewDateFormat.format(new Date(`${reviewed}T00:00:00Z`))}
                         </time>
-                      </p>
-                    </article>
-                  );
-                })}
+                      </span>
+                      <span className={kit.cardMore} aria-hidden="true">
+                        Read the guide <ArrowRight size={15} />
+                      </span>
+                    </p>
+                  </article>
+                );
+              })}
             </div>
-          </section>
+          </PublicSection>
         ))}
+
+        <MarketingCtaBand
+          title="Try a guide on your own work."
+          body="Connect one source, ask about a real project and open the sources behind the answer."
+        />
       </main>
     </>
   );
