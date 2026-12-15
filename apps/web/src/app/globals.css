@@ -295,7 +295,12 @@
   )::after {
   content: '';
   position: absolute;
-  inset-block: 0;
+  /* Positioned children start inside the host's border. A content-box
+     pseudo at full padding-box height grows by its inherited bottom border,
+     so its rule lands on the host's rule instead of 1px above it. */
+  box-sizing: content-box;
+  top: 0;
+  height: 100%;
   width: max(0px, calc((100cqw - 100%) / 2 + var(--app-page-gutter)));
   z-index: -1;
   pointer-events: none;
@@ -328,6 +333,7 @@
   position: absolute;
   inset-inline: calc((100% - 100cqw) / 2 - var(--app-page-gutter));
   bottom: 0;
+  z-index: -1;
   border-bottom: 1px solid var(--border);
   pointer-events: none;
 }

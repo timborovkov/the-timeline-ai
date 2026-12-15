@@ -24,6 +24,7 @@ await vi.mock(
   async () => ({
     ...(await import('next/navigation')),
     redirect: fakes.redirect,
+    useRouter: () => ({ replace: vi.fn() }),
   }),
   () => import('next/navigation'),
 );
@@ -179,6 +180,44 @@ describe('MeetingsPage', () => {
     expect(html).not.toContain('Daily sync');
     expect(html).toContain('1 of 2');
     expect(html).toContain('href="/app/meetings"');
+  });
+
+  it('lists upcoming captures first, then past captures under their month', async () => {
+    fakes.listMeetings.mockResolvedValue([
+      meetingRow({
+        id: 'meeting-oct',
+        title: 'October retro',
+        status: 'failed',
+        createdAt: new Date('2026-10-14T09:00:00Z'),
+      }),
+      meetingRow({
+        id: 'meeting-nov',
+        title: 'November review',
+        createdAt: new Date('2026-11-20T09:00:00Z'),
+      }),
+      meetingRow({
+        id: 'meeting-next',
+        title: 'Next planning',
+        status: 'scheduled',
+        scheduledStartAt: new Date('2026-12-20T09:00:00Z'),
+        createdAt: new Date('2026-12-01T09:00:00Z'),
+      }),
+    ]);
+
+    const html = renderToStaticMarkup(await MeetingsPage({}));
+    const order = [
+      'Upcoming',
+      'Next planning',
+      'November 2026',
+      'November review',
+      'October 2026',
+      'October retro',
+    ].map((text) => html.indexOf(text));
+
+    expect(order.every((position) => position >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(html).toContain('Failed');
+    expect(html).not.toContain('Completed');
   });
 
   it('keeps the saved view selected and offers a reset when its search has no matches', async () => {
