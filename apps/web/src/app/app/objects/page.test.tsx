@@ -52,6 +52,7 @@ await vi.mock(
         getObject: fakes.getObject,
         listPrimaryProjectsForTasks: fakes.listPrimaryProjectsForTasks,
         listObjects: fakes.listObjects,
+        withCompletionTimes: (rows: unknown[]) => Promise.resolve(rows),
         countObjects: fakes.countObjects,
         getObjectMergePreview: fakes.getObjectMergePreview,
         getTaskCategoryFilterRefreshState: fakes.getTaskCategoryFilterRefreshState,

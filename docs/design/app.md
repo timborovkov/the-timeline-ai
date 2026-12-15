@@ -424,7 +424,7 @@ second “Edit saved meeting” control. Join, archive, and skip are tooltiped i
 buttons. Capture times use relative age with a timestamp tooltip. Meeting
 mutations use the shared toast contract.
 
-Board list metadata is secondary to its purpose text: dates say “Updated”, counts stay quiet, and a template label is not repeated when it already supplies the row context. Object rows show assigned priorities; unset priorities stay inline only for schedulable work. The Tasks approvals summary reserves room for floating chat so its Open control remains reachable.
+Board list metadata is secondary to its purpose text: dates say “Updated”, counts stay quiet, and a template label is not repeated when it already supplies the row context. Object rows show assigned priorities; unset priorities stay inline only for schedulable work. Task and object rows end with their age as a `RelativeTimestamp`: closed work says when it closed (“Done 3 days ago”) when the status history records it, and everything else says “Updated”. People and company rows omit their default open/active status. The Tasks approvals summary reserves room for floating chat so its Open control remains reachable.
 
 ### Object creation
 
