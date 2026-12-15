@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 interface PublicShellProps {
   children: ReactNode;
   showAccountActions?: boolean;
-  width?: 'reading' | 'wide' | 'expanded';
+  width?: 'reading' | 'wide';
   footerLabel?: string;
   currentSection?: PublicNavigationSection;
 }
@@ -23,8 +23,7 @@ export function PublicShell({
   width = 'wide',
   currentSection,
 }: PublicShellProps) {
-  const widthClass =
-    width === 'reading' ? 'max-w-4xl' : width === 'expanded' ? 'max-w-[82rem]' : 'max-w-6xl';
+  const widthClass = width === 'reading' ? 'max-w-4xl' : 'max-w-6xl';
   preloadPublicFonts();
 
   return (

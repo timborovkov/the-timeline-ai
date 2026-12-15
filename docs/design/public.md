@@ -207,12 +207,19 @@ The product tour uses phone captures for Sources, Timeline, project detail,
 Approvals, and Ask (`53`–`57` mobile stems) below the `md` breakpoint, keeping
 desktop landscape frames on larger viewports. Landscape slots use a 16×10 top
 crop; mobile portrait slots keep the full capture so Ask citations stay in
-frame. The
-homepage shows proof shots in split rows, with copy and screenshot stacked on
-small screens. Each row pairs a short heading with two brief paragraphs that
-explain what the screenshot shows and what someone can do next. On small
-screens the landscape frames retain the same 16×10 aspect ratio. `/agents` pairs the Agent tools screen with an example of an external agent reading and contributing. The use-case hub groups catch-up and decisions, follow-through, and
-picking up work. Referenced screenshot files are
+frame. The tour's hero carries a four-step map of the Northstar handoff, and the
+walkthrough is a numbered rail: step badge, view name, headline and caption above
+each full-width screenshot, then a link to the next step. Each homepage showcase
+view pairs a short heading with two brief paragraphs that explain what the
+screenshot shows and what someone can do next; landscape frames keep the 16×10
+aspect ratio at every width. `/agents` answers the direct-connector question with
+the same two-lane figure as the homepage, then pairs the Agent tools screen with
+an example of an external agent reading and contributing. The use-case hub
+leads with three role cards, each titled with that role's question, then groups
+feature cards into three columns: catch-up and decisions, follow-through, and
+picking up work. A use-case page runs hero, numbered steps beside an
+illustrative example, product view, “Put it to work”, questions, features and
+related pages. Referenced screenshot files are
 inventory-tested so a missing asset fails CI instead of shipping as a silent
 placeholder. Public screenshot URLs carry a hash of the committed PNG bytes so recaptures invalidate optimized variants. Ask
 captures are stored examples; captions explain the pictured workflow without
@@ -255,8 +262,10 @@ viewport keeps the explanation and main actions visible on landing and connector
 pages.
 Review dates, implementation labels and indexing state belong in metadata and
 the typed content manifest. Visible capability labels explain the available
-connection and its capture scope. The directory links to capture and native sync. Telegram
-and Slack conversation capture lead the compact capture rows; email forwarding,
+connection and its capture scope. The directory's hero shows three Acme sources
+arriving in one record, then two jump cards to capture and native sync; capture
+comes first and both are card grids. Telegram and Slack conversation capture
+lead the capture cards; email forwarding,
 meeting transcripts, ingest webhooks and websites remain available with their
 existing boundaries. Capture details and limits stay in closed native
 disclosures. Native provider connectors have descriptive rows with visible Native sync labels. Only implemented integrations appear in the directory. Provider detail pages
@@ -308,9 +317,11 @@ and developer docs also link to the source repository. Legal pages use the
 shared public shell at reading width (65–70ch).
 Public pricing copy explains plans, usage costs, and billing terms in customer language. Keep sandbox rollout status, implementation terminology, and internal launch assumptions in setup documentation rather than the pricing page.
 
-Help uses the same public shell at wide width with a sidebar nav. Its overview
-is one searchable, single-column guide directory rather than repeating the
-same destinations in category lists and card grids. Guide and support pages
+Help uses the same public shell at wide width with a grouped text sidebar. Its
+overview opens with a large search field, then a “Start here” row of three
+numbered cards (first useful answer, integrations, connect your agent), then the
+remaining groups as icon rows. Groups live in one list in `help-content.ts` so
+the sidebar and overview cannot drift. Guide and support pages
 provide a visible route back to all guides, and the help navigation includes
 Back to workspace. Guide icons identify subjects without arbitrary directory
 numbers. Integration setup guidance precedes deletion guidance, whose full
@@ -331,10 +342,12 @@ desktop density. Help hover/press movement respects reduced motion; homepage
 hover lift additionally requires a fine pointer with hover capability.
 
 `/how-it-works` is the plain-language explanation of how Timeline works. It uses
-the shared marketing container and aligned headings, with the same hero
-scale, footer, and section rhythm as the integration directory. A short hero leads
-directly into the full-width animated platform flow; separate introductory step
-cards and trust cards do not repeat that story. The diagram states the capture,
+the kit hero, sections and footer width shared by every public page. The hero
+leads into three pilot beats (capture, keep current, continue) and then the
+full-width animated platform flow; separate trust cards do not repeat that
+story. The memory section reuses the homepage's search-versus-record figure, the
+next change is a before/after pair of record cards, and the closing action comes
+after the questions. The diagram states the capture,
 approval, citation, and enabled-MCP boundaries in context, then the next section
 zooms into one source-to-answer provenance path. Practical walkthroughs remain
 indexable for specific questions, but public navigation and page copy do not ask
@@ -408,7 +421,10 @@ Foundations and shared components: [design system](../../design.md).
 
 ### Public pricing
 
-A no-card introduction leads to Free, Team and Enterprise. Show Team’s monthly
+A no-card introduction leads to Free, Team and Enterprise. The hero has no
+primary button because the Free plan carries it. Present the usage allowance as
+two figures (the free workspace and each paid Team seat) beside a labelled list
+of how it is used, counted and refilled. Show Team’s monthly
 USD price per member and link Enterprise to `/contact/enterprise`. The three
 plans are separate panels that stack on small screens; only the plan with
 the primary action takes the signal border and shadow. Explain shared Included usage and the default
@@ -502,7 +518,9 @@ persistent button with the footer links' typography and treatment.
 
 `/guides` is the public directory for cross-tool walkthroughs, including Slack
 and Telegram capture workflows. Use the shared
-editorial shell, a short introduction and a responsive guide-card grid. Each
+editorial shell, a kit hero with a topic jump panel and grouped guide cards.
+A guide may opt into one explainer figure from the kit; the company-brain guide
+uses the search-versus-record figure, which carries its own illustrative caption. Each
 card draws its title, outcome and integrations from the editorial guide model,
 and its visible last-reviewed date from the public-document metadata. No search
 or filters are needed for the current collection. Guides answer a reader’s question with a short explanation and a worked example.
@@ -514,8 +532,10 @@ source-card grid or “Output” column. Keep setup steps short and link to the
 owning help page for troubleshooting. Related links are limited to two guides;
 help, Trust and How it works are quiet links beside one closing CTA.
 
-Comparison pages use the same public type and spacing with a concise side-by-side
-workflow table. Keep first-party references and review dates in a disclosure.
+The compare hub first sends visitors to the two homepage answers (company brain
+and direct connectors) before the head-to-head cards. Comparison pages use the
+same public type and spacing with a concise side-by-side workflow table that
+stacks into labelled blocks on phones, and fit statements as two panels. Keep first-party references and review dates in a disclosure.
 Give each product a practical fit statement. Lead the directory with shared
 context, meetings and updates; adjacent sales/search evaluations are secondary.
 Keep established URLs until traffic and backlink evidence supports retirement.
