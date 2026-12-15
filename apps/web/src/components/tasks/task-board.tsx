@@ -55,6 +55,7 @@ import { EmptyState } from '@/components/empty-state';
 import { CompactKanbanCardSkeleton } from '@/components/loading-states';
 import { DiscussionCountBadge } from '@/components/objects/discussion-count-badge';
 import { ObjectPeekPanel } from '@/components/objects/object-peek-panel';
+import { ObjectRowAge } from '@/components/objects/object-row-age';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
 import { TaskCategoryBadge } from '@/components/tasks/task-category-badge';
 import { useTaskCategoryPolling } from '@/components/tasks/task-category-polling';
@@ -144,6 +145,8 @@ interface TaskPatchOverlay {
   baseline: TaskPatch;
   pendingValues: TaskPatchPendingValues;
   patch: TaskPatch;
+  /** When this view last edited the row, shown as its age until server rows catch up. */
+  editedAt: Date;
 }
 type BulkField = 'status' | 'assignee' | 'due' | 'priority' | 'category';
 
@@ -369,6 +372,7 @@ function patchTaskRow(
         ...(current?.patch ?? {}),
         ...patch,
       },
+      editedAt: new Date(),
     },
   };
 }
@@ -394,7 +398,12 @@ function removePatchKeys(
   if (Object.keys(nextPatch).length > 0) {
     return {
       ...patches,
-      [id]: { baseline: nextBaseline, pendingValues: nextPendingValues, patch: nextPatch },
+      [id]: {
+        ...current,
+        baseline: nextBaseline,
+        pendingValues: nextPendingValues,
+        patch: nextPatch,
+      },
     };
   }
   const { [id]: _removed, ...rest } = patches;
@@ -442,7 +451,13 @@ function applyTaskPatch(row: objects.ObjectRow, overlay: TaskPatchOverlay | unde
     }
   }
   const effectivePatch = Object.fromEntries(effectiveEntries) as TaskPatch;
-  return Object.keys(effectivePatch).length > 0 ? { ...row, ...effectivePatch } : row;
+  if (Object.keys(effectivePatch).length === 0) return row;
+  return {
+    ...row,
+    ...effectivePatch,
+    updatedAt: overlay.editedAt,
+    ...(effectivePatch.status !== undefined ? { completedAt: overlay.editedAt } : {}),
+  };
 }
 
 function applyTaskCategoryState(
@@ -1704,6 +1719,11 @@ function TaskListRow({
                 </EditableMetadata.Editor>
               </EditableMetadata>
             ) : null}
+            <ObjectRowAge
+              status={taskDisplayStatus(row.status)}
+              updatedAt={row.updatedAt}
+              completedAt={row.completedAt}
+            />
           </>
         </CollectionRow.Metadata>
         <CollectionRow.Actions>
@@ -2253,6 +2273,11 @@ function TaskCard({
             </select>
           </EditableMetadata.Editor>
         </EditableMetadata>
+        <ObjectRowAge
+          status={taskDisplayStatus(row.status)}
+          updatedAt={row.updatedAt}
+          completedAt={row.completedAt}
+        />
       </div>
     </article>
   );

@@ -11,6 +11,7 @@ const INITIAL_WORK_PAGE_SIZE = 1_000;
 
 export interface ObjectListScope {
   listObjects(filter: objects.ObjectListFilter): Promise<objects.ObjectRow[]>;
+  withCompletionTimes(rows: objects.ObjectRow[]): Promise<objects.ObjectRow[]>;
 }
 
 export interface ObjectRowsPage {
@@ -31,7 +32,7 @@ export function objectIndexFilterFromWorkFilters(
 }
 
 export async function loadObjectRowsPage(
-  objectScope: Pick<ObjectListScope, 'listObjects'>,
+  objectScope: ObjectListScope,
   cursor?: string | null,
   filter: objects.ObjectListFilter = {},
   continuationSize = OBJECTS_PAGE_SIZE,
@@ -49,5 +50,8 @@ export async function loadObjectRowsPage(
     id: row.id,
     rank: objectActivityRank(row.status),
   }));
-  return { rows: page.items, nextCursor: page.nextCursor };
+  return {
+    rows: await objectScope.withCompletionTimes(page.items),
+    nextCursor: page.nextCursor,
+  };
 }

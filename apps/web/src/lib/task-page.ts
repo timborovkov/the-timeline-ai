@@ -2,7 +2,7 @@ import type * as objects from '@timeline/shared/objects';
 import { TASK_OPEN_STATUSES_EXCLUDED } from '@timeline/shared/task-statuses';
 import { workspaceDueDateBoundaries } from '@timeline/shared/time';
 
-import { loadObjectRowsPage, type ObjectRowsPage } from '@/lib/object-page';
+import { loadObjectRowsPage, type ObjectListScope, type ObjectRowsPage } from '@/lib/object-page';
 
 const TASK_BOARD_PAGE_SIZE = 80;
 
@@ -18,7 +18,7 @@ export interface TaskCounts {
 }
 
 export function loadTaskRowsPage(
-  objectScope: Pick<TaskObjectScope, 'listObjects'>,
+  objectScope: ObjectListScope,
   cursor?: string | null,
   filter: objects.ObjectListFilter = {},
 ): Promise<ObjectRowsPage> {
