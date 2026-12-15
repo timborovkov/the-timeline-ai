@@ -26,6 +26,7 @@ await vi.mock(
       contentAudioUrl: 'content_audio_url',
       contentText: 'content_text',
       createdAt: 'created_at',
+      source: 'source',
       sourceMetadata: 'source_metadata',
       visibility: 'visibility',
     },
@@ -41,6 +42,7 @@ await vi.mock(
     isNull: (arg: unknown) => ({ op: 'isNull', arg }),
     lt: (...args: unknown[]) => ({ op: 'lt', args }),
     notExists: (arg: unknown) => ({ op: 'notExists', arg }),
+    notInArray: (...args: unknown[]) => ({ op: 'notInArray', args }),
     sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({
       op: 'sql',
       strings: Array.from(strings),

@@ -30,6 +30,7 @@ import {
   sql,
 } from 'drizzle-orm';
 
+import { rawEventSourceHasEventEmbed } from '#src/embedding/raw-event-sources.js';
 import { isProviderCooldownErrorMessage } from '#src/integrations/types.js';
 import {
   isJobRecoveryKind,
@@ -866,6 +867,7 @@ async function collectRawEventCandidates(
       !billingDeferred &&
       row.visibility === 'team' &&
       row.contentText &&
+      rawEventSourceHasEventEmbed(row.source) &&
       (meta.embedding_failed_at ||
         meta.reconcile_giveup_embed ||
         (!meta.embedded_at && row.createdAt < staleCutoff))

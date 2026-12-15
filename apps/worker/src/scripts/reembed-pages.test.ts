@@ -120,7 +120,7 @@ describe('reembed candidate pages', () => {
     ).toMatchObject({ scanned: 0, enqueued: 0 });
   });
 
-  it('selects every indexed audience, including events skipped by the old visibility rule', async () => {
+  it('selects every indexed audience and source, including events skipped by the old visibility rule', async () => {
     const pg = new PGlite();
     try {
       await applyDbMigrations(pg);
@@ -177,6 +177,19 @@ describe('reembed candidate pages', () => {
         JSON.stringify({ billing_enrichment_deferred: 'true' }),
       );
       await insertEvent(rowId(7), otherTeamId, 'private', legacySkip);
+      // Calendar raw events are found through calendar_event points and system
+      // events through object points; their writers never queue an event embed.
+      for (const [n, source] of [
+        [10, 'calendar'],
+        [11, 'system'],
+      ] as const) {
+        await pg.query(
+          `INSERT INTO raw_events (id, team_id, author_user_id, source, content_text, visibility,
+             source_metadata, occurred_at)
+           VALUES ($1, $2, $3, $4, 'mirrored text', 'team', '{}'::jsonb, '2026-06-01T00:00:00Z')`,
+          [rowId(n), teamId, userId, source],
+        );
+      }
       for (const n of [2, 3]) {
         await pg.query(
           `INSERT INTO facts (id, team_id, raw_event_id, statement, confidence, model_version)
