@@ -72,7 +72,8 @@ next before seeing how the system represented it.
 
 - Every route has exactly one `<h1>`.
 - Switzer is the default face for navigation, headings, body, labels, statuses,
-  buttons, and form controls.
+  buttons, and form controls in the signed-in app. Public pages use their own
+  pairing, owned by [public pages](docs/design/public.md).
 - Commit Mono is reserved for timestamps, citation markers, shortcuts, counts, code,
   filenames, and recognizable public external identifiers such as `TL-101` and
   `PR #42`.
@@ -151,7 +152,7 @@ declared with `font-display: swap` so the real face can apply on first paint.
 | ---------------------------- | -------------------------------------------------------------------------------- |
 | Page title                   | Switzer 600, 24px default / 18px object, task detail, and collection variant     |
 | Auth and help marketing hero | Switzer 600, 32px mobile / 48px tablet / 60px desktop                            |
-| Public acquisition display   | Switzer 600 H1 (homepage opening 520 display), 500 H2, 500 card headings; owned by [public pages](docs/design/public.md) |
+| Public acquisition display   | Bricolage Grotesque 600 H1, 500 H2, 500 card headings over Inter text; owned by [public pages](docs/design/public.md) |
 | Section heading              | Switzer 600, 16px                                                                |
 | Body and controls            | Switzer 400–600, 14px                                                            |
 | Secondary metadata           | Switzer 400, 12px                                                                |

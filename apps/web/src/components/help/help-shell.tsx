@@ -5,9 +5,9 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, type ReactNode } from 'react';
 
+import styles from '@/components/help/help.module.css';
 import { PublicShell } from '@/components/public-shell';
-import { HELP_NAV } from '@/lib/help-content';
-import { cn } from '@/lib/utils';
+import { findHelpPage, HELP_GROUPS } from '@/lib/help-content';
 
 interface HelpShellProps {
   children: ReactNode;
@@ -47,7 +47,7 @@ export function HelpShell({ children }: HelpShellProps) {
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(centerActiveGuide);
     if (resizeObserver) {
       resizeObserver.observe(guideNav);
-      for (const guide of guideNav.children) resizeObserver.observe(guide);
+      for (const guide of guideNav.querySelectorAll('a')) resizeObserver.observe(guide);
     }
 
     return () => {
@@ -57,46 +57,48 @@ export function HelpShell({ children }: HelpShellProps) {
     };
   }, [currentPath]);
 
+  const navLink = (href: string, label: string) => {
+    const active =
+      currentPath === href || (href === '/help/support' && currentPath === '/help/contact');
+    return (
+      <Link
+        key={href}
+        href={href}
+        className={styles.navLink}
+        aria-current={active ? 'page' : undefined}
+      >
+        {label}
+      </Link>
+    );
+  };
+
   return (
     <PublicShell footerLabel="The Timeline help" currentSection="help">
-      <div className="mx-auto grid max-w-6xl min-w-0 gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[15rem_1fr]">
-        <aside className="min-w-0 lg:sticky lg:top-20 lg:self-start">
-          <Link
-            href="/app"
-            className="mb-4 inline-flex min-h-11 items-center gap-2 rounded-sm text-sm text-fg-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <ArrowLeft aria-hidden="true" className="size-4" />
-            Back to workspace
-          </Link>
-          <nav
-            ref={guideNavRef}
-            aria-label="Help guides"
-            className="flex w-full max-w-full gap-2 overflow-x-auto border-b border-border pb-3 lg:block lg:space-y-1 lg:overflow-visible lg:border-b-0 lg:pb-0"
-          >
-            {HELP_NAV.map(({ href, label, icon: Icon }) => {
-              const active =
-                currentPath === href ||
-                (href === '/help/support' && currentPath === '/help/contact');
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  className={cn(
-                    'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-sm px-3 text-sm text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:flex',
-                    active && 'bg-surface-2 text-fg',
-                  )}
-                  aria-current={active ? 'page' : undefined}
-                >
-                  <Icon className="size-4" />
-                  <span>{label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-        </aside>
-        <main id="main" className="min-w-0 pb-16">
-          {children}
-        </main>
+      <div className={styles.shell}>
+        <div className={styles.layout}>
+          <aside className={styles.sidebar}>
+            <Link href="/app" className={styles.backLink}>
+              <ArrowLeft aria-hidden="true" className="size-4" />
+              Back to workspace
+            </Link>
+            <nav ref={guideNavRef} aria-label="Help guides" className={styles.nav}>
+              <div className={styles.navGroup}>{navLink('/help', 'Overview')}</div>
+              {HELP_GROUPS.map((group) => (
+                <div key={group.id} className={styles.navGroup}>
+                  <p className={styles.navGroupLabel}>{group.title}</p>
+                  {group.slugs.map((slug) => {
+                    const page = findHelpPage(slug);
+                    return page ? navLink(`/help/${page.slug}`, page.title) : null;
+                  })}
+                </div>
+              ))}
+              <div className={styles.navGroup}>{navLink('/help/support', 'Support')}</div>
+            </nav>
+          </aside>
+          <main id="main" className={styles.main}>
+            {children}
+          </main>
+        </div>
       </div>
     </PublicShell>
   );

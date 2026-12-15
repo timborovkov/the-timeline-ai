@@ -2,22 +2,22 @@ export const TRUST_FLOW_STEPS = [
   {
     index: '01',
     title: 'Evidence arrives',
-    detail: 'Telegram / linked launch group',
+    detail: 'A message, call, file or change from a source you connected.',
   },
   {
     index: '02',
     title: 'Original stays intact',
-    detail: 'Captured source / immutable',
+    detail: 'The captured source is kept as it was received.',
   },
   {
     index: '03',
     title: 'Access is checked',
-    detail: 'Team + event visibility',
+    detail: 'Team and per-event visibility decide what an answer may use.',
   },
   {
     index: '04',
     title: 'Changes stay traceable',
-    detail: 'Applied history and review queue',
+    detail: 'Applied changes show in history. The rest wait for review.',
   },
 ] as const;
 

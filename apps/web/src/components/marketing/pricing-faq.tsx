@@ -1,19 +1,18 @@
+import { Plus } from 'lucide-react';
+
 import { PRICING_FAQS } from '@/components/marketing/pricing-faq-content';
+import page from '@/components/marketing/product-pages.module.css';
 
 export function PricingFaq() {
   return (
-    <div className="divide-y divide-border border-y border-border" data-pricing-faq>
+    <div className={page.faq} data-pricing-faq>
       {PRICING_FAQS.map((faq) => (
-        <details key={faq.question} className="group py-1">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-6 rounded-sm py-5 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden">
+        <details key={faq.question}>
+          <summary>
             {faq.question}
-            <span aria-hidden="true" className="font-mono text-signal group-open:rotate-45">
-              +
-            </span>
+            <Plus aria-hidden="true" size={18} />
           </summary>
-          <p className="max-w-3xl pb-6 text-sm leading-7 text-fg-muted sm:text-base">
-            {faq.answer}
-          </p>
+          <p>{faq.answer}</p>
         </details>
       ))}
     </div>
