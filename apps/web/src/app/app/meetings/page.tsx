@@ -253,7 +253,7 @@ function MeetingSearchControls({
       basePath="/app/meetings"
       preservedParams={tab === 'saved' ? SAVED_TAB_PARAMS : undefined}
     >
-      <div role="search">
+      <search>
         <CollectionToolbar
           activeFilters={[
             ...(query
@@ -330,7 +330,7 @@ function MeetingSearchControls({
             </CollectionToolbar.ClearAll>
           ) : null}
         </CollectionToolbar>
-      </div>
+      </search>
     </DebouncedFilterForm>
   );
 }

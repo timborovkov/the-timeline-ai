@@ -141,7 +141,7 @@ describe('MeetingsPage', () => {
       const html = renderToStaticMarkup(
         await MeetingsPage({ searchParams: Promise.resolve({ tab }) }),
       );
-      expect(html).not.toContain('role="search"');
+      expect(html).not.toContain('<search');
       expect(html).not.toContain('href="#invite-notetaker"');
       expect(html).not.toContain('href="#save-meeting"');
       expect(html).toContain('aria-haspopup="dialog"');
@@ -153,7 +153,7 @@ describe('MeetingsPage', () => {
     const html = renderToStaticMarkup(
       await MeetingsPage({ searchParams: Promise.resolve({ q: 'missing' }) }),
     );
-    expect(html).toContain('role="search"');
+    expect(html).toContain('<search');
     expect(html).toContain('Clear filters');
     expect(html).toContain('No captures match these filters');
   });
@@ -171,7 +171,7 @@ describe('MeetingsPage', () => {
     );
 
     expect(fakes.listMeetings).toHaveBeenCalledWith({ limit: 31, cursor: null });
-    expect(html).toContain('role="search"');
+    expect(html).toContain('<search');
     expect(html).toContain('aria-label="Meeting views"');
     expect(html).toContain('aria-current="page"');
     expect(html).toContain('Search captures');
