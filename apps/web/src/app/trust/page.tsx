@@ -296,19 +296,19 @@ export default function TrustPage() {
                 aria-label="Trust topics"
                 className={cn(kit.panel, kit.panelRaised, kit.heroVisual, styles.topics)}
               >
-              {[
-                ['data-path', 'Data & evidence'],
-                ['ai-retention', 'AI & retention'],
-                ['access-deletion', 'Access & deletion'],
-                ['processors', 'Processors & policies'],
-                ['assurance', 'Assurance'],
-                ['deployment', 'Deployment'],
-              ].map(([id, label]) => (
-                <a key={id} href={`#${id}`}>
-                  {label}
-                  <ArrowRight aria-hidden="true" className="size-4" />
-                </a>
-              ))}
+                {[
+                  ['data-path', 'Data & evidence'],
+                  ['ai-retention', 'AI & retention'],
+                  ['access-deletion', 'Access & deletion'],
+                  ['processors', 'Processors & policies'],
+                  ['assurance', 'Assurance'],
+                  ['deployment', 'Deployment'],
+                ].map(([id, label]) => (
+                  <a key={id} href={`#${id}`}>
+                    {label}
+                    <ArrowRight aria-hidden="true" className="size-4" />
+                  </a>
+                ))}
               </nav>
             </div>
             <dl className={styles.facts}>

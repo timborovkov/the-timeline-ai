@@ -152,10 +152,7 @@ export function HelpGuideDirectory() {
                   <ol className={styles.startCards}>
                     {pages.map((page, index) => (
                       <li key={page.slug}>
-                        <Link
-                          href={`/help/${page.slug}`}
-                          className={cn(kit.card, guideLinkFocus)}
-                        >
+                        <Link href={`/help/${page.slug}`} className={cn(kit.card, guideLinkFocus)}>
                           <span className={styles.startCardTop}>
                             <span className={kit.cardIcon}>
                               <page.icon aria-hidden="true" className="size-[1.125rem]" />

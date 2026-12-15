@@ -42,7 +42,13 @@ const PILOT_RECORD: readonly {
   { state: 'open', label: 'Still to do', value: 'Check the mapping against a test import' },
 ];
 
-function PilotRecord({ stepped = false, rows = PILOT_RECORD }: { stepped?: boolean; rows?: typeof PILOT_RECORD }) {
+function PilotRecord({
+  stepped = false,
+  rows = PILOT_RECORD,
+}: {
+  stepped?: boolean;
+  rows?: typeof PILOT_RECORD;
+}) {
   return (
     <div className={styles.record}>
       <div className={styles.recordHead}>
@@ -194,7 +200,11 @@ export function ContextRace() {
             <span>The question, to your agent</span>
             <strong>“Where does the pilot stand, and what still needs to happen?”</strong>
           </p>
-          <section className={styles.lane} aria-labelledby="race-connectors" data-comparison="connectors">
+          <section
+            className={styles.lane}
+            aria-labelledby="race-connectors"
+            data-comparison="connectors"
+          >
             <span className={styles.laneLabel}>{connectors.label}</span>
             <h3 id="race-connectors" className={styles.laneTitle}>
               {connectors.title}
@@ -218,7 +228,11 @@ export function ContextRace() {
               <Check aria-hidden="true" size={16} /> Then it starts the task.
             </p>
           </section>
-          <section className={styles.lane} aria-labelledby="race-timeline" data-comparison="timeline">
+          <section
+            className={styles.lane}
+            aria-labelledby="race-timeline"
+            data-comparison="timeline"
+          >
             <span className={styles.laneLabel}>{timeline.label}</span>
             <h3 id="race-timeline" className={styles.laneTitle}>
               {timeline.title}
@@ -235,7 +249,11 @@ export function ContextRace() {
               {timeline.steps.map((step, index) => (
                 <li key={step} data-at={index + 1}>
                   <span aria-hidden="true">
-                    {index === 2 ? <FileText size={14} /> : <Logo ariaHidden className="size-3.5" />}
+                    {index === 2 ? (
+                      <FileText size={14} />
+                    ) : (
+                      <Logo ariaHidden className="size-3.5" />
+                    )}
                   </span>
                   {step}
                 </li>
@@ -301,7 +319,12 @@ export const MEMORY_POINTS = [
 export function MemoryVsSearch() {
   return (
     <Figure label="Search results beside the Timeline record of the same work">
-      <StepLoop steps={4} interval={1700} hold={3400} caption="Illustrative example of the same work.">
+      <StepLoop
+        steps={4}
+        interval={1700}
+        hold={3400}
+        caption="Illustrative example of the same work."
+      >
         <div className={styles.versus}>
           <section className={styles.versusSide} data-side="search" aria-labelledby="versus-search">
             <div>
@@ -332,7 +355,11 @@ export function MemoryVsSearch() {
           <span className={styles.versusJoin} aria-hidden="true">
             vs
           </span>
-          <section className={styles.versusSide} data-side="timeline" aria-labelledby="versus-timeline">
+          <section
+            className={styles.versusSide}
+            data-side="timeline"
+            aria-labelledby="versus-timeline"
+          >
             <div>
               <p className={styles.versusLabel}>Timeline</p>
               <h3 id="versus-timeline" className={styles.versusTitle}>

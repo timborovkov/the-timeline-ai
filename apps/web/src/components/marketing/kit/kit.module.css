@@ -458,7 +458,8 @@ a.card:hover .cardMore svg {
 }
 
 .stepLoop[data-step='0'] [data-at],
-.stepLoop[data-step='1'] :is([data-at='2'], [data-at='3'], [data-at='4'], [data-at='5'], [data-at='6']),
+.stepLoop[data-step='1']
+  :is([data-at='2'], [data-at='3'], [data-at='4'], [data-at='5'], [data-at='6']),
 .stepLoop[data-step='2'] :is([data-at='3'], [data-at='4'], [data-at='5'], [data-at='6']),
 .stepLoop[data-step='3'] :is([data-at='4'], [data-at='5'], [data-at='6']),
 .stepLoop[data-step='4'] :is([data-at='5'], [data-at='6']),
@@ -467,7 +468,8 @@ a.card:hover .cardMore svg {
 }
 
 .stepLoop[data-step='0'] [data-rise],
-.stepLoop[data-step='1'] [data-rise]:is([data-at='2'], [data-at='3'], [data-at='4'], [data-at='5'], [data-at='6']),
+.stepLoop[data-step='1']
+  [data-rise]:is([data-at='2'], [data-at='3'], [data-at='4'], [data-at='5'], [data-at='6']),
 .stepLoop[data-step='2'] [data-rise]:is([data-at='3'], [data-at='4'], [data-at='5'], [data-at='6']),
 .stepLoop[data-step='3'] [data-rise]:is([data-at='4'], [data-at='5'], [data-at='6']),
 .stepLoop[data-step='4'] [data-rise]:is([data-at='5'], [data-at='6']),

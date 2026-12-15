@@ -68,7 +68,12 @@ export function PublicSection({
 } & ComponentProps<'section'>) {
   return (
     <section
-      className={cn(styles.section, rule && styles.sectionRule, tint && styles.sectionTint, className)}
+      className={cn(
+        styles.section,
+        rule && styles.sectionRule,
+        tint && styles.sectionTint,
+        className,
+      )}
       {...rest}
     >
       <MarketingContainer className={reveal ? styles.reveal : undefined}>

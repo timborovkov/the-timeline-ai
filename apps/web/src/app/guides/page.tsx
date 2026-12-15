@@ -118,9 +118,7 @@ export default function GuidesPage() {
                           <strong>{group.title}</strong>
                           <span>{group.lede}</span>
                         </span>
-                        <span className={kit.mono}>
-                          {guidesIn(group.slugs).length} guides
-                        </span>
+                        <span className={kit.mono}>{guidesIn(group.slugs).length} guides</span>
                       </a>
                     </li>
                   ))}
