@@ -14,6 +14,7 @@ import {
   gt,
   inArray,
   isNotNull,
+  isNull,
   lt,
   lte,
   not,
@@ -103,6 +104,26 @@ export async function clearTimelineMomentHeadlineRequest(
         eq(timelineMoments.teamId, request.teamId),
         eq(timelineMoments.id, request.momentId),
         lte(timelineMoments.headlineRequestedAt, request.requestedAt),
+      ),
+    );
+}
+
+/**
+ * Puts back a request whose job billing refused, so the headline waits for
+ * usage to return instead of being lost. A newer request is left as it is.
+ */
+export async function restoreTimelineMomentHeadlineRequest(
+  db: Db,
+  request: DueTimelineMomentHeadline,
+): Promise<void> {
+  await db
+    .update(timelineMoments)
+    .set({ headlineRequestedAt: request.requestedAt })
+    .where(
+      and(
+        eq(timelineMoments.teamId, request.teamId),
+        eq(timelineMoments.id, request.momentId),
+        isNull(timelineMoments.headlineRequestedAt),
       ),
     );
 }

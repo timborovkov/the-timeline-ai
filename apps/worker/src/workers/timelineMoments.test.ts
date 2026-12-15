@@ -1,5 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { type Db, rawEvents, timelineMoments } from '@timeline/db';
+import { BillingAdmissionError, createCostBearingPauseReader } from '@timeline/shared/billing';
 import { expect } from '@timeline/test-support';
 import { afterAll, beforeAll, describe, it } from 'bun:test';
 import { asc, eq } from 'drizzle-orm';
@@ -9,6 +10,7 @@ import { backfillTeamTimelineMoments } from '#src/scripts/backfill-timeline-mome
 import { applyDbMigrations } from '#src/test/pglite.js';
 import {
   drainTimelineMoments,
+  runTimelineMomentHeadline,
   type TimelineMomentsWorkerDeps,
 } from '#src/workers/timelineMoments.js';
 
@@ -153,6 +155,43 @@ describe('timeline moments worker', () => {
     );
     expect((await drainTimelineMoments({ db, enqueueHeadline })).headlines).toBe(1);
     expect(jobs).toEqual([chat?.id ?? '']);
+  });
+
+  it('puts a refused headline request back and leaves it waiting', async () => {
+    const [chat] = await db
+      .select({ id: timelineMoments.id })
+      .from(timelineMoments)
+      .where(eq(timelineMoments.kind, 'conversation'));
+    const requestedAt = new Date(Date.now() - 11 * 60_000);
+    await db
+      .update(timelineMoments)
+      .set({ headlineRequestedAt: requestedAt })
+      .where(eq(timelineMoments.id, chat?.id ?? ''));
+    // Usage still reads as available when the drain queues the job.
+    const usage = createCostBearingPauseReader(db, { maxAgeMs: 60_000 });
+    const jobs: { teamId: string; momentId: string; requestedAt?: string }[] = [];
+    const enqueueHeadline: NonNullable<TimelineMomentsWorkerDeps['enqueueHeadline']> = (data) => {
+      jobs.push(data);
+      return Promise.resolve({ enqueued: true, jobId: data.momentId });
+    };
+    expect((await drainTimelineMoments({ db, enqueueHeadline, usage })).headlines).toBe(1);
+    const [job] = jobs;
+    if (!job) throw new Error('expected a headline job');
+
+    // The allowance runs out before the job reaches the model.
+    const generateHeadline: NonNullable<TimelineMomentsWorkerDeps['generateHeadline']> = () =>
+      Promise.reject(new BillingAdmissionError('free_allowance_reached'));
+    await expect(runTimelineMomentHeadline({ db, usage, generateHeadline }, job)).rejects.toThrow(
+      'free_allowance_reached',
+    );
+    const [restored] = await db
+      .select({ requestedAt: timelineMoments.headlineRequestedAt })
+      .from(timelineMoments)
+      .where(eq(timelineMoments.id, chat?.id ?? ''));
+    expect(restored?.requestedAt?.getTime()).toBe(requestedAt.getTime());
+
+    expect((await drainTimelineMoments({ db, enqueueHeadline, usage })).headlines).toBe(0);
+    expect(jobs).toHaveLength(1);
   });
 
   it('backfills to the same moments with or without a reset', async () => {

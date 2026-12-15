@@ -65,6 +65,7 @@ await vi.mock(
     createCostBearingPauseReader: () => ({
       isPaused: () => Promise.resolve(false),
       pausedTeamIds: () => [],
+      markPaused: () => undefined,
     }),
   }),
   () => import('@timeline/shared/billing'),
@@ -166,6 +167,7 @@ describe('reconcileOrphanedJobs', () => {
           return Promise.resolve(teamId === 'team-paused');
         },
         pausedTeamIds: () => [...paused],
+        markPaused: (teamId) => paused.add(teamId),
       },
     });
 

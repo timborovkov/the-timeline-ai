@@ -2,6 +2,7 @@ import type { Db } from '@timeline/db';
 import { queue } from '@timeline/shared';
 import {
   createCostBearingPauseReader,
+  isExpectedBillingAdmissionFailure,
   readSweepPageWithUsage,
   type CostBearingPauseReader,
 } from '@timeline/shared/billing';
@@ -10,6 +11,7 @@ import {
   clearTimelineMomentHeadlineRequest,
   generateTimelineMomentHeadline,
   listDueTimelineMomentHeadlines,
+  restoreTimelineMomentHeadlineRequest,
 } from '@timeline/shared/timeline-moments/headlines';
 import {
   listTeamsWithPendingTimelineMoments,
@@ -31,6 +33,37 @@ export interface TimelineMomentsWorkerDeps {
   enqueueHeadline?: typeof queue.enqueueTimelineMomentHeadlineJob;
   /** Kept across ticks by the worker so billing is not read on every drain. */
   usage?: CostBearingPauseReader;
+  generateHeadline?: typeof generateTimelineMomentHeadline;
+}
+
+/**
+ * The drain cleared this request when it queued the job. A refusal for spent
+ * usage puts it back and marks the workspace paused, so the next drain leaves
+ * it waiting instead of queueing it again.
+ */
+export async function runTimelineMomentHeadline(
+  deps: TimelineMomentsWorkerDeps,
+  data: { teamId: string; momentId: string; requestedAt?: string },
+) {
+  const generate = deps.generateHeadline ?? generateTimelineMomentHeadline;
+  const requestedAt = data.requestedAt ? new Date(data.requestedAt) : undefined;
+  try {
+    return await generate(deps.db, {
+      teamId: data.teamId,
+      momentId: data.momentId,
+      ...(requestedAt ? { requestedAt } : {}),
+    });
+  } catch (err) {
+    if (isExpectedBillingAdmissionFailure(err)) {
+      await restoreTimelineMomentHeadlineRequest(deps.db, {
+        teamId: data.teamId,
+        momentId: data.momentId,
+        requestedAt: requestedAt ?? new Date(),
+      });
+      deps.usage?.markPaused(data.teamId);
+    }
+    throw err;
+  }
 }
 
 export async function drainTimelineMoments(deps: TimelineMomentsWorkerDeps) {
@@ -99,10 +132,6 @@ export function startTimelineMomentsWorker(
     process: (job) =>
       job.data.type === 'drain'
         ? drainTimelineMoments(deps)
-        : generateTimelineMomentHeadline(deps.db, {
-            teamId: job.data.teamId,
-            momentId: job.data.momentId,
-            ...(job.data.requestedAt ? { requestedAt: new Date(job.data.requestedAt) } : {}),
-          }),
+        : runTimelineMomentHeadline(deps, job.data),
   });
 }

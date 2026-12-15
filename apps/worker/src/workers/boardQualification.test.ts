@@ -77,7 +77,11 @@ it('keeps ordinary qualification failures retryable on their request version', a
 it('leaves a request waiting while its workspace has AI usage paused', async () => {
   startBoardQualificationWorker({
     db: {} as never,
-    usage: { isPaused: () => Promise.resolve(true), pausedTeamIds: () => ['team'] },
+    usage: {
+      isPaused: () => Promise.resolve(true),
+      pausedTeamIds: () => ['team'],
+      markPaused: () => undefined,
+    },
   });
   await processor();
   expect(billing).not.toHaveBeenCalled();

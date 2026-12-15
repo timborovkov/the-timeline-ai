@@ -113,6 +113,8 @@ export interface CostBearingPauseReader {
   isPaused(teamId: string): Promise<boolean>;
   /** Workspaces already read as paused, for excluding their rows from a sweep's next page. */
   pausedTeamIds(): string[];
+  /** Records a pause the caller learned from a refused job, ahead of the next billing read. */
+  markPaused(teamId: string): void;
 }
 
 /**
@@ -144,6 +146,9 @@ export function createCostBearingPauseReader(
     },
     pausedTeamIds() {
       return [...known].filter(([, entry]) => entry.paused && fresh(entry)).map(([id]) => id);
+    },
+    markPaused(teamId) {
+      known.set(teamId, { paused: true, readAt: now() });
     },
   };
 }
