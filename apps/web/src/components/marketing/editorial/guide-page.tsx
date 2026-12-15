@@ -9,14 +9,15 @@ import { GuideClosingSections } from '@/components/marketing/editorial/guide-clo
 import { GuideComparison } from '@/components/marketing/editorial/guide-comparison';
 import { GuideExampleTable, GuideFieldCards } from '@/components/marketing/editorial/guide-example';
 import { GuideMethodSections } from '@/components/marketing/editorial/guide-method-sections';
-import { guideSourceLogo } from '@/components/marketing/editorial/guide-sources';
+import { guideSourceLogo } from '@/components/marketing/editorial/guide-source-logo';
 import type { EditorialGuide } from '@/components/marketing/editorial/guide-types';
 import { ProvenanceDiagram } from '@/components/marketing/editorial/provenance-diagram';
 import { TelegramGroupIllustration } from '@/components/marketing/editorial/telegram-group-illustration';
 import { findConnectorByName } from '@/components/marketing/integrations/connector-content';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
 import { MemoryVsSearch } from '@/components/marketing/kit/explainers';
-import { ArrowLink, kit, PublicSection } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { ArrowLink, PublicSection } from '@/components/marketing/kit/page-hero';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingScreenshotBlock } from '@/components/marketing/product-screenshot';
 import { StartFreeLink } from '@/components/marketing/start-free-cta';

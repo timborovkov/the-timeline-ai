@@ -11,7 +11,8 @@ import styles from '@/components/marketing/editorial/editorial.module.css';
 import { GuideSourceLogos } from '@/components/marketing/editorial/guide-sources';
 import type { EditorialGuide } from '@/components/marketing/editorial/guide-types';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
-import { kit, PublicSection } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PublicSection } from '@/components/marketing/kit/page-hero';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { cn } from '@/lib/utils';
 

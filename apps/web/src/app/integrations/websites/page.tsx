@@ -8,7 +8,8 @@ import {
   IntegrationFaqList,
   IntegrationHero,
 } from '@/components/marketing/integrations/integration-page-parts';
-import { kit, PublicSection } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PublicSection } from '@/components/marketing/kit/page-hero';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { PublicShell } from '@/components/public-shell';
 import { metadataForPublicDocument } from '@/lib/public-site/metadata';

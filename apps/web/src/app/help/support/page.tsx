@@ -14,7 +14,7 @@ import { Suspense, type ReactNode } from 'react';
 import styles from '@/components/help/help.module.css';
 import { SupportForm } from '@/components/help/support-form';
 import { SupportRequestForm } from '@/components/help/support-request-form';
-import { kit } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
 import { SupportMailto } from '@/components/support-email-provider';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { metadataForPublicDocument } from '@/lib/public-site/metadata';

@@ -6,7 +6,8 @@ import layout from './enterprise.module.css';
 
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { EnterpriseEnquiryForm } from '@/components/marketing/enterprise-enquiry-form';
-import { kit, PageHero, PublicSection } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PageHero, PublicSection } from '@/components/marketing/kit/page-hero';
 import { SupportMailto } from '@/components/support-email-provider';
 import {
   ENTERPRISE_RESPONSE_EXPECTATION,

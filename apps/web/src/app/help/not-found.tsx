@@ -2,7 +2,8 @@ import { Compass } from 'lucide-react';
 import Link from 'next/link';
 
 import styles from '@/components/help/help.module.css';
-import { ArrowLink, kit } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { ArrowLink } from '@/components/marketing/kit/page-hero';
 import { cn } from '@/lib/utils';
 
 export default function HelpNotFound() {

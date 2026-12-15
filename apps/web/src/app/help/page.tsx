@@ -4,7 +4,7 @@ import Link from 'next/link';
 
 import { HelpGuideDirectory } from '@/components/help/help-guide-directory';
 import styles from '@/components/help/help.module.css';
-import { kit } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { SupportMailto } from '@/components/support-email-provider';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';

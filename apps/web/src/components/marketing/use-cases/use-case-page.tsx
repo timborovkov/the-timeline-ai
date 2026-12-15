@@ -3,7 +3,8 @@ import Link from 'next/link';
 
 import { EditorialBreadcrumb } from '@/components/marketing/editorial/editorial-breadcrumb';
 import { EditorialMoreLink } from '@/components/marketing/editorial-more-link';
-import { kit, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
@@ -24,41 +25,7 @@ import { cn } from '@/lib/utils';
 
 export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
   const related = useCase.relatedRoutes.map(findUseCaseByRoute);
-  const features = (useCase.featureRoutes ?? []).map(findUseCaseByRoute);
   const afterSubhead = useCase.screenshots.filter((shot) => shot.placement === 'after-subhead');
-  const afterHowItWorks = useCase.screenshots.filter(
-    (shot) => shot.placement === 'after-how-it-works',
-  );
-  const notes = [
-    { title: 'What it needs', body: useCase.needs },
-    { title: 'Who it’s for', body: useCase.whoItsFor },
-    { title: 'What to know', body: useCase.boundary },
-  ].filter((note): note is { title: string; body: string } => Boolean(note.body));
-  const blocks = useCase.blocks ?? [];
-
-  const example = (
-    <figure className={styles.example} aria-label={useCase.example.label}>
-      <div className={styles.exampleHead}>
-        <span>{useCase.example.label}</span>
-        <span>Illustrative</span>
-      </div>
-      <div className={styles.exampleBody}>
-        {useCase.example.title ? (
-          <p className={kit.bubbleQuestion}>{useCase.example.title}</p>
-        ) : null}
-        <ol className={styles.exampleSteps}>
-          {useCase.example.lines.map((line, index) => (
-            <li key={line}>
-              <span className={kit.mono} aria-hidden="true">
-                {String(index + 1).padStart(2, '0')}
-              </span>
-              <span>{line}</span>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </figure>
-  );
 
   return (
     <main id="main" tabIndex={-1} data-use-case-route={useCase.route}>
@@ -117,7 +84,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
                 </ol>
               ) : null}
             </div>
-            {example}
+            <UseCaseExample useCase={useCase} />
           </div>
         </PublicSection>
 
@@ -141,48 +108,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
           </div>
         </PublicSection>
 
-        {blocks.length > 0 || notes.length > 0 || afterHowItWorks.length > 0 ? (
-          <PublicSection aria-labelledby="put-it-to-work-title">
-            <SectionHeading id="put-it-to-work-title" title="Put it to work." />
-            {blocks.length > 0 ? (
-              <ul className={cn(kit.cards, blocks.length === 1 && styles.singleCard)}>
-                {blocks.map((block, index) => (
-                  <li key={block.title} className={kit.card}>
-                    <span className={cn(kit.cardIcon, styles.number)} aria-hidden="true">
-                      {String(index + 1).padStart(2, '0')}
-                    </span>
-                    <h3 className={kit.cardTitle}>{block.title}</h3>
-                    <p className={kit.cardBody}>{block.body}</p>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {afterHowItWorks.length > 0 ? (
-              <div className={styles.shots}>
-                {afterHowItWorks.map((shot) => (
-                  <MarketingProductScreenshot
-                    key={shot.file}
-                    file={shot.file}
-                    alt={shot.alt}
-                    caption={shot.caption}
-                    reshoot={shot.reshoot}
-                    callouts={shot.callouts}
-                  />
-                ))}
-              </div>
-            ) : null}
-            {notes.length > 0 ? (
-              <dl className={styles.notes}>
-                {notes.map((note) => (
-                  <div key={note.title}>
-                    <dt>{note.title}</dt>
-                    <dd>{note.body}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : null}
-          </PublicSection>
-        ) : null}
+        <UseCasePutToWork useCase={useCase} />
 
         <PublicSection aria-labelledby="faq-title">
           <div className={styles.faq}>
@@ -204,30 +130,7 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
           </div>
         </PublicSection>
 
-        {features.length > 0 ? (
-          <PublicSection aria-labelledby="features-title" tint>
-            <SectionHeading id="features-title" title="The features behind it." />
-            <ul className={kit.cards}>
-              {features.map((item) => {
-                const Icon = USE_CASE_ICONS[item.slug];
-                return (
-                  <li key={item.route} className={styles.cardItem}>
-                    <Link href={item.route} className={cn(kit.card, styles.featureCard)}>
-                      <span className={kit.cardIcon} aria-hidden="true">
-                        <Icon size={18} />
-                      </span>
-                      <h3 className={kit.cardTitle}>{item.cardTitle}</h3>
-                      <p className={kit.cardBody}>{item.cardBody}</p>
-                      <span className={kit.cardMore}>
-                        Read the use case <ArrowRight aria-hidden="true" size={16} />
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </PublicSection>
-        ) : null}
+        <UseCaseFeatures useCase={useCase} />
 
         <PublicSection aria-labelledby="related-title">
           <SectionHeading
@@ -253,5 +156,118 @@ export function UseCasePage({ useCase }: { useCase: UseCaseContent }) {
         />
       </article>
     </main>
+  );
+}
+
+function UseCaseExample({ useCase }: { useCase: UseCaseContent }) {
+  return (
+    <figure className={styles.example} aria-label={useCase.example.label}>
+      <div className={styles.exampleHead}>
+        <span>{useCase.example.label}</span>
+        <span>Illustrative</span>
+      </div>
+      <div className={styles.exampleBody}>
+        {useCase.example.title ? (
+          <p className={kit.bubbleQuestion}>{useCase.example.title}</p>
+        ) : null}
+        <ol className={styles.exampleSteps}>
+          {useCase.example.lines.map((line, index) => (
+            <li key={line}>
+              <span className={kit.mono} aria-hidden="true">
+                {String(index + 1).padStart(2, '0')}
+              </span>
+              <span>{line}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </figure>
+  );
+}
+
+function UseCasePutToWork({ useCase }: { useCase: UseCaseContent }) {
+  const afterHowItWorks = useCase.screenshots.filter(
+    (shot) => shot.placement === 'after-how-it-works',
+  );
+  const notes = [
+    { title: 'What it needs', body: useCase.needs },
+    { title: 'Who it’s for', body: useCase.whoItsFor },
+    { title: 'What to know', body: useCase.boundary },
+  ].filter((note): note is { title: string; body: string } => Boolean(note.body));
+  const blocks = useCase.blocks ?? [];
+
+  if (blocks.length === 0 && notes.length === 0 && afterHowItWorks.length === 0) return null;
+
+  return (
+    <PublicSection aria-labelledby="put-it-to-work-title">
+      <SectionHeading id="put-it-to-work-title" title="Put it to work." />
+      {blocks.length > 0 ? (
+        <ul className={cn(kit.cards, blocks.length === 1 && styles.singleCard)}>
+          {blocks.map((block, index) => (
+            <li key={block.title} className={kit.card}>
+              <span className={cn(kit.cardIcon, styles.number)} aria-hidden="true">
+                {String(index + 1).padStart(2, '0')}
+              </span>
+              <h3 className={kit.cardTitle}>{block.title}</h3>
+              <p className={kit.cardBody}>{block.body}</p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {afterHowItWorks.length > 0 ? (
+        <div className={styles.shots}>
+          {afterHowItWorks.map((shot) => (
+            <MarketingProductScreenshot
+              key={shot.file}
+              file={shot.file}
+              alt={shot.alt}
+              caption={shot.caption}
+              reshoot={shot.reshoot}
+              callouts={shot.callouts}
+            />
+          ))}
+        </div>
+      ) : null}
+      {notes.length > 0 ? (
+        <dl className={styles.notes}>
+          {notes.map((note) => (
+            <div key={note.title}>
+              <dt>{note.title}</dt>
+              <dd>{note.body}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+    </PublicSection>
+  );
+}
+
+function UseCaseFeatures({ useCase }: { useCase: UseCaseContent }) {
+  const features = (useCase.featureRoutes ?? []).map(findUseCaseByRoute);
+  if (features.length === 0) return null;
+
+  return (
+    <PublicSection aria-labelledby="features-title" tint>
+      <SectionHeading id="features-title" title="The features behind it." />
+      <ul className={kit.cards}>
+        {features.map((item) => {
+          const Icon = USE_CASE_ICONS[item.slug];
+          return (
+            <li key={item.route} className={styles.cardItem}>
+              <Link href={item.route} className={cn(kit.card, styles.featureCard)}>
+                <span className={kit.cardIcon} aria-hidden="true">
+                  <Icon size={18} />
+                </span>
+                <h3 className={kit.cardTitle}>{item.cardTitle}</h3>
+                <p className={kit.cardBody}>{item.cardBody}</p>
+                <span className={kit.cardMore}>
+                  Read the use case <ArrowRight aria-hidden="true" size={16} />
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </PublicSection>
   );
 }

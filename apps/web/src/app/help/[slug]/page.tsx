@@ -6,7 +6,7 @@ import { notFound } from 'next/navigation';
 import { AgentInstallGuide } from '@/components/help/agent-install-guide';
 import { HelpAppLink } from '@/components/help/app-link';
 import styles from '@/components/help/help.module.css';
-import { kit } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { SupportMailto } from '@/components/support-email-provider';
 import { Button } from '@/components/ui/button';

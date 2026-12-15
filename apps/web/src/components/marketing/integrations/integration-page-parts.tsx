@@ -3,7 +3,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import styles from '@/components/marketing/integrations/integration-detail.module.css';
-import { kit } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { cn } from '@/lib/utils';
 

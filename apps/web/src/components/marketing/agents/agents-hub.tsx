@@ -7,9 +7,9 @@ import { AGENTS_HUB } from '@/components/marketing/agents/content';
 import { AGENTS_HUB_DOCUMENT } from '@/components/marketing/agents/public-documents';
 import { ClaudeMcpExample } from '@/components/marketing/claude-mcp-example';
 import { ContextRace } from '@/components/marketing/kit/explainers';
+import kit from '@/components/marketing/kit/kit.module.css';
 import {
   ArrowLink,
-  kit,
   PageHero,
   PublicSection,
   SectionHeading,

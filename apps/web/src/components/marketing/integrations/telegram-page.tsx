@@ -6,7 +6,8 @@ import { TELEGRAM_PUBLIC_DOCUMENT } from '@/components/marketing/integrations/co
 import styles from '@/components/marketing/integrations/integration-detail.module.css';
 import { IntegrationHero } from '@/components/marketing/integrations/integration-page-parts';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
-import { kit, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';

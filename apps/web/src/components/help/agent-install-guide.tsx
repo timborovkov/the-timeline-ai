@@ -6,7 +6,7 @@ import { CopyButton } from '@/components/copy-button';
 import { HelpAppLink } from '@/components/help/app-link';
 import styles from '@/components/help/help.module.css';
 import { AgentSetupCard } from '@/components/marketing/agents/agent-setup-card';
-import { kit } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
 import { Button } from '@/components/ui/button';
 import {
   TIMELINE_AGENT_ACCESS_FAQS,

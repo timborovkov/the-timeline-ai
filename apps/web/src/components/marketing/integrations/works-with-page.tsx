@@ -14,7 +14,8 @@ import {
   WorksWithGuidance,
   WorksWithSetup,
 } from '@/components/marketing/integrations/works-with-sections';
-import { kit, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { ProviderLogo } from '@/components/provider-logo';

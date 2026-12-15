@@ -7,7 +7,8 @@ import {
   COMPARE_PAGES,
 } from '@/components/marketing/compare/content';
 import styles from '@/components/marketing/editorial/editorial.module.css';
-import { kit, PageHero, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PageHero, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';

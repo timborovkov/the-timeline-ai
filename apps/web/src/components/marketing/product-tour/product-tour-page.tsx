@@ -1,6 +1,7 @@
 import { ArrowDown } from 'lucide-react';
 
-import { kit, PageHero, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PageHero, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
 import page from '@/components/marketing/product-pages.module.css';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
 import { PRODUCT_TOUR } from '@/components/marketing/product-tour/content';

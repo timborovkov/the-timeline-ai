@@ -1,7 +1,8 @@
 import { ArrowRight, Link2 } from 'lucide-react';
 import Link from 'next/link';
 
-import { kit, PageHero, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PageHero, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
 import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import {

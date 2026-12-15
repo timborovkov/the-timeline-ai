@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 import styles from './trust.module.css';
 
-import { kit } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
 import { MarketingDisclosure } from '@/components/marketing/marketing-disclosure';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';

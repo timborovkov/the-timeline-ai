@@ -1,4 +1,4 @@
-import { kit } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
 
 export function EditorialSectionHeading({ title, intro }: { title: string; intro?: string }) {
   return (

@@ -4,7 +4,8 @@ import type {
   EditorialExampleTable,
   EditorialFieldGuide,
 } from '@/components/marketing/editorial/guide-types';
-import { kit, PublicSection } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PublicSection } from '@/components/marketing/kit/page-hero';
 
 export function GuideFieldCards({ fields }: { fields: EditorialFieldGuide }) {
   return (

@@ -17,7 +17,8 @@ import {
   WORKS_WITH_TOOLS,
   type WorksWithTool,
 } from '@/components/marketing/integrations/works-with-content';
-import { kit, PageHero, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PageHero, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
 import { StepLoop } from '@/components/marketing/kit/step-loop';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';

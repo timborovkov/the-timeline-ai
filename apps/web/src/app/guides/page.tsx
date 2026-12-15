@@ -14,12 +14,8 @@ import {
   buildGuidesStructuredData,
   createGuidesMetadata,
 } from '@/components/marketing/editorial/metadata';
-import {
-  ArrowLink,
-  kit,
-  PublicSection,
-  SectionHeading,
-} from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { ArrowLink, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';

@@ -127,5 +127,3 @@ export function ArrowLink({
     </Link>
   );
 }
-
-export { styles as kit };

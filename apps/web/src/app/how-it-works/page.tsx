@@ -17,9 +17,9 @@ import {
 import { FEATURE_GROUPS } from '@/components/marketing/features-content';
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
 import { MemoryVsSearch } from '@/components/marketing/kit/explainers';
+import kit from '@/components/marketing/kit/kit.module.css';
 import {
   ArrowLink,
-  kit,
   PageHero,
   PublicSection,
   SectionHeading,

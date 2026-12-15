@@ -2,7 +2,8 @@ import Link from 'next/link';
 
 import styles from '@/components/marketing/integrations/integration-detail.module.css';
 import type { WorksWithTool } from '@/components/marketing/integrations/works-with-content';
-import { kit, PublicSection } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PublicSection } from '@/components/marketing/kit/page-hero';
 import { cn } from '@/lib/utils';
 
 interface WorksWithGuidanceProps {

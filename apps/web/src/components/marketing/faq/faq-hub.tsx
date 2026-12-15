@@ -2,7 +2,8 @@ import Link from 'next/link';
 
 import styles from '@/components/marketing/editorial/editorial.module.css';
 import { FAQ_GROUPS, FAQ_HUB } from '@/components/marketing/faq/content';
-import { ArrowLink, kit, PageHero, PublicSection } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { ArrowLink, PageHero, PublicSection } from '@/components/marketing/kit/page-hero';
 import { MarketingCtaBand } from '@/components/marketing/start-free-cta';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { PublicShell } from '@/components/public-shell';

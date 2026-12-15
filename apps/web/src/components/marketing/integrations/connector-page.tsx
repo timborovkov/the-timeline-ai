@@ -13,7 +13,8 @@ import {
   IntegrationHero,
 } from '@/components/marketing/integrations/integration-page-parts';
 import { WorksWithGuidance } from '@/components/marketing/integrations/works-with-sections';
-import { kit, PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
+import kit from '@/components/marketing/kit/kit.module.css';
+import { PublicSection, SectionHeading } from '@/components/marketing/kit/page-hero';
 import { MarketingDisclosure } from '@/components/marketing/marketing-disclosure';
 import { MarketingContainer } from '@/components/marketing/marketing-layout';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
