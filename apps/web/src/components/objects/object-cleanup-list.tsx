@@ -395,6 +395,8 @@ type ObjectEditableValue = PinnableObjectRow[ObjectEditableKey];
 interface ObjectFieldOverlay {
   value: ObjectEditableValue;
   pendingValues: ObjectEditableValue[];
+  /** When this view made the edit, shown as the row age until server rows catch up. */
+  editedAt: Date;
 }
 
 function objectFieldLabel(key: ObjectEditableKey): string {
@@ -410,6 +412,55 @@ function sameObjectFieldValue(left: ObjectEditableValue, right: ObjectEditableVa
     );
   }
   return left === right;
+}
+
+type ObjectFieldOverlays = Partial<Record<ObjectEditableKey, ObjectFieldOverlay>>;
+
+function effectiveObjectField(
+  object: PinnableObjectRow,
+  overlay: ObjectFieldOverlay | undefined,
+  key: ObjectEditableKey,
+): ObjectEditableValue {
+  const serverValue = object[key];
+  if (!overlay || sameObjectFieldValue(serverValue, overlay.value)) return serverValue;
+  return overlay.pendingValues.some((value) => sameObjectFieldValue(serverValue, value))
+    ? overlay.value
+    : serverValue;
+}
+
+/** The edit time of an overlay that is still shown in place of the server value. */
+function shownOverlayEditTime(
+  object: PinnableObjectRow,
+  overlay: ObjectFieldOverlay | undefined,
+  key: ObjectEditableKey,
+): Date | null {
+  if (!overlay) return null;
+  return sameObjectFieldValue(effectiveObjectField(object, overlay, key), object[key])
+    ? null
+    : overlay.editedAt;
+}
+
+function latestShownEditTime(
+  object: PinnableObjectRow,
+  overlays: ObjectFieldOverlays,
+): Date | null {
+  let latest: Date | null = null;
+  for (const key of ['status', 'priority', 'dueAt'] as const) {
+    const at = shownOverlayEditTime(object, overlays[key], key);
+    if (at && (!latest || at > latest)) latest = at;
+  }
+  return latest;
+}
+
+/** Row age times, preferring this view's pending edits until server rows catch up. */
+function rowAgeTimes(
+  object: PinnableObjectRow,
+  overlays: ObjectFieldOverlays,
+): Pick<PinnableObjectRow, 'updatedAt' | 'completedAt'> {
+  return {
+    updatedAt: latestShownEditTime(object, overlays) ?? object.updatedAt,
+    completedAt: shownOverlayEditTime(object, overlays.status, 'status') ?? object.completedAt,
+  };
 }
 
 function ObjectCollectionItem({
@@ -430,21 +481,15 @@ function ObjectCollectionItem({
   onToggle: () => void;
 }) {
   const router = useRouter();
-  const [overlays, setOverlays] = useState<Partial<Record<ObjectEditableKey, ObjectFieldOverlay>>>(
-    {},
-  );
+  const [overlays, setOverlays] = useState<ObjectFieldOverlays>({});
   const [saving, setSaving] = useState<ObjectEditableKey | null>(null);
 
   function effectiveValue(key: ObjectEditableKey): ObjectEditableValue {
-    const overlay = overlays[key];
-    const serverValue = object[key];
-    if (!overlay || sameObjectFieldValue(serverValue, overlay.value)) return serverValue;
-    return overlay.pendingValues.some((value) => sameObjectFieldValue(serverValue, value))
-      ? overlay.value
-      : serverValue;
+    return effectiveObjectField(object, overlays[key], key);
   }
 
   const status = displayStatusForType(object.type, String(effectiveValue('status')));
+  const age = rowAgeTimes(object, overlays);
   const priority = effectiveValue('priority') as number | null;
   const dueAt = effectiveValue('dueAt') as Date | null;
 
@@ -457,6 +502,7 @@ function ObjectCollectionItem({
       ...existing,
       [key]: {
         value,
+        editedAt: new Date(),
         pendingValues: [
           ...(previous?.pendingValues ?? []),
           current,
@@ -483,7 +529,7 @@ function ObjectCollectionItem({
         run: async () => {
           setOverlays((existing) => ({
             ...existing,
-            [key]: { value: current, pendingValues: [] },
+            [key]: { value: current, pendingValues: [], editedAt: new Date() },
           }));
           const result = await updateObjectAction({
             id: object.id,
@@ -631,11 +677,7 @@ function ObjectCollectionItem({
                 </EditableMetadata.Editor>
               </EditableMetadata>
             ) : null}
-            <ObjectRowAge
-              status={status}
-              updatedAt={object.updatedAt}
-              completedAt={object.completedAt}
-            />
+            <ObjectRowAge status={status} updatedAt={age.updatedAt} completedAt={age.completedAt} />
           </>
         </CollectionRow.Metadata>
         <CollectionRow.Actions>

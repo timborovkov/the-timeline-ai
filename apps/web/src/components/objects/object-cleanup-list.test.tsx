@@ -497,4 +497,32 @@ describe('ObjectCleanupList', () => {
     const shown = new Date(document.querySelector('time')?.dateTime ?? 0).getTime();
     expect(Date.now() - shown).toBeLessThan(60_000);
   });
+
+  it('shows a change made elsewhere at its recorded time when refreshed rows arrive', () => {
+    const changedAt = new Date('2026-06-03T10:00:00.000Z');
+    const { rerender } = render(
+      <ObjectCleanupList
+        rows={[object({ id: 'task-1', canonicalName: 'Draft launch notes', status: 'todo' })]}
+        typeLabels={{ task: 'Task' }}
+      />,
+    );
+
+    rerender(
+      <ObjectCleanupList
+        rows={[
+          object({
+            id: 'task-1',
+            canonicalName: 'Draft launch notes',
+            status: 'doing',
+            updatedAt: changedAt,
+          }),
+        ]}
+        typeLabels={{ task: 'Task' }}
+      />,
+    );
+
+    const time = document.querySelector('time');
+    expect(time?.textContent).toStartWith('Updated ');
+    expect(time?.dateTime).toBe(changedAt.toISOString());
+  });
 });
