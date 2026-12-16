@@ -1,10 +1,15 @@
-import { FREE_STORAGE_GB } from '@timeline/shared/billing/catalog';
+import { FREE_STORAGE_GB, usdCentsFromEurCents } from '@timeline/shared/billing/catalog';
 import type { PlanCapacityUsageRow } from '@timeline/shared/billing/status';
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { BillingUsageSummary } from '@/components/billing/billing-usage-summary';
+import { formatDisplayCurrency } from '@/lib/regional-format';
+
+function usdFromEur(cents: number): string {
+  return formatDisplayCurrency(usdCentsFromEurCents(cents), 'USD', 'en-US', true);
+}
 
 const capacityUsage: PlanCapacityUsageRow[] = [
   { kind: 'agent_turns', label: 'Ask turns', used: 12, limit: 100 },
@@ -44,10 +49,10 @@ describe('BillingUsageSummary', () => {
     expect(html).toContain('data-billing-extra-members');
     expect(html).toContain('Extra members');
     expect(html).toContain('2 included');
-    expect(html).toContain('€5 each');
-    expect(html).toContain('€0.19');
+    expect(html).toContain(`${usdFromEur(500)} each`);
+    expect(html).toContain(usdFromEur(19));
     expect(html).toContain('AI');
-    expect(html).toContain('€0.12');
+    expect(html).toContain(usdFromEur(12));
     expect(html).not.toContain('Member-days');
     expect(html).not.toContain('extra member-day');
     expect(html).not.toContain('When charges are live');
@@ -73,7 +78,7 @@ it('keeps comped usage visible without presenting tracked spend as a charge', ()
     />,
   );
   expect(html).toContain('without Polar charges');
-  expect(html.match(/€6/g)).toHaveLength(1);
+  expect(html.match(new RegExp(usdFromEur(600).replaceAll('$', '\\$'), 'g'))).toHaveLength(1);
 });
 
 it('preserves accrued paid charges after a downgrade to Free', () => {
@@ -84,7 +89,7 @@ it('preserves accrued paid charges after a downgrade to Free', () => {
       capacityUsage={[]}
     />,
   );
-  expect(html).toContain('>€5</span>');
+  expect(html).toContain(`>${usdFromEur(500)}</span>`);
 });
 
 it('formats sub-gigabyte storage from the same live bytes as infrastructure limits', () => {
@@ -130,7 +135,7 @@ it('uses live storage and retains recorded paid charges in the breakdown', () =>
   );
   expect(html).toContain('20 MB');
   expect(html).toContain('Meter charges:');
-  expect(html).toContain('>€5</span>');
+  expect(html).toContain(`>${usdFromEur(500)}</span>`);
   expect(html).not.toContain('Allowance used up');
 });
 
@@ -181,7 +186,7 @@ it('does not invent native allowances or bill tracked comped usage in cards', ()
       capacityUsage={[]}
     />,
   );
-  expect(html).toContain('€6');
+  expect(html).toContain(usdFromEur(600));
   expect(html).not.toContain('Meter charges:');
   expect(html).not.toContain('60 min');
   expect(html).not.toContain('remaining');

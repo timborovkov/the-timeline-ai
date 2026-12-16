@@ -15,6 +15,8 @@ import {
   SELF_SERVE_PLAN_ORDER,
   acceptedSourcesChargeCents,
   customerAiChargeCentsFromOpenRouterUsd,
+  eurCentsFromUsdCents,
+  usdCentsFromEurCents,
   emailChargeCents,
   emailRecipientCount,
   formatEuroFromCents,
@@ -88,6 +90,8 @@ describe('billing catalog', () => {
     expect(acceptedSourcesChargeCents(2_000)).toBe(100);
     expect(OVERAGE_RATES.aiCustomerMultiplier).toBe(4);
     expect(formatEuroFromCents(4_900)).toMatch(/€/);
+    expect(usdCentsFromEurCents(368)).toBe(400);
+    expect(eurCentsFromUsdCents(400)).toBe(368);
   });
 
   it('converts OpenRouter USD cost into customer AI charge cents', () => {

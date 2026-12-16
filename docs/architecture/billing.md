@@ -47,7 +47,7 @@ Role removal records durable revocation intent under the account lock, revokes p
 
 ## Display and reconciliation
 
-Recorded usage is not a forecast or final invoice. Show plan fees, metered usage, pooled credit and calendar spend caps distinctly; preserve the correct renewal/reset dates. Unknown attribution remains unavailable rather than guessed. Financial detail follows member authorization.
+Recorded usage is not a forecast or final invoice. Show plan fees, metered usage, pooled credit and calendar spend caps distinctly, in USD. Convert euro-cent ledger amounts at the planning rate in the shared catalog; leave seat-priced and explicitly recorded USD cents unchanged. Preserve the correct renewal/reset dates. Unknown attribution remains unavailable rather than guessed. Financial detail follows member authorization.
 
 Invoice reconciliation and provider/member-access verification are operating evidence, not inferred from unit tests. See [Polar release checks](../setup/polar.md#verification-and-release).
 

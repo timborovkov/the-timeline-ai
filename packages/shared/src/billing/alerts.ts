@@ -5,8 +5,8 @@ import {
   FREE_ALLOWANCES,
   FREE_MONTHLY_USAGE_CENTS,
   PLAN_CATALOG,
-  formatEuroFromCents,
   formatUsdFromCents,
+  usdCentsFromEurCents,
   formatStorageGb,
   type BillingPlanId,
 } from '#src/billing/catalog.js';
@@ -85,7 +85,8 @@ function detailLineForKind(
     usd?: boolean;
   },
 ): string {
-  const format = input.usd ? formatUsdFromCents : formatEuroFromCents;
+  const format = (cents: number) =>
+    formatUsdFromCents(input.usd ? cents : usdCentsFromEurCents(cents));
   switch (kind) {
     case 'spend_cap_50':
     case 'spend_cap_75':
@@ -96,7 +97,7 @@ function detailLineForKind(
     case 'free_exhausted':
       if (input.freeRemaining.includedUsageCents !== undefined)
         return 'AI processing and Timeline’s meeting bot share one allowance. Check Usage for its balance and reset date.';
-      return `Remaining Free floor — AI ${formatEuroFromCents(input.freeRemaining.aiChargeCents)}, meetings ${String(input.freeRemaining.recallMinutes)} min, email ${String(input.freeRemaining.emailUnits)}, storage ${formatStorageGb(input.freeRemaining.storageGb)}, sources ${String(input.freeRemaining.acceptedSources)}.`;
+      return `Remaining Free floor — AI ${formatUsdFromCents(usdCentsFromEurCents(input.freeRemaining.aiChargeCents))}, meetings ${String(input.freeRemaining.recallMinutes)} min, email ${String(input.freeRemaining.emailUnits)}, storage ${formatStorageGb(input.freeRemaining.storageGb)}, sources ${String(input.freeRemaining.acceptedSources)}.`;
     case 'subscription_past_due':
       return 'The subscription payment failed. New cost-bearing work is paused until the card on file succeeds.';
   }

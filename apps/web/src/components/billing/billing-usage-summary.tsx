@@ -1,7 +1,11 @@
 'use client';
 
 import type { BillingPresentation } from '@timeline/shared/billing';
-import { formatStorageGb, type BillingMeterId } from '@timeline/shared/billing/catalog';
+import {
+  formatStorageGb,
+  usdCentsFromEurCents,
+  type BillingMeterId,
+} from '@timeline/shared/billing/catalog';
 import type { PlanCapacityKind, PlanCapacityUsageRow } from '@timeline/shared/billing/status';
 
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
@@ -43,7 +47,8 @@ function formatCapacityValue(row: PlanCapacityUsageRow, locale: string): string 
 }
 
 function amountLabel(meter: BillingMeterId, nativeUnits: number, locale: string): string {
-  if (meter === 'ai') return formatDisplayCurrency(nativeUnits, 'EUR', locale, true);
+  if (meter === 'ai')
+    return formatDisplayCurrency(usdCentsFromEurCents(nativeUnits), 'USD', locale, true);
   if (meter === 'recall_minutes') return `${formatDisplayNumber(nativeUnits, locale)} min`;
   if (meter === 'storage_gb_month') return formatStorageGb(nativeUnits);
   return formatDisplayNumber(nativeUnits, locale);
@@ -63,7 +68,9 @@ function meterHint(
     parts.push(`${formatDisplayNumber(input.includedActiveMembers, locale)} included`);
   }
   if (input.additionalMemberCents !== null && input.additionalMemberCents !== undefined) {
-    parts.push(`${formatDisplayCurrency(input.additionalMemberCents, 'EUR', locale, true)} each`);
+    parts.push(
+      `${formatDisplayCurrency(usdCentsFromEurCents(input.additionalMemberCents), 'USD', locale, true)} each`,
+    );
   }
   return parts.length > 0 ? parts.join(' · ') : undefined;
 }
@@ -171,8 +178,10 @@ export function BillingUsageSummary({
                     {comped || recordedCharges === null
                       ? '—'
                       : formatDisplayCurrency(
-                          row.customerChargeCents,
-                          usdMeterCharges ? 'USD' : 'EUR',
+                          usdMeterCharges
+                            ? row.customerChargeCents
+                            : usdCentsFromEurCents(row.customerChargeCents),
+                          'USD',
                           locale,
                           true,
                         )}
@@ -280,8 +289,10 @@ function UsageMeterCards({
                   Meter charges:{' '}
                   <span className="font-mono text-fg">
                     {formatDisplayCurrency(
-                      row.customerChargeCents,
-                      usdCharges ? 'USD' : 'EUR',
+                      usdCharges
+                        ? row.customerChargeCents
+                        : usdCentsFromEurCents(row.customerChargeCents),
+                      'USD',
                       locale,
                       true,
                     )}

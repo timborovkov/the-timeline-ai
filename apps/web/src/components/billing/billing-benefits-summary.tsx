@@ -1,7 +1,11 @@
 'use client';
 
 import type { BillingPresentation, BillingPeriod, RecordedCharges } from '@timeline/shared/billing';
-import { PLAN_CATALOG, TEAM_MONTHLY_USAGE_PER_SEAT_CENTS } from '@timeline/shared/billing/catalog';
+import {
+  PLAN_CATALOG,
+  TEAM_MONTHLY_USAGE_PER_SEAT_CENTS,
+  usdCentsFromEurCents,
+} from '@timeline/shared/billing/catalog';
 import type { ReactNode } from 'react';
 
 import { RegionalDate } from '@/components/regional-date';
@@ -21,14 +25,11 @@ function Period({ value }: { value: BillingPeriod }) {
     </p>
   );
 }
-function Money({ value, usd = false }: { value: number | null; usd?: boolean }) {
+function Money({ value, source = 'EUR' }: { value: number | null; source?: 'USD' | 'EUR' }) {
+  const cents = value === null ? null : source === 'USD' ? value : usdCentsFromEurCents(value);
   return (
     <span className="font-mono">
-      {value === null ? (
-        'Custom'
-      ) : (
-        <RegionalNumber value={value} currency={usd ? 'USD' : 'EUR'} compactCurrency />
-      )}
+      {cents === null ? 'Custom' : <RegionalNumber value={cents} currency="USD" compactCurrency />}
     </span>
   );
 }
@@ -39,7 +40,7 @@ function RecurringPlanFee({ summary }: { summary: BillingPresentation }) {
     : summary.paidSeats !== undefined || summary.planId === 'free';
   return (
     <>
-      <Money usd={usd} value={summary.recurringFeeCents} />
+      <Money source={usd ? 'USD' : 'EUR'} value={summary.recurringFeeCents} />
       {summary.recurringFeeCents === null ? '' : ' / month'}
     </>
   );
@@ -186,7 +187,7 @@ function BillingSpendCapSummary({
       {cap.limitCents === 0 ? (
         <p>
           New chargeable usage is paused at a{' '}
-          <RegionalNumber value={0} currency="EUR" compactCurrency /> cap.
+          <RegionalNumber value={0} currency="USD" compactCurrency /> cap.
         </p>
       ) : null}
     </section>
@@ -303,7 +304,7 @@ function RecordedChargeAmounts({
         <div className="flex flex-wrap justify-between gap-2">
           <dt>Usage before included credit</dt>
           <dd>
-            <Money usd={usd} value={amounts.usageCents} />
+            <Money source={usd ? 'USD' : 'EUR'} value={amounts.usageCents} />
           </dd>
         </div>
       ) : null}
@@ -311,7 +312,7 @@ function RecordedChargeAmounts({
         <div className="flex flex-wrap justify-between gap-2">
           <dt>Included credit applied</dt>
           <dd>
-            −<Money usd={usd} value={amounts.creditAppliedCents} />
+            −<Money source={usd ? 'USD' : 'EUR'} value={amounts.creditAppliedCents} />
           </dd>
         </div>
       ) : null}
@@ -320,19 +321,19 @@ function RecordedChargeAmounts({
           {summary.planId === 'free' ? 'Recorded usage charges' : 'Usage after included credit'}
         </dt>
         <dd>
-          <Money usd={usd} value={amounts.usageAfterCreditCents} />
+          <Money source={usd ? 'USD' : 'EUR'} value={amounts.usageAfterCreditCents} />
         </dd>
       </div>
       <div className="flex flex-wrap justify-between gap-2">
         <dt>Extra members</dt>
         <dd>
-          <Money usd={usd} value={amounts.extraMemberCents} />
+          <Money source={usd ? 'USD' : 'EUR'} value={amounts.extraMemberCents} />
         </dd>
       </div>
       <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-2 font-medium">
         <dt>Total recorded usage charges</dt>
         <dd>
-          <Money usd={usd} value={amounts.totalCents} />
+          <Money source={usd ? 'USD' : 'EUR'} value={amounts.totalCents} />
         </dd>
       </div>
     </dl>
@@ -411,7 +412,7 @@ function UsagePlanSummary({ summary }: { summary: BillingPresentation }) {
           }
         >
           {summary.charges.status === 'available' && amounts ? (
-            <Money usd={usd} value={amounts.totalCents} />
+            <Money source={usd ? 'USD' : 'EUR'} value={amounts.totalCents} />
           ) : summary.charges.status === 'updating' ? (
             'Updating'
           ) : (
