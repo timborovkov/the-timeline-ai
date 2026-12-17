@@ -71,6 +71,8 @@ class SyntheticSlackApi extends SlackApi {
 export interface CommunicationControls {
   model?: IO['chatStructured'];
   auditModel?: IO['chatStructured'];
+  /** Requested OpenRouter id for live comparisons; defaults to the pinned extraction model. */
+  modelId?: string;
   jobAttempts?: 1 | 2 | 3;
   failEnqueueOnce?: boolean;
   failAcceptance?: boolean;
@@ -127,6 +129,7 @@ export async function createCommunicationHarness() {
       const stages = ['seeded'];
       const inferenceTimings: NonNullable<CommunicationObservation['inferenceTimings']> = [];
       const providerCosts: (number | null)[] = [];
+      const servedModelIds: string[] = [];
       const executionErrors: string[] = [];
       const executionFailureDetails: string[] = [];
       const ids: string[] = [];
@@ -284,6 +287,7 @@ export async function createCommunicationHarness() {
                 try {
                   const result = await checker(input);
                   cost = observedProviderCost(result);
+                  servedModelIds.push(result.model);
                   const object = input.normalizeOutput
                     ? input.normalizeOutput(result.object)
                     : result.object;
@@ -310,7 +314,7 @@ export async function createCommunicationHarness() {
           OPENROUTER_API_KEY: 'synthetic',
           TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
         }),
-        modelId: TIMELINE_MODELS.extraction.id,
+        modelId: controls.modelId ?? TIMELINE_MODELS.extraction.id,
         taskCategoryClassificationEnabled: false,
         evidencePackMode: 'off',
         ...(!controls.model ? { planReconciliation } : {}),
@@ -338,6 +342,7 @@ export async function createCommunicationHarness() {
           try {
             const result = await (controls.model ?? chatStructured)(input);
             cost = observedProviderCost(result);
+            servedModelIds.push(result.model);
             input.schema.parse(result.object);
             return result;
           } catch (error) {
@@ -673,6 +678,7 @@ export async function createCommunicationHarness() {
         modelCalls,
         inferenceTimings,
         providerCosts,
+        servedModelIds,
         durationMs: performance.now() - started,
         unauthorizedDisclosure,
         canonicalMutation,

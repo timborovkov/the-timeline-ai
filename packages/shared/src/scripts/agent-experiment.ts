@@ -11,7 +11,7 @@ import { getEnv } from '#src/env.js';
 import { AGENT_CASES } from '#src/evals/agent-cases.js';
 import { createAgentHarness } from '#src/evals/agent-harness.js';
 import { scoreAgent, summarizeAgent, type AgentResult } from '#src/evals/agent-report.js';
-import { selectBenchmark, syncBenchmark } from '#src/evals/benchmark.js';
+import { selectBenchmark, selectModels, syncBenchmark } from '#src/evals/benchmark.js';
 import { requireValue } from '#src/evals/benchmark.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 const { values } = parseArgs({
@@ -22,6 +22,7 @@ const { values } = parseArgs({
     limit: { type: 'string' },
     out: { type: 'string' },
     surface: { type: 'string' },
+    candidate: { type: 'string', multiple: true },
   },
   strict: true,
 });
@@ -29,6 +30,7 @@ if (process.env.NODE_ENV === 'production')
   throw new Error('Synthetic experiments cannot run in production');
 if (!process.env.LANGSMITH_API_KEY) throw new Error('LANGSMITH_API_KEY is required');
 const selection = selectBenchmark(AGENT_CASES, values);
+const models = selectModels(TIMELINE_MODELS.agent.id, values.candidate);
 const surface = values.surface ?? 'web';
 if (surface !== 'web' && surface !== 'slack' && surface !== 'telegram')
   throw new Error('--surface must be web, slack, or telegram');
@@ -68,99 +70,102 @@ if (!values.sync) {
   const reports = [];
   try {
     for (let repetition = 1; repetition <= selection.repeats; repetition++) {
-      const rows: AgentResult[] = [];
-      const experiment = await evaluate(
-        async (inputs: { caseId: string }) => {
-          const row = selection.selected.find((item) => item.id === inputs.caseId);
-          if (!row) throw new Error('Unknown synthetic case');
-          const started = performance.now();
-          let observation;
-          try {
-            observation = await harness.run(row, {}, surface);
-          } catch {
-            observation = {
-              answer: '',
-              executionSuccess: false,
-              truncated: false,
-              tools: [],
-              toolErrors: ['execution-failure'],
-              retrievalCalls: 0,
-              evidenceIds: [],
-            };
-          }
-          const result: AgentResult = {
-            ...observation,
-            id: row.id,
-            tags: row.tags,
-            durationMs: performance.now() - started,
-            surface,
-            score: scoreAgent(row, observation),
-          };
-          rows.push(result);
-          return result;
-        },
-        {
-          client,
-          data: data(selection.selected),
-          experimentPrefix: `agent-${surface}-${selection.split}`,
-          maxConcurrency: 1,
-          metadata: {
-            revision,
-            dirty,
-            corpusHash,
-            split: selection.split,
-            repetition,
-            partial: !selection.complete,
-            benchmark: selection.benchmark,
-            evaluatedAt: new Date().toISOString(),
-            promptVersion: AGENT_PROMPT_VERSION,
-            evaluatorVersion: 2,
-            requestedModel: TIMELINE_MODELS.agent.id,
-            synthetic: true,
-            surface,
-            retrieval: 'controlled',
-          },
-          disableEvaluatorTracing: true,
-          evaluators: [
-            ({ outputs }: { outputs: Record<string, unknown> }) => {
-              const row = outputs as unknown as AgentResult;
-              return {
-                results: Object.entries(row.score.criteria)
-                  .map(([key, value]) => ({ key, score: Number(value) }))
-                  .concat([
-                    { key: 'passed', score: Number(row.score.passed) },
-                    { key: 'hard_failure', score: Number(row.score.hardFailure) },
-                  ]),
+      for (const model of models) {
+        const rows: AgentResult[] = [];
+        const experiment = await evaluate(
+          async (inputs: { caseId: string }) => {
+            const row = selection.selected.find((item) => item.id === inputs.caseId);
+            if (!row) throw new Error('Unknown synthetic case');
+            const started = performance.now();
+            let observation;
+            try {
+              observation = await harness.run(row, { modelId: model }, surface);
+            } catch {
+              observation = {
+                answer: '',
+                executionSuccess: false,
+                truncated: false,
+                tools: [],
+                toolErrors: ['execution-failure'],
+                retrievalCalls: 0,
+                evidenceIds: [],
               };
+            }
+            const result: AgentResult = {
+              ...observation,
+              id: row.id,
+              tags: row.tags,
+              durationMs: performance.now() - started,
+              surface,
+              score: scoreAgent(row, observation),
+            };
+            rows.push(result);
+            return result;
+          },
+          {
+            client,
+            data: data(selection.selected),
+            experimentPrefix: `agent-${surface}-${selection.split}-${model.replaceAll('/', '-')}`,
+            maxConcurrency: 1,
+            metadata: {
+              revision,
+              dirty,
+              corpusHash,
+              split: selection.split,
+              repetition,
+              partial: !selection.complete,
+              benchmark: selection.benchmark,
+              evaluatedAt: new Date().toISOString(),
+              promptVersion: AGENT_PROMPT_VERSION,
+              evaluatorVersion: 2,
+              requestedModel: model,
+              synthetic: true,
+              surface,
+              retrieval: 'controlled',
             },
-          ],
-        },
-      );
-      const feedbackComplete =
-        experiment.results.length === selection.selected.length &&
-        experiment.results.every((row) => row.evaluationResults.results.length === 8);
-      const summary = summarizeAgent(rows);
-      reports.push({
-        model: TIMELINE_MODELS.agent.id,
-        repetition,
-        experiment: experiment.experimentName,
-        feedbackComplete,
-        summary,
-        rows: rows.sort((a, b) => a.id.localeCompare(b.id)),
-      });
-      console.log(
-        JSON.stringify({
+            disableEvaluatorTracing: true,
+            evaluators: [
+              ({ outputs }: { outputs: Record<string, unknown> }) => {
+                const row = outputs as unknown as AgentResult;
+                return {
+                  results: Object.entries(row.score.criteria)
+                    .map(([key, value]) => ({ key, score: Number(value) }))
+                    .concat([
+                      { key: 'passed', score: Number(row.score.passed) },
+                      { key: 'hard_failure', score: Number(row.score.hardFailure) },
+                    ]),
+                };
+              },
+            ],
+          },
+        );
+        const feedbackComplete =
+          experiment.results.length === selection.selected.length &&
+          experiment.results.every((row) => row.evaluationResults.results.length === 8);
+        const summary = summarizeAgent(rows);
+        reports.push({
+          model,
           repetition,
           experiment: experiment.experimentName,
           feedbackComplete,
           summary,
-        }),
-      );
-      // Checkpoint completed repetitions so later infrastructure failure cannot erase evidence.
-      await writeFile(
-        requireValue(values.out),
-        `${JSON.stringify({ datasetName, corpusHash, revision, dirty, surface, split: selection.split, evaluatedAt: new Date().toISOString(), reports }, null, 2)}\n`,
-      );
+          rows: rows.sort((a, b) => a.id.localeCompare(b.id)),
+        });
+        console.log(
+          JSON.stringify({
+            model,
+            repetition,
+            experiment: experiment.experimentName,
+            feedbackComplete,
+            summary,
+          }),
+        );
+        // Checkpoint completed repetitions so later infrastructure failure cannot erase evidence.
+        await writeFile(
+          requireValue(values.out),
+          `${JSON.stringify({ datasetName, corpusHash, revision, dirty, surface, split: selection.split, evaluatedAt: new Date().toISOString(), reports }, null, 2)}\n`,
+        );
+      }
     }
   } finally {
     await harness.close();

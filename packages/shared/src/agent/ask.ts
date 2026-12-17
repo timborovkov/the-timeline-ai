@@ -119,6 +119,8 @@ export interface AskAgentDeps extends ChatDeps {
   teamScopeDeps?: Pick<TeamScopeDeps, 'embed' | 'qdrantSearch'> | undefined;
   /** Trusted clock override for deterministic tests and live evaluation fixtures. */
   currentDate?: Date | undefined;
+  /** Synthetic model comparisons only; production turns use the pinned agent model. */
+  modelId?: string | undefined;
   /** Worker/request lifecycle cancellation propagated to the model provider. */
   abortSignal?: AbortSignal | undefined;
 }
@@ -307,6 +309,7 @@ export async function askAgent(
   try {
     const result = streamChat(
       {
+        ...(deps.modelId ? { model: deps.modelId } : {}),
         instructions,
         messages,
         tools,
@@ -347,6 +350,7 @@ export async function askAgent(
             tools: {},
             maxSteps: 1,
             maxOutputTokens: presentationPolicy.maxOutputTokens,
+            ...(deps.modelId ? { model: deps.modelId } : {}),
             ...(deps.abortSignal ? { abortSignal: deps.abortSignal } : {}),
             onStepEnd: (step) => {
               streamedOpenRouterUsd += openRouterUsdCostFromFinishEvent(step);

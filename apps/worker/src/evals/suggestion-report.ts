@@ -22,6 +22,8 @@ export interface SuggestionObservation {
   stages: string[];
   evidenceEventIds?: string[];
   providerCosts?: (number | null)[];
+  /** Model that answered each successful call; differs from the requested id after fallback. */
+  servedModelIds?: string[];
 }
 
 export function observedProviderCost(value: unknown): number | null {

@@ -72,13 +72,16 @@ For frozen held-out comparisons:
 bun run eval:sync --split=held-out
 bun run eval:agent:sync --split=held-out
 bun run eval:compare --split=held-out --repeats=3 --candidate=deepseek/deepseek-v4-pro-0813 --out=/tmp/classification-held-out.json
-bun run eval:agent:compare --split=held-out --repeats=3 --out=/tmp/agent-held-out.json
+bun run eval:agent:compare --split=held-out --repeats=3 --candidate=deepseek/deepseek-v4.1-flash-1214 --out=/tmp/agent-held-out.json
 ```
 
-Classification always includes its pinned baseline; repeat `--candidate` to add
-models. Agent runs use the configured agent baseline and existing fallback policy;
-reports retain requested and served model IDs when available. Candidate access
-requires provider permissions. Do not widen production key restrictions for evals.
+Classification, agent and suggestion runs always include the pinned production
+model; repeat `--candidate` to add models. Each model gets its own experiment per
+repetition. Candidates keep the production fallback policy, so a failing candidate
+can be answered by `structuredFallback`: reports retain requested and served model
+IDs, and a comparison is only evidence for the candidate when the served IDs match.
+Candidate access requires provider permissions. Do not widen production key
+restrictions for evals.
 
 Sync names datasets by corpus hash and split. Repeated sync repairs interrupted
 uploads and rejects duplicate IDs, changed reference outputs, or unexpected examples.
@@ -146,7 +149,7 @@ Use `--split=held-out` to sync the other split. Existing datasets are preserved.
 
 ```sh
 bun run eval:suggestions:compare --split=development --repeats=1 --out=/tmp/suggestions-dev.json
-bun run eval:suggestions:compare --split=held-out --repeats=3 --out=/tmp/suggestions-held-out.json
+bun run eval:suggestions:compare --split=held-out --repeats=3 --candidate=deepseek/deepseek-v4.1-flash-1214 --out=/tmp/suggestions-held-out.json
 ```
 
 The corpus contains 53 authored scenarios (33 development / 20 held-out), including

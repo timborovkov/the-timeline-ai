@@ -9,7 +9,7 @@ import { evaluate } from 'langsmith/evaluation';
 import { isBillingAdmissionError } from '#src/billing/errors.js';
 import { getEnv } from '#src/env.js';
 import { requireValue } from '#src/evals/benchmark.js';
-import { selectBenchmark, syncBenchmark } from '#src/evals/benchmark.js';
+import { selectBenchmark, selectModels, syncBenchmark } from '#src/evals/benchmark.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { CLASSIFICATION_CASES } from '#src/task-categories/benchmark-cases.js';
 import {
@@ -37,6 +37,7 @@ if (process.env.NODE_ENV === 'production')
   throw new Error('Synthetic experiments cannot run in production');
 if (!process.env.LANGSMITH_API_KEY) throw new Error('LANGSMITH_API_KEY is required');
 const selection = selectBenchmark(CLASSIFICATION_CASES, values);
+const models = selectModels(TIMELINE_MODELS.taskCategorization.id, values.candidate);
 const { selected, repeats, split, benchmark } = selection;
 if (!values.sync && !values.out) throw new Error('Comparison requires --out=<new report.json>');
 if (!values.sync && !process.env.OPENROUTER_API_KEY)
@@ -67,7 +68,6 @@ if (!values.sync) {
   const dirty = Boolean(
     execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim(),
   );
-  const models = [...new Set([TIMELINE_MODELS.taskCategorization.id, ...(values.candidate ?? [])])];
   const reports = [];
   for (let repetition = 1; repetition <= repeats; repetition++) {
     for (const model of models) {
