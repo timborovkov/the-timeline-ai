@@ -55,7 +55,8 @@ export const TIMELINE_MODELS = {
     capabilities: ['chat', 'structured', 'tools'],
   },
   agent: {
-    id: 'deepseek/deepseek-v4.1-flash',
+    // Dated snapshot: beat the undated alias on the held-out agent benchmark at lower cost.
+    id: 'deepseek/deepseek-v4.1-flash-1017',
     provider: 'openrouter',
     privacyMode: 'zdr_required',
     contextWindowTokens: 1_048_576,
