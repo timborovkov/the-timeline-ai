@@ -200,6 +200,7 @@ export async function createAgentHarness() {
           ? { requestedModelId: result.requestedModelId }
           : {}),
         ...(result.ok && result.responseModelId ? { responseModelId: result.responseModelId } : {}),
+        ...(result.ok && result.servedModelIds ? { servedModelIds: result.servedModelIds } : {}),
       };
     },
   };

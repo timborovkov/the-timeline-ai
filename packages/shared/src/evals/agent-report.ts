@@ -15,6 +15,8 @@ export interface AgentObservation {
   evidenceCitations?: string[];
   requestedModelId?: string;
   responseModelId?: string;
+  /** Every step's served model; a candidate comparison holds only when all equal the request. */
+  servedModelIds?: string[];
   surface?: 'web' | 'slack' | 'telegram';
   deliveredAnswer?: string;
   observedProviderUsd?: number | null;

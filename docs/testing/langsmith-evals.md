@@ -79,7 +79,7 @@ Classification, agent and suggestion runs always include the pinned production
 model; repeat `--candidate` to add models. Each model gets its own experiment per
 repetition. Candidates keep the production fallback policy, so a failing candidate
 can be answered by `structuredFallback`: reports retain requested and served model
-IDs, and a comparison is only evidence for the candidate when the served IDs match.
+IDs, and a comparison is only evidence for the candidate when every served ID matches.
 Candidate access requires provider permissions. Do not widen production key
 restrictions for evals.
 

@@ -96,6 +96,8 @@ export type AskAgentResult =
       truncated: boolean;
       requestedModelId?: string;
       responseModelId?: string;
+      /** Model that answered each completed step, draft and presentation passes in order. */
+      servedModelIds?: string[];
     }
   | {
       ok: false;
@@ -306,6 +308,8 @@ export async function askAgent(
     });
   };
 
+  // The final attribution names one stream; a fallback can serve earlier steps.
+  const servedModelIds: string[] = [];
   try {
     const result = streamChat(
       {
@@ -318,6 +322,7 @@ export async function askAgent(
         ...(deps.abortSignal ? { abortSignal: deps.abortSignal } : {}),
         onStepEnd: (step) => {
           streamedOpenRouterUsd += openRouterUsdCostFromFinishEvent(step);
+          servedModelIds.push(step.response.modelId);
         },
         onEnd: (event) => {
           Object.assign(draftModelAttribution, streamChatModelAttribution(event));
@@ -354,6 +359,7 @@ export async function askAgent(
             ...(deps.abortSignal ? { abortSignal: deps.abortSignal } : {}),
             onStepEnd: (step) => {
               streamedOpenRouterUsd += openRouterUsdCostFromFinishEvent(step);
+              servedModelIds.push(step.response.modelId);
             },
             onEnd: (event) => {
               Object.assign(presentationModelAttribution, streamChatModelAttribution(event));
@@ -440,6 +446,7 @@ export async function askAgent(
       ...(modelAttribution.responseModelId
         ? { responseModelId: modelAttribution.responseModelId }
         : {}),
+      ...(servedModelIds.length > 0 ? { servedModelIds } : {}),
     };
     return {
       ok: true,
