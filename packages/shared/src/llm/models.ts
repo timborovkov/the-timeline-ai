@@ -69,7 +69,8 @@ export const TIMELINE_MODELS = {
     capabilities: ['chat', 'structured', 'tools'],
   },
   taskCategorization: {
-    id: 'deepseek/deepseek-v4.1-flash',
+    // Only pin to pass every held-out task-category release gate run, at the lowest listed cost.
+    id: 'qwen/qwen4-35b-a3b',
     provider: 'openrouter',
     privacyMode: 'zdr_required',
     contextWindowTokens: 1_048_576,
