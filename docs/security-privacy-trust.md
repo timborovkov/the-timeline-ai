@@ -314,11 +314,12 @@ owner must:
 
 1. confirm the live endpoint appears in OpenRouter's ZDR registry and does not
    permit training;
-2. verify every `zdr_required` model group is covered by the production
-   key/account guardrail and every catalog model is on the key allowlist. This
-   is a separate management-key deployment check: record the returned guardrail
-   settings and key assignment/allowlist as dated evidence, and never place the
-   management key in a web or worker runtime environment;
+2. verify the production key/account guardrail requires ZDR for every provider
+   group that serves a `zdr_required` model. The key does not allowlist models;
+   the code-owned catalog decides which models are called. This is a separate
+   management-key deployment check: record the returned guardrail settings and
+   key assignment as dated evidence, and never place the management key in a web
+   or worker runtime environment;
 3. run boundary tests that inspect the outbound request and a synthetic live
    canary;
 4. verify prompt logging, data sharing, and response caching remain off;
@@ -328,7 +329,7 @@ owner must:
 7. bump the privacy-policy version whenever the hosted model/privacy contract
    changes, then update deployment evidence and public copy from the registry.
 
-Provider-side guardrail assignment, `allowed_models`, ZDR enforcement, logging,
+Provider-side guardrail assignment, ZDR enforcement, logging,
 sharing, Broadcast, and cache settings require the separate management-key
 canary/deployment check and dated evidence. OpenRouter management credentials
 are operator-only and must never be stored in application, web, worker, or
