@@ -33,6 +33,7 @@ import {
   createBillingScope,
   flushPendingPolarUsageIngest,
 } from '#src/billing/scope.js';
+import { formatCustomerDollars } from '#src/billing/status.js';
 import { resetEnvForTests } from '#src/env.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 
@@ -4788,7 +4789,7 @@ it('shares recorded billing values only with authorized admins and never resets 
   const owner = await scope.getDashboard({ canManageBilling: true });
   expect(owner.presentation?.charges.amounts?.totalCents).toBe(500);
   expect(owner.presentation?.credit.remainingCents).toBe(4500);
-  expect(owner.sidebar.detailLabel).toBe('€45 credit remaining');
+  expect(owner.sidebar.detailLabel).toBe(`${formatCustomerDollars(4500)} credit remaining`);
   role = 'admin';
   expect(
     (await scope.getDashboard({ canManageBilling: true })).presentation?.credit.remainingCents,

@@ -1,4 +1,10 @@
-import { type BillingPlanId, PLAN_CATALOG, isBillingPlanId } from '#src/billing/catalog.js';
+import {
+  type BillingPlanId,
+  PLAN_CATALOG,
+  formatUsdFromCents,
+  isBillingPlanId,
+  usdCentsFromEurCents,
+} from '#src/billing/catalog.js';
 import { billingStateAllowsReservation, billingStateForPaidPlan } from '#src/billing/policy.js';
 export { isBillingPlanId } from '#src/billing/catalog.js';
 import type { BillingProvider } from '#src/billing/provider.js';
@@ -321,13 +327,17 @@ export function describePriceOverride(
   if (!override) return null;
   const parts: string[] = [];
   if (override.platformFeeCents !== undefined) {
-    parts.push(`platform fee €${(override.platformFeeCents / 100).toFixed(2)}`);
+    parts.push(
+      `platform fee ${formatUsdFromCents(usdCentsFromEurCents(override.platformFeeCents))}`,
+    );
   }
   if (override.includedActiveMembers !== undefined) {
     parts.push(`${override.includedActiveMembers} included members`);
   }
   if (override.additionalMemberCents !== undefined) {
-    parts.push(`extra members €${(override.additionalMemberCents / 100).toFixed(2)}`);
+    parts.push(
+      `extra members ${formatUsdFromCents(usdCentsFromEurCents(override.additionalMemberCents))}`,
+    );
   }
   if (override.meteredDiscountPercent !== undefined) {
     parts.push(`${override.meteredDiscountPercent}% metered discount`);

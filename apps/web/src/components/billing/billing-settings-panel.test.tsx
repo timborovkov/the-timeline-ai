@@ -1,12 +1,17 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { buildBillingPresentation } from '@timeline/shared/billing';
-import { FREE_ALLOWANCES } from '@timeline/shared/billing/catalog';
+import { FREE_ALLOWANCES, usdCentsFromEurCents } from '@timeline/shared/billing/catalog';
 import { expect, vi } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { customerBillingState } from '@/components/billing/billing-customer-state';
 import type { BillingSettingsPanelProps } from '@/components/billing/billing-settings-panel';
+import { formatDisplayCurrency } from '@/lib/regional-format';
+
+function usdFromEur(cents: number): string {
+  return formatDisplayCurrency(usdCentsFromEurCents(cents), 'USD', 'en-US', true);
+}
 
 await vi.mock(
   import.meta.resolve('@/app/actions/auth'),
@@ -150,7 +155,7 @@ describe('BillingSettingsPanel', () => {
     });
     const team = { planId: 'team', planName: 'Team', billingState: 'team_active' } as const;
     expect(panel({ ...team, presentation })).toContain('$10 per member / month');
-    expect(panel(team)).toContain('€49 / month');
+    expect(panel(team)).toContain(`${usdFromEur(4_900)} / month`);
   });
 
   it('turns checkout off on a comp', () => {
@@ -209,7 +214,7 @@ describe('BillingSettingsPanel', () => {
     expect(html).not.toContain('enterprise_active');
   });
 
-  it('keeps legacy Enterprise fees in EUR and preserves unknown custom pricing', () => {
+  it('shows legacy Enterprise fees in USD and preserves unknown custom pricing', () => {
     const enterprise = {
       planId: 'enterprise',
       planName: 'Enterprise',
@@ -218,8 +223,10 @@ describe('BillingSettingsPanel', () => {
     } as const;
     expect(
       panel({ ...enterprise, platformFeeCents: 250_050, platformFeeCurrency: 'EUR' }),
-    ).toContain('€2,500.50 / month');
-    expect(panel({ ...enterprise, platformFeeCents: 250_050 })).toContain('€2,500.50 / month');
+    ).toContain(`${usdFromEur(250_050)} / month`);
+    expect(panel({ ...enterprise, platformFeeCents: 250_050 })).toContain(
+      `${usdFromEur(250_050)} / month`,
+    );
     expect(panel(enterprise)).toContain('>Custom</p>');
   });
 
@@ -253,8 +260,8 @@ describe('BillingSettingsPanel', () => {
     });
     expect(html).toContain('Spend cap reached.');
     expect(html).toContain('Raise cap');
-    expect(html).toContain('€25 of');
-    expect(html).toContain('€25');
+    expect(html).toContain(`${usdFromEur(2_500)} of`);
+    expect(html).toContain(usdFromEur(2_500));
   });
 });
 

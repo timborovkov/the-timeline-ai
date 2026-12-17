@@ -4,7 +4,8 @@ import {
   PLAN_CATALOG,
   SPEND_CAP_WARN_THRESHOLDS,
   type BillingPlanId,
-  formatEuroFromCents,
+  formatUsdFromCents,
+  usdCentsFromEurCents,
 } from '#src/billing/catalog.js';
 import { type FreeAllowanceRemaining, allFreeAllowancesExhausted } from '#src/billing/policy.js';
 import type { BillingPresentation } from '#src/billing/presentation.js';
@@ -97,6 +98,11 @@ function freeAllowanceNearLimit(remaining: FreeAllowanceRemaining): boolean {
   );
 }
 
+/** Dollar text for a customer. Euro-ledger cents are converted; dollar cents are not. */
+export function formatCustomerDollars(cents: number, spendInUsd = false): string {
+  return formatUsdFromCents(spendInUsd ? cents : usdCentsFromEurCents(cents));
+}
+
 /**
  * Quiet product nudge for Home / Usage / Billing. Prefer gray surfaces in UI;
  * never a mandatory upgrade gate.
@@ -107,6 +113,8 @@ export function deriveBillingNudge(input: {
   utilization: SpendCapUtilization;
   freeRemaining: FreeAllowanceRemaining;
   meteredSpendCents: number;
+  /** True when metered spend and the cap are already dollar cents. */
+  spendInUsd?: boolean;
 }): BillingNudge | null {
   const billingHref = '/app/team?section=billing';
   const usageHref = '/app/usage';
@@ -149,7 +157,7 @@ export function deriveBillingNudge(input: {
     return {
       kind: 'approaching_cap',
       title: `${pct}% of spend cap used`,
-      body: `Metered this period: ${formatEuroFromCents(input.utilization.meteredSpendCents)} of ${formatEuroFromCents(input.utilization.spendCapCents)}.`,
+      body: `Metered this period: ${formatCustomerDollars(input.utilization.meteredSpendCents, input.spendInUsd)} of ${formatCustomerDollars(input.utilization.spendCapCents, input.spendInUsd)}.`,
       href: usageHref,
       ctaLabel: 'View usage',
     };
@@ -159,7 +167,7 @@ export function deriveBillingNudge(input: {
     return {
       kind: 'approaching_cap',
       title: 'Halfway through this month’s spend cap',
-      body: `You have used ${formatEuroFromCents(input.utilization.meteredSpendCents)} of ${formatEuroFromCents(input.utilization.spendCapCents)}.`,
+      body: `You have used ${formatCustomerDollars(input.utilization.meteredSpendCents, input.spendInUsd)} of ${formatCustomerDollars(input.utilization.spendCapCents, input.spendInUsd)}.`,
       href: usageHref,
       ctaLabel: 'View usage',
     };
@@ -180,9 +188,9 @@ export interface SidebarBillingSummary {
   progressPercent: number;
   /** True when progress is at/over the commercial limit. */
   atLimit: boolean;
-  /** Primary line under the plan name, e.g. "€12 of €25" or "48% of Free". */
+  /** Primary line under the plan name, e.g. "$12 of $25" or "48% of Free". */
   detailLabel: string;
-  /** Optional overage line, e.g. "+€4.20 overage". Null when none. */
+  /** Optional overage line, e.g. "+$4.20 overage". Null when none. */
   overageLabel: string | null;
   overageCents: number;
   href: string;
@@ -247,11 +255,11 @@ export function deriveSidebarBillingSummary(input: {
   if (input.spendCapCents > 0) {
     progressPercent = Math.min(100, utilization.percent ?? 0);
     atLimit = (utilization.percent ?? 0) >= 100;
-    detailLabel = `${formatEuroFromCents(input.meteredSpendCents)} of ${formatEuroFromCents(input.spendCapCents)} cap`;
+    detailLabel = `${formatCustomerDollars(input.meteredSpendCents)} of ${formatCustomerDollars(input.spendCapCents)} cap`;
   } else if (includedDiscount > 0) {
     progressPercent = Math.min(100, Math.round((input.meteredSpendCents / includedDiscount) * 100));
     atLimit = input.meteredSpendCents >= includedDiscount;
-    detailLabel = `${formatEuroFromCents(input.meteredSpendCents)} of ${formatEuroFromCents(includedDiscount)} included`;
+    detailLabel = `${formatCustomerDollars(input.meteredSpendCents)} of ${formatCustomerDollars(includedDiscount)} included`;
   } else {
     progressPercent =
       input.meteredSpendCents > 0
@@ -260,11 +268,11 @@ export function deriveSidebarBillingSummary(input: {
     atLimit = false;
     detailLabel =
       input.meteredSpendCents > 0
-        ? `${formatEuroFromCents(input.meteredSpendCents)} metered`
+        ? `${formatCustomerDollars(input.meteredSpendCents)} metered`
         : 'No usage yet';
   }
 
-  const overageLabel = overageCents > 0 ? `+${formatEuroFromCents(overageCents)} overage` : null;
+  const overageLabel = overageCents > 0 ? `+${formatCustomerDollars(overageCents)} overage` : null;
 
   return {
     planId: input.planId,
@@ -331,7 +339,7 @@ export function formatSidebarBillingLabels(
   summary: SidebarBillingSummary,
   format = {
     percent: (value: number) => `${value}%`,
-    euros: formatEuroFromCents,
+    fromEurCents: formatCustomerDollars,
   },
 ): { detailLabel: string; secondaryLabel?: string | null } {
   const { presentation } = summary;
@@ -356,7 +364,7 @@ export function formatSidebarBillingLabels(
     };
   }
   const capLabel = presentation.cap.applicable
-    ? `${format.euros(presentation.cap.usedCents)} of ${format.euros(presentation.cap.limitCents)} monthly cap`
+    ? `${format.fromEurCents(presentation.cap.usedCents)} of ${format.fromEurCents(presentation.cap.limitCents)} monthly cap`
     : presentation.cap.exemption === 'enterprise_contract'
       ? 'Contract spending limits'
       : 'No enforced spend cap';
@@ -367,7 +375,7 @@ export function formatSidebarBillingLabels(
     return {
       detailLabel:
         presentation.credit.status === 'available' && presentation.credit.remainingCents !== null
-          ? `${format.euros(presentation.credit.remainingCents)} credit remaining`
+          ? `${format.fromEurCents(presentation.credit.remainingCents)} credit remaining`
           : 'Updating billing period',
       secondaryLabel: capLabel,
     };
