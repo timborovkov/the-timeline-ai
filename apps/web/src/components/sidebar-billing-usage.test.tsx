@@ -1,4 +1,5 @@
 import { buildBillingPresentation } from '@timeline/shared/billing';
+import { usdCentsFromEurCents } from '@timeline/shared/billing/catalog';
 import { applyBillingPresentationToSidebar } from '@timeline/shared/billing/status';
 import { expect, vi } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
@@ -6,6 +7,11 @@ import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { WorkspaceTimezoneProvider } from '@/components/workspace-timezone-context';
+import { formatDisplayCurrency } from '@/lib/regional-format';
+
+function usdFromEur(cents: number, locale = 'en-US'): string {
+  return formatDisplayCurrency(usdCentsFromEurCents(cents), 'USD', locale, true);
+}
 
 await vi.mock(
   import.meta.resolve('@/components/ui/tooltip'),
@@ -25,8 +31,8 @@ describe('SidebarBillingUsage', () => {
     planName: 'Team',
     progressPercent: 72,
     atLimit: false,
-    detailLabel: '€18 of €25',
-    overageLabel: '+€4.20 overage',
+    detailLabel: '$18 of $25',
+    overageLabel: '+$4.20 overage',
     overageCents: 420,
     href: '/app/team?section=billing',
     canManageBilling: true,
@@ -36,9 +42,9 @@ describe('SidebarBillingUsage', () => {
     const html = renderToStaticMarkup(<SidebarBillingUsage summary={summary} expanded />);
     expect(html).toContain('data-sidebar-billing');
     expect(html).toContain('Team');
-    expect(html).toContain('€18 of €25');
+    expect(html).toContain('$18 of $25');
     expect(html).not.toContain('>72%<');
-    expect(html).not.toContain('+€4.20 overage');
+    expect(html).not.toContain('+$4.20 overage');
     expect(html).toContain('href="/app/team?section=billing"');
   });
 
@@ -131,8 +137,10 @@ describe('SidebarBillingUsage', () => {
         <SidebarBillingUsage summary={seats} expanded={false} />
       </WorkspaceTimezoneProvider>,
     );
-    expect(german).toContain('45,50 € credit remaining');
-    expect(german).toContain('12,34 € of 1.000 € monthly cap');
+    expect(german).toContain(`${usdFromEur(4_550, 'de-DE')} credit remaining`);
+    expect(german).toContain(
+      `${usdFromEur(1_234, 'de-DE')} of ${usdFromEur(100_000, 'de-DE')} monthly cap`,
+    );
     const percent = new Intl.NumberFormat('ar-EG', { style: 'percent' }).format(
       seats.progressPercent / 100,
     );
@@ -149,8 +157,8 @@ describe('SidebarBillingUsage', () => {
     );
     expect(html).toContain('Spend cap reached');
     expect(html).toContain('href="/app/usage"');
-    expect(html).not.toContain('€18 of €25');
-    expect(html).not.toContain('+€4.20 overage');
+    expect(html).not.toContain('$18 of $25');
+    expect(html).not.toContain('+$4.20 overage');
   });
 
   it('renders a compact control when collapsed', () => {

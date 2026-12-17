@@ -5,7 +5,9 @@ import {
   FREE_ALLOWANCES,
   PLAN_CATALOG,
   TEAM_MONTHLY_SEAT_CENTS,
+  eurCentsFromUsdCents,
   parseEuroAmountToCents,
+  usdCentsFromEurCents,
   type BillingPlanId,
 } from '@timeline/shared/billing/catalog';
 import type { FreeAllowanceRemaining, SpendCapUtilization } from '@timeline/shared/billing/status';
@@ -101,7 +103,8 @@ function planPriceLabel(
     return `${formatDisplayCurrency(TEAM_MONTHLY_SEAT_CENTS, 'USD', locale, true)} per member / month`;
   if (planId === 'free') return `${formatDisplayCurrency(0, 'USD', locale, true)} / month`;
   const cents = platformFeeCents ?? PLAN_CATALOG[planId].platformFeeCents ?? 0;
-  return `${formatDisplayCurrency(cents, platformFeeCurrency ?? 'EUR', locale, true)} / month`;
+  const storedUsd = platformFeeCurrency === 'USD';
+  return `${formatDisplayCurrency(storedUsd ? cents : usdCentsFromEurCents(cents), 'USD', locale, true)} / month`;
 }
 
 function freeAllowancePercent(remaining: FreeAllowanceRemaining): number {
@@ -129,7 +132,9 @@ function SpendBar({ percent, danger }: { percent: number; danger: boolean }) {
 
 function ThisMonth(props: BillingSettingsPanelProps) {
   const { locale } = useRegionalFormat();
-  const currency = props.presentation?.paidSeats !== undefined ? 'USD' : 'EUR';
+  const storedUsd = props.presentation?.paidSeats !== undefined;
+  const dollars = (cents: number) =>
+    formatDisplayCurrency(storedUsd ? cents : usdCentsFromEurCents(cents), 'USD', locale, true);
   if (props.planId === 'free') {
     const percent = freeAllowancePercent(props.freeRemaining);
     return (
@@ -146,9 +151,7 @@ function ThisMonth(props: BillingSettingsPanelProps) {
     return (
       <div className="flex items-baseline justify-between gap-3 text-sm" data-billing-spend>
         <span className="text-fg-muted">Metered spend this month</span>
-        <span className="font-mono text-fg">
-          {formatDisplayCurrency(props.meteredSpendCents, currency, locale, true)}
-        </span>
+        <span className="font-mono text-fg">{dollars(props.meteredSpendCents)}</span>
       </div>
     );
   }
@@ -158,8 +161,7 @@ function ThisMonth(props: BillingSettingsPanelProps) {
       <div className="flex items-baseline justify-between gap-3 text-sm">
         <span className="text-fg-muted">Metered spend this month</span>
         <span className="font-mono text-fg">
-          {formatDisplayCurrency(props.meteredSpendCents, currency, locale, true)} of{' '}
-          {formatDisplayCurrency(props.spendCapCents, currency, locale, true)} spend cap
+          {dollars(props.meteredSpendCents)} of {dollars(props.spendCapCents)} spend cap
         </span>
       </div>
       <SpendBar percent={percent} danger={percent >= 90} />
@@ -209,7 +211,9 @@ export function BillingSettingsPanel(props: BillingSettingsPanelProps) {
     updateForm({ error: null, message: null });
     let spendCapCents: number;
     try {
-      spendCapCents = parseEuroAmountToCents(spendCapEuros);
+      const usdCents = parseEuroAmountToCents(spendCapEuros);
+      spendCapCents =
+        props.presentation?.paidSeats !== undefined ? usdCents : eurCentsFromUsdCents(usdCents);
     } catch {
       updateForm({
         error: 'Enter a non-negative amount with up to two decimal places.',
@@ -320,9 +324,7 @@ function BillingSpendCapEditor({
       <summary className="cursor-pointer text-sm text-fg-muted hover:text-fg">Spend cap</summary>
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <label className="block text-sm">
-          <span className="text-fg-muted">
-            {props.presentation?.paidSeats !== undefined ? 'USD' : 'EUR'}
-          </span>
+          <span className="text-fg-muted">USD</span>
           <input
             type="number"
             min={0}
@@ -350,7 +352,12 @@ function BillingSpendCapEditor({
   );
 }
 function billingPanelState(form: BillingFormState, props: BillingSettingsPanelProps) {
-  const spendCapEuros = form.spendCapDraft ?? String(props.spendCapCents / 100);
+  const storedUsd = props.presentation?.paidSeats !== undefined;
+  const spendCapEuros =
+    form.spendCapDraft ??
+    (storedUsd
+      ? String(props.spendCapCents / 100)
+      : (usdCentsFromEurCents(props.spendCapCents) / 100).toFixed(2));
   const paymentFailed = props.billingState === 'past_due' || props.billingState === 'payment_retry';
   const state = customerBillingState({
     planId: props.planId,

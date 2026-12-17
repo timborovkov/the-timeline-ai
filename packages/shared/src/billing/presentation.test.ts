@@ -8,6 +8,7 @@ import {
 import {
   applyBillingPresentationToSidebar,
   deriveSidebarBillingSummary,
+  formatCustomerDollars,
   freeAllowanceRemaining,
 } from '#src/billing/status.js';
 
@@ -216,8 +217,10 @@ describe('billing presentation', () => {
       freeRemaining: freeAllowanceRemaining({}),
     });
     applyBillingPresentationToSidebar(sidebar, summary());
-    expect(sidebar.detailLabel).toBe('€45 credit remaining');
-    expect(sidebar.secondaryLabel).toBe('€21 of €100 monthly cap');
+    expect(sidebar.detailLabel).toBe(`${formatCustomerDollars(4500)} credit remaining`);
+    expect(sidebar.secondaryLabel).toBe(
+      `${formatCustomerDollars(2100)} of ${formatCustomerDollars(10000)} monthly cap`,
+    );
     expect(sidebar.progressPercent).toBe(25);
     expect(sidebar.reset).toEqual({ label: 'Credit renews', at: period.end });
   });
@@ -347,7 +350,7 @@ it('labels Free remaining allowances and keeps cap warnings separate from credit
   expect(base.reset).toEqual({ label: 'Month resets', at: free.calendarPeriod.end });
   const capped = summary({ account: { ...account, spendCapCents: 0 } });
   applyBillingPresentationToSidebar(base, capped);
-  expect(base.detailLabel).toBe('€45 credit remaining');
+  expect(base.detailLabel).toBe(`${formatCustomerDollars(4500)} credit remaining`);
   expect(base.warningLabel).toBe('Spend cap reached');
   expect(base.resetLabel).toContain('Credit renews 15 Nov');
 });

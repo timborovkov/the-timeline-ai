@@ -1,4 +1,5 @@
 import { buildBillingPresentation } from '@timeline/shared/billing';
+import { usdCentsFromEurCents } from '@timeline/shared/billing/catalog';
 import { describe, expect, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -7,6 +8,11 @@ import {
   BillingUsageOverview,
 } from '@/components/billing/billing-benefits-summary';
 import { WorkspaceTimezoneProvider } from '@/components/workspace-timezone-context';
+import { formatDisplayCurrency } from '@/lib/regional-format';
+
+function usdFromEur(cents: number): string {
+  return formatDisplayCurrency(usdCentsFromEurCents(cents), 'USD', 'en-US', true);
+}
 
 function fixture(planId: 'free' | 'team' | 'enterprise' = 'team', comped = false) {
   return buildBillingPresentation({
@@ -41,14 +47,14 @@ describe('BillingBenefitsSummary', () => {
     const html = renderToStaticMarkup(<BillingBenefitsSummary summary={fixture()} />);
     for (const text of [
       'Included usage credit',
-      '€60',
-      '€45',
+      usdFromEur(6_000),
+      usdFromEur(4_500),
       'Oct 15, 2026',
       'Nov 14, 2026',
       'Charges recorded so far',
-      '€5',
+      usdFromEur(500),
       'Recurring plan fee',
-      '€49',
+      usdFromEur(4_900),
       'Members: 12 current',
       'before included credit',
       'Oct 1, 2026',
@@ -87,23 +93,26 @@ describe('BillingBenefitsSummary', () => {
 
   it.each([
     ['USD', '$2,500.50'],
-    ['EUR', '€2,500.50'],
-  ] as const)('shows the %s Enterprise fee separately from recorded usage', (currency, label) => {
-    const summary = {
-      ...fixture('enterprise'),
-      recurringFeeCents: 250_050,
-      recurringFeeCurrency: currency,
-    };
-    const fee = `<span class="font-mono">${label}</span> / month`;
-    const billing = renderToStaticMarkup(<BillingBenefitsSummary summary={summary} />);
-    const usage = renderToStaticMarkup(
-      <BillingUsageOverview summary={summary}>Meters</BillingUsageOverview>,
-    );
+    ['EUR', usdFromEur(250_050)],
+  ] as const)(
+    'shows the %s Enterprise fee in dollars, apart from recorded usage',
+    (currency, label) => {
+      const summary = {
+        ...fixture('enterprise'),
+        recurringFeeCents: 250_050,
+        recurringFeeCurrency: currency,
+      };
+      const fee = `<span class="font-mono">${label}</span> / month`;
+      const billing = renderToStaticMarkup(<BillingBenefitsSummary summary={summary} />);
+      const usage = renderToStaticMarkup(
+        <BillingUsageOverview summary={summary}>Meters</BillingUsageOverview>,
+      );
 
-    expect(billing).toContain(`Recurring plan fee: ${fee}`);
-    expect(usage).toContain(`Plan fee: ${fee}`);
-    expect(usage).toContain('<span class="font-mono">€5</span>');
-  });
+      expect(billing).toContain(`Recurring plan fee: ${fee}`);
+      expect(usage).toContain(`Plan fee: ${fee}`);
+      expect(usage).toContain(`<span class="font-mono">${usdFromEur(500)}</span>`);
+    },
+  );
 
   it('shows prior USD usage on Free in both Billing and Usage', () => {
     const summary = fixture('free');
@@ -131,7 +140,7 @@ it('shows contractual Enterprise limits without a false local pause, while retai
   comp.cap.limitCents = 0;
   expect(comp.cap.applicable).toBe(true);
   expect(renderToStaticMarkup(<BillingBenefitsSummary summary={comp} />)).toContain(
-    'usage is paused at a €0 cap',
+    'usage is paused at a $0 cap',
   );
 });
 
@@ -144,7 +153,7 @@ it('keeps credit and cap visible while charge details are collapsed on Usage', (
   const beforeDetails = html.split('<details')[0];
   expect(beforeDetails).toContain('Included usage credit');
   expect(beforeDetails).toContain('Oct 15, 2026');
-  expect(beforeDetails).toContain('€5');
+  expect(beforeDetails).toContain(usdFromEur(500));
   expect(html).toContain('Billing details');
   expect(html).not.toMatch(/<details[^>]*\sopen/);
   expect(html).toContain('Polar confirms the final invoice');

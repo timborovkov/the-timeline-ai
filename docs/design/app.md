@@ -726,11 +726,12 @@ Team quote can be resumed when its quantity and terms still match.
 
 Usage and Billing share the same typed summary. Billing settings keep plan
 controls, recorded charges and membership visible in distinct sections. Plan
-controls wrap on narrow screens. “Charges recorded so far” comes from settled
-usage in its recorded currency. Mixed-currency totals are unavailable. Show
-the recurring subscription fee separately in its recorded currency.
-Seat-priced Team shows its USD per-member rate. Legacy Team shows its recorded
-monthly fee. Team additional spending is
+controls wrap on narrow screens. Customer-facing prices, allowances, usage
+meters, caps, and recorded charges are shown in USD. Amounts kept in euro
+cents are converted at the planning rate before display, so a screen never
+mixes a euro symbol into a dollar price. Show the recurring subscription fee
+in USD as well. Seat-priced Team shows its USD per-member rate. Legacy Team
+shows its fee in USD. Team additional spending is
 off by default. Show the authorized cap and recorded additional charges when
 enabled. Keep financial controls available to owners and admins.
 

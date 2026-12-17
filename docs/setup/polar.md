@@ -26,7 +26,7 @@ The document-extract orchestrator remains credential-thin: it needs the applicab
 
 ## Provisioning products and meters
 
-Configure USD as the selected Polar organization's default presentment currency before provisioning. Polar requires every product to include a price in the organization's default currency, and Timeline provisions a USD-only catalog. Setup checks this through the organization read API before planning or writing any changes. For an Enterprise quote, check the amount and currency on Polar before sharing it. Billing shows the verified subscription currency for the recurring Enterprise fee and retains EUR for legacy fee records.
+Configure USD as the selected Polar organization's default presentment currency before provisioning. Polar requires every product to include a price in the organization's default currency, and Timeline provisions a USD-only catalog. Setup checks this through the organization read API before planning or writing any changes. For an Enterprise quote, check the amount and currency on Polar before sharing it. Billing shows customer-facing amounts in USD. A legacy euro fee is converted at the planning rate for display.
 
 Preview the plan with `bun run billing:polar-setup --dry-run` in the selected environment. Sandbox requires an explicit `--webhook-url` on an isolated host. Review the proposed writes and archives before running without `--dry-run`. Production reads and writes require `--allow-production`. Apply the reported identifiers to the corresponding web and worker services.
 

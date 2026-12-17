@@ -716,6 +716,7 @@ export function createBillingScope(deps: BillingScopeDeps) {
             utilization,
             freeRemaining,
             meteredSpendCents,
+            spendInUsd: isSeatPricedTeamAccount(account),
           });
           const chargeWindowStart =
             (commercial.planId === 'free' ? null : account.periodStartedAt) ??

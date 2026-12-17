@@ -1,3 +1,4 @@
+import { usdCentsFromEurCents } from '@timeline/shared/billing/catalog';
 import {
   formatSidebarBillingLabels,
   type SidebarBillingSummary,
@@ -93,7 +94,8 @@ function SidebarBillingSummaryView({
   const reset = getSidebarReset(summary, region);
   const { detailLabel, secondaryLabel } = formatSidebarBillingLabels(summary, {
     percent: (value) => formatDisplayPercent(value / 100, region.locale),
-    euros: (cents) => formatDisplayCurrency(cents, 'EUR', region.locale, true),
+    fromEurCents: (cents) =>
+      formatDisplayCurrency(usdCentsFromEurCents(cents), 'USD', region.locale, true),
   });
   const tooltip = [summary.planName, detailLabel, secondaryLabel, reset.label, summary.warningLabel]
     .filter(Boolean)

@@ -103,7 +103,7 @@ export const PLAN_CATALOG: Record<BillingPlanId, PlanCommercial> = {
   team: {
     id: 'team',
     name: 'Team',
-    tagline: 'Optional commitment: included members and up to €60 usage on the invoice.',
+    tagline: 'Included usage for each paid member, with optional additional spending.',
     platformFeeCents: 4_900,
     includedActiveMembers: 25,
     additionalMemberCents: 200,
@@ -202,6 +202,19 @@ export const CAPACITY_BY_PLAN: Record<BillingPlanId, CapacityEntitlements> = {
 
 /** Editable EUR/USD planning rate for AI FX (replace with live rate later). */
 export const BILLING_EUR_PER_USD = 0.92;
+
+/**
+ * Customer-facing dollars for an amount stored as euro cents.
+ * AI usage and legacy fees stay in euro cents; screens divide by this rate.
+ */
+export function usdCentsFromEurCents(eurCents: number): number {
+  return eurCents / BILLING_EUR_PER_USD;
+}
+
+/** Store a dollar amount a person entered into the euro-cent ledger. */
+export function eurCentsFromUsdCents(usdCents: number): number {
+  return Math.round(usdCents * BILLING_EUR_PER_USD);
+}
 
 export function formatEuroFromCents(cents: number): string {
   const euros = cents / 100;
