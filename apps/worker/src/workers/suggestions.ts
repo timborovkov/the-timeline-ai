@@ -1602,10 +1602,12 @@ export async function processSuggestionJob(
   }
 
   const env = (io.getEnv ?? getEnv)();
-  const modelId = io.modelId ?? llm.TIMELINE_MODELS.extraction.id;
+  const modelId = io.modelId ?? llm.TIMELINE_MODELS.suggestions.id;
   const modelVersion = makeModelVersion(modelId);
   const effectiveIo: SuggestionWorkerIO = {
     ...io,
+    // Evidence checks and person repair read io.modelId; keep them on the suggestion model.
+    modelId,
     taskCategoryClassificationEnabled: env.TASK_CATEGORY_CLASSIFICATION_ENABLED,
     evidencePackMode: env.CROSS_SOURCE_EVIDENCE_MODE,
     communicationPackModes: {

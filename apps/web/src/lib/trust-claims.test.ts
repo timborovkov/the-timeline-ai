@@ -23,6 +23,7 @@ describe('public AI trust claims', () => {
             (
               [
                 'extraction',
+                'suggestions',
                 'structuredFallback',
                 'agent',
                 'summarization',

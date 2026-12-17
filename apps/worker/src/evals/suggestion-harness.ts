@@ -152,7 +152,7 @@ export async function createSuggestionHarness(
           OPENROUTER_API_KEY: 'synthetic-harness',
           TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
         }),
-        modelId: TIMELINE_MODELS.extraction.id,
+        modelId: TIMELINE_MODELS.suggestions.id,
         ...(model === chatStructured ? { planReconciliation } : {}),
         taskCategoryClassificationEnabled: false,
         evidencePackMode: 'off',

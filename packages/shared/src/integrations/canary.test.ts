@@ -55,13 +55,13 @@ describe('OpenRouter authenticated ZDR model canaries', () => {
       },
       {
         kind: 'structured',
-        modelId: 'deepseek/deepseek-v4-pro-0813',
-        roles: ['structuredFallback'],
+        modelId: 'qwen/qwen4-35b-a3b',
+        roles: ['suggestions', 'taskCategorization'],
       },
       {
         kind: 'structured',
-        modelId: 'qwen/qwen4-35b-a3b',
-        roles: ['taskCategorization'],
+        modelId: 'deepseek/deepseek-v4-pro-0813',
+        roles: ['structuredFallback'],
       },
       {
         kind: 'vision',

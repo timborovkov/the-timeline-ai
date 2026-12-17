@@ -310,7 +310,7 @@ export async function createCommunicationHarness() {
           OPENROUTER_API_KEY: 'synthetic',
           TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
         }),
-        modelId: TIMELINE_MODELS.extraction.id,
+        modelId: TIMELINE_MODELS.suggestions.id,
         taskCategoryClassificationEnabled: false,
         evidencePackMode: 'off',
         ...(!controls.model ? { planReconciliation } : {}),

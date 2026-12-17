@@ -47,6 +47,15 @@ export const TIMELINE_MODELS = {
     contextWindowTokens: 1_048_576,
     capabilities: ['chat', 'structured', 'tools'],
   },
+  suggestions: {
+    // Event and conversation suggestions only. Document suggestions and object cleanup stay on
+    // extraction: their stored model version decides reprocessing, and they were not benchmarked.
+    id: 'qwen/qwen4-35b-a3b',
+    provider: 'openrouter',
+    privacyMode: 'zdr_required',
+    contextWindowTokens: 1_048_576,
+    capabilities: ['chat', 'structured', 'tools'],
+  },
   structuredFallback: {
     id: 'deepseek/deepseek-v4-pro-0813',
     provider: 'openrouter',

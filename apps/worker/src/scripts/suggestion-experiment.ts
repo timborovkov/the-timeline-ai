@@ -227,7 +227,7 @@ if (!values.sync) {
               row.tags.includes('github-completion'),
             )
               ? 'none-deterministic'
-              : TIMELINE_MODELS.extraction.id,
+              : TIMELINE_MODELS.suggestions.id,
             scenarioFilter: values.tag ?? null,
             caseFilter: values.cases ?? null,
             synthetic: true,
