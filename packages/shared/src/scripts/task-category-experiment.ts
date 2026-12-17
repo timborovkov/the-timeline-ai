@@ -48,7 +48,8 @@ if (!values.sync && values.out) {
 }
 // Only checked-in synthetic fixtures are accepted; never load arbitrary remote inputs.
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-const client = new Client();
+// The client reads the sampling rate when constructed; local .env may sample traces.
+const client = new Client({ tracingSamplingRate: 1 });
 const { corpusHash, datasetName, data } = await syncBenchmark(
   client,
   'task-categories',

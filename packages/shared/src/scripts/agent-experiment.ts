@@ -45,7 +45,8 @@ if (!values.sync) {
   const file = await open(values.out, 'wx');
   await file.close();
 }
-const client = new Client();
+// The client reads the sampling rate when constructed; local .env may sample traces.
+const client = new Client({ tracingSamplingRate: 1 });
 const { corpusHash, datasetName, data } = await syncBenchmark(
   client,
   'agent',

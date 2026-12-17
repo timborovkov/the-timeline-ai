@@ -85,7 +85,8 @@ if (!values.sync) {
   const file = await open(values.out, 'wx');
   await file.close();
 }
-const client = new Client();
+// The client reads the sampling rate when constructed; local .env may sample traces.
+const client = new Client({ tracingSamplingRate: 1 });
 const { datasetName, corpusHash, data } = await syncBenchmark(
   client,
   suite,
@@ -335,4 +336,6 @@ if (!values.sync) {
     )
   )
     process.exitCode = 1;
+  // Queue clients keep reconnecting to the unreachable synthetic Redis and hold the process open.
+  process.exit();
 }
