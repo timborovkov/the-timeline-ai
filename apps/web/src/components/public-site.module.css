@@ -64,3 +64,43 @@
   --signal-bright: oklch(0.88 0.2 128);
   --panel-shadow: 0 1px 2px oklch(0 0 0 / 0.3), 0 12px 32px -16px oklch(0 0 0 / 0.5);
 }
+
+/* Public typography: Bricolage Grotesque for headings, Inter for text. The
+   signed-in app keeps Switzer, so the stacks are replaced only inside the
+   public canvas. */
+.canvas {
+  --font-sans:
+    'Inter Public', 'Switzer Metric Fallback', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+    sans-serif;
+  --font-display: 'Bricolage Grotesque Public', var(--font-sans);
+
+  font-family: var(--font-sans);
+}
+
+.canvas :is(h1, h2, h3) {
+  font-family: var(--font-display);
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque Public';
+  src: url('/fonts/bricolage-grotesque/BricolageGrotesque-Variable.woff2') format('woff2');
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Inter Public';
+  src: url('/fonts/inter/Inter-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Inter Public';
+  src: url('/fonts/inter/Inter-VariableItalic.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}

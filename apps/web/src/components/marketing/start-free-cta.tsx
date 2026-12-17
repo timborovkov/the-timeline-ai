@@ -4,8 +4,7 @@ import type { ReactNode } from 'react';
 
 import { CTA_MICROCOPY_LEAD, START_FREE_HREF, START_FREE_LABEL } from '@/components/marketing/copy';
 import { FirstRunPath } from '@/components/marketing/first-run-path';
-import heading from '@/components/marketing/public-heading.module.css';
-import styles from '@/components/marketing/public-page.module.css';
+import kit from '@/components/marketing/kit/kit.module.css';
 import { PublicSessionBranch } from '@/components/public-session-branch';
 import { cn } from '@/lib/utils';
 
@@ -85,22 +84,22 @@ export function MarketingCtaBand({
 }) {
   const startHref = sourceIntent ? `${START_FREE_HREF}?source=${sourceIntent}` : START_FREE_HREF;
   return (
-    <section className={styles.cta} aria-labelledby="cta-title">
+    <section className={kit.cta} aria-labelledby="cta-title">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className={styles.ctaPanel}>
-          <div className="max-w-2xl">
-            <h2 id="cta-title" className={`${heading.h2} text-3xl sm:text-4xl`}>
+        <div className={cn(kit.ctaPanel, kit.reveal)}>
+          <div>
+            <h2 id="cta-title" className={kit.ctaTitle}>
               {title}
             </h2>
-            <p className="mt-5 text-base leading-7 text-fg-muted">{body}</p>
+            <p className={kit.ctaBody}>{body}</p>
             {firstRun ? <FirstRunPath compact showNote={false} /> : null}
           </div>
-          <div className={styles.ctaAction}>
+          <div className={kit.ctaAction}>
             <div className="flex flex-col gap-3 sm:items-start">
               <StartFreeLink
                 href={startHref}
                 analyticsCta={sourceIntent ? `start_free_${sourceIntent}` : 'start_free'}
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-sm bg-signal px-6 text-sm font-semibold text-signal-fg outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                className={kit.button}
               />
               {sourceIntent === 'slack' ? (
                 <StartFreeLink

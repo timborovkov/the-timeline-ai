@@ -144,6 +144,12 @@ export interface EditorialGuide {
       text: string;
     }[];
   };
+  /** An explainer figure a guide opts into; shown after its opening context. */
+  figure?: {
+    kind: 'memory-vs-search';
+    heading: string;
+    intro: string;
+  };
   cta: {
     title: string;
     body: string;

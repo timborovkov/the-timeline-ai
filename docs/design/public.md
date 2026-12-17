@@ -3,7 +3,7 @@
 The public site helps context-heavy small remote teams and their AI agents
 understand shared work memory and how to try it on internal work. The
 [product brief](../product-brief.md) owns positioning and the selected opening.
-Preserve the official Timeline mark, Switzer typography, one green signal and
+Preserve the official Timeline mark, the public type pairing, one green signal and
 source-backed explanations. Start free is the primary action; Take the tour
 opens the product walkthrough. Warm paper and near-black are plain,
 theme-matched surfaces. Panels are lighter than the paper in light mode, so
@@ -17,9 +17,20 @@ above the heading “Context shouldn’t be a research project.” The second li
 “The decision was made on a call. The update is in Slack. What changed is buried
 in an email thread.”, followed by the shared-memory sentence and the primary
 actions. Scale the heading so the opening and actions fit together on the first
-screen. Then follow the brief's sequence: one worked example, the
-direct-connector comparison, a short explanation of maintained memory, and ways
-to use it.
+screen. Then answer what a first-time visitor asks, in this order: what it does
+(a three-beat loop: connect where the work happens, Timeline keeps the record,
+ask or let your agent ask), one worked example, “Why not just connect Claude to
+Slack and GitHub?”, “Isn’t this just another company brain?”, where the memory
+comes from, ways to use it, how to organise it, the evidence chain, and roles.
+
+The two objections are section headings in the visitor's own words, each
+answered by one side-by-side figure on the pilot example before any prose. The
+connector figure runs the same request down two lanes: the agent investigating
+sources, and the agent starting from maintained memory. The company-brain figure
+sets search results for the pilot beside the single ordered record, then names
+three differences: state of work, decided versus proposed, and a record that
+moves with the work. Both follow the brief's claim limits: connectors and search
+work, and Timeline is described by what it maintains, not by what others lack.
 
 The worked example answers “Where does the pilot stand, and what still
 needs to happen?” through three events: a customer call that keeps the pilot on
@@ -31,8 +42,11 @@ investigate. Timeline maintains the decisions, progress and history it can
 reuse.” before any protocol detail. The memory section starts from the sources
 the team already uses. Use cases are framed as actions (understand why the plan
 changed, check a decision's sources, get background for the next task) before
-projects, tasks and boards appear as ways to organise the memory. Use-case links
-follow and precede the closing action.
+projects, tasks and boards appear as ways to organise the memory. The trust
+section is one four-step evidence chain (evidence arrives, original stays
+intact, access is checked, changes stay traceable) with the deployment sentence
+below it. Three role cards, each led by that role's version of “where does this
+stand?”, precede the closing action.
 
 People and agents use the same connected records, history and sources. Agent
 notes add attributed evidence on request or under a scoped reporting agreement.
@@ -79,12 +93,19 @@ yet and show empty answer states as “Nothing yet”. Change highlights follow 
 a visitor's choice, never first paint, and reduced motion keeps the step change
 without the highlight. Numbered references match the visible source
 list. Genuine screenshots from other sample records are framed as separate
-product views. Alternate copy and screenshots on desktop, and stack them on
-phones. Put review guidance beside the relevant evidence and approval visuals.
+product views inside one “See it in the product” showcase: a labelled view
+switcher (Timeline, Answers, Daily update, Voice notes, Boards, Company record)
+over a single panel that pairs the copy with its screenshot. The switcher is a
+radio group that works without JavaScript. Below the desktop breakpoint every
+view stays rendered in a horizontally swipeable row inside the page column, with
+the next view left partly in frame so the row is discoverable without the
+switcher. Put review guidance beside
+the relevant evidence and approval visuals.
 
-Secondary-page closing CTAs are open, compact copy-and-action rows, side by side on desktop and
-stacked on phones. Keep the action near the headline without repeated nested
-panels, decorative labels or first-run walkthroughs. The product tour and pricing signup disclosure own the first-run path: create a team, connect one capture source,
+Secondary-page closing CTAs use one shared closing panel: heading and one
+sentence on the left, the action on the right, stacked on phones. Keep the
+action near the headline without nested panels, decorative labels or first-run
+walkthroughs. The product tour and pricing signup disclosure own the first-run path: create a team, connect one capture source,
 then inspect a source-linked record or ask a question. Pricing leads with Start free and no card.
 The homepage closing panel pairs the heading and supporting paragraph on the
 left with a right-hand action column on wider screens. On phones, the action
@@ -104,13 +125,25 @@ an adjacent story rather than implying a matching before/after result. Do not
 recast examples as customer testimonials or measured proof, and avoid repeating
 fictional-workspace disclaimers.
 
-Substantive copy and diagrams are server-rendered and visible from first paint.
-Scrolling and hydration never hide or slide the narrative into place. Motion
-explains provenance or hierarchy; backgrounds remain still. Evidence flows run
-only in view and pause offscreen. Reduced motion keeps the complete static
-explanation and hides decorative packets. Every moving packet follows the exact
-visible path; static paths and nodes do not compete with extra pulse animation.
-The homepage provides a pause control for its repeating motion. Scroll progress
+Substantive copy and diagrams are server-rendered, and the server HTML is the
+finished figure. Hydration never hides the narrative. Motion explains provenance
+or hierarchy; backgrounds remain still. Public pages share one motion
+vocabulary from the marketing kit:
+
+- Hero copy and its visual rise once on load.
+- Sections rise a short distance as they scroll into view. This is a CSS
+  scroll-driven animation behind `@supports` and `prefers-reduced-motion:
+  no-preference`, so browsers without it, and visitors who ask for less motion,
+  get the page fully visible with no script involved.
+- Explainer figures step through their parts in order (sources, then the
+  record, then the answer) and hold on the finished state. They run only in
+  view, show a text Pause/Play control under the figure, and render every step
+  at full strength without JavaScript or with reduced motion.
+
+Evidence flows run only in view and pause offscreen. Reduced motion keeps the
+complete static explanation and hides decorative packets. Every moving packet
+follows the exact visible path; static paths and nodes do not compete with extra
+pulse animation. Any repeating motion has a pause control. Scroll progress
 updates its own indicator.
 
 The complete four-stage loop lives on `/how-it-works`. Its inputs group
@@ -140,7 +173,7 @@ comparisons, enterprise contact, support, and self-hosting. `/faq` gathers the
 existing pricing, how-it-works, and use-case answers; it does not add a second
 FAQ list. GitHub and the session-aware
 account action sit in the brand row. Legal and cookie controls use the bottom row.
-The footer uses sentence-case Switzer labels and two
+The footer uses sentence-case labels and two
 columns on phones, with 44px-tall link and cookie-setting targets. Mobile homepage scenes keep 48px vertical padding;
 the hero starts at 40px and stacks its evidence example below the opening copy.
 Features are explained within How it works. Person-based catch-up belongs in
@@ -176,12 +209,19 @@ The product tour uses phone captures for Sources, Timeline, project detail,
 Approvals, and Ask (`53`–`57` mobile stems) below the `md` breakpoint, keeping
 desktop landscape frames on larger viewports. Landscape slots use a 16×10 top
 crop; mobile portrait slots keep the full capture so Ask citations stay in
-frame. The
-homepage shows proof shots in split rows, with copy and screenshot stacked on
-small screens. Each row pairs a short heading with two brief paragraphs that
-explain what the screenshot shows and what someone can do next. On small
-screens the landscape frames retain the same 16×10 aspect ratio. `/agents` pairs the Agent tools screen with an example of an external agent reading and contributing. The use-case hub groups catch-up and decisions, follow-through, and
-picking up work. Referenced screenshot files are
+frame. The tour's hero carries a four-step map of the Northstar handoff, and the
+walkthrough is a numbered rail: step badge, view name, headline and caption above
+each full-width screenshot, then a link to the next step. Each homepage showcase
+view pairs a short heading with two brief paragraphs that explain what the
+screenshot shows and what someone can do next; landscape frames keep the 16×10
+aspect ratio at every width. `/agents` answers the direct-connector question with
+the same two-lane figure as the homepage, then pairs the Agent tools screen with
+an example of an external agent reading and contributing. The use-case hub
+leads with three role cards, each titled with that role's question, then groups
+feature cards into three columns: catch-up and decisions, follow-through, and
+picking up work. A use-case page runs hero, numbered steps beside an
+illustrative example, product view, “Put it to work”, questions, features and
+related pages. Referenced screenshot files are
 inventory-tested so a missing asset fails CI instead of shipping as a silent
 placeholder. Public screenshot URLs carry a hash of the committed PNG bytes so recaptures invalidate optimized variants. Ask
 captures are stored examples; captions explain the pictured workflow without
@@ -191,15 +231,24 @@ capture. Describe the daily update where it is pictured. Eligible routine
 changes can apply under workspace policy and appear in history. Changes that
 need a decision go to Approvals. Do not claim WhatsApp, Teams chat, or Slack Connect.
 
-Public pages use responsive Switzer display headings, readable body copy and
-Commit Mono for source metadata. The root layout preloads `/fonts/switzer`
-with `font-display: swap` so marketing heroes can paint in Switzer instead of
-the system fallback. Acquisition pages share one heading scale:
-H1 is Switzer 600, section H2 is Switzer 500, and card headings are Switzer
-500. Those weights live in `--public-h1-weight`, `--public-h2-weight`, and
-`--public-card-heading-weight`, applied through `public-heading.module.css`
-(`.h1`, `.h2`, `.cardTitle`) and the matching CSS-module title classes. Do not
-override them with one-off `font-semibold` or `font-medium` on headings. Plain warm surfaces and deliberate whitespace
+Public pages set headings (H1–H3) in Bricolage Grotesque, text and controls in
+Inter, and source metadata in Commit Mono. The signed-in app stays on Switzer,
+so the public stacks are replaced only inside the public canvas
+(`public-site.module.css`), and the two faces are preloaded from the public
+shell and landing page rather than the root layout. Both are self-hosted under
+`/fonts` with `font-display: swap`. Social cards still render in Switzer.
+Acquisition pages share one heading scale: H1 is 600, section H2 is 500, and
+card headings are 500. Those weights live in `--public-h1-weight`, `--public-h2-weight`, and
+`--public-card-heading-weight`, applied through the marketing kit's hero,
+section and card title classes. Do not
+override them with one-off `font-semibold` or `font-medium` on headings.
+Every public page is assembled from the marketing kit in
+`apps/web/src/components/marketing/kit`: one hero (small label, H1, lede,
+actions and an optional figure over a still dot field), ruled sections with a
+shared heading block, panels, cards, link rows, the explainer figures and one
+closing action panel. A page that needs a new pattern adds it to the kit rather
+than styling it locally, and the homepage, header and page column share one
+72rem content width. Plain warm surfaces and deliberate whitespace
 separate page jobs without repeating the authenticated application's density. Motion must explain provenance or
 hierarchy, use transforms and opacity, and opt in only under
 `prefers-reduced-motion: no-preference`; the default HTML is a complete static
@@ -215,8 +264,10 @@ viewport keeps the explanation and main actions visible on landing and connector
 pages.
 Review dates, implementation labels and indexing state belong in metadata and
 the typed content manifest. Visible capability labels explain the available
-connection and its capture scope. The directory links to capture and native sync. Telegram
-and Slack conversation capture lead the compact capture rows; email forwarding,
+connection and its capture scope. The directory's hero shows three Acme sources
+arriving in one record, then two jump cards to capture and native sync; capture
+comes first and both are card grids. Telegram and Slack conversation capture
+lead the capture cards; email forwarding,
 meeting transcripts, ingest webhooks and websites remain available with their
 existing boundaries. Capture details and limits stay in closed native
 disclosures. Native provider connectors have descriptive rows with visible Native sync labels. Only implemented integrations appear in the directory. Provider detail pages
@@ -268,9 +319,11 @@ and developer docs also link to the source repository. Legal pages use the
 shared public shell at reading width (65–70ch).
 Public pricing copy explains plans, usage costs, and billing terms in customer language. Keep sandbox rollout status, implementation terminology, and internal launch assumptions in setup documentation rather than the pricing page.
 
-Help uses the same public shell at wide width with a sidebar nav. Its overview
-is one searchable, single-column guide directory rather than repeating the
-same destinations in category lists and card grids. Guide and support pages
+Help uses the same public shell at wide width with a grouped text sidebar. Its
+overview opens with a large search field, then a “Start here” row of three
+numbered cards (first useful answer, integrations, connect your agent), then the
+remaining groups as icon rows. Groups live in one list in `help-content.ts` so
+the sidebar and overview cannot drift. Guide and support pages
 provide a visible route back to all guides, and the help navigation includes
 Back to workspace. Guide icons identify subjects without arbitrary directory
 numbers. Integration setup guidance precedes deletion guidance, whose full
@@ -291,10 +344,12 @@ desktop density. Help hover/press movement respects reduced motion; homepage
 hover lift additionally requires a fine pointer with hover capability.
 
 `/how-it-works` is the plain-language explanation of how Timeline works. It uses
-the shared marketing container and aligned headings, with the same hero
-scale, footer, and section rhythm as the integration directory. A short hero leads
-directly into the full-width animated platform flow; separate introductory step
-cards and trust cards do not repeat that story. The diagram states the capture,
+the kit hero, sections and footer width shared by every public page. The hero
+leads into three pilot beats (capture, keep current, continue) and then the
+full-width animated platform flow; separate trust cards do not repeat that
+story. The memory section reuses the homepage's search-versus-record figure, the
+next change is a before/after pair of record cards, and the closing action comes
+after the questions. The diagram states the capture,
 approval, citation, and enabled-MCP boundaries in context, then the next section
 zooms into one source-to-answer provenance path. Practical walkthroughs remain
 indexable for specific questions, but public navigation and page copy do not ask
@@ -368,7 +423,10 @@ Foundations and shared components: [design system](../../design.md).
 
 ### Public pricing
 
-A no-card introduction leads to Free, Team and Enterprise. Show Team’s monthly
+A no-card introduction leads to Free, Team and Enterprise. The hero has no
+primary button because the Free plan carries it. Present the usage allowance as
+two figures (the free workspace and each paid Team seat) beside a labelled list
+of how it is used, counted and refilled. Show Team’s monthly
 USD price per member and link Enterprise to `/contact/enterprise`. The three
 plans are separate panels that stack on small screens; only the plan with
 the primary action takes the signal border and shadow. Explain shared Included usage and the default
@@ -388,7 +446,7 @@ Use-case, integration, Trust and agents pages use `MarketingContainer` at
 `max-w-6xl` with responsive gutters. Headings, prose, screenshots, walkthroughs
 and related links share the page grid. Prose keeps a shorter reading measure
 without narrowing its surrounding section. The homepage owns its independent
-layout. Plain Switzer headings, moderate tracking and restrained signal accents
+layout. Plain Bricolage Grotesque headings, moderate tracking and restrained signal accents
 connect these surfaces; legal prose and private app screens retain their own
 contracts. Commit Mono identifies timestamps, citations, counts and commands,
 not decorative section labels. Use readable sentence-case labels instead of
@@ -462,7 +520,9 @@ persistent button with the footer links' typography and treatment.
 
 `/guides` is the public directory for cross-tool walkthroughs, including Slack
 and Telegram capture workflows. Use the shared
-editorial shell, a short introduction and a responsive guide-card grid. Each
+editorial shell, a kit hero with a topic jump panel and grouped guide cards.
+A guide may opt into one explainer figure from the kit; the company-brain guide
+uses the search-versus-record figure, which carries its own illustrative caption. Each
 card draws its title, outcome and integrations from the editorial guide model,
 and its visible last-reviewed date from the public-document metadata. No search
 or filters are needed for the current collection. Guides answer a reader’s question with a short explanation and a worked example.
@@ -474,8 +534,10 @@ source-card grid or “Output” column. Keep setup steps short and link to the
 owning help page for troubleshooting. Related links are limited to two guides;
 help, Trust and How it works are quiet links beside one closing CTA.
 
-Comparison pages use the same public type and spacing with a concise side-by-side
-workflow table. Keep first-party references and review dates in a disclosure.
+The compare hub first sends visitors to the two homepage answers (company brain
+and direct connectors) before the head-to-head cards. Comparison pages use the
+same public type and spacing with a concise side-by-side workflow table that
+stacks into labelled blocks on phones, and fit statements as two panels. Keep first-party references and review dates in a disclosure.
 Give each product a practical fit statement. Lead the directory with shared
 context, meetings and updates; adjacent sales/search evaluations are secondary.
 Keep established URLs until traffic and backlink evidence supports retirement.
