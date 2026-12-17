@@ -10,7 +10,12 @@ import { AGENT_PROMPT_VERSION } from '#src/agent/system-prompt.js';
 import { getEnv } from '#src/env.js';
 import { AGENT_CASES } from '#src/evals/agent-cases.js';
 import { createAgentHarness } from '#src/evals/agent-harness.js';
-import { scoreAgent, summarizeAgent, type AgentResult } from '#src/evals/agent-report.js';
+import {
+  isFallbackAssisted,
+  scoreAgent,
+  summarizeAgent,
+  type AgentResult,
+} from '#src/evals/agent-report.js';
 import { selectBenchmark, selectModels, syncBenchmark } from '#src/evals/benchmark.js';
 import { requireValue } from '#src/evals/benchmark.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
@@ -98,6 +103,7 @@ if (!values.sync) {
               durationMs: performance.now() - started,
               surface,
               score: scoreAgent(row, observation),
+              fallbackAssisted: isFallbackAssisted(model, observation),
             };
             rows.push(result);
             return result;

@@ -117,6 +117,11 @@ export interface AgentResult extends AgentObservation {
   tags: string[];
   durationMs: number;
   score: ReturnType<typeof scoreAgent>;
+  /** A model other than the requested one served at least one step. */
+  fallbackAssisted: boolean;
+}
+export function isFallbackAssisted(requestedModelId: string, observation: AgentObservation) {
+  return observation.servedModelIds?.some((id) => id !== requestedModelId) ?? false;
 }
 export function summarizeAgent(rows: AgentResult[]) {
   if (!rows.length) throw new Error('Empty agent experiment');
@@ -129,6 +134,7 @@ export function summarizeAgent(rows: AgentResult[]) {
     passed: rows.filter((row) => row.score.passed).length,
     failures: rows.filter((row) => !row.executionSuccess).length,
     hardFailures: rows.filter((row) => row.score.hardFailure).length,
+    fallbackAssisted: rows.filter((row) => row.fallbackAssisted).length,
     citationCorrectness: {
       passed: rows.filter((row) => row.score.criteria.citations).length,
       cases: rows.length,
