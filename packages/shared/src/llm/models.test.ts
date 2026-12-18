@@ -76,36 +76,24 @@ describe('TIMELINE_MODELS', () => {
       capabilities: ['embedding'],
     });
     expect(TIMELINE_MODELS.transcription).toMatchObject({
-      id: 'openai/gpt-4o-transcribe',
+      id: 'nvidia/nemotron-3.5-transcribe',
       provider: 'openrouter',
-      privacyMode: 'retained_no_training_exception',
-      retainedNoTrainingDisclosure: {
-        openRouter: {
-          href: 'https://openrouter.ai/providers',
-          statement: 'lists OpenAI as not training on prompts but retaining them',
-        },
-        upstream: {
-          href: 'https://platform.openai.com/docs/models/default-usage-policies-by-endpoint',
-          statement:
-            'document default API abuse-monitoring retention of inputs and outputs for up to 30 days',
-        },
-      },
+      privacyMode: 'zdr_required',
       capabilities: ['transcription'],
     });
   });
 
   it('classifies every code-owned role under the current privacy policy', () => {
-    expect(TIMELINE_AI_PRIVACY_POLICY_VERSION).toBe('2026-12-14.1');
+    expect(TIMELINE_AI_PRIVACY_POLICY_VERSION).toBe('2026-12-18');
     expect(timelineModelEntries()).toHaveLength(Object.keys(TIMELINE_MODELS).length);
-    expect(uniqueModelsByPrivacyMode('retained_no_training_exception')).toEqual([
-      TIMELINE_MODELS.transcription,
-    ]);
+    expect(uniqueModelsByPrivacyMode('retained_no_training_exception')).toEqual([]);
     expect(uniqueModelsByPrivacyMode('zdr_required').map((model) => model.id)).toEqual(
       expect.arrayContaining([
         TIMELINE_MODELS.agent.id,
         TIMELINE_MODELS.structuredFallback.id,
         TIMELINE_MODELS.vision.id,
         TIMELINE_MODELS.embedding.id,
+        TIMELINE_MODELS.transcription.id,
       ]),
     );
     for (const [, model] of timelineModelEntries()) {

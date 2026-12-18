@@ -83,6 +83,7 @@ describe('OpenRouter authenticated ZDR model canaries', () => {
     expect(targets.flatMap((target) => target.roles).sort()).toEqual(
       timelineModelEntries()
         .filter(([, model]) => model.privacyMode === 'zdr_required')
+        .filter(([, model]) => !model.capabilities.includes('transcription'))
         .map(([role]) => role)
         .sort(),
     );

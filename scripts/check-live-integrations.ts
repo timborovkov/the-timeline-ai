@@ -23,7 +23,7 @@ import {
   validateSlackEventCaptureCanaryUrl,
   validateTelegramCaptureCanaryUrl,
 } from '@timeline/shared/integrations';
-import { transcribeAudio } from '@timeline/shared/llm';
+import { timelineModelEntries, transcribeAudio } from '@timeline/shared/llm';
 import { listRecallBotsForCanary } from '@timeline/shared/meeting-bots';
 import { SlackApi } from '@timeline/shared/slack';
 
@@ -139,7 +139,14 @@ async function checkOpenRouterZdrRequests(): Promise<LiveIntegrationCanaryResult
 
 async function checkOpenRouterZdrRegistry(): Promise<LiveIntegrationCanaryResult> {
   const docs = 'docs/setup/openrouter.md#model-pins';
-  const modelIds = [...new Set(buildOpenRouterZdrCanaryTargets().map((target) => target.modelId))];
+  // Every ZDR-required pin, transcription included, even where another probe sends its request.
+  const modelIds = [
+    ...new Set(
+      timelineModelEntries()
+        .filter(([, model]) => model.privacyMode === 'zdr_required')
+        .map(([, model]) => model.id),
+    ),
+  ];
   try {
     const response = await fetch('https://openrouter.ai/api/v1/endpoints/zdr', {
       headers: { accept: 'application/json' },

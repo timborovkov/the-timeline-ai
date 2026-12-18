@@ -270,16 +270,18 @@ pin, its privacy class, and `TIMELINE_AI_PRIVACY_POLICY_VERSION`. Each role must
 be classified as one of:
 
 - `zdr_required`: generation, structured extraction, summarization, task
-  classification, multimodal extraction, and embeddings. A request must use an
+  classification, multimodal extraction, embeddings, and non-meeting voice-note
+  transcription. A request must use an
   endpoint OpenRouter identifies as zero data retention or fail closed. It must
   never downgrade to weaker retention during an outage. Embedding input includes
   `private` and `specific_users` events, meeting transcript chunks and calendar
   text, so that each viewer can search their own items; it carries the same
   ZDR requirement.
-- `retained_no_training_exception`: the non-meeting voice-note transcription
-  role may retain its quality-proven model when no ZDR candidate passes the
-  documented multilingual non-inferiority gate. The exception must name the
-  exact model and retention terms publicly and must not weaken any other role.
+- `retained_no_training_exception`: no role uses this class. It exists for a
+  voice-transcription model with no ZDR endpoint that is materially better than
+  every ZDR option. Using it is an owner decision, needs a key guardrail that
+  permits that provider's retention, must name the exact model and retention
+  terms publicly, and must not weaken any other role.
 
 The required hosted routing policy is:
 
@@ -336,13 +338,15 @@ are operator-only and must never be stored in application, web, worker, or
 document-extract runtime environments.
 
 Dedicated voice-note transcription is separate from Recall meeting
-transcription. The current code keeps `openai/gpt-4o-transcribe` as the
-`retained_no_training_exception` quality baseline. OpenRouter currently lists
-OpenAI as not training on prompts but retaining them; OpenAI documents default
-API abuse-monitoring retention of up to 30 days. This is not ZDR and must never
-be described as such.
+transcription. It uses the open-weight `nvidia/nemotron-3.5-transcribe`, and
+every OpenRouter endpoint for it is ZDR-listed. It replaced
+`openai/gpt-4o-transcribe`, a retained route with no ZDR endpoint, once the
+hosted key's guardrail required ZDR for OpenAI and refused that route. The owner
+chose it from public English and European-language benchmarks. No
+corpus-gate evidence covers it yet, including Finnish and other languages
+outside those benchmarks.
 
-A ZDR transcription candidate may replace that baseline only after a
+Another ZDR transcription model may replace the current pin only after a
 reproducible, non-customer bake-off covers at least 24 representative languages,
 every accepted audio format, accents, background noise, silence, names,
 numbers, long low-bitrate recordings, and code-switching. It passes only when:
@@ -359,7 +363,7 @@ Among passing candidates, choose the lowest error rate, then entity accuracy,
 coverage, latency, availability, and finally cost. The live evaluation stores
 only aggregate quality, latency, route, and cost metrics—never audio or
 transcript content. Until a candidate passes and its evidence artifact is
-locked, changing the production transcription pin is prohibited.
+locked, changing the production transcription pin again is prohibited.
 
 ## 8. Infrastructure and storage
 
@@ -475,7 +479,7 @@ a soft-delete flag alone is not a complete deletion claim.
 | RustFS files and exports | Active objects have application deletion helpers and signed access; backup/version deletion is not yet end-to-end verified | Distinguish active object deletion from backup expiry |
 | Redis and BullMQ | Cache/job lifetimes vary by queue and configuration | Do not use Redis as a durable content archive; document each content-bearing queue |
 | OpenRouter ZDR-required endpoints | ZDR routes process content without endpoint persistence; OpenRouter may retain non-content operational metadata | Qualify content versus metadata and do not imply a fixed upstream |
-| OpenRouter voice transcription | Current `openai/gpt-4o-transcribe` quality exception is non-training but prompt-retaining; OpenAI documents default API abuse-monitoring retention up to 30 days | Name the exception and retention; never call hosted AI universally ZDR |
+| OpenRouter voice transcription | `nvidia/nemotron-3.5-transcribe` is `zdr_required` and fails closed without a ZDR endpoint; its quality rests on public benchmarks, not the multilingual corpus gate | Say voice transcription requires ZDR routing; do not claim measured quality for languages the benchmarks do not cover |
 | Recall.ai | Timeline-hosted mode requests one-hour meeting-media retention, which Recall documents as starting at recording `done`; an explicit self-managed deployment can choose another supported duration. Operational logs can remain seven days and meeting URLs fourteen days after termination; Timeline transcript persists | Never say call media is deleted or provider deletion is verified until deployed evidence exists |
 | Daytona | Ephemeral sandbox state is discarded/deleted; observability data may remain three days | Never equate ephemeral compute with zero provider retention |
 | Firecrawl | Firecrawl documents US processing and a 24-hour crawl-result API window. Privacy policy PII retention is until written deletion, with no recurring deletion schedule. Enterprise zero-data-retention is not enabled. | Cite the published 24-hour API window and US location. Say broader page-content retention is to be confirmed. Never claim zero-data retention. |
@@ -614,11 +618,8 @@ Public claims must be specific, time-bounded where needed, and tied to evidence.
   after the current production key, account settings, and recurring canary
   evidence are captured. OpenRouter and endpoints still process content
   transiently and may retain operational metadata.
-- Non-meeting voice transcription may be described as the explicit
-  `openai/gpt-4o-transcribe` no-training quality exception, including
-  OpenRouter's prompt-retaining classification and OpenAI's documented default
-  API abuse-monitoring retention of up to 30 days. Do not imply that exception
-  is ZDR.
+- Non-meeting voice transcription is `zdr_required`, on the same terms as the
+  other roles.
 - Qdrant and RustFS run as self-hosted software in the documented Railway
   topology.
 - Integration credentials and retained legacy remote MCP secrets use AES-256-GCM at rest in Timeline.

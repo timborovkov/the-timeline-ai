@@ -14,6 +14,26 @@ import {
   TRUST_AI_ROUTES,
   buildPublicTranscriptionPrivacyClaims,
 } from '@/lib/trust-claims';
+
+// Synthetic retained route: the catalog has no retained exception, but the builder still
+// has to publish one faithfully if a future pin needs it.
+const RETAINED_TRANSCRIBER = {
+  id: 'provider/retained-transcriber',
+  privacyMode: 'retained_no_training_exception',
+  retainedNoTrainingDisclosure: {
+    openRouter: {
+      label: "OpenRouter's provider table",
+      href: 'https://openrouter.ai/providers',
+      statement: 'lists the provider as not training on prompts but retaining them',
+    },
+    upstream: {
+      label: 'Provider API data controls',
+      href: 'https://provider.example/data-controls',
+      statement: 'document abuse-monitoring retention of inputs and outputs for up to 30 days',
+    },
+  },
+} as const;
+
 describe('public AI trust claims', () => {
   it('derives every published model and privacy classification from the code-owned registry', () => {
     expect(TRUST_AI_ROUTES).toEqual([
@@ -44,7 +64,7 @@ describe('public AI trust claims', () => {
       }),
       expect.objectContaining({
         model: TIMELINE_MODELS.transcription.id,
-        privacyMode: 'retained_no_training_exception',
+        privacyMode: 'zdr_required',
       }),
     ]);
     expect(TRUST_AI_MODEL_ITEMS).toHaveLength(TRUST_AI_ROUTES.length);
@@ -62,35 +82,45 @@ describe('public AI trust claims', () => {
     }
   });
 
-  it('publishes the versioned retention exception instead of a blanket ZDR claim', () => {
+  it('publishes ZDR transcription under the versioned policy', () => {
     expect(TRUST_AI_PRIVACY_SUMMARY).toContain(TIMELINE_AI_PRIVACY_POLICY_VERSION);
     expect(TRUST_AI_PRIVACY_SUMMARY).toContain(TIMELINE_MODELS.transcription.id);
-    expect(TRUST_AI_PRIVACY_SUMMARY).toContain('up to 30 days');
     expect(TRUST_AI_PRIVACY_SUMMARY).toContain('fail closed');
-    expect(TRUST_AI_PRIVACY_LABELS.retained_no_training_exception).toContain(
-      'Retained transcription; no training',
+    expect(TRUST_AI_PRIVACY_SUMMARY).not.toMatch(/up to 30 days|retaining them/iu);
+    expect(PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS).toEqual(
+      buildPublicTranscriptionPrivacyClaims(TIMELINE_MODELS.transcription),
     );
-    expect(TRUST_AI_PRIVACY_SUMMARY).not.toContain('every model group Timeline uses');
+    expect(PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS).toMatchObject({
+      privacyMode: 'zdr_required',
+      trustSignalValue: 'ZDR for every AI role',
+      retentionSources: [],
+    });
+    expect(TRUST_AI_ROUTES.at(-1)).toEqual({
+      job: 'Non-meeting voice-note speech-to-text',
+      roles: ['transcription'],
+      model: TIMELINE_MODELS.transcription.id,
+      privacyMode: 'zdr_required',
+      selection: PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS.routeSelection,
+    });
   });
 
-  it('keeps the retained outcome in exact parity with its registry disclosure', () => {
-    const claims = buildPublicTranscriptionPrivacyClaims(TIMELINE_MODELS.transcription);
+  it('publishes a retained route in exact parity with its disclosure', () => {
+    const claims = buildPublicTranscriptionPrivacyClaims(RETAINED_TRANSCRIBER);
 
-    expect(PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS).toEqual(claims);
     expect(claims).toMatchObject({
-      model: 'openai/gpt-4o-transcribe',
+      model: 'provider/retained-transcriber',
       privacyMode: 'retained_no_training_exception',
       privacyLabel: 'Retained transcription; no training',
       trustSignalValue: 'ZDR by role',
       retentionSources: [
         { href: 'https://openrouter.ai/providers' },
-        {
-          href: 'https://platform.openai.com/docs/models/default-usage-policies-by-endpoint',
-        },
+        { href: 'https://provider.example/data-controls' },
       ],
     });
+    expect(TRUST_AI_PRIVACY_LABELS.retained_no_training_exception).toContain(
+      'Retained transcription; no training',
+    );
     const publishedCopy = JSON.stringify(claims);
-    expect(publishedCopy).toContain('openai/gpt-4o-transcribe');
     expect(publishedCopy).toContain('not training on prompts but retaining them');
     expect(publishedCopy).toContain('up to 30 days');
     expect(claims.privacyDetail).toContain('without material regression');
@@ -98,13 +128,6 @@ describe('public AI trust claims', () => {
     expect(publishedCopy).not.toMatch(
       /quality gate|non-inferiority|candidates are evaluated|evidence.*pending/iu,
     );
-    expect(TRUST_AI_ROUTES.at(-1)).toEqual({
-      job: 'Non-meeting voice-note speech-to-text',
-      roles: ['transcription'],
-      model: claims.model,
-      privacyMode: claims.privacyMode,
-      selection: claims.routeSelection,
-    });
   });
 
   it('generates the complete ZDR outcome without retained-provider residue', () => {
@@ -159,7 +182,7 @@ describe('public AI trust claims', () => {
       buildPublicTranscriptionPrivacyClaims({
         id: 'provider/zdr-transcriber',
         privacyMode: 'zdr_required',
-        retainedNoTrainingDisclosure: TIMELINE_MODELS.transcription.retainedNoTrainingDisclosure,
+        retainedNoTrainingDisclosure: RETAINED_TRANSCRIBER.retainedNoTrainingDisclosure,
       }),
     ).toThrow(/must not carry retained-route disclosure/iu);
   });

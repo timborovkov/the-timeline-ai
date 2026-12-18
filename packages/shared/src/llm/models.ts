@@ -27,7 +27,7 @@ export interface RetainedNoTrainingDisclosure {
  * deployment evidence and public copy aligned with this exact version after
  * the key and account settings have been reviewed.
  */
-export const TIMELINE_AI_PRIVACY_POLICY_VERSION = '2026-12-14.1' as const;
+export const TIMELINE_AI_PRIVACY_POLICY_VERSION = '2026-12-18' as const;
 
 export interface TimelineModelConfig {
   id: string;
@@ -102,22 +102,11 @@ export const TIMELINE_MODELS = {
     capabilities: ['embedding'],
   },
   transcription: {
-    id: 'openai/gpt-4o-transcribe',
+    // Open-weight, served only by OpenRouter ZDR endpoints. Picked from public English and
+    // multilingual WER benchmarks; the multilingual corpus gate has not been run against it.
+    id: 'nvidia/nemotron-3.5-transcribe',
     provider: 'openrouter',
-    privacyMode: 'retained_no_training_exception',
-    retainedNoTrainingDisclosure: {
-      openRouter: {
-        label: "OpenRouter's provider table",
-        href: 'https://openrouter.ai/providers',
-        statement: 'lists OpenAI as not training on prompts but retaining them',
-      },
-      upstream: {
-        label: 'OpenAI API data controls',
-        href: 'https://platform.openai.com/docs/models/default-usage-policies-by-endpoint',
-        statement:
-          'document default API abuse-monitoring retention of inputs and outputs for up to 30 days',
-      },
-    },
+    privacyMode: 'zdr_required',
     capabilities: ['transcription'],
   },
 } as const satisfies Record<string, TimelineModelConfig>;
