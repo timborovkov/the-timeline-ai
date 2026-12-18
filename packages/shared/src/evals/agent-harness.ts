@@ -35,7 +35,7 @@ export async function createAgentHarness() {
     close: () => store.close(),
     async run(
       row: AgentCase,
-      modelDeps: Pick<AskAgentDeps, 'model'> = {},
+      modelDeps: Pick<AskAgentDeps, 'model' | 'modelId'> = {},
       surface: 'web' | 'slack' | 'telegram' = 'web',
     ): Promise<AgentObservation> {
       await store.reset();
@@ -200,6 +200,7 @@ export async function createAgentHarness() {
           ? { requestedModelId: result.requestedModelId }
           : {}),
         ...(result.ok && result.responseModelId ? { responseModelId: result.responseModelId } : {}),
+        ...(result.ok && result.servedModelIds ? { servedModelIds: result.servedModelIds } : {}),
       };
     },
   };
