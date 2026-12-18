@@ -3,7 +3,7 @@ import { expect, it } from 'bun:test';
 import { AGENT_CASES, AGENT_SCENARIOS } from '#src/evals/agent-cases.js';
 import { scoreAgent, type AgentObservation } from '#src/evals/agent-report.js';
 import { requireValue } from '#src/evals/benchmark.js';
-import { selectBenchmark, validateCases } from '#src/evals/benchmark.js';
+import { selectBenchmark, selectModels, validateCases } from '#src/evals/benchmark.js';
 import { CLASSIFICATION_CASES } from '#src/task-categories/benchmark-cases.js';
 import {
   compareClassificationRuns,
@@ -272,4 +272,13 @@ it('accepts either historical source but never an uncited historical claim', () 
       }).passed,
     ).toBe(historicalCitations.length > 0);
   }
+});
+
+it('runs the pinned baseline first and each distinct candidate once', () => {
+  expect(selectModels('vendor/baseline')).toEqual(['vendor/baseline']);
+  expect(
+    selectModels('vendor/baseline', ['vendor/next-1214', 'vendor/baseline', 'vendor/next-1214']),
+  ).toEqual(['vendor/baseline', 'vendor/next-1214']);
+  for (const malformed of ['next-1214', 'vendor/', '--split=held-out', 'vendor/model name'])
+    expect(() => selectModels('vendor/baseline', [malformed])).toThrow('Invalid --candidate');
 });

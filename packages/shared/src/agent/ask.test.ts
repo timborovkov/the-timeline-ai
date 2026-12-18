@@ -797,6 +797,32 @@ describe('askAgent', () => {
     expect(web).toMatchObject({ ok: true, answer: detailedAnswer, truncated: false });
   });
 
+  it('reports a fallback-served draft even when the presentation pass succeeds', async () => {
+    const result = await askAgent(
+      {
+        db: db as never,
+        teamId: TEAM_ID,
+        userId: USER_ID,
+        deliverySurface: 'telegram',
+        question: 'Pin the launch plan.',
+      },
+      {
+        model: makeAskAgentTextModel(
+          (_options, call) =>
+            call === 1 ? `Pinned the launch plan [ev:${EVENT_ID}].` : 'Pinned the launch plan.',
+          undefined,
+          (call) => (call === 1 ? 'fallback-model' : 'candidate-model'),
+        ),
+      },
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      responseModelId: 'candidate-model',
+      servedModelIds: ['fallback-model', 'candidate-model'],
+    });
+  });
+
   it('falls back to the completed draft when only external presentation fails', async () => {
     const draft = `Pinned the launch plan [ev:${EVENT_ID}].`;
 
