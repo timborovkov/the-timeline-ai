@@ -183,3 +183,17 @@ test('forwarded email survives real capture and queues visible customer/project 
   expect(result.modelCalls).toBe(1);
   expect(scoreSuggestions(row, result).passed).toBe(true);
 }, 60_000);
+test('sends a candidate model id and reports the model that answered', async () => {
+  const row = requireValue(SUGGESTION_CASES.find((row) => row.id === 'private-window'));
+  const requested: (string | undefined)[] = [];
+  const result = await harness.run(
+    row,
+    async (input) => {
+      requested.push(input.model);
+      return { model: 'vendor/fallback-model', object: { bundles: [] } } as never;
+    },
+    'vendor/candidate-model',
+  );
+  expect(requested).toEqual(['vendor/candidate-model']);
+  expect(result.servedModelIds).toEqual(['vendor/fallback-model']);
+}, 60_000);

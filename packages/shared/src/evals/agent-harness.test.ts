@@ -97,3 +97,20 @@ it('scores the exact chunk of the current document version', async () => {
     scoreAgent(row, { ...result, answer: answer.replace('#v2:', '#v1:') }).criteria.citations,
   ).toBe(false);
 }, 60000);
+
+it('routes a candidate comparison to the requested model', async () => {
+  const row = requireValue(AGENT_CASES.find((row) => row.scenario === 'citation-correctness'));
+  const requests: string[] = [];
+  const result = await harness.run(row, {
+    modelId: 'vendor/candidate-model',
+    model: makeAskAgentToolRoundModel({
+      toolName: 'search_timeline',
+      toolInput: { query: 'venue' },
+      answer: 'Visible evidence.',
+      capture: (options) => requests.push(JSON.stringify(options)),
+    }),
+  });
+  expect(result.executionSuccess).toBe(true);
+  expect(requests.length).toBeGreaterThan(0);
+  for (const request of requests) expect(request).toContain('vendor/candidate-model');
+}, 60000);
