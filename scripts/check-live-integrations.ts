@@ -123,7 +123,7 @@ async function checkOpenRouterZdrRequests(): Promise<LiveIntegrationCanaryResult
         )
         .join(', '),
       action:
-        'verify the shared OpenRouter key allowlist, assigned guardrail, ZDR endpoints, and exact code-owned model pins',
+        "verify the shared OpenRouter key's assigned ZDR guardrail, ZDR endpoints, and exact code-owned model pins",
       docs: 'docs/setup/openrouter.md',
     };
   } catch {
@@ -164,7 +164,7 @@ async function checkOpenRouterZdrRegistry(): Promise<LiveIntegrationCanaryResult
         detail: inspection.detail,
         action:
           inspection.reason === 'models_absent'
-            ? 'replace or reclassify every missing model and re-verify the shared OpenRouter key allowlist and guardrail before production use'
+            ? "replace or reclassify every missing model and re-verify the shared OpenRouter key's ZDR guardrail before production use"
             : inspection.reason === 'invalid_request'
               ? 'classify at least one code-owned model as ZDR-required before relying on the hosted AI policy'
               : 'retry the public ZDR registry check and verify OpenRouter endpoint status',

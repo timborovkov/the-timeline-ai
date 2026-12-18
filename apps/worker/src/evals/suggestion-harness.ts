@@ -40,7 +40,7 @@ export async function createSuggestionHarness(
     async run(
       row: SuggestionCase,
       model: IO['chatStructured'] = chatStructured,
-      modelId: string = TIMELINE_MODELS.extraction.id,
+      modelId: string = TIMELINE_MODELS.suggestions.id,
     ): Promise<SuggestionObservation> {
       await store.reset();
       const started = performance.now();

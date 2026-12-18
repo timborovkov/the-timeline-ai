@@ -51,7 +51,12 @@ describe('OpenRouter authenticated ZDR model canaries', () => {
       {
         kind: 'structured',
         modelId: 'deepseek/deepseek-v4.1-flash',
-        roles: ['extraction', 'summarization', 'taskCategorization'],
+        roles: ['extraction', 'summarization'],
+      },
+      {
+        kind: 'structured',
+        modelId: 'qwen/qwen4-35b-a3b',
+        roles: ['suggestions', 'taskCategorization'],
       },
       {
         kind: 'structured',
@@ -160,7 +165,7 @@ describe('OpenRouter authenticated ZDR model canaries', () => {
       fetch: fetchImpl,
     });
 
-    expect(requests).toHaveLength(5);
+    expect(requests).toHaveLength(6);
     expect(
       requests.every(({ headers }) => headers.get('authorization') === 'Bearer one-shared-key'),
     ).toBe(true);

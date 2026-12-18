@@ -74,7 +74,7 @@ const selection = communications ? selectCommunications(values) : selectSuggesti
 const deterministic = selection.selected.every((row) => row.tags.includes('github-completion'));
 if (deterministic && values.candidate?.length)
   throw new Error('--candidate requires cases that call a model');
-const models = selectModels(TIMELINE_MODELS.extraction.id, values.candidate);
+const models = selectModels(TIMELINE_MODELS.suggestions.id, values.candidate);
 if (!values.sync) {
   if (
     !values.out ||
