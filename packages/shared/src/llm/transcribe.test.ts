@@ -82,6 +82,7 @@ describe('transcribeAudio', () => {
         format: 'm4a',
       },
       language: 'en',
+      provider: { allow_fallbacks: true, data_collection: 'deny', zdr: true },
     });
   });
 
@@ -95,6 +96,7 @@ describe('transcribeAudio', () => {
       expect(JSON.parse(init.body)).toMatchObject({
         model: 'openai/whisper-large-v3',
         response_format: 'json',
+        provider: { data_collection: 'deny', zdr: true },
       });
       return Promise.resolve(
         new Response(JSON.stringify({ text: 'eval transcript', usage: { cost: 0.002 } }), {

@@ -121,10 +121,10 @@ TRANSCRIPTION_QUALITY_EVAL_ENV_FILE=/secure/eval.env \
 bun run eval:transcription-quality:live -- \
   --manifest=/secure/corpus/manifest.json \
   --out=/secure/evidence/transcription-eval-2026-08-21T1000Z.json \
-  --baseline=openai/gpt-4o-transcribe \
+  --baseline=nvidia/nemotron-3.5-transcribe \
   --candidate=openai/whisper-large-v3 \
-  --candidate=google/chirp-3 \
-  --candidate=mistralai/voxtral-mini-transcribe \
+  --candidate=qwen/qwen3-asr-1.7b \
+  --candidate=mistralai/voxtral-mini-transcribe-3-0 \
   --request-budget-ms=120000 \
   --concurrency=2
 ```

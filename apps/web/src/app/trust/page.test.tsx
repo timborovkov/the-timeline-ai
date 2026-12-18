@@ -27,16 +27,15 @@ describe('Trust page', () => {
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain('Trust, security &amp; data privacy.');
-    expect(html).toContain('ZDR by role');
     expect(html).toContain('Prohibited by policy');
     expect(html).not.toContain('evidence remains pending');
     expect(html).toContain('ZDR-required roles reject endpoints with weaker retention terms');
     expect(html).toContain('data_collection: deny');
     expect(html).toContain('zdr: true');
     expect(html).toContain('cache-disable control');
-    expect(html).toContain('openai/gpt-4o-transcribe');
-    expect(html).toContain('Retained transcription; no training');
-    expect(html).toContain('up to 30 days');
+    expect(html).toContain('nvidia/nemotron-3.5-transcribe');
+    expect(html).toContain('ZDR for every AI role');
+    expect(html).not.toContain('Retained transcription; no training');
     expect(html).toContain('SOC 2 report, ISO 27001 certification');
     expect(html).toContain('Browser analytics is confined to');
     expect(html).toContain('protected workspace');

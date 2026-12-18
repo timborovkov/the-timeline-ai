@@ -6,7 +6,7 @@ export const OPENROUTER_OFFICIAL_BASE_URL = 'https://openrouter.ai/api/v1' as co
 /**
  * OpenRouter response caching is opt-in, but this explicit header also
  * overrides an account preset that may enable it. Keep it on every OpenRouter
- * request, including the retained transcription exception.
+ * request, transcription included.
  */
 export const OPENROUTER_DISABLE_CACHE_HEADERS = {
   'X-OpenRouter-Cache': 'false',

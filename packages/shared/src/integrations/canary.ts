@@ -141,13 +141,15 @@ function openRouterZdrCanaryKind(model: TimelineModelConfig): OpenRouterZdrCanar
 
 /**
  * Groups duplicate role pins only when the same model is exercised through the
- * same API surface. Every ZDR-required role remains named in the target, while
- * retained exceptions (currently voice transcription) are deliberately absent.
+ * same API surface. Every ZDR-required role remains named in the target, except
+ * transcription: its own speech canary already sends the ZDR routing through the
+ * production transcription wrapper. Retained exceptions are deliberately absent.
  */
 export function buildOpenRouterZdrCanaryTargets(): readonly OpenRouterZdrCanaryTarget[] {
   const targets = new Map<string, OpenRouterZdrCanaryTarget>();
   for (const [role, model] of timelineModelEntries()) {
     if (model.privacyMode !== 'zdr_required') continue;
+    if (model.capabilities.includes('transcription')) continue;
     const kind = openRouterZdrCanaryKind(model);
     const key = `${kind}\0${model.id}`;
     const existing = targets.get(key);
