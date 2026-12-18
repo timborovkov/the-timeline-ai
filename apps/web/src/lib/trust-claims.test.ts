@@ -18,7 +18,19 @@ describe('public AI trust claims', () => {
   it('derives every published model and privacy classification from the code-owned registry', () => {
     expect(TRUST_AI_ROUTES).toEqual([
       expect.objectContaining({
-        model: `${TIMELINE_MODELS.agent.id} + ${TIMELINE_MODELS.structuredFallback.id}`,
+        model: [
+          ...new Set(
+            (
+              [
+                'extraction',
+                'structuredFallback',
+                'agent',
+                'summarization',
+                'taskCategorization',
+              ] as const
+            ).map((role) => TIMELINE_MODELS[role].id),
+          ),
+        ].join(' + '),
         privacyMode: 'zdr_required',
       }),
       expect.objectContaining({
