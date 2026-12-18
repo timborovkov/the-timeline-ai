@@ -11,8 +11,8 @@ import { withTeam } from '@timeline/shared/team-scope';
 const ESTIMATED_INPUT_TOKENS_PER_TASK = 220;
 const ESTIMATED_OUTPUT_TOKENS_PER_TASK = 20;
 // Listed OpenRouter rates for TIMELINE_MODELS.taskCategorization
-// (deepseek/deepseek-v4.1-flash: $0.05/M input, $0.48/M output) land
-// near $0.000021 per task. Keep ~10x retry/routing/pricing headroom.
+// (qwen/qwen4-35b-a3b: $0.02/M input, $0.15/M output) land near
+// $0.000007 per task. Keep ~25x retry/routing/pricing headroom.
 const ESTIMATED_COST_USD_PER_TASK = 0.0002;
 const TASK_CATEGORY_BACKFILL_MAX_TASKS = 5_000;
 /** 5,000 tasks × $0.0002. Rejects a `--max-cost-usd` typo above one batch. */

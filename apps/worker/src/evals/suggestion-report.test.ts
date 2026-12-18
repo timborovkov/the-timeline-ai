@@ -280,6 +280,26 @@ test('publication requires stored completed roots and matching remote feedback',
     false,
   );
 });
+test('publication queries a run window the LangSmith API accepts', async () => {
+  const maxWindowMs = 401 * 24 * 60 * 60 * 1000;
+  const result = await verifySuggestionPublication(
+    {
+      awaitPendingTraceBatches: () => Promise.resolve(),
+      readProject: () => Promise.resolve({ id: 'project-a' }),
+      runs: {
+        query: ({ min_start_time }) => {
+          if (Date.now() - Date.parse(min_start_time) > maxWindowMs)
+            throw new Error('time_range duration exceeds maximum');
+          return publishedRows([{ id: 'run-a', end_time: new Date().toISOString() }]);
+        },
+      },
+      listFeedback: () => publishedRows([{ run_id: 'run-a', key: 'passed', score: 1 }]),
+    },
+    'synthetic',
+    [{ runId: 'run-a', scores: [{ key: 'passed', score: 1 }] }],
+  );
+  expect(result.complete).toBe(true);
+});
 test('publication errors and empty expectations cannot report completion', async () => {
   const client = {
     awaitPendingTraceBatches: () => Promise.resolve(),

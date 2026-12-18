@@ -40,6 +40,7 @@ export async function createSuggestionHarness(
     async run(
       row: SuggestionCase,
       model: IO['chatStructured'] = chatStructured,
+      modelId: string = TIMELINE_MODELS.suggestions.id,
     ): Promise<SuggestionObservation> {
       await store.reset();
       const started = performance.now();
@@ -47,6 +48,7 @@ export async function createSuggestionHarness(
       const executionErrors: string[] = [];
       let modelCalls = 0;
       const providerCosts: (number | null)[] = [];
+      const servedModelIds: string[] = [];
       let unauthorizedDisclosure = false;
       await db.insert(entities).values({
         id: PROJECT,
@@ -152,7 +154,7 @@ export async function createSuggestionHarness(
           OPENROUTER_API_KEY: 'synthetic-harness',
           TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
         }),
-        modelId: TIMELINE_MODELS.extraction.id,
+        modelId,
         ...(model === chatStructured ? { planReconciliation } : {}),
         taskCategoryClassificationEnabled: false,
         evidencePackMode: 'off',
@@ -173,6 +175,7 @@ export async function createSuggestionHarness(
           try {
             const result = await model(input);
             providerCosts.push(observedProviderCost(result));
+            servedModelIds.push(result.model);
             input.schema.parse(result.object);
             return result;
           } catch (error) {
@@ -271,6 +274,7 @@ export async function createSuggestionHarness(
         actions,
         evidenceEventIds: ids,
         providerCosts,
+        servedModelIds,
         executionErrors,
         modelCalls,
         durationMs: performance.now() - started,

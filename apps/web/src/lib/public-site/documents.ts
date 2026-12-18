@@ -171,7 +171,7 @@ export const TRUST_DOCUMENT = {
   description:
     'How The Timeline protects team data across AI inference, storage, permissions, meetings, analytics, and human access.',
   indexability: 'index',
-  dates: { modified: '2026-11-19', reviewed: '2026-11-19' },
+  dates: { modified: '2026-12-17', reviewed: '2026-12-17' },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
   socialCard: { label: 'Trust' },

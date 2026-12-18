@@ -22,6 +22,8 @@ export interface SuggestionObservation {
   stages: string[];
   evidenceEventIds?: string[];
   providerCosts?: (number | null)[];
+  /** Model that answered each successful call; differs from the requested id after fallback. */
+  servedModelIds?: string[];
 }
 
 export function observedProviderCost(value: unknown): number | null {
@@ -201,8 +203,11 @@ export function suggestionRunComplete(
   );
 }
 
-/** v2 runs.query defaults to the last 24h when omitted; keep experiment history in scope. */
-const SUGGESTION_PUBLICATION_MIN_START_TIME = '2000-01-01T00:00:00.000Z';
+/**
+ * v2 runs.query defaults to the last 24h and rejects ranges over 401 days.
+ * Verification follows the run it checks, so 30 days covers long experiments.
+ */
+const SUGGESTION_PUBLICATION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Verify durable root runs and evaluator scores, not only local evaluator output. */
 export async function verifySuggestionPublication(
@@ -234,6 +239,7 @@ export async function verifySuggestionPublication(
     { key: string; score?: number | boolean | null | undefined }[]
   >();
   let error: string | null = null;
+  const minStartTime = new Date(Date.now() - SUGGESTION_PUBLICATION_WINDOW_MS).toISOString();
   try {
     await client.awaitPendingTraceBatches();
     const project = await client.readProject({ projectName });
@@ -244,7 +250,7 @@ export async function verifySuggestionPublication(
         ids,
         is_root: true,
         selects: ['ID', 'END_TIME'],
-        min_start_time: SUGGESTION_PUBLICATION_MIN_START_TIME,
+        min_start_time: minStartTime,
       }))
         if (run.id && run.end_time !== undefined && run.end_time !== null) roots.add(run.id);
       for await (const item of client.listFeedback({ runIds: ids })) {

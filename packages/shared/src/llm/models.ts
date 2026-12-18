@@ -47,6 +47,15 @@ export const TIMELINE_MODELS = {
     contextWindowTokens: 1_048_576,
     capabilities: ['chat', 'structured', 'tools'],
   },
+  suggestions: {
+    // Event and conversation suggestions only. Document suggestions and object cleanup stay on
+    // extraction: their stored model version decides reprocessing, and they were not benchmarked.
+    id: 'qwen/qwen4-35b-a3b',
+    provider: 'openrouter',
+    privacyMode: 'zdr_required',
+    contextWindowTokens: 1_048_576,
+    capabilities: ['chat', 'structured', 'tools'],
+  },
   structuredFallback: {
     id: 'deepseek/deepseek-v4-pro-0813',
     provider: 'openrouter',
@@ -55,7 +64,8 @@ export const TIMELINE_MODELS = {
     capabilities: ['chat', 'structured', 'tools'],
   },
   agent: {
-    id: 'deepseek/deepseek-v4.1-flash',
+    // Dated snapshot: beat the undated alias on the held-out agent benchmark at lower cost.
+    id: 'deepseek/deepseek-v4.1-flash-1017',
     provider: 'openrouter',
     privacyMode: 'zdr_required',
     contextWindowTokens: 1_048_576,
@@ -69,7 +79,8 @@ export const TIMELINE_MODELS = {
     capabilities: ['chat', 'structured', 'tools'],
   },
   taskCategorization: {
-    id: 'deepseek/deepseek-v4.1-flash',
+    // Only pin to pass every held-out task-category release gate run, at the lowest listed cost.
+    id: 'qwen/qwen4-35b-a3b',
     provider: 'openrouter',
     privacyMode: 'zdr_required',
     contextWindowTokens: 1_048_576,

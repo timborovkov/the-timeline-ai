@@ -27,7 +27,7 @@ describe('TIMELINE_MODELS', () => {
       capabilities: ['chat', 'structured', 'tools'],
     });
     expect(TIMELINE_MODELS.agent).toMatchObject({
-      id: 'deepseek/deepseek-v4.1-flash',
+      id: 'deepseek/deepseek-v4.1-flash-1017',
       provider: 'openrouter',
       privacyMode: 'zdr_required',
       contextWindowTokens: 1_048_576,
@@ -48,7 +48,7 @@ describe('TIMELINE_MODELS', () => {
       capabilities: ['chat', 'structured', 'tools'],
     });
     expect(TIMELINE_MODELS.taskCategorization).toMatchObject({
-      id: 'deepseek/deepseek-v4.1-flash',
+      id: 'qwen/qwen4-35b-a3b',
       provider: 'openrouter',
       privacyMode: 'zdr_required',
       contextWindowTokens: 1_048_576,
