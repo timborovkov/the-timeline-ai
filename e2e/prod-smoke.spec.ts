@@ -62,10 +62,13 @@ test('production build lets a seeded owner load app and timeline', async ({ page
 
   await page.goto('/app/timeline');
   await expect(page.getByRole('heading', { name: 'Timeline', level: 1 })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Timeline view' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Moments, grouped related activity' })).toBeVisible();
+  const view = page.getByRole('group', { name: 'Timeline view' });
+  await expect(view).toBeVisible();
   await expect(
-    page.getByRole('link', { name: 'All events, every captured source event' }),
+    view.getByRole('button', { name: 'Moments, grouped related activity', pressed: true }),
+  ).toBeVisible();
+  await expect(
+    view.getByRole('button', { name: 'All events, every captured source event', pressed: false }),
   ).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Timeline presets' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: /^No older activity$/ })).toBeVisible();

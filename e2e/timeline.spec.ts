@@ -1394,9 +1394,7 @@ test('timeline filters source, author, and dates without leaving audit-trail mod
     await ownerPage.evaluate(() => {
       document.documentElement.dataset.timelineNavigation = 'same-document';
     });
-    await ownerPage
-      .getByRole('link', { name: 'Remove Timeline filters filter', exact: true })
-      .click();
+    await ownerPage.getByRole('link', { name: 'Remove timeline filters', exact: true }).click();
     await expect(ownerPage).toHaveURL(/\/app\/timeline\?mode=events$/);
     await expect(ownerPage.locator('html')).toHaveAttribute(
       'data-timeline-navigation',
@@ -1740,7 +1738,7 @@ test.describe
   test('saved recurring meeting appears in scheduled captures', async () => {
     await page.goto('/app/meetings');
     const scheduledCapture = page
-      .getByRole('region', { name: 'Scheduled and captured' })
+      .getByRole('region', { name: 'Meeting captures' })
       .locator('[class~="group/collection-row"]')
       .filter({ hasText: title })
       .filter({ hasText: 'Scheduled' })
@@ -1758,11 +1756,10 @@ test.describe
 
     const filters = new URLSearchParams({ status: 'completed', q: title });
     await page.goto(`/app/meetings?${filters.toString()}`);
-    const completedCapture = page
-      .getByRole('region', { name: 'Scheduled and captured' })
-      .locator('[class~="group/collection-row"]')
-      .filter({ hasText: 'Completed' });
-    const captureLink = completedCapture.getByRole('link', { name: title, exact: true });
+    // The status filter keeps only completed captures; Completed rows carry no status label.
+    const captureLink = page
+      .getByRole('region', { name: 'Meeting captures' })
+      .getByRole('link', { name: title, exact: true });
     await expect(captureLink).toHaveAttribute('href', `/app/meetings/${meetingId}`);
     await captureLink.click();
     await expect(page).toHaveURL(new RegExp(`/app/meetings/${meetingId}`));
@@ -1778,16 +1775,13 @@ test.describe
     ).toBeVisible();
 
     await page.goto('/app/timeline?source=meeting');
-    const meetingHref = `/app/meetings/${meetingId}`;
-    const meetingMoment = page.locator('[data-moment-id]').filter({
-      has: page.locator(`a[href="${meetingHref}"]`),
-    });
-    await expect(
-      meetingMoment.getByRole('link', { name: 'Open transcript', exact: true }),
-    ).toHaveAttribute('href', meetingHref);
-    // Compact titles trim punctuation; open the evidence to verify its full summary.
+    // Compact titles trim punctuation; opening the moment shows its full evidence.
     const momentTitle = new RegExp(`^${literalPattern(summary.slice(0, -1)).source}`);
-    await meetingMoment.getByRole('button', { name: momentTitle }).click();
+    await page.locator('[data-moment-id]').getByRole('button', { name: momentTitle }).click();
+    await expect(page.getByRole('link', { name: 'Open transcript', exact: true })).toHaveAttribute(
+      'href',
+      `/app/meetings/${meetingId}`,
+    );
     await expect(page.getByText(summary).first()).toBeVisible();
   });
 });
