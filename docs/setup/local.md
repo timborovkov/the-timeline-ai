@@ -8,19 +8,18 @@ The full local stack runs in Docker Compose; the app and workers run on the host
 
 ## Prerequisites
 
-- Bun canary matching `.bun-version` (required for `bun lint`; also provides `bun fmt` and `bun check`)
+- Bun matching `.bun-version` (1.5.0 or later provides `bun lint`, `bun fmt` and `bun check`)
 - Docker Desktop (or compatible)
 
 <span id="first-time-setup"></span>
 
 ## First-time setup
 
-    curl -fsSL https://bun.com/install | bash
-    bun upgrade --canary
+    curl -fsSL https://bun.com/install | bash -s "bun-v$(cat .bun-version)"
 
 Open a new shell after installing Bun. For a checkout previously installed with another package manager, remove generated root and workspace `node_modules` directories before running `bun run deps --frozen-lockfile`. Preserve `.env` and Docker volumes. Stop old Node development processes before starting the Bun app and workers.
 
-    bun --revision # must include canary when .bun-version is canary
+    bun --version # must match .bun-version
     cp .env.example .env
     # Next.js dev server reads env from the app dir, so symlink:
     ln -sf ../../.env apps/web/.env
