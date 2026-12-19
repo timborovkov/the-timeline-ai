@@ -80,18 +80,16 @@ reminder and interview prep brief show how a connected assistant uses decisions
 and open work from earlier conversations. Show the response and the two demo
 workspace sources that support it together, including on phones.
 
-The pilot chart follows the same source dates as the event list. Link each
+The pilot chart follows the same source dates as the source list. Link each
 outcome to its evidence and distinguish the pending mapping check from the
 revised mapping. In the answer, each citation takes keyboard focus to the corresponding
 source and highlights the pair.
 
-The pilot example keeps its source details visible alongside the answer on
-desktop and stacked on mobile. An “Ask on” control answers the same question as of
-each captured event, and “Replay the week” steps through them once. The server
-renders the latest answer; earlier moments mark later sources as not captured
-yet and show empty answer states as “Nothing yet”. Change highlights follow only
-a visitor's choice, never first paint, and reduced motion keeps the step change
-without the highlight. Numbered references match the visible source
+The pilot example shows one answer, as of the latest source, with its source
+details visible alongside on desktop and stacked on mobile. List the sources
+once; do not repeat them as a separate event list or restate the answer as a
+state grid. The answer headline reads as product output, not a marketing
+heading. Numbered references match the visible source
 list. Genuine screenshots from other sample records are framed as separate
 product views inside one “See it in the product” showcase: a labelled view
 switcher (Timeline, Answers, Daily update, Voice notes, Boards, Company record)

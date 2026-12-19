@@ -161,11 +161,10 @@ describe('LandingPage', () => {
     expect(screen.getByRole('main').querySelector('aside')).toBeNull();
     expect(block?.querySelector('dialog')).toBeNull();
     expect(ledger.querySelector('button, a, details')).toBeNull();
-    expect(block?.querySelector('a[href^="#login-source-"]')).toBeNull();
     const chart = screen.getByRole('figure', { name: 'The pilot by Friday' });
     for (const event of PUBLIC_DEMO_STORY.landing.events) {
-      expect(chart.querySelector(`a[href="#login-source-${event.id}"]`)).toBeTruthy();
-      expect(document.getElementById(`login-source-${event.id}`)?.tabIndex).toBe(-1);
+      expect(chart.querySelector(`a[href="#answer-evidence-${event.id}"]`)).toBeTruthy();
+      expect(document.getElementById(`answer-evidence-${event.id}`)?.tabIndex).toBe(-1);
       expect(block?.querySelector(`a[href="#answer-evidence-${event.id}"]`)).toBeTruthy();
       expect(document.getElementById(`answer-evidence-${event.id}`)?.textContent).toContain(
         event.detail,
