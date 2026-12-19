@@ -1,3 +1,4 @@
+import type { ArtifactPreview } from '@timeline/shared/citation';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
@@ -108,7 +109,7 @@ function object(overrides: Record<string, unknown> = {}) {
   return {
     id: IDS.object,
     type: 'person',
-    canonicalName: 'Otto Silventola',
+    canonicalName: 'Remy Sampleton',
     status: 'active',
     stage: null,
     priority: null,
@@ -122,7 +123,7 @@ function object(overrides: Record<string, unknown> = {}) {
     taskCategoryStatus: null,
     taskCategoryUpdatedAt: null,
     archivedAt: null,
-    aliases: ['Otto'],
+    aliases: ['Remy'],
     metadata: {},
     updatedAt: new Date('2026-06-14T10:00:00.000Z'),
     createdAt: new Date('2026-06-14T09:00:00.000Z'),
@@ -150,13 +151,13 @@ beforeEach(() => {
     {
       id: IDS.event,
       source: 'telegram',
-      contentText: 'Otto mentioned the pilot.',
+      contentText: 'Remy mentioned the pilot.',
       contentAudioUrl: 'team/event.mp3',
       occurredAt: new Date('2026-06-14T12:00:00.000Z'),
       visibility: 'team',
       authorUserId: null,
       sourceMetadata: {
-        tg_chat_title: 'AuditAI Founders',
+        tg_chat_title: 'CedarAI Founders',
         tg_sender_name: 'Casey',
         tg_username: 'casey',
       },
@@ -188,7 +189,7 @@ beforeEach(() => {
   fakes.getObject.mockResolvedValue(object());
   fakes.getObjectNotePreview.mockResolvedValue({
     id: IDS.note,
-    body: 'Otto owns the pilot follow-up.',
+    body: 'Remy owns the pilot follow-up.',
     authorUserId: IDS.user,
     createdAt: new Date('2026-06-14T12:00:00.000Z'),
     updatedAt: new Date('2026-06-14T12:30:00.000Z'),
@@ -243,7 +244,7 @@ beforeEach(() => {
     pinned: false,
     isShared: true,
     lanes: [{ id: IDS.lane, name: 'Doing', kind: 'active' }],
-    items: [{ object: object({ type: 'task', canonicalName: 'Call Otto' }) }],
+    items: [{ object: object({ type: 'task', canonicalName: 'Call Remy' }) }],
   });
   fakes.getBoardItem.mockResolvedValue({
     id: IDS.boardItem,
@@ -265,6 +266,46 @@ beforeEach(() => {
 });
 
 describe('POST /api/artifacts/preview', () => {
+  it('formats scoped citation and inspector timestamps from viewer region', async () => {
+    const response = await POST(
+      request({
+        ref: { kind: 'timeline_event', id: IDS.event },
+        region: { locale: 'de-DE', timezone: 'Asia/Tokyo' },
+      }),
+    );
+    expect(response.status).toBe(200);
+    const { preview } = (await response.json()) as { preview: ArtifactPreview };
+    expect(preview.card?.dateLabel).toBe('14.06.2026, 21:00');
+    expect(preview.subtitle).toContain('14.06.2026, 21:00');
+    expect(preview.sections?.[0]?.items).toContainEqual({
+      label: 'Occurred',
+      value: '14.06.2026, 21:00',
+    });
+  });
+
+  it('keeps a calendar preview day and link in the all-day event’s calendar', async () => {
+    fakes.getCalendarEvent.mockResolvedValue({
+      id: IDS.calendar,
+      title: 'All-day review',
+      startAt: new Date('2026-11-30T22:00:00.000Z'),
+      endAt: new Date('2026-12-01T22:00:00.000Z'),
+      timezone: 'Europe/Helsinki',
+      allDay: true,
+    });
+    const response = await POST(
+      request({
+        ref: { kind: 'calendar_event', id: IDS.calendar },
+        region: { locale: 'de-DE', timezone: 'America/Los_Angeles' },
+      }),
+    );
+    expect(response.status).toBe(200);
+    const { preview } = (await response.json()) as { preview: ArtifactPreview };
+    expect(preview.card?.dateLabel).toBe('01.12.2026');
+    expect(preview.href).toBe(`/app/calendar?date=2026-12-01&view=day&event=${IDS.calendar}`);
+    expect(preview.sections?.[0]?.items).toContainEqual({ label: 'Start', value: '01.12.2026' });
+    expect(preview.sections?.[0]?.items).toContainEqual({ label: 'End', value: '01.12.2026' });
+  });
+
   it('requires authentication and active team context', async () => {
     fakes.auth.mockResolvedValueOnce(null);
     expect((await POST(request({ ref: { kind: 'route', id: 'team' } }))).status).toBe(401);
@@ -277,8 +318,8 @@ describe('POST /api/artifacts/preview', () => {
   it('hydrates every supported preview shape', async () => {
     const cases = [
       [{ kind: 'timeline_event', id: IDS.event }, 'Telegram from Cameron (Casey, @casey)'],
-      [{ kind: 'object', id: IDS.object }, 'Otto Silventola'],
-      [{ kind: 'object_note', id: IDS.note }, 'Note on Otto Silventola'],
+      [{ kind: 'object', id: IDS.object }, 'Remy Sampleton'],
+      [{ kind: 'object_note', id: IDS.note }, 'Note on Remy Sampleton'],
       [
         {
           kind: 'document_chunk',
@@ -314,11 +355,11 @@ describe('POST /api/artifacts/preview', () => {
     expect(response.status).toBe(200);
     const body = await response.text();
     expect(body).toContain('"title":"Telegram from Cameron (Casey, @casey)"');
-    expect(body).toContain('"subtitle":"AuditAI Founders');
+    expect(body).toContain('"subtitle":"CedarAI Founders');
     expect(body).toContain('"badges":["Telegram"]');
     expect(body).toContain('"label":"Source","value":"Telegram"');
     expect(body).toContain('"label":"Sender","value":"Cameron (Casey, @casey)"');
-    expect(body).toContain('"label":"Conversation","value":"AuditAI Founders"');
+    expect(body).toContain('"label":"Conversation","value":"CedarAI Founders"');
     expect(body).toContain('"label":"Open on Timeline"');
     expect(body).toContain(`/app/timeline?event=${IDS.event}#ev-${IDS.event}`);
     expect(body).toContain('"original":');
@@ -326,7 +367,7 @@ describe('POST /api/artifacts/preview', () => {
     expect(body).toContain('"sourceKey":"telegram"');
     expect(body).toContain('"logoSrc":"/connectors/telegram.svg"');
     expect(body).toContain('"author":"Cameron (Casey, @casey)"');
-    expect(body).toContain('"quote":"Otto mentioned the pilot."');
+    expect(body).toContain('"quote":"Remy mentioned the pilot."');
   });
 
   it('labels GitHub integration citations with the provider mark and repo', async () => {
@@ -519,7 +560,7 @@ describe('POST /api/artifacts/preview', () => {
               note: 'Status moved to active.',
               changedAt: new Date('2026-06-14T10:00:00.000Z'),
             },
-            objectName: 'Otto Silventola',
+            objectName: 'Remy Sampleton',
             objectType: 'person',
           },
         ]),

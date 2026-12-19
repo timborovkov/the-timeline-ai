@@ -67,17 +67,23 @@ client must retry the same idempotency key. Do not retry with a new key to recov
 ## Client verification boundaries
 
 Reviewed current documentation for Codex MCP add/login, Hermes MCP OAuth/login, OpenClaw
-Streamable HTTP OAuth and `mcp doctor --probe`, and xAI custom MCP connectors. Sources:
+Streamable HTTP OAuth and `mcp doctor --probe`, xAI custom MCP connectors, Gemini CLI
+`gemini mcp add --transport http`, and VS Code / GitHub Copilot MCP: Add Server → HTTP.
+OAuth `service_documentation` and `resource_documentation` point at `/help/agents`.
+Sources:
 
 - <https://learn.chatgpt.com/docs/extend/mcp>
 - <https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp>
 - <https://docs.openclaw.ai/tools/mcp>
 - <https://docs.openclaw.ai/cli/mcp>
 - <https://docs.x.ai/grok/connectors>
+- <https://google-gemini.github.io/gemini-cli/docs/tools/mcp-server.html>
+- <https://code.visualstudio.com/docs/copilot/customization/mcp-servers>
 
-Local Codex CLI version: 0.163.0; command help inspected. Grok Bot, OpenClaw and Hermes
-runtimes are unavailable here. Documentation review is not an install/authenticate/read/
-report/retrieve end-to-end test. No claim of live compatibility for those clients is made.
+Local Codex CLI version: 0.163.0; command help inspected. Grok Bot, OpenClaw, Hermes,
+Gemini CLI, and VS Code / GitHub Copilot runtimes are unavailable here. Documentation
+review is not an install/authenticate/read/report/retrieve end-to-end test. No claim of
+live compatibility for those clients is made.
 Grok connector support alone does not establish a particular Grok Bot deployment's support.
 
 ## Skill acceptance scenarios

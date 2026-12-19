@@ -1,18 +1,15 @@
-import { Search } from 'lucide-react';
-import Link from 'next/link';
-
-import type { NavBadgeMap } from '@/components/nav-items';
-import type { RecipientInvite } from '@/components/team-switcher';
-import type { TeamMembership } from '@/lib/active-team';
 import type { SidebarBillingSummary } from '@timeline/shared/billing/status';
 import type { FirstRunPhase } from '@timeline/shared/onboarding/first-run';
-import type { ReactNode } from 'react';
+import { Search } from 'lucide-react';
+import Link from 'next/link';
+import { Suspense, type ReactNode } from 'react';
 
 import { AppDocumentScrollLock } from '@/components/app-document-scroll-lock';
 import { AppPageTransition } from '@/components/app-page-transition';
 import { AppMainScrollRestoration } from '@/components/app-shell-scroll-restoration';
 import { ChatViewProvider } from '@/components/chat/chat-view-context';
 import { FloatingAgentChat } from '@/components/chat/floating-agent-chat';
+import { ClearPlanIntent } from '@/components/clear-plan-intent';
 import { DesktopSidebar } from '@/components/desktop-sidebar';
 import { GlobalSearchPalette } from '@/components/global-search-palette';
 import { InboxBell, type InboxBellNotification } from '@/components/inbox/inbox-bell';
@@ -20,32 +17,51 @@ import { InspectorProvider } from '@/components/inspector-context';
 import { InspectorPane } from '@/components/inspector-pane';
 import { InspectorToggle } from '@/components/inspector-pane';
 import { MobileNav } from '@/components/mobile-nav';
+import type { NavBadgeMap } from '@/components/nav-items';
 import { GettingStartedStrip } from '@/components/onboarding/getting-started-strip';
+import { PlanIntentPrompt } from '@/components/plan-intent-prompt';
+import { RegionalDate } from '@/components/regional-date';
 import { SkipLink } from '@/components/skip-link';
-import { TeamSetupChecklistChip } from '@/components/team-setup-checklist-chip';
+import { TeamSetupChecklistChip } from '@/components/team/team-setup-checklist-chip';
+import type { RecipientInvite } from '@/components/team/team-switcher';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { UserMenu } from '@/components/user-menu';
 import { WorkNavigation } from '@/components/work-subnav';
 import { WorkspaceTimezoneProvider } from '@/components/workspace-timezone-context';
+import type { TeamMembership } from '@/lib/active-team';
 import { APP_MAIN_SCROLL_ID } from '@/lib/app-scroll';
+import type { RegionalFormat } from '@/lib/regional-format';
+import type { PaidSignupPlanId } from '@/lib/signup-plan';
+
+interface ShellInbox {
+  unreadCount: number;
+  notifications: InboxBellNotification[];
+}
 
 interface Props {
   active: TeamMembership;
   memberships: TeamMembership[];
   recipientInvites: RecipientInvite[];
   user: { name?: string | null; email?: string | null; emailVerified?: Date | string | null };
-  badges?: NavBadgeMap;
-  inbox?: {
-    unreadCount: number;
-    notifications: InboxBellNotification[];
-  };
+  badges?: NavBadgeMap | Promise<NavBadgeMap>;
+  inbox?: ShellInbox | Promise<ShellInbox>;
   sidebarInitiallyExpanded: boolean;
   workspaceTimezone: string;
-  billingSummary?: SidebarBillingSummary | null;
+  region?: Partial<RegionalFormat> & { browserLocale?: string };
+  billingSummary?: SidebarBillingSummary | null | Promise<SidebarBillingSummary | null>;
   platformAdmin?: boolean;
   impersonation?: { email: string; teamName: string; readOnly: boolean; expiresAt: string } | null;
   gettingStarted?: { phase: FirstRunPhase; hidden: boolean } | null;
+  planIntent?: {
+    planId: PaidSignupPlanId;
+    title: string;
+    body: string;
+    ctaLabel: string;
+    href: string;
+  } | null;
+  clearPlanIntent?: boolean;
+  planIntentContent?: ReactNode;
   children: ReactNode;
 }
 
@@ -53,7 +69,7 @@ const EMPTY_BADGES: NavBadgeMap = {};
 const EMPTY_INBOX = { unreadCount: 0, notifications: [] };
 
 /**
- * Quiet Archive shell. Three columns:
+ * Application shell. The main column is a sheet resting on the shell. Three columns:
  *   • foldable desktop sidebar (mobile: hamburger sheet)
  *   • main column with persistent ⌘K global search palette
  *   • collapsible right inspector pane (hidden by default, opens
@@ -69,19 +85,24 @@ export function AppShell({
   inbox = EMPTY_INBOX,
   sidebarInitiallyExpanded,
   workspaceTimezone,
+  region,
   billingSummary = null,
   platformAdmin = false,
   impersonation = null,
   gettingStarted = null,
+  planIntent = null,
+  clearPlanIntent = false,
+  planIntentContent,
   children,
 }: Props) {
   return (
-    <WorkspaceTimezoneProvider timezone={workspaceTimezone}>
+    <WorkspaceTimezoneProvider timezone={workspaceTimezone} region={region}>
       <ChatViewProvider>
         <InspectorProvider>
           <AppDocumentScrollLock />
+          <ClearPlanIntent active={clearPlanIntent} />
           <SkipLink />
-          <div className="dashboard-shell flex h-dvh w-full overflow-hidden bg-bg">
+          <div className="dashboard-shell flex h-dvh w-full overflow-hidden bg-bg md:bg-shell">
             {/* ── Left rail (desktop) ─────────────────────────────────── */}
             <TooltipProvider>
               <DesktopSidebar
@@ -95,7 +116,7 @@ export function AppShell({
             </TooltipProvider>
 
             {/* ── Main column ─────────────────────────────────────────── */}
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg md:my-2 md:mr-2 md:overflow-hidden md:rounded-xl md:border md:border-border md:shadow-sheet">
               {impersonation && (
                 <div
                   role="status"
@@ -104,7 +125,7 @@ export function AppShell({
                   <p>
                     Viewing as <strong>{impersonation.email}</strong> · {impersonation.teamName}
                     {impersonation.readOnly ? ' · Read-only' : ''} · Ends{' '}
-                    {new Date(impersonation.expiresAt).toISOString().slice(11, 16)} UTC
+                    <RegionalDate value={impersonation.expiresAt} variant="datetime" />
                   </p>
                   <form action="/api/platform-admin/exit" method="post">
                     <button type="submit" className="min-h-11 rounded-sm border border-border px-3">
@@ -136,7 +157,13 @@ export function AppShell({
                   >
                     <Search aria-hidden="true" className="size-4" />
                   </Link>
-                  <InboxBell unreadCount={inbox.unreadCount} notifications={inbox.notifications} />
+                  <Suspense fallback={<div aria-hidden="true" className="size-9" />}>
+                    {inbox instanceof Promise ? (
+                      <ShellInboxBell inbox={inbox} />
+                    ) : (
+                      <InboxBell {...inbox} />
+                    )}
+                  </Suspense>
                   <TeamSetupChecklistChip />
                   <InspectorToggle />
                   <ThemeToggle />
@@ -155,6 +182,17 @@ export function AppShell({
                   />
                 </div>
               </header>
+              {planIntentContent}
+              {planIntent ? (
+                <PlanIntentPrompt
+                  teamId={active.teamId}
+                  planId={planIntent.planId}
+                  title={planIntent.title}
+                  body={planIntent.body}
+                  ctaLabel={planIntent.ctaLabel}
+                  href={planIntent.href}
+                />
+              ) : null}
               {gettingStarted ? (
                 <GettingStartedStrip phase={gettingStarted.phase} hidden={gettingStarted.hidden} />
               ) : null}
@@ -178,4 +216,9 @@ export function AppShell({
       </ChatViewProvider>
     </WorkspaceTimezoneProvider>
   );
+}
+
+async function ShellInboxBell({ inbox }: { inbox: ShellInbox | Promise<ShellInbox> }) {
+  const { unreadCount, notifications } = await inbox;
+  return <InboxBell unreadCount={unreadCount} notifications={notifications} />;
 }

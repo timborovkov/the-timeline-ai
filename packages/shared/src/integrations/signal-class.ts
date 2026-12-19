@@ -1,9 +1,9 @@
+import { isWorkTrackerProvider } from '#src/integrations/provider-descriptors.js';
 import type { IntegrationEvent, ObjectMapping, SignalClass } from '#src/integrations/types.js';
 
 /** Envelope signal class. Adapters should stamp this; the writer fills gaps. */
 export const SIGNAL_CLASSES = ['communication', 'captured_work', 'pulse', 'finding'] as const;
 
-const LEGACY_STRUCTURED_PROVIDERS = new Set(['github', 'linear', 'monday', 'sentry']);
 const CAPTURED_WORK_OBJECT_TYPES = new Set(['task', 'follow_up']);
 const FINDING_OBJECT_TYPES = new Set(['incident']);
 const PULSE_OBJECT_TYPES = new Set(['document']);
@@ -161,7 +161,7 @@ export function resolveSignalClass(input: SignalClassInput): SignalClass {
     input.provider ??
     (typeof extra.provider === 'string' && extra.provider.length > 0 ? extra.provider : null);
   if (provider === 'google_drive') return 'pulse';
-  if (provider && LEGACY_STRUCTURED_PROVIDERS.has(provider)) return 'captured_work';
+  if (provider && isWorkTrackerProvider(provider)) return 'captured_work';
   return 'communication';
 }
 

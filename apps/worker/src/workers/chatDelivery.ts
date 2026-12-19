@@ -1,16 +1,14 @@
 import { getDb, type Db } from '@timeline/db';
 import { decryptJson } from '@timeline/shared/crypto';
-import { childLogger } from '@timeline/shared/logger';
 import { assertActivePrincipal } from '@timeline/shared/platform-admin/runtime';
-import { QUEUE_NAMES, getRedisConnection, type ChatDeliveryJobData } from '@timeline/shared/queue';
+import { QUEUE_NAMES, type ChatDeliveryJobData } from '@timeline/shared/queue';
 import { SlackApi } from '@timeline/shared/slack';
 import { HttpTelegramApi } from '@timeline/shared/telegram';
-import { DelayedError, Worker, type Job } from 'bullmq';
+import type { Job, Worker } from 'bullmq';
 import { z } from 'zod';
 
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { retryAtFromError, startQueueWorker } from '#src/job-runner.js';
 
-const log = childLogger('worker:chat-delivery');
 const deliverySchema = z.object({
   principal: z
     .object({
@@ -93,30 +91,25 @@ export async function processChatDelivery(data: ChatDeliveryJobData, db?: Db): P
 }
 
 export function startChatDeliveryWorker(): Worker<ChatDeliveryJobData> {
-  const worker = new Worker<ChatDeliveryJobData>(
-    QUEUE_NAMES.chatDelivery,
-    guardWorkerProcessor(undefined, async (job: Job<ChatDeliveryJobData>, token?: string) => {
+  return startQueueWorker({
+    queue: QUEUE_NAMES.chatDelivery,
+    db: undefined,
+    concurrency: 2,
+    // A lost worker lock can follow a successful non-idempotent send.
+    // Fail stalled deliveries for inspection rather than replaying them.
+    options: { maxStalledCount: 0 },
+    deferOnRetryAt: true,
+    process: async (job: Job<ChatDeliveryJobData>) => {
       try {
         await processChatDelivery(job.data);
       } catch (error) {
-        if (error instanceof Error && 'retryAt' in error && error.retryAt instanceof Date) {
-          await job.moveToDelayed(Math.max(Date.now() + 1000, error.retryAt.getTime()), token);
-          throw new DelayedError();
-        }
+        if (retryAtFromError(error)) throw error;
         // One attempt: ambiguous writes are never automatically replayed.
         throw new Error('Chat delivery failed; automatic replay suppressed');
       }
-    }),
-    {
-      connection: getRedisConnection(),
-      concurrency: 2,
-      // A lost worker lock can follow a successful non-idempotent send.
-      // Fail stalled deliveries for inspection rather than replaying them.
-      maxStalledCount: 0,
     },
-  );
-  worker.on('failed', (job) => {
-    log.warn({ jobId: job?.id }, 'chat delivery requires attention');
+    failure: {
+      log: { level: 'warn', message: 'chat delivery requires attention', includeError: false },
+    },
   });
-  return worker;
 }

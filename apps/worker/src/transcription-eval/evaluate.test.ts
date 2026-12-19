@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { TIMELINE_MODELS, buildOpenRouterPrivacyAttestationPayload } from '@timeline/shared/llm';
+import { TIMELINE_AI_PRIVACY_POLICY_VERSION, TIMELINE_MODELS } from '@timeline/shared/llm';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
@@ -21,10 +21,7 @@ import { buildValidTranscriptionEvalManifest } from '#src/transcription-eval/tes
  */
 
 const BASELINE_MODEL_ID = TIMELINE_MODELS.transcription.id;
-const PRIVACY_ATTESTATION = buildOpenRouterPrivacyAttestationPayload({
-  apiKey: 'sk-or-v1-synthetic-eval-test-key',
-  guardrailId: 'synthetic-eval-guardrail',
-});
+const TEST_GUARDRAIL_ID = 'synthetic-eval-guardrail';
 
 function safeZdrRoute(
   provider: string,
@@ -139,7 +136,7 @@ describe('transcription quality evaluation', () => {
         loadedManifest: loaded,
         baselineModelId: BASELINE_MODEL_ID,
         candidateModelIds: ['openai/whisper-large-v3', 'google/chirp-3'],
-        privacyPolicyAttestation: PRIVACY_ATTESTATION,
+        guardrailId: TEST_GUARDRAIL_ID,
         requestBudgetMs: 120_000,
         concurrency: 3,
       },
@@ -157,10 +154,9 @@ describe('transcription quality evaluation', () => {
     });
     expect(report.ranking).toEqual(['openai/whisper-large-v3', 'google/chirp-3']);
     expect(report.languageHintMode).toBe('auto_detect');
-    expect(report.privacyPolicyAttestation).toEqual({
-      ...PRIVACY_ATTESTATION,
-      evidenceKind: 'operator_attestation',
-      isProviderProof: false,
+    expect(report.privacyPolicy).toEqual({
+      version: TIMELINE_AI_PRIVACY_POLICY_VERSION,
+      guardrailId: TEST_GUARDRAIL_ID,
     });
     expect(report.models.filter(({ eligible }) => eligible)).toHaveLength(2);
     expect(report.models[1]?.actualRouteVerification).toMatchObject({
@@ -217,7 +213,7 @@ describe('transcription quality evaluation', () => {
         loadedManifest: loaded,
         baselineModelId: BASELINE_MODEL_ID,
         candidateModelIds: ['example/non-zdr'],
-        privacyPolicyAttestation: PRIVACY_ATTESTATION,
+        guardrailId: TEST_GUARDRAIL_ID,
         requestBudgetMs: 120_000,
       },
       {
@@ -268,7 +264,7 @@ describe('transcription quality evaluation', () => {
         loadedManifest: loaded,
         baselineModelId: BASELINE_MODEL_ID,
         candidateModelIds: ['mistralai/voxtral-mini-transcribe'],
-        privacyPolicyAttestation: PRIVACY_ATTESTATION,
+        guardrailId: TEST_GUARDRAIL_ID,
         requestBudgetMs: 120_000,
       },
       {
@@ -343,7 +339,7 @@ describe('transcription quality evaluation', () => {
         loadedManifest: loaded,
         baselineModelId: BASELINE_MODEL_ID,
         candidateModelIds: ['google/chirp-3'],
-        privacyPolicyAttestation: PRIVACY_ATTESTATION,
+        guardrailId: TEST_GUARDRAIL_ID,
         requestBudgetMs: 120_000,
       },
       {
@@ -371,7 +367,7 @@ describe('transcription quality evaluation', () => {
     });
   });
 
-  it('rejects baseline drift and stale operator attestation before transport access', async () => {
+  it('rejects baseline drift and an invalid guardrail id before transport access', async () => {
     const loaded = loadedManifest();
     const inspectZdrRoutes = vi.fn();
     const transport: TranscriptionEvalTransport = {
@@ -382,7 +378,7 @@ describe('transcription quality evaluation', () => {
       loadedManifest: loaded,
       baselineModelId: BASELINE_MODEL_ID,
       candidateModelIds: ['google/chirp-3'],
-      privacyPolicyAttestation: PRIVACY_ATTESTATION,
+      guardrailId: TEST_GUARDRAIL_ID,
       requestBudgetMs: 120_000,
     };
 
@@ -400,10 +396,7 @@ describe('transcription quality evaluation', () => {
       runTranscriptionQualityEval(
         {
           ...baseInput,
-          privacyPolicyAttestation: {
-            ...PRIVACY_ATTESTATION,
-            catalogSha256: 'f'.repeat(64),
-          },
+          guardrailId: ' invalid-guardrail',
         },
         {
           transport,
@@ -411,7 +404,7 @@ describe('transcription quality evaluation', () => {
           resolveAudioPath: syntheticAudioPathResolver,
         },
       ),
-    ).rejects.toThrow(/current model catalog and privacy policy/u);
+    ).rejects.toThrow(/OPENROUTER_GUARDRAIL_ID/u);
     expect(inspectZdrRoutes).not.toHaveBeenCalled();
   });
 
@@ -443,7 +436,7 @@ describe('transcription quality evaluation', () => {
         loadedManifest: loaded,
         baselineModelId: BASELINE_MODEL_ID,
         candidateModelIds: ['google/chirp-3'],
-        privacyPolicyAttestation: PRIVACY_ATTESTATION,
+        guardrailId: TEST_GUARDRAIL_ID,
         requestBudgetMs: 120_000,
       },
       {

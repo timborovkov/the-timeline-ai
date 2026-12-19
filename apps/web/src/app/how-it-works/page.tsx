@@ -1,194 +1,397 @@
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Plus } from 'lucide-react';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import type { Metadata } from 'next';
-
+import { SEE_IT_FIRST_HREF, SEE_IT_FIRST_LABEL } from '@/components/marketing/copy';
 import {
   EVIDENCE_FRESHNESS_FAQS,
   EDITORIAL_GUIDES,
   findEditorialGuideByRoute,
-  GUIDE_ROUTES,
-  HOW_IT_WORKS_EVIDENCE_SHOT,
   HOW_IT_WORKS_FLOW_SHOT,
 } from '@/components/marketing/editorial/content';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
+import { GUIDE_ROUTES } from '@/components/marketing/editorial/guide-types';
 import {
   buildHowItWorksStructuredData,
   createHowItWorksMetadata,
 } from '@/components/marketing/editorial/metadata';
-import { ProvenanceDiagram } from '@/components/marketing/editorial/provenance-diagram';
+import { FEATURE_GROUPS } from '@/components/marketing/features-content';
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
-import { MarketingContainer, MarketingSectionGrid } from '@/components/marketing/marketing-layout';
+import { MemoryVsSearch } from '@/components/marketing/kit/explainers';
+import kit from '@/components/marketing/kit/kit.module.css';
+import {
+  ArrowLink,
+  PageHero,
+  PublicSection,
+  SectionHeading,
+} from '@/components/marketing/kit/page-hero';
 import { PreservesStrip } from '@/components/marketing/preserves-strip';
+import page from '@/components/marketing/product-pages.module.css';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
+import { MarketingCtaBand, StartFreeLink } from '@/components/marketing/start-free-cta';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
+import { ProviderLogo } from '@/components/provider-logo';
+import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
 
 export const metadata: Metadata = createHowItWorksMetadata();
+
+const PILOT_SOURCES = [
+  { logo: 'google-meet', time: 'Mon', text: 'Pilot call, added as a meeting' },
+  { logo: 'slack', time: 'Tue', text: '#pilot, a connected channel' },
+  { logo: 'email', time: 'Fri', text: 'Customer email, forwarded' },
+] as const;
+
+type RowState = 'accepted' | 'pending' | 'claim' | 'open';
+
+interface RecordRow {
+  state: RowState;
+  label: string;
+  value: string;
+  cite?: string;
+}
+
+const TASK_ROWS: readonly RecordRow[] = [
+  {
+    state: 'accepted',
+    label: 'Why it exists',
+    value: 'Stay on CSV import until confirmed',
+    cite: '01',
+  },
+  { state: 'pending', label: 'Pending review', value: 'Avery as owner, due Friday', cite: '02' },
+  { state: 'claim', label: 'Progress', value: 'Revised mapping received, not checked', cite: '03' },
+];
+
+const BEFORE_ROWS: readonly RecordRow[] = [
+  { state: 'claim', label: 'From the source', value: 'Revised mapping received', cite: '03' },
+  { state: 'open', label: 'Still to do', value: 'Check it against a test import' },
+];
+
+const AFTER_ROWS: readonly RecordRow[] = [
+  {
+    state: 'claim',
+    label: 'New evidence',
+    value: 'Avery’s note with the check result',
+    cite: '04',
+  },
+  {
+    state: 'pending',
+    label: 'Pending review',
+    value: 'Proposed change to the task, sources attached',
+  },
+  {
+    state: 'accepted',
+    label: 'History',
+    value: 'The original decision stays on the record',
+    cite: '01',
+  },
+];
+
+const MEMORY_PARTS = [
+  {
+    title: 'Connected records',
+    body: 'Projects, tasks and decisions keep structured fields and their links to each other.',
+  },
+  {
+    title: 'Source-linked history',
+    body: 'See what changed, who contributed it and the evidence behind it.',
+  },
+  {
+    title: 'Background summaries',
+    body: 'Derived summaries describe current state and open questions. They can be pending or stale.',
+  },
+] as const;
+
+const GUIDE_SLUGS = [
+  'decision-log-template',
+  'automate-daily-team-updates-in-slack',
+  'shared-team-memory-for-claude-code',
+];
+
+function RecordCard({
+  title,
+  kind,
+  rows,
+}: {
+  title: string;
+  kind: string;
+  rows: readonly RecordRow[];
+}) {
+  return (
+    <div className={kit.record}>
+      <div className={kit.recordHead}>
+        <span>{title}</span>
+        <span>{kind}</span>
+      </div>
+      <dl className={kit.recordRows}>
+        {rows.map((row) => (
+          <div key={row.label}>
+            <dt>
+              <span className={kit.stateDot} data-state={row.state} aria-hidden="true" />
+              {row.label}
+            </dt>
+            <dd>
+              {row.value}
+              {row.cite ? (
+                <span className={kit.cite} aria-label={`Source ${Number(row.cite)}`}>
+                  [{row.cite}]
+                </span>
+              ) : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
 
 export default function HowItWorksPage() {
   const featuredGuide = findEditorialGuideByRoute(GUIDE_ROUTES.slackAndDrive);
 
   return (
     <main id="main" tabIndex={-1}>
-      <EditorialStructuredData data={buildHowItWorksStructuredData()} />
-      <section data-how-it-works-hero className="border-b border-border">
-        <MarketingContainer className="py-16 sm:py-24 lg:py-28">
-          <div className="grid items-end gap-10 lg:grid-cols-[1.25fr_0.75fr]">
-            <h1 className="max-w-[13ch] break-words text-balance text-[3rem] font-semibold leading-[0.95] tracking-[-0.05em] text-fg sm:text-[clamp(3.5rem,5vw,5.5rem)]">
-              From conversation to current record.
-            </h1>
-            <p className="max-w-[44ch] text-base leading-relaxed text-fg-muted sm:text-lg">
-              Connect the chats, email and calls where work happens. The Timeline captures them in
-              order, proposes updates to your records, and you approve what changes. You don’t have
-              to replace the tools your team already uses.
-            </p>
-          </div>
-        </MarketingContainer>
-      </section>
+      <StructuredDataScript data={buildHowItWorksStructuredData()} />
+      <PageHero
+        data-how-it-works-hero
+        kicker="How it works"
+        title="From internal work to shared memory."
+        lede="Choose the discussions, documents and tools behind a project. Timeline turns what arrives into records and history that people and agents can ask about, each linked to its source."
+        note="Eligible routine changes apply under workspace policy. Anything that needs a decision goes to review."
+        actions={
+          <>
+            <StartFreeLink className={kit.button} />
+            <ArrowLink href={SEE_IT_FIRST_HREF}>{SEE_IT_FIRST_LABEL}</ArrowLink>
+          </>
+        }
+      />
 
-      <div data-how-it-works-flow className="border-b border-border">
-        <MarketingContainer className="py-12 sm:py-16">
+      <div data-how-it-works-flow>
+        <PublicSection aria-labelledby="pilot-title">
+          <SectionHeading
+            id="pilot-title"
+            split
+            title="Follow one pilot."
+            lede="On a customer call, the team keeps the pilot on CSV import until the field mapping is confirmed. Avery offers to take the follow-up in Slack. A revised mapping arrives by email on Friday."
+          />
+          <ol className={kit.beats}>
+            <li className={kit.beat}>
+              <div className={kit.beatStage}>
+                <ul className={kit.sourceStack} aria-label="How each source was captured">
+                  {PILOT_SOURCES.map((source) => (
+                    <li key={source.logo}>
+                      <ProviderLogo src={`/connectors/${source.logo}.svg`} size="xs" />
+                      <time>{source.time}</time>
+                      <span>{source.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <span className={kit.beatNumber}>1</span>
+                <h3 className={kit.beatTitle}>Capture the evidence</h3>
+                <p className={kit.beatBody}>
+                  Connect the Slack channel, add the call, and forward or CC the customer email to
+                  your team address. Each one keeps its source and time.
+                </p>
+              </div>
+            </li>
+            <li className={kit.beat}>
+              <div className={kit.beatStage}>
+                <RecordCard title="Confirm the field mapping" kind="Task" rows={TASK_ROWS} />
+              </div>
+              <div>
+                <span className={kit.beatNumber}>2</span>
+                <h3 className={kit.beatTitle}>Keep the work current</h3>
+                <p className={kit.beatBody}>
+                  The mapping check can become a task. Later evidence adds an owner and progress.
+                  Eligible changes apply under workspace policy; exceptions go to Approvals.
+                </p>
+              </div>
+            </li>
+            <li className={kit.beat}>
+              <div className={kit.beatStage}>
+                <div className={kit.bubble}>
+                  <p className={kit.bubbleQuestion}>
+                    Where does the pilot stand, and what still needs to happen?
+                  </p>
+                  <p className={kit.bubbleAnswer}>
+                    Still on CSV import. Avery offered the follow-up, and the revised mapping has
+                    not been checked.
+                    <span className={kit.cite}>[01]</span>
+                    <span className={kit.cite}>[02]</span>
+                    <span className={kit.cite}>[03]</span>
+                  </p>
+                </div>
+              </div>
+              <div>
+                <span className={kit.beatNumber}>3</span>
+                <h3 className={kit.beatTitle}>Continue the work</h3>
+                <p className={kit.beatBody}>
+                  Ask where the pilot stands. Follow the decision and later progress to their
+                  sources, or open the task.
+                </p>
+              </div>
+            </li>
+          </ol>
+          <p className={page.figureCaption}>Illustrative example.</p>
+        </PublicSection>
+
+        <PublicSection rule={false} className={page.flush} aria-label="The platform flow">
           <TimelineFlowDiagram variant="expanded" id="how-it-works-platform-flow" />
-          <div className="mt-12">
+          <div className={page.after}>
             <MarketingProductScreenshot
               file={HOW_IT_WORKS_FLOW_SHOT.file}
               alt={HOW_IT_WORKS_FLOW_SHOT.alt}
               caption={HOW_IT_WORKS_FLOW_SHOT.caption}
             />
           </div>
-          <div className="mt-12">
+          <div className={page.after}>
             <PreservesStrip />
           </div>
-        </MarketingContainer>
+        </PublicSection>
       </div>
 
-      <section data-how-it-works-evidence className="border-b border-border bg-surface/45">
-        <MarketingContainer className="py-16 sm:py-20">
-          <MarketingSectionGrid>
-            <div>
-              <h2 className="max-w-[18ch] text-3xl font-semibold tracking-tight sm:text-4xl">
-                Trace one answer to its evidence.
-              </h2>
-              <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-fg-muted">
-                Three source records become one answer you can verify.
-              </p>
-              <div className="mt-10">
-                <ProvenanceDiagram diagram={featuredGuide.diagram} answerHeadingLevel={2} />
-              </div>
-              <div className="mt-12">
-                <MarketingProductScreenshot
-                  file={HOW_IT_WORKS_EVIDENCE_SHOT.file}
-                  alt={HOW_IT_WORKS_EVIDENCE_SHOT.alt}
-                  caption={HOW_IT_WORKS_EVIDENCE_SHOT.caption}
-                />
-              </div>
-            </div>
-          </MarketingSectionGrid>
-        </MarketingContainer>
-      </section>
+      <PublicSection data-prepared-memory tint aria-labelledby="memory-title">
+        <SectionHeading
+          id="memory-title"
+          split
+          title="The memory is more than a list of search results."
+          lede="Search hands back what was written and leaves you to work out which version holds. Timeline keeps the record of the work: what was decided, what changed afterwards and what is still open."
+        />
+        <MemoryVsSearch />
+        <ul className={kit.points}>
+          {MEMORY_PARTS.map((part) => (
+            <li key={part.title}>
+              <h3>{part.title}</h3>
+              <p>{part.body}</p>
+            </li>
+          ))}
+        </ul>
+        <p className={page.note}>
+          When you ask, retrieval selects the relevant records, events and document passages within
+          your access. Accepted state, source claims and pending changes stay distinguishable. Your
+          connected agent uses the same permitted memory. {PRODUCT_POSITIONING.difference} MCP
+          access alone does not automatically inject context into every session.{' '}
+          <Link href="/agents">How agents use Timeline</Link>
+        </p>
+      </PublicSection>
 
-      <section>
-        <MarketingContainer className="py-16 sm:py-20">
-          <MarketingSectionGrid>
+      <PublicSection data-how-it-works-evidence aria-labelledby="next-change-title">
+        <SectionHeading
+          id="next-change-title"
+          split
+          title="The next change belongs to the same story."
+          lede="The revised mapping has arrived, but nobody has checked it. When Avery records the result, that evidence can update the work without erasing the original decision."
+        />
+        <ol className={page.pair}>
+          <li className={page.pairSide} data-side="before">
             <div>
-              <h2 className="max-w-[20ch] text-3xl font-semibold tracking-tight sm:text-4xl">
-                Start with a question your team already knows how to verify.
-              </h2>
-              <p className="mt-4 max-w-[64ch] text-base leading-relaxed text-fg-muted">
-                These examples show the method on three common cross-tool questions. The sources
-                stay distinct, and every conclusion keeps its evidence attached.
-              </p>
-              <div className="mt-10 border-y border-border">
-                {EDITORIAL_GUIDES.map((guide, index) => (
-                  <Link
-                    key={guide.route}
-                    href={guide.route}
-                    className="group grid gap-5 border-b border-border px-1 py-8 outline-none last:border-b-0 hover:bg-surface/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-5 md:grid-cols-[2.5rem_minmax(0,1fr)_auto] md:items-center"
-                  >
-                    <span className="font-mono text-[0.68rem] text-signal">
-                      {String(index + 1).padStart(2, '0')}
-                    </span>
-                    <div>
-                      <p className="font-mono text-[0.62rem] tracking-[0.1em] text-fg-dim uppercase">
-                        {guide.nativeConnectors.join(' + ')}
-                      </p>
-                      <h3 className="mt-3 max-w-3xl text-balance text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">
-                        {guide.title}
-                      </h3>
-                      <p className="mt-3 max-w-3xl text-sm leading-7 text-fg-muted sm:text-base">
-                        {guide.summary}
-                      </p>
-                    </div>
-                    <span className="inline-flex items-center gap-2 text-sm font-semibold md:justify-self-end">
-                      Read walkthrough
-                      <ArrowRight
-                        aria-hidden="true"
-                        className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
-                      />
-                    </span>
-                  </Link>
+              <p className={page.label}>Before verification</p>
+              <h3 className={page.pairTitle}>Mapping received. Check still open.</h3>
+            </div>
+            <RecordCard title="Confirm the field mapping" kind="Task" rows={BEFORE_ROWS} />
+            <p className={page.pairBody}>
+              Ask points to the revised mapping and the missing confirmation. The task still needs a
+              follow-up.
+            </p>
+          </li>
+          <li className={page.pairJoin} aria-hidden="true">
+            <ArrowRight size={16} />
+          </li>
+          <li className={page.pairSide} data-side="after">
+            <div>
+              <p className={page.label}>When new evidence arrives</p>
+              <h3 className={page.pairTitle}>Check the result. Keep the history.</h3>
+            </div>
+            <RecordCard title="Confirm the field mapping" kind="Task" rows={AFTER_ROWS} />
+            <p className={page.pairBody}>
+              Capture the result of the check, or the problem that remains. Review any proposed
+              change that needs a decision, with its sources attached.
+            </p>
+          </li>
+        </ol>
+        <p className={page.figureCaption}>Illustrative example.</p>
+        <p className={page.note}>
+          Your connected agent can read the same permitted context and leave a progress note after
+          its work. The next person starts from that record.
+        </p>
+        <ArrowLink href="/help/agents">Connect your agent</ArrowLink>
+      </PublicSection>
+
+      <PublicSection id="views" aria-labelledby="views-title">
+        <SectionHeading
+          id="views-title"
+          split
+          title="Choose how to explore the work."
+          lede="Ask a question, read an update or open a view. Each one starts from the same shared work record."
+        />
+        <div className={page.groups}>
+          {FEATURE_GROUPS.map((group) => (
+            <div key={group.title} className={page.group}>
+              <h3 className={page.groupTitle}>{group.title}</h3>
+              <ul className={page.groupLinks}>
+                {group.items.map((item) => (
+                  <li key={item.title}>
+                    <Link href={item.href} className={page.groupLink}>
+                      <strong>{item.title}</strong>
+                      <span>{item.body}</span>
+                      <ArrowRight aria-hidden="true" size={16} />
+                    </Link>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
-          </MarketingSectionGrid>
-        </MarketingContainer>
-      </section>
+          ))}
+        </div>
+      </PublicSection>
 
-      <section className="border-y border-border bg-surface">
-        <MarketingContainer className="grid gap-8 py-16 sm:py-20 lg:grid-cols-[1fr_auto] lg:items-end">
-          <div>
-            <p className="text-sm font-medium text-fg-muted">Start with the answer</p>
-            <h2 className="mt-5 max-w-3xl text-balance text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
-              Start with one channel.
-            </h2>
-            <p className="mt-5 max-w-2xl text-base leading-7 text-fg-muted sm:text-lg">
-              Use one project, the smallest useful source set, and a question whose answer you can
-              check against the original work.
-            </p>
-          </div>
-          <div className="flex flex-col items-start gap-4 lg:items-end">
-            <Link
-              href="/sign-up"
-              className="inline-flex min-h-12 items-center gap-6 rounded-sm bg-signal px-5 font-semibold text-signal-fg outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-            >
-              Start free
-              <ArrowRight aria-hidden="true" className="size-4" />
-            </Link>
-            <p className="max-w-xs text-sm leading-6 text-fg-muted lg:text-right">
-              Free for up to 3 members · no card required ·{' '}
-              <Link
-                href="/pricing"
-                className="underline decoration-border-strong underline-offset-4 hover:decoration-fg"
-              >
-                See pricing
+      <PublicSection aria-labelledby="guides-title">
+        <SectionHeading
+          id="guides-title"
+          split
+          title="Start with a question your team already knows how to verify."
+          lede="Follow a decision, catch up on the day, or give an agent the context to continue."
+        />
+        <ul className={kit.linkRows}>
+          {EDITORIAL_GUIDES.filter((guide) => GUIDE_SLUGS.includes(guide.slug)).map((guide) => (
+            <li key={guide.route}>
+              <Link href={guide.route} className={kit.linkRow}>
+                <h3 className={kit.linkRowTitle}>{guide.title}</h3>
+                <p className={kit.linkRowBody}>{guide.summary}</p>
+                <ArrowRight aria-hidden="true" size={18} />
               </Link>
-            </p>
-            <Link
-              href={featuredGuide.route}
-              className="rounded-sm text-sm font-semibold text-fg underline decoration-border-strong underline-offset-4 outline-none hover:decoration-fg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-            >
-              Read the first walkthrough
-            </Link>
+            </li>
+          ))}
+        </ul>
+        <div className={page.afterRows}>
+          <ArrowLink href={featuredGuide.route}>Read the first walkthrough</ArrowLink>
+        </div>
+      </PublicSection>
+
+      <PublicSection aria-labelledby="evidence-faq">
+        <div className={page.split}>
+          <div className={page.splitCopy}>
+            <SectionHeading id="evidence-faq" title="When evidence changes" />
+            <ArrowLink href="/help/capture">
+              How answers handle newer and conflicting evidence
+            </ArrowLink>
           </div>
-        </MarketingContainer>
-      </section>
-      <section className="border-t border-border" aria-labelledby="evidence-faq">
-        <MarketingContainer className="py-16 sm:py-20">
-          <h2 id="evidence-faq" className="text-3xl font-semibold tracking-tight">
-            When evidence changes
-          </h2>
-          <div className="mt-8 max-w-3xl">
+          <div className={page.faq}>
             {EVIDENCE_FRESHNESS_FAQS.map((faq) => (
-              <details key={faq.question} className="border-b border-border py-5">
-                <summary className="cursor-pointer font-medium">{faq.question}</summary>
-                <p className="mt-3 leading-relaxed text-fg-muted">{faq.answer}</p>
+              <details key={faq.question}>
+                <summary>
+                  {faq.question}
+                  <Plus aria-hidden="true" size={18} />
+                </summary>
+                <p>{faq.answer}</p>
               </details>
             ))}
-            <Link href="/help/capture" className="mt-6 inline-flex underline underline-offset-4">
-              How answers handle newer and conflicting evidence
-            </Link>
           </div>
-        </MarketingContainer>
-      </section>
+        </div>
+      </PublicSection>
+
+      <MarketingCtaBand
+        title="Start with one channel."
+        body="Use one piece of ongoing work, a relevant source, and a question whose answer you can check."
+      />
     </main>
   );
 }

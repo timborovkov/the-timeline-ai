@@ -87,9 +87,9 @@ function request(payload: unknown, token = 'monday-webhook-secret') {
 function mondayEvent() {
   return {
     event: {
-      userId: 9603417,
-      boardId: 1771812698,
-      pulseId: 1771812728,
+      userId: 9000051,
+      boardId: 9000000101,
+      pulseId: 9000000202,
       pulseName: 'Launch checklist',
       columnId: 'status',
       columnType: 'color',
@@ -97,9 +97,9 @@ function mondayEvent() {
       value: { label: 'Done' },
       previousValue: { label: 'Working on it' },
       type: 'update_column_value',
-      triggerTime: '2026-06-25T09:15:03.429Z',
-      subscriptionId: 73760484,
-      triggerUuid: '645fc8d8709d35718f1ae00ceded91e9',
+      triggerTime: '2026-06-25T09:15:00.000Z',
+      subscriptionId: 90000041,
+      triggerUuid: '00000000000040008000000000000001',
     },
   };
 }
@@ -160,12 +160,12 @@ describe('POST /api/webhooks/monday', () => {
       expect.anything(),
       expect.objectContaining({
         provider: 'monday',
-        externalDeliveryId: '645fc8d8709d35718f1ae00ceded91e9',
+        externalDeliveryId: '00000000000040008000000000000001',
         resourceKind: 'monday.board',
-        externalResourceId: '1771812698',
+        externalResourceId: '9000000101',
         eventType: 'update_column_value',
         action: 'update_column_value',
-        dedupKey: 'monday:delivery:645fc8d8709d35718f1ae00ceded91e9',
+        dedupKey: 'monday:delivery:00000000000040008000000000000001',
         targets: [
           {
             teamId: 'team-1',
@@ -183,8 +183,8 @@ describe('POST /api/webhooks/monday', () => {
     const payload = mondayEvent();
     payload.event.boardId = 1999999999;
     Object.assign(payload.event, {
-      parentItemBoardId: 1771812698,
-      parentItemId: 1771812700,
+      parentItemBoardId: 9000000101,
+      parentItemId: 9000000102,
       type: 'create_pulse',
     });
 
@@ -194,7 +194,7 @@ describe('POST /api/webhooks/monday', () => {
     expect(fakes.recordWebhookDeliveryTargets).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        externalResourceId: '1771812698',
+        externalResourceId: '9000000101',
         eventType: 'create_pulse',
         targets: [
           {
@@ -217,7 +217,7 @@ describe('POST /api/webhooks/monday', () => {
     expect(fakes.recordWebhookDeliveryTargets).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        externalResourceId: '1771812698',
+        externalResourceId: '9000000101',
         targets: [],
       }),
     );

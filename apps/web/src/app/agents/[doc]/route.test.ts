@@ -9,7 +9,7 @@ import {
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
-import { GET, generateStaticParams } from '@/app/agents/[doc]/route';
+import { GET } from '@/app/agents/[doc]/route';
 import {
   AGENT_MARKDOWN_HEADERS,
   RETIRED_HOSTED_MCP_TOOL_NAMES,
@@ -43,7 +43,9 @@ describe('agent markdown routes', () => {
       'Grok Bot',
       'Claude Code',
       'Codex',
-      'Cursor',
+      'Grok Build',
+      'Gemini CLI',
+      'VS Code / GitHub Copilot',
       'Hermes',
       'OpenClaw',
     ]) {
@@ -56,7 +58,6 @@ describe('agent markdown routes', () => {
     expect(body).toContain('on by default');
     expect(body).toContain('$TIMELINE_INGEST_TOKEN');
     expect(body).toContain('Never print the token');
-    expect(body).toContain('Then stop.');
     expect(body).toContain('Do not retry other hosts.');
   });
 
@@ -69,23 +70,6 @@ describe('agent markdown routes', () => {
     expect(response.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
     expect(body.equals(source)).toBe(true);
     expect(body.equals(Buffer.from(readTimelineSkillMarkdown(), 'utf8'))).toBe(true);
-  });
-
-  it('precomputes the Cursor install deeplink from the MCP config', () => {
-    expect(TIMELINE_CURSOR_INSTALL_DEEPLINK).toBe(
-      `cursor://anysphere.cursor-deeplink/mcp/install?name=timeline&config=${Buffer.from(
-        JSON.stringify(TIMELINE_CURSOR_MCP_CONFIG),
-        'utf8',
-      ).toString('base64')}`,
-    );
-  });
-
-  it('lists the supported markdown documents for static generation', () => {
-    expect(generateStaticParams()).toEqual([
-      { doc: 'setup.md' },
-      { doc: 'SKILL.md' },
-      { doc: 'provisioning.md' },
-    ]);
   });
 
   it('returns 404 for unknown agent markdown documents', async () => {
@@ -111,6 +95,15 @@ describe('shipped agent surfaces', () => {
     for (const name of RETIRED_HOSTED_MCP_TOOL_NAMES) {
       expect(shipped).not.toContain(name);
     }
+  });
+
+  it('keeps the hard-coded Cursor install deeplink in sync with the MCP server URL', () => {
+    expect(TIMELINE_CURSOR_INSTALL_DEEPLINK).toBe(
+      `cursor://anysphere.cursor-deeplink/mcp/install?name=timeline&config=${Buffer.from(
+        JSON.stringify(TIMELINE_CURSOR_MCP_CONFIG),
+        'utf8',
+      ).toString('base64')}`,
+    );
   });
 
   it('keeps the skill description for Timeline-triggered routing', () => {

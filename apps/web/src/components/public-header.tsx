@@ -11,6 +11,7 @@ import {
 import { PublicSessionBranch } from '@/components/public-session-branch';
 import publicSiteStyles from '@/components/public-site.module.css';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { FREE_PLAN_SHORT_CLAIM } from '@/lib/public-pricing';
 import { cn } from '@/lib/utils';
 
 export function PublicHeader({
@@ -34,12 +35,6 @@ export function PublicHeader({
         />
       </nav>
       <div className={styles.actions}>
-        <PublicNavigationDisclosure
-          currentSection={currentSection}
-          className={styles.publicMenu}
-          showAccountActions={showAccountActions}
-        />
-        <GitHubSourceLink compact className={styles.githubLink} />
         {showAccountActions ? (
           <PublicSessionBranch
             signedOut={
@@ -54,6 +49,7 @@ export function PublicHeader({
             signedIn={null}
           />
         ) : null}
+        <GitHubSourceLink compact className={styles.githubLink} />
         <ThemeToggle className={styles.themeToggle} />
         {showAccountActions ? (
           <PublicSessionBranch
@@ -62,7 +58,7 @@ export function PublicHeader({
                 href="/sign-up"
                 data-public-analytics-cta="try_project"
                 className={styles.navCta}
-                title="Free for up to 3 members — no card required"
+                title={`${FREE_PLAN_SHORT_CLAIM} — no card required`}
               >
                 Start free
               </Link>
@@ -78,6 +74,11 @@ export function PublicHeader({
             }
           />
         ) : null}
+        <PublicNavigationDisclosure
+          currentSection={currentSection}
+          className={styles.publicMenu}
+          showAccountActions={showAccountActions}
+        />
       </div>
     </header>
   );

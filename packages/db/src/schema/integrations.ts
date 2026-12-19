@@ -14,6 +14,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
+import { NIL_UUID } from '#src/contracts/identifiers.js';
+import { NATIVE_PROVIDER_IDS } from '#src/integration-providers.js';
 import { entities } from '#src/schema/entities.js';
 import { eventVisibility } from '#src/schema/raw-events.js';
 import { rawEvents } from '#src/schema/raw-events.js';
@@ -23,7 +25,7 @@ import { users } from '#src/schema/users.js';
 // Phase 11 — Third-party integrations.
 //
 // One row per connected external account (e.g. one Drive workspace, one
-// Linear org, one GitHub installation, or one custom MCP server). All
+// Linear org, or one GitHub installation). All
 // auth material is AES-256-GCM encrypted at rest via
 // `packages/shared/src/crypto/secrets.ts` — `auth_secret_ciphertext`,
 // `auth_secret_iv`, and `auth_secret_tag` together form one
@@ -35,15 +37,7 @@ const bytea = customType<{ data: Buffer; default: false }>({
   },
 });
 
-export const integrationProvider = pgEnum('integration_provider', [
-  'google_drive',
-  'linear',
-  'github',
-  'monday',
-  'slack',
-  'sentry',
-  'mcp',
-]);
+export const integrationProvider = pgEnum('integration_provider', [...NATIVE_PROVIDER_IDS, 'mcp']);
 
 export const connectionAttentionCategory = pgEnum('connection_attention_category', [
   'needs_reconnect',
@@ -87,6 +81,7 @@ export const integrations = pgTable(
   'integrations',
   {
     id: uuid('id').defaultRandom().primaryKey(),
+    captureGeneration: integer('capture_generation').notNull().default(0),
     teamId: uuid('team_id')
       .notNull()
       .references(() => teams.id, { onDelete: 'cascade' }),
@@ -100,14 +95,14 @@ export const integrations = pgTable(
     displayName: text('display_name').notNull(),
     /**
      * Provider-issued account identifier (Google sub, Linear org id,
-     * GitHub installation id, MCP server URL). Drives the per-team
+     * GitHub installation id). Drives the per-team
      * uniqueness check that prevents the same external account from
      * being connected twice. Nullable for providers that don't surface
      * one until after first sync.
      */
     externalAccountId: text('external_account_id'),
     scopes: text('scopes').array(),
-    /** Encrypted refresh + access tokens JSON. Null for custom MCP entries — those store auth on `mcp_servers` instead. */
+    /** Encrypted refresh + access tokens JSON. Legacy MCP rows may have no native credentials. */
     authSecretCiphertext: bytea('auth_secret_ciphertext'),
     authSecretIv: bytea('auth_secret_iv'),
     authSecretTag: bytea('auth_secret_tag'),
@@ -222,6 +217,7 @@ export const mondayConversationTombstoneInvalidations = pgTable(
 export const teamProviderResourceShares = pgTable(
   'team_provider_resource_shares',
   {
+    captureHistory: text('capture_history'),
     id: uuid('id').defaultRandom().primaryKey(),
     teamId: uuid('team_id')
       .notNull()
@@ -450,9 +446,9 @@ export const connectionAttention = pgTable(
       .on(
         table.teamId,
         table.category,
-        sql`COALESCE(${table.providerConnectionId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
-        sql`COALESCE(${table.integrationId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
-        sql`COALESCE(${table.resourceShareId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+        sql`COALESCE(${table.providerConnectionId}, ${NIL_UUID}::uuid)`.inlineParams(),
+        sql`COALESCE(${table.integrationId}, ${NIL_UUID}::uuid)`.inlineParams(),
+        sql`COALESCE(${table.resourceShareId}, ${NIL_UUID}::uuid)`.inlineParams(),
       )
       .where(sql`${table.resolvedAt} IS NULL`),
     index('connection_attention_team_idx').on(table.teamId),
@@ -560,6 +556,9 @@ export const integrationWebhookDeliveryTargets = pgTable(
 export const integrationWebhookSubscriptions = pgTable(
   'integration_webhook_subscriptions',
   {
+    signingSecretCiphertext: bytea('signing_secret_ciphertext'),
+    signingSecretIv: bytea('signing_secret_iv'),
+    signingSecretTag: bytea('signing_secret_tag'),
     id: uuid('id').defaultRandom().primaryKey(),
     integrationId: uuid('integration_id').references(() => integrations.id, {
       onDelete: 'cascade',

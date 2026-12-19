@@ -1,25 +1,23 @@
 import { getEnv } from '@timeline/shared/env';
-import { withTeam } from '@timeline/shared/team-scope';
-import { ListTodo, Plus } from 'lucide-react';
-import Link from 'next/link';
-import { redirect } from 'next/navigation';
-
-import type { TaskRowsPage } from '@/lib/task-page';
 import type { ObjectListFilter } from '@timeline/shared/objects';
+import { TASK_PRIMARY_PROJECT_LOOKUP_LIMIT } from '@timeline/shared/objects/types';
+import type { withTeam } from '@timeline/shared/team-scope';
+import { ListTodo, Plus } from 'lucide-react';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { ApprovalsClient } from '@/components/approvals/approvals-client';
 import { EmptyState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
+import { SaveViewButton } from '@/components/saved-views/save-view-button';
 import { TaskBoard } from '@/components/tasks/task-board';
 import { TaskCategoryFilterRefresh } from '@/components/tasks/task-category-filter-refresh';
 import { TaskViewToggle } from '@/components/tasks/task-view-toggle';
 import { Button } from '@/components/ui/button';
 import { WorkFilterBar } from '@/components/work-filter-bar';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
 import { displayMemberLabel } from '@/lib/display-labels';
+import type { ObjectRowsPage } from '@/lib/object-page';
 import { loadProjectFilterRows } from '@/lib/project-filter-options';
 import { serializeSuggestionBundle } from '@/lib/suggestions';
 import { countTaskRows, loadTaskRowsPage } from '@/lib/task-page';
@@ -83,6 +81,7 @@ export default async function TasksPage({ searchParams }: PageProps<'/app/tasks'
       <PageHeader
         variant="collection"
         title="Tasks"
+        trailing={<SaveViewButton collection="tasks" filters={{ ...taskLoadFilterParams, view }} />}
         subtitle="Assigned work and follow-ups from your timeline."
         metadata={[
           { label: 'Total', value: counts.total, mono: true },
@@ -307,7 +306,7 @@ function TasksEmptyState({
   );
 }
 async function resolveSelectedTask(
-  taskPage: TaskRowsPage,
+  taskPage: ObjectRowsPage,
   selectedTaskId: string | null,
   scope: ReturnType<typeof withTeam>,
   taskFilter: ObjectListFilter,
@@ -321,7 +320,10 @@ async function resolveSelectedTask(
       limit: 1,
     });
     if (selectedTask) {
-      rows = [selectedTask, ...rows];
+      const [selectedTaskWithAge = selectedTask] = await scope.objects.withCompletionTimes([
+        selectedTask,
+      ]);
+      rows = [selectedTaskWithAge, ...rows];
       selectedVisibleTaskId = selectedTask.id;
     }
   }
@@ -329,12 +331,8 @@ async function resolveSelectedTask(
 }
 
 async function loadTasksPage({ searchParams }: Pick<PageProps<'/app/tasks'>, 'searchParams'>) {
-  const [session, query] = await Promise.all([auth(), searchParams]);
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const [{ session, active, scope }, query] = await Promise.all([requirePageScope(), searchParams]);
 
-  const scope = withTeam(db, active.teamId, session.user.id);
   const now = new Date();
   const calendarSettings = await scope.calendar.getCalendarSettings();
   const filterTime = { now, timezone: calendarSettings.defaultTimezone };
@@ -378,18 +376,27 @@ async function loadTasksPage({ searchParams }: Pick<PageProps<'/app/tasks'>, 'se
     scope,
     taskFilter,
   );
-  const [selectedTaskDetail, selectedTaskPinned, primaryProjects, taskPinState] = await Promise.all(
-    [
+  const taskIds = rows.map((row) => row.id);
+  const projectLookups = Array.from(
+    { length: Math.ceil(taskIds.length / TASK_PRIMARY_PROJECT_LOOKUP_LIMIT) },
+    (_, page) => {
+      const offset = page * TASK_PRIMARY_PROJECT_LOOKUP_LIMIT;
+      return scope.objects.listPrimaryProjectsForTasks(
+        taskIds.slice(offset, offset + TASK_PRIMARY_PROJECT_LOOKUP_LIMIT),
+      );
+    },
+  );
+  const [selectedTaskDetail, selectedTaskPinned, primaryProjectPages, taskPinState] =
+    await Promise.all([
       selectedVisibleTaskId
         ? scope.objects.getObject(selectedVisibleTaskId)
         : Promise.resolve(null),
       selectedVisibleTaskId
         ? scope.pins.isPinned({ kind: 'object', key: selectedVisibleTaskId })
         : Promise.resolve(false),
-      scope.objects.listPrimaryProjectsForTasks(rows.map((row) => row.id)),
-      scope.pins.isPinnedMany(rows.map((row) => ({ kind: 'object' as const, key: row.id }))),
-    ],
-  );
+      Promise.all(projectLookups),
+      scope.pins.isPinnedMany(taskIds.map((id) => ({ kind: 'object' as const, key: id }))),
+    ]);
   const memberOptions = members.map((member) => ({
     id: member.userId,
     label: displayMemberLabel(member),
@@ -428,7 +435,7 @@ async function loadTasksPage({ searchParams }: Pick<PageProps<'/app/tasks'>, 'se
     selectedTaskDetail,
     selectedTaskPinned,
     session,
-    primaryProjects,
+    primaryProjects: primaryProjectPages.flat(),
     taskPage,
     taskCategoriesEnabled,
     taskSuggestions,

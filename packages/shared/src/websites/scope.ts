@@ -14,13 +14,17 @@ import {
   documentChunks,
   rawEvents,
 } from '@timeline/db';
+import type { TeamRole } from '@timeline/db/contracts/workspace-access';
 import { and, desc, eq, getTableColumns, isNull, sql } from 'drizzle-orm';
 
+import type { DeferredChatDelivery } from '#src/conversation-surfaces/deferred-delivery.js';
 import { encryptJson } from '#src/crypto/secrets.js';
-import { getEnv } from '#src/env.js';
-import { cancelWebsiteCrawl } from '#src/onboarding/firecrawl-website-scan.js';
+import { getEnv, isFirecrawlConfigured } from '#src/env.js';
+import { NIL_UUID } from '#src/identifiers.js';
+import type { McpAuthPrincipal } from '#src/mcp-server/oauth-core.js';
 import { operatorContext } from '#src/platform-admin/runtime.js';
 import { authorizeWebsitePrincipal } from '#src/websites/authorization.js';
+import { cancelWebsiteCrawl } from '#src/websites/firecrawl.js';
 import {
   DEFAULT_WEBSITE_SCHEDULE,
   websiteLimits,
@@ -28,10 +32,6 @@ import {
   normalizeWebsiteUrl,
   type WebsiteSchedule,
 } from '#src/websites/policy.js';
-
-import type { DeferredChatDelivery } from '#src/conversation-surfaces/deferred-delivery.js';
-import type { McpAuthPrincipal } from '#src/mcp-server/oauth-core.js';
-import type { TeamRole } from '#src/team-scope.js';
 
 export function createWebsiteScope({
   db,
@@ -485,7 +485,7 @@ export function createWebsiteScope({
             ),
           );
         for (const run of active)
-          if (run.crawlId && getEnv().FIRECRAWL_API_KEY)
+          if (run.crawlId && isFirecrawlConfigured())
             await cancelWebsiteCrawl(run.crawlId, getEnv().FIRECRAWL_API_KEY ?? '').catch(
               () => undefined,
             );
@@ -597,6 +597,8 @@ export function createWebsiteScope({
           | 'handoffAt'
           | 'providerFinishedAt'
           | 'providerStartedAt'
+          | 'providerCrawlId'
+          | 'nextProviderCheckAt'
         >
       >,
     ) {
@@ -618,7 +620,7 @@ export function createWebsiteScope({
         .set({ blockedReason: reason })
         .where(and(sourceWhere(run.websiteId), isNull(websites.blockedReason)))
         .returning();
-      if (episode && run.requestedBy !== '00000000-0000-0000-0000-000000000000')
+      if (episode && run.requestedBy !== NIL_UUID)
         await db.insert(notifications).values({
           teamId,
           userId: run.requestedBy,
@@ -626,6 +628,31 @@ export function createWebsiteScope({
           summary: 'A website scan is blocked. Check billing in Website sources.',
           payload: { href: '/app/connections/websites', websiteId: run.websiteId },
         });
+    },
+    async notifyProvider(
+      crawlId: string,
+    ): Promise<{ runId: string; userId: string; platformOperatorSessionId: string | null } | null> {
+      await permission('read');
+      const [run] = await db
+        .update(websiteRuns)
+        .set({
+          providerNotifiedAt: new Date(),
+          nextProviderCheckAt: new Date(),
+        })
+        .where(
+          and(
+            eq(websiteRuns.teamId, teamId),
+            eq(websiteRuns.providerCrawlId, crawlId),
+            isNull(websiteRuns.finishedAt),
+            isNull(websiteRuns.providerNotifiedAt),
+          ),
+        )
+        .returning({
+          runId: websiteRuns.id,
+          userId: websiteRuns.requestedBy,
+          platformOperatorSessionId: websiteRuns.platformOperatorSessionId,
+        });
+      return run ?? null;
     },
     async claimProvider(id: string): Promise<boolean> {
       await permission('read');

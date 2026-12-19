@@ -17,8 +17,8 @@ Polar billing setup and required variables are documented in [Polar setup](setup
 | `document-extract-orchestrator` | App               | `apps/worker/railway.extract.json` (Dockerfile) | `env NODE_ENV=production WORKER_MODE=document-extract bun --bun --no-env-file apps/worker/dist/extract-main.js` |
 | `postgres`                      | Database template | —                                               | (customer-operated service)                                                                                     |
 | `redis`                         | Database template | —                                               | (customer-operated service)                                                                                     |
-| `qdrant`                        | Docker image      | `qdrant/qdrant:v1.20.0`                         | (configured in Railway)                                                                                         |
-| `rustfs`                        | Docker image      | `rustfs/rustfs:latest`                          | (configured in Railway)                                                                                         |
+| `qdrant`                        | Docker image      | `qdrant/qdrant:v1.20.2`                         | (configured in Railway)                                                                                         |
+| `rustfs`                        | Docker image      | `rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a`                          | (configured in Railway)                                                                                         |
 
 Railway provisions PostgreSQL and Redis from database templates. They remain customer-operated services rather than managed databases. Qdrant and RustFS are deployed as custom services using their official Docker images. Portable app Dockerfiles live under `docker/` for local/container-platform builds; keep the repo root free of an app `Dockerfile`; each service selects its image through `railway.json`.
 
@@ -37,6 +37,8 @@ The web build sets `experimental.preloadEntriesOnStart` to `false`, trading cold
 5. Configure variables below, including the **build-time** public origin. Apply migrations using the existing advisory-locked runner. Verify health, worker readiness and a synthetic end-to-end capture before opening traffic.
 6. Configure [scheduled job reconciliation](runbooks/job-recovery.md), backups, alerts and an isolated restore rehearsal. A successful deployment is not proof of a recoverable backup.
 
+For optional native Notion capture, configure the [Notion OAuth credentials and webhook verification token](setup/notion.md).
+
 ## Dashboard overrides
 
 This repository does not change the Railway project. After merging, an operator must confirm each app service uses the checked-in config rather than leftover Node/Railpack settings. Repeat for `web`, `worker`, and `document-extract-orchestrator`:
@@ -46,13 +48,13 @@ This repository does not change the Railway project. After merging, an operator 
 3.  **Settings → Deploy** — leave Start Command empty so `railway.json` supplies `env NODE_ENV=production bun --bun --no-env-file …`. If a dashboard override must exist, it has to match that command, including `--bun`. Remove `node`, `next start`, and `pnpm start` overrides.
 4.  **Variables** — delete `NIXPACKS_NODE_VERSION`, `RAILPACK_NODE_VERSION`, and `NODE_VERSION` if present. Keep `NODE_ENV=production`; that is the app environment, not the JavaScript runtime. Do not add a Node toolchain variable to force v26.
 5.  **Healthcheck** — web stays `/api/health` (already in `apps/web/railway.json`). After deploy the JSON body includes `"runtime":"bun"`. Worker and extract have no HTTP healthcheck; Railway restart policy remains on-failure.
-6.  **Sentry** — a new server event's runtime context should be `bun` `1.4.4`, not Node `26.3.0`. Browser events stay on the browser runtime.
+6.  **Sentry** — a new server event's runtime context should be `bun` with `process.versions.bun` (the version pinned in `.bun-version`), not Node `26.3.0`. Browser events stay on the browser runtime.
 
 <span id="environment-variables"></span>
 
 ## Environment variables
 
-Website scanning requires `FIRECRAWL_API_KEY` on web and full worker services, but not the document-extract-only service. See the [scan lifecycle](relational-memory.md#website-scans).
+Set `FIRECRAWL_API_KEY` on web and full worker services to enable website scanning. See the [scan lifecycle](relational-memory.md#website-scans).
 
 Shared variables for `web` and `worker` (not the credential-thin `document-extract-orchestrator` service). Railway's service-to-service references (`${{ Postgres.DATABASE_URL }}`) keep things DRY.
 
@@ -79,7 +81,6 @@ Shared variables for `web` and `worker` (not the credential-thin `document-extra
     OPENROUTER_API_KEY=<openrouter key>
     OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
     OPENROUTER_GUARDRAIL_ID=<official guardrail id>
-    OPENROUTER_PRIVACY_POLICY_ATTESTATION=<generated orpa1 token>
     CROSS_SOURCE_EVIDENCE_MODE=off
     LANGSMITH_TRACING=false
     TELEGRAM_BOT_TOKEN=<botfather token>
@@ -112,8 +113,8 @@ Shared variables for `web` and `worker` (not the credential-thin `document-extra
     SENTRY_TRACES_SAMPLE_RATE=0
     SENTRY_PROFILES_SAMPLE_RATE=0
     SENTRY_AUTH_TOKEN=<sentry source map upload token>
-    SENTRY_ORG=irmin-dw
-    SENTRY_PROJECT=the-timeline-ai
+    SENTRY_ORG=<sentry organization slug>
+    SENTRY_PROJECT=<sentry project slug>
     SENTRY_RELEASE=<deployed git sha, optional>
     GOOGLE_CLIENT_ID=<google oauth client id; shared by sign-in and Drive>
     GOOGLE_CLIENT_SECRET=<google oauth client secret>
@@ -127,8 +128,8 @@ Shared variables for `web` and `worker` (not the credential-thin `document-extra
     MONDAY_CLIENT_ID=<monday oauth app client id>
     MONDAY_CLIENT_SECRET=<monday oauth app client secret>
     MONDAY_WEBHOOK_SECRET=<monday webhook URL token>
-    GITHUB_APP_CLIENT_ID=<github oauth/app client id>
-    GITHUB_APP_CLIENT_SECRET=<github oauth/app client secret>
+    GITHUB_APP_CLIENT_ID=<github app client id>
+    GITHUB_APP_CLIENT_SECRET=<github app client secret>
     GITHUB_APP_ID=<github app numeric id>
     GITHUB_APP_PRIVATE_KEY=<github app private key pem, use \n escapes for single-line secrets>
     GITHUB_WEBHOOK_SECRET=<github webhook hmac secret>
@@ -143,7 +144,7 @@ In hosted production, startup validation accepts only Recall's documented HTTPS 
 
 Keep `ANALYTICS_PSEUDONYMIZATION_KEY` secret and server-only. Leave `NEXT_PUBLIC_POSTHOG_KEY` empty until the consent-gated public-browser path and PostHog account have been reviewed, then pass it as a web Docker build arg together with `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_POSTHOG_UI_HOST`. None of the PostHog variables belong on the credential-thin `document-extract-orchestrator` service.
 
-`CROSS_SOURCE_EVIDENCE_MODE` is a worker rollout switch. Keep production at `off` until generic ingest webhook shadow gates pass. Other proposal adapters do not honor this switch yet. Changing it requires a worker restart or redeploy.
+`CROSS_SOURCE_EVIDENCE_MODE` is a worker rollout switch. Keep production at `off` until generic ingest webhook shadow gates pass. Telegram, Slack and meeting reviews have independent switches in the [evidence rollout contract](relational-memory.md#cross-source-evidence-rollout). Changing it requires a worker restart or redeploy.
 
 Copy `TELEGRAM_BOT_TOKEN` to both `web` and `worker`. The web service authenticates the webhook and keeps initial typing active until the `conversation-agent` queue worker claims the turn. The worker then refreshes typing and delivers durable Telegram answers after the request has returned. Slack worker delivery needs no plaintext bot-token variable because it decrypts the installed workspace token from Postgres with `SECRETS_ENCRYPTION_KEY`. The `chat-delivery` worker resumes encrypted, quota-delayed command responses and never replays ambiguous writes.
 
@@ -163,7 +164,6 @@ Copy `TELEGRAM_BOT_TOKEN` to both `web` and `worker`. The web service authentica
     OPENROUTER_API_KEY=<openrouter key>
     OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
     OPENROUTER_GUARDRAIL_ID=<official guardrail id>
-    OPENROUTER_PRIVACY_POLICY_ATTESTATION=<generated orpa1 token>
     S3_ENDPOINT=http://${{ RustFS.RAILWAY_PRIVATE_DOMAIN }}:9000
     S3_ACCESS_KEY_ID=<from RustFS service vars>
     S3_SECRET_ACCESS_KEY=<from RustFS service vars>
@@ -185,19 +185,22 @@ Self-hosted production must enforce the same boundary at a trusted reverse proxy
 
 Railway uses the checked-in Dockerfiles for web and worker deploys. They accept the Sentry and public PostHog build/runtime variables above; source-map upload requires those values at build time. The web image also accepts `AUTH_URL` at build time (default `https://thetimeline.cc`) for prerendered public metadata, JSON-LD, and the cached `sitemap.xml`. For a non-canonical origin, override the Docker build argument `AUTH_URL` to match the web service's runtime origin and rebuild and redeploy the image. Changing only runtime `AUTH_URL` does not update those generated URLs. Runtime `AUTH_URL` still controls Auth.js, redirects, and request-time `robots.txt`. `SUPPORT_EMAIL`, Turnstile keys, and `LEGAL_PUBLICATION_READY` stay on the running web service; prerendered pages read the public subset from `/api/public/runtime`, and `/terms` is generated per request.
 
-App runtimes use Bun `1.4.4`, pinned in `.bun-version`, `package.json`, and `oven/bun:1.4.4-debian` Docker images. Start and pre-deploy commands pass `bun --bun` so Next's standalone `server.js` Node shebang cannot exec Node. Bun 1.4's Node compatibility version is `26.3.0`; Sentry's Node SDK would otherwise report that as the runtime. Server `beforeSend` stamps `contexts.runtime` to `bun`/`1.4.4`, and `GET /api/health` includes `"runtime":"bun"`. Railway builds the repository Dockerfiles. Remove old Railpack and Node command overrides before the coordinated release — see [dashboard overrides](#dashboard-overrides).
+App runtimes use the Bun release pinned in `.bun-version`, `package.json` (`packageManager` / `engines.bun`) and the matching `oven/bun:<version>-debian` Docker images; change all of them together. A floating canary let a new Bun build break CI and images without a repository change. Start and pre-deploy commands pass `bun --bun` so Next's standalone `server.js` Node shebang cannot exec Node. Bun 1.4's Node compatibility version is `26.3.0`; Sentry's Node SDK would otherwise report that as the runtime. Server `beforeSend` stamps `contexts.runtime` to `bun`/`process.versions.bun`, and `GET /api/health` includes `"runtime":"bun"`. Railway builds the repository Dockerfiles. Remove old Railpack and Node command overrides before the coordinated release — see [dashboard overrides](#dashboard-overrides).
 
 Keep `NODE_ENV` set to `production` in both staging and production Railway environments. Use Railway's environment name and `SENTRY_ENVIRONMENT` for labels such as `staging`; the framework and the app env schema only accept `development`, `test`, or `production`. Set `TIMELINE_DEPLOYMENT_MODE=hosted` on every Timeline-operated service; only a separately licensed and operated deployment may select `self-managed` and assume responsibility for different provider-retention choices.
 
-Production env validation rejects `LANGSMITH_TRACING=true` because rich traces can include private prompt and output content. Use LangSmith only in controlled development or evaluation environments with synthetic or explicitly approved data. The hosted production OpenRouter key must be restricted to the code-owned model catalog with applicable ZDR guardrails for every `zdr_required` role. Hosted production also requires `OPENROUTER_GUARDRAIL_ID` and the generated `OPENROUTER_PRIVACY_POLICY_ATTESTATION`. The token invalidates on inference-key, guardrail, catalog, or policy drift; it does not create or prove the provider settings. Verify the actual key assignment, `allowed_models`, and guardrail settings with a separate operator-only management-key deployment check and dated evidence. Never store the management key in web, worker, or document-extract runtime variables. The voice-transcription role remains the separately disclosed retained, no-training quality exception.
+Production env validation rejects `LANGSMITH_TRACING=true` because rich traces can include private prompt and output content. Use LangSmith only in controlled development or evaluation environments with synthetic or explicitly approved data. The hosted production OpenRouter key must carry a guardrail that requires ZDR for every provider group; it does not restrict models, which stay code-owned. Hosted production also requires `OPENROUTER_GUARDRAIL_ID`. Verify the actual key assignment and guardrail settings with a separate operator-only management-key deployment check and dated evidence. Never store the management key in web, worker, or document-extract runtime variables. The voice-transcription role remains the separately disclosed retained, no-training quality exception.
 
 Use Railway's "shared variables" feature at the project level for anything used by 2+ services (everything except service-local overrides).
 
 **About `S3_PUBLIC_ENDPOINT`:** the browser uploads voice notes, document files, and fetches audio for playback directly against this URL, so it must be publicly reachable over HTTPS. Expose the RustFS service via a Railway public domain (Settings → Networking → Generate Domain) and set `S3_PUBLIC_ENDPOINT` to that URL. `S3_ENDPOINT` stays on the private network — workers and server-side code keep using it.
 
-**About `TURNSTILE_*`:** Turnstile is used only on anonymous abuse surfaces: email/password registration and the public support/contact form. The web Docker build does not receive these variables, so set them on the running `web` service. `/help/support` is statically prerendered and loads `TURNSTILE_SITE_KEY` at request time; sign-up is dynamic and reads the runtime env directly. OAuth signup and signed-in product flows rely on Redis-backed rate limits, team permissions, and existing quota checks. In production, leave neither key blank; the server action rejects missing or invalid Turnstile tokens.
+**About `TURNSTILE_*`:** Turnstile is used only on anonymous abuse surfaces: email/password registration, the public support form, and the Enterprise enquiry form. The web Docker build does not receive these variables, so set them on the running `web` service. `/help/support` and `/contact/enterprise` load `TURNSTILE_SITE_KEY` at request time with the same Turnstile action (`support`); sign-up is dynamic and reads the runtime env directly. OAuth signup and signed-in product flows rely on Redis-backed rate limits, team permissions, and existing quota checks. In production, leave neither key blank; the server action rejects missing or invalid Turnstile tokens.
 
 <span id="staging-vs-production"></span>
+
+Review the [security rollout guide](setup/security-hardening-rollout.md) for
+credential URL logging, endpoint size limits, and the browser policy rollout.
 
 ## Staging vs production
 
@@ -244,12 +247,12 @@ Do not assume a PostgreSQL backup exists from the template alone. Enable and inv
 
 RustFS backup is an operating task, not a shipped repository guarantee. After choosing the secondary store, set up a scheduled service (Railway cron), for example:
 
-    rclone sync s3:timeline-audio backblaze-b2:timeline-backup-audio
-    rclone sync s3:timeline-attachments backblaze-b2:timeline-backup-attachments
-    rclone sync s3:timeline-documents backblaze-b2:timeline-backup-documents
-    rclone sync s3:timeline-exports backblaze-b2:timeline-backup-exports
+    rclone copy s3:timeline-audio backblaze-b2:timeline-backup-audio
+    rclone copy s3:timeline-attachments backblaze-b2:timeline-backup-attachments
+    rclone copy s3:timeline-documents backblaze-b2:timeline-backup-documents
+    rclone copy s3:timeline-exports backblaze-b2:timeline-backup-exports
 
-Backblaze B2 or any cheap S3-compatible store works. Test restores quarterly.
+Keep destination version history and an object-key and checksum manifest for each recovery point. Backblaze B2 or another S3-compatible store works. Rehearse recovery quarterly using the [restore runbook](runbooks/restore.md).
 
 Qdrant snapshots are also an operating task. Add a nightly job through Qdrant's snapshot API and upload the result to an independently protected store such as B2. Vector data can be regenerated by re-embedding source records, but a tested snapshot avoids that cost when the only failure is Qdrant data loss.
 
@@ -273,14 +276,7 @@ Telegram, Slack, Resend, and team-managed ingest webhooks point at the `web` ser
 
 Native integration OAuth callbacks also land on the web service, including `/api/auth/callback/google` (sign-in; `openid email profile` only), `/api/integrations/google_drive/callback`, `/api/integrations/linear/callback`, `/api/integrations/github/callback`, `/api/integrations/monday/callback`, `/api/integrations/slack/callback`, and `/api/integrations/sentry/callback`.
 
-The Telegram webhook and `/` command menu are registered automatically by the `web` service on startup. The Next.js instrumentation hook at `apps/web/src/instrumentation.ts` runs once per server process. If `TELEGRAM_BOT_TOKEN` is set, it calls `setMyCommands` for the default, private-chat, and group-chat scopes so Telegram clients can list bot commands when someone types `/`. In production it also reads `TELEGRAM_WEBHOOK_SECRET` and `AUTH_URL`, then always calls `setWebhook` (idempotent; required to push a rotated secret since `getWebhookInfo` doesn't expose Telegram's stored secret) and verifies via `getWebhookInfo`. Both calls are fire-and-forget so they never block readiness. Missing env vars → it logs a skip line and continues.
-
-To register manually (e.g. from a laptop pointed at staging):
-
-    curl -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
-      -d "url=https://thetimeline.cc/api/telegram/webhook" \
-      -d "secret_token=$TELEGRAM_WEBHOOK_SECRET" \
-      -d "allowed_updates=[\"message\",\"edited_message\",\"callback_query\"]"
+Register Telegram's webhook and command menu from an operator shell using the [Telegram provisioning procedure](setup/telegram.md#register). Validate the configured bot and target origin during provisioning and secret rotation.
 
 The `web` service verifies the `X-Telegram-Bot-Api-Secret-Token` header on every request and rejects anything that doesn't match.
 
@@ -314,6 +310,18 @@ Ingest webhook credentials are managed in the dashboard and stored as database h
 
 6.  Services restart with new image. Healthcheck on `web` (`/api/health`) must pass before traffic shifts.
 
+    From a checkout of the deployed revision, verify the public origin after
+    the web deployment is healthy. Pass the intended origin first and any
+    configured host aliases afterward.
+
+        bun run check:public-origin https://thetimeline.cc https://www.thetimeline.cc
+
+    The check verifies the sitemap advertised in robots, the sitemap pages and
+    their canonical tags, legacy and host-alias redirects, and the link
+    destinations in both LLM files. If build-time output points to another
+    origin, align the Docker build argument and runtime `AUTH_URL`, then
+    rebuild and redeploy before rechecking.
+
 7.  Workers restart with same image — they share the codebase, just different entry points.
 
 <span id="cost-considerations"></span>
@@ -333,7 +341,7 @@ Railway charges per resource (CPU, RAM, network egress, volume size). At small s
 
 ### CPU and memory caps
 
-Set explicit limits for every service from measured startup, ingestion and search peaks. Include filesystem cache and maintenance headroom. [Historical samples](evidence/railway-capacity-2026-11.md) are not current configuration.
+Set explicit limits for every service from measured startup, ingestion and search peaks. Include filesystem cache and maintenance headroom.
 
 
 <span id="qdrant-serverless"></span>

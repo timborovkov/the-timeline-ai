@@ -162,7 +162,6 @@ These are not production secrets. They exist so settings screens look configured
 | Slack bot | `xoxb-demo-seed-acme-labs` |
 | Ledger ingest webhook | `tli_demo_seed_ledger_billing_0001` |
 | Outbound MCP reader | `tla_demo_seed_read_key_000000000000000000000000` |
-| Ledger inbound MCP bearer | `mcp_demo_seed_ledger_bearer_0001` |
 
 ## Glossary
 

@@ -58,6 +58,19 @@ details[open] > summary .dropdownChevron {
     0 8px 18px color-mix(in oklch, black 42%, transparent);
 }
 
+.dropdownGroup {
+  padding: 0.75rem 0.7rem 0.3rem;
+  color: var(--fg-muted);
+  font-family: var(--font-sans);
+  font-size: 0.625rem;
+  letter-spacing: 0;
+}
+
+.dropdownSection + .dropdownSection {
+  margin-top: 0.35rem;
+  border-top: 1px solid var(--border);
+}
+
 .dropdownLink {
   width: 100%;
   justify-content: flex-start;
@@ -73,19 +86,6 @@ details[open] > summary .dropdownChevron {
 
 :global(html.dark) .dropdownLink:hover {
   background: var(--surface-2);
-}
-
-.dropdownOverview {
-  font-weight: 600;
-  color: var(--fg);
-}
-
-.dropdownRule {
-  height: 1px;
-  margin: 0.3rem 0.55rem;
-  padding: 0;
-  list-style: none;
-  background: var(--border);
 }
 
 .mobileDropdown .dropdownSummary {
@@ -169,32 +169,49 @@ details[open] > summary .dropdownChevron {
   }
 }
 
-/* The overview anchors the menu; destinations share a readable two-column rhythm. */
+/* Keep short destination lists close to their trigger. */
 .dropdownPanel {
   left: 50%;
   transform: translateX(-50%);
-  width: 32rem;
-  padding: 0.75rem;
-}
-.dropdownList {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.25rem;
-}
-.overviewRow,
-.dropdownRule,
-.groupLabel {
-  grid-column: 1 / -1;
-}
-.dropdownOverview {
-  justify-content: space-between;
+  width: 15rem;
+  padding: 0.5rem;
 }
 
-.groupLabel {
-  padding: 0.75rem 0.7rem 0.25rem;
-  border-top: 1px solid var(--border);
-  color: var(--fg-muted);
-  font-size: 0.75rem;
+.menuTrigger {
+  display: inline-flex;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  list-style: none;
+  outline: none;
 }
+
+.menuTrigger::-webkit-details-marker {
+  display: none;
+}
+
+.menuTrigger:hover {
+  background: var(--surface);
+}
+
+.menuTrigger:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 4px;
+}
+
+.menuTriggerIcon {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+}
+
 .mobilePanel {
   position: fixed;
   top: 4.5rem;

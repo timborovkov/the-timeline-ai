@@ -1,7 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { createSign } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
 
 import { closeDb, getDbClient } from '@timeline/db';
 import {
@@ -24,32 +23,16 @@ import {
   validateSlackEventCaptureCanaryUrl,
   validateTelegramCaptureCanaryUrl,
 } from '@timeline/shared/integrations';
-import { transcribeAudio } from '@timeline/shared/llm';
+import { timelineModelEntries, transcribeAudio } from '@timeline/shared/llm';
 import { listRecallBotsForCanary } from '@timeline/shared/meeting-bots';
 import { SlackApi } from '@timeline/shared/slack';
+
+import { loadScriptEnvFile } from './env-file.js';
 
 const args = process.argv.slice(2);
 const strict = args.includes('--strict');
 const envFileArg = args.find((arg) => arg.startsWith('--env-file='));
 const envFile = envFileArg?.slice('--env-file='.length) ?? process.env.LIVE_ENV_FILE ?? '.env';
-
-function loadEnvFile(path: string): void {
-  if (!existsSync(path)) return;
-  const text = readFileSync(path, 'utf8');
-  for (const line of text.split(/\r?\n/u)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const equals = trimmed.indexOf('=');
-    if (equals === -1) continue;
-    const key = trimmed.slice(0, equals).trim();
-    const raw = trimmed.slice(equals + 1).trim();
-    const value =
-      (raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))
-        ? raw.slice(1, -1)
-        : raw;
-    process.env[key] = value;
-  }
-}
 
 function configured(...keys: string[]): boolean {
   return keys.every((key) => Boolean(process.env[key]?.trim()));
@@ -140,7 +123,7 @@ async function checkOpenRouterZdrRequests(): Promise<LiveIntegrationCanaryResult
         )
         .join(', '),
       action:
-        'verify the shared OpenRouter key allowlist, assigned guardrail, ZDR endpoints, and exact code-owned model pins',
+        "verify the shared OpenRouter key's assigned ZDR guardrail, ZDR endpoints, and exact code-owned model pins",
       docs: 'docs/setup/openrouter.md',
     };
   } catch {
@@ -156,7 +139,14 @@ async function checkOpenRouterZdrRequests(): Promise<LiveIntegrationCanaryResult
 
 async function checkOpenRouterZdrRegistry(): Promise<LiveIntegrationCanaryResult> {
   const docs = 'docs/setup/openrouter.md#model-pins';
-  const modelIds = [...new Set(buildOpenRouterZdrCanaryTargets().map((target) => target.modelId))];
+  // Every ZDR-required pin, transcription included, even where another probe sends its request.
+  const modelIds = [
+    ...new Set(
+      timelineModelEntries()
+        .filter(([, model]) => model.privacyMode === 'zdr_required')
+        .map(([, model]) => model.id),
+    ),
+  ];
   try {
     const response = await fetch('https://openrouter.ai/api/v1/endpoints/zdr', {
       headers: { accept: 'application/json' },
@@ -181,7 +171,7 @@ async function checkOpenRouterZdrRegistry(): Promise<LiveIntegrationCanaryResult
         detail: inspection.detail,
         action:
           inspection.reason === 'models_absent'
-            ? 'replace or reclassify every missing model and re-attest the shared OpenRouter key before production use'
+            ? "replace or reclassify every missing model and re-verify the shared OpenRouter key's ZDR guardrail before production use"
             : inspection.reason === 'invalid_request'
               ? 'classify at least one code-owned model as ZDR-required before relying on the hosted AI policy'
               : 'retry the public ZDR registry check and verify OpenRouter endpoint status',
@@ -858,6 +848,18 @@ const oauthAuthorizeCanaries = [
     docs: 'docs/setup/github.md',
   },
   {
+    name: 'Notion OAuth authorize',
+    provider: 'notion',
+    envKeys: ['NOTION_CLIENT_ID', 'NOTION_CLIENT_SECRET', 'NOTION_WEBHOOK_VERIFICATION_TOKEN'],
+    docs: 'docs/setup/notion.md',
+  },
+  {
+    name: 'HubSpot OAuth authorize',
+    provider: 'hubspot',
+    envKeys: ['HUBSPOT_CLIENT_ID', 'HUBSPOT_CLIENT_SECRET'],
+    docs: 'docs/setup/hubspot.md',
+  },
+  {
     name: 'Monday OAuth authorize',
     provider: 'monday',
     envKeys: ['MONDAY_CLIENT_ID', 'MONDAY_CLIENT_SECRET'],
@@ -891,6 +893,13 @@ async function checkOAuthAuthorizeEndpoint(
   }
   try {
     const provider = getProvider(canary.provider);
+    if (provider.authentication === 'api_key')
+      return {
+        name: canary.name,
+        status: 'skip',
+        detail: 'API-key providers require their own lifecycle canary',
+        docs: canary.docs,
+      };
     const { authorizeUrl } = await provider.startOAuth({
       teamId: 'live-canary-team',
       userId: 'live-canary-user',
@@ -944,7 +953,7 @@ async function checkMondayBoardContract(): Promise<LiveIntegrationCanaryResult> 
       method: 'POST',
       headers: {
         authorization: token,
-        'api-version': '2026-04',
+        'api-version': '2026-10',
         'content-type': 'application/json',
       },
       body: JSON.stringify({ query, variables }),
@@ -1116,7 +1125,7 @@ function checkWebhookConfig(): LiveIntegrationCanaryResult[] {
   ];
 }
 
-loadEnvFile(envFile);
+loadScriptEnvFile(envFile, { required: false, overwrite: true });
 
 const results: LiveIntegrationCanaryResult[] = [
   ...(await Promise.all([

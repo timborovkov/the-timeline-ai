@@ -5,7 +5,7 @@ const ENV_BACKUP = { ...process.env };
 
 const fakes = vi.hoisted(() => ({
   checkRateLimit: vi.fn(),
-  handleSlackSlashCommand: vi.fn(),
+  enqueueSlackCommand: vi.fn(),
   reportCaughtError: vi.fn(),
 }));
 
@@ -57,7 +57,7 @@ await vi.mock(
     const actual = await import('@timeline/shared/slack');
     return {
       ...actual,
-      handleSlackSlashCommand: fakes.handleSlackSlashCommand,
+      enqueueSlackCommand: fakes.enqueueSlackCommand,
     };
   },
   () => import('@timeline/shared/slack'),
@@ -100,7 +100,7 @@ beforeEach(() => {
   process.env.SLACK_SIGNING_SECRET = 'slack-secret';
   resetEnvForTests();
   fakes.checkRateLimit.mockResolvedValue({ ok: true });
-  fakes.handleSlackSlashCommand.mockResolvedValue(undefined);
+  fakes.enqueueSlackCommand.mockResolvedValue(undefined);
   vi.clearAllMocks();
 });
 
@@ -110,6 +110,14 @@ afterEach(() => {
 });
 
 describe('POST /api/slack/commands', () => {
+  it('does not report acceptance when durable command admission fails', async () => {
+    fakes.enqueueSlackCommand.mockRejectedValueOnce(new Error('queue unavailable'));
+    const response = await POST(slackCommandRequest(commandInput()));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      text: 'Timeline could not confirm this command. Check for a reply before trying again.',
+    });
+  });
   it('returns a Slack-visible disabled response when Slack commands are unconfigured', async () => {
     delete process.env.SLACK_SIGNING_SECRET;
     resetEnvForTests();
@@ -118,7 +126,7 @@ describe('POST /api/slack/commands', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ text: 'Slack is not configured.' });
-    expect(fakes.handleSlackSlashCommand).not.toHaveBeenCalled();
+    expect(fakes.enqueueSlackCommand).not.toHaveBeenCalled();
   });
 
   it('rejects badly signed Slack commands before dispatching', async () => {
@@ -126,7 +134,7 @@ describe('POST /api/slack/commands', () => {
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toEqual({ ok: false });
-    expect(fakes.handleSlackSlashCommand).not.toHaveBeenCalled();
+    expect(fakes.enqueueSlackCommand).not.toHaveBeenCalled();
   });
 
   it('ignores unsupported slash commands after signature verification', async () => {
@@ -137,10 +145,10 @@ describe('POST /api/slack/commands', () => {
       response_type: 'ephemeral',
       text: 'Timeline only handles /ask and /timeline from Slack.',
     });
-    expect(fakes.handleSlackSlashCommand).not.toHaveBeenCalled();
+    expect(fakes.enqueueSlackCommand).not.toHaveBeenCalled();
   });
 
-  it('preserves Slack response_url and trigger_id when dispatching timeline commands', async () => {
+  it('preserves Slack response_url and trigger_id when queuing timeline commands', async () => {
     const response = await POST(slackCommandRequest(commandInput()));
 
     expect(response.status).toBe(200);
@@ -149,26 +157,22 @@ describe('POST /api/slack/commands', () => {
       text: 'Working on it…',
     });
     await vi.waitFor(() => {
-      expect(fakes.handleSlackSlashCommand).toHaveBeenCalled();
+      expect(fakes.enqueueSlackCommand).toHaveBeenCalled();
     });
-    expect(fakes.handleSlackSlashCommand).toHaveBeenCalledWith(
-      expect.objectContaining({ db: {} }),
-      {
-        command: '/timeline',
-        text: 'join standup',
-        user_id: 'U_SLACK',
-        team_id: 'T_SLACK',
-        channel_id: 'C_SLACK',
-        response_url: 'https://hooks.slack.test/response',
-        trigger_id: 'trigger-1',
-      },
-      { deferStatelessAsk: true },
-    );
+    expect(fakes.enqueueSlackCommand).toHaveBeenCalledWith({
+      command: '/timeline',
+      text: 'join standup',
+      user_id: 'U_SLACK',
+      team_id: 'T_SLACK',
+      channel_id: 'C_SLACK',
+      response_url: 'https://hooks.slack.test/response',
+      trigger_id: 'trigger-1',
+    });
   });
 
-  it('does not acknowledge /ask until direct-message persistence and enqueue finish', async () => {
+  it('does not acknowledge /ask until durable admission finishes', async () => {
     let releaseDispatch: (() => void) | undefined;
-    fakes.handleSlackSlashCommand.mockImplementationOnce(
+    fakes.enqueueSlackCommand.mockImplementationOnce(
       () =>
         new Promise<void>((resolve) => {
           releaseDispatch = resolve;
@@ -206,7 +210,7 @@ describe('POST /api/slack/commands', () => {
       response_type: 'ephemeral',
       text: 'Timeline is rate-limiting Slack commands for a moment. Try again soon.',
     });
-    expect(fakes.handleSlackSlashCommand).not.toHaveBeenCalled();
+    expect(fakes.enqueueSlackCommand).not.toHaveBeenCalled();
   });
 });
 

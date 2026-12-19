@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   billingFreeGrants,
   billingOperatorAudit,
@@ -15,7 +17,12 @@ import {
   PLAN_CATALOG,
   type BillingPlanId,
 } from '#src/billing/catalog.js';
-import { withTeamBillingIdentity } from '#src/billing/customer-identity.js';
+import {
+  activatedPolarSubscriptionId,
+  assertStoredPolarIdentity,
+  readOutstandingTeamCheckouts,
+  withTeamBillingIdentity,
+} from '#src/billing/customer-identity.js';
 import {
   activePolarDiscountId,
   activePriceOverride,
@@ -23,7 +30,7 @@ import {
   assertPriceOverride,
   billingOperatorSnapshot,
   billingStateForComp,
-  isPlatformAdminEmail,
+  isBillingPlanId,
   polarCheckoutUrl,
   readPendingEnterpriseTerms,
   type BillingOperatorSnapshot,
@@ -32,14 +39,18 @@ import {
   type TeamPriceOverride,
 } from '#src/billing/operator.js';
 import { recordBillingPlan } from '#src/billing/plan-history.js';
+import { createPolarBillingProvider, polarProductIdForPlan } from '#src/billing/polar.js';
+import type { BillingProvider, ExpireCheckoutResult } from '#src/billing/provider.js';
 import { getEnv } from '#src/env.js';
+import { UUID_RE } from '#src/identifiers.js';
 import {
   directoryOrder,
   directoryDates,
   type DirectoryOptions,
 } from '#src/platform-admin/directory.js';
-
-import type { BillingProvider, ExpireCheckoutResult } from '#src/billing/provider.js';
+import { checkPlatformAdmin, type PlatformAdminDenial } from '#src/platform-admin/identity.js';
+import { guardOperatorScope, operatorDatabase } from '#src/platform-admin/runtime.js';
+import { WORKSPACE_OPERATOR_POLICY } from '#src/platform-admin/workspace-policy.js';
 
 /** Move a legacy JSON fee onto the column before a usage override replaces it. */
 function preservedEnterprisePlatformFee(existing: {
@@ -72,9 +83,18 @@ function isOperatorScopeReentry(input: object): boolean {
   );
 }
 
-async function loadBillingOperator(db: Db, actor: BillingOperatorActor, teamId: string) {
-  const { withTeam } = await import('#src/team-scope.js');
-  return withTeam(db, teamId, actor.userId, { skipMembershipCheck: true }).billingOperator;
+/** Re-enter through the workspace operator policy, as `withTeam(..., { skipMembershipCheck: true })` would. */
+function loadBillingOperator(db: Db, actor: BillingOperatorActor, teamId: string) {
+  const scopedDb = operatorDatabase(db);
+  return guardOperatorScope(
+    scopedDb,
+    teamId,
+    actor.userId,
+    { billingOperator: createBillingOperatorScope({ db: scopedDb, teamId }) },
+    WORKSPACE_OPERATOR_POLICY,
+    '',
+    true,
+  ).billingOperator;
 }
 
 export interface BillingOperatorActor {
@@ -82,29 +102,16 @@ export interface BillingOperatorActor {
   email: string;
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const PLATFORM_ADMIN_DENIAL_MESSAGES: Record<PlatformAdminDenial, string> = {
+  suspended: 'Platform admin account is suspended.',
+  identity_mismatch: 'Operator identity does not match a Timeline user.',
+  unverified: 'Platform admin email must be verified.',
+  not_allowlisted: 'Only platform admins can change billing overrides.',
+};
 
 export async function requirePlatformAdmin(db: Db, actor: BillingOperatorActor): Promise<void> {
-  const [user] = await db
-    .select({
-      email: users.email,
-      emailVerified: users.emailVerified,
-      suspendedAt: users.suspendedAt,
-    })
-    .from(users)
-    .where(eq(users.id, actor.userId))
-    .limit(1);
-  if (user?.suspendedAt) throw new BillingOperatorError('Platform admin account is suspended.');
-  const email = user?.email ?? '';
-  if (email.toLowerCase() !== actor.email.trim().toLowerCase()) {
-    throw new BillingOperatorError('Operator identity does not match a Timeline user.');
-  }
-  if (!user?.emailVerified) {
-    throw new BillingOperatorError('Platform admin email must be verified.');
-  }
-  if (!isPlatformAdminEmail(email, getEnv().PLATFORM_ADMIN_EMAILS)) {
-    throw new BillingOperatorError('Only platform admins can change billing overrides.');
-  }
+  const result = await checkPlatformAdmin(db, actor);
+  if (!result.ok) throw new BillingOperatorError(PLATFORM_ADMIN_DENIAL_MESSAGES[result.reason]);
 }
 
 function billingStateAfterOperatorCapRaise(
@@ -187,7 +194,10 @@ export async function assignCompedPlan(input: {
   expireCheckout?: (checkoutId: string) => Promise<ExpireCheckoutResult>;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).assignCompedPlan(input);
+    return loadBillingOperator(input.db, input.actor, input.teamId).assignCompedPlan(input);
+  }
+  if (!isBillingPlanId(input.entitlementsPlanId)) {
+    throw new BillingOperatorError('This plan is unavailable for new comps.');
   }
   const reason = input.reason.trim();
   if (reason.length < 3) throw new BillingOperatorError('A comp reason is required.');
@@ -218,12 +228,20 @@ export async function assignCompedPlan(input: {
           'An Enterprise checkout already started payment. Wait for that subscription to finish before assigning a comp.',
         stillOpen: 'An Enterprise checkout is still payable. Close it before assigning a comp.',
       },
+      (ids) => readTerminatedEnterpriseCheckouts(input, createPolarBillingProvider(), ids),
     );
   }
   const closedCheckoutIds = new Set(outstandingCheckoutIds);
   const polarSubscriptionId = await input.db.transaction(async (tx) => {
     const db = tx as unknown as Db;
     await requirePlatformAdmin(db, input.actor);
+    // Serialize with Team/Enterprise checkout creation before taking the account lock.
+    const [workspace] = await db
+      .select({ lifecycleWork: teams.lifecycleWork })
+      .from(teams)
+      .where(eq(teams.id, input.teamId))
+      .for('no key update');
+    if (!workspace) throw new BillingOperatorError('Team not found.');
     const existing = await lockAccount(db, input.teamId);
     const stillOpen = Object.keys(
       readPendingEnterpriseTerms(existing.pendingEnterpriseTerms).byCheckoutId,
@@ -232,6 +250,46 @@ export async function assignCompedPlan(input: {
       throw new BillingOperatorError(
         'An Enterprise checkout opened while the comp was being saved. Close it before assigning a comp.',
       );
+    }
+    const checkoutIds = workspace.lifecycleWork.pendingCheckoutIds ?? [];
+    const recordedIds = checkoutIds.filter((id) => !closedCheckoutIds.has(id));
+    const teamProductId = polarProductIdForPlan('team');
+    if (
+      recordedIds.length > 0 ||
+      (existing.polarCustomerId && (teamProductId || getEnv().POLAR_PRODUCT_ID_ENTERPRISE))
+    ) {
+      let pending: Awaited<ReturnType<typeof readOutstandingTeamCheckouts>>;
+      try {
+        const provider = createPolarBillingProvider();
+        if (!provider) throw new Error('Polar is not configured');
+        const customerId = await assertStoredPolarIdentity(db, input.teamId, provider);
+        pending = await readOutstandingTeamCheckouts({
+          provider,
+          customerId,
+          productId: teamProductId,
+          recordedIds,
+          currentSubscriptionId: activatedPolarSubscriptionId(
+            existing,
+            workspace.lifecycleWork.appliedPolarSubscriptionId,
+          ),
+          excludedIds: outstandingCheckoutIds,
+        });
+      } catch {
+        throw new BillingOperatorError(
+          'Polar checkout state could not be verified. Retry before assigning a comp.',
+        );
+      }
+      if (pending.ids.length > 0) {
+        throw new BillingOperatorError(
+          'A billing checkout is still payable or awaiting confirmation. Wait until it expires or completes before assigning a comp.',
+        );
+      }
+    }
+    if (checkoutIds.length > 0) {
+      await db
+        .update(teams)
+        .set({ lifecycleWork: { ...workspace.lifecycleWork, pendingCheckoutIds: [] } })
+        .where(eq(teams.id, input.teamId));
     }
     if (existing.polarSubscriptionId && !input.cancelPolarSubscription) {
       throw new BillingOperatorError(
@@ -244,6 +302,8 @@ export async function assignCompedPlan(input: {
       .update(teamBillingAccounts)
       .set({
         arrangement: 'comped',
+        // A comp has operator-managed renewal, not the revoked subscription's seat grant.
+        teamSeatTerms: null,
         planId: input.entitlementsPlanId,
         billingState,
         spendCapCents: input.spendCapCents,
@@ -255,10 +315,19 @@ export async function assignCompedPlan(input: {
       .where(eq(teamBillingAccounts.teamId, input.teamId))
       .returning();
     if (!updated) throw new BillingOperatorError('Failed to assign the comp.');
-    await recordBillingPlan(db, input.teamId, input.entitlementsPlanId, now, {
-      planId: existing.planId,
-      effectiveAt: existing.createdAt,
-    });
+    await recordBillingPlan(
+      db,
+      input.teamId,
+      input.entitlementsPlanId,
+      now,
+      {
+        planId: existing.planId,
+        effectiveAt: existing.createdAt,
+        ...(existing.planId === 'team' ? { teamSeatPricing: existing.teamSeatTerms !== null } : {}),
+      },
+      input.entitlementsPlanId === 'team' ? false : undefined,
+      input.entitlementsPlanId === 'enterprise' ? false : undefined,
+    );
     await writeAudit({
       tx: db,
       teamId: input.teamId,
@@ -296,7 +365,7 @@ export async function clearCompedPlan(input: {
   now?: Date;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).clearCompedPlan(input);
+    return loadBillingOperator(input.db, input.actor, input.teamId).clearCompedPlan(input);
   }
   const now = input.now ?? new Date();
   await input.db.transaction(async (tx) => {
@@ -361,9 +430,7 @@ export async function setTeamPriceOverride(input: {
   now?: Date;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).setTeamPriceOverride(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).setTeamPriceOverride(input);
   }
   const override = assertPriceOverride(input.override);
   if (override.platformFeeCents !== undefined) {
@@ -408,9 +475,7 @@ export async function clearTeamPriceOverride(input: {
   now?: Date;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).clearTeamPriceOverride(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).clearTeamPriceOverride(input);
   }
   const now = input.now ?? new Date();
   await input.db.transaction(async (tx) => {
@@ -450,9 +515,7 @@ export async function setTeamPolarDiscount(input: {
   now?: Date;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).setTeamPolarDiscount(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).setTeamPolarDiscount(input);
   }
   const polarDiscountId = input.polarDiscountId.trim();
   if (!/^[A-Za-z0-9_-]{1,128}$/u.test(polarDiscountId)) {
@@ -493,9 +556,7 @@ export async function clearTeamPolarDiscount(input: {
   now?: Date;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).clearTeamPolarDiscount(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).clearTeamPolarDiscount(input);
   }
   const now = input.now ?? new Date();
   await input.db.transaction(async (tx) => {
@@ -532,9 +593,7 @@ export async function setOperatorSpendCap(input: {
   now?: Date;
 }): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).setOperatorSpendCap(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).setOperatorSpendCap(input);
   }
   if (!Number.isInteger(input.spendCapCents) || input.spendCapCents < 0) {
     throw new BillingOperatorError('Spend cap must be a non-negative integer number of cents.');
@@ -618,9 +677,7 @@ export async function listBillingOperatorAudit(input: {
   }[]
 > {
   if (!isOperatorScopeReentry(input)) {
-    return (
-      await loadBillingOperator(input.db, input.actor, input.teamId)
-    ).listBillingOperatorAudit(input);
+    return loadBillingOperator(input.db, input.actor, input.teamId).listBillingOperatorAudit(input);
   }
   await requirePlatformAdmin(input.db, input.actor);
   const rows = await input.db
@@ -670,6 +727,31 @@ export async function listBillingOperatorAudit(input: {
 
 const ENTERPRISE_CHECKOUT_BLOCKED_STATES = new Set(['canceled', 'deletion_scheduled']);
 
+function enterpriseCheckoutQuoteKey(input: {
+  externalCustomerId: string;
+  productId: string;
+  successUrl: string;
+  discountId: string | null;
+  terms: PendingEnterpriseTerms;
+}): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        input.externalCustomerId,
+        input.productId,
+        input.successUrl,
+        'usd',
+        input.discountId,
+        input.terms.platformFeeCents,
+        input.terms.includedActiveMembers,
+        input.terms.additionalMemberCents,
+        input.terms.meteredDiscountPercent,
+        input.terms.spendCapCents,
+      ]),
+    )
+    .digest('hex');
+}
+
 export async function startEnterpriseCheckout(input: {
   db: Db;
   actor: BillingOperatorActor;
@@ -685,9 +767,7 @@ export async function startEnterpriseCheckout(input: {
   now?: Date;
 }): Promise<{ url: string }> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).startEnterpriseCheckout(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).startEnterpriseCheckout(input);
   }
   if (!input.productId.trim()) {
     throw new BillingOperatorError('POLAR_PRODUCT_ID_ENTERPRISE is not configured.');
@@ -740,126 +820,152 @@ export async function startEnterpriseCheckout(input: {
         'The team needs an active owner email before Enterprise checkout.',
       );
     }
-    const merged = assertPriceOverride({
-      ...(activePriceOverride(existing, now) ?? {}),
-      ...override,
-    });
-    const terms: PendingEnterpriseTerms = {
-      ...merged,
-      platformFeeCents: merged.platformFeeCents ?? input.platformFeeCents,
-      ...(input.spendCapCents !== undefined ? { spendCapCents: input.spendCapCents } : {}),
-    };
     return {
       email: owner.email,
       ownerUserId: owner.userId,
-      terms,
       outstandingCheckoutIds: Object.keys(
         readPendingEnterpriseTerms(existing.pendingEnterpriseTerms).byCheckoutId,
       ),
     };
   });
 
-  await closeOutstandingEnterpriseCheckouts(input.provider, prepared.outstandingCheckoutIds, {
-    unreachable:
-      'An earlier Enterprise checkout could not be closed in Polar. Retry before opening another link.',
-    paymentStarted:
-      'An earlier Enterprise checkout already started payment. Wait for the subscription webhook before opening another link.',
-    stillOpen:
-      'An earlier Enterprise checkout is still open in Polar. Wait until it expires before opening another link.',
-  });
+  const earlierCheckoutOpen =
+    'An earlier Enterprise checkout is still open in Polar. Wait until it expires before opening another link.';
+  const preflight = await closeOutstandingEnterpriseCheckouts(
+    input.provider,
+    prepared.outstandingCheckoutIds,
+    {
+      unreachable:
+        'An earlier Enterprise checkout could not be closed in Polar. Retry before opening another link.',
+      paymentStarted:
+        'An earlier Enterprise checkout already started payment. Wait for the subscription webhook before opening another link.',
+    },
+    (ids) => readTerminatedEnterpriseCheckouts(input, input.provider, ids),
+  );
+  if (preflight.stillOpenIds.length && !input.provider.listPendingEnterpriseCheckouts) {
+    throw new BillingOperatorError(earlierCheckoutOpen);
+  }
 
-  let checkout: { url: string; id: string };
   try {
-    checkout = await withTeamBillingIdentity(
+    return await withTeamBillingIdentity(
       {
         db: input.db,
         teamId: input.teamId,
         userId: prepared.ownerUserId,
         provider: input.provider,
       },
-      async (identity, { db, account: current, recordCheckout }) => {
+      async (identity, { db, account: current, recordCheckout, hasPendingCheckouts }) => {
         await requirePlatformAdmin(db, input.actor);
         assertEnterpriseCheckoutAllowed(current);
         const merged = assertPriceOverride({
           ...(activePriceOverride(current, now) ?? {}),
           ...override,
         });
-        prepared.terms = {
+        const terms: PendingEnterpriseTerms = {
           ...merged,
           platformFeeCents: merged.platformFeeCents ?? input.platformFeeCents,
           ...(input.spendCapCents !== undefined ? { spendCapCents: input.spendCapCents } : {}),
         };
         const discountId = activePolarDiscountId(current, now);
-        const checkout = await input.provider.createCheckoutSession({
-          ...identity,
-          customerEmail: prepared.email,
+        const quote = {
+          externalCustomerId: identity.externalCustomerId,
           productId: input.productId,
           successUrl: input.successUrl,
-          amount: input.platformFeeCents,
-          ...(discountId ? { discountId } : {}),
+          discountId,
+          terms,
+        };
+        const quoteKey = enterpriseCheckoutQuoteKey(quote);
+        const excludedIds = new Set(preflight.closedIds);
+        const currentTerms = readPendingEnterpriseTerms(
+          current.pendingEnterpriseTerms,
+        ).byCheckoutId;
+        const enterpriseCheckouts =
+          (await input.provider.listPendingEnterpriseCheckouts?.(identity.customerId)) ?? [];
+        const matches = enterpriseCheckouts.filter((checkout) => {
+          const stored = currentTerms[checkout.id];
+          return (
+            !excludedIds.has(checkout.id) &&
+            checkout.status === 'open' &&
+            checkout.productId === input.productId &&
+            checkout.currency === 'usd' &&
+            checkout.amount === terms.platformFeeCents &&
+            checkout.discountId === discountId &&
+            checkout.expiresAt > new Date() &&
+            checkout.quoteKey === quoteKey &&
+            (!stored || enterpriseCheckoutQuoteKey({ ...quote, terms: stored }) === quoteKey)
+          );
         });
-        await recordCheckout(checkout.id);
-        return checkout;
+        const recovered = matches.length === 1 ? matches[0] : undefined;
+        if (preflight.stillOpenIds.some((id) => id !== recovered?.id)) {
+          throw new BillingOperatorError(earlierCheckoutOpen);
+        }
+        const pending = await hasPendingCheckouts({
+          teamProductId: polarProductIdForPlan('team'),
+          excludedIds: [...excludedIds, ...(recovered ? [recovered.id] : [])],
+          enterpriseCheckouts,
+        });
+        if (pending) {
+          throw new BillingOperatorError(
+            'A billing checkout is still payable or awaiting confirmation. Wait until it expires or completes before opening an Enterprise checkout.',
+          );
+        }
+        const checkout =
+          recovered ??
+          (await input.provider.createCheckoutSession({
+            ...identity,
+            customerEmail: prepared.email,
+            productId: input.productId,
+            successUrl: input.successUrl,
+            amount: terms.platformFeeCents,
+            enterpriseQuoteKey: quoteKey,
+            ...(discountId ? { discountId } : {}),
+          }));
+        const url = polarCheckoutUrl(checkout.url);
+        const checkoutId = checkout.id.trim();
+        if (!url || !checkoutId) {
+          throw new BillingOperatorError('Polar returned a checkout URL that is not on polar.sh.');
+        }
+        await recordCheckout(checkoutId);
+        if (recovered && Object.hasOwn(currentTerms, checkoutId)) return { url };
+        const keptTerms = Object.fromEntries(
+          Object.entries(currentTerms).filter(([id]) => !excludedIds.has(id)),
+        );
+        const pendingEnterpriseTerms: StoredPendingEnterpriseTerms = {
+          byCheckoutId: { ...keptTerms, [checkoutId]: terms },
+        };
+        const [updated] = await db
+          .update(teamBillingAccounts)
+          .set({ pendingEnterpriseTerms, updatedAt: now })
+          .where(eq(teamBillingAccounts.teamId, input.teamId))
+          .returning();
+        if (!updated) throw new BillingOperatorError('Failed to save the Enterprise terms.');
+        await writeAudit({
+          tx: db,
+          teamId: input.teamId,
+          actor: input.actor,
+          action: 'start_enterprise_checkout',
+          before: billingOperatorSnapshot(current),
+          after: billingOperatorSnapshot(updated),
+        });
+        return { url };
       },
     );
-    const url = polarCheckoutUrl(checkout.url);
-    if (!url || checkout.id.trim().length === 0) {
-      throw new BillingOperatorError('Polar returned a checkout URL that is not on polar.sh.');
-    }
-    checkout = { url, id: checkout.id.trim() };
   } catch (error) {
     if (error instanceof BillingOperatorError) throw error;
     throw new BillingOperatorError(
       'Polar checkout could not be opened; retry to get a checkout link.',
     );
   }
-
-  await input.db.transaction(async (tx) => {
-    const db = tx as unknown as Db;
-    await requirePlatformAdmin(db, input.actor);
-    const existing = await lockAccount(db, input.teamId);
-    assertEnterpriseCheckoutAllowed(existing);
-    const expiredCheckoutIds = new Set(prepared.outstandingCheckoutIds);
-    const keptTerms: Record<string, PendingEnterpriseTerms> = {};
-    for (const [id, terms] of Object.entries(
-      readPendingEnterpriseTerms(existing.pendingEnterpriseTerms).byCheckoutId,
-    )) {
-      if (expiredCheckoutIds.has(id)) continue;
-      keptTerms[id] = terms;
-    }
-    keptTerms[checkout.id] = prepared.terms;
-    const pendingEnterpriseTerms: StoredPendingEnterpriseTerms = {
-      byCheckoutId: keptTerms,
-    };
-    const before = billingOperatorSnapshot(existing);
-    const [updated] = await db
-      .update(teamBillingAccounts)
-      .set({
-        pendingEnterpriseTerms,
-        updatedAt: now,
-      })
-      .where(eq(teamBillingAccounts.teamId, input.teamId))
-      .returning();
-    if (!updated) throw new BillingOperatorError('Failed to save the Enterprise terms.');
-    await writeAudit({
-      tx: db,
-      teamId: input.teamId,
-      actor: input.actor,
-      action: 'start_enterprise_checkout',
-      before,
-      after: billingOperatorSnapshot(updated),
-    });
-  });
-  return { url: checkout.url };
 }
 
 async function closeOutstandingEnterpriseCheckouts(
   provider: { expireCheckout(checkoutId: string): Promise<ExpireCheckoutResult> },
   checkoutIds: readonly string[],
-  failure: { unreachable: string; paymentStarted: string; stillOpen: string },
-): Promise<void> {
-  let paymentStarted = false;
-  let stillOpen = false;
+  failure: { unreachable: string; paymentStarted: string; stillOpen?: string },
+  readTerminatedCheckouts: (ids: readonly string[]) => Promise<readonly string[]>,
+): Promise<{ closedIds: string[]; stillOpenIds: string[] }> {
+  const paymentStarted: string[] = [];
+  const stillOpenIds: string[] = [];
   for (const checkoutId of checkoutIds) {
     let result: ExpireCheckoutResult;
     try {
@@ -868,11 +974,36 @@ async function closeOutstandingEnterpriseCheckouts(
       if (error instanceof BillingOperatorError) throw error;
       throw new BillingOperatorError(failure.unreachable);
     }
-    if (result === 'already_paid') paymentStarted = true;
-    if (result === 'still_open') stillOpen = true;
+    if (result === 'already_paid') paymentStarted.push(checkoutId);
+    if (result === 'still_open') stillOpenIds.push(checkoutId);
   }
-  if (paymentStarted) throw new BillingOperatorError(failure.paymentStarted);
-  if (stillOpen) throw new BillingOperatorError(failure.stillOpen);
+  if (paymentStarted.length > 0) {
+    let terminated: readonly string[];
+    try {
+      terminated = await readTerminatedCheckouts(paymentStarted);
+    } catch {
+      throw new BillingOperatorError(failure.unreachable);
+    }
+    if (paymentStarted.some((id) => !terminated.includes(id))) {
+      throw new BillingOperatorError(failure.paymentStarted);
+    }
+  }
+  if (stillOpenIds.length && failure.stillOpen) throw new BillingOperatorError(failure.stillOpen);
+  return { closedIds: checkoutIds.filter((id) => !stillOpenIds.includes(id)), stillOpenIds };
+}
+
+async function readTerminatedEnterpriseCheckouts(
+  input: { db: Db; teamId: string },
+  provider: BillingProvider | null,
+  checkoutIds: readonly string[],
+): Promise<readonly string[]> {
+  if (!provider?.listReconciledCheckoutIds) return [];
+  const customerId = await assertStoredPolarIdentity(input.db, input.teamId, provider);
+  return provider.listReconciledCheckoutIds({
+    customerId,
+    checkoutIds,
+    currentSubscriptionId: null,
+  });
 }
 
 function assertEnterpriseCheckoutAllowed(existing: {
@@ -911,9 +1042,7 @@ export async function listOpenUnbilledAlerts(input: {
   }[]
 > {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).listOpenUnbilledAlerts(
-      input,
-    );
+    return loadBillingOperator(input.db, input.actor, input.teamId).listOpenUnbilledAlerts(input);
   }
   await requirePlatformAdmin(input.db, input.actor);
   const rows = await input.db
@@ -963,7 +1092,7 @@ export async function readOperatorBillingAccount(input: {
   teamId: string;
 }): Promise<typeof teamBillingAccounts.$inferSelect | null> {
   if (!isOperatorScopeReentry(input)) {
-    return (await loadBillingOperator(input.db, input.actor, input.teamId)).readAccount(input);
+    return loadBillingOperator(input.db, input.actor, input.teamId).readAccount(input);
   }
   await requirePlatformAdmin(input.db, input.actor);
   const [row] = await input.db

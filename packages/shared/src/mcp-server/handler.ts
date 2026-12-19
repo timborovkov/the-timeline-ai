@@ -13,9 +13,26 @@ import {
   type ToolAnnotations,
 } from '@modelcontextprotocol/server';
 import { eventSource, type Db } from '@timeline/db';
+import { BOARD_TEMPLATE_KINDS } from '@timeline/db/contracts/board-kinds';
 import { z } from 'zod';
 
+import { fenceExternalMetadata, fenceExternalText } from '#src/agent/external-content.js';
 import * as agent from '#src/agent/index.js';
+import {
+  buildPresentedTimelineMoments,
+  hydrateCompleteMomentEvents,
+  listDocumentChanges,
+  searchBoards,
+  searchDocumentsStructured,
+  serializeTimelineMomentBase,
+  serializeTimelineMomentEvidenceBase,
+  timelineMomentEventFromScopeRow,
+  type SearchHitForMoment,
+} from '#src/agent/read-serialization.js';
+import {
+  RETRIEVAL_RANKING_MODES,
+  type RetrievalRankingMode,
+} from '#src/agent/retrieval-contract.js';
 import {
   retrieveWorkspaceContextInput,
   type RetrievalExecutionContext,
@@ -29,34 +46,32 @@ import {
   type ArtifactRef,
 } from '#src/citation.js';
 import { TIMELINE_EVENT_CLASSES } from '#src/event-class.js';
+import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import {
   type AcceptIngestWebhookEvidenceResult,
   type IngestEvidenceEnqueue,
 } from '#src/ingest-webhooks/accept.js';
+import {
+  searchIntegrationEventsInput,
+  getIntegrationResourceInput,
+  nativeProviderSchema,
+} from '#src/integrations/tool-inputs.js';
 import { childLogger } from '#src/logger.js';
 import { type McpAuthPrincipal, resolveMcpBearer } from '#src/mcp-server/oauth.js';
 import * as objects from '#src/objects/index.js';
 import { serializeObjectRowsWithProjects } from '#src/objects/tool-serialization.js';
 import { checkRateLimit, rateLimitKey, RATE_LIMITS } from '#src/rate-limit/index.js';
 import { enrichEvidenceContext } from '#src/retrieval/context.js';
+import type { SearchRankingSummary } from '#src/retrieval/ranking.js';
 import { taskCategorySchema } from '#src/task-categories/types.js';
 import { withTeam, type TeamScope } from '#src/team-scope.js';
 import { resolveTimePhrase, workspaceTimeContext } from '#src/time/index.js';
 import {
-  buildTimelineMoments,
   timelineMomentLookupPlan,
   type TimelineMoment,
   type TimelineMomentEvent,
 } from '#src/timeline-moments/index.js';
-import {
-  applyTimelineMomentPresentationCache,
-  buildTimelineMomentPresentationCacheFingerprint,
-  buildTimelineMomentPresentationCacheKey,
-} from '#src/timeline-moments/presentation-contract.js';
 import { startWebsiteScan, normalizeWebsiteUrl } from '#src/websites/index.js';
-
-import type * as boards from '#src/boards/index.js';
-import type { SearchRankingSummary } from '#src/retrieval/ranking.js';
 
 const log = childLogger('mcp-server');
 
@@ -67,20 +82,8 @@ const MCP_BASE64_SENTINEL_PREFIX = '=?base64?';
 const MCP_BASE64_SENTINEL_SUFFIX = '?=';
 const MCP_CANONICAL_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const INTEGRATION_SEARCH_MAX_EVENT_IDS = 10_000;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PSEUDO_USER = '00000000-0000-0000-0000-000000000000';
+const PSEUDO_USER = NIL_UUID;
 const EVENT_SOURCE_VALUES = eventSource.enumValues;
-
-interface SearchHitForMoment {
-  ranking?: { rankingScore: number };
-  eventId: string;
-  factIds: string[];
-  score: number;
-  occurredAt: string;
-  source: string;
-  entityIds: string[];
-  snippet: string;
-}
 
 const objectTypeSchema = z.enum(
   objects.OBJECT_TYPES as [objects.ObjectType, ...objects.ObjectType[]],
@@ -124,39 +127,11 @@ const listTasksInput = objectFilterInput.pick({
 });
 
 const searchEventsInput = z.object({
-  ranking: z.enum(['auto', 'relevance', 'balanced']).optional(),
+  ranking: z.enum(RETRIEVAL_RANKING_MODES).optional(),
   query: z.string().trim().min(1).max(500),
   from: z.iso.datetime().optional(),
   to: z.iso.datetime().optional(),
   source: z.enum(EVENT_SOURCE_VALUES).optional(),
-  limit: z.number().int().min(1).max(50).optional(),
-});
-
-const searchBoardsInput = z.object({
-  query: z.string().trim().max(300).optional(),
-  boardId: z.string().regex(UUID_RE).optional(),
-  templateKind: z.enum(['pipeline', 'task_board', 'catalog', 'custom']).optional(),
-  pinned: z.boolean().optional(),
-  objectId: z.string().regex(UUID_RE).optional(),
-  laneId: z.string().regex(UUID_RE).optional(),
-  responsibleUserId: z.string().regex(UUID_RE).nullable().optional(),
-  dueAfter: z.iso.datetime().optional(),
-  dueBefore: z.iso.datetime().optional(),
-  priority: z.number().int().min(0).max(100).optional(),
-  itemText: z.string().trim().min(1).max(300).optional(),
-  limit: z.number().int().min(1).max(20).optional(),
-});
-
-const searchDocumentsStructuredInput = z.object({
-  name: z.string().trim().min(1).max(300).optional(),
-  folderId: z.string().regex(UUID_RE).nullable().optional(),
-  fileKind: z.enum(['document', 'captured']).optional(),
-  includeDeleted: z.boolean().optional(),
-  limit: z.number().int().min(1).max(50).optional(),
-});
-
-const listDocumentChangesInput = z.object({
-  since: z.iso.datetime().optional(),
   limit: z.number().int().min(1).max(50).optional(),
 });
 
@@ -168,11 +143,11 @@ const listCalendarEventsInput = z.object({
 });
 
 const listIntegrationsInput = z.object({
-  provider: z.enum(['google_drive', 'linear', 'github', 'monday', 'slack', 'sentry']).optional(),
+  provider: nativeProviderSchema.optional(),
 });
 
 const searchDocumentsInput = z.object({
-  ranking: z.enum(['auto', 'relevance', 'balanced']).optional(),
+  ranking: z.enum(RETRIEVAL_RANKING_MODES).optional(),
   query: z.string().trim().min(1).max(500),
   folderId: z.string().regex(UUID_RE).nullable().optional(),
   fileKind: z.enum(['document', 'captured']).optional(),
@@ -180,12 +155,6 @@ const searchDocumentsInput = z.object({
   from: z.iso.datetime().optional(),
   to: z.iso.datetime().optional(),
   limit: z.number().int().min(1).max(50).optional(),
-});
-
-const searchIntegrationEventsInput = z.object({
-  query: z.string().trim().min(1).max(500),
-  provider: z.enum(['google_drive', 'linear', 'github', 'monday', 'slack', 'sentry']).optional(),
-  limit: z.number().int().min(1).max(20).optional(),
 });
 
 const askAgentInput = z.object({
@@ -219,7 +188,7 @@ const GET_KINDS = [
 ] as const;
 
 const searchWorkspaceInput = z.object({
-  ranking: z.enum(['auto', 'relevance', 'balanced']).optional(),
+  ranking: z.enum(RETRIEVAL_RANKING_MODES).optional(),
   query: z.string().trim().min(1).max(500).optional(),
   surface: z.enum(SEARCH_SURFACES).optional(),
   timePhrase: z.string().trim().min(1).max(100).optional(),
@@ -242,9 +211,9 @@ const searchWorkspaceInput = z.object({
   archived: z.boolean().optional(),
   dueAfter: z.iso.datetime().optional(),
   dueBefore: z.iso.datetime().optional(),
-  provider: z.enum(['google_drive', 'linear', 'github', 'monday', 'slack', 'sentry']).optional(),
+  provider: nativeProviderSchema.optional(),
   boardId: z.string().regex(UUID_RE).optional(),
-  templateKind: z.enum(['pipeline', 'task_board', 'catalog', 'custom']).optional(),
+  templateKind: z.enum(BOARD_TEMPLATE_KINDS).optional(),
   pinned: z.boolean().optional(),
   objectId: z.string().regex(UUID_RE).optional(),
   laneId: z.string().regex(UUID_RE).optional(),
@@ -267,7 +236,7 @@ const getRecordInput = z
     ref: z.string().trim().min(1).max(500).optional(),
     name: z.string().trim().min(1).max(200).optional(),
     kind: z.enum(GET_KINDS).optional(),
-    provider: z.enum(['google_drive', 'linear', 'github', 'monday', 'slack', 'sentry']).optional(),
+    provider: nativeProviderSchema.optional(),
     externalObjectId: z.string().trim().min(1).max(512).optional(),
     historyLimit: z.number().int().min(1).max(50).optional(),
     momentId: z.string().trim().min(1).max(500).optional(),
@@ -320,18 +289,6 @@ function withMcpScope(db: Db, principal: McpAuthPrincipal) {
   });
 }
 
-function textMatches(value: string | null | undefined, query: string | undefined): boolean {
-  if (!query) return true;
-  return (value ?? '').toLowerCase().includes(query.toLowerCase());
-}
-
-function dateInRange(value: Date | null | undefined, from?: string, to?: string): boolean {
-  if (!value) return !from && !to;
-  if (from && value < new Date(from)) return false;
-  if (to && value >= new Date(to)) return false;
-  return true;
-}
-
 function objectListFilterFromParsed(
   input: z.infer<typeof objectFilterInput>,
 ): objects.ObjectListFilter {
@@ -360,7 +317,7 @@ function parsedEventSearch(
   from?: Date;
   to?: Date;
   source?: (typeof EVENT_SOURCE_VALUES)[number];
-  ranking?: 'auto' | 'relevance' | 'balanced';
+  ranking?: RetrievalRankingMode;
 } {
   const input = searchEventsInput.parse(args);
   return {
@@ -373,215 +330,27 @@ function parsedEventSearch(
   };
 }
 
-function fenceAttr(value: string): string {
-  return value.replace(/["&<>]/g, (char) => {
-    switch (char) {
-      case '"':
-        return '&quot;';
-      case '&':
-        return '&amp;';
-      case '<':
-        return '&lt;';
-      case '>':
-        return '&gt;';
-      default:
-        return char;
-    }
-  });
-}
-
-function fenceExternalContent(
-  text: string | null | undefined,
-  meta: { source: string; eventId: string },
-): string {
-  const sanitized = (text ?? '').replace(/<\/?external_content[^>]*>/gi, '[fence-removed]');
-  return `<external_content source="${fenceAttr(meta.source)}" event_id="${fenceAttr(
-    meta.eventId,
-  )}">${sanitized}</external_content>`;
-}
-
-function fenceExternalMetadata(
-  metadata: unknown,
-  meta: { source: string; eventId: string },
-): string {
-  return fenceExternalContent(JSON.stringify(metadata ?? {}), meta);
-}
-
-function fenceTimelineMomentText(
-  text: string | null | undefined,
-  moment: TimelineMoment,
-): string | null {
-  if (text === null || text === undefined) return null;
-  return fenceExternalContent(text, {
-    source: 'timeline_moment',
-    eventId: moment.anchorId,
-  });
-}
-
-function timelineMomentEvent(row: {
-  id: string;
-  teamId?: string | undefined;
-  source: TimelineMomentEvent['source'];
-  authorUserId: string | null;
-  contentText: string | null;
-  contentAudioUrl: string | null;
-  occurredAt: Date;
-  createdAt?: Date | undefined;
-  visibility?: string | undefined;
-  visibilityUserIds?: string[] | null | undefined;
-  visibilityOwnerUserId?: string | null | undefined;
-  sourceMetadata: unknown;
-}): TimelineMomentEvent {
-  return {
-    id: row.id,
-    teamId: row.teamId,
-    source: row.source,
-    authorUserId: row.authorUserId,
-    contentText: row.contentText,
-    contentAudioUrl: row.contentAudioUrl,
-    occurredAt: row.occurredAt,
-    createdAt: row.createdAt,
-    visibility: row.visibility,
-    visibilityUserIds: row.visibilityUserIds,
-    visibilityOwnerUserId: row.visibilityOwnerUserId,
-    sourceMetadata: row.sourceMetadata,
-  };
-}
-
 async function serializeMcpTimelineMoments(
   scope: TeamScope,
   hits: SearchHitForMoment[],
   events: TimelineMomentEvent[],
 ) {
   const hitByEventId = new Map(hits.map((hit) => [hit.eventId, hit]));
-  const builtMoments = buildTimelineMoments(events, new Map(), { groupingMode: 'moments' });
-  const cacheKeys = builtMoments.map((moment) =>
-    buildTimelineMomentPresentationCacheKey({ teamId: scope.teamId, moment }),
-  );
-  const presentations = await scope.timeline.listMomentPresentations(cacheKeys);
-  return [...builtMoments]
-    .sort(
-      (a, b) =>
-        Math.min(
-          ...a.rawEvents
-            .map((ev) => hits.findIndex((hit) => hit.eventId === ev.id))
-            .filter((i) => i >= 0),
-        ) -
-        Math.min(
-          ...b.rawEvents
-            .map((ev) => hits.findIndex((hit) => hit.eventId === ev.id))
-            .filter((i) => i >= 0),
-        ),
-    )
-    .map((builtMoment) => {
-      const index = builtMoments.indexOf(builtMoment);
-      const cacheKey = cacheKeys[index];
-      const moment = cacheKey
-        ? applyTimelineMomentPresentationCache(
-            builtMoment,
-            presentations[buildTimelineMomentPresentationCacheFingerprint(cacheKey)],
-            { teamId: scope.teamId },
-          )
-        : builtMoment;
-      const rawEvents = moment.rawEvents;
-      const topScore = Math.max(
-        ...rawEvents.map((event) => hitByEventId.get(event.id)?.score ?? 0),
-      );
-      return {
-        moment_id: moment.id,
-        legacy_moment_ids: moment.legacyIds ?? [],
-        version: moment.version,
-        anchor_id: moment.anchorId,
-        kind: moment.kind,
-        title: fenceTimelineMomentText(moment.title, moment),
-        subtitle: fenceTimelineMomentText(moment.subtitle, moment),
-        preview: fenceTimelineMomentText(moment.preview, moment),
-        occurred_at:
-          rawEvents[0]?.occurredAt instanceof Date
-            ? rawEvents[0].occurredAt.toISOString()
-            : (rawEvents[0]?.occurredAt ?? null),
-        source_families: moment.grouping.sourceFamilies,
-        evidence_count: rawEvents.length,
-        raw_event_ids: rawEvents.map((event) => event.id),
-        citations: rawEvents.map((event) =>
-          artifactRefCitation({ kind: 'timeline_event', id: event.id }),
-        ),
-        score: topScore,
-        evidence: rawEvents.map((event) => ({
-          event_id: event.id,
-          citation: artifactRefCitation({ kind: 'timeline_event', id: event.id }),
-          source: event.source,
-          occurred_at:
-            event.occurredAt instanceof Date ? event.occurredAt.toISOString() : event.occurredAt,
-          snippet: fenceExternalContent(hitByEventId.get(event.id)?.snippet ?? event.contentText, {
-            source: event.source,
-            eventId: event.id,
-          }),
-        })),
-      };
-    });
-}
-
-async function hydrateCompleteMcpMomentEvents(
-  scope: TeamScope,
-  events: TimelineMomentEvent[],
-): Promise<TimelineMomentEvent[]> {
-  const eventsById = new Map(events.map((event) => [event.id, event]));
-  const seedMoments = buildTimelineMoments(events, new Map(), { groupingMode: 'moments' });
-  const seenMomentIds = new Set<string>();
-
-  await Promise.all(
-    seedMoments.map(async (moment) => {
-      if (seenMomentIds.has(moment.id)) return;
-      seenMomentIds.add(moment.id);
-      const plan = timelineMomentLookupPlan(moment.id);
-      if (!plan) return;
-      const related = await scope.timeline.listEventsForMomentLookup(plan);
-      for (const event of related) {
-        eventsById.set(event.id, timelineMomentEvent(event));
-      }
-    }),
-  );
-
-  return [...eventsById.values()];
-}
-
-function serializeBoardRow(row: boards.BoardRow): Record<string, unknown> {
-  return {
-    id: row.id,
-    citation: artifactRefCitation({ kind: 'board', id: row.id }),
-    name: row.name,
-    purpose: row.purpose,
-    template_kind: row.templateKind,
-    recommended_object_types: row.recommendedObjectTypes,
-    item_count: row.itemCount,
-    due_soon_count: row.dueSoonCount,
-    overdue_count: row.overdueCount,
-    pinned: row.pinned,
-    updated_at: row.updatedAt.toISOString(),
-  };
-}
-
-function serializeBoardItemRow(row: boards.BoardItemRow): Record<string, unknown> {
-  return {
-    id: row.id,
-    citation: artifactRefCitation({ kind: 'board_item', id: row.id }),
-    board_id: row.boardId,
-    object_id: row.entityId,
-    object_citation: artifactRefCitation({
-      kind: row.object.type === 'task' || row.object.type === 'follow_up' ? 'task' : 'object',
-      id: row.object.id,
-    }),
-    object_name: row.object.canonicalName,
-    object_type: row.object.type,
-    lane_id: row.laneId,
-    responsible_user_id: row.responsibleUserId,
-    due_at: row.dueAt?.toISOString() ?? null,
-    priority: row.priority,
-    next_step: row.nextStep,
-    notes: row.notes,
-    updated_at: row.updatedAt.toISOString(),
-  };
+  const hitRank = (moment: TimelineMoment) =>
+    Math.min(
+      ...moment.rawEvents
+        .map((ev) => hits.findIndex((hit) => hit.eventId === ev.id))
+        .filter((i) => i >= 0),
+    );
+  const moments = await buildPresentedTimelineMoments(scope, events);
+  return moments
+    .sort((a, b) => hitRank(a) - hitRank(b))
+    .map((moment) => ({
+      ...serializeTimelineMomentBase(moment, hitByEventId),
+      evidence: moment.rawEvents.map((event) =>
+        serializeTimelineMomentEvidenceBase(event, hitByEventId, fenceExternalText),
+      ),
+    }));
 }
 
 const looseItemOutput = z.looseObject({});
@@ -661,7 +430,7 @@ const TOOLS: TimelineToolDefinition[] = [
     name: 'timeline.crawl',
     title: 'Scan a public website',
     description:
-      'Explicitly scan up to five public pages into team-visible evidence. Costs 20 source units per captured page, up to 100 per scan, plus AI and storage. Requires the user to confirm permission and paid usage. Never invoke automatically while searching.',
+      'Explicitly scan up to five public pages into team-visible evidence. On Free and Team, capture and ordinary storage are included within plan limits, and AI processing uses shared Included usage. Requires the user to confirm permission and usage. Never invoke automatically while searching.',
     inputSchema: crawlInput,
     outputSchema: z.looseObject({}),
     annotations: {
@@ -747,15 +516,15 @@ const ASK_TOOL: TimelineToolDefinition = {
   name: ASK_TOOL_NAME,
   title: 'Ask Timeline Agent',
   description:
-    'Ask the synthetic team-level Timeline agent a stateless question. It sees team-visible data, may create additive approval-queue proposals, and may invoke enabled team-shared external tools with external side effects.',
+    'Ask the synthetic team-level Timeline agent a stateless question. It sees team-visible data and may create additive approval-queue proposals.',
   inputSchema: askAgentInput,
   outputSchema: askAgentOutput,
   annotations: {
     title: 'Ask Timeline Agent',
     readOnlyHint: false,
-    destructiveHint: true,
+    destructiveHint: false,
     idempotentHint: false,
-    openWorldHint: true,
+    openWorldHint: false,
   },
   securitySchemes: AGENT_SECURITY_SCHEMES,
   _meta: { securitySchemes: AGENT_SECURITY_SCHEMES },
@@ -906,7 +675,7 @@ async function executeReadCapability(
           score: r.score,
           ranking: r.ranking,
           source: r.source,
-          snippet: fenceExternalContent(r.snippet, { source: r.source, eventId: r.eventId }),
+          snippet: fenceExternalText(r.snippet, { source: r.source, eventId: r.eventId }),
         })),
       };
     }
@@ -920,7 +689,10 @@ async function executeReadCapability(
         },
       });
       const rows = await scope.timeline.getEventsByIds(hits.map((hit) => hit.eventId));
-      const events = await hydrateCompleteMcpMomentEvents(scope, rows.map(timelineMomentEvent));
+      const events = await hydrateCompleteMomentEvents(
+        scope,
+        rows.map(timelineMomentEventFromScopeRow),
+      );
       const moments = await serializeMcpTimelineMoments(scope, hits, events);
       return {
         count: moments.length,
@@ -956,9 +728,9 @@ async function executeReadCapability(
           limit: 50,
         });
         for (const row of page.items) scannedRows.set(row.id, row);
-        const events = await hydrateCompleteMcpMomentEvents(
+        const events = await hydrateCompleteMomentEvents(
           scope,
-          [...scannedRows.values()].map(timelineMomentEvent),
+          [...scannedRows.values()].map(timelineMomentEventFromScopeRow),
         );
         const hits = events.map((event, index) => ({
           eventId: event.id,
@@ -988,7 +760,7 @@ async function executeReadCapability(
         input.rawEventIds && input.rawEventIds.length > 0
           ? await scope.timeline.getEventsByIds(input.rawEventIds)
           : [];
-      let events = rows.map(timelineMomentEvent);
+      let events = rows.map(timelineMomentEventFromScopeRow);
       if (events.length === 0 && input.momentId) {
         const plan = timelineMomentLookupPlan(input.momentId);
         if (!plan) {
@@ -999,9 +771,9 @@ async function executeReadCapability(
           };
         }
         rows = await scope.timeline.listEventsForMomentLookup(plan);
-        events = rows.map(timelineMomentEvent);
+        events = rows.map(timelineMomentEventFromScopeRow);
       } else if (events.length > 0) {
-        events = await hydrateCompleteMcpMomentEvents(scope, events);
+        events = await hydrateCompleteMomentEvents(scope, events);
       }
       const hits = events.map((event, index) => ({
         eventId: event.id,
@@ -1044,7 +816,7 @@ async function executeReadCapability(
           citation: artifactRefCitation({ kind: 'timeline_event', id: ev.id }),
           source: ev.source,
           occurred_at: ev.occurredAt,
-          content_text: fenceExternalContent(ev.contentText, {
+          content_text: fenceExternalText(ev.contentText, {
             source: ev.source,
             eventId: ev.id,
           }),
@@ -1077,7 +849,7 @@ async function executeReadCapability(
           citation: artifactRefCitation({ kind: 'timeline_event', id: r.id }),
           source: r.source,
           occurred_at: r.occurredAt,
-          content_text: fenceExternalContent(r.contentText, {
+          content_text: fenceExternalText(r.contentText, {
             source: r.source,
             eventId: r.id,
           }),
@@ -1215,128 +987,10 @@ async function executeReadCapability(
         tasks: await serializeObjectRowsWithProjects(scope, rows),
       };
     }
-    case 'timeline.search_boards': {
-      const input = searchBoardsInput.parse(args);
-      const limit = input.limit ?? 10;
-      let boardRows: boards.BoardRow[];
-      if (input.boardId) {
-        const board = await scope.boards.getBoard(input.boardId, { itemLimit: 50 });
-        boardRows = board ? [board] : [];
-      } else if (input.objectId) {
-        const contexts = await scope.boards.listObjectBoardContext(input.objectId);
-        const boardIds = Array.from(new Set(contexts.map((context) => context.boardId)));
-        const details = await Promise.all(
-          boardIds.map((boardId) => scope.boards.getBoard(boardId, { itemLimit: 50 })),
-        );
-        boardRows = details.filter((board): board is boards.BoardDetail => board !== null);
-      } else {
-        boardRows = await scope.boards.listBoards();
-      }
-      const needsItems =
-        Boolean(input.objectId) ||
-        Boolean(input.laneId) ||
-        input.responsibleUserId !== undefined ||
-        Boolean(input.dueAfter) ||
-        Boolean(input.dueBefore) ||
-        input.priority !== undefined ||
-        Boolean(input.itemText);
-      const hydrated = await Promise.all(
-        boardRows.map(async (board) => {
-          if ('items' in board) return board;
-          if (!needsItems) return board;
-          return scope.boards.getBoard(board.id, { itemLimit: 50 });
-        }),
-      );
-      const results = hydrated
-        .filter((board): board is boards.BoardRow | boards.BoardDetail => board !== null)
-        .filter((board) => {
-          if (input.templateKind && board.templateKind !== input.templateKind) return false;
-          if (input.pinned !== undefined && board.pinned !== input.pinned) return false;
-          if (
-            input.query &&
-            !(
-              textMatches(board.name, input.query) ||
-              textMatches(board.purpose, input.query) ||
-              textMatches(board.templateKind, input.query)
-            )
-          ) {
-            return false;
-          }
-          return true;
-        })
-        .map((board) => {
-          const items =
-            'items' in board
-              ? board.items.filter((item) => {
-                  if (input.objectId && item.entityId !== input.objectId) return false;
-                  if (input.laneId && item.laneId !== input.laneId) return false;
-                  if (
-                    input.responsibleUserId !== undefined &&
-                    item.responsibleUserId !== input.responsibleUserId
-                  ) {
-                    return false;
-                  }
-                  if (!dateInRange(item.dueAt, input.dueAfter, input.dueBefore)) return false;
-                  if (input.priority !== undefined && item.priority !== input.priority) {
-                    return false;
-                  }
-                  if (
-                    input.itemText &&
-                    !(
-                      textMatches(item.nextStep, input.itemText) ||
-                      textMatches(item.notes, input.itemText) ||
-                      textMatches(item.object.canonicalName, input.itemText)
-                    )
-                  ) {
-                    return false;
-                  }
-                  return true;
-                })
-              : [];
-          return { board, items };
-        })
-        .filter((result) => !needsItems || result.items.length > 0)
-        .slice(0, limit);
-      return {
-        count: results.length,
-        mode: 'structured',
-        results: results.map(({ board, items }) => ({
-          board: serializeBoardRow(board),
-          matching_items: items.slice(0, 10).map(serializeBoardItemRow),
-        })),
-      };
-    }
-    case 'timeline.search_documents_structured': {
-      const input = searchDocumentsStructuredInput.parse(args);
-      const listArgs = {
-        fileKind: input.fileKind ?? 'document',
-        includeDeleted: input.includeDeleted ?? false,
-        limit: Math.max(input.limit ?? 20, input.name ? 100 : (input.limit ?? 20)),
-      };
-      const docs = await scope.documents.listDocuments(
-        input.folderId === undefined ? listArgs : { ...listArgs, folderId: input.folderId },
-      );
-      const filtered = docs
-        .filter((document) => textMatches(document.name, input.name))
-        .slice(0, input.limit ?? 20);
-      return {
-        count: filtered.length,
-        mode: 'structured',
-        documents: filtered.map((document) => ({
-          document_id: document.id,
-          href: `/app/documents/${document.id}`,
-          name: document.name,
-          file_kind: document.fileKind,
-          folder_id: document.folderId,
-          current_version_id: document.currentVersionId,
-          visibility: document.visibility,
-          owner_user_id: document.ownerUserId,
-          created_at: document.createdAt.toISOString(),
-          updated_at: document.updatedAt.toISOString(),
-          deleted: document.deletedAt !== null,
-        })),
-      };
-    }
+    case 'timeline.search_boards':
+      return searchBoards(scope, args);
+    case 'timeline.search_documents_structured':
+      return searchDocumentsStructured(scope, args);
     case 'timeline.get_document': {
       const input = z.object({ id: z.string().trim().min(1) }).parse(args);
       const document = await scope.documents.getDocument(input.id);
@@ -1381,26 +1035,8 @@ async function executeReadCapability(
         text: chunk.text,
       };
     }
-    case 'timeline.list_recent_document_changes': {
-      const input = listDocumentChangesInput.parse(args);
-      const listArgs: Parameters<typeof scope.documents.listRecentDocumentChanges>[0] = {};
-      if (input.since) listArgs.since = new Date(input.since);
-      if (input.limit) listArgs.limit = input.limit;
-      const changes = await scope.documents.listRecentDocumentChanges(listArgs);
-      return {
-        count: changes.length,
-        changes: changes.map((c) => ({
-          event_id: c.id,
-          occurred_at: c.occurredAt.toISOString(),
-          author_user_id: c.authorUserId,
-          action: c.action,
-          document_id: c.documentId,
-          document_version_id: c.documentVersionId,
-          folder_id: c.folderId,
-          summary: c.summary,
-        })),
-      };
-    }
+    case 'timeline.list_recent_document_changes':
+      return listDocumentChanges(scope, args);
     case 'timeline.list_calendar_events': {
       const input = listCalendarEventsInput.parse(args);
       const opts: Parameters<typeof scope.calendar.listCalendarEventPage>[0] = {
@@ -1496,10 +1132,7 @@ async function executeReadCapability(
     }
     case 'timeline.list_integrations': {
       const input = listIntegrationsInput.parse(args);
-      const [rows, mcpServers] = await Promise.all([
-        scope.integrations.listIntegrations(),
-        scope.mcp.listServers(),
-      ]);
+      const rows = await scope.integrations.listIntegrations();
       return {
         integrations: rows
           .filter((row) => !input.provider || row.provider === input.provider)
@@ -1511,14 +1144,6 @@ async function executeReadCapability(
             last_synced_at: r.lastSyncedAt ? r.lastSyncedAt.toISOString() : null,
             last_error: r.lastError,
           })),
-        mcp_servers: mcpServers.map((s) => ({
-          id: s.id,
-          name: s.name,
-          enabled: s.enabled,
-          tools: Array.isArray(s.cachedTools)
-            ? (s.cachedTools as { name: string }[]).map((t) => t.name)
-            : [],
-        })),
       };
     }
     case 'timeline.search_integration_events': {
@@ -1581,18 +1206,12 @@ async function executeReadCapability(
           occurred_at: r.occurredAt,
           score: r.score,
           ranking: r.ranking,
-          snippet: fenceExternalContent(r.snippet, { source: r.source, eventId: r.eventId }),
+          snippet: fenceExternalText(r.snippet, { source: r.source, eventId: r.eventId }),
         })),
       };
     }
     case 'timeline.get_integration_resource': {
-      const input = z
-        .object({
-          provider: z.enum(['google_drive', 'linear', 'github', 'monday', 'slack', 'sentry']),
-          externalObjectId: z.string().min(1).max(512),
-          historyLimit: z.number().int().min(1).max(50).optional(),
-        })
-        .parse(args);
+      const input = getIntegrationResourceInput.parse(args);
       const resourceArgs: Parameters<typeof scope.integrations.getIntegrationResource>[0] = {
         provider: input.provider,
         externalObjectId: input.externalObjectId,
@@ -1616,7 +1235,7 @@ async function executeReadCapability(
           event_id: h.id,
           occurred_at: h.occurredAt.toISOString(),
           event_type: h.eventType,
-          snippet: fenceExternalContent(h.contentText, { source: 'integration', eventId: h.id }),
+          snippet: fenceExternalText(h.contentText, { source: 'integration', eventId: h.id }),
         })),
       };
     }
@@ -2322,12 +1941,10 @@ async function callTimelineAgent(
           actorKind: 'team_agent',
           mcpOutboundKeyId: principal.keyId,
         },
-        mcpOutboundKeyId: principal.keyId,
-        agentDelegationDepth: depth,
+
         question: parsed.data.question,
       },
       {
-        includeMcpTools: true,
         ...(deps.currentDate ? { currentDate: deps.currentDate } : {}),
         abortSignal: controller.signal,
         onTurnObservability: (value) => {
@@ -2480,10 +2097,6 @@ export async function isValidatedCurrentTimelineToolCall(
     params?.name === toolName &&
     decodeMcpNameHeader(request.headers.get('mcp-name')) === params.name
   );
-}
-
-export async function isValidatedCurrentTimelineAgentCall(request: Request): Promise<boolean> {
-  return isValidatedCurrentTimelineToolCall(request, ASK_TOOL_NAME);
 }
 
 function timelineAuthExtra(authInfo: AuthInfo | undefined): ValidatedTimelineAuth {
@@ -2948,7 +2561,7 @@ async function readResource(db: Db, principal: McpAuthPrincipal, uri: string): P
       citation: artifactRefCitation({ kind: 'timeline_event', id: r.id }),
       source: r.source,
       occurred_at: r.occurredAt.toISOString(),
-      content_text: fenceExternalContent(r.contentText, {
+      content_text: fenceExternalText(r.contentText, {
         source: r.source,
         eventId: r.id,
       }),

@@ -3,6 +3,8 @@ import { withTeam } from '@timeline/shared/team-scope';
 
 import { resolveActiveTeam } from '@/lib/active-team';
 import { auth } from '@/lib/auth';
+import { CAPTURED_FILES_PAGE_SIZE, toCapturedFileDto } from '@/lib/captured-file-dto';
+import { capturedFileFilters } from '@/lib/captured-file-filters';
 import { db } from '@/lib/db';
 
 export const runtime = 'nodejs';
@@ -16,38 +18,28 @@ export async function GET(req: Request): Promise<Response> {
 
   const url = new URL(req.url);
   const cursor = url.searchParams.get('cursor');
+  const filters = capturedFileFilters(
+    url.searchParams.get('source'),
+    url.searchParams.get('sender'),
+  );
   const scope = withTeam(db, active.teamId, session.user.id);
   await scope.requireMembership();
-  const key = cacheKey(['captured-files', active.teamId, session.user.id, cursor]);
+  const key = cacheKey([
+    'captured-files',
+    active.teamId,
+    session.user.id,
+    cursor,
+    filters.sources.join(','),
+    filters.sender,
+  ]);
   const page = await cachedJson(key, 30, async () => {
-    const result = await scope.documents.listCapturedFilesPage({ cursor, limit: 50 });
+    const result = await scope.documents.listCapturedFilesPage({
+      cursor,
+      limit: CAPTURED_FILES_PAGE_SIZE,
+      ...filters,
+    });
     return {
-      items: result.items.map((file) => ({
-        id: file.id,
-        fileKind: file.fileKind,
-        name: file.name,
-        metadata: file.metadata,
-        visibility: file.visibility,
-        visibilityUserIds: file.visibilityUserIds,
-        updatedAt: file.updatedAt.toISOString(),
-        ownerUserId: file.ownerUserId,
-        sourceRawEventId: file.sourceRawEventId,
-        currentVersion: file.currentVersion
-          ? {
-              ...file.currentVersion,
-              createdAt: file.currentVersion.createdAt.toISOString(),
-            }
-          : null,
-        provenance: {
-          source: file.provenance.source,
-          sourceEventId: file.provenance.sourceEventId,
-          parentEventId: file.provenance.parentEventId,
-          occurredAt: file.provenance.occurredAt?.toISOString() ?? null,
-          summary: file.provenance.summary,
-        },
-        description: file.description,
-        presentation: file.presentation,
-      })),
+      items: result.items.map(toCapturedFileDto),
       nextCursor: result.nextCursor,
     };
   });

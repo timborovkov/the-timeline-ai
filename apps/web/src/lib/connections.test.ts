@@ -54,7 +54,9 @@ describe('connections tab routes', () => {
     expect(connectionsTabFromPathname('/app/connections/agent-tools')).toBe('agent');
     expect(connectionsTabFromPathname('/app/connections/developer')).toBe('developer');
     expect(connectionsTabHref('sources', 'telegram')).toBe('/app/connections/sources#telegram');
-    expect(connectionsTabHref('agent', 'agent-mcp')).toBe('/app/connections/agent-tools#agent-mcp');
+    expect(connectionsTabHref('agent', 'timeline-mcp')).toBe(
+      '/app/connections/agent-tools#timeline-mcp',
+    );
     expect(connectionsTabHref('developer', 'webhooks')).toBe('/app/connections/developer#webhooks');
   });
 });

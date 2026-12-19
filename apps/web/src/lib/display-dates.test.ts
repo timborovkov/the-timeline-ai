@@ -4,9 +4,18 @@ import { describe, it } from 'bun:test';
 import {
   displayText,
   formatDisplayDate,
+  formatDisplayDateParts,
   formatDisplayDateTime,
+  formatDisplayTime,
   formatRelativeAge,
 } from '@/lib/display-dates';
+import {
+  formatDisplayCurrency,
+  formatDisplayNumber,
+  formatDisplayPercent,
+  resolveRegionalFormat,
+} from '@/lib/regional-format';
+import { DEFAULT_TIMEZONE } from '@/lib/timezones';
 const RAW_ISO_INSTANT = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/;
 
 describe('displayText', () => {
@@ -122,6 +131,49 @@ describe('formatDisplayDateTime', () => {
   });
 });
 
+describe('repeated date formatting', () => {
+  it('matches a freshly built formatter for every zone and locale, including across many calls', () => {
+    const value = new Date('2026-03-29T00:30:00.000Z');
+    const cases = [
+      { timezone: 'Europe/Helsinki', locale: 'fi-FI' },
+      { timezone: 'America/Los_Angeles', locale: 'en-US' },
+      { timezone: 'Asia/Kolkata', locale: 'en-GB' },
+      { timezone: 'Pacific/Chatham', locale: 'de-DE' },
+      { timezone: 'UTC', locale: 'sv-SE' },
+    ];
+    const parts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric' };
+    // Cycle more zones than any cache would hold so evicted entries are rebuilt.
+    const extraZones = Intl.supportedValuesOf('timeZone').slice(0, 150);
+
+    for (let round = 0; round < 2; round += 1) {
+      for (const { timezone, locale } of cases) {
+        expect(formatDisplayDateParts(value, { timezone, locale }, parts)).toBe(
+          new Intl.DateTimeFormat(locale, { ...parts, timeZone: timezone }).format(value),
+        );
+        expect(formatDisplayTime(value, { timezone, locale })).toBe(
+          new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone: timezone }).format(value),
+        );
+      }
+      for (const timezone of extraZones) {
+        expect(formatDisplayDateParts(value, { timezone }, parts)).toBe(
+          new Intl.DateTimeFormat('en-US', { ...parts, timeZone: timezone }).format(value),
+        );
+      }
+    }
+  });
+
+  it('falls back to the default zone and locale for invalid input on every call', () => {
+    const value = new Date('2026-07-01T00:00:00.000Z');
+    const fallback = formatDisplayDateTime(value, { timezone: DEFAULT_TIMEZONE, locale: 'en-US' });
+
+    for (let call = 0; call < 3; call += 1) {
+      expect(formatDisplayDateTime(value, { timezone: 'Not/AZone', locale: 'not a locale!' })).toBe(
+        fallback,
+      );
+    }
+  });
+});
+
 describe('formatRelativeAge', () => {
   const now = new Date('2026-08-17T12:00:00.000Z');
 
@@ -136,5 +188,54 @@ describe('formatRelativeAge', () => {
 
   it('returns the raw value when the instant is invalid', () => {
     expect(formatRelativeAge('not-a-date', { now })).toBe('not-a-date');
+  });
+});
+
+describe('regional presentation', () => {
+  it('independently resolves saved, browser, workspace, and app values', () => {
+    const preference = { locale: 'invalid_locale', timezone: 'Mars/Olympus' };
+    const browser = { locale: 'de-DE', timezone: 'America/Los_Angeles' };
+    expect(resolveRegionalFormat(preference, browser, 'Asia/Tokyo')).toEqual(browser);
+    expect(resolveRegionalFormat({ locale: 'en-US', timezone: 'Asia/Tokyo' }, browser)).toEqual({
+      locale: 'en-US',
+      timezone: 'Asia/Tokyo',
+    });
+    expect(resolveRegionalFormat(preference, {}, 'Asia/Tokyo')).toEqual({
+      locale: 'en-US',
+      timezone: 'Asia/Tokyo',
+    });
+    expect(resolveRegionalFormat(preference, {}, 'invalid')).toEqual({
+      locale: 'en-US',
+      timezone: 'Europe/Helsinki',
+    });
+  });
+
+  it('keeps date-only values in their day and shows instant dates in each zone', () => {
+    const west = { locale: 'en-US', timezone: 'America/Los_Angeles' };
+    const east = { locale: 'de-DE', timezone: 'Asia/Tokyo' };
+    const instant = '2026-07-01T00:15:00Z';
+    expect(formatDisplayDate(instant, west)).toBe('Jun 30, 2026');
+    expect(formatDisplayDate(instant, east)).toBe('01.07.2026');
+    expect(formatDisplayDate('2026-07-01', west)).toBe('Jul 1, 2026');
+    expect(formatDisplayDateTime('2026-07-01', east)).toBe('01.07.2026');
+    expect(formatDisplayDateTime('2026-07-01T00:15:00', east)).toBe('2026-07-01T00:15:00');
+  });
+
+  it('uses real offsets on both sides of a DST jump', () => {
+    const region = { locale: 'de-DE', timezone: 'America/New_York' };
+    expect(formatDisplayTime('2026-03-08T06:59:00Z', region)).toBe('01:59');
+    expect(formatDisplayTime('2026-03-08T07:00:00Z', region)).toBe('03:00');
+    expect(formatDisplayTime('2026-03-08T03:00:00-04:00', region)).toBe('03:00');
+  });
+
+  it('localizes relative time, counts, and percentages while retaining USD', () => {
+    const now = new Date('2026-07-01T00:00:00Z');
+    expect(formatRelativeAge('2026-06-30T22:00:00Z', { now, locale: 'de-DE' })).toBe(
+      'vor 2 Stunden',
+    );
+    expect(formatDisplayNumber(1234.5, 'de-DE')).toBe('1.234,5');
+    expect(formatDisplayPercent(0.25, 'de-DE')).toBe('25\u00a0%');
+    expect(formatDisplayCurrency(123450, 'USD', 'en-US')).toBe('$1,234.50');
+    expect(formatDisplayCurrency(123450, 'USD', 'de-DE')).toBe('1.234,50\u00a0$');
   });
 });

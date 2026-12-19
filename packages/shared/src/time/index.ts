@@ -75,13 +75,33 @@ export interface ResolvedTimeRange {
   explanation: string;
 }
 
-export function assertValidTimezone(timezone: string): string {
+// Validation builds an Intl formatter, which is costly on hot render paths.
+const TIMEZONE_VALIDITY_CACHE_LIMIT = 100;
+const timezoneValidity = new Map<string, boolean>();
+
+/** True for any time zone the runtime's Intl data accepts (IANA names and offsets). */
+export function isValidTimezone(timezone: string): boolean {
+  if (!timezone) return false;
+  const cached = timezoneValidity.get(timezone);
+  if (cached !== undefined) return cached;
+  let valid: boolean;
   try {
-    Temporal.Now.zonedDateTimeISO(timezone);
-    return timezone;
+    new Intl.DateTimeFormat('en', { timeZone: timezone });
+    valid = true;
   } catch {
-    return 'UTC';
+    valid = false;
   }
+  if (timezoneValidity.size >= TIMEZONE_VALIDITY_CACHE_LIMIT) {
+    const oldest = timezoneValidity.keys().next();
+    if (!oldest.done) timezoneValidity.delete(oldest.value);
+  }
+  timezoneValidity.set(timezone, valid);
+  return valid;
+}
+
+/** The given time zone when valid, otherwise UTC. */
+export function timezoneOrUtc(timezone: string): string {
+  return isValidTimezone(timezone) ? timezone : 'UTC';
 }
 
 export function instantFromDate(date: Date): Temporal.Instant {
@@ -93,12 +113,12 @@ export function dateFromInstant(instant: Temporal.Instant): Date {
 }
 
 export function zonedDateTimeFromDate(date: Date, timezone: string): Temporal.ZonedDateTime {
-  return instantFromDate(date).toZonedDateTimeISO(assertValidTimezone(timezone));
+  return instantFromDate(date).toZonedDateTimeISO(timezoneOrUtc(timezone));
 }
 
 export function localDateFromInstant(isoInstant: string, timezone: string): string {
   return Temporal.Instant.from(isoInstant)
-    .toZonedDateTimeISO(assertValidTimezone(timezone))
+    .toZonedDateTimeISO(timezoneOrUtc(timezone))
     .toPlainDate()
     .toString();
 }
@@ -107,7 +127,7 @@ export function workspaceTimeContext(
   timezone: string,
   now: Date = new Date(),
 ): WorkspaceTimeContext {
-  const tz = assertValidTimezone(timezone);
+  const tz = timezoneOrUtc(timezone);
   const zdt = zonedDateTimeFromDate(now, tz);
   const date = zdt.toPlainDate();
   return {
@@ -128,6 +148,17 @@ function validPlainDate(value: string): Temporal.PlainDate | null {
   }
 }
 
+/** `YYYY-MM-DD` shape check only; use parse helpers for calendar validity. */
+export function isLocalDateString(value: string): boolean {
+  return LOCAL_DATE_PATTERN.test(value);
+}
+
+export function dateOnlyDueDateKey(value: string): string | null {
+  if (LOCAL_DATE_PATTERN.test(value)) return value;
+  // Date-only deadlines are also stored as UTC midnight.
+  return UTC_MIDNIGHT_PATTERN.test(value) ? value.slice(0, 10) : null;
+}
+
 function dueDateKey(value: Date | string, timezone: string): string | null {
   let source: string;
   try {
@@ -135,11 +166,8 @@ function dueDateKey(value: Date | string, timezone: string): string | null {
   } catch {
     return null;
   }
-  if (LOCAL_DATE_PATTERN.test(source)) return validPlainDate(source)?.toString() ?? null;
-  if (UTC_MIDNIGHT_PATTERN.test(source)) {
-    const date = source.slice(0, 10);
-    return validPlainDate(date)?.toString() ?? null;
-  }
+  const dateOnly = dateOnlyDueDateKey(source);
+  if (dateOnly) return validPlainDate(dateOnly)?.toString() ?? null;
   try {
     return localDateFromInstant(new Date(source).toISOString(), timezone);
   } catch {
@@ -156,7 +184,7 @@ export function presentDueDate(
   value: Date | string | null | undefined,
   options: PresentDueDateOptions,
 ): DueDatePresentation {
-  const timezone = assertValidTimezone(options.timezone);
+  const timezone = timezoneOrUtc(options.timezone);
   if (options.completed) {
     const completedKey =
       options.completedAt === null ||
@@ -253,7 +281,7 @@ export function workspaceDueDateBoundaries(
   timezone: string,
   now: Date = new Date(),
 ): WorkspaceDueDateBoundaries {
-  const today = zonedDateTimeFromDate(now, assertValidTimezone(timezone)).toPlainDate();
+  const today = zonedDateTimeFromDate(now, timezoneOrUtc(timezone)).toPlainDate();
   return {
     today: today.toString(),
     tomorrow: today.add({ days: 1 }).toString(),
@@ -267,7 +295,7 @@ export function localDateSpanToUtcRange(
   endDate: string,
   timezone: string,
 ): { from: Date; to: Date } {
-  const tz = assertValidTimezone(timezone);
+  const tz = timezoneOrUtc(timezone);
   const start = Temporal.PlainDate.from(startDate).toZonedDateTime({
     timeZone: tz,
     plainTime: Temporal.PlainTime.from('00:00'),
@@ -289,7 +317,7 @@ export function dateOnlyEventRange(
   return {
     startAt: range.from,
     endAt: range.to,
-    timezone: assertValidTimezone(timezone),
+    timezone: timezoneOrUtc(timezone),
     allDay: true,
   };
 }
@@ -320,12 +348,12 @@ function explainRange(
   const range = localDateSpanToUtcRange(start.toString(), end.toString(), timezone);
   return {
     phrase,
-    timezone: assertValidTimezone(timezone),
+    timezone: timezoneOrUtc(timezone),
     localStartDate: start.toString(),
     localEndDate: end.toString(),
     from: range.from,
     to: range.to,
-    explanation: `${phrase} is ${start.toString()} through ${end.toString()} (exclusive) in ${assertValidTimezone(timezone)}`,
+    explanation: `${phrase} is ${start.toString()} through ${end.toString()} (exclusive) in ${timezoneOrUtc(timezone)}`,
   };
 }
 
@@ -333,7 +361,7 @@ export function resolveTimePhrase(
   phrase: string,
   args: { timezone: string; referenceDate?: Date } = { timezone: 'UTC' },
 ): ResolvedTimeRange | null {
-  const tz = assertValidTimezone(args.timezone);
+  const tz = timezoneOrUtc(args.timezone);
   const reference = args.referenceDate ?? new Date();
   const today = zonedDateTimeFromDate(reference, tz).toPlainDate();
   const normalized = phrase.trim().toLowerCase();

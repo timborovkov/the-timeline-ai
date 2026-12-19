@@ -8,10 +8,11 @@ import {
 import { withAiMetering } from '#src/billing/runtime.js';
 import { getEnv } from '#src/env.js';
 import { wrapAiFailure } from '#src/llm/errors.js';
-import { TIMELINE_MODELS } from '#src/llm/models.js';
+import { TIMELINE_MODELS, type TimelineModelConfig } from '#src/llm/models.js';
 import {
   OPENROUTER_DISABLE_CACHE_HEADERS,
   OPENROUTER_OFFICIAL_BASE_URL,
+  openRouterPrivateProviderRouting,
 } from '#src/llm/privacy.js';
 import { transcribe as tracedTranscribe } from '#src/llm/tracing.js';
 
@@ -63,6 +64,17 @@ export type AudioFormat = 'wav' | 'mp3' | 'flac' | 'm4a' | 'ogg' | 'webm' | 'aac
 
 function resolveModelId(override?: string): string {
   return override ?? TIMELINE_MODELS.transcription.id;
+}
+
+/**
+ * Every transcription request, eval candidates included, asks OpenRouter for ZDR endpoints
+ * and fails closed without one. Only the pinned model may opt out, and only when the
+ * catalog classifies it as a disclosed retained exception.
+ */
+function transcriptionProviderRouting(modelId: string): { provider?: object } {
+  const pinned: TimelineModelConfig = TIMELINE_MODELS.transcription;
+  if (pinned.id === modelId && pinned.privacyMode === 'retained_no_training_exception') return {};
+  return { provider: openRouterPrivateProviderRouting() };
 }
 
 function finiteNonNegative(value: unknown): number | undefined {
@@ -134,6 +146,7 @@ async function transcribeWithOpenRouterJson(
       },
       ...(input.language ? { language: input.language } : {}),
       ...(input.responseFormat ? { response_format: input.responseFormat } : {}),
+      ...transcriptionProviderRouting(opts.modelId),
     }),
     ...(input.timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(input.timeoutMs) }),
   });

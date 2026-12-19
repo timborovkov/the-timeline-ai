@@ -8,9 +8,9 @@ const { default: userEvent } = await import('@testing-library/user-event');
 const { renderToStaticMarkup } = await import('react-dom/server');
 
 const { resetPublicSessionCache, setPublicSessionCache } = await import('@/lib/public-session');
-const { getSiteUrl } = await import('@/lib/site-url');
+const { TIMELINE_AGENT_SETUP_COMMAND } = await import('@/components/marketing/copy');
 const { PUBLIC_DEMO_STORY } = await import('@/components/marketing/public-demo-story');
-const { default: LandingPage, metadata } = await import('@/app/(landing)/page');
+const { default: LandingPage } = await import('@/app/(landing)/page');
 
 describe('LandingPage', () => {
   afterEach(() => {
@@ -18,215 +18,17 @@ describe('LandingPage', () => {
     resetPublicSessionCache();
   });
 
-  it('server-renders the seven-section homepage in order', () => {
-    const html = renderToStaticMarkup(<LandingPage />);
-
-    expect(html.match(/<footer\b/g)).toHaveLength(1);
-    expect(html).toContain('aria-label="The Timeline home"');
-    expect(html).toContain('https://github.com/timborovkov/the-timeline-ai');
-    expect(html).toContain('aria-label="The Timeline source code on GitHub"');
-    // The complete metadata row reserves both session variants; only one is visible.
-    expect(html.match(/>Source on GitHub</g)).toHaveLength(2);
-    expect(html).toContain('href="/cookies"');
-    expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toContain('Know where the work stands.');
-    expect(html).toContain(
-      'Your team’s work becomes a living record. Bring in context from the tools and sources you use, and turn it into connected clients, projects, tasks and decisions—with sources attached and changes you approve.',
-    );
-
-    const scenes = [
-      '01-claim',
-      '02-intake',
-      '03-timeline',
-      '04-ask',
-      '05-organised',
-      '06-audience',
-      '07-start',
-    ];
-    let previousIndex = -1;
-    for (const scene of scenes) {
-      const sceneIndex = html.indexOf(`data-scene="${scene}"`);
-      expect(sceneIndex).toBeGreaterThan(previousIndex);
-      previousIndex = sceneIndex;
-    }
-
-    expect(html).toContain('Acme rollout · Illustrative example / Last 7 days');
-    expect(html).toContain(
-      'aria-label="Work events stream from nine sources into The Timeline, where the work record keeps decisions, promises and next steps connected to their sources."',
-    );
-    expect(html).toContain('one timeline');
-    expect(html).not.toContain('Fictional Acme example, not customer data.');
-    expect(html).toContain('<details');
-    expect(html).toContain('The Timeline');
-    expect(html).toContain('Work record');
-    expect(html).toContain('Decisions, promises');
-    expect(html).toContain('Sources attached');
-    expect(html).not.toContain('How scattered work becomes useful context.');
-    expect(html).not.toContain('Connected, not used in this answer');
-    expect(html).not.toContain('Sentry is connected, but unused in this answer.');
-    expect(html).toContain('Each numbered reference matches a source shown here.');
-    expect(html).not.toContain('5 of 6 sources used');
-    expect(html).toContain('Telegram');
-    expect(html).toContain('Linear');
-    expect(html).toContain('Sentry');
-    expect(html).toContain('/connectors/telegram.svg');
-    expect(html).toContain('/connectors/google-meet.svg');
-    expect(html.match(/data-hero-flow-path="ingest"/g)).toHaveLength(9);
-    expect(html.match(/data-hero-flow-path="outcome"/g)).toHaveLength(1);
-    expect(html.match(/data-hero-flow-packet="ingest"/g)).toHaveLength(9);
-    expect(html.match(/data-hero-flow-packet="outcome"/g)).toHaveLength(1);
-    expect(html).not.toContain('data-hero-flow-path="write"');
-    expect(html).not.toContain('data-hero-flow-path="read"');
-    expect(html).not.toContain('>Person<');
-    expect(html).toContain('data-flow-motion');
-    expect(html.match(/<animateMotion/g)).toHaveLength(10);
-    expect(html).toContain('aria-label="Public navigation"');
-    expect(html).toContain('href="/integrations"');
-    expect(html).toContain('href="/how-it-works"');
-    expect(html).toContain('href="/compare"');
-    expect(html).toContain('href="/agents"');
-    expect(html).toContain('data-agent-setup');
-    expect(html).toContain('llms.txt');
-    expect(html).not.toContain('>AI assistants<');
-    expect(html).toContain('What did we promise Northstar?');
-    expect(html).toContain('One record for chat and agents.');
-    expect(html).toContain('aria-label="Chat conversation"');
-    expect(html).toContain('aria-label="Agent conversation"');
-    expect(html).not.toContain('timeline.retrieve_workspace_context');
-    expect(html).not.toContain('timeline.get_event');
-    const overviewIndex = html.indexOf('data-use-case-overview');
-    expect(overviewIndex).toBeGreaterThan(html.indexOf('data-scene="02-intake"'));
-    expect(overviewIndex).toBeLessThan(html.indexOf('data-scene="03-timeline"'));
-    expect(html.match(/data-use-case-overview/g)).toHaveLength(1);
-    expect(html).toContain('data-chat-to-answer');
-    expect(html).toContain('aria-label="Public navigation menu"');
-    expect(html).toContain('SSO blocks launch. Friday’s customer update is still due.');
-    expect(html).toContain('Sources behind this answer');
-    expect(html).not.toContain('Evidence behind this answer');
-    expect(html).not.toContain('href="#acme-source-01"');
-    expect(html).toContain('Source 01: Telegram group message');
-    expect(html).toContain('Built for teams that run their work through chat.');
-    expect(html).toContain('href="/use-cases/work-record"');
-    expect(html).toContain('href="/use-cases/team-daily-log"');
-    expect(html).toContain('href="/use-cases/crm"');
-    expect(html).toContain('<a href="/use-cases/work-record"><h3>Work record</h3>');
-    expect(html).toContain('<a href="/use-cases/team-daily-log"><h3>Team daily log</h3>');
-    expect(html).toContain('<a href="/use-cases/crm"><h3>CRM</h3>');
-    expect(html).toContain('on one timeline, with where it was said.');
-    expect(html).toContain('Every answer carries its evidence chain.');
-    expect(html).toContain('Suggested changes wait');
-    expect(html).toContain('A person approves each one.');
-    expect(html).not.toContain('Suggested changes wait — human approval required.');
-    expect(html).not.toContain('Northline');
-    expect(html.match(/data-home-diagram/g)).toHaveLength(4);
-    expect(html.match(/data-home-proof=/g)).toHaveLength(5);
-    expect(html).toContain('data-home-proof="11-timeline-dark.png"');
-    expect(html).toContain('data-home-proof="17-timeline-voice-dark.png"');
-    expect(html).toContain('data-home-proof="22-client-northstar-dark.png"');
-    expect(html).toContain('data-home-proof="32-ask-handoff-dark.png"');
-    expect(html).toContain('data-home-proof="33-digest-dark.png"');
-    expect(html).toContain('data-screenshot-present="true"');
-    expect(html).toContain('data-screenshot-pending');
-    expect(html).toContain('Loading screenshot');
-    expect(html).not.toContain('data-screenshot-callouts');
-    expect(html).not.toContain('What changed');
-    expect(html).not.toContain('Who owns the next step');
-    expect(html).not.toContain('Link to the source');
-    expect(html).not.toContain('data-first-run="full"');
-    expect(html).not.toContain('direct chat');
-    expect(html).not.toContain('Screenshot placeholder');
-    expect(html).not.toContain('data-home-ambient');
-    expect(html).not.toContain('↘');
-    expect(html).not.toContain('02-sources');
-    expect(html).not.toContain('05-audience');
-    expect(html).not.toContain('aria-hidden="true" data-home-root');
-
-    const jsonLd = /<script type="application\/ld\+json">(.*?)<\/script>/.exec(html)?.[1];
-    expect(jsonLd).toBeDefined();
-    expect(jsonLd).toContain(`"url":"${getSiteUrl()}"`);
-    const graph = JSON.parse(jsonLd ?? '{"@graph":[]}') as {
-      '@graph': Record<string, unknown>[];
-    };
-    const webPage = graph['@graph'].find((node) => node['@type'] === 'WebPage');
-    const application = graph['@graph'].find((node) => node['@type'] === 'SoftwareApplication');
-    expect(webPage).toMatchObject({
-      dateModified: '2026-11-12',
-      lastReviewed: '2026-11-12',
-    });
-    expect(application?.featureList).toContain(
-      'Native ingestion for GitHub, Linear, Google Drive, Monday.com, Slack, and Sentry',
-    );
-    expect(application?.featureList).toContain(
-      'Human approval before inferred durable workspace changes',
-    );
-    expect(metadata).toMatchObject({
-      title: 'Your team’s living work record',
-      description:
-        'Turn context from your tools and sources into connected clients, projects, tasks and decisions—with sources attached and changes you approve.',
-      alternates: { canonical: '/' },
-      openGraph: {
-        description:
-          'Turn context from your tools and sources into connected clients, projects, tasks and decisions—with sources attached and changes you approve.',
-      },
-    });
-  });
-
-  it('introduces the product and use cases before the illustrative walkthrough', () => {
+  it('keeps the animated source graphic, agent setup prompt and tour together in the hero', () => {
     const { container } = render(<LandingPage />);
     const hero = container.querySelector('[data-scene="01-claim"]');
+    const prompts = container.querySelectorAll('[data-agent-setup]');
+    expect(prompts).toHaveLength(1);
+    expect(hero?.querySelector('[data-agent-setup]')).toBe(prompts[0]);
+    expect(prompts[0]?.querySelector('code')?.textContent).toBe(TIMELINE_AGENT_SETUP_COMMAND);
+    expect(prompts[0]?.querySelector('button[aria-label="Copy setup command"]')).toBeTruthy();
+    expect(prompts[0]?.querySelectorAll('li')).toHaveLength(3);
+    expect(hero?.querySelector('a[href="/product-tour"]')?.textContent).toBe('Take the tour');
     expect(hero?.querySelectorAll('[data-hero-flow-path="ingest"]')).toHaveLength(9);
-    expect(container.querySelector('[data-hero-evidence]')).toBeNull();
-    const overview = container.querySelector('[data-use-case-overview]');
-    expect(overview?.textContent).toContain('Your team’s work, in one shared record.');
-    expect(overview?.textContent).toContain('selected conversations, calls and documents');
-    expect(overview?.querySelectorAll('a')).toHaveLength(6);
-    const html = container.innerHTML;
-    expect(html.indexOf('data-use-case-overview')).toBeGreaterThan(
-      html.indexOf('data-scene="02-intake"'),
-    );
-    expect(html.indexOf('data-scene="02-intake"')).toBeLessThan(
-      html.indexOf('Acme rollout · Illustrative example'),
-    );
-    expect(container.querySelector('#answer')).not.toBeNull();
-  });
-
-  it('keeps compact agent setup visible in the hero without a disclosure', () => {
-    const { container } = render(<LandingPage />);
-    const setup = container.querySelector('[data-scene="01-claim"] [data-agent-setup]');
-    expect(setup).not.toBeNull();
-    expect(setup?.closest('details')).toBeNull();
-    expect(setup?.textContent).toContain('Get started with your agent');
-    expect(setup?.textContent).toContain('Set up The Timeline - https://thetimeline.cc/llms.txt');
-    expect(setup?.querySelector('button')?.getAttribute('aria-label')).toBe('Copy setup command');
-  });
-
-  it('pairs ingest and answers with the right headings and removes screenshot interactions', () => {
-    const { container } = render(<LandingPage />);
-    const intake = container.querySelector('[data-scene="02-intake"]');
-    const answer = container.querySelector('[data-scene="04-ask"]');
-    expect(intake?.querySelector('h2')?.textContent).toBe('Bring the work in. Keep the context.');
-    expect(answer?.querySelector('h2')?.textContent).toBe(
-      'Status should not require an investigation.',
-    );
-    expect(
-      intake?.querySelectorAll('ul[aria-label="Ways to send work to Timeline"] > li'),
-    ).toHaveLength(12);
-    for (const name of [
-      'Websites',
-      'Documents',
-      'GitHub',
-      'Google Drive',
-      'Linear',
-      'Monday.com',
-      'Sentry',
-      'Ingest webhooks',
-    ]) {
-      expect(intake?.textContent).toContain(name);
-    }
-    expect(container.querySelector('[data-home-proof] ol')).toBeNull();
-    expect(container.querySelector('[data-screenshot-file] a')).toBeNull();
-    expect(container.textContent).not.toContain('Select the screenshot');
-    expect(container.textContent).not.toContain('Fictional example');
   });
 
   it('states connector capabilities without inventing a connector destination', () => {
@@ -236,10 +38,9 @@ describe('LandingPage', () => {
       expect(html).toContain(connector);
     }
 
-    expect(html).toContain('Status should not require an investigation.');
-    expect(html).toContain('forward email, upload documents, or scan a public website');
-    expect(html).toContain('Turn conversations into shared context.');
-    expect(html).toContain('ready to find and use in answers, with its source attached');
+    expect(html).toContain('Built from work already happening.');
+    expect(html).toContain('Choose the channels and tools to connect');
+    expect(html).toContain('Timeline keeps the transcript beside the original audio.');
     expect(html).toContain('Telegram');
     expect(html).toContain('Email forwarding');
     expect(html).not.toContain('Connected tools');
@@ -264,24 +65,27 @@ describe('LandingPage', () => {
   it('renders the product, problem, workflow, and trust contract without implying passive capture', () => {
     const html = renderToStaticMarkup(<LandingPage />);
 
-    expect(html).toContain(
-      'Your team’s work becomes a living record. Bring in context from the tools and sources you use, and turn it into connected clients, projects, tasks and decisions—with sources attached and changes you approve.',
-    );
-    expect(html).toContain('Link one channel. Watch the record fill in.');
-    expect(html).toContain('approve the suggested updates');
-    expect(html).toContain(
-      'Jira and Pipedrive can miss what was said in conversation. Bring those decisions and promises into the same chronology.',
-    );
-    expect(html).toContain('Everything lands on one timeline.');
-    expect(html).toContain('Search it by person, client or source.');
-    expect(html).toContain('Get a status or handoff brief without retracing every conversation.');
-    expect(html).toContain(
-      'Give me the current status, handoff, blockers, and customer commitments.',
-    );
-    expect(html).toContain(
-      'Tasks, people, projects, companies and deals—with their history, relationships and next steps in one place.',
-    );
-    expect(html).toContain('Conversations become connected records.');
+    expect(html).toContain('Start with a decision your team keeps explaining.');
+    expect(html).toContain('Connect a source and ask about the work happening there.');
+    expect(html).toContain('Connectors give your agent sources to investigate.');
+    expect(html).toContain('Timeline maintains the decisions, progress and history it can reuse.');
+    expect(html).toContain('Search by person, project or source.');
+    expect(html).toContain('The agent starts from maintained memory.');
+    expect(html).toContain('Where does the pilot stand, and what still needs to happen?');
+    for (const action of [
+      'Understand why the plan changed',
+      'Check a decision’s sources',
+      'Get background for the next task',
+    ]) {
+      expect(html).toContain(`${action}</h3>`);
+    }
+    expect(html).not.toMatch(/automatically (?:injects?|loads?|adds?) context/iu);
+    expect(html).not.toMatch(/\d+% (?:less|faster|fewer)/u);
+    expect(html).toContain('source-available GitHub repo');
+    expect(html).toContain('managed on-premise deployment');
+    expect(html).toContain('href="/trust#deployment"');
+    expect(html).toContain('Projects, tasks, people and boards are ways to use the same memory.');
+    expect(html).toContain('Organise the memory around your work.');
     for (const record of ['Tasks', 'People', 'Projects', 'Companies', 'Deals']) {
       expect(html).toContain(`${record}</h3>`);
     }
@@ -301,7 +105,7 @@ describe('LandingPage', () => {
     expect(html).toContain('data-public-analytics-cta="try_project"');
     expect(html).toContain('data-public-analytics-cta="start_free"');
     expect(html).toContain('href="/product-tour"');
-    expect(html).toContain('See it first');
+    expect(html).toContain('Take the tour');
     expect(html).toContain('data-public-analytics-cta="sign_in"');
     expect(html).toContain('data-public-analytics-cta="contact_support"');
     expect(html).toContain('href="/how-it-works"');
@@ -350,15 +154,21 @@ describe('LandingPage', () => {
     expect(skipLink.className).toContain('focus:z-[90]');
   });
 
-  it('shows every source detail inline without dialogs, disclosures or navigation', () => {
+  it('links each rollout outcome and answer citation to its corresponding inline evidence', () => {
     const { container } = render(<LandingPage />);
-    const block = container.querySelector('[data-scene="04-ask"]');
-    const ledger = screen.getByRole('complementary', { name: 'Sources behind this answer' });
+    const block = container.querySelector('#answer');
+    const ledger = screen.getByRole('region', { name: 'Sources behind this answer' });
+    expect(screen.getByRole('main').querySelector('aside')).toBeNull();
     expect(block?.querySelector('dialog')).toBeNull();
     expect(ledger.querySelector('button, a, details')).toBeNull();
-    expect(block?.querySelector('a[href^="#acme-source-"]')).toBeNull();
+    const chart = screen.getByRole('figure', { name: 'The pilot by Friday' });
     for (const event of PUBLIC_DEMO_STORY.landing.events) {
-      expect(ledger.textContent).toContain(event.detail);
+      expect(chart.querySelector(`a[href="#answer-evidence-${event.id}"]`)).toBeTruthy();
+      expect(document.getElementById(`answer-evidence-${event.id}`)?.tabIndex).toBe(-1);
+      expect(block?.querySelector(`a[href="#answer-evidence-${event.id}"]`)).toBeTruthy();
+      expect(document.getElementById(`answer-evidence-${event.id}`)?.textContent).toContain(
+        event.title,
+      );
     }
   });
 });

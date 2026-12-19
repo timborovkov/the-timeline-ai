@@ -1,19 +1,18 @@
 'use client';
 
+import type * as boards from '@timeline/shared/boards';
+import type * as objects from '@timeline/shared/objects/types';
 import { presentDueDate } from '@timeline/shared/time';
 import { ExternalLink, Save } from 'lucide-react';
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
+import type { ReactNode } from 'react';
 
 import type {
   BoardItemOptimisticPatch,
   BoardMemberOption,
 } from '@/components/boards/board-detail-client';
-import type { BoardLayout } from '@/lib/board-links';
-import type * as boards from '@timeline/shared/boards';
-import type * as objects from '@timeline/shared/objects/types';
-import type { ReactNode } from 'react';
-
+import { ImportSourceControl } from '@/components/boards/import-source-control';
 import { RemoveBoardItemButton } from '@/components/boards/remove-board-item-button';
 import { ChatViewContextBinder } from '@/components/chat/chat-view-context';
 import { DueDateDisplay } from '@/components/due-date-display';
@@ -32,15 +31,19 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import type { BoardLayout } from '@/lib/board-links';
 import { boardViewHref } from '@/lib/board-links';
-import { displayText, formatDisplayDate, formatDisplayDateTime } from '@/lib/display-dates';
+import { displayText, formatDisplayDateTime } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
+import { capitalizeLabel } from '@/lib/humanize';
 import { notifyAction } from '@/lib/notify';
 import { objectDetailHref } from '@/lib/object-links';
 import { displayObjectTitle } from '@/lib/object-title';
+import type { RegionalFormat } from '@/lib/regional-format';
 import { statusLabel } from '@/lib/status-labels';
 import { cn } from '@/lib/utils';
+import { EMPTY_FILTER_PARAMS } from '@/lib/work-href';
 
 interface Props {
   boardId: string;
@@ -65,7 +68,6 @@ interface Props {
 
 const EMPTY_LANES: boards.BoardLaneRow[] = [];
 const EMPTY_MEMBERS: BoardMemberOption[] = [];
-const EMPTY_FILTER_PARAMS: Record<string, string> = {};
 const EMPTY_NOTES: objects.ObjectDetail['notes'] = [];
 const EMPTY_RECENT_CHANGES: objects.ObjectDetail['recentChanges'] = [];
 const EMPTY_RELATIONSHIPS: objects.ObjectDetail['relationships'] = [];
@@ -189,6 +191,9 @@ export function BoardCardDetail({
         nextStepDraft={currentDraftState.nextStepDraft}
         filterParams={filterParams}
       />
+      {item.importSource && (
+        <ImportSourceControl source={item.importSource} references={item.importReferences ?? []} />
+      )}
       <BoardCommandFields
         item={item}
         lanes={lanes}
@@ -338,7 +343,9 @@ function BoardCommandFields({
       <FieldSelect
         label="Lane"
         value={item.laneId ?? ''}
-        disabled={disabled}
+        disabled={
+          disabled || (item.importSource?.field === 'lane' && item.importSource.state === 'active')
+        }
         onChange={(value) => {
           onPatch({ laneId: value || null });
         }}
@@ -484,7 +491,7 @@ function BoardNotesSection({
   onEdit: () => void;
   onSave: () => void;
 }) {
-  const timezone = useWorkspaceTimezone();
+  const region = useRegionalFormat();
   return (
     <section className="border-b border-border p-4">
       <div className="mb-2 flex items-center justify-between gap-3">
@@ -516,7 +523,7 @@ function BoardNotesSection({
             item.notes ? 'text-fg-muted' : 'text-fg-dim',
           )}
         >
-          {item.notes ? displayText(item.notes, { timezone }) : 'No notes yet.'}
+          {item.notes ? displayText(item.notes, region) : 'No notes yet.'}
         </p>
       )}
     </section>
@@ -578,6 +585,7 @@ function BoardEvidence({
   lanes: boards.BoardLaneRow[];
   members: BoardMemberOption[];
 }) {
+  const region = useRegionalFormat();
   const timezone = useWorkspaceTimezone();
   return (
     <section className="p-4">
@@ -591,11 +599,14 @@ function BoardEvidence({
               <li key={change.id} className="rounded-sm border border-border bg-surface p-3">
                 <p className="text-xs font-medium text-fg">
                   {fieldLabel(change.field)} ·{' '}
-                  {formatProvenanceChangeValue(change, lanes, members, timezone)}
+                  {formatProvenanceChangeValue(change, lanes, members, {
+                    timezone,
+                    locale: region.locale,
+                  })}
                 </p>
                 {change.note ? (
                   <p className="mt-1 line-clamp-2 text-xs text-fg-muted">
-                    {displayText(change.note, { timezone })}
+                    {displayText(change.note, region)}
                   </p>
                 ) : null}
                 <div className="mt-2 space-y-1">
@@ -605,8 +616,8 @@ function BoardEvidence({
                       href={`/app/timeline?event=${source.rawEventId}#ev-${source.rawEventId}`}
                       className="block text-xs text-fg-muted underline-offset-2 hover:text-fg hover:underline"
                     >
-                      {displayText(source.source, { timezone })} ·{' '}
-                      {formatDisplayDateTime(source.occurredAt, { timezone })}
+                      {displayText(source.source, region)} ·{' '}
+                      {formatDisplayDateTime(source.occurredAt, region)}
                     </Link>
                   ))}
                 </div>
@@ -628,6 +639,7 @@ function BoardActivity({
   lanes: boards.BoardLaneRow[];
   members: BoardMemberOption[];
 }) {
+  const region = useRegionalFormat();
   const timezone = useWorkspaceTimezone();
   return (
     <section className="border-t border-border p-4">
@@ -645,15 +657,21 @@ function BoardActivity({
                 </span>
               </div>
               <p className="mt-1 text-fg-muted">
-                {formatChangeValue(change.field, change.previousValue, lanes, members, timezone)}
+                {formatChangeValue(change.field, change.previousValue, lanes, members, {
+                  timezone,
+                  locale: region.locale,
+                })}
                 <span className="px-1 text-fg-dim">→</span>
-                {formatChangeValue(change.field, change.newValue, lanes, members, timezone)}
+                {formatChangeValue(change.field, change.newValue, lanes, members, {
+                  timezone,
+                  locale: region.locale,
+                })}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-fg-dim">
-                <span>{formatDisplayDateTime(change.changedAt, { timezone })}</span>
+                <span>{formatDisplayDateTime(change.changedAt, region)}</span>
               </div>
               {change.note ? (
-                <p className="mt-2 text-fg">{displayText(change.note, { timezone })}</p>
+                <p className="mt-2 text-fg">{displayText(change.note, region)}</p>
               ) : null}
               {change.field === 'customFields' ||
               change.field === '__add__' ||
@@ -877,16 +895,8 @@ function boardItemPatchLabel(patch: BoardItemOptimisticPatch): string {
   return 'card';
 }
 
-function capitalizeLabel(value: string): string {
-  return value.slice(0, 1).toUpperCase() + value.slice(1);
-}
-
 function dateInputValue(value: Date, timezone: string): string {
   return presentDueDate(value, { timezone }).dateKey ?? '';
-}
-
-function dateLabel(value: Date, timezone: string): string {
-  return formatDisplayDate(value, { timezone });
 }
 
 function fieldLabel(field: boards.BoardItemField): string {
@@ -919,7 +929,7 @@ function formatChangeValue(
   value: unknown,
   lanes: boards.BoardLaneRow[],
   members: BoardMemberOption[],
-  timezone: string,
+  dueRegion: RegionalFormat,
 ): string {
   if (field === '__add__' || field === '__remove__') {
     if (value === null || value === undefined || value === '') return 'Not on board';
@@ -938,8 +948,7 @@ function formatChangeValue(
     return displayText(members.find((member) => member.id === value)?.label ?? 'Assigned');
   }
   if (field === 'dueAt' && typeof value === 'string') {
-    const date = new Date(value);
-    return Number.isFinite(date.getTime()) ? dateLabel(date, timezone) : displayText(value);
+    return presentDueDate(value, dueRegion).dateLabel ?? value;
   }
   if (field === 'priority' && typeof value === 'number') return `P${value}`;
   if (typeof value === 'string') return displayText(value);
@@ -964,7 +973,7 @@ function formatProvenanceChangeValue(
   change: boards.BoardItemChangeRow,
   lanes: boards.BoardLaneRow[],
   members: BoardMemberOption[],
-  timezone: string,
+  dueRegion: RegionalFormat,
 ): string {
   if (change.field === '__add__' || change.field === '__remove__') {
     const value = change.field === '__remove__' ? change.previousValue : change.newValue;
@@ -979,5 +988,5 @@ function formatProvenanceChangeValue(
       ? displayText(lanes.find((lane) => lane.id === laneId)?.name ?? 'Board membership')
       : 'Board membership';
   }
-  return formatChangeValue(change.field, change.newValue, lanes, members, timezone);
+  return formatChangeValue(change.field, change.newValue, lanes, members, dueRegion);
 }

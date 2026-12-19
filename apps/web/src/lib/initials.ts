@@ -1,11 +1,7 @@
 /**
  * Compute up-to-two-letter initials for an avatar monogram.
  *
- * Single source of truth for [team-switcher.tsx](../components/team-switcher.tsx)
- * and [timeline-list.tsx](../components/timeline-list.tsx) so the two surfaces
- * can't drift on edge cases.
- *
- * Handles three real-world inputs we render avatars for:
+ * Handles the inputs we render avatars for:
  *   1. Plain names: "Taylor Bennett" → "TB"
  *   2. Single-word names: "System" / "Acme" → "S" / "A"
  *   3. Email-tagged labels: "Taylor <taylor@example.com>" → "T" (the address suffix is

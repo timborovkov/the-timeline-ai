@@ -5,28 +5,23 @@ import {
   retryTeamLifecycle,
   recordTeamDeletionFollowup,
 } from '@timeline/shared/team-lifecycle';
-import { withTeam } from '@timeline/shared/team-scope';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { resolveScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { requireAdmin } from '@/lib/platform-admin';
 import { runSentryServerAction } from '@/lib/sentry-action';
 
 export async function requestTeamDeletionAction(data: FormData) {
   return runSentryServerAction('team_deletion_request', async () => {
-    const session = await auth();
-    if (!session?.user.id) throw new Error('Sign in required');
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) throw new Error('No active team');
+    const got = await resolveScope();
+    if (!got.ok)
+      throw new Error(got.reason === 'signed_out' ? 'Sign in required' : 'No active team');
     const teamId = z.uuid().parse(data.get('teamId'));
-    if (teamId !== active.teamId) throw new Error('Team changed; reload settings');
+    if (teamId !== got.teamId) throw new Error('Team changed; reload settings');
     if (data.get('confirmed') !== 'yes') throw new Error('Confirm the loss of access');
-    await withTeam(db, teamId, session.user.id).lifecycle.requestDeletion(
-      z.string().parse(data.get('confirmation')),
-    );
+    await got.scope.lifecycle.requestDeletion(z.string().parse(data.get('confirmation')));
     redirect('/team-deletion-requested');
   });
 }

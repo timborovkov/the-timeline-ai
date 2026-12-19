@@ -444,6 +444,17 @@ it('adopts a pending legacy job after populated migration without changing snaps
       'utf8',
     ),
   );
+  // Replay the later migrations' changes to the rebuilt tables so the schema matches production.
+  const rebuiltTable = /\b(websites|website_runs|website_pages|website_notifications)\b/;
+  for (const migration of ['0104_team_lifecycle.sql', '0136_event_driven_imports.sql']) {
+    const statements = readFileSync(
+      new URL(`../../../db/drizzle/${migration}`, import.meta.url),
+      'utf8',
+    )
+      .split(/;\s*\n/)
+      .filter((statement) => rebuiltTable.test(statement));
+    await pg.exec(statements.map((statement) => `${statement};`).join('\n'));
+  }
   const [source] = await db.select().from(websites).where(eq(websites.teamId, TEAM));
   expect(must(source).schedule.frequency).toBe('manual');
   const scope = withTeam(db, TEAM, MEMBER).websites;

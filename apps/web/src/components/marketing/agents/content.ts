@@ -1,74 +1,74 @@
-import { TIMELINE_HOSTED_MCP_TOOLS_LIST } from '@/lib/agent-install-content';
-
 export const AGENTS_HUB = {
   route: '/agents',
-  kicker: 'Agents',
-  title: 'Agents are teammates.',
-  summary: 'Give agents the team’s cited context and a way to contribute their own notes.',
-  seoTitle: 'Agents are teammates',
+  kicker: 'AI agents',
+  title: 'Stop making every agent reconstruct the work.',
+  summary:
+    'Your team’s decisions, progress and history become the starting point for the next task. A connected agent retrieves that memory and, when asked, adds an attributed handoff.',
+  seoTitle: 'Shared work memory for your AI agents',
   seoDescription:
-    'Agents read cited team context and write updates back into The Timeline. They get decisions, owners and history without a standup or a re-brief, and they add notes through remember, email or a webhook.',
+    'Connect agents to shared memory from internal discussions, documents and tool activity. Retrieve decisions and history with sources, then add an authorized handoff.',
   llmsSummary:
-    'Agents are teammates who read the cited work record and write updates into it. They get decisions, owners and history with citations, without a standup or a re-brief, and they read what people and other agents did. Write paths: timeline.remember, ingest email, authenticated ingest webhooks. Read path: hosted MCP tools timeline.search, timeline.get, timeline.subject, timeline.ask, timeline.remember. One copyable setup command for Claude, ChatGPT, Cursor, Grok, OpenClaw and Hermes.',
-  reportIn: {
-    index: '01',
-    label: 'Read and write',
-    title: 'Agents read the context, and they write updates.',
-    body: 'An agent’s note becomes cited evidence. It does not change canonical records. Notes count toward the accepted-sources meter.',
-    paths: [
+    'Timeline maintains shared work memory from selected internal activity: connected records, history and background summaries. External agents retrieve permitted context over MCP and can add attributed notes through timeline.remember, ingest email or authenticated ingest webhooks. Reporting is on request or under an established scoped agreement; automatic context injection is not implied. One setup command supports compatible clients including Claude, ChatGPT, Grok Build, Grok Bot, OpenClaw and Hermes.',
+  why: {
+    title: 'Why not just connect Claude to your tools?',
+    lead: 'You can, and it will answer.',
+    points: [
       {
-        name: 'timeline.remember',
-        body: 'Stores a cited note. OAuth capture is a separate consent checkbox, on by default, so remember works; uncheck it for a read-only grant.',
+        title: 'Reading a source is the easy part',
+        body: 'A connected agent still has to find the right places, read the discussions and work out which decision holds before it starts the task. That takes time, tool calls and model context.',
       },
       {
-        name: 'Ingest email',
-        body: 'Forward, CC or BCC mail to the team inbound address. The sending address must be a team member or an allowed sender.',
+        title: 'Timeline keeps the memory as work happens',
+        body: 'Selected activity becomes connected records, history and sources that the next session can reuse. Background summaries can be pending or stale, so the sources stay one step away.',
       },
       {
-        name: 'Ingest webhook',
-        body: 'Authenticated POST /api/webhooks/ingest accepts a tli_ bearer key or a one-time URL.',
+        title: 'Keep the connectors you have',
+        body: 'Your agent reaches Timeline over MCP, next to its other tools. MCP access alone does not put context into every session; the agent retrieves it for the task.',
       },
     ],
+  },
+  proof: {
+    title: 'Start from the decision and its history.',
+    body: [
+      'Timeline keeps projects, tasks and decisions connected to their history and sources. Your agent retrieves what matters to its task, then opens the evidence behind it.',
+      'Here, Claude recovers why the team is keeping the old importer and who owns the remaining validation.',
+    ],
+  },
+  reportIn: {
+    title: 'Leave what the next person needs to continue.',
+    body: 'An agent’s note becomes attributed evidence. It does not directly change a task, project or decision. A later answer can cite what the agent reported.',
+    when: 'Notes are saved on request, or under an established, scoped reporting agreement.',
   },
   example: {
     label: 'Example',
-    title: 'A progress note from Grok Bot.',
-    body: 'Send a progress note through one of the write paths above. It joins the work record as cited evidence.',
+    title: 'An agent leaves the remaining check visible.',
+    body: 'Ask an authorized agent to record what changed, what it checked and what remains open. The note adds attributed evidence to the shared memory.',
     boundary:
-      'This illustrates those write paths. It is not a dedicated Grok Bot product or a separate Timeline feature.',
+      'Illustrative progress note. It records the agent’s observation; the validation result still needs its own evidence.',
+    rows: [
+      { state: 'claim', label: 'New evidence', value: 'Agent note: smoke check passed' },
+      { state: 'open', label: 'Still open', value: 'Priya’s backfill validation' },
+      {
+        state: 'accepted',
+        label: 'Unchanged',
+        value: 'Keep the old importer until validation passes',
+      },
+    ],
   },
   readOut: {
-    index: '02',
-    label: 'Read out',
-    title: 'Agents read the same cited record.',
-    body: 'Sign in, choose a team, and approve scopes in the browser. Static team keys (tla_) are a manual fallback and see team-visible data only.',
-    endpoint: 'https://thetimeline.cc/api/mcp/server',
-    toolsIntro: `The hosted server advertises seven tools: ${TIMELINE_HOSTED_MCP_TOOLS_LIST}.`,
-    facts: [
-      'timeline.ask needs a separate owner or admin agent:ask scope.',
-      'The Timeline skill lives in plugins/timeline and is bundled for Codex and Claude Code.',
-    ],
+    title: 'Connect to the memory your team has captured.',
   },
   setupPrerequisite: {
     title: 'Account and team first',
-    body: 'Paste the command into a compatible agent, sign in or create an account, choose your team and approve access. New accounts get their first team automatically.',
-    distinction:
-      'Connecting an external agent does not import chat or email history and does not add third-party tools to The Timeline Agent. For those tools, use',
-    mcpHref: '/integrations/mcp' as const,
-    mcpLabel: 'Connect MCP tools for live lookups',
+    body: 'Paste the command into a compatible agent, sign in or create an account, name your team on Welcome if you are new, then choose your team and approve access. Invite-only accounts join an existing team with no separate workspace.',
   },
+  setupSteps: ['Paste the command', 'Sign in and choose your team', 'Approve access'],
   installGuide: {
     href: '/help/agents',
     label: 'Full agent install guide',
   },
   cta: {
-    title: 'Start free. Agents read the record and write back.',
-    body: 'Create your workspace, then connect your agent.',
-  },
-  screenshot: {
-    file: '19-agent-tools-dark.png',
-    alt: 'Connections Agent tools showing the Timeline MCP endpoint other agents use to read this team.',
-    caption:
-      'Connect external agents through the Timeline MCP endpoint. The separate Agent MCP servers section adds live tools to The Timeline Agent.',
+    title: 'Try a decision your agent would otherwise investigate.',
+    body: 'Capture one relevant internal source, connect your agent, then retrieve the decision and check its evidence.',
   },
 } as const;

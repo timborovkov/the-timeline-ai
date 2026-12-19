@@ -1,6 +1,7 @@
 /** Operator-only local reset. Stop the development web server before --confirm. */
 import { getDb, closeDb } from '@timeline/db';
-import { queue, suggestions, llm, qdrant, withTeam } from '@timeline/shared';
+import { queue, suggestions, qdrant, withTeam } from '@timeline/shared';
+import { NIL_UUID } from '@timeline/shared/identifiers';
 import { closeAllRedisConnections } from '@timeline/shared/redis';
 import { Queue } from 'bullmq';
 
@@ -8,7 +9,7 @@ export async function removeQueuedDevelopmentJobs(
   q: Queue<{ teamId?: string }>,
   teamId: string,
 ): Promise<void> {
-  const client = queue.getRedisConnection();
+  const client = queue.getQueueRedisConnection();
   const pausedIds = await client.lrange(q.toKey('paused'), 0, -1);
   const jobs = [
     ...(await q.getJobs(['wait', 'delayed', 'failed', 'prioritized', 'waiting-children'], 0, -1)),
@@ -27,7 +28,7 @@ async function main() {
   const args = process.argv.slice(2);
   const teamId = args.find((arg) => arg.startsWith('--team='))?.slice(7);
   if (!teamId || !/^[a-f0-9-]{36}$/i.test(teamId)) throw new Error('Supply --team=<uuid>');
-  const scope = withTeam(getDb(), teamId, '00000000-0000-0000-0000-000000000000', {
+  const scope = withTeam(getDb(), teamId, NIL_UUID, {
     skipMembershipCheck: true,
   });
   let inventory = await scope.engineMaintenance.resetInventory();
@@ -47,10 +48,10 @@ async function main() {
   if (!args.includes('--offline'))
     throw new Error('--offline confirms development web/ingest writers are stopped');
   const queues = Object.values(queue.QUEUE_NAMES).map(
-    (name) => new Queue<{ teamId?: string }>(name, { connection: queue.getRedisConnection() }),
+    (name) => new Queue<{ teamId?: string }>(name, { connection: queue.getQueueRedisConnection() }),
   );
   const paused: Queue[] = [];
-  const redis = queue.getRedisConnection();
+  const redis = queue.getQueueRedisConnection();
   const resetToken = crypto.randomUUID();
   const resetLock = 'timeline:development-object-reset';
   if (!(await redis.set(resetLock, resetToken, 'PX', 60_000, 'NX')))
@@ -101,7 +102,6 @@ async function main() {
       inventory = await scope.engineMaintenance.resetInventory();
       // Remove queued team jobs that carry stale object IDs before deleting their targets.
       for (const q of queues) await removeQueuedDevelopmentJobs(q, teamId);
-      const vectors = qdrant.getQdrantClient();
       for (const [kind, rows] of [
         ['object', inventory.objects],
         ['entity', inventory.objects],
@@ -109,23 +109,12 @@ async function main() {
         ['object_note', inventory.notes],
         ['object_change', inventory.changes],
       ] as const) {
-        for (const row of rows)
-          for (const model of new Set([
-            llm.TIMELINE_MODELS.embedding.id,
-            'openai/text-embedding-3-small',
-          ])) {
-            if (lockState.lost) throw new Error('Development reset lock lost');
-            await vectors.deletePointsForSource({
-              teamId,
-              scope: kind,
-              sourceId: row.id,
-              model,
-              verifyDeleted: true,
-            });
-            await vectors.deletePoints([qdrant.buildPointId(kind, row.id, model)], {
-              verifyDeleted: true,
-            });
-          }
+        for (const row of rows) {
+          if (lockState.lost) throw new Error('Development reset lock lost');
+          await qdrant.deleteSourcePoints(teamId, [{ scope: kind, sourceId: row.id }], {
+            verifyDeleted: true,
+          });
+        }
       }
       if (lockState.lost) throw new Error('Development reset lock lost');
       await scope.engineMaintenance.resetDerivedState(run.id);

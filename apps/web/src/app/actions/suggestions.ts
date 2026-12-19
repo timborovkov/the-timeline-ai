@@ -1,19 +1,21 @@
 'use server';
 
 import { bucketAnalyticsCount } from '@timeline/shared/analytics';
+import { enqueueSuggestionJob } from '@timeline/shared/queue';
+import { suggestionRejectionReason } from '@timeline/shared/suggestions/rejection';
 import { taskCategorySchema } from '@timeline/shared/task-categories/types';
 import { z } from 'zod';
-
-import type { SuggestionActionState } from '@/lib/suggestion-action-result';
 
 import { resolveScope, uuidSchema } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
 import { publicActionError } from '@/lib/public-error';
 import { refreshMutation } from '@/lib/refresh-mutation';
 import { runSentryServerAction } from '@/lib/sentry-action';
+import type { SuggestionActionState } from '@/lib/suggestion-action-result';
 
 const EXPECTED_SUGGESTION_APPLY_FAILURE_CODE = 'TIMELINE_EXPECTED_SUGGESTION_APPLY_FAILURE';
 const MAX_VISIBLE_ACCEPT_ITEMS = 500;
+const ACCEPT_BUNDLE_CONCURRENCY = 4;
 const MAX_VISIBLE_REJECT_ITEMS = 500;
 
 function trackApprovalDecision(
@@ -85,14 +87,91 @@ export async function acceptSuggestionItemAction(input: unknown): Promise<Sugges
   });
 }
 
-export async function rejectSuggestionItemAction(input: unknown): Promise<SuggestionActionState> {
-  return runSentryServerAction('reject_suggestion_item', async () => {
+export async function setRecordMaintenancePolicyAction(
+  input: unknown,
+): Promise<SuggestionActionState> {
+  return runSentryServerAction('set_record_maintenance_policy', async () => {
+    const parsed = z
+      .object({
+        reviewManualValues: z.boolean(),
+        approveRemovals: z.boolean(),
+        approveMerges: z.boolean(),
+      })
+      .safeParse(input);
+    if (!parsed.success) return { error: 'Invalid record maintenance settings' };
+    const r = await resolveScope();
+    if (!r.ok) return { error: r.error };
+    try {
+      const policy = await r.scope.suggestions.setRecordMaintenancePolicy(parsed.data);
+      try {
+        await enqueueSuggestionJob(
+          { scope: 'record_maintenance', teamId: r.teamId },
+          { jobIdSuffix: policy.revision },
+        );
+      } catch (err) {
+        return {
+          error: publicActionError(err, {
+            operation: 'enqueue_record_maintenance',
+            fallback:
+              'Settings saved. Timeline could not schedule a check for pending approvals. Save again to retry.',
+          }),
+        };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        error: publicActionError(err, {
+          operation: 'set_record_maintenance_policy',
+          fallback: 'Could not update record maintenance settings.',
+        }),
+      };
+    }
+  });
+}
+
+export async function undoAutomaticTaskUpdateAction(
+  input: unknown,
+): Promise<SuggestionActionState> {
+  return runSentryServerAction('undo_automatic_task_update', async () => {
     const parsed = z.object({ itemId: uuidSchema }).safeParse(input);
     if (!parsed.success) return { error: 'Invalid suggestion item id' };
     const r = await resolveScope();
     if (!r.ok) return { error: r.error };
     try {
-      const ok = await r.scope.suggestions.rejectSuggestionItem(parsed.data.itemId);
+      if (!(await r.scope.suggestions.undoAutomaticTaskUpdate(parsed.data.itemId))) {
+        return { error: 'This change is no longer available to undo.' };
+      }
+      refreshMutation({ kind: 'suggestions-changed' }, 'revalidate_suggestion_surfaces');
+      return { ok: true };
+    } catch (err) {
+      const message = 'A task field changed again. Open the task to edit its current values.';
+      return {
+        error:
+          errorMessage(err, '') === message
+            ? message
+            : publicActionError(err, {
+                operation: 'undo_automatic_task_update',
+                fallback: 'Could not undo this change.',
+              }),
+      };
+    }
+  });
+}
+
+export async function rejectSuggestionItemAction(input: unknown): Promise<SuggestionActionState> {
+  return runSentryServerAction('reject_suggestion_item', async () => {
+    const parsed = z
+      .object({ itemId: uuidSchema, reason: suggestionRejectionReason.optional() })
+      .safeParse(input);
+    if (!parsed.success) return { error: 'Invalid suggestion item id' };
+    const r = await resolveScope();
+    if (!r.ok) return { error: r.error };
+    try {
+      const { itemId, reason } = parsed.data;
+      const ok = await r.scope.suggestions.rejectSuggestionItem(
+        itemId,
+        ...(reason ? ([reason] as const) : []),
+      );
       if (!ok) return { error: 'Suggestion item no longer pending' };
       trackApprovalDecision(r, 'rejected', 1);
       refreshMutation({ kind: 'suggestions-changed' }, 'revalidate_suggestion_surfaces');
@@ -186,6 +265,7 @@ export async function rejectVisibleSuggestionsAction(
   return runSentryServerAction('reject_visible_suggestions', async () => {
     const parsed = z
       .object({
+        reason: suggestionRejectionReason.optional(),
         suggestions: z
           .array(
             z.object({
@@ -213,10 +293,15 @@ export async function rejectVisibleSuggestionsAction(
       await itemIds.reduce<Promise<void>>(
         (previousResults, itemId) =>
           previousResults.then((settledResults) =>
-            r.scope.suggestions.rejectSuggestionItem(itemId).then((result) => {
-              results.push(result);
-              return settledResults;
-            }),
+            r.scope.suggestions
+              .rejectSuggestionItem(
+                itemId,
+                ...(parsed.data.reason ? ([parsed.data.reason] as const) : []),
+              )
+              .then((result) => {
+                results.push(result);
+                return settledResults;
+              }),
           ),
         Promise.resolve(),
       );
@@ -300,22 +385,42 @@ export async function acceptVisibleSuggestionsAction(
     const r = await resolveScope();
     if (!r.ok) return { error: r.error };
     try {
-      const results = await parsed.data.suggestions.reduce<
-        Promise<{ accepted: number; failed: number; failedItemIds?: string[] }[]>
-      >(
-        (previousResults, suggestion) =>
-          previousResults.then((settledResults) =>
-            r.scope.suggestions
-              .acceptSelected(suggestion)
-              .then((result) => [...settledResults, result]),
-          ),
-        Promise.resolve([]),
-      );
-      const failed = results.reduce((sum, result) => sum + result.failed, 0);
-      const failedItemIds = [...new Set(results.flatMap((result) => result.failedItemIds ?? []))];
+      const groups = new Map<string, Set<string>>();
+      for (const { suggestionId, itemIds } of parsed.data.suggestions) {
+        const ids = groups.get(suggestionId) ?? new Set<string>();
+        for (const id of itemIds) ids.add(id);
+        groups.set(suggestionId, ids);
+      }
+      const bundles = Array.from(groups, ([suggestionId, ids]) => ({
+        suggestionId,
+        itemIds: [...ids],
+      }));
+      let accepted = 0;
+      let failed = 0;
+      const failedItemIds: string[] = [];
+      for (let i = 0; i < bundles.length; i += ACCEPT_BUNDLE_CONCURRENCY) {
+        const batch = bundles.slice(i, i + ACCEPT_BUNDLE_CONCURRENCY);
+        const results = await Promise.all(
+          batch.map(async (bundle) => {
+            try {
+              return await r.scope.suggestions.acceptSelected(bundle);
+            } catch (err) {
+              publicActionError(err, {
+                operation: 'accept_visible_suggestion_bundle',
+                fallback: 'Failed to accept proposal bundle.',
+              });
+              return { accepted: 0, failed: bundle.itemIds.length, failedItemIds: bundle.itemIds };
+            }
+          }),
+        );
+        for (const result of results) {
+          accepted += result.accepted;
+          failed += result.failed;
+          failedItemIds.push(...result.failedItemIds);
+        }
+      }
       refreshMutation({ kind: 'suggestions-changed' }, 'revalidate_suggestion_surfaces');
       if (failed === 0) {
-        const accepted = results.reduce((sum, result) => sum + result.accepted, 0);
         trackApprovalDecision(r, 'accepted', accepted, true);
       }
       return failed > 0

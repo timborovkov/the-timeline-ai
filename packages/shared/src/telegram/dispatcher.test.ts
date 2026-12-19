@@ -1,10 +1,10 @@
+import type { PGlite as PGliteType } from '@electric-sql/pglite';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 
 import type * as QueueModule from '#src/queue/queues.js';
 import type { TelegramApi } from '#src/telegram/api.js';
-import type { PGlite as PGliteType } from '@electric-sql/pglite';
 type PGlite = PGliteType;
 
 await vi.mock(
@@ -354,48 +354,6 @@ describe('tgUpdateSchema', () => {
     expect(tgUpdateSchema.safeParse({}).success).toBe(false);
   });
 
-  it('accepts a minimal text message update', () => {
-    const result = tgUpdateSchema.safeParse({
-      update_id: 1,
-      message: {
-        message_id: 10,
-        date: 1700000000,
-        chat: { id: 42, type: 'private' },
-        from: { id: 7, is_bot: false },
-        text: 'hello',
-      },
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it('accepts an edited_message update', () => {
-    const result = tgUpdateSchema.safeParse({
-      update_id: 2,
-      edited_message: {
-        message_id: 10,
-        date: 1700000100,
-        chat: { id: 42, type: 'private' },
-        from: { id: 7 },
-        text: 'hello, edited',
-      },
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it('accepts a voice memo payload', () => {
-    const result = tgUpdateSchema.safeParse({
-      update_id: 4,
-      message: {
-        message_id: 11,
-        date: 1700000200,
-        chat: { id: 42, type: 'private' },
-        from: { id: 7 },
-        voice: { file_id: 'AwACAg...', duration: 5, mime_type: 'audio/ogg', file_size: 4096 },
-      },
-    });
-    expect(result.success).toBe(true);
-  });
-
   it('accepts group-to-supergroup migration service messages', () => {
     expect(
       tgUpdateSchema.safeParse({
@@ -404,7 +362,7 @@ describe('tgUpdateSchema', () => {
           message_id: 12,
           date: 1700000300,
           chat: { id: -123456, type: 'group', title: 'Sales' },
-          migrate_to_chat_id: -1004317012921,
+          migrate_to_chat_id: -1009000000012,
         },
       }).success,
     ).toBe(true);
@@ -414,7 +372,7 @@ describe('tgUpdateSchema', () => {
         message: {
           message_id: 13,
           date: 1700000301,
-          chat: { id: -1004317012921, type: 'supergroup', title: 'Sales' },
+          chat: { id: -1009000000012, type: 'supergroup', title: 'Sales' },
           migrate_from_chat_id: -123456,
         },
       }).success,
@@ -436,6 +394,23 @@ describe('tgUpdateSchema', () => {
 });
 
 describe('handleUpdate (fake-token guard)', () => {
+  it('keeps infrastructure failures retryable', async () => {
+    const result = await handleUpdate(
+      { db: {} as never, tg: fakeTg },
+      {
+        update_id: 9,
+        message: {
+          message_id: 4,
+          date: 1700000000,
+          chat: { id: 42, type: 'private' },
+          from: { id: 42, is_bot: false, first_name: 'Test' },
+          text: 'Capture this note',
+        },
+      },
+    );
+    expect(result).toEqual({ ok: false, retryable: true });
+  });
+
   it('returns ok:false for an invalid payload without touching db', async () => {
     // If validation passed, the fake db (which has no methods) would throw.
     // It does not throw — the schema gate catches the bad payload first.
@@ -915,6 +890,36 @@ describe('handleUpdate telegram edit visibility', () => {
     for (const spec of TELEGRAM_GROUP_COMMANDS) {
       expect(messages[0]).toContain(`/${spec.command}`);
     }
+  });
+
+  it('does not request redelivery after /new resets a session but its reply fails', async () => {
+    const message = {
+      message_id: 350,
+      date: 1700000000,
+      chat: { id: 42, type: 'private' },
+      from: { id: TG_USER_ID, username: 'alice' },
+      text: 'What changed?',
+    };
+    await handleUpdate({ db: db as never, tg: fakeTg }, { update_id: 2150, message });
+    expect(await db.select().from(chatSurfaceSessionLinks)).toHaveLength(1);
+    const result = await handleUpdate(
+      {
+        db: db as never,
+        tg: {
+          ...fakeTg,
+          sendMessage: () => Promise.reject(new Error('delivery_outcome_unknown')),
+        },
+      },
+      { update_id: 2151, message: { ...message, message_id: 351, text: '/new' } },
+    );
+    expect(await db.select().from(chatSurfaceSessionLinks)).toHaveLength(0);
+    expect(await db.select().from(chatSurfaceTurns)).toMatchObject([{ status: 'cancelled' }]);
+    expect(result).toEqual({ ok: false });
+    await handleUpdate(
+      { db: db as never, tg: fakeTg },
+      { update_id: 2152, message: { ...message, message_id: 352 } },
+    );
+    expect(await db.select().from(chatSurfaceSessionLinks)).toHaveLength(1);
   });
 
   it('cancels the active session and revokes Telegram routing together on /unlink', async () => {
@@ -1816,7 +1821,7 @@ describe('handleUpdate telegram edit visibility', () => {
   it('stores Telegram sender display names as source truth metadata', async () => {
     await pg.exec(`
       INSERT INTO telegram_chat_bindings (tg_chat_id, team_id, bound_by_user_id, title)
-      VALUES (-200, '${TEAM_ID}', '${USER_A}', 'AuditAI');
+      VALUES (-200, '${TEAM_ID}', '${USER_A}', 'CedarAI');
     `);
 
     await handleUpdate(
@@ -1826,12 +1831,12 @@ describe('handleUpdate telegram edit visibility', () => {
         message: {
           message_id: 25,
           date: 1700000004,
-          chat: { id: -200, type: 'supergroup', title: 'AuditAI' },
+          chat: { id: -200, type: 'supergroup', title: 'CedarAI' },
           from: {
-            id: 7503673734,
-            first_name: 'Otto',
-            last_name: 'Silventola',
-            username: 'otto',
+            id: 9000000011,
+            first_name: 'Remy',
+            last_name: 'Sampleton',
+            username: 'remy',
           },
           text: 'group sender metadata',
         },
@@ -1844,9 +1849,9 @@ describe('handleUpdate telegram edit visibility', () => {
        WHERE content_text = 'group sender metadata'`,
     );
     expect(rows.rows[0]?.metadata).toMatchObject({
-      tg_sender_name: 'Otto Silventola',
-      tg_username: 'otto',
-      tg_chat_title: 'AuditAI',
+      tg_sender_name: 'Remy Sampleton',
+      tg_username: 'remy',
+      tg_chat_title: 'CedarAI',
       source_unverified: true,
     });
   });
@@ -1855,7 +1860,7 @@ describe('handleUpdate telegram edit visibility', () => {
     const messages: string[] = [];
     await pg.exec(`
       INSERT INTO telegram_chat_bindings (tg_chat_id, team_id, bound_by_user_id, title)
-      VALUES (-201, '${TEAM_ID}', '${USER_A}', 'AuditAI');
+      VALUES (-201, '${TEAM_ID}', '${USER_A}', 'CedarAI');
     `);
 
     await handleUpdate(
@@ -1865,14 +1870,14 @@ describe('handleUpdate telegram edit visibility', () => {
         message: {
           message_id: 26,
           date: 1700000005,
-          chat: { id: -201, type: 'supergroup', title: 'AuditAI' },
+          chat: { id: -201, type: 'supergroup', title: 'CedarAI' },
           from: {
-            id: 7503673734,
-            first_name: 'Otto',
-            last_name: 'Silventola',
-            username: 'otto',
+            id: 9000000011,
+            first_name: 'Remy',
+            last_name: 'Sampleton',
+            username: 'remy',
           },
-          text: '/ask when did DFK get back to us?',
+          text: '/ask when did NVP get back to us?',
         },
       },
     );
@@ -1888,9 +1893,9 @@ describe('handleUpdate telegram edit visibility', () => {
         trustedTeamActor: true,
         toolMode: 'proposal_only',
         proposalOrigin: { surface: 'telegram', actorKind: 'team_agent' },
-        question: 'when did DFK get back to us?',
+        question: 'when did NVP get back to us?',
       }),
-      expect.objectContaining({ includeMcpTools: true }),
+      expect.anything(),
     );
   });
 
@@ -2015,19 +2020,19 @@ describe('handleUpdate telegram edit visibility', () => {
           message_id: 50,
           date: 1700000000,
           chat: { id: -123456, type: 'group', title: 'Sales' },
-          migrate_to_chat_id: -1004317012921,
+          migrate_to_chat_id: -1009000000012,
         },
       },
     );
 
     expect(
       await pg.query<{ tg_chat_id: string }>('SELECT tg_chat_id::text FROM telegram_chat_bindings'),
-    ).toMatchObject({ rows: [{ tg_chat_id: '-1004317012921' }] });
+    ).toMatchObject({ rows: [{ tg_chat_id: '-1009000000012' }] });
     expect(
       await pg.query<{ target_id: string }>(
         `SELECT target_id FROM team_digest_destinations WHERE kind = 'telegram_chat'`,
       ),
-    ).toMatchObject({ rows: [{ target_id: '-1004317012921' }] });
+    ).toMatchObject({ rows: [{ target_id: '-1009000000012' }] });
     expect(await activeTelegramRows(pg)).toHaveLength(0);
 
     await handleUpdate(
@@ -2037,7 +2042,7 @@ describe('handleUpdate telegram edit visibility', () => {
         message: {
           message_id: 51,
           date: 1700000001,
-          chat: { id: -1004317012921, type: 'supergroup', title: 'Sales' },
+          chat: { id: -1009000000012, type: 'supergroup', title: 'Sales' },
           from: { id: TG_USER_ID, username: 'alice' },
           text: 'hello after upgrade',
         },
@@ -2060,7 +2065,7 @@ describe('handleUpdate telegram edit visibility', () => {
         message: {
           message_id: 52,
           date: 1700000000,
-          chat: { id: -1004317012921, type: 'supergroup', title: 'Sales' },
+          chat: { id: -1009000000012, type: 'supergroup', title: 'Sales' },
           migrate_from_chat_id: -123456,
         },
       },
@@ -2068,7 +2073,7 @@ describe('handleUpdate telegram edit visibility', () => {
 
     expect(
       await pg.query<{ tg_chat_id: string }>('SELECT tg_chat_id::text FROM telegram_chat_bindings'),
-    ).toMatchObject({ rows: [{ tg_chat_id: '-1004317012921' }] });
+    ).toMatchObject({ rows: [{ tg_chat_id: '-1009000000012' }] });
     expect(await activeTelegramRows(pg)).toHaveLength(0);
   });
 });

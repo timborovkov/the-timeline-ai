@@ -5,7 +5,6 @@ import { afterEach, describe, it } from 'bun:test';
 import {
   isStaleServerActionError,
   recoverFromStaleServerAction,
-  reloadForStaleServerAction,
   resetStaleServerActionReloadGuardForTests,
 } from '@/lib/stale-server-action';
 // Test environment: happy-dom
@@ -58,15 +57,5 @@ describe('recoverFromStaleServerAction', () => {
 
     expect(recoverFromStaleServerAction(new Error('route failed'))).toBe(false);
     expect(reload).not.toHaveBeenCalled();
-  });
-});
-
-describe('reloadForStaleServerAction', () => {
-  it('reloads the page', () => {
-    const reload = vi.fn();
-    vi.stubGlobal('location', { reload: reload });
-
-    reloadForStaleServerAction();
-    expect(reload).toHaveBeenCalledOnce();
   });
 });

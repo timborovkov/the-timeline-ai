@@ -1,15 +1,19 @@
+import { queue } from '@timeline/shared';
+
 interface Consumer {
   close(): Promise<void>;
 }
 
-interface WorkerRegistration {
+export interface WorkerRegistration {
   name: string;
   start(): Consumer | null;
-  closeQueue(): Promise<void>;
   schedule?(): Promise<void>;
 }
 
-export async function startWorkerGroup(registrations: readonly WorkerRegistration[]) {
+export async function startWorkerGroup(
+  registrations: readonly WorkerRegistration[],
+  closeProducers: () => Promise<void> = queue.closeTimelineQueues,
+) {
   const started = registrations.map((registration) => ({
     ...registration,
     consumer: registration.start(),
@@ -21,7 +25,7 @@ export async function startWorkerGroup(registrations: readonly WorkerRegistratio
     async close(): Promise<void> {
       // Consumers may enqueue downstream jobs while draining, so producers close last.
       await Promise.all(started.flatMap(({ consumer }) => (consumer ? [consumer.close()] : [])));
-      for (const registration of started) await registration.closeQueue();
+      await closeProducers();
     },
   };
 }

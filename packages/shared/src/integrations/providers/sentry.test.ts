@@ -80,9 +80,55 @@ describe('sentryProvider', () => {
     const url = new URL(result.authorizeUrl);
     expect(url.origin + url.pathname).toBe('https://sentry.io/oauth/authorize/');
     expect(url.searchParams.get('client_id')).toBe('sentry-client');
-    expect(url.searchParams.get('scope')).toContain('event:read');
+    expect(url.searchParams.get('scope')).toBe('org:read project:read event:read');
     expect(url.searchParams.get('state')).toBe('signed-state');
   });
+
+  it.each([401, 403])('classifies API %s as requiring authorization recovery', async (status) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('private provider details', { status }))),
+    );
+    await expect(
+      sentryProvider.browseResources({} as never, { access_token: 'token' }),
+    ).rejects.toMatchObject({ message: 'sentry_authorization_unavailable' });
+  });
+
+  it.each([
+    '/projects/acme/web/issues/?cursor=old',
+    'https://sentry.io/api/0/projects/acme/web/issues/?cursor=old',
+  ])(
+    'restarts deprecated issue continuations without widening project access: %s',
+    async (next) => {
+      const requests: URL[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((input: string | URL | Request) => {
+          requests.push(new URL(requestUrl(input)));
+          return Promise.resolve(jsonResponse([]));
+        }),
+      );
+      const ctx = {
+        loadCursor: vi.fn().mockResolvedValue({
+          page: { surface: 'issues', next, latest: '2026-06-20T00:00:00.000Z' },
+        }),
+        saveCursor: vi.fn().mockResolvedValue(undefined),
+        writeEvents: vi.fn(),
+        persistTokens: vi.fn(),
+        recordAudit: vi.fn(),
+      };
+      await sentryProvider.incrementalSync({
+        integration: { id: 'integration-1' } as never,
+        tokens: { access_token: 'token' },
+        selections: [{ kind: 'sentry.project', externalId: 'acme/web' }],
+        ctx,
+      });
+      expect(requests[0]?.pathname).toBe('/api/0/organizations/acme/issues/');
+      expect(requests[0]?.searchParams.getAll('project')).toEqual(['web']);
+      expect(requests[0]?.searchParams.get('query')).toBe('');
+      expect(requests[0]?.searchParams.has('cursor')).toBe(false);
+    },
+  );
 
   it('lists organizations and projects as syncable resources', async () => {
     vi.stubGlobal(
@@ -106,6 +152,36 @@ describe('sentryProvider', () => {
       { externalId: 'acme', label: 'Acme (all projects)', kind: 'sentry.org' },
       { externalId: 'acme/web', label: 'acme/web', kind: 'sentry.project' },
     ]);
+  });
+
+  it('rejects a repeated pagination link instead of looping indefinitely', async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => {
+        calls++;
+        if (calls > 4) throw new Error('test request ceiling');
+        return Promise.resolve(
+          jsonResponse([], {
+            link: '<https://sentry.io/api/0/organizations/?cursor=repeat>; rel="next"; results="true"',
+          }),
+        );
+      }),
+    );
+    await expect(
+      sentryProvider.browseResources({} as never, { access_token: 'token' }),
+    ).rejects.toThrow('Sentry pagination cursor repeated');
+    expect(calls).toBe(2);
+  });
+
+  it('keeps provider response bodies out of connection errors', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('private customer detail', { status: 500 }))),
+    );
+    await expect(
+      sentryProvider.browseResources({} as never, { access_token: 'token' }),
+    ).rejects.toThrow('Sentry API request failed (500)');
   });
 
   it('refreshes expired Sentry tokens while listing syncable resources', async () => {
@@ -163,6 +239,8 @@ describe('sentryProvider', () => {
         (input) => {
           const url = requestUrl(input);
           if (url.includes('/issues/')) {
+            expect(new URL(url).pathname).toBe('/api/0/organizations/acme/issues/');
+            expect(new URL(url).searchParams.getAll('project')).toEqual(['web']);
             return Promise.resolve(
               jsonResponse([
                 {
@@ -345,7 +423,7 @@ describe('sentryProvider', () => {
                   },
                 ],
                 {
-                  link: '<https://sentry.io/api/0/projects/acme/web/issues/?cursor=page-2>; rel="next"; results="true"',
+                  link: '<https://sentry.io/api/0/organizations/acme/issues/?project=web&cursor=page-2>; rel="next"; results="true"',
                 },
               ),
             );

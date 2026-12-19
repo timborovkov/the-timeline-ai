@@ -10,7 +10,7 @@ const integration = process.env.ENGINE_INFRA_EVAL === '1' ? describe : describe.
 integration('development reset queue isolation', () => {
   it('removes paused and prioritized target jobs while preserving another team', async () => {
     const q = new Queue<{ teamId?: string }>(`engine-reset-eval-${crypto.randomUUID()}`, {
-      connection: queue.getRedisConnection(),
+      connection: queue.getQueueRedisConnection(),
     });
     try {
       const target = await q.add('target', { teamId: 'target' });

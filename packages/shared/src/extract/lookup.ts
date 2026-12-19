@@ -1,17 +1,17 @@
 import { type Db, entities } from '@timeline/db';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { normalizeExtractionModelOutput } from '#src/extract/model-output.js';
-import { chatStructured, type ChatDeps } from '#src/llm/chat.js';
-
+import { normalizeObjectName } from '#src/extract/noise.js';
 import type { EntityMention, ExtractedEntityType } from '#src/extract/schema.js';
+import { chatStructured, type ChatDeps } from '#src/llm/chat.js';
 
 /** A Drizzle transaction or Db — both expose the query surface we need. */
 type _TxArg = Parameters<Db['transaction']>[0] extends (tx: infer T) => unknown ? T : never;
 export type DbOrTx = Db | _TxArg;
 
-export interface LookupEntityInput {
+interface LookupEntityInput {
   teamId: string;
   name: string;
   type: ExtractedEntityType;
@@ -27,7 +27,7 @@ interface EntityRow {
   aliases: unknown;
 }
 
-export function aliasesArray(raw: unknown): string[] {
+function aliasesArray(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.filter((v): v is string => typeof v === 'string');
   return [];
 }
@@ -97,19 +97,45 @@ Pick the candidate that refers to the same real-world entity. Return its index, 
   return candidates[object.choice] ?? null;
 }
 
-/** Resolves existing same-type entities; canonical writes belong to approval workflows. */
-export async function findEntityMention(
+/**
+ * Matches the JS normalizeObjectName closely enough to pre-filter candidates in
+ * SQL. Its suffix boundaries are ASCII-only, like JavaScript `\b` without `u`.
+ */
+function normalizedNameSql(value: SQL): SQL {
+  return sql`regexp_replace(regexp_replace(lower(normalize(${value}, NFKC)), '(?<![A-Za-z0-9_])(inc|llc|ltd|oy|corp|corporation|company|co|gmbh|plc)(?![A-Za-z0-9_])', '', 'g'), '[^[:alnum:]]', '', 'g')`;
+}
+
+/** Mention types that say only “something named X”, so any matching object qualifies. */
+const GENERIC_MENTION_TYPES = new Set<ExtractedEntityType>(['topic', 'other']);
+
+/** Resolves existing entities by name, alias or legal-suffix-insensitive name; never writes. */
+async function findEntityMention(
   tx: DbOrTx,
   input: LookupEntityInput,
   llmDeps: ChatDeps = {},
 ): Promise<EntityRow | null> {
-  const lowerName = input.name.toLowerCase();
+  const names = [input.name, ...(input.aliases ?? [])].map((name) => name.trim()).filter(Boolean);
+  const lowerNames = [...new Set(names.map((name) => name.toLowerCase()))];
+  const normalizedNames = [
+    ...new Set(names.map((name) => normalizeObjectName(name)).filter((name) => name.length >= 2)),
+  ];
+  const nameList = (values: string[]) =>
+    sql.join(
+      values.map((value) => sql`${value}`),
+      sql`, `,
+    );
   // Case-insensitive alias match. Using @> with the raw-cased input would
   // miss "John" vs "john" mismatches and silently create duplicate entities.
-  // EXISTS-with-lower(jsonb_array_elements_text) sidesteps the GIN; the team
-  // btree index plus a hot working set make this acceptable.
-  const aliasMatch = sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(${entities.aliases}) a WHERE lower(a) = ${lowerName})`;
-  const lowerCanonical = sql`lower(${entities.canonicalName})`;
+  const aliasMatch = sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${entities.aliases}) = 'array' THEN ${entities.aliases} ELSE '[]'::jsonb END) a WHERE lower(a) IN (${nameList(lowerNames)})${
+    normalizedNames.length
+      ? sql` OR ${normalizedNameSql(sql`a`)} IN (${nameList(normalizedNames)})`
+      : sql``
+  })`;
+  const canonicalMatch = sql`lower(${entities.canonicalName}) IN (${nameList(lowerNames)})${
+    normalizedNames.length
+      ? sql` OR ${normalizedNameSql(sql`${entities.canonicalName}`)} IN (${nameList(normalizedNames)})`
+      : sql``
+  }`;
   const matches = (await (tx as unknown as Db)
     .select({
       id: entities.id,
@@ -123,27 +149,40 @@ export async function findEntityMention(
         eq(entities.teamId, input.teamId),
         isNull(entities.mergedIntoId),
         isNull(entities.archivedAt),
-        sql`(${lowerCanonical} = ${lowerName} OR ${aliasMatch})`,
+        sql`((${canonicalMatch}) OR ${aliasMatch})`,
       ),
     )) as EntityRow[];
 
-  // Only same-type candidates are considered. Cross-type collisions are
-  // intentional new entities — see strategy note above.
-  const candidates = matches.filter((m) => m.type === input.type);
+  // The JS normalizer is authoritative; SQL only narrows the candidate set.
+  const wanted = new Set([...lowerNames, ...normalizedNames]);
+  const named = matches.filter((row) =>
+    [row.canonicalName, ...aliasesArray(row.aliases)].some(
+      (name) => wanted.has(name.toLowerCase()) || wanted.has(normalizeObjectName(name)),
+    ),
+  );
+  // Prefer the stated type. A generic topic/other mention may link to whatever
+  // single object carries that name.
+  const sameType = named.filter((m) => m.type === input.type);
+  const candidates = sameType.length || !GENERIC_MENTION_TYPES.has(input.type) ? sameType : named;
 
   if (candidates.length === 0) return null;
   if (candidates.length === 1) return candidates[0] ?? null;
   return disambiguate(candidates, input, llmDeps);
 }
 
-export async function mapMentionIds(
+async function mapMentionIds(
   mentions: EntityMention[],
   resolve: (mention: EntityMention) => Promise<string | null>,
 ): Promise<(string | null)[]> {
   const cache = new Map<string, string | null>();
   const ids: (string | null)[] = [];
   for (const mention of mentions) {
-    const key = `${mention.type}:${mention.name.toLowerCase()}`;
+    // Aliases take part in resolution, so mentions that share a name but carry
+    // different aliases (“the renewal”) must resolve separately.
+    const aliases = [
+      ...new Set((mention.aliases ?? []).map((alias) => alias.toLowerCase())),
+    ].sort();
+    const key = JSON.stringify([mention.type, mention.name.toLowerCase(), aliases]);
     if (!cache.has(key)) cache.set(key, await resolve(mention));
     ids.push(cache.get(key) ?? null);
   }

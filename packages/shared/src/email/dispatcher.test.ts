@@ -24,11 +24,10 @@ import {
   handleInbound,
   type EmailAttachmentDeps,
 } from '#src/email/dispatcher.js';
+import type { InboundEmail } from '#src/email/inbound-schema.js';
 import { withTeam } from '#src/team-scope.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 import { textQueueDeps } from '#src/test/queue-deps.js';
-
-import type { InboundEmail } from '#src/email/inbound-schema.js';
 
 const FREE_DOCUMENT_CAP = CAPACITY_BY_PLAN.free.documents ?? 0;
 const TEAM_ID = '11111111-1111-1111-1111-111111111111';
@@ -653,6 +652,47 @@ describe('email dispatcher', () => {
     expect(queues.suggestions.enqueueSuggestion).toHaveBeenCalledOnce();
     const [parent] = await db.select().from(rawEvents).where(eq(rawEvents.source, 'email'));
     expect(parent?.sourceMetadata).toMatchObject({ billing_enrichment_deferred: false });
+  });
+
+  it('keeps inbound-email enrichment deferred while AI usage is paused, then releases it', async () => {
+    await insertRestrictedFreeBillingAccount({ db: db as never, teamId: TEAM_ID });
+    const queues = textQueueDeps();
+    await handleInbound(
+      { db: db as never, inboundDomain: 'inbound.test', ...queues },
+      inboundPayload('deferred-usage-paused'),
+    );
+    // The account is in good standing again, but Free Included usage is spent:
+    // the email unit would be admitted while every AI job is refused.
+    await pg.exec(`
+      UPDATE team_billing_accounts
+      SET billing_state = 'free', spend_cap_cents = 0
+      WHERE team_id = '${TEAM_ID}';
+    `);
+    await createBillingScope({
+      db: db as never,
+      teamId: TEAM_ID,
+      userId: USER_ID,
+      ensureMember: () => Promise.resolve('owner'),
+    }).settle({
+      operationId: 'op-ai-spent',
+      meterId: 'ai',
+      nativeUnits: 10_000,
+      customerChargeCents: 10_000,
+    });
+    const io = {
+      enqueueExtract: queues.extract.enqueueExtract,
+      enqueueEmbed: queues.embed.enqueueEmbed,
+      enqueueSuggestion: queues.suggestions.enqueueSuggestion,
+    };
+
+    expect(await flushDeferredEmailEnrichment(db as never, 50, io)).toBe(0);
+    expect(queues.extract.enqueueExtract).not.toHaveBeenCalled();
+    const [waiting] = await db.select().from(rawEvents).where(eq(rawEvents.source, 'email'));
+    expect(waiting?.sourceMetadata).toMatchObject({ billing_enrichment_deferred: true });
+
+    await pg.exec(`DELETE FROM billing_usage_counters WHERE team_id = '${TEAM_ID}';`);
+    expect(await flushDeferredEmailEnrichment(db as never, 50, io)).toBe(1);
+    expect(queues.extract.enqueueExtract).toHaveBeenCalledOnce();
   });
 
   it('keeps inbound-email enrichment deferred when enqueue fails', async () => {

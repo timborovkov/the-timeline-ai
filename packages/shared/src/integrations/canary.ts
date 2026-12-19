@@ -1,5 +1,4 @@
-import { createHmac } from 'node:crypto';
-
+import type { FetchRequest } from '#src/http/fetch.js';
 import {
   timelineModelEntries,
   type TimelineModelConfig,
@@ -78,7 +77,7 @@ export interface OpenRouterZdrCanaryOutcome {
 
 export interface RunOpenRouterZdrCanariesInput {
   apiKey: string;
-  fetch?: (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>;
+  fetch?: FetchRequest;
   signal?: AbortSignal;
   now?: () => number;
 }
@@ -142,13 +141,15 @@ function openRouterZdrCanaryKind(model: TimelineModelConfig): OpenRouterZdrCanar
 
 /**
  * Groups duplicate role pins only when the same model is exercised through the
- * same API surface. Every ZDR-required role remains named in the target, while
- * retained exceptions (currently voice transcription) are deliberately absent.
+ * same API surface. Every ZDR-required role remains named in the target, except
+ * transcription: its own speech canary already sends the ZDR routing through the
+ * production transcription wrapper. Retained exceptions are deliberately absent.
  */
 export function buildOpenRouterZdrCanaryTargets(): readonly OpenRouterZdrCanaryTarget[] {
   const targets = new Map<string, OpenRouterZdrCanaryTarget>();
   for (const [role, model] of timelineModelEntries()) {
     if (model.privacyMode !== 'zdr_required') continue;
+    if (model.capabilities.includes('transcription')) continue;
     const kind = openRouterZdrCanaryKind(model);
     const key = `${kind}\0${model.id}`;
     const existing = targets.get(key);
@@ -651,15 +652,7 @@ export function isExpectedSpeechTranscriptionCanaryText(text: string): boolean {
   return ['timeline', 'canary', 'task'].every((term) => normalized.includes(term));
 }
 
-export function signSlackCanaryRequest(input: {
-  signingSecret: string;
-  timestamp: string;
-  body: string;
-}): string {
-  return `v0=${createHmac('sha256', input.signingSecret)
-    .update(`v0:${input.timestamp}:${input.body}`)
-    .digest('hex')}`;
-}
+export { signSlackRequest as signSlackCanaryRequest } from '#src/slack/security.js';
 
 function isLoopbackHostname(hostname: string): boolean {
   const normalized = hostname.toLowerCase();

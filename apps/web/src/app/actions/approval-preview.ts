@@ -4,13 +4,12 @@ import { displayObjectTitle } from '@timeline/shared/objects/types';
 import { z } from 'zod';
 
 import type { ActionState } from '@/lib/action-result';
+import { resolveScope, uuidSchema } from '@/lib/action-scope';
 import type {
   ApprovalCalendarSnapshot,
   ApprovalObjectSnapshot,
   ApprovalTargetSnapshot,
 } from '@/lib/approval-preview';
-
-import { resolveScope, uuidSchema } from '@/lib/action-scope';
 import { displayMemberLabel } from '@/lib/display-labels';
 import { publicActionError } from '@/lib/public-error';
 import { runSentryServerAction } from '@/lib/sentry-action';
@@ -24,6 +23,17 @@ export interface ApprovalPreviewActionState extends ActionState {
     source: string;
     occurredAt: string;
   }[];
+}
+
+export async function inspectSuggestionEvidenceAction(input: unknown) {
+  const parsed = z.object({ itemId: uuidSchema }).safeParse(input);
+  if (!parsed.success) return { error: 'Invalid proposal.' } as const;
+  const r = await resolveScope();
+  if (!r.ok) return { error: r.error };
+  const changes = await r.scope.suggestions.inspectSuggestionEvidence(parsed.data.itemId);
+  return changes
+    ? { changes: changes.map((change) => ({ ...change, occurredAt: iso(change.occurredAt) })) }
+    : { error: 'Proposal evidence is unavailable.' };
 }
 
 function iso(value: Date | string | null | undefined): string | null {
@@ -43,6 +53,7 @@ function serializeObject(row: {
   ownerUserId: string | null;
   assigneeUserId: string | null;
   dueAt: Date | string | null;
+  plannedDate?: string | null;
   aliases: string[];
   createdAt: Date | string;
   updatedAt: Date | string;
@@ -60,6 +71,7 @@ function serializeObject(row: {
     ownerUserId: row.ownerUserId,
     assigneeUserId: row.assigneeUserId,
     dueAt: iso(row.dueAt),
+    plannedDate: row.plannedDate ?? null,
     aliases: row.aliases,
     content: note ?? null,
     createdAt: iso(row.createdAt) ?? '',

@@ -237,8 +237,7 @@ async function main(): Promise<void> {
     await printSummary(uploaded.versionId, result);
   }
 
-  await queue.closeDocumentExtractQueue().catch(() => undefined);
-  await queue.closeEmbedQueue().catch(() => undefined);
+  await queue.closeTimelineQueues().catch(() => undefined);
   await closeAllRedisConnections().catch(() => undefined);
   await closeDb();
 }
@@ -246,8 +245,7 @@ async function main(): Promise<void> {
 main().catch(async (err: unknown) => {
   console.error(err instanceof Error ? (err.stack ?? err.message) : err);
   try {
-    await queue.closeDocumentExtractQueue().catch(() => undefined);
-    await queue.closeEmbedQueue().catch(() => undefined);
+    await queue.closeTimelineQueues().catch(() => undefined);
     await closeAllRedisConnections().catch(() => undefined);
     await closeDb();
   } catch {

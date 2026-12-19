@@ -1,16 +1,13 @@
 import { getEnv } from '@timeline/shared/env';
-import { withTeam } from '@timeline/shared/team-scope';
-import { notFound, redirect } from 'next/navigation';
-
+import { UUID_RE } from '@timeline/shared/identifiers';
 import type { SuggestionBundle } from '@timeline/shared/suggestions';
 import type { Metadata } from 'next';
+import { notFound, redirect } from 'next/navigation';
 
 import { suggestionTargetsObject } from '@/app/app/objects/[id]/suggestion-targets';
 import { HistoryBackLink } from '@/components/history-back-link';
 import { ObjectDetailClient } from '@/components/objects/object-detail-client';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
 import { displayMemberLabel } from '@/lib/display-labels';
 import { safeSameOriginPath } from '@/lib/safe-redirect';
 import { serializeSuggestionBundle } from '@/lib/suggestions';
@@ -19,8 +16,6 @@ export const metadata: Metadata = {
   title: 'Object',
   description: 'Review an object timeline and related suggestions.',
 };
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type PageSearchParams = Record<string, string | string[] | undefined>;
 
@@ -72,13 +67,10 @@ function objectPageSuggestionItems(
 }
 
 export default async function ObjectDetailPage({ params, searchParams }: PageProps) {
-  const [session, query] = await Promise.all([
-    auth(),
+  const [{ session, scope }, query] = await Promise.all([
+    requirePageScope(),
     searchParams ?? Promise.resolve(EMPTY_SEARCH_PARAMS),
   ]);
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
 
   const { id } = await params;
   // `getObject` accepts either a UUID or a canonical name (used by agent
@@ -87,7 +79,6 @@ export default async function ObjectDetailPage({ params, searchParams }: PagePro
   // instead of accidentally resolving to an entity whose name happens to
   // match the URL segment.
   if (!UUID_RE.test(id)) notFound();
-  const scope = withTeam(db, active.teamId, session.user.id);
   // ORDER MATTERS: getObject reads the previous `lastVisitedAt` to
   // compute `newSinceLastVisit` for the banner. markVisited is called
   // AFTER so the banner reflects "changes since the previous visit."

@@ -4,9 +4,10 @@ import type { JobType } from 'bullmq';
 import { expect, test, type Page } from '@playwright/test';
 import { getDb, getDbClient } from '@timeline/db';
 import {
-  closeReconciliationQueue,
   getReconciliationQueue,
   type ReconciliationJobData,
+  closeTimelineQueue,
+  QUEUE_NAMES,
 } from '@timeline/shared/queue';
 import { withTeam } from '@timeline/shared/team-scope';
 
@@ -612,6 +613,8 @@ async function seedApprovalActionBundle(input: {
     summary: 'Approval action edge-state coverage.',
     reason: 'Browser should apply or reject exactly one approval row.',
     dedupeKey: input.dedupeKey,
+    // Keep evidence current so Accept stays enabled under evidence-status gates.
+    evidence: [{ rawEventId: fixtures.team.rawEvent }],
     items: [
       {
         operation: 'create',
@@ -622,6 +625,7 @@ async function seedApprovalActionBundle(input: {
           canonicalName: input.itemTitle,
           priority: input.dedupeKey.endsWith(':accept') ? 1 : 4,
         },
+        evidenceRawEventIds: [fixtures.team.rawEvent],
       },
     ],
   });
@@ -781,7 +785,7 @@ test.describe.serial('reconciliation dashboard', () => {
   test.afterAll(async () => {
     await cleanupReconciliationSeed();
     await removeQueuedReconciliationTestJobs();
-    await closeReconciliationQueue();
+    await closeTimelineQueue(QUEUE_NAMES.reconciliation);
   });
 
   test('renders persisted artifact reconciliation state and cluster drilldown', async ({
@@ -920,13 +924,20 @@ test.describe.serial('reconciliation dashboard', () => {
     await signIn(page, e2eUsers.owner.email);
     await page.goto('/app/approvals');
 
-    const acceptApproval = page
-      .locator('article')
-      .filter({ hasText: fixtures.approvalActions.acceptItemTitle });
-    await expect(acceptApproval).toBeVisible();
-    await acceptApproval
-      .getByRole('button', { name: `Accept ${fixtures.approvalActions.acceptItemTitle}` })
+    await expect(
+      page.getByRole('button', {
+        name: `Preview ${fixtures.approvalActions.acceptItemTitle}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page
+      .getByRole('button', {
+        name: `Preview ${fixtures.approvalActions.acceptItemTitle}`,
+        exact: true,
+      })
       .click();
+    const acceptReview = page.getByRole('region', { name: 'Review proposal' });
+    await acceptReview.getByRole('button', { name: 'Accept', exact: true }).click();
     await expect(page.getByText(fixtures.approvalActions.acceptItemTitle)).toHaveCount(0);
     await expect.poll(() => countEntitiesByName(fixtures.approvalActions.acceptItemTitle)).toBe(1);
     await expect
@@ -935,13 +946,16 @@ test.describe.serial('reconciliation dashboard', () => {
       )
       .toBe(1);
 
-    const rejectApproval = page
-      .locator('article')
-      .filter({ hasText: fixtures.approvalActions.rejectItemTitle });
-    await expect(rejectApproval).toBeVisible();
-    await rejectApproval
-      .getByRole('button', { name: `Reject ${fixtures.approvalActions.rejectItemTitle}` })
+    await page
+      .getByRole('button', {
+        name: `Preview ${fixtures.approvalActions.rejectItemTitle}`,
+        exact: true,
+      })
       .click();
+    const rejectReview = page.getByRole('region', { name: 'Review proposal' });
+    await rejectReview.getByRole('button', { name: 'Reject', exact: true }).click();
+    // Reject confirmation popover portals outside the review region.
+    await page.getByRole('button', { name: 'Reject proposal', exact: true }).click();
     await expect(page.getByText(fixtures.approvalActions.rejectItemTitle)).toHaveCount(0);
     await expect.poll(() => countEntitiesByName(fixtures.approvalActions.rejectItemTitle)).toBe(0);
     await expect
@@ -966,7 +980,11 @@ test.describe.serial('reconciliation dashboard', () => {
     await approval
       .getByRole('checkbox', { name: `Select ${fixtures.approvalBulkPartial.calendarTitle}` })
       .check();
-    await page.getByRole('button', { name: 'Accept', exact: true }).click();
+    await page
+      .getByLabel(/\d+ proposals? selected/)
+      .locator('xpath=..')
+      .getByRole('button', { name: 'Accept', exact: true })
+      .click();
 
     await expect(approval.getByText(fixtures.approvalBulkPartial.taskTitle)).toHaveCount(0);
     await expect(
@@ -975,9 +993,14 @@ test.describe.serial('reconciliation dashboard', () => {
     await expect(page.getByRole('link', { name: 'failed 1' })).toBeVisible();
 
     await page.goto('/app/approvals?status=failed');
-    const failedApproval = page
-      .locator('article')
-      .filter({ hasText: fixtures.approvalBulkPartial.calendarTitle });
+    const failedFilter = page
+      .getByRole('navigation', { name: 'Approval status filters', exact: true })
+      .getByRole('link', { name: 'failed 1', exact: true });
+    await expect(failedFilter).toHaveAttribute('aria-current', 'page');
+    const failedApproval = page.getByRole('article').getByRole('button', {
+      name: `Preview ${fixtures.approvalBulkPartial.calendarTitle}`,
+      exact: true,
+    });
     await expect(
       failedApproval.getByText(fixtures.approvalBulkPartial.calendarTitle, { exact: true }),
     ).toBeVisible();

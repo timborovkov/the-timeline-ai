@@ -8,7 +8,7 @@ Read these core rules, then the reference sections relevant to your change:
 
 - [Component contracts](docs/design/components.md): shared controls, collections, feedback, citations, and toasts.
 - [App screens](docs/design/app.md): workspace screens, installed-app behavior, and administrative controls.
-- [Public pages](docs/design/public.md): marketing and public-site patterns.
+- [Public pages](docs/design/public.md): public navigation, feature discovery, and walkthrough patterns.
 - [Decision history](docs/design/decisions.md): archived rationale, including superseded choices; not required reading for routine UI work.
 
 Keep universal rules here and specialized requirements in their owning reference.
@@ -17,8 +17,10 @@ Do not repeat requirements or append implementation histories to current contrac
 ## Direction
 
 **Human meaning first; evidence and technical detail one click away.** The
-Timeline is a calm working archive: concise enough to scan, rigorous enough to
-trust, and explicit about its evidence when a person asks for it.
+Timeline presents shared work memory: concise enough to scan, rigorous enough to
+trust, and explicit about its evidence when a person asks for it. The
+[product brief](docs/product-brief.md) owns positioning, audience and working
+public copy; this document owns how the product presents that memory.
 
 The evidence-driven identity remains structural through the timeline
 chronology, citations, inspectors, and audit disclosures. It is not expressed
@@ -28,8 +30,8 @@ by exposing database implementation details in ordinary product views.
 
 - **Event history** is the immutable sequence of captured source events.
 - **Evidence** is source material backing a generated claim or proposed change.
-- **Updates** are cited answers or progress summaries generated on demand.
-- **Digests** are recurring summaries of change and attention.
+- **Updates** are scheduled briefings delivered to a member’s email or DMs.
+- **Workspace brief** is the daily report of recent timeline activity on Home.
 - **Handoffs** are evidence-backed context packs for a teammate or stakeholder.
 - **Operational memory** is durable, queryable work state derived from history.
 - **Signal classes** (internal) split events into communication, captured
@@ -51,11 +53,12 @@ by exposing database implementation details in ordinary product views.
   second importance slider; `priority` 1–4 stays urgency on goals and work.
 - **Artifact clusters** connect evidence that describes the same real-world
   work while keeping evidence association separate from source authority.
-- **Approval-backed state** is durable work state that passed human review.
-  How events become that state is
+- **Approval-backed state** is durable work state accepted through authorized
+  human review or the workspace’s automatic approval policy. How events become
+  that state is
   [`docs/relational-memory.md`](docs/relational-memory.md).
 
-Count chrome: Moments mode and digest headlines count **moments**; All events,
+Count chrome: Moments mode counts **moments**; All events,
 source filters, and technical disclosures count **source events**. Moment rows
 do not show competing signal chips; the inspector uses **evidence items** for
 conversations and an **Activity** log for pulses. Do not show competing moment
@@ -69,7 +72,8 @@ next before seeing how the system represented it.
 
 - Every route has exactly one `<h1>`.
 - Switzer is the default face for navigation, headings, body, labels, statuses,
-  buttons, and form controls.
+  buttons, and form controls in the signed-in app. Public pages use their own
+  pairing, owned by [public pages](docs/design/public.md).
 - Commit Mono is reserved for timestamps, citation markers, shortcuts, counts, code,
   filenames, and recognizable public external identifiers such as `TL-101` and
   `PR #42`.
@@ -80,12 +84,13 @@ next before seeing how the system represented it.
   and slug are readonly copyable fields, not ordinary chrome.
 - Sentence case is the default. Uppercase is limited to short audit/index codes
   and literal citation syntax.
-- One lime primary action per view. A secondary action is outline, ghost, or
+- One green primary action per view. A secondary action is outline, ghost, or
   link treatment.
-- Content panels use a 6px radius; controls use a 4px radius.
-- Pills are for person avatars, filters, and compact state toggles only.
+- Controls use a 6px radius and content panels 10px. The shell sheet uses 14px.
+- Pills are for person avatars, filters, prompt suggestions, evidence links, and compact state toggles only.
 - Content surfaces use a hairline border or one background step. They do not
-  use shadows. Shadows are reserved for menus, dialogs, sheets, and overlays.
+  use shadows. Shadows are reserved for menus, dialogs, sheets, and overlays,
+  plus the soft `--shadow-sheet` on the shell sheet and Home's Ask field.
 - Dashboard sections, page headers, form groups, and empty states use spacing
   rather than top/bottom framing rules. Do not stack borders on nested wrappers.
   Keep hairlines for dense data rows, sticky chrome, tabs, and control boundaries;
@@ -104,12 +109,15 @@ next before seeing how the system represented it.
 
 ## Color
 
-The neutral OKLCH palette and single lime signal remain. Tokens live in
+The palette is warm paper with green-tinted ink and one green signal. Light
+mode uses a deep green for text and fills; bright lime is the same signal in
+dark mode and a small highlight in light mode. Tokens live in
 [`globals.css`](apps/web/src/app/globals.css).
 
 | Token                        | Purpose                                                                                                 |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `--bg`                       | Page background                                                                                         |
+| `--shell`                    | Desktop frame behind the sidebar and the main sheet                                                     |
+| `--bg`                       | Main sheet and page background                                                                          |
 | `--surface`                  | Panels, cards, inspector                                                                                |
 | `--surface-2`                | Hover, inputs, selected neutral surfaces                                                                |
 | `--border`                   | Hairline separators                                                                                     |
@@ -118,6 +126,7 @@ The neutral OKLCH palette and single lime signal remain. Tokens live in
 | `--fg-muted`                 | Supporting text                                                                                         |
 | `--fg-dim`                   | Non-essential metadata; light-mode lightness 0.50 to preserve small-text contrast on all three surfaces |
 | `--signal` / `--signal-soft` | Primary action, active route, citation                                                                  |
+| `--signal-bright`            | Lime highlight for the active-route marker; never text on light surfaces                                |
 | `--danger`                   | Failure, destructive state, overdue work                                                                |
 | `--status-progress`          | Active, doing, and in-progress work                                                                     |
 | `--status-review`            | Proposed, pending, and review states                                                                    |
@@ -130,12 +139,20 @@ paused, or merely noteworthy work.
 
 ## Typography
 
-Both families are self-hosted and preloaded with `next/font/local`. Use
-`display: optional` so a slow font response cannot reflow an already-painted
-page. A cold visit may retain the metric-adjusted fallback for that page view;
-cached fonts are available on subsequent loads.
+Both families are self-hosted. Switzer is preloaded from `/fonts/switzer` and
+declared with `font-display: swap` so the real face can apply on first paint.
+`next/font/local` still supplies metric-adjusted fallbacks. Do not use
+`display: optional`, which can leave a visit on the system fallback.
 
-- **Switzer:** display, interface, body, forms, and prose.
+Public pages set headings in Bricolage Grotesque and text in Inter, preloaded
+from the public canvas. Their fallbacks are hand-tuned per weight in
+`public-site.module.css`, with a separate scale for page titles because
+Bricolage narrows at display sizes. `ch` follows whichever face is showing, so
+a first-screen measure in `ch` shrinks while the fallback shows; give those the
+loaded face's width instead, as the kit hero title does. The first screen must
+not move when the faces arrive; a line further down can still rewrap.
+
+- **Switzer:** display, interface, body, forms, and prose in the signed-in app.
 - **Commit Mono:** timestamps, citations, counts, shortcuts, code, filenames,
   and public external keys.
 
@@ -143,7 +160,7 @@ cached fonts are available on subsequent loads.
 | ---------------------------- | -------------------------------------------------------------------------------- |
 | Page title                   | Switzer 600, 24px default / 18px object, task detail, and collection variant     |
 | Auth and help marketing hero | Switzer 600, 32px mobile / 48px tablet / 60px desktop                            |
-| Public acquisition display   | Switzer 500–600; responsive scale owned by [public pages](docs/design/public.md) |
+| Public acquisition display   | Bricolage Grotesque 600 H1, 500 H2, 500 card headings over Inter text; owned by [public pages](docs/design/public.md) |
 | Section heading              | Switzer 600, 16px                                                                |
 | Body and controls            | Switzer 400–600, 14px                                                            |
 | Secondary metadata           | Switzer 400, 12px                                                                |
@@ -161,14 +178,20 @@ Ask, Work, Documents, Meetings, Connections, Usage, and Team.
   labeled groups: Overview (Home, Timeline, Ask), Workspace (Work, Documents,
   Meetings, Connections), and Manage (Usage, Team). Collapsed rails retain the same
   order and expose every destination through its icon label and tooltip.
+- On desktop the sidebar sits directly on `--shell` without a dividing rule.
+  The main column, including the shell header, is one bordered `--bg` sheet
+  with an 8px inset. On mobile the sheet fills the viewport without a frame.
+  The active destination is a `--bg` tile with a lime marker and a green icon.
 - Expanded sidebar: 240px. Collapsed rail: 56px. The product mark uses the
   same 12px inset as primary destinations and links to Home (`/app`). Fold and
   unfold is a quiet chevron, not a boxed panel glyph.
-- Shell header: 48px.
+- Shell header: 48px. Its search field is a borderless `--surface` control
+  capped at 36rem, with the shortcut hint at its trailing edge.
 - Account menu destinations have leading 16px Lucide icons; Agent provisioning
   uses `Bot`. Its page pairs a compact grant form with a grants/activity column
   on wide screens, stacking on mobile. Empty collections use `EmptyState`;
   grants use `CollectionRow` with readable expiry dates and explicit status.
+- Guest access lives under Team members for workspace owners and admins. Guests open a separate Shared work view with explicitly shared notes and live tasks and projects or published snapshots. Guests can search or ask about shared work. See [guest access](docs/design/app.md#guest-access).
 - The shell owns consistent page gutters: 16px on mobile and 32px on desktop,
   with a centered `max-w-6xl` content container. Collection indexes (Work tabs, Timeline, Documents, Meetings) mark their frame with
   `data-app-width="collection"`. Their section bands and row separators extend
@@ -191,7 +214,11 @@ Ask, Work, Documents, Meetings, Connections, Usage, and Team.
   provider identity must not replace the human-readable session title. Each
   row shows last-activity age; archive stays hidden until hover or focus on
   desktop. A search field under New chat filters history. The Ask heading keeps
-  the selected title on the same row and does not show a session count.
+  the selected title on the same row and does not show a session count. It uses
+  the collection header band (48px, 18px title) with its rule running to the
+  history sidebar; the shell gutters apply to the conversation below it.
+- Native provider sheets lead with actionable recovery. When Slack event delivery awaits verification, show the channel test and app setup action. Granola account recovery names the API key replacement. Team sync and Your accounts use expandable summaries, with team sources first when available. Connection settings contain visibility and maintenance controls. Saving account sharing preselects newly shared sources for the current admin’s review. Only the explicit team sync action activates them. GitHub team sync shows the import window beside the source choices. Admins can save a longer window there to request older activity.
+- Connections lists implemented providers without roadmap placeholders. Granola is available without a rollout switch and uses the Connections sheet for API-key entry and replacement. Folder sharing opens an explicit team-sharing confirmation with a history choice before admin activation. Capture includes summaries and available transcripts; the confirmation explains exclusions, that Granola summaries may incorporate private notes, and retained history. Workspace-key setup directs admins to Granola’s separate Workspace API keys screen. Key replacement pauses capture and directs the owner to review and reactivate sources.
 - Task, object, and board previews, inspectors, and Connections drawers share the modal `Sheet` reading surface:
   fixed to the viewport, up to 48rem (768px), full-width on smaller screens.
   Opening or closing an overlay must preserve the underlying page width and
@@ -200,10 +227,11 @@ Ask, Work, Documents, Meetings, Connections, Usage, and Team.
   secondary descriptions wrap and row metadata stacks inside panels. Focus is
   contained, Escape dismisses, and closing restores focus without scrolling.
 - Work routes share `WorkSubnav`: Overview, Pinned, Objects, Tasks, Boards,
-  Calendar, Digests, Approvals. Collection tabs sit flush against the following
+  Calendar, Updates, Approvals. Collection tabs sit flush against the following
   toolbar or group; Calendar uses 24px below tabs before its standalone controls,
   and creation and merge forms retain breathing room. Loading states mirror the
   same header alignment, tab spacing, toolbars, and row geometry.
+- Approvals supports selecting visible proposals or all matching pages. Bulk decisions show the processed count while the queue updates.
 - Objects cleanup is a quiet toolbar action beside New object. It opens a review
   dialog with a pending count and an explicit empty state, rather than adding
   a separate strip above the list. Objects and Tasks use the full collection
@@ -211,8 +239,8 @@ Ask, Work, Documents, Meetings, Connections, Usage, and Team.
 - Object and task previews use the same detail rail, at least 36rem (576px), growing to 55% of the content width
   on wide screens and a focus-managed bottom sheet below 1280px. Keep the title,
   pin, close, and full-width, quiet outlined “Open object” action together at the top.
-- Billing settings share Usage’s allowance cards and neutral surfaces, with clear
-  spacing between plan controls, charges, and membership. See the
+- Billing settings and Usage share the Included usage bar, its reset date,
+  and the explanation of what pauses. Show stored bytes as a usage quantity. Only AI and native meeting capture draw on the shared allowance. See the
   [billing presentation contract](docs/design/app.md#billing-benefits-and-recorded-charges).
 
 - Team settings use URL-backed `SettingsNav`: Members, General, Preferences,
@@ -220,9 +248,14 @@ Ask, Work, Documents, Meetings, Connections, Usage, and Team.
 
 The `IndexStrip` is restricted to explicit audit/operator views. Timeline uses
 a sticky collection toolbar under the 48px shell header instead of an index
-strip or loaded-count heading.
+strip or loaded-count heading. Its Moments / All events control is a pressed-state
+toggle that switches in place and keeps the URL in sync, not a page navigation.
+The view follows the URL, so links, Back and Forward restore the view they name;
+a view opened for the first time shows the feed skeleton until its page loads.
 
 ## States and responsive behavior
+
+Inline warnings and errors use a content-width label that wraps on small screens. Group actionable inline errors in a compact panel. Lead with the message and a danger icon, then align the first recovery action’s text with the message. Use quiet text controls for retry and technical details.
 
 - Loading skeletons mirror the live page structure and announce busy state.
   Collection routes use the collection header skeleton and `CollectionRowsSkeleton`.
@@ -251,6 +284,9 @@ strip or loaded-count heading.
 - Active navigation uses `aria-current`; selected settings/work sections remain
   understandable without color.
 - Citation syntax gets a human screen-reader label.
+- Inline row disclosures, such as an expanded Timeline moment, expose
+  `aria-expanded` and `aria-controls`, collapse with Escape, and return focus to
+  their toggle.
 - Critical state never uses `--fg-dim` and never relies on color alone.
 - The first interactive element is a visible-on-focus skip link.
 
@@ -267,3 +303,7 @@ For every changed surface:
 7. Keep a **small** deterministic visual set for high-value seeded routes
    (Linux Chromium only). Do not expand the matrix for every surface/theme;
    prefer layout/behavior assertions for the rest.
+
+### Board import controls
+
+From an active source, **Import and keep in sync** opens a source and board picker with a preview. Offer boards that accept the imported object type. Show the source title beside the matched Timeline record and any status change before confirmation. Show an unavailable mapped lane inline with the replacement picker. Explain an owned field where its proposed match would appear. Once saved, mark the source as syncing and link to its board. A synced card identifies the provider beside the controlled field, links to the source when available and gives admins a way to stop syncing. When the import board is private, other viewers see only that the task status is synced. On the card and full object, show each related event with its reason and a link to the evidence. Label wording-based discussion matches as possible and include the transcript offset when available. Keep unrelated card controls editable. [Import workflow](docs/setup/integrations.md#import-and-keep-in-sync)

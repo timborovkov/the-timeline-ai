@@ -1,7 +1,5 @@
 import { fileURLToPath } from 'node:url';
 import prettierConfig from 'eslint-config-prettier';
-import { importX } from 'eslint-plugin-import-x';
-import unusedImports from 'eslint-plugin-unused-imports';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
@@ -25,14 +23,10 @@ export default tseslint.config(
         tsconfigRootDir: fileURLToPath(new URL('.', import.meta.url)),
       },
     },
-    plugins: {
-      'import-x': importX,
-      'unused-imports': unusedImports,
-    },
     rules: {
-      '@typescript-eslint/no-unused-vars': 'off',
-      'unused-imports/no-unused-imports': 'error',
-      'unused-imports/no-unused-vars': [
+      // Bun's built-in unused-import cleanup covers unused-imports/*; keep the
+      // same ignore patterns the repo used with eslint-plugin-unused-imports.
+      '@typescript-eslint/no-unused-vars': [
         'error',
         { vars: 'all', varsIgnorePattern: '^_', args: 'after-used', argsIgnorePattern: '^_' },
       ],
@@ -45,17 +39,23 @@ export default tseslint.config(
         'error',
         { allowNumber: true, allowBoolean: true },
       ],
+      // typescript-eslint 8.73+ ships this in strictTypeChecked, but bun lint
+      // cannot run type-aware rules implemented in JavaScript yet.
+      '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
       eqeqeq: ['error', 'always'],
       'no-console': ['warn', { allow: ['warn', 'error'] }],
-      'import-x/order': [
+      // Bun loads the built-in import plugin via bunfig.toml [lint].plugins.
+      // Keep the previous import-x/order options under the native import/order
+      // name so ranking stays identical without eslint-plugin-import-x.
+      'import/order': [
         'error',
         {
-          groups: ['builtin', 'external', 'internal', 'parent', 'sibling', 'index', 'type'],
+          groups: ['builtin', 'external', 'internal', 'parent', 'sibling', 'index'],
           pathGroups: [
             { pattern: 'bun', group: 'external' },
             { pattern: 'bun:**', group: 'external' },
           ],
-          // bun:test is a runtime builtin to import-x, but this repo groups it
+          // bun:test is a runtime builtin to import, but this repo groups it
           // with third-party imports. Allow pathGroups to rematch that builtin.
           pathGroupsExcludedImportTypes: ['type'],
           'newlines-between': 'always',
@@ -68,22 +68,6 @@ export default tseslint.config(
     files: ['apps/worker/**/*.{ts,tsx}'],
     rules: {
       'no-console': 'off',
-      // CI's worker lint ranks `import type` with the module path (external
-      // before `#src`). The root `type` group instead parks every type-only
-      // import last, which inverts `bun run lint` locally vs GitHub Actions.
-      'import-x/order': [
-        'error',
-        {
-          groups: ['builtin', 'external', 'internal', 'parent', 'sibling', 'index'],
-          pathGroups: [
-            { pattern: 'bun', group: 'external' },
-            { pattern: 'bun:**', group: 'external' },
-          ],
-          pathGroupsExcludedImportTypes: ['type'],
-          'newlines-between': 'always',
-          alphabetize: { order: 'asc', caseInsensitive: true },
-        },
-      ],
     },
   },
   {

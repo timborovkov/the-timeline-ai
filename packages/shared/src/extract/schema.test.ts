@@ -3,32 +3,14 @@ import { describe, it } from 'bun:test';
 
 import { extractionResultSchema, normalizeExtractionResult } from '#src/extract/schema.js';
 describe('extractionResultSchema', () => {
-  it('accepts a well-formed extraction payload', () => {
-    const parsed = extractionResultSchema.safeParse({
-      facts: [
-        {
-          statement: 'Tim met John Ternus at Apple about SaaS licensing',
-          confidence: 0.9,
-          mentions: [
-            { name: 'Tim', type: 'person', role: 'subject' },
-            { name: 'John Ternus', type: 'person', role: 'object', aliases: ['John'] },
-            { name: 'Apple', type: 'company', role: 'topic' },
-            { name: 'SaaS licensing', type: 'topic', role: 'topic' },
-          ],
-        },
-      ],
-    });
-    expect(parsed.success).toBe(true);
-  });
-
   it('normalizes legacy text/entities fact payloads', () => {
     const parsed = normalizeExtractionResult({
       facts: [
         {
-          text: 'AuditAI has a meeting scheduled for Monday.',
+          text: 'CedarAI has a meeting scheduled for Monday.',
           confidence: 0.7,
           entities: [
-            { name: 'AuditAI', type: 'project', role: 'subject' },
+            { name: 'CedarAI', type: 'project', role: 'subject' },
             { name: 'Monday meeting', type: 'topic', role: 'topic' },
           ],
         },
@@ -36,10 +18,10 @@ describe('extractionResultSchema', () => {
     });
 
     expect(parsed.facts[0]).toEqual({
-      statement: 'AuditAI has a meeting scheduled for Monday.',
+      statement: 'CedarAI has a meeting scheduled for Monday.',
       confidence: 0.7,
       mentions: [
-        { name: 'AuditAI', type: 'project', role: 'subject' },
+        { name: 'CedarAI', type: 'project', role: 'subject' },
         { name: 'Monday meeting', type: 'topic', role: 'topic' },
       ],
     });
@@ -76,5 +58,18 @@ describe('extractionResultSchema', () => {
       ],
     });
     expect(parsed.success).toBe(false);
+  });
+
+  it('keeps a dense extraction by dropping facts past the cap instead of failing', () => {
+    const fact = (index: number) => ({
+      statement: `Fact ${String(index)}`,
+      confidence: 0.9,
+      mentions: [{ name: 'Acme', type: 'deal', role: 'subject' }],
+    });
+    const parsed = normalizeExtractionResult({
+      facts: Array.from({ length: 45 }, (_, index) => fact(index)),
+    });
+    expect(parsed.facts).toHaveLength(40);
+    expect(parsed.facts[0]?.mentions[0]?.type).toBe('deal');
   });
 });

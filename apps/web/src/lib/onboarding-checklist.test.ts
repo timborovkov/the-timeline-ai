@@ -1,8 +1,8 @@
+import type { OnboardingChecklistState } from '@timeline/shared/onboarding';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
 
-import type { OnboardingChecklistState } from '@timeline/shared/onboarding';
 const fakes = vi.hoisted(() => ({
   cachedJson: vi.fn(async (_key: string, _ttl: number, load: () => Promise<unknown>) => load()),
   cacheKey: vi.fn((parts: unknown[]) => parts.join(':')),
@@ -44,7 +44,6 @@ function checklistState(input: {
       slackConversationBindings: 0,
       slackUserTeams: 0,
       nativeIntegrations: 0,
-      teamMcpServers: 0,
       activeMembers: 0,
       pendingInvites: 0,
       userChatMessages: 0,

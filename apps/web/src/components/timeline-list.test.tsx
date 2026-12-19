@@ -1,19 +1,30 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
-
-import type { TimelineEvent } from '@/lib/timeline-types';
 import type { ComponentProps, ReactNode } from 'react';
+
+import { WorkspaceTimezoneProvider } from '@/components/workspace-timezone-context';
+import { buildTimelineMoments } from '@/lib/timeline-moments';
+import type { TimelineArtifactCluster, TimelineEvent } from '@/lib/timeline-types';
 // Test environment: happy-dom
 
-const fakes = vi.hoisted(() => ({
-  showInspector: vi.fn(),
-  hideInspector: vi.fn(),
-  refresh: vi.fn(),
-  removeConversationalEvent: vi.fn(),
-  notifyAction: vi.fn(),
-  notifyError: vi.fn(),
-}));
+interface InspectorStateForTest {
+  open: boolean;
+  content: { id: string } | null;
+}
+
+const fakes = vi.hoisted(() => {
+  const inspectorState: InspectorStateForTest = { open: false, content: null };
+  return {
+    showInspector: vi.fn(),
+    hideInspector: vi.fn(),
+    refresh: vi.fn(),
+    removeConversationalEvent: vi.fn(),
+    notifyAction: vi.fn(),
+    notifyError: vi.fn(),
+    inspectorState,
+  };
+});
 
 await vi.mock(
   import.meta.resolve('@/app/actions/events'),
@@ -52,8 +63,7 @@ await vi.mock(
   import.meta.resolve('@/components/inspector-context'),
   () => ({
     useInspector: () => ({
-      open: false,
-      content: null,
+      ...fakes.inspectorState,
       show: fakes.showInspector,
       hide: fakes.hideInspector,
     }),
@@ -88,20 +98,28 @@ await vi.mock(
     VirtualList: ({
       items,
       renderItem,
-      renderSticky,
+      stickyGroupHeader,
       getItemKey,
     }: {
-      items: { id: string }[];
-      renderItem: (item: { id: string }, index: number) => ReactNode;
-      renderSticky?: (item: { id: string } | undefined) => ReactNode;
-      getItemKey: (item: { id: string }, index: number) => string;
+      items: unknown[];
+      renderItem: (item: unknown, index: number) => ReactNode;
+      stickyGroupHeader?: { isHeader: (item: unknown) => boolean; className: string };
+      getItemKey: (item: unknown, index: number) => string;
     }) =>
       createElement(
         'div',
         null,
-        renderSticky?.(items[0]),
         items.map((item, index) =>
-          createElement('div', { key: getItemKey(item, index) }, renderItem(item, index)),
+          createElement(
+            'div',
+            {
+              key: getItemKey(item, index),
+              className: stickyGroupHeader?.isHeader(item)
+                ? stickyGroupHeader.className
+                : undefined,
+            },
+            renderItem(item, index),
+          ),
         ),
       ),
   }),
@@ -124,9 +142,11 @@ afterEach(() => {
   cleanup();
   fakes.showInspector.mockClear();
   fakes.hideInspector.mockClear();
+  fakes.inspectorState = { open: false, content: null };
   fakes.refresh.mockClear();
   fakes.removeConversationalEvent.mockReset();
   fakes.notifyAction.mockClear();
+  vi.useRealTimers();
 });
 
 function renderLastInspector(): string {
@@ -348,6 +368,71 @@ describe('TimelineList compact home rows', () => {
 });
 
 describe('TimelineList archive virtualization', () => {
+  it('recomputes relative day labels from cached moments when the timeline opens', () => {
+    const timezone = 'Europe/London';
+    const events = [
+      timelineEvent({ id: 'latest', occurredAt: '2026-08-14T08:30:00Z', source: 'web' }),
+      timelineEvent({ id: 'older', occurredAt: '2026-08-13T13:00:00Z', source: 'web' }),
+    ];
+    const authorMap: ComponentProps<typeof TimelineList>['authorMap'] = new Map();
+    const serverMoments = buildTimelineMoments<TimelineEvent, TimelineArtifactCluster>(
+      events,
+      authorMap,
+      {
+        now: new Date('2026-08-15T08:00:00Z'),
+        timezone,
+      },
+    );
+    vi.setSystemTime(new Date('2026-08-14T22:59:00Z'));
+
+    render(
+      createElement(TimelineList, {
+        events,
+        serverMoments,
+        authorMap,
+        currentUserId: 'user-1',
+        isAdmin: false,
+        timezone,
+      }),
+    );
+
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+    ).toEqual(['Today', 'Yesterday']);
+  });
+
+  it.each(['moments', 'events'] as const)('separates each workspace day in %s mode', (mode) => {
+    const html = renderTimeline(
+      [
+        timelineEvent({
+          id: 'today',
+          occurredAt: '2026-08-14T09:00:00Z',
+          contentText: 'Newer event',
+          source: 'web',
+        }),
+        timelineEvent({
+          id: 'same-day',
+          occurredAt: '2026-08-13T23:30:00Z',
+          contentText: 'After London midnight',
+          source: 'web',
+        }),
+        timelineEvent({
+          id: 'previous-day',
+          occurredAt: '2026-08-13T22:30:00Z',
+          contentText: 'Before London midnight',
+          source: 'web',
+        }),
+      ],
+      { mode, timezone: 'Europe/London' },
+    );
+
+    expectTextOrder(html, 'Friday, Aug 14', 'Newer event');
+    expectTextOrder(html, 'Newer event', 'After London midnight');
+    expectTextOrder(html, 'After London midnight', 'Thursday, Aug 13');
+    expectTextOrder(html, 'Thursday, Aug 13', 'Before London midnight');
+    expect(html.match(/Friday, Aug 14/g)).toHaveLength(1);
+  });
+
   it('virtualizes full archive rows with sticky dates under the toolbar', () => {
     const html = renderTimeline([
       timelineEvent({
@@ -370,6 +455,37 @@ describe('TimelineList archive virtualization', () => {
     expect(html).not.toContain('[ev:');
     expect(html).not.toContain('View evidence');
     expect(html).toContain('data-visual-weight="pulse"');
+  });
+
+  it('marks only the moment open in the inspector as the current row', () => {
+    const events = [
+      timelineEvent({
+        id: '61616161-6161-4161-8161-616161616161',
+        occurredAt: '2026-06-03T13:04:00.000Z',
+        sourceMetadata: { meeting_id: 'meeting-a', title: 'Planning' },
+      }),
+      timelineEvent({
+        id: '62626262-6262-4262-8262-626262626262',
+        occurredAt: '2026-06-03T15:04:00.000Z',
+        sourceMetadata: { meeting_id: 'meeting-b', title: 'Review' },
+      }),
+    ];
+    fakes.inspectorState = { open: true, content: { id: 'moment:meeting:meeting-b' } };
+
+    const { container } = render(
+      createElement(TimelineList, {
+        events,
+        authorMap: new Map(),
+        currentUserId: 'user-1',
+        isAdmin: false,
+      }),
+    );
+
+    const current = Array.from(container.querySelectorAll('[aria-current="true"]'));
+    expect(current.map((row) => row.getAttribute('data-moment-id'))).toEqual([
+      'moment:meeting:meeting-b',
+    ]);
+    expect(container.querySelectorAll('[data-moment-id]')).toHaveLength(2);
   });
 
   it('keeps Home compact rows grouped instead of virtualized', () => {
@@ -418,8 +534,7 @@ describe('TimelineList document attachments', () => {
   it('moves document previews into the inspector and keeps lifecycle rules', () => {
     const uploadId = '66666666-6666-4666-8666-666666666666';
     const renameId = '77777777-7777-4777-8777-777777777777';
-    const generatedName =
-      'AgACAgQAAyEFAATcv6dYAAIBuWo4jeyMZiYwKT1k92NCNuPTCoTcAALpDWsbBCfJUUAcqaMvf4JYAQADAgADdwADPAQ.jpg';
+    const generatedName = 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000001.jpg';
     render(
       createElement(TimelineList, {
         events: [
@@ -455,7 +570,7 @@ describe('TimelineList document attachments', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Uploaded AgACAgQ/i }));
     const uploadInspector = renderLastInspector();
-    expect(uploadInspector).toContain('Attachment · AgACAgQ…wADPAQ.jpg');
+    expect(uploadInspector).toContain('Attachment · AgACAgQ…000001.jpg');
     expect(uploadInspector).toContain(`title="${generatedName}"`);
     expect(uploadInspector).toContain('Preview');
 
@@ -475,8 +590,8 @@ describe('TimelineList document attachments', () => {
             occurredAt: '2026-06-03T13:04:00.000Z',
             source: 'telegram',
             contentText:
-              'Attached image AgACAgQAAyEFAATcv6dYAAIBuWo4jeyMZiYwKT1k92NCNuPTCoTcAALpDWsbBCfJUUAcqaMvf4JYAQADAgADdwADPAQ.jpg',
-            sourceMetadata: { tg_chat_title: 'AuditAI', tg_sender_name: 'Taylor' },
+              'Attached image AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000001.jpg',
+            sourceMetadata: { tg_chat_title: 'CedarAI', tg_sender_name: 'Taylor' },
           }),
         ],
         authorMap: new Map(),
@@ -486,11 +601,10 @@ describe('TimelineList document attachments', () => {
           [eventId]: [
             {
               id: 'doc-captured',
-              name: 'AgACAgQAAyEFAATcv6dYAAIBuWo4jeyMZiYwKT1k92NCNuPTCoTcAALpDWsbBCfJUUAcqaMvf4JYAQADAgADdwADPAQ.jpg',
+              name: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000001.jpg',
               presentation: {
                 displayTitle: 'Image attachment',
-                storedName:
-                  'AgACAgQAAyEFAATcv6dYAAIBuWo4jeyMZiYwKT1k92NCNuPTCoTcAALpDWsbBCfJUUAcqaMvf4JYAQADAgADdwADPAQ.jpg',
+                storedName: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000001.jpg',
                 suggestedTitle: null,
                 isGeneratedName: true,
                 fallbackTitle: 'Image attachment',
@@ -507,19 +621,19 @@ describe('TimelineList document attachments', () => {
       }),
     );
 
-    expect(document.body.textContent).toContain('Attached image AgACAgQ…wADPAQ.jpg');
+    expect(document.body.textContent).toContain('Attached image AgACAgQ…000001.jpg');
     expect(document.body.textContent).not.toContain(
-      'Attached image AgACAgQAAyEFAATcv6dYAAIBuWo4jeyMZiYwKT1k92NCNuPTCoTcAALpDWsbBCfJUUAcqaMvf4JYAQADAgADdwADPAQ.jpg',
+      'Attached image AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000001.jpg',
     );
 
     fireEvent.click(screen.getByRole('button', { name: /^Attached image AgACAgQ/i }));
     const inspector = renderLastInspector();
-    expect(inspector).toContain('Attached image AgACAgQ…wADPAQ.jpg');
+    expect(inspector).toContain('Attached image AgACAgQ…000001.jpg');
     expect(inspector).toContain('Attachment · Image attachment');
     expect(inspector).toContain('Stored as');
-    expect(inspector).toContain('AgACAgQ…wADPAQ.jpg');
+    expect(inspector).toContain('AgACAgQ…000001.jpg');
     expect(inspector).toContain('Preview');
-    expect(inspector).toContain('>Attached image AgACAgQ…wADPAQ.jpg</p>');
+    expect(inspector).toContain('>Attached image AgACAgQ…000001.jpg</p>');
   });
 
   it('uses attachment metadata for file-only source rows beyond Telegram', () => {
@@ -537,7 +651,7 @@ describe('TimelineList document attachments', () => {
               slack_sender_name: 'Alex',
               attachments: [
                 {
-                  name: 'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.jpg',
+                  name: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg',
                   mimetype: 'image/jpeg',
                 },
               ],
@@ -550,16 +664,16 @@ describe('TimelineList document attachments', () => {
       }),
     );
 
-    expect(document.body.textContent).toContain('Attached image AgACAgQ…msbjOI.jpg');
+    expect(document.body.textContent).toContain('Attached image AgACAgQ…000002.jpg');
     expect(document.body.textContent).not.toContain(
-      'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.jpg',
+      'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg',
     );
 
     fireEvent.click(screen.getByRole('button', { name: /^Attached image AgACAgQ/i }));
     const inspector = renderLastInspector();
-    expect(inspector).toContain('Attached image AgACAgQ…msbjOI.jpg');
+    expect(inspector).toContain('Attached image AgACAgQ…000002.jpg');
     expect(inspector).not.toContain(
-      'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.jpg',
+      'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg',
     );
   });
 });
@@ -682,7 +796,7 @@ describe('TimelineList moment presentation', () => {
             occurredAt: '2026-06-03T13:04:00.000Z',
             source: 'telegram',
             contentText: 'Done / 16.20-16.30 asti vapaa täs about',
-            sourceMetadata: { tg_chat_title: 'AuditAI', tg_sender_name: 'Taylor' },
+            sourceMetadata: { tg_chat_title: 'CedarAI', tg_sender_name: 'Taylor' },
           }),
         ],
         authorMap: new Map(),
@@ -748,9 +862,9 @@ describe('TimelineList evidence-owned actions', () => {
         visibilityUserIds: index === 2 ? ['user-2', 'user-3'] : null,
         contentAudioUrl: index === 3 || index === 4 ? `audio-${index}.m4a` : null,
         sourceMetadata: {
-          tg_chat_id: 'audit-ai',
+          tg_chat_id: 'cedar-ai',
           tg_message_id: 100 + index,
-          tg_chat_title: 'AuditAI',
+          tg_chat_title: 'CedarAI',
           tg_sender_name: 'Cameron',
         },
       }),
@@ -942,7 +1056,16 @@ describe('TimelineList inspector source caps', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Meeting note 8/i }));
-    renderLastInspectorContent();
+    const lastCall = fakes.showInspector.mock.lastCall as [InspectorContentForTest] | undefined;
+    if (!lastCall) throw new Error('Expected inspector content to be shown.');
+    render(
+      <WorkspaceTimezoneProvider
+        timezone="Europe/Helsinki"
+        region={{ locale: 'de-DE', timezone: 'America/Los_Angeles' }}
+      >
+        {lastCall[0].render()}
+      </WorkspaceTimezoneProvider>,
+    );
     expect(screen.getAllByText('Meeting note 8').length).toBeGreaterThan(0);
     expect(screen.queryByText('Meeting note 0')).toBeNull();
     expect(screen.getByRole('button', { name: 'Show 6 older evidence items' })).toBeTruthy();
@@ -954,7 +1077,9 @@ describe('TimelineList inspector source caps', () => {
 
     expect(screen.getByText('Meeting note 0')).toBeTruthy();
     expect(
-      screen.getByLabelText(/Audio for Meeting evidence.*Meeting note 0/i).getAttribute('src'),
+      screen
+        .getByLabelText(/Audio for Meeting evidence.*Meeting note 0.*03[.]06[.]2026.*06:00/i)
+        .getAttribute('src'),
     ).toBe('/audio/older-audio.m4a');
     expect(screen.queryByRole('button', { name: /Show .* older evidence/ })).toBeNull();
   });
@@ -980,7 +1105,7 @@ describe('TimelineList inspector source caps', () => {
             occurredAt: '2026-06-03T13:04:00.000Z',
             source: 'telegram',
             contentText: longBody,
-            sourceMetadata: { tg_chat_title: 'AuditAI', tg_sender_name: 'Taylor' },
+            sourceMetadata: { tg_chat_title: 'CedarAI', tg_sender_name: 'Taylor' },
           }),
         ],
         authorMap: new Map(),
@@ -1010,7 +1135,7 @@ describe('TimelineList inspector source caps', () => {
             occurredAt: '2026-06-03T13:04:00.000Z',
             source: 'telegram',
             contentText: 'Short source note.',
-            sourceMetadata: { tg_chat_title: 'AuditAI', tg_sender_name: 'Taylor' },
+            sourceMetadata: { tg_chat_title: 'CedarAI', tg_sender_name: 'Taylor' },
           }),
         ],
         authorMap: new Map(),

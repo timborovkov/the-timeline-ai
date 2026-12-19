@@ -41,18 +41,29 @@ Use this same procedure if production reports a vector-size mismatch, for exampl
           --team=<teamId> \
           --target-collection=events_v2
 
+    Raw events, facts, calendar events, document chunks and meeting chunks are selected in every audience the worker indexes (`team`, `private`, `specific_users`), including raw events stamped with the legacy visibility `embedding_skipped_reason`; the command prints counts per audience, and `--dry-run` previews them without enqueuing. Deleted calendar events are walked too, so their jobs remove points from the target collection, and a targeted run then deletes the target's document- and meeting-chunk points whose chunk no longer exists or whose document is deleted. The same command, without `--target-collection`, backfills those legacy private rows into the active collection. The raw-event `embedded_at` and skip markers describe the active collection, so a targeted run leaves them unchanged. `--skip-calendar`, `--skip-documents` and `--skip-meetings` narrow a rerun.
+
     Re-running is idempotent — point ids derived from `(scope, sourceId, embedding_model, chunk_index)` are deterministic, so the same source chunk maps to the same point id and Qdrant upserts naturally. Upserts use Qdrant's synchronous `wait=true` mode, so worker completion metadata is written only after the vector change is applied. After the final chunk batch lands, the worker deletes stale tail points for the same `(team, scope, source, model)` where `chunk_index` is beyond the new chunk count, so shorter re-embeds do not leave obsolete tail chunks.
 
-4.  **Verify** spot-checks against the new collection by overriding `QDRANT_COLLECTION` in a single shell before flipping production:
+4.  **Gate the cutover on coverage.** Once the embed queue drains, run for each team:
+
+        bun run --filter @timeline/worker embed-coverage -- \
+          --team=<teamId> --collection=events_v2 --threshold=0
+
+    Do not cut over until it exits 0. With `--collection` it counts that collection's sources: it fails while any raw-event audience has fewer sources than rows, while any calendar, document or meeting audience's indexed sources differ from its rows, while any rebuild job for that team and collection is still queued, and while any source's latest rebuild job has not succeeded. Step 3 marks each source in Redis as it queues the job, and only a job for that source that succeeds clears the mark, because BullMQ drops failed jobs after a day and a skipped job (for example in a suspended workspace) leaves no failure at all; rerunning step 3 clears each source whose job then succeeds, and also clears the marks of sources the pass no longer selects (deleted, merged, replaced or billing-deferred), after confirming their points are gone. A targeted rerun refuses to start while another targeted run for that team and collection is still enqueueing, or while that team still has rebuild jobs queued or running for the collection, so an older job cannot clear the mark a newer pass set for the same source; let the queue drain first. Without `--collection` it audits the active collection, where a raw event still carrying the legacy skip marker or a terminal embed failure also fails. Live changes during the rebuild are written only to the active collection, so a failure here usually means rerunning step 3 for that team. For the final rerun and gate, stop web traffic and every other producer of source changes so nothing changes between the gate and the cutover; the embed worker keeps running to process the rerun.
+
+5.  **Verify** spot-checks against the new collection by overriding `QDRANT_COLLECTION` in a single shell before flipping production:
 
         QDRANT_COLLECTION=events_v2 bun run --filter @timeline/web dev
 
-5.  **Cut over** by setting `QDRANT_COLLECTION=events_v2` everywhere and restarting web + workers. The flip is atomic from the reader's perspective — the next request hits the new collection.
+6.  **Cut over** by setting `QDRANT_COLLECTION=events_v2` everywhere and restarting web + workers. The flip is atomic from the reader's perspective — the next request hits the new collection.
 
-6.  **Drop the old collection** after a grace period (a day is plenty; rollback is just flipping `QDRANT_COLLECTION` back):
+7.  **Drop the old collection** after a grace period (a day is plenty):
 
         curl -s -X DELETE "$QDRANT_URL/collections/events" \
           -H "api-key: $QDRANT_API_KEY"
+
+Flipping `QDRANT_COLLECTION` back is a rollback only while no writer has run against the new collection. After that, the old collection misses every later write and still holds what was withdrawn since cutover: a deleted or narrowed private calendar event would become a search candidate again. To roll back, restore the previous model catalog, stop source changes as in step 4, rerun step 3 with `--target-collection=<old>` (it republishes every source with its current audience and removes deleted calendar events' points), and pass step 4's gate with `--collection=<old>` before switching the name back. If the old collection is gone or the gate keeps failing, rebuild a fresh collection with steps 2–6.
 
 This procedure is the **only** safe path. Never edit embeddings in place — embedding-model drift silently corrupts semantic search, and "looks ok in prod" is not a reliable signal until queries start ranking the wrong things.
 

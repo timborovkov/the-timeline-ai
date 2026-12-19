@@ -2,6 +2,7 @@
   "$schema": "https://react.doctor/schema/config.json",
   "rootDir": "apps/web",
   "ignore": {
+    "files": [".next-e2e/**"],
     "overrides": [
       {
         "files": ["src/app/actions/**/*.ts", "src/app/actions/*.ts"],
@@ -28,7 +29,7 @@
         "rules": ["react-doctor/async-parallel", "react-doctor/server-sequential-independent-await"]
       },
       {
-        "files": ["src/app/actions/teams.ts", "src/lib/reconcile-jobs.ts"],
+        "files": ["src/app/actions/teams.ts", "src/app/api/cron/reconcile/reconcile-jobs.ts"],
         "rules": ["react-doctor/async-await-in-loop"]
       },
       {
@@ -47,7 +48,7 @@
         "rules": ["react-doctor/async-defer-await"]
       },
       {
-        "files": ["src/lib/use-paginated-queries.ts"],
+        "files": ["src/hooks/use-paginated-queries.ts"],
         "rules": ["react-doctor/query-no-usequery-for-mutation"]
       },
       {
@@ -89,6 +90,10 @@
       {
         "files": ["src/app/sign-in/page.tsx"],
         "rules": ["react-doctor/clickjacking-redirect-risk"]
+      },
+      {
+        "files": ["src/app/sign-in/continue/route.ts"],
+        "rules": ["react-doctor/url-prefilled-privileged-action"]
       },
       {
         "files": [

@@ -1,12 +1,12 @@
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
-import type { PublicDocument } from '@/lib/public-site/types';
-
 import {
   buildPublicStructuredData,
   stringifyJsonLdForHtml,
 } from '@/lib/public-site/structured-data';
+import type { PublicDocument } from '@/lib/public-site/types';
+
 describe('public structured data', () => {
   it('builds canonical page, article, breadcrumb, and FAQ nodes', () => {
     const graph = buildPublicStructuredData(document(), 'https://thetimeline.cc/deploy');
@@ -60,6 +60,53 @@ describe('public structured data', () => {
     });
   });
 
+  it('publishes USD plan offers on SoftwareApplication', () => {
+    const graph = buildPublicStructuredData(
+      document({
+        structuredData: [
+          {
+            type: 'software-application',
+            name: 'The Timeline',
+            applicationCategory: 'BusinessApplication',
+            operatingSystem: 'Web',
+            offers: [
+              { name: 'Free', price: '0', priceCurrency: 'USD' },
+              { name: 'Team', price: '10', priceCurrency: 'USD', unitText: 'member / month' },
+            ],
+          },
+        ],
+      }),
+      'https://thetimeline.cc',
+    );
+
+    expect(graph['@graph'][0]).toMatchObject({
+      '@type': 'SoftwareApplication',
+      name: 'The Timeline',
+      offers: {
+        '@type': 'AggregateOffer',
+        priceCurrency: 'USD',
+        lowPrice: '0',
+        highPrice: '10',
+        offerCount: 2,
+        offers: [
+          { '@type': 'Offer', name: 'Free', price: '0', priceCurrency: 'USD' },
+          {
+            '@type': 'Offer',
+            name: 'Team',
+            price: '10',
+            priceCurrency: 'USD',
+            priceSpecification: {
+              '@type': 'UnitPriceSpecification',
+              price: '10',
+              priceCurrency: 'USD',
+              unitText: 'member / month',
+            },
+          },
+        ],
+      },
+    });
+  });
+
   it('uses an explicit software application entity name instead of the page title', () => {
     const graph = buildPublicStructuredData(
       document({
@@ -86,6 +133,7 @@ describe('public structured data', () => {
 
 function document(overrides: Partial<PublicDocument> = {}): PublicDocument {
   return {
+    socialCard: false,
     canonicalPath: '/help/capture',
     kind: 'guide',
     title: 'Capture',

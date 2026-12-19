@@ -1,8 +1,10 @@
 // Durable schedule identities and billing-block episodes survive repeated worker ticks.
+import type { Db } from '@timeline/db';
 import { expect, vi } from '@timeline/test-support';
 import { beforeEach, afterEach, it } from 'bun:test';
 
 import type * as QueueModule from '#src/queue/queues.js';
+
 const queued = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 await vi.mock(
   import.meta.resolve('#src/queue/queues.js'),
@@ -33,7 +35,6 @@ const { startImpersonation, resolveImpersonation, endImpersonation } =
   await import('#src/platform-admin/index.js');
 const { operatorContext, registerOperatorContextResolver, runGuardedJob } =
   await import('#src/platform-admin/runtime.js');
-import type { Db } from '@timeline/db';
 const TEAM = '11111111-1111-4111-8111-111111111111';
 const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ADMIN = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -42,6 +43,8 @@ let pg: InstanceType<typeof PGlite>;
 let db: Db;
 beforeEach(async () => {
   process.env.FIRECRAWL_API_KEY = 'test-only';
+  process.env.FIRECRAWL_WEBHOOK_SECRET = 'fixture-secret';
+  process.env.AUTH_URL = 'https://timeline.example.com';
   process.env.WEBSITE_SCHEDULES_ENABLED = 'true';
   resetEnvForTests();
   queued.mockReset();
@@ -58,6 +61,8 @@ afterEach(async () => {
   registerOperatorContextResolver(() => Promise.resolve(null));
   delete process.env.PLATFORM_ADMIN_EMAILS;
   delete process.env.FIRECRAWL_API_KEY;
+  delete process.env.FIRECRAWL_WEBHOOK_SECRET;
+  delete process.env.AUTH_URL;
   delete process.env.WEBSITE_SCHEDULES_ENABLED;
   resetEnvForTests();
   await pg.close();

@@ -1,10 +1,10 @@
+import type { PGlite as PGliteType } from '@electric-sql/pglite';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { MockEmbeddingModelV3 } from 'ai/test';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 
 import type { SearchHit, SearchOpts } from '#src/qdrant/client.js';
-import type { PGlite as PGliteType } from '@electric-sql/pglite';
 type PGlite = PGliteType;
 
 await vi.mock(
@@ -14,6 +14,42 @@ await vi.mock(
     externalFetch: (input: string | URL, init?: RequestInit) => globalThis.fetch(input, init),
   }),
   () => import('#src/http/external-fetch.js'),
+);
+
+// In-memory stand-in for Redis; off unless a test opts in so other tests keep
+// reading fresh rows.
+const testCache = { enabled: false, store: new Map<string, string>() };
+await vi.mock(
+  import.meta.resolve('#src/cache.js'),
+  async () => ({
+    ...(await import('#src/cache.js')),
+    cachedJson: async <T>(key: string, _ttl: number, load: () => Promise<T>): Promise<T> => {
+      if (!testCache.enabled) return load();
+      const hit = testCache.store.get(key);
+      if (hit) return JSON.parse(hit) as T;
+      const value = await load();
+      testCache.store.set(key, JSON.stringify(value));
+      return value;
+    },
+  }),
+  () => import('#src/cache.js'),
+);
+
+// Lets a test run work while an event's vector points are being deleted.
+const sourcePointDeletes: { during: (() => Promise<void>) | null } = { during: null };
+await vi.mock(
+  import.meta.resolve('#src/qdrant/source-points.js'),
+  async () => {
+    const actual = await import('#src/qdrant/source-points.js');
+    return {
+      ...actual,
+      deleteSourcePoints: async (...args: Parameters<typeof actual.deleteSourcePoints>) => {
+        if (sourcePointDeletes.during) return sourcePointDeletes.during();
+        return actual.deleteSourcePoints(...args);
+      },
+    };
+  },
+  () => import('#src/qdrant/source-points.js'),
 );
 
 const { PGlite } = await import('@electric-sql/pglite');
@@ -200,7 +236,8 @@ describe('withTeam namespaced port', () => {
     expect(scope.calendar).toBeDefined();
     expect(scope.integrations).toBeDefined();
     expect(scope.telegram).toBeDefined();
-    expect(scope.mcp).toBeDefined();
+    expect(scope.mcpOAuth).toBeDefined();
+    expect('mcp' in scope).toBe(false);
     expect(scope.billing).toBeDefined();
     expect(scope.billingOperator).toBeDefined();
 
@@ -313,7 +350,7 @@ describe('withTeam namespaced port', () => {
     const scope = withTeam(db as never, TEAM_A, USER_A);
     const parent = await scope.timeline.createEmailEvent({
       authorUserId: USER_A,
-      messageId: 'FRWP191MB3001FC5DB2A53F79176AA7D4981C2@FRWP191MB3001.EURP191.PROD.OUTLOOK.COM',
+      messageId: 'fixture-parent-001@mail.example.invalid',
       contentText: 'parent email',
       occurredAt: new Date('2026-06-11T00:30:00Z'),
       sourceMetadata: {},
@@ -322,8 +359,8 @@ describe('withTeam namespaced port', () => {
     const child = await scope.timeline.createEmailEvent({
       authorUserId: USER_A,
       messageId: 'child-message@example.com',
-      inReplyTo: 'FRWP191MB3001FC5DB2A53F79176AA7D4981C2@FRWP191MB3001.EURP191.PROD.OUTLOOK.COM',
-      references: ['FRWP191MB3001FC5DB2A53F79176AA7D4981C2@FRWP191MB3001.EURP191.PROD.OUTLOOK.COM'],
+      inReplyTo: 'fixture-parent-001@mail.example.invalid',
+      references: ['fixture-parent-001@mail.example.invalid'],
       contentText: 'reply email',
       occurredAt: new Date('2026-06-11T00:32:00Z'),
       sourceMetadata: {},
@@ -336,7 +373,7 @@ describe('withTeam namespaced port', () => {
       .where(eq(rawEvents.id, child?.id ?? ''));
     expect(row?.sourceMetadata).toMatchObject({
       thread_root_id: parent?.id,
-      in_reply_to: 'FRWP191MB3001FC5DB2A53F79176AA7D4981C2@FRWP191MB3001.EURP191.PROD.OUTLOOK.COM',
+      in_reply_to: 'fixture-parent-001@mail.example.invalid',
     });
   });
 
@@ -1302,7 +1339,7 @@ describe('withTeam namespaced port', () => {
       await scope.billing.getAccount();
       await pg.exec(`
         UPDATE team_billing_accounts
-        SET plan_id = 'payg', billing_state = 'payg_active', spend_cap_cents = 0, shadow_billing = false
+        SET plan_id = 'team', billing_state = 'team_active', spend_cap_cents = 0, shadow_billing = false
         WHERE team_id = '${TEAM_A}';
         INSERT INTO billing_usage_counters (team_id, period_ym, meter_id, native_units, customer_charge_cents)
         VALUES ('${TEAM_A}', '${periodYm()}', 'ai', 500, 0);
@@ -1520,7 +1557,7 @@ describe('withTeam namespaced port', () => {
     });
 
     expect(qdrantSearch.mock.calls[0]?.[3]).toMatchObject({
-      sourceKind: ['raw_event', 'fact', 'doc_chunk', 'meeting_chunk'],
+      sourceKind: ['raw_event', 'integration_event', 'fact', 'doc_chunk', 'meeting_chunk'],
     });
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({
@@ -1656,6 +1693,31 @@ describe('withTeam namespaced port', () => {
     await expect(ownerScope.timeline.getEvent(event.id)).resolves.toMatchObject({ id: event.id });
   });
 
+  it('retains the visibility of historical MCP evidence after server retirement', async () => {
+    const [event] = await db
+      .insert(rawEvents)
+      .values({
+        teamId: TEAM_A,
+        source: 'integration',
+        visibility: 'private',
+        visibilityOwnerUserId: USER_A,
+        contentText: 'Captured issue resolution',
+        sourceMetadata: { provider: 'mcp', event_type: 'mcp.tool_result' },
+      })
+      .returning();
+    if (!event) throw new Error('Missing legacy fixture');
+    const owner = withTeam(db as never, TEAM_A, USER_A);
+    await expect(owner.timeline.getEvent(event.id)).resolves.toMatchObject({
+      id: event.id,
+      contentText: 'Captured issue resolution',
+    });
+    for (const userId of [USER_B, USER_C]) {
+      await expect(
+        withTeam(db as never, TEAM_A, userId).timeline.getEvent(event.id),
+      ).resolves.toBeNull();
+    }
+  });
+
   it('lets a private source-owned event be read and edited by its visibility owner', async () => {
     const ownerScope = withTeam(db as never, TEAM_A, USER_A);
     const teammateScope = withTeam(db as never, TEAM_A, USER_B);
@@ -1676,6 +1738,43 @@ describe('withTeam namespaced port', () => {
 
     const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
     expect(row?.visibility).toBe('team');
+  });
+
+  it('keeps an event unindexed when a job marks it while its narrowing deletes points', async () => {
+    const enqueueRawEventEmbed = vi.fn().mockRejectedValue(new Error('queue down'));
+    const ownerScope = withTeam(db as never, TEAM_A, USER_A, { enqueueRawEventEmbed });
+    const event = await ownerScope.timeline.createEvent({
+      authorUserId: USER_A,
+      visibilityOwnerUserId: USER_A,
+      source: 'web',
+      contentText: 'note narrowed while an embed job finalizes',
+    });
+    // An embed job for the new audience runs after the change commits and
+    // before its point delete: it reads the visibility generation, finds its
+    // points, and marks the row indexed.
+    let generationSeenByJob: unknown;
+    sourcePointDeletes.during = async () => {
+      const [current] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
+      const metadata = current?.sourceMetadata as Record<string, unknown> | null;
+      generationSeenByJob = metadata?.visibility_generation;
+      await db
+        .update(rawEvents)
+        .set({ sourceMetadata: { ...metadata, embedded_at: new Date().toISOString() } })
+        .where(eq(rawEvents.id, event.id));
+    };
+    try {
+      await ownerScope.timeline.setEventVisibility(event.id, { visibility: 'private' });
+    } finally {
+      sourcePointDeletes.during = null;
+    }
+
+    const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
+    expect(row?.visibility).toBe('private');
+    expect(row?.sourceMetadata).not.toHaveProperty('embedded_at');
+    // A job that marks the row only after the delete must also miss: the
+    // generation it read no longer matches.
+    expect(generationSeenByJob).toBe(1);
+    expect(row?.sourceMetadata).toMatchObject({ visibility_generation: 2 });
   });
 
   it('does not embed a billing-deferred event when it becomes team-visible', async () => {
@@ -1879,6 +1978,172 @@ describe('withTeam namespaced port', () => {
         }),
       ],
     });
+  });
+
+  it('hydrates direct-write impact when the requested event is any cited source ref', async () => {
+    const scope = withTeam(db as never, TEAM_A, USER_A);
+    const object = await scope.objects.createObject({
+      type: 'task',
+      canonicalName: 'Cite the second source ref',
+      actor: { kind: 'user', userId: USER_A },
+    });
+    const [output] = await db
+      .select()
+      .from(reconciliationOutputs)
+      .where(eq(reconciliationOutputs.targetId, object.id));
+    const sourceRefs = output?.sourceRefs as { rawEventId?: unknown }[] | undefined;
+    const rawEventId = sourceRefs?.find((ref) => typeof ref.rawEventId === 'string')?.rawEventId;
+    if (!output || typeof rawEventId !== 'string') throw new Error('expected direct-write ref');
+    const unrequestedEventId = '00000000-0000-4000-8000-0000000007a1';
+    await db
+      .update(reconciliationOutputs)
+      .set({
+        sourceRefs: [
+          'legacy-string-ref',
+          { rawEventId: unrequestedEventId },
+          ...(sourceRefs ?? []),
+        ],
+      })
+      .where(eq(reconciliationOutputs.id, output.id));
+
+    const impacts = await scope.timeline.listImpactItems([rawEventId]);
+    expect(Object.keys(impacts)).toEqual([rawEventId]);
+    expect(impacts[rawEventId]).toEqual([
+      expect.objectContaining({ kind: 'task', label: 'Cite the second source ref' }),
+    ]);
+    await expect(
+      withTeam(db as never, TEAM_B, USER_A).timeline.listImpactItems([rawEventId]),
+    ).resolves.toEqual({});
+  });
+
+  it('pages events sharing one occurred_at without duplicates or gaps', async () => {
+    const occurredAt = '2026-06-21T09:00:00.000Z';
+    const ids = Array.from(
+      { length: 5 },
+      (_, index) => `00000000-0000-4000-8000-00000000080${String(index)}`,
+    );
+    for (const id of ids) {
+      await pg.query(
+        `INSERT INTO raw_events (id, team_id, author_user_id, visibility_owner_user_id, visibility, source, content_text, occurred_at)
+         VALUES ($1, $2, $3, $3, 'team', 'web', 'Same instant', $4)`,
+        [id, TEAM_A, USER_A, occurredAt],
+      );
+    }
+    const scope = withTeam(db as never, TEAM_A, USER_A);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let pageIndex = 0; pageIndex < 5; pageIndex++) {
+      const page = await scope.timeline.listEventsPage({ limit: 2, ...(cursor ? { cursor } : {}) });
+      seen.push(...page.items.map((item) => item.id));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+
+    expect(seen).toEqual([...ids].reverse());
+  });
+
+  it('bounds artifact cluster evidence to five visible members per cluster', async () => {
+    const ownerScope = withTeam(db as never, TEAM_A, USER_A);
+    const teammateScope = withTeam(db as never, TEAM_A, USER_B);
+    const events = [];
+    for (let index = 0; index < 7; index++) {
+      events.push(
+        await ownerScope.timeline.createEvent({
+          authorUserId: USER_A,
+          source: 'web',
+          contentText: `Review https://example.com/specs/bounded update ${String(index)}`,
+          visibility: index === 6 ? 'private' : 'team',
+          occurredAt: new Date(`2026-06-2${String(index)}T10:00:00Z`),
+        }),
+      );
+    }
+    const [firstEvent] = events;
+    if (!firstEvent) throw new Error('expected events');
+    // Evidence-only association: the raw event id lives on the evidence row.
+    await db
+      .update(artifactEvidenceAssociations)
+      .set({ rawEventId: null })
+      .where(eq(artifactEvidenceAssociations.rawEventId, firstEvent.id));
+
+    const ownerClusters = await ownerScope.timeline.listArtifactClusters([firstEvent.id]);
+    expect(ownerClusters[firstEvent.id]?.relatedEvidence.map((item) => item.rawEventId)).toEqual(
+      events
+        .slice(2)
+        .reverse()
+        .map((event) => event.id),
+    );
+    const teammateClusters = await teammateScope.timeline.listArtifactClusters([
+      firstEvent.id,
+      events[6]?.id ?? '',
+    ]);
+    expect(Object.keys(teammateClusters)).toEqual([firstEvent.id]);
+    expect(teammateClusters[firstEvent.id]?.relatedEvidence.map((item) => item.rawEventId)).toEqual(
+      events
+        .slice(1, 6)
+        .reverse()
+        .map((event) => event.id),
+    );
+    expect(teammateClusters[firstEvent.id]?.relatedEvidence[0]?.snippet).toBe(
+      'Review https://example.com/specs/bounded update 5',
+    );
+  });
+
+  it('caches source facets per viewer without sharing private sources', async () => {
+    testCache.enabled = true;
+    testCache.store.clear();
+    try {
+      await pg.query(
+        `INSERT INTO raw_events
+          (id, team_id, author_user_id, visibility_owner_user_id, visibility, source, content_text, occurred_at, source_metadata)
+         VALUES ($1, $2, $3, $3, 'private', 'slack', 'Private channel note', now(), $4::jsonb)`,
+        [
+          '00000000-0000-4000-8000-000000000901',
+          TEAM_A,
+          USER_A,
+          JSON.stringify({
+            slack_workspace_id: 'T1',
+            slack_channel_id: 'CPRIVATE',
+            slack_channel_name: 'private-plans',
+          }),
+        ],
+      );
+      const ownerFacets = await withTeam(db as never, TEAM_A, USER_A).timeline.listSourceFacets();
+      const teammateFacets = await withTeam(
+        db as never,
+        TEAM_A,
+        USER_B,
+      ).timeline.listSourceFacets();
+      expect(ownerFacets.map((facet) => facet.label)).toContain('#private-plans');
+      expect(teammateFacets.map((facet) => facet.label)).not.toContain('#private-plans');
+
+      await pg.query(
+        `INSERT INTO raw_events
+          (id, team_id, author_user_id, visibility_owner_user_id, visibility, source, content_text, occurred_at, source_metadata)
+         VALUES ($1, $2, $3, $3, 'team', 'slack', 'Fresh channel note', now(), $4::jsonb)`,
+        [
+          '00000000-0000-4000-8000-000000000902',
+          TEAM_A,
+          USER_A,
+          JSON.stringify({
+            slack_workspace_id: 'T1',
+            slack_channel_id: 'CFRESH',
+            slack_channel_name: 'fresh',
+          }),
+        ],
+      );
+      await expect(
+        withTeam(db as never, TEAM_A, USER_A).timeline.listSourceFacets(),
+      ).resolves.toEqual(ownerFacets);
+      testCache.store.clear();
+      await expect(
+        withTeam(db as never, TEAM_A, USER_A).timeline.listSourceFacets(),
+      ).resolves.toEqual(
+        expect.arrayContaining([expect.objectContaining({ label: '#fresh', eventCount: 1 })]),
+      );
+    } finally {
+      testCache.enabled = false;
+      testCache.store.clear();
+    }
   });
 
   it('does not hydrate object impact from legacy source_event_id pointers', async () => {
@@ -2257,6 +2522,44 @@ describe('withTeam namespaced port', () => {
     });
   });
 
+  it('links an explicitly selected Sentry project and lets the admin expand its history', async () => {
+    const scope = withTeam(db as never, TEAM_A, USER_A);
+    const connection = await scope.integrations.upsertProviderConnection({
+      provider: 'sentry',
+      displayName: 'Sentry',
+      externalAccountId: 'sentry-acme',
+      scopes: ['project:read'],
+      tokens: { access_token: 'sentry-token' },
+    });
+    await scope.integrations.shareProviderResources(connection.id, [
+      { kind: 'sentry.project', externalId: 'acme/orbit', label: 'Orbit' },
+    ]);
+    const shares = await scope.integrations.listOwnedTeamResourceShares();
+    const resourceShareIds = shares
+      .filter((row) => row.connection.id === connection.id)
+      .map((row) => row.share.id);
+    const input = { providerConnectionId: connection.id, resourceShareIds };
+    const first = await scope.integrations.activateSharedResources(input);
+    const [selection] = await scope.integrations.listSelections(first.id);
+    if (!selection?.linkedObjectId) throw new Error('Expected a linked Sentry project');
+    expect(await scope.objects.getObject(selection.linkedObjectId)).toMatchObject({
+      type: 'project',
+      canonicalName: 'orbit',
+      metadata: { sentry_project: 'acme/orbit' },
+    });
+    const expanded = await scope.integrations.activateSharedResources({
+      ...input,
+      historyDays: 730,
+    });
+    expect(expanded.historyExpanded).toBe(true);
+    expect(await scope.integrations.loadCursor(first.id, 'sentry.history')).toMatchObject({
+      days: 730,
+    });
+    expect((await scope.integrations.listSelections(first.id))[0]?.linkedObjectId).toBe(
+      selection.linkedObjectId,
+    );
+  });
+
   // Provider connections are personal grants, while team integration scopes are
   // admin-activated source paths. This regression covers the ownership,
   // activation, duplicate-source, token, and revocation contracts together.
@@ -2321,14 +2624,61 @@ describe('withTeam namespaced port', () => {
       providerConnectionId: ownerConnection.id,
       resourceShareIds: [orgShare.id, ownerRepoShare.id],
     });
+    const selections = await adminScope.integrations.listSelections(ownerIntegration.id);
+    const repoProjectId = selections.find(
+      (row) => row.selectionKind === 'github.repo',
+    )?.linkedObjectId;
+    if (!repoProjectId) throw new Error('Expected a linked repository project');
+    expect(selections.find((row) => row.selectionKind === 'github.org')?.linkedObjectId).toBeNull();
+    expect(await adminScope.objects.getObject(repoProjectId)).toMatchObject({
+      type: 'project',
+      canonicalName: 'app',
+      aliases: ['acme/app'],
+    });
     expect(ownerIntegration.addedSelectionCount).toBe(2);
     expect(ownerIntegration.removedSelectionCount).toBe(0);
+    const selectedAt = selections.find((row) => row.externalId === 'acme/app')?.createdAt;
+    expect(selectedAt).toBeInstanceOf(Date);
+    const defaultHistory = await adminScope.integrations.loadCursor(
+      ownerIntegration.id,
+      'github.history',
+    );
+    expect(defaultHistory).toMatchObject({ days: 30 });
+    // Existing connections can have a selected repository without its project link.
+    await db
+      .update(integrationSelections)
+      .set({ linkedObjectId: null })
+      .where(eq(integrationSelections.linkedObjectId, repoProjectId));
     const unchangedIntegration = await adminScope.integrations.activateSharedResources({
       providerConnectionId: ownerConnection.id,
       resourceShareIds: [orgShare.id, ownerRepoShare.id],
     });
     expect(unchangedIntegration.addedSelectionCount).toBe(0);
     expect(unchangedIntegration.removedSelectionCount).toBe(0);
+    expect(unchangedIntegration.historyExpanded).toBe(false);
+    expect(
+      (await adminScope.integrations.listSelections(ownerIntegration.id)).find(
+        (row) => row.externalId === 'acme/app',
+      )?.linkedObjectId,
+    ).toBe(repoProjectId);
+    expect(await adminScope.integrations.loadCursor(ownerIntegration.id, 'github.history')).toEqual(
+      defaultHistory,
+    );
+    const expanded = await adminScope.integrations.activateSharedResources({
+      providerConnectionId: ownerConnection.id,
+      resourceShareIds: [orgShare.id, ownerRepoShare.id],
+      githubHistoryDays: 730,
+    });
+    expect(expanded.historyExpanded).toBe(true);
+    expect(expanded.addedSelectionCount).toBe(0);
+    expect(
+      (await adminScope.integrations.listSelections(expanded.id)).find(
+        (row) => row.externalId === 'acme/app',
+      )?.createdAt,
+    ).toEqual(selectedAt);
+    expect(
+      await adminScope.integrations.loadCursor(ownerIntegration.id, 'github.history'),
+    ).toMatchObject({ days: 730 });
     await expect(adminDecryptIntegrationTokens(db as never, ownerIntegration)).resolves.toEqual({
       access_token: 'owner-token',
     });
@@ -3306,5 +3656,152 @@ describe('withTeam namespaced port', () => {
         expect.objectContaining({ userId: USER_C, role: 'admin' }),
       ]),
     );
+  });
+});
+
+describe('event audience changes and derived indexes', () => {
+  let pg: PGlite;
+  let db: ReturnType<typeof drizzle>;
+
+  beforeEach(async () => {
+    process.env.SECRETS_ENCRYPTION_KEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+    resetEnvForTests();
+    resetSecretsKeyCacheForTests();
+    pg = new PGlite();
+    await applyDbMigrations(pg);
+    await seed(pg);
+    db = drizzle(pg);
+  });
+
+  afterEach(async () => {
+    testCache.enabled = false;
+    testCache.store.clear();
+    await pg.close();
+  });
+
+  it('drops every viewer’s cached source facets when an event turns private', async () => {
+    testCache.enabled = true;
+    testCache.store.clear();
+    const owner = withTeam(db as never, TEAM_A, USER_A);
+    const event = await owner.timeline.createEvent({
+      authorUserId: USER_A,
+      visibilityOwnerUserId: USER_A,
+      source: 'slack',
+      contentText: 'Channel note',
+      sourceMetadata: {
+        slack_workspace_id: 'T1',
+        slack_channel_id: 'CNARROW',
+        slack_channel_name: 'narrowing',
+      },
+    });
+    const teammate = () => withTeam(db as never, TEAM_A, USER_B).timeline.listSourceFacets();
+    expect((await teammate()).map((facet) => facet.label)).toContain('#narrowing');
+
+    await owner.timeline.setEventVisibility(event.id, { visibility: 'private' });
+
+    expect((await teammate()).map((facet) => facet.label)).not.toContain('#narrowing');
+    const ownerFacets = await withTeam(db as never, TEAM_A, USER_A).timeline.listSourceFacets();
+    expect(ownerFacets.map((facet) => facet.label)).toContain('#narrowing');
+  });
+
+  it('drops every viewer’s cached source facets when an integration turns private', async () => {
+    testCache.enabled = true;
+    testCache.store.clear();
+    const integrationId = '00000000-0000-4000-8000-000000000321';
+    await db.insert(integrations).values({
+      id: integrationId,
+      teamId: TEAM_A,
+      connectedByUserId: USER_A,
+      provider: 'monday',
+      displayName: 'Narrowing Monday',
+      externalAccountId: 'narrowing-monday',
+      visibilityDefault: 'team',
+    });
+    await db.insert(integrationSelections).values({
+      integrationId,
+      selectionKind: 'monday.board',
+      externalId: 'narrowing-board',
+      externalLabel: 'Narrowing board',
+    });
+    const teammate = () => withTeam(db as never, TEAM_A, USER_B).timeline.listSourceFacets();
+    expect((await teammate()).map((facet) => facet.label)).toContain('Narrowing board');
+
+    await withTeam(db as never, TEAM_A, USER_A).integrations.setIntegrationVisibilityDefault(
+      integrationId,
+      'private',
+    );
+
+    expect((await teammate()).map((facet) => facet.label)).not.toContain('Narrowing board');
+  });
+
+  it('drops the former connector’s cached facets when a private integration is reconnected', async () => {
+    testCache.enabled = true;
+    testCache.store.clear();
+    const integrationId = '00000000-0000-4000-8000-000000000322';
+    await db.insert(integrations).values({
+      id: integrationId,
+      teamId: TEAM_A,
+      connectedByUserId: USER_B,
+      provider: 'monday',
+      displayName: 'Handover Monday',
+      externalAccountId: 'handover-monday',
+      visibilityDefault: 'private',
+    });
+    await db.insert(integrationSelections).values({
+      integrationId,
+      selectionKind: 'monday.board',
+      externalId: 'handover-board',
+      externalLabel: 'Handover board',
+    });
+    const formerConnector = () => withTeam(db as never, TEAM_A, USER_B).timeline.listSourceFacets();
+    expect((await formerConnector()).map((facet) => facet.label)).toContain('Handover board');
+
+    // An admin reconnects the same account; the private audience moves with it.
+    await withTeam(db as never, TEAM_A, USER_C).integrations.createIntegration({
+      provider: 'monday',
+      displayName: 'Handover Monday',
+      externalAccountId: 'handover-monday',
+      scopes: ['boards:read'],
+      tokens: { access_token: 'admin-token' },
+    });
+
+    expect((await formerConnector()).map((facet) => facet.label)).not.toContain('Handover board');
+  });
+
+  it('keeps an indexed event recoverable when its re-embed cannot be queued', async () => {
+    const enqueueRawEventEmbed = vi.fn().mockRejectedValue(new Error('redis down'));
+    const owner = withTeam(db as never, TEAM_A, USER_A, { enqueueRawEventEmbed });
+    const event = await owner.timeline.createEvent({
+      authorUserId: USER_A,
+      visibilityOwnerUserId: USER_A,
+      source: 'web',
+      contentText: 'Indexed note',
+    });
+    await db
+      .update(rawEvents)
+      .set({
+        sourceMetadata: {
+          embedded_at: '2026-01-01T00:00:00.000Z',
+          embedding_model: 'test',
+          embedding_skipped_at: '2025-12-01T00:00:00.000Z',
+          embedding_skipped_reason: 'visibility=private',
+        },
+      })
+      .where(eq(rawEvents.id, event.id));
+
+    await expect(
+      owner.timeline.setEventVisibility(event.id, {
+        visibility: 'specific_users',
+        visibilityUserIds: [USER_B],
+      }),
+    ).resolves.toMatchObject({ visibility: 'specific_users' });
+    expect(enqueueRawEventEmbed).toHaveBeenCalledTimes(1);
+
+    // The orphan reconciler re-embeds rows without `embedded_at` or a skip.
+    const [row] = await db.select().from(rawEvents).where(eq(rawEvents.id, event.id));
+    const metadata = row?.sourceMetadata as Record<string, unknown>;
+    expect(metadata).not.toHaveProperty('embedded_at');
+    expect(metadata).not.toHaveProperty('embedding_skipped_at');
+    expect(metadata.visibility_changed_at).toEqual(expect.any(String));
   });
 });

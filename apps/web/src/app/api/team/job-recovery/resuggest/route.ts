@@ -1,14 +1,12 @@
 import { conversationReviews, rawEvents } from '@timeline/db';
 import * as conversationReview from '@timeline/shared/conversation-review';
-import { withTeam } from '@timeline/shared/team-scope';
 import { and, desc, eq, isNotNull, lt, or, type SQL, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { requireRedisQueue } from '@/lib/queue';
+import { withRouteScope } from '@/lib/route-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,22 +46,29 @@ function combineRecoveryResults(results: RecoveryResult[]): RecoveryResult {
 }
 
 function recoverableAnchorCondition(candidate: Candidate): SQL {
-  return sql`COALESCE(${conversationReviews.metadata} ->> 'review_outcome', '') <> 'superseded_by_thread_review'
-    AND (
-      COALESCE(
-        (SELECT ${rawEvents.occurredAt} FROM ${rawEvents} WHERE ${rawEvents.id} = ${conversationReviews.lastRawEventId}),
-        (${conversationReviews.metadata} ->> 'last_anchor_occurred_at')::timestamptz
-      ) IS NULL OR (
-        COALESCE(
-          (SELECT ${rawEvents.occurredAt} FROM ${rawEvents} WHERE ${rawEvents.id} = ${conversationReviews.lastRawEventId}),
-          (${conversationReviews.metadata} ->> 'last_anchor_occurred_at')::timestamptz
-        ),
-        COALESCE(
-          ${conversationReviews.lastRawEventId},
-          (${conversationReviews.metadata} ->> 'last_anchor_raw_event_id')::uuid
-        )
-      ) <= (${candidate.occurredAt.toISOString()}::timestamptz, ${candidate.id}::uuid)
-    )`;
+  const anchorOccurredAt = sql`COALESCE(
+    (SELECT ${rawEvents.occurredAt} FROM ${rawEvents} WHERE ${rawEvents.id} = ${conversationReviews.lastRawEventId}),
+    (${conversationReviews.metadata} ->> 'last_anchor_occurred_at')::timestamptz
+  )`;
+  const anchor = sql`(
+    ${anchorOccurredAt},
+    COALESCE(
+      ${conversationReviews.lastRawEventId},
+      (${conversationReviews.metadata} ->> 'last_anchor_raw_event_id')::uuid
+    )
+  )`;
+  const candidateKey = sql`(${candidate.occurredAt.toISOString()}::timestamptz, ${candidate.id}::uuid)`;
+  // A thread-review supersession covers only its own parent anchor: re-running
+  // that anchor would duplicate the thread review, but a newer top-level
+  // message in the channel must stay recoverable.
+  return sql`(
+    ${anchorOccurredAt} IS NULL
+    OR (
+      COALESCE(${conversationReviews.metadata} ->> 'review_outcome', '') <> 'superseded_by_thread_review'
+      AND ${anchor} <= ${candidateKey}
+    )
+    OR ${anchor} < ${candidateKey}
+  )`;
 }
 
 async function recoverConversationReview(
@@ -113,7 +118,7 @@ async function recoverConversationReview(
         reviewedThroughRawEventId: null,
         reviewedThroughOccurredAt: null,
         quietUntil: args.requestedAt,
-        metadata: sql`${conversationReviews.metadata} || ${JSON.stringify(anchorMetadata)}::jsonb`,
+        metadata: sql`(${conversationReviews.metadata} - 'review_outcome' - 'superseded_by_conversation_key') || ${JSON.stringify(anchorMetadata)}::jsonb`,
         updatedAt: args.requestedAt,
       },
       setWhere: recoverableAnchorCondition(candidate),
@@ -239,16 +244,9 @@ async function collectCandidates(args: {
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-  const scope = withTeam(db, active.teamId, session.user.id);
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
+  const got = await withRouteScope({ role: 'admin' });
+  if (got instanceof Response) return got;
+  const { teamId } = got;
 
   let body: unknown = {};
   const text = await req.text();
@@ -266,7 +264,7 @@ export async function POST(req: Request): Promise<Response> {
   const since = new Date(Date.now() - parsed.data.windowDays * 24 * 60 * 60 * 1000);
   const requestedAt = new Date();
   const { scanned, conversations } = await collectCandidates({
-    teamId: active.teamId,
+    teamId,
     since,
     source: parsed.data.source,
   });

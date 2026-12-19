@@ -4,83 +4,51 @@ import { getEnv } from '#src/env.js';
 import { driveExtractResumeJobIdentity } from '#src/integrations/google-drive-scheduling.js';
 import { defaultDigestWindow } from '#src/messaging/digest-window.js';
 import { tagOperatorJob } from '#src/platform-admin/runtime.js';
-import { getRedisConnection } from '#src/queue/connection.js';
+import { getQueueRedisConnection } from '#src/queue/connection.js';
 
 type TimelineQueue<TData> = Queue<TData, unknown, string, TData, unknown, string>;
 
 export const QUEUE_NAMES = {
   transcribe: 'transcribe',
   emailInbound: 'email-inbound',
-  // Phase 4/5 consumers — names reserved here so producers compile cleanly.
-  // No worker process is started for these until those phases land.
+  slackInbound: 'slack-inbound',
   extract: 'extract',
   embed: 'embed',
-  // Phase 8: hourly scan of overdue tasks + follow_ups. Produced by the
-  // worker process itself (BullMQ job scheduler on startup); consumed by
-  // startOverdueWorker.
   overdueScan: 'overdue-scan',
-  // Phase 11 calendar recurrence materializer. Keeps a rolling window of
-  // child occurrence rows warm for recurring calendar parents.
+  // Keeps a rolling window of child occurrence rows warm for recurring calendar parents.
   calendarRecurrence: 'calendar-recurrence',
-  // Phase 9: document upload → text extract → chunk → embed pipeline.
-  // The `documentExtract` worker fans out to many `embed` jobs (one per
-  // chunk) once chunking succeeds; embed shares the existing queue.
+  googleCalendar: 'google-calendar',
+  // Document extraction fans out to one `embed` job per chunk on the shared embed queue.
   documentExtract: 'document-extract',
-  // Phase 10: end-of-meeting finalisation — summary, action-item
-  // extraction, usage recording. Triggered by the Recall status webhook
-  // on `bot.call_ended` / `transcript.done`.
   meetingFinalize: 'meeting-finalize',
-  // Saved meetings: 2-minute cadence that materializes upcoming saved
-  // meeting occurrences and starts due scheduled captures.
   meetingScheduler: 'meeting-scheduler',
-  // Hourly janitor: re-enqueues async-pipeline rows stuck in intermediate
-  // states (the enqueue-after-commit pattern in the upload action isn't
-  // atomic — if Redis hiccups after the DB write, the job is lost). Mirrors
-  // overdueScan: BullMQ job scheduler, singleton consumer.
+  // Re-enqueues async-pipeline rows stuck in intermediate states: the
+  // enqueue-after-commit pattern is not atomic, so a Redis failure after the
+  // DB write can lose the job.
   janitor: 'janitor',
-  // Phase 11: third-party integration backfill + incremental sync. The
-  // worker walks the connected provider's API (Drive changes, Linear
-  // issues, GitHub PRs/issues), writes integration events into
-  // raw_events, and updates the per-resource cursor.
   integrationSync: 'integration-sync',
-  // Native integration webhook delivery processing. Routes persist inbound
-  // provider deliveries, then this worker normalizes per-target events and
-  // schedules targeted sync work without making providers wait on that work.
+  // Routes persist inbound provider deliveries; this worker normalizes them so
+  // providers never wait on targeted sync work.
   webhookDelivery: 'webhook-delivery',
-  // Phase 11: 5-minute MCP server health ping. Sends a cheap initialize
-  // request to every enabled MCP server, updates last_connected_at /
-  // last_error so the settings UI can surface degraded servers without
-  // needing a chat turn to discover them.
   mcpHealth: 'mcp-health',
-  // Phase 13.4: owner/admin initiated team data export. The web app writes a
-  // team_exports row, then this worker builds the expiring archive out of band.
   teamExport: 'team-export',
-  // Autonomous commitment extraction. Runs after raw-event fact extraction
-  // and writes proposal-only agent_suggestions rows for the approvals queue.
   suggestions: 'suggestions',
-  // Daily team digest. Tick fans out per-member generate/send plus workspace
-  // bot posts for shared Slack/Telegram destinations.
   dailyDigest: 'daily-digest',
-  // Generated object briefs. Produced by canonical object-memory writes and
-  // manual object-page requests; consumed by the object-summary worker.
+  scheduledUpdates: 'scheduled-updates',
   objectSummary: 'object-summary',
-  // Derived functional category for canonical task objects.
   taskCategory: 'task-category',
-  // Reconciliation replay/audit work. This makes evidence coverage repair a
-  // first-class worker path instead of only an operator CLI.
   reconciliation: 'reconciliation',
-  // AI-assisted presentation for timeline moments. Produced by timeline reads
-  // when an eligible moment has no matching presentation cache; consumed by
-  // the timeline-moment-presentation worker.
   timelineMomentPresentation: 'timeline-moment-presentation',
-  // Durable direct-message agent work shared by Telegram, Slack, and future
-  // conversational providers. The UUID job id matches the persisted turn.
+  // Drains the materialized-moment refresh queue and writes moment headlines.
+  timelineMoments: 'timeline-moments',
+  // Durable direct-message agent work. The UUID job id matches the persisted turn.
   conversationAgent: 'conversation-agent',
   chatDelivery: 'chat-delivery',
-  // Persistent website scans, including onboarding. Admission allows one active
-  // run per team; Firecrawl captures public pages as cited web events.
+  // Admission allows one active run per team.
   websiteScan: 'website-scan',
   websiteScheduler: 'website-scheduler',
+  boardQualification: 'board-qualification',
+  teamLifecycle: 'team-lifecycle',
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
@@ -90,7 +58,7 @@ function createTimelineQueue<TData>(
   defaultJobOptions: JobsOptions,
 ): TimelineQueue<TData> {
   const queue = new Queue<TData, unknown, string, TData, unknown, string>(name, {
-    connection: getRedisConnection(),
+    connection: getQueueRedisConnection(),
     defaultJobOptions,
   });
   const add = queue.add.bind(queue);
@@ -117,13 +85,54 @@ async function upsertCronScheduler<TData>(
   await queue.upsertJobScheduler(schedulerId, { pattern }, job);
 }
 
-async function closeQueue<TData>(
-  queue: TimelineQueue<TData> | undefined,
-  reset: () => void,
-): Promise<void> {
-  if (!queue) return;
-  reset();
-  await queue.close().catch(() => undefined);
+interface QueueHandle<TData> {
+  get: () => TimelineQueue<TData>;
+  close: () => Promise<void>;
+}
+
+const queueRegistry = new Map<QueueName, QueueHandle<unknown>>();
+
+/** One lazily created producer per queue name; `closeTimelineQueue` releases it. */
+function defineQueue<TData>(name: QueueName, defaultJobOptions: JobsOptions): QueueHandle<TData> {
+  let instance: TimelineQueue<TData> | undefined;
+  const handle: QueueHandle<TData> = {
+    get: () => (instance ??= createTimelineQueue<TData>(name, defaultJobOptions)),
+    close: async () => {
+      const current = instance;
+      instance = undefined;
+      await current?.close().catch(() => undefined);
+    },
+  };
+  queueRegistry.set(name, handle);
+  return handle;
+}
+
+export async function closeTimelineQueue(name: QueueName): Promise<void> {
+  await queueRegistry.get(name)?.close();
+}
+
+/** Close every producer this process opened. */
+export async function closeTimelineQueues(): Promise<void> {
+  await Promise.all([...queueRegistry.values()].map((handle) => handle.close()));
+}
+
+/**
+ * Scheduler payload sentinels for jobs that sweep every workspace. They are
+ * never real team or integration ids, so tenant guards and billing skip them.
+ */
+export const GLOBAL_TICK_TEAM_ID = '__all__';
+export const GLOBAL_TICK_INTEGRATION_ID = '__tick__';
+
+export function isGlobalTickId(value: unknown): boolean {
+  return value === GLOBAL_TICK_TEAM_ID || value === GLOBAL_TICK_INTEGRATION_ID;
+}
+
+export function isGlobalTickJob(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  return (
+    isGlobalTickId(Reflect.get(data, 'teamId')) ||
+    isGlobalTickId(Reflect.get(data, 'integrationId'))
+  );
 }
 
 export interface TranscribeJobData {
@@ -132,18 +141,14 @@ export interface TranscribeJobData {
   audioKey: string;
 }
 
-let _transcribeQueue: TimelineQueue<TranscribeJobData> | undefined;
+const transcribeQueue = defineQueue<TranscribeJobData>(QUEUE_NAMES.transcribe, {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 2000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getTranscribeQueue(): TimelineQueue<TranscribeJobData> {
-  if (_transcribeQueue) return _transcribeQueue;
-  _transcribeQueue = createTimelineQueue<TranscribeJobData>(QUEUE_NAMES.transcribe, {
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 2000 },
-    removeOnComplete: { age: 3600, count: 1000 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _transcribeQueue;
-}
+export const getTranscribeQueue = transcribeQueue.get;
 
 export async function enqueueTranscribeJob(
   data: TranscribeJobData,
@@ -173,29 +178,19 @@ export async function enqueueTranscribeJob(
   await queue.add('transcribe', data, { jobId });
 }
 
-export async function closeTranscribeQueue(): Promise<void> {
-  await closeQueue(_transcribeQueue, () => {
-    _transcribeQueue = undefined;
-  });
-}
-
 export interface ExtractJobData {
   rawEventId: string;
   teamId: string;
 }
 
-let _extractQueue: TimelineQueue<ExtractJobData> | undefined;
+const extractQueue = defineQueue<ExtractJobData>(QUEUE_NAMES.extract, {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 2000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getExtractQueue(): TimelineQueue<ExtractJobData> {
-  if (_extractQueue) return _extractQueue;
-  _extractQueue = createTimelineQueue<ExtractJobData>(QUEUE_NAMES.extract, {
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 2000 },
-    removeOnComplete: { age: 3600, count: 1000 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _extractQueue;
-}
+export const getExtractQueue = extractQueue.get;
 
 export async function enqueueExtractJob(data: ExtractJobData): Promise<void> {
   // Same no-jobId-dedup rationale as transcribe: row-level idempotency lives
@@ -204,18 +199,13 @@ export async function enqueueExtractJob(data: ExtractJobData): Promise<void> {
   await getExtractQueue().add('extract', data);
 }
 
-export async function closeExtractQueue(): Promise<void> {
-  await closeQueue(_extractQueue, () => {
-    _extractQueue = undefined;
-  });
-}
-
 export type SuggestionJobData =
   | SuggestionRawEventJobData
   | SuggestionConversationReviewJobData
   | SuggestionDocumentJobData
   | SuggestionObjectCleanupJobData
-  | SuggestionGithubTaskProposalJobData;
+  | SuggestionGithubTaskProposalJobData
+  | { scope: 'record_maintenance'; teamId: string };
 
 export interface SuggestionRawEventJobData {
   rawEventId: string;
@@ -249,8 +239,6 @@ export interface SuggestionGithubTaskProposalJobData {
   externalObjectId: string;
 }
 
-let _suggestionQueue: TimelineQueue<SuggestionJobData> | undefined;
-
 function bullmqCustomJobId(parts: string[]): string {
   return parts.map((part) => encodeURIComponent(part)).join('|');
 }
@@ -268,6 +256,13 @@ function suggestionJobId(data: SuggestionJobData, jobIdSuffix?: string): string 
       return bullmqCustomJobId([
         'conversation-review',
         data.conversationReviewId,
+        ...(jobIdSuffix ? [jobIdSuffix] : []),
+      ]);
+    }
+    if (data.scope === 'record_maintenance') {
+      return bullmqCustomJobId([
+        'record-maintenance',
+        data.teamId,
         ...(jobIdSuffix ? [jobIdSuffix] : []),
       ]);
     }
@@ -319,16 +314,14 @@ const SUGGESTION_JOB_DEDUPE_STATES = new Set([
 
 const SUGGESTION_JOB_REPLACEABLE_STATES = new Set(['completed', 'failed']);
 
-export function getSuggestionQueue(): TimelineQueue<SuggestionJobData> {
-  if (_suggestionQueue) return _suggestionQueue;
-  _suggestionQueue = createTimelineQueue<SuggestionJobData>(QUEUE_NAMES.suggestions, {
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 3000 },
-    removeOnComplete: { age: 3600, count: 1000 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _suggestionQueue;
-}
+const suggestionQueue = defineQueue<SuggestionJobData>(QUEUE_NAMES.suggestions, {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 3000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
+
+export const getSuggestionQueue = suggestionQueue.get;
 
 export async function enqueueSuggestionJob(
   data: SuggestionJobData,
@@ -384,13 +377,7 @@ export async function removeSuggestionJob(
 export async function scheduleObjectCleanupSuggestions(): Promise<void> {
   await upsertCronScheduler(getSuggestionQueue(), 'object-cleanup-daily', '0 3 * * *', {
     name: 'object-cleanup-daily',
-    data: { scope: 'object_cleanup', teamId: '__all__', triggeredBy: 'daily' },
-  });
-}
-
-export async function closeSuggestionQueue(): Promise<void> {
-  await closeQueue(_suggestionQueue, () => {
-    _suggestionQueue = undefined;
+    data: { scope: 'object_cleanup', teamId: GLOBAL_TICK_TEAM_ID, triggeredBy: 'daily' },
   });
 }
 
@@ -438,6 +425,12 @@ interface EmbedJobBase {
    * cursors never mix point layouts across deployments.
    */
   embeddingChunkingVersion?: string;
+  /**
+   * Internal audience fingerprint carried by continuation jobs. A worker
+   * restarts a continuation whose source changed audience since the earlier
+   * batches, so one source never publishes chunks for two audiences.
+   */
+  embeddingAudience?: string;
   /**
    * Internal model id carried by continuation jobs so an orphaned continuation
    * can still prune stale tail chunks even when it has no new chunk to embed.
@@ -509,18 +502,14 @@ export interface EmbedCalendarEventJobData extends EmbedJobBase {
   calendarEventId: string;
 }
 
-let _embedQueue: TimelineQueue<EmbedJobData> | undefined;
+const embedQueue = defineQueue<EmbedJobData>(QUEUE_NAMES.embed, {
+  attempts: 6,
+  backoff: { type: 'exponential', delay: 10_000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getEmbedQueue(): TimelineQueue<EmbedJobData> {
-  if (_embedQueue) return _embedQueue;
-  _embedQueue = createTimelineQueue<EmbedJobData>(QUEUE_NAMES.embed, {
-    attempts: 6,
-    backoff: { type: 'exponential', delay: 10_000 },
-    removeOnComplete: { age: 3600, count: 1000 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _embedQueue;
-}
+export const getEmbedQueue = embedQueue.get;
 
 export async function enqueueEmbedJob(data: EmbedJobData): Promise<void> {
   // Same no-jobId-dedup rationale as the other queues. Worker-side idempotency
@@ -586,31 +575,21 @@ export async function enqueueCalendarEventEmbedJob(
   await enqueueEmbedJob({ scope: 'calendar_event', teamId, calendarEventId, ...opts });
 }
 
-export async function closeEmbedQueue(): Promise<void> {
-  await closeQueue(_embedQueue, () => {
-    _embedQueue = undefined;
-  });
-}
-
 export interface OverdueScanJobData {
   /** Empty payload: the scan walks every team's entities in one pass. */
   triggeredAt?: string;
 }
 
-let _overdueScanQueue: TimelineQueue<OverdueScanJobData> | undefined;
+const overdueScanQueue = defineQueue<OverdueScanJobData>(QUEUE_NAMES.overdueScan, {
+  // One retry — if the scan fails, the next hourly tick will pick up
+  // whatever it missed. No exponential backoff to avoid pile-up.
+  attempts: 2,
+  backoff: { type: 'fixed', delay: 60_000 },
+  removeOnComplete: { age: 3600, count: 24 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getOverdueScanQueue(): TimelineQueue<OverdueScanJobData> {
-  if (_overdueScanQueue) return _overdueScanQueue;
-  _overdueScanQueue = createTimelineQueue<OverdueScanJobData>(QUEUE_NAMES.overdueScan, {
-    // One retry — if the scan fails, the next hourly tick will pick up
-    // whatever it missed. No exponential backoff to avoid pile-up.
-    attempts: 2,
-    backoff: { type: 'fixed', delay: 60_000 },
-    removeOnComplete: { age: 3600, count: 24 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _overdueScanQueue;
-}
+export const getOverdueScanQueue = overdueScanQueue.get;
 
 /**
  * Register the hourly scheduler. Safe to call on every worker boot — BullMQ
@@ -626,31 +605,21 @@ export async function scheduleOverdueScan(): Promise<void> {
   });
 }
 
-export async function closeOverdueScanQueue(): Promise<void> {
-  await closeQueue(_overdueScanQueue, () => {
-    _overdueScanQueue = undefined;
-  });
-}
-
 export interface CalendarRecurrenceJobData {
   triggeredAt?: string;
 }
 
-let _calendarRecurrenceQueue: TimelineQueue<CalendarRecurrenceJobData> | undefined;
+const calendarRecurrenceQueue = defineQueue<CalendarRecurrenceJobData>(
+  QUEUE_NAMES.calendarRecurrence,
+  {
+    attempts: 2,
+    backoff: { type: 'fixed', delay: 60_000 },
+    removeOnComplete: { age: 3600, count: 24 },
+    removeOnFail: { age: 24 * 3600 },
+  },
+);
 
-export function getCalendarRecurrenceQueue(): TimelineQueue<CalendarRecurrenceJobData> {
-  if (_calendarRecurrenceQueue) return _calendarRecurrenceQueue;
-  _calendarRecurrenceQueue = createTimelineQueue<CalendarRecurrenceJobData>(
-    QUEUE_NAMES.calendarRecurrence,
-    {
-      attempts: 2,
-      backoff: { type: 'fixed', delay: 60_000 },
-      removeOnComplete: { age: 3600, count: 24 },
-      removeOnFail: { age: 24 * 3600 },
-    },
-  );
-  return _calendarRecurrenceQueue;
-}
+export const getCalendarRecurrenceQueue = calendarRecurrenceQueue.get;
 
 export async function scheduleCalendarRecurrenceMaterialization(): Promise<void> {
   await upsertCronScheduler(
@@ -664,15 +633,40 @@ export async function scheduleCalendarRecurrenceMaterialization(): Promise<void>
   );
 }
 
-export async function closeCalendarRecurrenceQueue(): Promise<void> {
-  await closeQueue(_calendarRecurrenceQueue, () => {
-    _calendarRecurrenceQueue = undefined;
-  });
+export async function scheduleCalendarJobs(): Promise<void> {
+  await Promise.all([
+    scheduleCalendarRecurrenceMaterialization(),
+    upsertCronScheduler(getCalendarRecurrenceQueue(), 'calendar-maintenance-minute', '* * * * *', {
+      name: 'calendar-maintenance',
+      data: {},
+    }),
+  ]);
+}
+
+const googleCalendarQueue = defineQueue<CalendarRecurrenceJobData>(QUEUE_NAMES.googleCalendar, {
+  attempts: 2,
+  removeOnComplete: { age: 3600, count: 24 },
+  removeOnFail: { age: 24 * 3600 },
+});
+
+export const getGoogleCalendarQueue = googleCalendarQueue.get;
+
+export async function scheduleGoogleCalendarImports(): Promise<void> {
+  await upsertCronScheduler(
+    getGoogleCalendarQueue(),
+    'google-calendar-import-minute',
+    '* * * * *',
+    {
+      name: 'poll',
+      data: {},
+    },
+  );
 }
 
 export interface DocumentVersionExtractJobData {
   kind?: 'document';
   documentVersionId: string;
+  correctionAttemptId?: string;
   teamId: string;
   /** Override target Qdrant collection for the embed fan-out — used by the
    *  redocument-embed migration script. Threaded into each chunk's embed
@@ -716,18 +710,14 @@ const DOCUMENT_EXTRACT_JOB_DEDUPE_STATES = new Set([
 
 const DOCUMENT_EXTRACT_JOB_REPLACEABLE_STATES = new Set(['completed', 'failed']);
 
-let _documentExtractQueue: TimelineQueue<DocumentExtractJobData> | undefined;
+const documentExtractQueue = defineQueue<DocumentExtractJobData>(QUEUE_NAMES.documentExtract, {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 5000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getDocumentExtractQueue(): TimelineQueue<DocumentExtractJobData> {
-  if (_documentExtractQueue) return _documentExtractQueue;
-  _documentExtractQueue = createTimelineQueue<DocumentExtractJobData>(QUEUE_NAMES.documentExtract, {
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 5000 },
-    removeOnComplete: { age: 3600, count: 1000 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _documentExtractQueue;
-}
+export const getDocumentExtractQueue = documentExtractQueue.get;
 
 export async function enqueueDocumentExtractJob(data: DocumentExtractJobData): Promise<void> {
   // Document-version jobs rely on advisory locks for idempotency. Drive
@@ -744,7 +734,9 @@ export async function enqueueDocumentExtractJob(data: DocumentExtractJobData): P
         data.fileId,
         data.extractId,
       ])
-    : undefined;
+    : data.correctionAttemptId
+      ? bullmqCustomJobId(['document-extract', 'correction', data.correctionAttemptId])
+      : undefined;
   if (jobId) {
     const existing = (await q.getJob(jobId)) as ExistingJobLike | null;
     if (existing) {
@@ -765,12 +757,6 @@ export async function enqueueDocumentExtractJob(data: DocumentExtractJobData): P
   await q.add('document-extract', data, jobId ? { jobId } : undefined);
 }
 
-export async function closeDocumentExtractQueue(): Promise<void> {
-  await closeQueue(_documentExtractQueue, () => {
-    _documentExtractQueue = undefined;
-  });
-}
-
 // Phase 10 — Meeting finalize. Triggered by the status webhook when the
 // bot reports call_ended or transcript.done. Worker generates summary,
 // extracts action items, records minutes.
@@ -779,18 +765,14 @@ export interface MeetingFinalizeJobData {
   teamId: string;
 }
 
-let _meetingFinalizeQueue: TimelineQueue<MeetingFinalizeJobData> | undefined;
+const meetingFinalizeQueue = defineQueue<MeetingFinalizeJobData>(QUEUE_NAMES.meetingFinalize, {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 5000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getMeetingFinalizeQueue(): TimelineQueue<MeetingFinalizeJobData> {
-  if (_meetingFinalizeQueue) return _meetingFinalizeQueue;
-  _meetingFinalizeQueue = createTimelineQueue<MeetingFinalizeJobData>(QUEUE_NAMES.meetingFinalize, {
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 5000 },
-    removeOnComplete: { age: 3600, count: 1000 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _meetingFinalizeQueue;
-}
+export const getMeetingFinalizeQueue = meetingFinalizeQueue.get;
 
 export async function enqueueMeetingFinalizeJob(data: MeetingFinalizeJobData): Promise<void> {
   // Worker-side idempotency: a finalised meeting is a no-op on re-run,
@@ -798,31 +780,18 @@ export async function enqueueMeetingFinalizeJob(data: MeetingFinalizeJobData): P
   await getMeetingFinalizeQueue().add('meeting-finalize', data);
 }
 
-export async function closeMeetingFinalizeQueue(): Promise<void> {
-  await closeQueue(_meetingFinalizeQueue, () => {
-    _meetingFinalizeQueue = undefined;
-  });
-}
-
 export interface MeetingSchedulerJobData {
   triggeredAt?: string;
 }
 
-let _meetingSchedulerQueue: TimelineQueue<MeetingSchedulerJobData> | undefined;
+const meetingSchedulerQueue = defineQueue<MeetingSchedulerJobData>(QUEUE_NAMES.meetingScheduler, {
+  attempts: 2,
+  backoff: { type: 'fixed', delay: 30_000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getMeetingSchedulerQueue(): TimelineQueue<MeetingSchedulerJobData> {
-  if (_meetingSchedulerQueue) return _meetingSchedulerQueue;
-  _meetingSchedulerQueue = createTimelineQueue<MeetingSchedulerJobData>(
-    QUEUE_NAMES.meetingScheduler,
-    {
-      attempts: 2,
-      backoff: { type: 'fixed', delay: 30_000 },
-      removeOnComplete: { age: 3600, count: 1000 },
-      removeOnFail: { age: 24 * 3600 },
-    },
-  );
-  return _meetingSchedulerQueue;
-}
+export const getMeetingSchedulerQueue = meetingSchedulerQueue.get;
 
 export async function scheduleMeetingSchedulerTick(): Promise<void> {
   await upsertCronScheduler(
@@ -842,32 +811,22 @@ export async function enqueueMeetingSchedulerTick(): Promise<void> {
   });
 }
 
-export async function closeMeetingSchedulerQueue(): Promise<void> {
-  await closeQueue(_meetingSchedulerQueue, () => {
-    _meetingSchedulerQueue = undefined;
-  });
-}
-
 export interface JanitorJobData {
   /** Empty payload: the sweep walks every team's stuck rows in one pass. */
   triggeredAt?: string;
 }
 
-let _janitorQueue: TimelineQueue<JanitorJobData> | undefined;
+const janitorQueue = defineQueue<JanitorJobData>(QUEUE_NAMES.janitor, {
+  // One retry — the next hourly tick covers a missed sweep, and the
+  // re-enqueue actions are themselves idempotent (worker advisory
+  // locks bail under-lock).
+  attempts: 2,
+  backoff: { type: 'fixed', delay: 60_000 },
+  removeOnComplete: { age: 3600, count: 24 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getJanitorQueue(): TimelineQueue<JanitorJobData> {
-  if (_janitorQueue) return _janitorQueue;
-  _janitorQueue = createTimelineQueue<JanitorJobData>(QUEUE_NAMES.janitor, {
-    // One retry — the next hourly tick covers a missed sweep, and the
-    // re-enqueue actions are themselves idempotent (worker advisory
-    // locks bail under-lock).
-    attempts: 2,
-    backoff: { type: 'fixed', delay: 60_000 },
-    removeOnComplete: { age: 3600, count: 24 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _janitorQueue;
-}
+export const getJanitorQueue = janitorQueue.get;
 
 /**
  * Register the janitor scheduler. Safe to call on every worker boot — BullMQ
@@ -882,12 +841,6 @@ export async function scheduleJanitorSweep(): Promise<void> {
   await upsertCronScheduler(getJanitorQueue(), 'janitor-tick', '*/5 * * * *', {
     name: 'sweep',
     data: {},
-  });
-}
-
-export async function closeJanitorQueue(): Promise<void> {
-  await closeQueue(_janitorQueue, () => {
-    _janitorQueue = undefined;
   });
 }
 
@@ -931,18 +884,14 @@ export interface WebhookDeliveryJobData {
   deliveryId: string;
 }
 
-let _webhookDeliveryQueue: TimelineQueue<WebhookDeliveryJobData> | undefined;
+const webhookDeliveryQueue = defineQueue<WebhookDeliveryJobData>(QUEUE_NAMES.webhookDelivery, {
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 2000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getWebhookDeliveryQueue(): TimelineQueue<WebhookDeliveryJobData> {
-  if (_webhookDeliveryQueue) return _webhookDeliveryQueue;
-  _webhookDeliveryQueue = createTimelineQueue<WebhookDeliveryJobData>(QUEUE_NAMES.webhookDelivery, {
-    attempts: 5,
-    backoff: { type: 'exponential', delay: 2000 },
-    removeOnComplete: { age: 3600, count: 1000 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _webhookDeliveryQueue;
-}
+export const getWebhookDeliveryQueue = webhookDeliveryQueue.get;
 
 export async function enqueueWebhookDeliveryJob(data: WebhookDeliveryJobData): Promise<void> {
   await getWebhookDeliveryQueue().add('webhook-delivery', data, {
@@ -950,24 +899,14 @@ export async function enqueueWebhookDeliveryJob(data: WebhookDeliveryJobData): P
   });
 }
 
-export async function closeWebhookDeliveryQueue(): Promise<void> {
-  await closeQueue(_webhookDeliveryQueue, () => {
-    _webhookDeliveryQueue = undefined;
-  });
-}
+const integrationSyncQueue = defineQueue<IntegrationSyncJobData>(QUEUE_NAMES.integrationSync, {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 5000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-let _integrationSyncQueue: TimelineQueue<IntegrationSyncJobData> | undefined;
-
-export function getIntegrationSyncQueue(): TimelineQueue<IntegrationSyncJobData> {
-  if (_integrationSyncQueue) return _integrationSyncQueue;
-  _integrationSyncQueue = createTimelineQueue<IntegrationSyncJobData>(QUEUE_NAMES.integrationSync, {
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 5000 },
-    removeOnComplete: { age: 3600, count: 1000 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _integrationSyncQueue;
-}
+export const getIntegrationSyncQueue = integrationSyncQueue.get;
 
 const INTEGRATION_SYNC_JOB_DEDUPE_STATES = new Set([
   'active',
@@ -1070,49 +1009,31 @@ export async function scheduleIntegrationIncrementalSync(): Promise<void> {
     '*/5 * * * *',
     {
       name: 'integration-tick',
-      data: { kind: 'incremental', integrationId: '__tick__', teamId: '__tick__' },
+      data: {
+        kind: 'incremental',
+        integrationId: GLOBAL_TICK_INTEGRATION_ID,
+        teamId: GLOBAL_TICK_INTEGRATION_ID,
+      },
     },
   );
 }
 
-export async function closeIntegrationSyncQueue(): Promise<void> {
-  await closeQueue(_integrationSyncQueue, () => {
-    _integrationSyncQueue = undefined;
-  });
-}
-
-// Phase 11 — MCP health ping. Single synthetic tick fans out to every
-// enabled MCP server; the worker sweeps in one pass and updates
-// last_connected_at / last_error so the UI can show health without
-// waiting for a chat turn to surface a broken server.
 export interface McpHealthJobData {
   triggeredAt?: string;
 }
 
-let _mcpHealthQueue: TimelineQueue<McpHealthJobData> | undefined;
+const mcpHealthQueue = defineQueue<McpHealthJobData>(QUEUE_NAMES.mcpHealth, {
+  attempts: 2,
+  backoff: { type: 'fixed', delay: 30_000 },
+  removeOnComplete: { age: 3600, count: 24 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getMcpHealthQueue(): TimelineQueue<McpHealthJobData> {
-  if (_mcpHealthQueue) return _mcpHealthQueue;
-  _mcpHealthQueue = createTimelineQueue<McpHealthJobData>(QUEUE_NAMES.mcpHealth, {
-    attempts: 2,
-    backoff: { type: 'fixed', delay: 30_000 },
-    removeOnComplete: { age: 3600, count: 24 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _mcpHealthQueue;
-}
+export const getMcpHealthQueue = mcpHealthQueue.get;
 
-export async function scheduleMcpHealthPing(): Promise<void> {
-  await upsertCronScheduler(getMcpHealthQueue(), 'mcp-health-tick-5min', '*/5 * * * *', {
-    name: 'mcp-health-tick',
-    data: {},
-  });
-}
-
-export async function closeMcpHealthQueue(): Promise<void> {
-  await closeQueue(_mcpHealthQueue, () => {
-    _mcpHealthQueue = undefined;
-  });
+// Older workers may recreate this scheduler during a rolling deployment.
+export async function retireMcpHealthSchedule(): Promise<void> {
+  await getMcpHealthQueue().removeJobScheduler('mcp-health-tick-5min');
 }
 
 export interface TeamExportJobData {
@@ -1121,31 +1042,22 @@ export interface TeamExportJobData {
   requestedByUserId: string;
 }
 
-let _teamExportQueue: TimelineQueue<TeamExportJobData> | undefined;
+const teamExportQueue = defineQueue<TeamExportJobData>(QUEUE_NAMES.teamExport, {
+  attempts: 2,
+  backoff: { type: 'exponential', delay: 10_000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getTeamExportQueue(): TimelineQueue<TeamExportJobData> {
-  if (_teamExportQueue) return _teamExportQueue;
-  _teamExportQueue = createTimelineQueue<TeamExportJobData>(QUEUE_NAMES.teamExport, {
-    attempts: 2,
-    backoff: { type: 'exponential', delay: 10_000 },
-    removeOnComplete: { age: 3600, count: 1000 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _teamExportQueue;
-}
+export const getTeamExportQueue = teamExportQueue.get;
 
 export async function enqueueTeamExportJob(data: TeamExportJobData): Promise<void> {
   await getTeamExportQueue().add('team-export', data, { jobId: data.teamExportId });
 }
 
-export async function closeTeamExportQueue(): Promise<void> {
-  await closeQueue(_teamExportQueue, () => {
-    _teamExportQueue = undefined;
-  });
-}
-
 export type DailyDigestJobData =
   | { kind: 'tick'; windowStart?: string; windowEnd?: string; reason?: 'scheduled' | 'catchup' }
+  | { kind: 'workspace-reschedule'; teamId: string }
   | {
       kind: 'recipient';
       teamId: string;
@@ -1155,6 +1067,16 @@ export type DailyDigestJobData =
       windowEnd: string;
     }
   | { kind: 'send'; digestId: string; email: string }
+  | { kind: 'update-send'; digestId: string; teamId: string; userId: string }
+  | { kind: 'updates-tick'; catchup?: boolean }
+  | {
+      kind: 'update';
+      teamId: string;
+      userId: string;
+      scheduleKey: string;
+      revision: string;
+      windowEnd: string;
+    }
   | {
       kind: 'workspace-send';
       teamId: string;
@@ -1162,25 +1084,70 @@ export type DailyDigestJobData =
       windowEnd: string;
     };
 
-let _dailyDigestQueue: TimelineQueue<DailyDigestJobData> | undefined;
+const dailyDigestQueue = defineQueue<DailyDigestJobData>(QUEUE_NAMES.dailyDigest, {
+  attempts: 2,
+  backoff: { type: 'exponential', delay: 60_000 },
+  removeOnComplete: { age: 24 * 3600, count: 1000 },
+  removeOnFail: { age: 7 * 24 * 3600 },
+});
 
-export function getDailyDigestQueue(): TimelineQueue<DailyDigestJobData> {
-  if (_dailyDigestQueue) return _dailyDigestQueue;
-  _dailyDigestQueue = createTimelineQueue<DailyDigestJobData>(QUEUE_NAMES.dailyDigest, {
-    attempts: 2,
-    backoff: { type: 'exponential', delay: 60_000 },
-    removeOnComplete: { age: 24 * 3600, count: 1000 },
-    removeOnFail: { age: 7 * 24 * 3600 },
-  });
-  return _dailyDigestQueue;
+export const getDailyDigestQueue = dailyDigestQueue.get;
+
+const scheduledUpdatesQueue = defineQueue<DailyDigestJobData>(QUEUE_NAMES.scheduledUpdates, {
+  attempts: 2,
+  backoff: { type: 'exponential', delay: 60_000 },
+  removeOnComplete: { age: 24 * 3600, count: 1000 },
+  removeOnFail: { age: 7 * 24 * 3600 },
+});
+
+export const getScheduledUpdatesQueue = scheduledUpdatesQueue.get;
+
+export const DAILY_DIGEST_TICK_HEARTBEAT = 'timeline:daily-digest:last-scheduled-tick';
+
+export const UPDATES_TICK_HEARTBEAT = 'timeline:personal-updates:last-scheduled-tick';
+
+async function recordDigestHeartbeat(key: string, scheduledAt: number): Promise<void> {
+  // A delayed retry of an older tick must not overwrite a newer heartbeat.
+  await getQueueRedisConnection().eval(
+    "local last = tonumber(redis.call('GET', KEYS[1]) or '0'); if tonumber(ARGV[1]) > last then redis.call('SET', KEYS[1], ARGV[1], 'EX', 604800) end",
+    1,
+    key,
+    scheduledAt,
+  );
+}
+
+export function recordDailyDigestTick(scheduledAt: number): Promise<void> {
+  return recordDigestHeartbeat(DAILY_DIGEST_TICK_HEARTBEAT, scheduledAt);
+}
+
+export function recordScheduledUpdatesTick(scheduledAt: number): Promise<void> {
+  return recordDigestHeartbeat(UPDATES_TICK_HEARTBEAT, scheduledAt);
 }
 
 export async function scheduleDailyDigest(): Promise<void> {
-  await upsertCronScheduler(getDailyDigestQueue(), 'daily-digest-1200-utc', '0 12 * * *', {
-    name: 'tick',
-    data: { kind: 'tick', reason: 'scheduled' },
-  });
+  await getDailyDigestQueue().upsertJobScheduler(
+    'daily-digest-1200-utc',
+    { pattern: '0 12 * * *', tz: 'UTC' },
+    { name: 'tick', data: { kind: 'tick', reason: 'scheduled' } },
+  );
   await enqueueDailyDigestCatchupJob();
+}
+
+export async function schedulePersonalUpdates(): Promise<void> {
+  const queue = getScheduledUpdatesQueue();
+  await queue.upsertJobScheduler(
+    'personal-updates-every-five-minutes',
+    { pattern: '*/5 * * * *', tz: 'UTC' },
+    { name: 'updates-tick', data: { kind: 'updates-tick' }, opts: { priority: 1 } },
+  );
+  await queue.add(
+    'updates-tick',
+    { kind: 'updates-tick', catchup: true },
+    {
+      priority: 1,
+      jobId: bullmqCustomJobId(['updates-catchup', String(Math.floor(Date.now() / 300_000))]),
+    },
+  );
 }
 
 export async function enqueueDailyDigestCatchupJob(now: Date = new Date()): Promise<void> {
@@ -1201,10 +1168,16 @@ export async function enqueueDailyDigestCatchupJob(now: Date = new Date()): Prom
   );
 }
 
+export async function enqueueWorkspaceUpdateReschedule(teamId: string): Promise<void> {
+  await getDailyDigestQueue().add('workspace-reschedule', { kind: 'workspace-reschedule', teamId });
+}
+
 export async function enqueueDailyDigestRecipientJob(
   data: Extract<DailyDigestJobData, { kind: 'recipient' }>,
+  delayMs?: number,
 ): Promise<void> {
   await getDailyDigestQueue().add('recipient', data, {
+    ...(delayMs ? { delay: delayMs } : {}),
     jobId: bullmqCustomJobId([
       'daily-digest',
       data.teamId,
@@ -1212,6 +1185,30 @@ export async function enqueueDailyDigestRecipientJob(
       data.windowStart,
       data.windowEnd,
     ]),
+  });
+}
+
+export async function enqueueScheduledUpdateJob(
+  data: Extract<DailyDigestJobData, { kind: 'update' }>,
+): Promise<void> {
+  await getScheduledUpdatesQueue().add('update', data, {
+    priority: 10,
+    jobId: bullmqCustomJobId([
+      'personal-update',
+      data.teamId,
+      data.userId,
+      data.scheduleKey,
+      data.windowEnd,
+    ]),
+  });
+}
+
+export async function enqueueScheduledUpdateSendJob(
+  data: Extract<DailyDigestJobData, { kind: 'update-send' }>,
+): Promise<void> {
+  await getScheduledUpdatesQueue().add('update-send', data, {
+    priority: 10,
+    jobId: bullmqCustomJobId(['scheduled-update-send', data.digestId]),
   });
 }
 
@@ -1236,30 +1233,20 @@ export async function enqueueDailyDigestWorkspaceSendJob(
   });
 }
 
-export async function closeDailyDigestQueue(): Promise<void> {
-  await closeQueue(_dailyDigestQueue, () => {
-    _dailyDigestQueue = undefined;
-  });
-}
-
 export interface ObjectSummaryJobData {
   teamId: string;
   objectId: string;
   trigger?: 'manual' | 'auto' | 'retry';
 }
 
-let _objectSummaryQueue: TimelineQueue<ObjectSummaryJobData> | undefined;
+const objectSummaryQueue = defineQueue<ObjectSummaryJobData>(QUEUE_NAMES.objectSummary, {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 5000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getObjectSummaryQueue(): TimelineQueue<ObjectSummaryJobData> {
-  if (_objectSummaryQueue) return _objectSummaryQueue;
-  _objectSummaryQueue = createTimelineQueue<ObjectSummaryJobData>(QUEUE_NAMES.objectSummary, {
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 5000 },
-    removeOnComplete: { age: 3600, count: 1000 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _objectSummaryQueue;
-}
+export const getObjectSummaryQueue = objectSummaryQueue.get;
 
 export async function enqueueObjectSummaryJob(
   data: ObjectSummaryJobData,
@@ -1311,12 +1298,6 @@ export async function enqueueObjectSummaryJob(
   return { enqueued: true, jobId };
 }
 
-export async function closeObjectSummaryQueue(): Promise<void> {
-  await closeQueue(_objectSummaryQueue, () => {
-    _objectSummaryQueue = undefined;
-  });
-}
-
 export interface TaskCategoryClassificationJobData {
   kind?: 'classify';
   teamId: string;
@@ -1336,18 +1317,14 @@ export interface TaskCategoryProjectFanoutJobData {
 export type TaskCategoryJobData =
   TaskCategoryClassificationJobData | TaskCategoryProjectFanoutJobData;
 
-let _taskCategoryQueue: TimelineQueue<TaskCategoryJobData> | undefined;
+const taskCategoryQueue = defineQueue<TaskCategoryJobData>(QUEUE_NAMES.taskCategory, {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 5000 },
+  removeOnComplete: { age: 3600, count: 2000 },
+  removeOnFail: { age: 24 * 3600 },
+});
 
-export function getTaskCategoryQueue(): TimelineQueue<TaskCategoryJobData> {
-  if (_taskCategoryQueue) return _taskCategoryQueue;
-  _taskCategoryQueue = createTimelineQueue<TaskCategoryJobData>(QUEUE_NAMES.taskCategory, {
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 5000 },
-    removeOnComplete: { age: 3600, count: 2000 },
-    removeOnFail: { age: 24 * 3600 },
-  });
-  return _taskCategoryQueue;
-}
+export const getTaskCategoryQueue = taskCategoryQueue.get;
 
 export async function enqueueTaskCategoryJob(
   data: TaskCategoryJobData,
@@ -1386,12 +1363,6 @@ export async function enqueueTaskCategoryJob(
   return { enqueued: true, jobId };
 }
 
-export async function closeTaskCategoryQueue(): Promise<void> {
-  await closeQueue(_taskCategoryQueue, () => {
-    _taskCategoryQueue = undefined;
-  });
-}
-
 export type ReconciliationJobData =
   | {
       kind: 'evidence_audit';
@@ -1425,18 +1396,14 @@ export type ReconciliationJobData =
       plannerReplayOccurredBefore?: string;
     };
 
-let _reconciliationQueue: TimelineQueue<ReconciliationJobData> | undefined;
+const reconciliationQueue = defineQueue<ReconciliationJobData>(QUEUE_NAMES.reconciliation, {
+  attempts: 2,
+  backoff: { type: 'exponential', delay: 10_000 },
+  removeOnComplete: { age: 24 * 3600, count: 1000 },
+  removeOnFail: { age: 7 * 24 * 3600 },
+});
 
-export function getReconciliationQueue(): TimelineQueue<ReconciliationJobData> {
-  if (_reconciliationQueue) return _reconciliationQueue;
-  _reconciliationQueue = createTimelineQueue<ReconciliationJobData>(QUEUE_NAMES.reconciliation, {
-    attempts: 2,
-    backoff: { type: 'exponential', delay: 10_000 },
-    removeOnComplete: { age: 24 * 3600, count: 1000 },
-    removeOnFail: { age: 7 * 24 * 3600 },
-  });
-  return _reconciliationQueue;
-}
+export const getReconciliationQueue = reconciliationQueue.get;
 
 function reconciliationJobId(data: ReconciliationJobData): string {
   if (data.kind === 'scope_reconcile') {
@@ -1490,12 +1457,6 @@ export async function enqueueReconciliationJob(data: ReconciliationJobData): Pro
   await q.add('reconciliation', data, { jobId });
 }
 
-export async function closeReconciliationQueue(): Promise<void> {
-  await closeQueue(_reconciliationQueue, () => {
-    _reconciliationQueue = undefined;
-  });
-}
-
 export interface TimelineMomentPresentationJobData {
   teamId: string;
   userId: string;
@@ -1513,21 +1474,17 @@ export interface TimelineMomentPresentationJobData {
   };
 }
 
-let _timelineMomentPresentationQueue: TimelineQueue<TimelineMomentPresentationJobData> | undefined;
+const timelineMomentPresentationQueue = defineQueue<TimelineMomentPresentationJobData>(
+  QUEUE_NAMES.timelineMomentPresentation,
+  {
+    attempts: 3,
+    backoff: { type: 'exponential', delay: 5000 },
+    removeOnComplete: { age: 3600, count: 1000 },
+    removeOnFail: { age: 24 * 3600 },
+  },
+);
 
-export function getTimelineMomentPresentationQueue(): TimelineQueue<TimelineMomentPresentationJobData> {
-  if (_timelineMomentPresentationQueue) return _timelineMomentPresentationQueue;
-  _timelineMomentPresentationQueue = createTimelineQueue<TimelineMomentPresentationJobData>(
-    QUEUE_NAMES.timelineMomentPresentation,
-    {
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 5000 },
-      removeOnComplete: { age: 3600, count: 1000 },
-      removeOnFail: { age: 24 * 3600 },
-    },
-  );
-  return _timelineMomentPresentationQueue;
-}
+export const getTimelineMomentPresentationQueue = timelineMomentPresentationQueue.get;
 
 export async function enqueueTimelineMomentPresentationJob(
   data: TimelineMomentPresentationJobData,
@@ -1563,10 +1520,53 @@ export async function enqueueTimelineMomentPresentationJob(
   return { enqueued: true, jobId };
 }
 
-export async function closeTimelineMomentPresentationQueue(): Promise<void> {
-  await closeQueue(_timelineMomentPresentationQueue, () => {
-    _timelineMomentPresentationQueue = undefined;
-  });
+export type TimelineMomentsJobData =
+  | { type: 'drain' }
+  // `requestedAt` (ISO) is the request this job delivers; absent on older jobs.
+  | { type: 'headline'; teamId: string; momentId: string; requestedAt?: string };
+
+const timelineMomentsQueue = defineQueue<TimelineMomentsJobData>(QUEUE_NAMES.timelineMoments, {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 5000 },
+  removeOnComplete: { age: 3600, count: 1000 },
+  removeOnFail: { age: 24 * 3600 },
+});
+
+export const getTimelineMomentsQueue = timelineMomentsQueue.get;
+
+/** Catches every team's projection up between reads. */
+export async function scheduleTimelineMomentDrain(): Promise<void> {
+  await getTimelineMomentsQueue().upsertJobScheduler(
+    'timeline-moments-drain',
+    { every: 5000 },
+    { name: 'drain', data: { type: 'drain' }, opts: { removeOnComplete: true, removeOnFail: 20 } },
+  );
+}
+
+/**
+ * Queues one moment's headline. A pending job for the same moment restarts
+ * its delay, so a busy conversation is titled once it goes quiet.
+ */
+export async function enqueueTimelineMomentHeadlineJob(
+  data: { teamId: string; momentId: string; requestedAt?: string },
+  opts: { delayMs: number },
+): Promise<{ enqueued: boolean; jobId: string }> {
+  const jobId = bullmqCustomJobId(['timeline-moment-headline', data.teamId, data.momentId]);
+  const q = getTimelineMomentsQueue();
+  const existing = (await q.getJob(jobId)) as ExistingJobLike | null;
+  if (existing) {
+    const state = await existing.getState?.().catch(() => null);
+    if (state === 'active' || !existing.remove) return { enqueued: false, jobId };
+    // BullMQ ignores an add whose job id still exists, so a failed removal
+    // means nothing was queued; the caller keeps its request and retries.
+    const removed = await existing.remove().then(
+      () => true,
+      () => false,
+    );
+    if (!removed) return { enqueued: false, jobId };
+  }
+  await q.add('headline', { type: 'headline', ...data }, { jobId, delay: opts.delayMs });
+  return { enqueued: true, jobId };
 }
 
 export interface ConversationAgentJobData {
@@ -1575,21 +1575,17 @@ export interface ConversationAgentJobData {
   userId: string;
 }
 
-let _conversationAgentQueue: TimelineQueue<ConversationAgentJobData> | undefined;
+const conversationAgentQueue = defineQueue<ConversationAgentJobData>(
+  QUEUE_NAMES.conversationAgent,
+  {
+    attempts: 3,
+    backoff: { type: 'exponential', delay: 2000 },
+    removeOnComplete: { age: 3600, count: 1000 },
+    removeOnFail: { age: 24 * 3600 },
+  },
+);
 
-export function getConversationAgentQueue(): TimelineQueue<ConversationAgentJobData> {
-  if (_conversationAgentQueue) return _conversationAgentQueue;
-  _conversationAgentQueue = createTimelineQueue<ConversationAgentJobData>(
-    QUEUE_NAMES.conversationAgent,
-    {
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 2000 },
-      removeOnComplete: { age: 3600, count: 1000 },
-      removeOnFail: { age: 24 * 3600 },
-    },
-  );
-  return _conversationAgentQueue;
-}
+export const getConversationAgentQueue = conversationAgentQueue.get;
 
 export async function enqueueConversationAgentJob(
   data: ConversationAgentJobData,
@@ -1611,12 +1607,6 @@ export async function enqueueConversationAgentJob(
   return { enqueued: true, jobId: data.turnId };
 }
 
-export async function closeConversationAgentQueue(): Promise<void> {
-  await closeQueue(_conversationAgentQueue, () => {
-    _conversationAgentQueue = undefined;
-  });
-}
-
 export interface ChatDeliveryJobData {
   teamId?: string;
   userId?: string;
@@ -1624,46 +1614,41 @@ export interface ChatDeliveryJobData {
   iv: string;
   tag: string;
 }
-let _chatDeliveryQueue: TimelineQueue<ChatDeliveryJobData> | undefined;
-export function getChatDeliveryQueue(): TimelineQueue<ChatDeliveryJobData> {
-  return (_chatDeliveryQueue ??= createTimelineQueue<ChatDeliveryJobData>(
-    QUEUE_NAMES.chatDelivery,
-    {
-      attempts: 1,
-      removeOnComplete: true,
-      removeOnFail: { age: 24 * 3600 },
-    },
-  ));
-}
-export async function closeChatDeliveryQueue(): Promise<void> {
-  await closeQueue(_chatDeliveryQueue, () => {
-    _chatDeliveryQueue = undefined;
-  });
-}
+const chatDeliveryQueue = defineQueue<ChatDeliveryJobData>(QUEUE_NAMES.chatDelivery, {
+  attempts: 1,
+  removeOnComplete: true,
+  removeOnFail: { age: 24 * 3600 },
+});
+
+export const getChatDeliveryQueue = chatDeliveryQueue.get;
 
 /** IDs only: content, recipients and signed URLs never enter Redis jobs. */
 export interface EmailInboundJobData {
   emailId: string;
 }
-let _emailInboundQueue: TimelineQueue<EmailInboundJobData> | undefined;
-export function getEmailInboundQueue(): TimelineQueue<EmailInboundJobData> {
-  return (_emailInboundQueue ??= createTimelineQueue<EmailInboundJobData>(
-    QUEUE_NAMES.emailInbound,
-    {
-      attempts: 8,
-      backoff: { type: 'exponential', delay: 30_000 },
-      removeOnComplete: { age: 24 * 3600 },
-      removeOnFail: { age: 7 * 24 * 3600 },
-    },
-  ));
+
+export interface SlackInboundJobData {
+  eventKey: string;
 }
+const slackInboundQueue = defineQueue<SlackInboundJobData>(QUEUE_NAMES.slackInbound, {
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 5000 },
+  // Keep receipts through Slack's delivery retry window.
+  removeOnComplete: { age: 24 * 3600 },
+  removeOnFail: { age: 24 * 3600 },
+});
+
+export const getSlackInboundQueue = slackInboundQueue.get;
+const emailInboundQueue = defineQueue<EmailInboundJobData>(QUEUE_NAMES.emailInbound, {
+  attempts: 8,
+  backoff: { type: 'exponential', delay: 30_000 },
+  removeOnComplete: { age: 24 * 3600 },
+  removeOnFail: { age: 7 * 24 * 3600 },
+});
+
+export const getEmailInboundQueue = emailInboundQueue.get;
 export async function enqueueEmailInboundJob(data: EmailInboundJobData): Promise<void> {
   await getEmailInboundQueue().add('receive', data, { jobId: `resend-${data.emailId}` });
-}
-export async function closeEmailInboundQueue(): Promise<void> {
-  await closeQueue(_emailInboundQueue, () => {
-    _emailInboundQueue = undefined;
-  });
 }
 
 /** Team and actor IDs only: crawled page text never enters Redis jobs. */
@@ -1674,36 +1659,39 @@ export interface WebsiteScanJobData {
   scanId: string;
 }
 
-let _websiteScanQueue: TimelineQueue<WebsiteScanJobData> | undefined;
+const websiteScanQueue = defineQueue<WebsiteScanJobData>(QUEUE_NAMES.websiteScan, {
+  attempts: 4,
+  backoff: { type: 'website-retry', delay: 5_000 },
+  removeOnComplete: { age: 24 * 3600 },
+  removeOnFail: { age: 7 * 24 * 3600 },
+});
 
-export function getWebsiteScanQueue(): TimelineQueue<WebsiteScanJobData> {
-  return (_websiteScanQueue ??= createTimelineQueue<WebsiteScanJobData>(QUEUE_NAMES.websiteScan, {
-    attempts: 4,
-    backoff: { type: 'website-retry', delay: 5_000 },
-    removeOnComplete: { age: 24 * 3600 },
-    removeOnFail: { age: 7 * 24 * 3600 },
-  }));
-}
+export const getWebsiteScanQueue = websiteScanQueue.get;
 
 export async function enqueueWebsiteScanJob(data: WebsiteScanJobData): Promise<void> {
-  await getWebsiteScanQueue().add('scan', data, {
-    jobId: `website-scan-${data.teamId}-${data.scanId}`,
+  const queue = getWebsiteScanQueue();
+  const jobId = `website-scan-${data.teamId}-${data.scanId}`;
+  const existing = await queue.getJob(jobId);
+  if (existing) {
+    const state = await existing.getState();
+    // BullMQ retry() retains deferredFailure from an exhausted stalled job. Replace
+    // terminal receipts; durable run state prevents restarting completed work.
+    if (state === 'failed' || state === 'completed') await existing.remove();
+    else if (state !== 'unknown') return;
+  }
+  await queue.add('scan', data, {
+    jobId,
+    // Completion notifications must be able to resume a previously admitted run.
+    removeOnComplete: true,
   });
 }
 
-export async function closeWebsiteScanQueue(): Promise<void> {
-  await closeQueue(_websiteScanQueue, () => {
-    _websiteScanQueue = undefined;
-  });
-}
+const websiteSchedulerQueue = defineQueue<Record<string, never>>(QUEUE_NAMES.websiteScheduler, {
+  removeOnComplete: true,
+  removeOnFail: { age: 86400 },
+});
 
-let _websiteSchedulerQueue: TimelineQueue<Record<string, never>> | undefined;
-export function getWebsiteSchedulerQueue(): TimelineQueue<Record<string, never>> {
-  return (_websiteSchedulerQueue ??= createTimelineQueue<Record<string, never>>(
-    QUEUE_NAMES.websiteScheduler,
-    { removeOnComplete: true, removeOnFail: { age: 86400 } },
-  ));
-}
+export const getWebsiteSchedulerQueue = websiteSchedulerQueue.get;
 export async function scheduleWebsiteScheduler(): Promise<void> {
   await getWebsiteSchedulerQueue().upsertJobScheduler(
     'website-scheduler-minute',
@@ -1711,8 +1699,30 @@ export async function scheduleWebsiteScheduler(): Promise<void> {
     { name: 'tick', data: {} },
   );
 }
-export async function closeWebsiteSchedulerQueue(): Promise<void> {
-  await closeQueue(_websiteSchedulerQueue, () => {
-    _websiteSchedulerQueue = undefined;
-  });
+
+const boardQualificationQueue = defineQueue<Record<string, never>>(
+  QUEUE_NAMES.boardQualification,
+  {},
+);
+
+export async function scheduleBoardQualification(): Promise<void> {
+  await boardQualificationQueue
+    .get()
+    .upsertJobScheduler(
+      'board-qualification-poll',
+      { every: 5000 },
+      { name: 'poll', data: {}, opts: { removeOnComplete: true, removeOnFail: 20 } },
+    );
+}
+
+const teamLifecycleQueue = defineQueue<Record<string, never>>(QUEUE_NAMES.teamLifecycle, {});
+
+export async function scheduleTeamLifecycle(): Promise<void> {
+  await teamLifecycleQueue
+    .get()
+    .upsertJobScheduler(
+      'team-lifecycle-poll',
+      { every: 60000 },
+      { name: 'poll', data: {}, opts: { removeOnComplete: true, removeOnFail: 20 } },
+    );
 }

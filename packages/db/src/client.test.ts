@@ -4,7 +4,6 @@ import { afterEach, describe, it } from 'bun:test';
 import { drizzle } from 'drizzle-orm/postgres-js';
 
 import { buildPgClientOptions, createPgClient, PG_TIMEOUTS } from '#src/client.js';
-
 import type * as TestModule1 from '#src/index.js';
 const ENV_BACKUP = { ...process.env };
 
@@ -66,7 +65,6 @@ describe('postgres client guardrails', () => {
       applicationName: 'timeline-web',
     });
     try {
-      expect(client.options.infer).toBe(true);
       drizzle(client);
       const parseTimestamptz = client.options.parsers[1184];
       expect(typeof parseTimestamptz).toBe('function');

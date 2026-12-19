@@ -1,6 +1,8 @@
+import { TASK_STATUS_COLUMNS, taskDisplayStatus } from '@timeline/shared/task-statuses';
+
 const OBJECT_STATUS_OPTIONS: Record<string, readonly string[]> = {
   deal: ['open', 'qualified', 'proposal', 'won', 'lost'],
-  task: ['suggested', 'todo', 'doing', 'done', 'blocked', 'cancelled'],
+  task: TASK_STATUS_COLUMNS,
   follow_up: ['todo', 'doing', 'done', 'cancelled'],
   project: ['planning', 'active', 'on_hold', 'shipped', 'cancelled'],
   incident: ['open', 'mitigated', 'resolved', 'postmortem'],
@@ -12,8 +14,14 @@ const OBJECT_STATUS_OPTIONS: Record<string, readonly string[]> = {
 
 const FALLBACK_STATUS_OPTIONS = ['open', 'active', 'archived'] as const;
 
+/** Tasks show legacy and imported states under their board column. */
+export function displayStatusForType(type: string, status: string): string {
+  return type === 'task' ? taskDisplayStatus(status) : status;
+}
+
 export function statusOptionsForType(type: string, current?: string | null): string[] {
   const options = [...(OBJECT_STATUS_OPTIONS[type] ?? FALLBACK_STATUS_OPTIONS)];
-  if (current && !options.includes(current)) options.push(current);
+  const shown = current ? displayStatusForType(type, current) : null;
+  if (shown && !options.includes(shown)) options.push(shown);
   return options;
 }

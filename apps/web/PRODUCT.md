@@ -8,15 +8,18 @@ web
 
 ## Users
 
-Teams evaluating a shared work record for work scattered across chat, calls,
-documents, and operational tools. The audience and primary public-site outcome,
-Start free, were confirmed for the public-site design pass on 2026-11-12.
+Small remote teams using AI agents, with context spread across internal
+discussions, documents, tickets and code activity. Use the
+[product brief](../../docs/product-brief.md) for the audience, primary problem,
+direct-connector comparison and working public copy. Start free remains the
+primary public-site action.
 
 ## Product purpose and constraints
 
 The canonical [product brief](../../docs/product-brief.md) owns the product's
-purpose, capabilities, success criteria, and non-goals. Use it rather than
-inventing a separate product specification here. The
+purpose, positioning, success criteria and non-goals. Domain contracts linked
+there own current capabilities. Use those owners rather than inventing a
+separate product specification here. The
 [security standard](../../docs/security-privacy-trust.md) owns the boundaries
 of public claims; preserve provider exceptions and approval-backed changes.
 

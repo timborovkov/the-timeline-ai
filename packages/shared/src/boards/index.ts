@@ -4,6 +4,8 @@ import {
   type Db,
   agentSuggestionEvidence,
   agentSuggestionItems,
+  boardImportLinks,
+  boardImportRules,
   boardItemChanges,
   boardItems,
   boardLanes,
@@ -14,6 +16,7 @@ import {
   reconciliationRuns,
   userPins,
 } from '@timeline/db';
+import { BOARD_TEMPLATE_KINDS, type BoardLaneKind } from '@timeline/db/contracts/board-kinds';
 import {
   type SQL,
   and,
@@ -43,24 +46,13 @@ import {
   type DueDateCalendarSyncResult,
 } from '#src/calendar/due-dates.js';
 import { dueDateRangeConditions } from '#src/due-date-filter.js';
-import { childLogger } from '#src/logger.js';
+import { UUID_RE } from '#src/identifiers.js';
+import {
+  lockBoardImports,
+  visibleImportSources,
+  type ImportSource,
+} from '#src/integrations/import-sources.js';
 import { StaleWorkspaceStateError } from '#src/mutation-errors.js';
-import { AUTHORITY_POLICY_VERSION } from '#src/reconciliation/authority.js';
-import { buildOutputDedupeKey, reconciliationDedupeKey } from '#src/reconciliation/core.js';
-import {
-  buildDirectWriteSourceContext as buildBoardDirectWriteSourceContext,
-  directWriteSourceEnvelope,
-} from '#src/reconciliation/direct-write-source.js';
-import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
-import { stableSha256Digest } from '#src/reconciliation/stable-digest.js';
-import { likePattern } from '#src/sql-like.js';
-import {
-  readTaskCategoryFilterRefreshState,
-  type TaskCategoryFilterRefreshState,
-} from '#src/task-categories/filter-refresh.js';
-import { type DueDateRangeFilter, workspaceDueDateBoundaries } from '#src/time/index.js';
-import { rawEventVisibleToUser } from '#src/visibility.js';
-
 import type {
   ActorKind,
   CreateObjectInput,
@@ -68,23 +60,36 @@ import type {
   ObjectRow,
   ObjectType,
 } from '#src/objects/index.js';
+import { recordFromUnknown } from '#src/objects/row.js';
+import { AUTHORITY_POLICY_VERSION } from '#src/reconciliation/authority.js';
+import { buildOutputDedupeKey, reconciliationDedupeKey } from '#src/reconciliation/core.js';
+import {
+  buildDirectWriteSourceContext as buildBoardDirectWriteSourceContext,
+  directWriteSourceEnvelope,
+} from '#src/reconciliation/direct-write-source.js';
+import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
+import { stableSha256Digest } from '#src/reconciliation/stable-digest.js';
+import { escapeLike, likePattern } from '#src/sql-like.js';
+import {
+  readTaskCategoryFilterRefreshState,
+  type TaskCategoryFilterRefreshState,
+} from '#src/task-categories/filter-refresh.js';
 import type { TaskCategoryFilterKey } from '#src/task-categories/types.js';
-import type { TeamScopeCore } from '#src/team-scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
+import { type DueDateRangeFilter, workspaceDueDateBoundaries } from '#src/time/index.js';
+import { rawEventVisibleToUser } from '#src/visibility.js';
 
 export { buildDirectWriteSourceContext as buildBoardDirectWriteSourceContext } from '#src/reconciliation/direct-write-source.js';
 
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type DbOrTx = Db | DbTx;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const BOARD_TEMPLATES = ['pipeline', 'task_board', 'catalog', 'custom'] as const;
 const BOARD_ITEM_QUERY_LIMIT_MAX = 50_000;
 const BOARD_DIRECT_WRITE_RUN_VERSION = 'board-direct-write-2026-06';
 const BOARD_DIRECT_WRITE_PLANNER_VERSION = 'board-direct-write-planner-2026-06';
 const BOARD_DIRECT_WRITE_SOURCE_SNAPSHOT_VERSION = 'board-direct-write-source-snapshot-2026-06';
-const reconciliationLog = childLogger('boards:reconciliation');
 
-export type BoardTemplateKind = (typeof BOARD_TEMPLATES)[number];
-export type BoardLaneKind = 'active' | 'done' | 'terminal' | 'lost' | 'blocked';
+export type BoardTemplateKind = (typeof BOARD_TEMPLATE_KINDS)[number];
+export type { BoardLaneKind };
 export type BoardItemChangeStatus = 'applied' | 'suggested' | 'rejected';
 export type BoardItemField =
   | '__add__'
@@ -137,6 +142,8 @@ export interface BoardLaneRow {
 }
 
 export interface BoardItemRow {
+  importSource?: ImportSource;
+  importReferences?: ImportSource[];
   id: string;
   boardId: string;
   entityId: string;
@@ -315,12 +322,6 @@ type ItemSelect = typeof boardItems.$inferSelect;
 type BoardItemChangeSelect = typeof boardItemChanges.$inferSelect;
 type EntitySelect = typeof entities.$inferSelect;
 
-function jsonObject(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 function reconciliationOutputVisibleToScope(scope: TeamScopeCore): SQL {
   return sql`(
     (
@@ -380,7 +381,7 @@ function toObjectRow(row: EntitySelect): ObjectRow {
     aliases: Array.isArray(row.aliases)
       ? row.aliases.filter((v): v is string => typeof v === 'string')
       : [],
-    metadata: jsonObject(row.metadata),
+    metadata: recordFromUnknown(row.metadata),
     updatedAt: row.updatedAt,
     createdAt: row.createdAt,
   };
@@ -391,7 +392,7 @@ function isArchivedSuggestedProject(
 ): boolean {
   return (
     object.archivedAt !== null &&
-    typeof jsonObject(object.metadata).agent_suggestion_project_for_item_id === 'string'
+    typeof recordFromUnknown(object.metadata).agent_suggestion_project_for_item_id === 'string'
   );
 }
 
@@ -409,7 +410,7 @@ function toBoardRow(
     templateKind: row.templateKind,
     recommendedObjectTypes: jsonStringArray(row.recommendedObjectTypes),
     strictObjectTypes: row.strictObjectTypes,
-    candidateFilter: jsonObject(row.candidateFilter),
+    candidateFilter: recordFromUnknown(row.candidateFilter),
     qualificationEnabled: row.qualificationEnabled,
     qualificationInstructions: row.qualificationInstructions,
     qualificationRevision: row.qualificationRevision,
@@ -449,7 +450,7 @@ function toItemRow(item: ItemSelect, object: EntitySelect): BoardItemRow {
     priority: item.priority,
     nextStep: item.nextStep,
     notes: item.notes,
-    customFields: jsonObject(item.customFields),
+    customFields: recordFromUnknown(item.customFields),
     archivedAt: item.archivedAt,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
@@ -619,7 +620,7 @@ function relevantSuggestionEvidenceRows<
 }
 
 function reconciliationOutputIdsFromMetadata(metadata: unknown): string[] {
-  const record = jsonObject(metadata);
+  const record = recordFromUnknown(metadata);
   const outputIds = Array.isArray(record.reconciliation_output_ids)
     ? record.reconciliation_output_ids.filter(
         (value): value is string => typeof value === 'string' && UUID_RE.test(value),
@@ -638,7 +639,7 @@ function sourceRefRawEventIds(value: unknown): string[] {
   return [
     ...new Set(
       value.flatMap((item) => {
-        const ref = jsonObject(item);
+        const ref = recordFromUnknown(item);
         const rawEventId = ref.rawEventId;
         return typeof rawEventId === 'string' && UUID_RE.test(rawEventId) ? [rawEventId] : [];
       }),
@@ -655,19 +656,12 @@ async function normalizeBoardSystemRawEventEvidence(input: {
   teamId: string;
   rawEventId: string | null | undefined;
 }): Promise<void> {
-  if (!input.rawEventId) return;
-  try {
-    await normalizeRawEventsToEvidence({
-      db: input.db,
-      teamId: input.teamId,
-      rawEventIds: [input.rawEventId],
-    });
-  } catch (err) {
-    reconciliationLog.warn(
-      { err, teamId: input.teamId, rawEventId: input.rawEventId },
-      'board system raw event reconciliation evidence normalization failed',
-    );
-  }
+  await normalizeRawEventsToEvidenceBestEffort({
+    db: input.db,
+    teamId: input.teamId,
+    rawEventIds: [input.rawEventId],
+    source: 'boards',
+  });
 }
 
 async function createBoardSystemRawEvent(input: {
@@ -906,7 +900,7 @@ function patchFromSuggestedField(
       if (!value || typeof value !== 'object' || Array.isArray(value)) {
         throw new Error('Invalid custom fields');
       }
-      return { customFields: jsonObject(value) };
+      return { customFields: recordFromUnknown(value) };
   }
 }
 
@@ -1028,6 +1022,28 @@ export function createBoardScope({
     return toBoardItemChangeRow(row);
   }
 
+  async function addImportSources(rows: BoardItemRow[], query: DbOrTx, role: string) {
+    const links = await visibleImportSources(
+      query,
+      scope.teamId,
+      scope.userId,
+      role,
+      'item',
+      rows.map((row) => row.id),
+    );
+    const byItem = new Map<string, ImportSource[]>();
+    for (const link of links) {
+      if (!link.itemId) continue;
+      const sources = byItem.get(link.itemId) ?? [];
+      sources.push(link);
+      byItem.set(link.itemId, sources);
+    }
+    return rows.map((row) => {
+      const [source, ...references] = byItem.get(row.id) ?? [];
+      return source ? { ...row, importSource: source, importReferences: references } : row;
+    });
+  }
+
   async function itemWithObject(itemId: string, query: DbOrTx = db): Promise<BoardItemRow | null> {
     const rows = await query
       .select({ item: boardItems, object: entities })
@@ -1058,7 +1074,7 @@ export function createBoardScope({
 
   function boardItemTokenSearchCondition(token: string): SQL {
     const exact = token.toLowerCase();
-    const prefix = `${exact.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+    const prefix = `${escapeLike(exact)}%`;
     const contains = likePattern(exact);
     return sql`(
       lower(${entities.canonicalName}) = ${exact}
@@ -1260,7 +1276,7 @@ export function createBoardScope({
   }
 
   const api = {
-    async listBoards(): Promise<BoardRow[]> {
+    async listBoards(range: { from?: Date; to?: Date } = {}): Promise<BoardRow[]> {
       await scope.requireMembership();
       const [boardRows, countRows, pinRows] = await Promise.all([
         db
@@ -1270,6 +1286,8 @@ export function createBoardScope({
             and(
               eq(boards.teamId, scope.teamId),
               isNull(boards.archivedAt),
+              range.from ? gte(boards.updatedAt, range.from) : undefined,
+              range.to ? lt(boards.updatedAt, range.to) : undefined,
               or(eq(boards.isShared, true), eq(boards.createdBy, scope.userId)),
             ),
           )
@@ -1296,7 +1314,7 @@ export function createBoardScope({
     },
 
     async getBoard(boardId: string, options: BoardReadOptions = {}): Promise<BoardDetail | null> {
-      await scope.requireMembership();
+      const role = await scope.requireMembership();
       if (!UUID_RE.test(boardId)) return null;
       const itemLimit =
         options.itemLimit === 'all'
@@ -1371,7 +1389,11 @@ export function createBoardScope({
           new Set(pins.map((pin) => pin.boardId)),
         ),
         lanes: lanes.map(toLaneRow),
-        items: rows.map((row) => toItemRow(row.item, row.object)),
+        items: await addImportSources(
+          rows.map((row) => toItemRow(row.item, row.object)),
+          db,
+          role,
+        ),
       };
     },
 
@@ -1416,17 +1438,19 @@ export function createBoardScope({
     },
 
     async getBoardItem(itemId: string): Promise<BoardItemRow | null> {
-      await scope.requireMembership();
+      const role = await scope.requireMembership();
       if (!UUID_RE.test(itemId)) return null;
       const item = await itemWithObject(itemId);
-      return item && !item.archivedAt ? item : null;
+      return item && !item.archivedAt
+        ? ((await addImportSources([item], db, role))[0] ?? null)
+        : null;
     },
 
     async createBoard(input: CreateBoardInput): Promise<BoardDetail> {
       await scope.requireMembership();
       boardQualificationPolicySchema.parse(input);
       const name = normalizeName(input.name, 'Board name');
-      const templateKind = BOARD_TEMPLATES.includes(input.templateKind)
+      const templateKind = BOARD_TEMPLATE_KINDS.includes(input.templateKind)
         ? input.templateKind
         : 'custom';
       const lanes = (input.lanes.length > 0 ? input.lanes : defaultBoardLanes(templateKind)).map(
@@ -1480,6 +1504,7 @@ export function createBoardScope({
       await requireBoard(boardId);
       const now = new Date();
       const txResult = await db.transaction(async (tx) => {
+        await lockBoardImports(tx, scope.teamId);
         const [current] = await tx
           .select()
           .from(boards)
@@ -1499,6 +1524,31 @@ export function createBoardScope({
         const archivedBoard = updatedRows[0];
         if (!archivedBoard)
           return { rows: [], dueDateCalendarSync: mergeDueDateCalendarSyncResults([]) };
+        const retired = await tx
+          .update(boardImportRules)
+          .set({ retiredAt: now })
+          .where(
+            and(
+              eq(boardImportRules.teamId, scope.teamId),
+              eq(boardImportRules.boardId, boardId),
+              isNull(boardImportRules.retiredAt),
+            ),
+          )
+          .returning({ id: boardImportRules.id });
+        if (retired.length)
+          await tx
+            .update(boardImportLinks)
+            .set({ state: 'paused' })
+            .where(
+              and(
+                eq(boardImportLinks.teamId, scope.teamId),
+                inArray(
+                  boardImportLinks.ruleId,
+                  retired.map((rule) => rule.id),
+                ),
+                eq(boardImportLinks.state, 'active'),
+              ),
+            );
         const itemRows = await tx
           .select({ item: boardItems, object: entities })
           .from(boardItems)
@@ -2343,7 +2393,7 @@ export function createBoardScope({
       await requireBoard(change.boardId);
       if (change.field === '__add__') {
         await requireObject(change.entityId);
-        const laneId = jsonObject(change.newValue).laneId;
+        const laneId = recordFromUnknown(change.newValue).laneId;
         const safeLaneId = typeof laneId === 'string' && UUID_RE.test(laneId) ? laneId : null;
         await requireLane(change.boardId, safeLaneId);
       } else if (isBoardItemPatchField(change.field)) {
@@ -2412,7 +2462,7 @@ export function createBoardScope({
             .limit(1);
           if (existing[0]) return existing[0].id;
 
-          const laneId = jsonObject(claimedChange.newValue).laneId;
+          const laneId = recordFromUnknown(claimedChange.newValue).laneId;
           const safeLaneId = typeof laneId === 'string' && UUID_RE.test(laneId) ? laneId : null;
           const [created] = await tx
             .insert(boardItems)

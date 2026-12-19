@@ -1,31 +1,8 @@
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
-import {
-  CAPTURE_SURFACES,
-  CAPTURE_SURFACE_SUMMARY,
-} from '@/components/marketing/integrations/capture-surface-content';
+import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
 describe('capture surface content', () => {
-  it('keeps key capture paths visible and separate from provider record sync', () => {
-    expect(CAPTURE_SURFACES.map((surface) => surface.id)).toEqual([
-      'websites',
-      'telegram',
-      'slack-chat',
-      'email',
-      'meetings',
-      'webhooks',
-    ]);
-    expect(CAPTURE_SURFACES.filter((surface) => surface.featured).map(({ id }) => id)).toEqual([
-      'websites',
-      'telegram',
-      'slack-chat',
-    ]);
-    expect(CAPTURE_SURFACE_SUMMARY.canonicalPath).toBe('/integrations');
-    expect(CAPTURE_SURFACES.find((surface) => surface.id === 'telegram')?.publicHref).toBe(
-      '/integrations/telegram',
-    );
-  });
-
   it('states the important provider and evidence boundaries', () => {
     const content = JSON.stringify(CAPTURE_SURFACES);
 

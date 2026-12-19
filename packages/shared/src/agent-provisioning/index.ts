@@ -17,6 +17,7 @@ import { createOwnedWorkspace } from '#src/agent-provisioning/workspace.js';
 import { encryptJson, decryptJson } from '#src/crypto/secrets.js';
 import { TERMS_VERSION, isCurrentPrivacyVersion } from '#src/legal-versions.js';
 import { mintKey } from '#src/mcp-server/keys.js';
+import { isValidTimezone } from '#src/time/index.js';
 export {
   createOwnedWorkspace,
   initializeOwnedWorkspace,
@@ -44,18 +45,7 @@ export const provisioningGrantInput = z
 export const provisioningWorkspaceInput = z
   .object({
     name: z.string().trim().min(1).max(80),
-    timezone: z
-      .string()
-      .max(100)
-      .default('UTC')
-      .refine((value) => {
-        try {
-          new Intl.DateTimeFormat('en', { timeZone: value });
-          return true;
-        } catch {
-          return false;
-        }
-      }, 'Invalid timezone'),
+    timezone: z.string().max(100).default('UTC').refine(isValidTimezone, 'Invalid timezone'),
     agentName: z.string().trim().min(1).max(80),
   })
   .strict();

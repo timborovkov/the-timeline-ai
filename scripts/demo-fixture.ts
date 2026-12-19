@@ -24,6 +24,8 @@ export const DEMO_FIXTURE_VERSION = 'demo-seed-v1';
 
 export const DEMO_LOGIN_PASSWORD = 'timeline-dev';
 
+export const DEMO_TEAM_SLUG = 'acme-labs';
+
 export const DEMO_IDS = {
   owner: '10000000-0000-4000-8000-000000000001',
   member: '10000000-0000-4000-8000-000000000002',
@@ -229,6 +231,18 @@ export function hydrateDemoSeedClock(
     throw new Error('Demo fixture is missing persisted demo_seed_now on seeded events');
   }
   return adoptDemoSeedClock(events, stamped);
+}
+
+export function demoBillingPeriod(seedRunAt: Date): {
+  periodStartedAt: Date;
+  periodEndsAt: Date;
+} {
+  const year = seedRunAt.getUTCFullYear();
+  const month = seedRunAt.getUTCMonth();
+  return {
+    periodStartedAt: new Date(Date.UTC(year, month, 1)),
+    periodEndsAt: new Date(Date.UTC(year, month + 1, 1)),
+  };
 }
 
 export const DEMO_ENTITIES = [
@@ -529,7 +543,7 @@ export function assertDemoFixture(snapshot: DemoFixtureSnapshot): void {
   };
 
   expectValue('workspace id', snapshot.workspace?.id, DEMO_IDS.team);
-  expectValue('workspace slug', snapshot.workspace?.slug, 'acme-labs');
+  expectValue('workspace slug', snapshot.workspace?.slug, DEMO_TEAM_SLUG);
   expectValue('workspace name', snapshot.workspace?.name, 'Acme Labs');
 
   expectIds(

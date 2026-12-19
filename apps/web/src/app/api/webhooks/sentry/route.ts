@@ -1,5 +1,3 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-
 import {
   integrationSelections,
   integrations as integrationsTable,
@@ -149,19 +147,6 @@ function accountIncludesOrg(externalAccountId: string | null, orgSlug: string): 
     .includes(orgSlug);
 }
 
-function verifySentrySignature(body: string, signature: string | null, secret: string): boolean {
-  if (!signature) return false;
-  const expected = createHmac('sha256', secret).update(body, 'utf8').digest('hex');
-  const actualBytes = Buffer.from(signature, 'utf8');
-  const expectedBytes = Buffer.from(expected, 'utf8');
-  return actualBytes.length === expectedBytes.length && timingSafeEqual(actualBytes, expectedBytes);
-}
-
-function sentryDeliveryDedupKey(body: string, externalDeliveryId: string | null): string {
-  if (externalDeliveryId) return `sentry:delivery:${externalDeliveryId}`;
-  return `sentry:body:${createHash('sha256').update(body).digest('hex')}`;
-}
-
 async function loadTargetsByOrgSelection(
   orgSlug: string,
   projectSlug: string | null,
@@ -260,7 +245,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const signature = req.headers.get('sentry-hook-signature');
-  if (!verifySentrySignature(body, signature, secret)) {
+  if (!integrationsLib.verifySentryWebhookSignature(body, signature, secret)) {
     reportHandledEvent({
       message: 'sentry_webhook_bad_signature',
       surface: 'api',
@@ -329,7 +314,7 @@ export async function POST(req: Request): Promise<Response> {
         sentry_hook_timestamp: timestamp,
       },
       payload,
-      dedupKey: sentryDeliveryDedupKey(body, externalDeliveryId),
+      dedupKey: integrationsLib.webhookDeliveryDedupKey('sentry', body, externalDeliveryId),
       targets: targets.map((integration) => ({
         teamId: integration.teamId,
         integrationId: integration.id,

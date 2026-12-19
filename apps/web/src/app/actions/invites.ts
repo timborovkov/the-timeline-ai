@@ -2,6 +2,10 @@
 
 import { teamInvites, teamMembers, users, type TeamMemberPriorInterval } from '@timeline/db';
 import { assertTeamMemberSeatCapacity, isBillingAdmissionError } from '@timeline/shared/billing';
+import {
+  PENDING_TEAM_CHECKOUT_RETRY_MESSAGE,
+  PendingTeamCheckoutError,
+} from '@timeline/shared/billing/errors';
 import { childLogger } from '@timeline/shared/logger';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
@@ -17,7 +21,7 @@ import {
 import { trackProductEventBestEffort } from '@/lib/analytics';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { ensureSoloTeam } from '@/lib/default-team';
+import { hashInviteToken } from '@/lib/invite-token';
 import { getUserLegalAcceptance, hasCurrentLegalAcceptance } from '@/lib/legal';
 import { runSentryServerAction } from '@/lib/sentry-action';
 import { reportCaughtError } from '@/lib/sentry-report';
@@ -89,288 +93,304 @@ async function requireCurrentLegalAcceptance(userId: string, returnTo: string): 
 }
 
 export async function acceptInviteAction(formData: FormData): Promise<void> {
-  return runSentryServerAction('accept_invite', async () => {
-    const session = await auth();
-    if (!session?.user) {
-      const raw = formData.get('token');
-      const t = typeof raw === 'string' ? raw : '';
-      redirect(`/sign-up?invite=${encodeURIComponent(t)}`);
-    }
-
-    const parsed = acceptSchema.safeParse({ token: formData.get('token') });
-    if (!parsed.success) redirect('/app/timeline');
-    const { token } = parsed.data;
-    const userId = session.user.id;
-    const sessionEmail = session.user.email?.toLowerCase();
-    await requireCurrentLegalAcceptance(userId, `/accept-invite/${encodeURIComponent(token)}`);
-
-    let accepted: { teamId: string; role: 'admin' | 'member' } | null = null;
-    let failedInviteRedirect: string | null = null;
-    try {
-      accepted = await db.transaction(async (tx) => {
-        const invites = await tx
-          .select()
-          .from(teamInvites)
-          .where(
-            and(
-              eq(teamInvites.token, token),
-              isNull(teamInvites.acceptedAt),
-              isNull(teamInvites.revokedAt),
-            ),
-          )
-          .limit(1)
-          .for('update');
-        const invite = invites[0];
-        if (!invite || invite.expiresAt < new Date() || invite.role === 'owner') {
-          throw new Error('invalid');
-        }
-        if (!sessionEmail || sessionEmail !== invite.email.toLowerCase()) {
-          throw new Error('wrong-account');
-        }
-
-        const existing = await tx
-          .select({ role: teamMembers.role, removedAt: teamMembers.removedAt })
-          .from(teamMembers)
-          .where(and(eq(teamMembers.teamId, invite.teamId), eq(teamMembers.userId, userId)))
-          .limit(1)
-          .for('update');
-        const membership = existing[0];
-        if (membership && !membership.removedAt) {
-          throw new Error('already-member');
-        }
-        await assertTeamMemberSeatCapacity({
-          db: tx as unknown as typeof db,
-          teamId: invite.teamId,
-          additionalSeats: 1,
-          includePendingInvites: false,
-        });
-        await acceptTeamMembership(tx, {
-          teamId: invite.teamId,
-          userId,
-          role: invite.role,
-        });
-        await tx
-          .update(teamInvites)
-          .set({ acceptedAt: new Date(), acceptedByUserId: userId })
-          .where(eq(teamInvites.id, invite.id));
-        await tx
-          .update(teamInvites)
-          .set({ revokedAt: new Date(), revokedByUserId: userId })
-          .where(
-            and(
-              eq(teamInvites.teamId, invite.teamId),
-              sql`lower(${teamInvites.email}) = ${invite.email.toLowerCase()}`,
-              isNull(teamInvites.acceptedAt),
-              isNull(teamInvites.revokedAt),
-              sql`${teamInvites.id} <> ${invite.id}`,
-            ),
-          );
-        return { teamId: invite.teamId, role: invite.role };
-      });
-    } catch (e) {
-      // Only known sentinel reasons get surfaced in the URL; anything else
-      // collapses to 'failed' so we never emit an unbounded error string.
-      const raw = e instanceof Error ? e.message : '';
-      const reason =
-        raw === 'invalid' ||
-        raw === 'wrong-account' ||
-        raw === 'already-member' ||
-        raw === 'member-limit'
-          ? raw
-          : isBillingAdmissionError(e)
-            ? 'member-limit'
-            : 'failed';
-      reportCaughtError(e, {
-        surface: 'server_action',
-        operation: 'accept_invite',
-        tags: { reason },
-      });
-
-      // Fallback: an OAuth user who arrived via /sign-up?invite=<token> skipped
-      // the default solo-team creation in createUser. If invite acceptance then
-      // fails (expired, revoked, email mismatch), they would be stranded with
-      // zero memberships and no way to self-recover — createUser doesn't refire.
-      // Spin them a solo team so they have a usable workspace, then surface the
-      // invite error on the accept-invite page.
-      //
-      // Best-effort: a DB hiccup during the fallback must NOT mask the original
-      // invite error. Log and continue to the redirect so the user lands on a
-      // page they can act on (instead of a generic 500).
-      try {
-        await ensureSoloTeam(userId, { name: session.user.name, email: session.user.email });
-        const { clearPendingInvite } = await import('@/lib/pending-invite');
-        await clearPendingInvite();
-      } catch (fallbackErr) {
-        log.error(
-          { err: (fallbackErr as Error).message, userId, reason },
-          'invite_fallback_solo_team_failed',
-        );
-        reportCaughtError(fallbackErr, {
-          surface: 'server_action',
-          operation: 'restore_solo_team_after_invite_failure',
-        });
+  return runSentryServerAction(
+    'accept_invite',
+    async () => {
+      const session = await auth();
+      if (!session?.user) {
+        const raw = formData.get('token');
+        const t = typeof raw === 'string' ? raw : '';
+        redirect(`/sign-up?invite=${encodeURIComponent(t)}`);
       }
-      failedInviteRedirect = `/accept-invite/${encodeURIComponent(token)}?error=${encodeURIComponent(
-        reason,
-      )}`;
-    }
-    if (failedInviteRedirect) redirect(failedInviteRedirect);
-    if (!accepted) redirect('/app/timeline');
 
-    // Drop the OAuth pending-invite breadcrumb now that we've consumed it.
-    const { clearPendingInvite } = await import('@/lib/pending-invite');
-    await clearPendingInvite();
+      const parsed = acceptSchema.safeParse({ token: formData.get('token') });
+      if (!parsed.success) redirect('/app/timeline');
+      const { token } = parsed.data;
+      const userId = session.user.id;
+      const sessionEmail = session.user.email?.toLowerCase();
+      await requireCurrentLegalAcceptance(userId, `/accept-invite/${encodeURIComponent(token)}`);
 
-    const cookieStore = await cookies();
-    cookieStore.set(
-      ACTIVE_TEAM_COOKIE,
-      serializeActiveTeamCookie(accepted.teamId),
-      activeTeamCookieOptions(),
-    );
-    trackProductEventBestEffort(
-      { kind: 'user', userId, teamId: accepted.teamId },
-      'invite_accepted',
-      {
-        role: accepted.role,
-        source: 'accept_invite',
-      },
-    );
-    redirect('/app/timeline');
-  });
+      let accepted: { teamId: string; role: 'admin' | 'member' } | null = null;
+      let failedInviteRedirect: string | null = null;
+      try {
+        accepted = await db.transaction(async (tx) => {
+          const invites = await tx
+            .select()
+            .from(teamInvites)
+            .where(
+              and(
+                eq(teamInvites.tokenHash, hashInviteToken(token)),
+                isNull(teamInvites.acceptedAt),
+                isNull(teamInvites.revokedAt),
+              ),
+            )
+            .limit(1)
+            .for('update');
+          const invite = invites[0];
+          if (!invite || invite.expiresAt < new Date() || invite.role === 'owner') {
+            throw new Error('invalid');
+          }
+          if (!sessionEmail || sessionEmail !== invite.email.toLowerCase()) {
+            throw new Error('wrong-account');
+          }
+
+          const existing = await tx
+            .select({ role: teamMembers.role, removedAt: teamMembers.removedAt })
+            .from(teamMembers)
+            .where(and(eq(teamMembers.teamId, invite.teamId), eq(teamMembers.userId, userId)))
+            .limit(1)
+            .for('update');
+          const membership = existing[0];
+          if (membership && !membership.removedAt) {
+            throw new Error('already-member');
+          }
+          await assertTeamMemberSeatCapacity({
+            db: tx as unknown as typeof db,
+            teamId: invite.teamId,
+            additionalSeats: 1,
+            includePendingInvites: false,
+            acquirePaidSeat: true,
+          });
+          await acceptTeamMembership(tx, {
+            teamId: invite.teamId,
+            userId,
+            role: invite.role,
+          });
+          await tx
+            .update(teamInvites)
+            .set({ acceptedAt: new Date(), acceptedByUserId: userId })
+            .where(eq(teamInvites.id, invite.id));
+          await tx
+            .update(teamInvites)
+            .set({ revokedAt: new Date(), revokedByUserId: userId })
+            .where(
+              and(
+                eq(teamInvites.teamId, invite.teamId),
+                sql`lower(${teamInvites.email}) = ${invite.email.toLowerCase()}`,
+                isNull(teamInvites.acceptedAt),
+                isNull(teamInvites.revokedAt),
+                sql`${teamInvites.id} <> ${invite.id}`,
+              ),
+            );
+          return { teamId: invite.teamId, role: invite.role };
+        });
+      } catch (e) {
+        // Only known sentinel reasons get surfaced in the URL; anything else
+        // collapses to 'failed' so we never emit an unbounded error string.
+        const raw = e instanceof Error ? e.message : '';
+        const reason =
+          raw === 'invalid' ||
+          raw === 'wrong-account' ||
+          raw === 'already-member' ||
+          raw === 'member-limit'
+            ? raw
+            : e instanceof PendingTeamCheckoutError
+              ? 'checkout-pending'
+              : isBillingAdmissionError(e)
+                ? 'member-limit'
+                : 'failed';
+        if (reason !== 'checkout-pending') {
+          reportCaughtError(e, {
+            surface: 'server_action',
+            operation: 'accept_invite',
+            tags: { reason },
+          });
+        }
+
+        // Invite-only OAuth signups never receive an owned team. If acceptance
+        // fails they stay at zero memberships and can name a workspace later via
+        // /onboarding (or retry the invite). Clear the pending-invite cookie so
+        // they are not stuck looping on accept-invite.
+        try {
+          const { clearPendingInvite } = await import('@/lib/pending-invite');
+          await clearPendingInvite();
+        } catch (clearErr) {
+          log.error(
+            { err: (clearErr as Error).message, userId, reason },
+            'invite_failure_clear_pending_failed',
+          );
+          reportCaughtError(clearErr, {
+            surface: 'server_action',
+            operation: 'clear_pending_invite_after_invite_failure',
+          });
+        }
+        failedInviteRedirect = `/accept-invite/${encodeURIComponent(token)}?error=${encodeURIComponent(
+          reason,
+        )}`;
+      }
+      if (failedInviteRedirect) redirect(failedInviteRedirect);
+      if (!accepted) redirect('/app/timeline');
+
+      // Drop the OAuth pending-invite breadcrumb now that we've consumed it.
+      const { clearPendingInvite } = await import('@/lib/pending-invite');
+      await clearPendingInvite();
+
+      const cookieStore = await cookies();
+      cookieStore.set(
+        ACTIVE_TEAM_COOKIE,
+        serializeActiveTeamCookie(accepted.teamId),
+        activeTeamCookieOptions(),
+      );
+      trackProductEventBestEffort(
+        { kind: 'user', userId, teamId: accepted.teamId },
+        'invite_accepted',
+        {
+          role: accepted.role,
+          source: 'accept_invite',
+        },
+      );
+      redirect('/app/timeline');
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export async function declineInviteAction(formData: FormData): Promise<void> {
-  return runSentryServerAction('decline_invite', async () => {
-    const session = await auth();
-    if (!session?.user) return;
-    const parsed = recipientInviteSchema.safeParse({ inviteId: formData.get('inviteId') });
-    if (!parsed.success) return;
-    const currentUsers = await db
-      .select({ email: users.email })
-      .from(users)
-      .where(eq(users.id, session.user.id))
-      .limit(1);
-    const currentUser = currentUsers[0];
-    if (!currentUser?.email) return;
-    const currentEmail = currentUser.email.toLowerCase();
+  return runSentryServerAction(
+    'decline_invite',
+    async () => {
+      const session = await auth();
+      if (!session?.user) return;
+      const parsed = recipientInviteSchema.safeParse({ inviteId: formData.get('inviteId') });
+      if (!parsed.success) return;
+      const currentUsers = await db
+        .select({ email: users.email })
+        .from(users)
+        .where(eq(users.id, session.user.id))
+        .limit(1);
+      const currentUser = currentUsers[0];
+      if (!currentUser?.email) return;
+      const currentEmail = currentUser.email.toLowerCase();
 
-    await db
-      .update(teamInvites)
-      .set({ revokedAt: new Date(), revokedByUserId: session.user.id })
-      .where(
-        and(
-          eq(teamInvites.id, parsed.data.inviteId),
-          sql`lower(${teamInvites.email}) = ${currentEmail}`,
-          isNull(teamInvites.acceptedAt),
-          isNull(teamInvites.revokedAt),
-        ),
-      );
+      await db
+        .update(teamInvites)
+        .set({ revokedAt: new Date(), revokedByUserId: session.user.id })
+        .where(
+          and(
+            eq(teamInvites.id, parsed.data.inviteId),
+            sql`lower(${teamInvites.email}) = ${currentEmail}`,
+            isNull(teamInvites.acceptedAt),
+            isNull(teamInvites.revokedAt),
+          ),
+        );
 
-    revalidatePath('/app', 'layout');
-  });
+      revalidatePath('/app', 'layout');
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
-export async function acceptRecipientInviteAction(formData: FormData): Promise<void> {
-  return runSentryServerAction('accept_recipient_invite', async () => {
-    const session = await auth();
-    if (!session?.user) return;
-    const parsed = recipientInviteSchema.safeParse({ inviteId: formData.get('inviteId') });
-    if (!parsed.success) return;
-    const userId = session.user.id;
-    await requireCurrentLegalAcceptance(userId, '/app');
+export async function acceptRecipientInviteAction(
+  formData: FormData,
+): Promise<{ error: string } | undefined> {
+  return runSentryServerAction(
+    'accept_recipient_invite',
+    async () => {
+      const session = await auth();
+      if (!session?.user) return;
+      const parsed = recipientInviteSchema.safeParse({ inviteId: formData.get('inviteId') });
+      if (!parsed.success) return;
+      const userId = session.user.id;
+      await requireCurrentLegalAcceptance(userId, '/app');
 
-    let accepted: { teamId: string; role: 'admin' | 'member' };
-    try {
-      accepted = await db.transaction(async (tx) => {
-        const currentUsers = await tx
-          .select({ email: users.email })
-          .from(users)
-          .where(eq(users.id, userId))
-          .limit(1);
-        const currentUser = currentUsers[0];
-        if (!currentUser?.email) throw new Error('wrong-account');
+      let accepted: { teamId: string; role: 'admin' | 'member' };
+      try {
+        accepted = await db.transaction(async (tx) => {
+          const currentUsers = await tx
+            .select({ email: users.email })
+            .from(users)
+            .where(eq(users.id, userId))
+            .limit(1);
+          const currentUser = currentUsers[0];
+          if (!currentUser?.email) throw new Error('wrong-account');
 
-        const invites = await tx
-          .select()
-          .from(teamInvites)
-          .where(
-            and(
-              eq(teamInvites.id, parsed.data.inviteId),
-              isNull(teamInvites.acceptedAt),
-              isNull(teamInvites.revokedAt),
-            ),
-          )
-          .limit(1)
-          .for('update');
-        const invite = invites[0];
-        if (!invite || invite.expiresAt < new Date() || invite.role === 'owner') {
-          throw new Error('invalid');
-        }
-        if (invite.email.toLowerCase() !== currentUser.email.toLowerCase()) {
-          throw new Error('wrong-account');
-        }
+          const invites = await tx
+            .select()
+            .from(teamInvites)
+            .where(
+              and(
+                eq(teamInvites.id, parsed.data.inviteId),
+                isNull(teamInvites.acceptedAt),
+                isNull(teamInvites.revokedAt),
+              ),
+            )
+            .limit(1)
+            .for('update');
+          const invite = invites[0];
+          if (!invite || invite.expiresAt < new Date() || invite.role === 'owner') {
+            throw new Error('invalid');
+          }
+          if (invite.email.toLowerCase() !== currentUser.email.toLowerCase()) {
+            throw new Error('wrong-account');
+          }
 
-        const existing = await tx
-          .select({ role: teamMembers.role, removedAt: teamMembers.removedAt })
-          .from(teamMembers)
-          .where(and(eq(teamMembers.teamId, invite.teamId), eq(teamMembers.userId, userId)))
-          .limit(1)
-          .for('update');
-        const membership = existing[0];
-        if (membership && !membership.removedAt) {
-          throw new Error('already-member');
-        }
+          const existing = await tx
+            .select({ role: teamMembers.role, removedAt: teamMembers.removedAt })
+            .from(teamMembers)
+            .where(and(eq(teamMembers.teamId, invite.teamId), eq(teamMembers.userId, userId)))
+            .limit(1)
+            .for('update');
+          const membership = existing[0];
+          if (membership && !membership.removedAt) {
+            throw new Error('already-member');
+          }
 
-        await assertTeamMemberSeatCapacity({
-          db: tx as unknown as typeof db,
-          teamId: invite.teamId,
-          additionalSeats: 1,
-          includePendingInvites: false,
+          await assertTeamMemberSeatCapacity({
+            db: tx as unknown as typeof db,
+            teamId: invite.teamId,
+            additionalSeats: 1,
+            includePendingInvites: false,
+            acquirePaidSeat: true,
+          });
+
+          await acceptTeamMembership(tx, {
+            teamId: invite.teamId,
+            userId,
+            role: invite.role,
+          });
+          await tx
+            .update(teamInvites)
+            .set({ acceptedAt: new Date(), acceptedByUserId: userId })
+            .where(eq(teamInvites.id, invite.id));
+          await tx
+            .update(teamInvites)
+            .set({ revokedAt: new Date(), revokedByUserId: userId })
+            .where(
+              and(
+                eq(teamInvites.teamId, invite.teamId),
+                sql`lower(${teamInvites.email}) = ${invite.email.toLowerCase()}`,
+                isNull(teamInvites.acceptedAt),
+                isNull(teamInvites.revokedAt),
+                sql`${teamInvites.id} <> ${invite.id}`,
+              ),
+            );
+          return { teamId: invite.teamId, role: invite.role };
         });
+      } catch (err) {
+        if (err instanceof PendingTeamCheckoutError) {
+          return { error: PENDING_TEAM_CHECKOUT_RETRY_MESSAGE };
+        }
+        reportCaughtError(err, { surface: 'server_action', operation: 'accept_recipient_invite' });
+        revalidatePath('/app', 'layout');
+        return;
+      }
 
-        await acceptTeamMembership(tx, {
-          teamId: invite.teamId,
-          userId,
-          role: invite.role,
-        });
-        await tx
-          .update(teamInvites)
-          .set({ acceptedAt: new Date(), acceptedByUserId: userId })
-          .where(eq(teamInvites.id, invite.id));
-        await tx
-          .update(teamInvites)
-          .set({ revokedAt: new Date(), revokedByUserId: userId })
-          .where(
-            and(
-              eq(teamInvites.teamId, invite.teamId),
-              sql`lower(${teamInvites.email}) = ${invite.email.toLowerCase()}`,
-              isNull(teamInvites.acceptedAt),
-              isNull(teamInvites.revokedAt),
-              sql`${teamInvites.id} <> ${invite.id}`,
-            ),
-          );
-        return { teamId: invite.teamId, role: invite.role };
-      });
-    } catch (err) {
-      reportCaughtError(err, { surface: 'server_action', operation: 'accept_recipient_invite' });
-      revalidatePath('/app', 'layout');
-      return;
-    }
-
-    const cookieStore = await cookies();
-    cookieStore.set(
-      ACTIVE_TEAM_COOKIE,
-      serializeActiveTeamCookie(accepted.teamId),
-      activeTeamCookieOptions(),
-    );
-    trackProductEventBestEffort(
-      { kind: 'user', userId, teamId: accepted.teamId },
-      'invite_accepted',
-      {
-        role: accepted.role,
-        source: 'accept_invite',
-      },
-    );
-    redirect('/app/timeline');
-  });
+      const cookieStore = await cookies();
+      cookieStore.set(
+        ACTIVE_TEAM_COOKIE,
+        serializeActiveTeamCookie(accepted.teamId),
+        activeTeamCookieOptions(),
+      );
+      trackProductEventBestEffort(
+        { kind: 'user', userId, teamId: accepted.teamId },
+        'invite_accepted',
+        {
+          role: accepted.role,
+          source: 'accept_invite',
+        },
+      );
+      redirect('/app/timeline');
+    },
+    { blockDuringImpersonation: true },
+  );
 }

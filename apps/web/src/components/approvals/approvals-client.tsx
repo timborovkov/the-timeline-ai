@@ -2,7 +2,7 @@
 
 import { taskCategoryLabel, type TaskCategory } from '@timeline/shared/task-categories/types';
 import { presentDueDate } from '@timeline/shared/time';
-import { ArrowRight, Check, ExternalLink, GitMerge, Inbox, X } from 'lucide-react';
+import { ArrowRight, Check, ExternalLink, GitMerge, Inbox } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -15,17 +15,19 @@ import {
   useSyncExternalStore,
   useTransition,
 } from 'react';
-
 import type { JSX } from 'react';
 
 import { loadSuggestionsPageAction } from '@/app/actions/collection-pages';
 import {
   acceptSuggestionItemAction,
+  undoAutomaticTaskUpdateAction,
   acceptVisibleSuggestionsAction,
   rejectSuggestionItemAction,
   rejectVisibleSuggestionsAction,
 } from '@/app/actions/suggestions';
 import { ApprovalPreviewDialog } from '@/components/approvals/approval-preview-dialog';
+import { RejectionReason, RejectProposal } from '@/components/approvals/reject-proposal';
+import { StaleEvidence } from '@/components/approvals/stale-evidence';
 import { CollectionGroup } from '@/components/collections/collection-group';
 import { CollectionRow } from '@/components/collections/collection-row';
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
@@ -35,10 +37,19 @@ import { EmptyState } from '@/components/empty-state';
 import { EvidenceLink } from '@/components/evidence-link';
 import { Button } from '@/components/ui/button';
 import { ItemActionGroup, ItemIconButton } from '@/components/ui/item-actions';
-import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
-import { displayText, formatDisplayDate, formatDisplayDateTime } from '@/lib/display-dates';
+import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { automaticApprovalOutcome } from '@/lib/approval-preview';
+import {
+  displayText,
+  formatAllDayCalendarDate,
+  formatDisplayDate,
+  formatDisplayDateTime,
+} from '@/lib/display-dates';
 import { evidenceSourceContextLabel, evidenceSourceLabel } from '@/lib/evidence-source-label';
+import { humanizeToken } from '@/lib/humanize';
 import { notifyAction } from '@/lib/notify';
+import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
+import { statusLabel } from '@/lib/status-labels';
 import { isActionableSuggestionStatus } from '@/lib/suggestion-status';
 
 function stableJson(value: unknown): string {
@@ -245,6 +256,8 @@ function serverReviewSnapshot() {
 interface Props {
   layout?: 'list' | 'inbox';
   boardId?: string;
+  projectId?: string;
+  decisionOnly?: boolean;
   guided?: boolean;
   suggestions: SuggestionBundle[];
   nextCursor?: string | null;
@@ -324,7 +337,7 @@ const CLEARABLE_PAYLOAD_FIELDS = new Set([
 
 function formatPayloadFields(
   payload: Record<string, unknown>,
-  timezone?: string,
+  region: RegionalFormat,
   itemTitle?: string,
   operation?: string,
 ): FormattedPayloadField[] {
@@ -346,7 +359,7 @@ function formatPayloadFields(
       fields.push({
         key: boardUpdateField,
         label: payloadFieldLabel(boardUpdateField),
-        value: formatBoardUpdateValue(boardUpdateField, value, timezone),
+        value: formatBoardUpdateValue(boardUpdateField, value, region),
       });
       continue;
     }
@@ -378,7 +391,7 @@ function formatPayloadFields(
       label: payloadFieldLabel(key),
       value: displaysClearedValue
         ? clearedPayloadValue(key)
-        : formatPayloadValue(key, value, timezone),
+        : formatPayloadValue(key, value, region),
     });
   }
   return fields;
@@ -432,14 +445,6 @@ function payloadFieldLabel(key: string): string {
   return labels[key] ?? humanizeToken(key);
 }
 
-function humanizeToken(value: string): string {
-  const words = value
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[_-]+/g, ' ')
-    .trim();
-  return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : value;
-}
-
 function itemActionLabel(item: SuggestionItem): string {
   const operation =
     item.operation === 'archive_or_cancel'
@@ -466,34 +471,30 @@ function itemKindLabel(kind: string): string {
   return kind.replace(/_/g, ' ');
 }
 
+function approvalHistoryStatus(item: SuggestionItem): string {
+  if (item.status === 'accepted' && item.metadata?.approval_decision === 'automatic')
+    return automaticApprovalOutcome(item.metadata);
+  return itemStatusLabel(item.status);
+}
+
 function itemStatusLabel(status: string): string {
   if (status === 'failed') return 'needs retry';
   return status.replace(/_/g, ' ');
 }
 
-function formatPayloadValue(key: string, value: unknown, timezone?: string): string {
+function formatPayloadValue(key: string, value: unknown, region: RegionalFormat): string {
   if (key === 'dueAt' && (typeof value === 'string' || value === null)) {
-    return formatDueDateValue(value, timezone);
+    return formatDueDateValue(value, region);
   }
   if ((key === 'startAt' || key === 'endAt') && typeof value === 'string') {
-    return formatDisplayDateTime(value, { timezone: timezone ?? 'UTC' });
+    return formatDisplayDateTime(value, region);
   }
-  if (key === 'status' && typeof value === 'string') {
-    const labels: Record<string, string> = {
-      accepted: 'Accepted',
-      active: 'Active',
-      cancelled: 'Cancelled',
-      doing: 'In progress',
-      done: 'Done',
-      shipped: 'Shipped',
-      todo: 'To do',
-    };
-    return labels[value] ?? humanizeToken(value);
-  }
+  if (key === 'status' && typeof value === 'string') return statusLabel(value);
   if (TOKEN_PAYLOAD_FIELDS.has(key) && typeof value === 'string') return humanizeToken(value);
   if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'number') return formatDisplayNumber(value, region.locale);
+  if (typeof value === 'boolean') return String(value);
+  if (value instanceof Date) return formatDisplayDateTime(value, region);
   if (Array.isArray(value)) {
     if (value.length === 0) return 'None';
     return value
@@ -514,15 +515,15 @@ function clearedPayloadValue(key: string): string {
   return key === 'ownerUserId' || key === 'assigneeUserId' ? 'Unassigned' : 'None';
 }
 
-function formatBoardUpdateValue(field: string, value: unknown, timezone?: string): string {
+function formatBoardUpdateValue(field: string, value: unknown, region: RegionalFormat): string {
   if (field === 'responsibleUserId') return value === null ? 'Unassigned' : 'Selected team member';
   if (field === 'laneId') return value === null ? 'No lane' : 'Selected lane';
   if (value === null) return field === 'dueAt' ? 'No due date' : 'None';
-  return formatPayloadValue(field, value, timezone);
+  return formatPayloadValue(field, value, region);
 }
 
-function formatDueDateValue(value: string | null, timezone?: string): string {
-  const due = presentDueDate(value, { timezone: timezone ?? 'UTC' });
+function formatDueDateValue(value: string | null, region: RegionalFormat): string {
+  const due = presentDueDate(value, region);
   if (due.status === 'invalid') return due.compactText;
   return due.dateLabel ? `${due.label} · ${due.dateLabel}` : due.compactText;
 }
@@ -564,54 +565,61 @@ function calendarRangeLabel(input: {
   endAt: string | null;
   allDay?: boolean | null;
   timezone: string;
+  locale: string;
 }): string | null {
   if (input.allDay) {
     if (!input.startAt || !input.endAt) {
       if (input.startAt) {
-        return `Starts ${formatDisplayDate(input.startAt, { timezone: input.timezone })}`;
+        return `Starts ${formatDisplayDate(input.startAt, input)}`;
       }
       if (input.endAt) {
-        return `Ends ${formatDisplayDate(input.endAt, { timezone: input.timezone })}`;
+        return `Ends ${formatDisplayDate(input.endAt, input)}`;
       }
       return null;
     }
-    const end = new Date(input.endAt);
-    const displayEnd = Number.isNaN(end.getTime()) ? input.endAt : new Date(end.getTime() - 1);
-    const startLabel = formatDisplayDate(input.startAt, { timezone: input.timezone });
-    const endLabel = formatDisplayDate(displayEnd, { timezone: input.timezone });
+    const startLabel = formatDisplayDate(input.startAt, input);
+    const endLabel = formatAllDayCalendarDate(input.endAt, input, true);
     return startLabel === endLabel ? startLabel : `${startLabel} - ${endLabel}`;
   }
   if (input.startAt && input.endAt) {
-    return `${formatDisplayDateTime(input.startAt, {
-      timezone: input.timezone,
-    })} -> ${formatDisplayDateTime(input.endAt, { timezone: input.timezone })}`;
+    return `${formatDisplayDateTime(input.startAt, input)} -> ${formatDisplayDateTime(input.endAt, input)}`;
   }
   if (input.startAt) {
-    return `Starts ${formatDisplayDateTime(input.startAt, { timezone: input.timezone })}`;
+    return `Starts ${formatDisplayDateTime(input.startAt, input)}`;
   }
   if (input.endAt) {
-    return `Ends ${formatDisplayDateTime(input.endAt, { timezone: input.timezone })}`;
+    return `Ends ${formatDisplayDateTime(input.endAt, input)}`;
   }
   return null;
 }
 
-function proposedCalendarRange(item: SuggestionItem, timezone: string): string | null {
+function proposedCalendarRange(
+  item: SuggestionItem,
+  timezone: string,
+  locale: string,
+): string | null {
   const eventTimezone = payloadString(item.proposedPayload, 'timezone') ?? timezone;
   return calendarRangeLabel({
     startAt: payloadString(item.proposedPayload, 'startAt'),
     endAt: payloadString(item.proposedPayload, 'endAt'),
     allDay: payloadBoolean(item.proposedPayload, 'allDay'),
     timezone: eventTimezone,
+    locale,
   });
 }
 
-function calendarEventRange(event: CalendarResolutionEvent, timezone: string): string {
+function calendarEventRange(
+  event: CalendarResolutionEvent,
+  timezone: string,
+  locale: string,
+): string {
   return (
     calendarRangeLabel({
       startAt: event.startAt,
       endAt: event.endAt,
       allDay: event.allDay,
       timezone: event.timezone || timezone,
+      locale,
     }) ?? event.startAt
   );
 }
@@ -714,6 +722,8 @@ export function ApprovalsClient({
   guided = false,
   suggestions,
   nextCursor = null,
+  projectId,
+  decisionOnly,
   status = 'pending',
   taskCategoriesEnabled = true,
   allowBulkAccept = true,
@@ -740,6 +750,7 @@ export function ApprovalsClient({
     loadError: string | null;
   }>({ extraSuggestions: [], extraCursor: null, paged: false, loadError: null });
   const [loadingMore, startLoadingMore] = useTransition();
+  const loadingPage = useRef(false);
   const pageCursor = pageState.paged ? pageState.extraCursor : nextCursor;
   const loadedSuggestions = useMemo(() => {
     const seen = new Set(suggestions.map((bundle) => bundle.id));
@@ -845,29 +856,54 @@ export function ApprovalsClient({
     });
   }
 
-  function loadMore(): void {
-    if (!pageCursor || loadingMore) return;
+  function loadMore(selectAll = false): void {
+    if (!pageCursor || loadingPage.current) return;
+    loadingPage.current = true;
     startLoadingMore(async () => {
-      const page = await loadSuggestionsPageAction({ cursor: pageCursor, status, guided, boardId });
-      if (page.error) {
+      let cursor: string | null = pageCursor;
+      const additional: SuggestionBundle[] = [];
+      try {
+        do {
+          const page = await loadSuggestionsPageAction({
+            cursor,
+            status,
+            guided,
+            boardId,
+            projectId,
+            decisionOnly,
+          });
+          if (page.error) throw new Error(page.error);
+          additional.push(...page.suggestions);
+          cursor = page.nextCursor;
+        } while (selectAll && cursor);
+        const extraCursor = cursor;
+        setPageState((current) => {
+          const seen = new Set(current.extraSuggestions.map((bundle) => bundle.id));
+          return {
+            extraSuggestions: [
+              ...current.extraSuggestions,
+              ...additional.filter((bundle) => !seen.has(bundle.id)),
+            ],
+            extraCursor,
+            paged: true,
+            loadError: null,
+          };
+        });
+        if (selectAll) {
+          const { actionableIds } = approvalSelection(
+            [...visibleSuggestions, ...additional],
+            new Set(),
+          );
+          dispatch({ type: 'selectMany', itemIds: actionableIds, checked: true });
+        }
+      } catch (err) {
         setPageState((current) => ({
           ...current,
-          loadError: page.error ?? 'Could not load more.',
+          loadError: err instanceof Error ? err.message : 'Could not load more.',
         }));
-        return;
+      } finally {
+        loadingPage.current = false;
       }
-      setPageState((current) => {
-        const seen = new Set(current.extraSuggestions.map((bundle) => bundle.id));
-        return {
-          extraSuggestions: [
-            ...current.extraSuggestions,
-            ...page.suggestions.filter((bundle) => !seen.has(bundle.id)),
-          ],
-          extraCursor: page.nextCursor,
-          paged: true,
-          loadError: null,
-        };
-      });
     });
   }
 
@@ -901,10 +937,16 @@ export function ApprovalsClient({
             allowBulkReject={allowBulkReject}
             actionFailedItemIds={actionFailedItemIds}
             busyItemIds={busyItemIds}
-            error={error ?? pageState.loadError}
+            error={error}
+            loadError={pageState.loadError}
             hasMore={pageCursor !== null}
             loadingMore={loadingMore}
-            onLoadMore={loadMore}
+            onLoadMore={() => {
+              loadMore();
+            }}
+            onSelectAllMatching={() => {
+              loadMore(true);
+            }}
             pending={pending}
             run={run}
             selectedIds={selectedIds}
@@ -1015,7 +1057,33 @@ function ActiveApprovalPreview({
       }}
       timezone={timezone}
       actionLabel={itemActionLabel(activePreview.item)}
-      acceptDisabled={activePreview.item.evidenceStatus === 'stale'}
+      onUndo={
+        activePreview.item.status === 'accepted' &&
+        activePreview.item.metadata?.task_update_undo_available === true
+          ? () => {
+              run(
+                async () => {
+                  const result = await undoAutomaticTaskUpdateAction({
+                    itemId: activePreview.item.id,
+                  });
+                  if (result.ok) onClose();
+                  return result;
+                },
+                [],
+                {
+                  id: `undo:${activePreview.item.id}`,
+                  loading: 'Restoring task fields…',
+                  success: 'Task fields restored',
+                  error: 'Could not restore task fields',
+                },
+              );
+            }
+          : undefined
+      }
+      acceptDisabled={
+        activePreview.item.evidenceStatus === 'stale' &&
+        isActionableSuggestionStatus(activePreview.item.status)
+      }
       busy={inbox ? busyItemIds.size > 0 : busyItemIds.has(activePreview.item.id)}
       pending={pending}
       mergeHref={
@@ -1030,9 +1098,13 @@ function ActiveApprovalPreview({
           decisionMessages('accept', 1, activePreview.item.title, activePreview.item.id),
         );
       }}
-      onReject={() => {
+      onReject={(reason) => {
         run(
-          () => rejectSuggestionItemAction({ itemId: activePreview.item.id }),
+          () =>
+            rejectSuggestionItemAction({
+              itemId: activePreview.item.id,
+              ...(reason && { reason }),
+            }),
           [activePreview.item.id],
           decisionMessages('reject', 1, activePreview.item.title, activePreview.item.id),
         );
@@ -1097,15 +1169,61 @@ function decisionMessages(
     : { id, loading: `Rejecting ${count} proposals`, success: `Rejected ${count} proposals` };
 }
 
+function ApprovalListSelectionControls({
+  actionableIds,
+  allVisibleSelected,
+  hasMore,
+  loadingMore,
+  pending,
+  onSelectedMany,
+  onSelectAllMatching,
+}: {
+  actionableIds: string[];
+  allVisibleSelected: boolean;
+  hasMore: boolean;
+  loadingMore: boolean;
+  pending: boolean;
+  onSelectedMany: (ids: string[], checked: boolean) => void;
+  onSelectAllMatching: () => void;
+}) {
+  if (!actionableIds.length) return null;
+  return (
+    <div className="flex min-h-10 items-center border-b border-border bg-surface/70 px-1 sm:px-2">
+      <ApprovalSelectAllControl
+        checked={allVisibleSelected}
+        count={actionableIds.length}
+        label="Select all visible proposals"
+        visibleLabel="Select all visible"
+        onChange={(checked) => {
+          onSelectedMany(actionableIds, checked);
+        }}
+      />
+      {hasMore ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={loadingMore || pending}
+          onClick={onSelectAllMatching}
+        >
+          {loadingMore ? 'Loading proposals…' : 'Select all matching'}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function ApprovalListBody({
   allowBulkAccept,
   allowBulkReject,
   actionFailedItemIds,
   busyItemIds,
   error,
+  loadError,
   hasMore,
   loadingMore,
   onLoadMore,
+  onSelectAllMatching,
   pending,
   run,
   selectedIds,
@@ -1122,9 +1240,11 @@ function ApprovalListBody({
   actionFailedItemIds: Set<string>;
   busyItemIds: Set<string>;
   error: string | null;
+  loadError: string | null;
   hasMore: boolean;
   loadingMore: boolean;
   onLoadMore: () => void;
+  onSelectAllMatching: () => void;
   pending: boolean;
   run: ApprovalAction;
   selectedIds: Set<string>;
@@ -1136,6 +1256,7 @@ function ApprovalListBody({
   onSelectedMany: (itemIds: string[], checked: boolean) => void;
   onClearSelection: () => void;
 }) {
+  const [progress, setProgress] = useState<string | null>(null);
   const selectable = allowBulkAccept || allowBulkReject;
   const {
     selectedItems,
@@ -1156,7 +1277,7 @@ function ApprovalListBody({
   return (
     <div className="space-y-0">
       {error ? (
-        <p className="sr-only" role="alert">
+        <p className="px-3 py-2 text-sm text-fg" role="alert">
           {error}
         </p>
       ) : null}
@@ -1167,27 +1288,30 @@ function ApprovalListBody({
           allowBulkReject={allowBulkReject}
           pending={pending}
           run={run}
+          onProgress={setProgress}
           selectedByBundle={selectedByBundle}
           allowBulkAccept={allowBulkAccept}
           selectedAccept={selectedAccept}
           selectedAcceptByBundle={selectedAcceptByBundle}
         />
       ) : null}
-      {pending && visibleSuggestions.length === 0 ? <ApprovalUpdatingState /> : null}
+      {progress ? (
+        <output className="px-3 py-2 text-xs text-fg-dim">{progress}</output>
+      ) : pending && visibleSuggestions.length === 0 ? (
+        <ApprovalUpdatingState />
+      ) : null}
       <div>
-        {selectable && actionableIds.length > 0 ? (
-          <div className="flex min-h-10 items-center border-b border-border bg-surface/70 px-1 sm:px-2">
-            <ApprovalSelectAllControl
-              checked={allVisibleSelected}
-              count={actionableIds.length}
-              label="Select all visible proposals"
-              visibleLabel="Select all visible"
-              onChange={(checked) => {
-                onSelectedMany(actionableIds, checked);
-              }}
-            />
-          </div>
-        ) : null}
+        {selectable && (
+          <ApprovalListSelectionControls
+            actionableIds={actionableIds}
+            allVisibleSelected={allVisibleSelected}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            pending={pending}
+            onSelectedMany={onSelectedMany}
+            onSelectAllMatching={onSelectAllMatching}
+          />
+        )}
         <VirtualList
           items={visibleSuggestions}
           getItemKey={(bundle) => bundle.id}
@@ -1213,7 +1337,7 @@ function ApprovalListBody({
       <InfiniteScroll
         hasMore={hasMore}
         loading={loadingMore}
-        error={null}
+        error={loadError}
         onLoadMore={onLoadMore}
         boundLabel="No more matching approvals"
         hideBound={visibleSuggestions.length === 0 && !hasMore}
@@ -1228,6 +1352,7 @@ function ApprovalSelectionBar({
   allowBulkReject,
   pending,
   run,
+  onProgress,
   selectedByBundle,
   allowBulkAccept,
   selectedAccept,
@@ -1238,6 +1363,7 @@ function ApprovalSelectionBar({
   allowBulkReject: boolean;
   pending: boolean;
   run: ApprovalAction;
+  onProgress: (text: string | null) => void;
   selectedByBundle: { suggestionId: string; itemIds: string[] }[];
   allowBulkAccept: boolean;
   selectedAccept: SuggestionItem[];
@@ -1252,22 +1378,20 @@ function ApprovalSelectionBar({
       actions={
         <>
           {allowBulkReject ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
+            <RejectProposal
+              count={selectedItems.length}
               disabled={pending || selectedItems.length === 0}
-              onClick={() => {
+              onReject={(reason) => {
                 run(
-                  () => rejectVisibleSuggestionsAction({ suggestions: selectedByBundle }),
+                  () =>
+                    decideInBatches(selectedByBundle, onProgress, (suggestions) =>
+                      rejectVisibleSuggestionsAction({ suggestions, ...(reason && { reason }) }),
+                    ),
                   selectedItems.map((item) => item.id),
                   decisionMessages('reject', selectedItems.length),
                 );
               }}
-            >
-              <X className="size-4" />
-              Reject
-            </Button>
+            />
           ) : null}
           {allowBulkAccept ? (
             <Button
@@ -1277,7 +1401,10 @@ function ApprovalSelectionBar({
               disabled={pending || selectedAccept.length === 0}
               onClick={() => {
                 run(
-                  () => acceptVisibleSuggestionsAction({ suggestions: selectedAcceptByBundle }),
+                  () =>
+                    decideInBatches(selectedAcceptByBundle, onProgress, (suggestions) =>
+                      acceptVisibleSuggestionsAction({ suggestions }),
+                    ),
                   selectedAccept.map((item) => item.id),
                   decisionMessages('accept', selectedAccept.length),
                 );
@@ -1292,6 +1419,67 @@ function ApprovalSelectionBar({
     />
   );
 }
+
+interface SelectedBundle {
+  suggestionId: string;
+  itemIds: string[];
+}
+
+async function decideInBatches(
+  selected: SelectedBundle[],
+  onProgress: (text: string | null) => void,
+  decide: (
+    batch: SelectedBundle[],
+  ) => Promise<{ ok?: boolean; error?: string; failedItemIds?: string[] }>,
+) {
+  const total = selected.reduce((sum, bundle) => sum + bundle.itemIds.length, 0);
+  const batches: SelectedBundle[][] = [];
+  let current: SelectedBundle[] = [];
+  let count = 0;
+  // Keep related items together so the server can resolve dependencies within their bundle.
+  for (const bundle of selected) {
+    if (count && count + bundle.itemIds.length > 20) {
+      batches.push(current);
+      current = [];
+      count = 0;
+    }
+    current.push(bundle);
+    count += bundle.itemIds.length;
+  }
+  if (current.length) batches.push(current);
+  let processed = 0;
+  const failedItemIds: string[] = [];
+  let error: string | undefined;
+  try {
+    for (const batch of batches) {
+      onProgress(`Updating approvals… ${processed} of ${total} processed`);
+      const ids = batch.flatMap((bundle) => bundle.itemIds);
+      try {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- The server already processes independent bundles concurrently. One request at a time bounds writes and reports completed progress.
+        const result = await decide(batch);
+        if (result.error) {
+          error = result.error;
+          failedItemIds.push(...(result.failedItemIds?.length ? result.failedItemIds : ids));
+        }
+      } catch (err) {
+        error = err instanceof Error ? err.message : 'Approval action failed';
+        failedItemIds.push(...ids);
+      }
+      processed += ids.length;
+    }
+  } finally {
+    onProgress(null);
+  }
+  if (!error) return { ok: true };
+  return {
+    error:
+      batches.length === 1
+        ? error
+        : `Couldn’t finish ${failedItemIds.length} of ${total} proposals. ${error}`,
+    failedItemIds,
+  };
+}
+
 function approvalSelection(visibleSuggestions: SuggestionBundle[], selectedIds: Set<string>) {
   const selectedItems: SuggestionItem[] = [];
   const selectedAccept: SuggestionItem[] = [];
@@ -1401,6 +1589,7 @@ function ApprovalBundleRow({
   onSelectedChange: (itemId: string, checked: boolean) => void;
   onSelectedMany: (itemIds: string[], checked: boolean) => void;
 }) {
+  const region = useRegionalFormat();
   const inbox = useContext(InboxContext);
   const bundleActionableIds: string[] = [];
   for (const item of bundle.items) {
@@ -1436,7 +1625,7 @@ function ApprovalBundleRow({
   if (bundle.items.length === 1) {
     return <article className="approval-bundle border-b border-border py-2">{items}</article>;
   }
-  const bundleTitle = displayText(bundle.title, { timezone });
+  const bundleTitle = displayText(bundle.title, region);
   return (
     <article
       className={
@@ -1455,8 +1644,7 @@ function ApprovalBundleRow({
               {bundleTitle}
             </span>
             <span className="text-xs font-normal text-fg-dim">
-              {approvalSourceLabel(bundle)} ·{' '}
-              {formatDisplayDateTime(bundle.createdAt, { timezone })}
+              {approvalSourceLabel(bundle)} · {formatDisplayDateTime(bundle.createdAt, region)}
             </span>
           </span>
         }
@@ -1475,7 +1663,7 @@ function ApprovalBundleRow({
       >
         {!inbox.enabled && (bundle.evidence.length > 0 || bundle.reason) ? (
           <div className="pb-3 pl-9 pr-3">
-            <ApprovalEvidence bundle={bundle} timezone={timezone} />
+            <ApprovalEvidence bundle={bundle} />
           </div>
         ) : null}
         {items}
@@ -1511,12 +1699,13 @@ function ApprovalItemRow({
   onPreview: () => void;
   onSelectedChange: (checked: boolean) => void;
 }) {
+  const region = useRegionalFormat();
   const inbox = useContext(InboxContext);
-  const title = displayText(item.title, { timezone });
+  const title = displayText(item.title, region);
   const source = approvalSourceLabel(bundle);
   const context =
     bundle.items.length === 1
-      ? `${itemActionLabel(item)} · ${source} · ${formatDisplayDateTime(bundle.createdAt, { timezone })}`
+      ? `${itemActionLabel(item)} · ${source} · ${formatDisplayDateTime(bundle.createdAt, region)}`
       : itemActionLabel(item);
   const relationship = relationshipEndpoints(item, bundle);
   const actionFailureReason = actionFailed ? localActionFailureReason(item) : null;
@@ -1587,7 +1776,7 @@ function ApprovalItemRow({
         </CollectionRow.Subtitle>
         {item.status === 'failed' ? (
           <CollectionRow.Metadata>
-            <span className="text-xs text-danger">{itemStatusLabel(item.status)}</span>
+            <span className="text-xs text-danger">{approvalHistoryStatus(item)}</span>
           </CollectionRow.Metadata>
         ) : null}
         <CollectionRow.Actions>
@@ -1601,7 +1790,7 @@ function ApprovalItemRow({
               onPreview={onPreview}
             />
           ) : (
-            <span className="text-[11px] text-fg-dim">{itemStatusLabel(item.status)}</span>
+            <span className="text-[11px] text-fg-dim">{approvalHistoryStatus(item)}</span>
           )}
         </CollectionRow.Actions>
       </CollectionRow>
@@ -1641,11 +1830,16 @@ function ApprovalRowDetails({
         <p className="pb-2 pl-9 pr-3 text-xs text-danger">{displayText(item.failureReason)}</p>
       ) : null}
       <ApprovalCalendarHint item={item} timezone={timezone} />
+      <RejectionReason
+        metadata={item.metadata}
+        status={item.status}
+        className="pb-2 pl-9 pr-3 text-xs text-fg-muted"
+      />
       <ApprovalItemDependency item={item} bundle={bundle} />
-      <ApprovalItemEvidence item={item} timezone={timezone} />
+      <ApprovalItemEvidence item={item} />
       {bundle.items.length === 1 && (bundle.evidence.length > 0 || bundle.reason) ? (
         <div className="pb-3 pl-9 pr-3">
-          <ApprovalEvidence bundle={bundle} timezone={timezone} />
+          <ApprovalEvidence bundle={bundle} />
         </div>
       ) : null}
     </>
@@ -1710,7 +1904,7 @@ function ApprovalInboxRow({
         <span className="mt-1 block text-xs leading-5 text-fg-muted">{context}</span>
         {!isActionableSuggestionStatus(item.status) ? (
           <span className="mt-1 block text-xs capitalize text-fg-dim">
-            {itemStatusLabel(item.status)}
+            {approvalHistoryStatus(item)}
           </span>
         ) : null}
         {item.status === 'failed' || actionFailed ? (
@@ -1718,10 +1912,8 @@ function ApprovalInboxRow({
             {actionFailureReason ?? item.failureReason ?? 'Needs attention'}
           </span>
         ) : null}
-        {item.evidenceStatus === 'stale' ? (
-          <span className="mt-1 block text-xs text-danger">
-            Source changed · regenerate before accepting
-          </span>
+        {item.evidenceStatus === 'stale' && isActionableSuggestionStatus(item.status) ? (
+          <span className="mt-1 block text-xs text-danger">Source changed · inspect in review</span>
         ) : null}
       </button>
       <ArrowRight aria-hidden="true" className="mt-1 size-4 shrink-0 text-fg-dim" />
@@ -1740,8 +1932,14 @@ function ApprovalRowMetadata({
   timezone: string;
   taskCategoriesEnabled: boolean;
 }) {
+  const { locale } = useRegionalFormat();
   if (relationshipEndpoints(item, bundle)) return null;
-  const fields = formatPayloadFields(item.proposedPayload, timezone, item.title, item.operation)
+  const fields = formatPayloadFields(
+    item.proposedPayload,
+    { timezone, locale },
+    item.title,
+    item.operation,
+  )
     .filter((field) => {
       if (field.key === 'description' || field.key === 'notes') return false;
       if (
@@ -1815,13 +2013,14 @@ function CalendarResolutionLine({
   proposedRange: string | null;
   timezone: string;
 }) {
+  const { locale } = useRegionalFormat();
   const hint = item.calendarResolutionHint;
   if (hint?.kind === 'exact_duplicate_reuse') {
     return (
       <p>
         Matches existing event "{displayText(hint.event.title)}" at{' '}
-        {calendarEventRange(hint.event, timezone)}. Accept will reuse it instead of creating a
-        duplicate.
+        {calendarEventRange(hint.event, timezone, locale)}. Accept will reuse it instead of creating
+        a duplicate.
       </p>
     );
   }
@@ -1829,8 +2028,8 @@ function CalendarResolutionLine({
     return (
       <p>
         Looks related to "{displayText(hint.event.title)}" at{' '}
-        {calendarEventRange(hint.event, timezone)}. Accept will create a new event unless this
-        proposal is revised to target that event.
+        {calendarEventRange(hint.event, timezone, locale)}. Accept will create a new event unless
+        this proposal is revised to target that event.
         {proposedRange ? ` Proposed: ${proposedRange}.` : ''}
       </p>
     );
@@ -1847,7 +2046,8 @@ function CalendarResolutionLine({
   if (hint?.kind === 'target_event') {
     return (
       <p>
-        Target: "{displayText(hint.event.title)}" at {calendarEventRange(hint.event, timezone)}.
+        Target: "{displayText(hint.event.title)}" at{' '}
+        {calendarEventRange(hint.event, timezone, locale)}.
         {proposedRange ? ` Proposed: ${proposedRange}.` : ''}
       </p>
     );
@@ -1863,8 +2063,9 @@ function CalendarResolutionLine({
 }
 
 function ApprovalCalendarHint({ item, timezone }: { item: SuggestionItem; timezone: string }) {
+  const { locale } = useRegionalFormat();
   if (item.targetKind !== 'calendar_event') return null;
-  const proposedRange = proposedCalendarRange(item, timezone);
+  const proposedRange = proposedCalendarRange(item, timezone, locale);
   return (
     <div className="pb-2 pl-9 pr-3 text-xs text-fg-dim">
       <CalendarResolutionLine item={item} proposedRange={proposedRange} timezone={timezone} />
@@ -1928,13 +2129,13 @@ function ApprovalItemActions({
   );
 }
 
-function ApprovalItemEvidence({ item, timezone }: { item: SuggestionItem; timezone: string }) {
-  if (item.evidenceStatus === 'stale') {
+function ApprovalItemEvidence({ item }: { item: SuggestionItem }) {
+  const region = useRegionalFormat();
+  if (item.evidenceStatus === 'stale' && isActionableSuggestionStatus(item.status)) {
     return (
-      <p className="pb-2 pl-9 pr-3 text-xs text-danger" role="status">
-        Required source evidence changed after this proposal was created. Regenerate the proposal
-        before accepting this change.
-      </p>
+      <div className="pb-2 pl-9 pr-3">
+        <StaleEvidence itemId={item.id} />
+      </div>
     );
   }
   if (!item.evidence || item.evidence.length === 0) return null;
@@ -1974,7 +2175,7 @@ function ApprovalItemEvidence({ item, timezone }: { item: SuggestionItem; timezo
                   </span>
                   <span className="line-clamp-2 text-fg-muted group-hover:text-fg">
                     {ev.quote
-                      ? displayText(ev.quote, { timezone })
+                      ? displayText(ev.quote, region)
                       : 'Open the source event on the timeline.'}
                   </span>
                 </EvidenceLink>
@@ -1987,7 +2188,8 @@ function ApprovalItemEvidence({ item, timezone }: { item: SuggestionItem; timezo
   );
 }
 
-function ApprovalEvidence({ bundle, timezone }: { bundle: SuggestionBundle; timezone: string }) {
+function ApprovalEvidence({ bundle }: { bundle: SuggestionBundle }) {
+  const region = useRegionalFormat();
   if (bundle.evidence.length === 0 && !bundle.reason) return null;
   return (
     <details className="pb-2 text-xs">
@@ -1999,7 +2201,7 @@ function ApprovalEvidence({ bundle, timezone }: { bundle: SuggestionBundle; time
       </summary>
       {bundle.reason ? (
         <p className="max-w-3xl py-2 text-xs leading-5 text-fg-muted">
-          {displayText(bundle.reason, { timezone })}
+          {displayText(bundle.reason, region)}
         </p>
       ) : null}
       {bundle.evidence.map((ev) => (
@@ -2016,9 +2218,7 @@ function ApprovalEvidence({ bundle, timezone }: { bundle: SuggestionBundle; time
             Evidence from {evidenceSourceContextLabel(ev)}
           </span>
           <span className="line-clamp-2 text-fg-muted group-hover:text-fg">
-            {ev.quote
-              ? displayText(ev.quote, { timezone })
-              : 'Open the source event on the timeline.'}
+            {ev.quote ? displayText(ev.quote, region) : 'Open the source event on the timeline.'}
           </span>
         </EvidenceLink>
       ))}

@@ -1,10 +1,10 @@
+import type { PGlite as PGliteType } from '@electric-sql/pglite';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 
 import type { AgentTurnObservability } from '#src/agent/observability.js';
 import type { TelegramApi } from '#src/telegram/api.js';
-import type { PGlite as PGliteType } from '@electric-sql/pglite';
 type PGlite = PGliteType;
 
 await vi.mock(
@@ -47,13 +47,12 @@ const RAW_EVENT_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const WORKSPACE_ID = '33333333-3333-4333-8333-333333333333';
 const SLACK_USER_ROW_ID = '44444444-4444-4444-8444-444444444444';
 const TG_CHAT_ID = -201;
-const TG_USER_ID = 7503673734;
+const TG_USER_ID = 9000000011;
 
 type Db = ReturnType<typeof drizzle>;
 
 function makeAgentDeps(observability: AgentTurnObservability[]) {
   return {
-    includeMcpTools: false,
     model: makeAskAgentToolRoundModel({
       toolName: 'search_timeline',
       toolInput: { query: 'Acme renewal' },
@@ -209,10 +208,11 @@ describe('agent ask surface evals', () => {
     const responseBody = responseInit?.body;
     expect(responseInit?.method).toBe('POST');
     expect(typeof responseBody).toBe('string');
-    expect(JSON.parse(responseBody as string)).toMatchObject({
-      text: 'Acme renewal pricing is due Friday.',
-      mrkdwn: false,
-    });
+    const delivered = JSON.parse(responseBody as string) as { text: string; mrkdwn: boolean };
+    expect(delivered.text).toContain(
+      'Acme renewal pricing is due Friday.\n\nSources checked · Timeline',
+    );
+    expect(delivered.mrkdwn).toBe(false);
     expect(observability).toEqual([
       expect.objectContaining({
         totalResultCount: 1,
@@ -261,10 +261,12 @@ describe('agent ask surface evals', () => {
       },
     );
 
-    expect(payloads).toContainEqual({
-      chat_id: TG_CHAT_ID,
-      text: 'Acme renewal pricing is due Friday.',
-    });
+    const delivered = payloads.find(
+      (payload) => payload.chat_id === TG_CHAT_ID && payload.text.includes('renewal pricing'),
+    );
+    expect(delivered?.text).toContain(
+      'Acme renewal pricing is due Friday.\n\nSources checked · Timeline',
+    );
     expect(observability).toEqual([
       expect.objectContaining({
         totalResultCount: 1,

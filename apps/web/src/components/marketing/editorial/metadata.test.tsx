@@ -3,7 +3,6 @@ import { describe, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { EDITORIAL_GUIDES, HOW_IT_WORKS_ROUTE } from '@/components/marketing/editorial/content';
-import { EditorialStructuredData } from '@/components/marketing/editorial/editorial-structured-data';
 import {
   buildGuideStructuredData,
   buildGuidesStructuredData,
@@ -12,14 +11,18 @@ import {
   createGuideMetadata,
   createHowItWorksMetadata,
 } from '@/components/marketing/editorial/metadata';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 describe('editorial metadata', () => {
   it('publishes the guides collection with canonical metadata and all articles', () => {
     const metadata = createGuidesMetadata();
-    expect(metadata.alternates).toEqual({ canonical: '/guides' });
+    expect(metadata.alternates).toEqual({
+      canonical: '/guides',
+      types: { 'text/markdown': '/guides.md' },
+    });
     expect(metadata.robots).toMatchObject({ index: true, follow: true });
     const graph = buildGuidesStructuredData()['@graph'];
     const collection = graph.find((node) => node['@type'] === 'CollectionPage');
-    expect(collection?.hasPart).toHaveLength(7);
+    expect(collection?.hasPart).toHaveLength(EDITORIAL_GUIDES.length);
     for (const guide of EDITORIAL_GUIDES) {
       const articleGraph = buildGuideStructuredData(guide)['@graph'];
       const article = articleGraph.find((node) => node['@type'] === 'TechArticle');
@@ -38,9 +41,12 @@ describe('editorial metadata', () => {
     const metadata = createHowItWorksMetadata();
 
     const description =
-      'See how The Timeline retrieves cited evidence from conversations and documents, balances relevance with freshness, and distinguishes accepted records from pending changes. Newer evidence does not automatically overwrite the record.';
+      'See how selected internal activity contributes connected records, source-linked history and background summaries. Retrieve relevant evidence and inspect changes under workspace policy.';
     expect(metadata.description).toBe(description);
-    expect(metadata.alternates).toEqual({ canonical: HOW_IT_WORKS_ROUTE });
+    expect(metadata.alternates).toEqual({
+      canonical: HOW_IT_WORKS_ROUTE,
+      types: { 'text/markdown': `${HOW_IT_WORKS_ROUTE}.md` },
+    });
     expect(metadata.openGraph).toMatchObject({
       description,
       type: 'website',
@@ -52,16 +58,19 @@ describe('editorial metadata', () => {
   it.each(EDITORIAL_GUIDES)('publishes Article metadata for $route', (guide) => {
     const metadata = createGuideMetadata(guide);
 
-    expect(metadata.title).toBe(guide.title);
+    expect(metadata.title).toBe(guide.seoTitle ?? guide.title);
     expect(metadata.description).toBe(guide.summary);
-    expect(metadata.alternates).toEqual({ canonical: guide.route });
+    expect(metadata.alternates).toEqual({
+      canonical: guide.route,
+      types: { 'text/markdown': `${guide.route}.md` },
+    });
     expect(metadata.openGraph).toMatchObject({ type: 'article', url: guide.route });
     expect(metadata.robots).toMatchObject({ index: true, follow: true });
   });
 
   it('builds CollectionPage and BreadcrumbList data for the publication', () => {
     const html = renderToStaticMarkup(
-      <EditorialStructuredData data={buildHowItWorksStructuredData()} />,
+      <StructuredDataScript data={buildHowItWorksStructuredData()} />,
     );
 
     expect(html).toContain('application/ld+json');
@@ -74,7 +83,7 @@ describe('editorial metadata', () => {
     'builds TechArticle, BreadcrumbList, and FAQ data for $route',
     (guide) => {
       const html = renderToStaticMarkup(
-        <EditorialStructuredData data={buildGuideStructuredData(guide)} />,
+        <StructuredDataScript data={buildGuideStructuredData(guide)} />,
       );
 
       expect(html).toContain('"@type":"TechArticle"');

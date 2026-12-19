@@ -1,10 +1,8 @@
 import { TIMELINE_AI_PRIVACY_POLICY_VERSION } from '@timeline/shared/llm';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import type { Metadata } from 'next';
-
-import { LegalPage } from '@/components/legal-page';
-import { SupportMailto } from '@/components/support-email-provider';
+import { LegalContact, LegalPage } from '@/components/legal-page';
 import {
   LEGAL_ADDRESS,
   LEGAL_PROVIDER,
@@ -12,14 +10,13 @@ import {
   PRIVACY_VERSION,
   PRIVACY_EFFECTIVE_DATE,
 } from '@/lib/legal-versions';
-import { publicMetadata } from '@/lib/public-metadata';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 import { PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS } from '@/lib/trust-claims';
 
-export const metadata: Metadata = publicMetadata({
-  title: 'Privacy Policy',
-  description: 'How The Timeline collects, uses, shares, protects, and retains personal data.',
-  path: '/privacy',
-});
+export const metadata: Metadata = metadataForPublicDocument(
+  PUBLIC_DOCUMENT_REGISTRY.require('/privacy'),
+);
 
 function TranscriptionRetentionSources() {
   const sources = PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS.retentionSources;
@@ -56,7 +53,7 @@ function PrivacyOverviewSections() {
       <p>
         For our website, account administration, service operations, security, product analytics,
         and direct support, the data controller is {LEGAL_PROVIDER}, Estonian registry code{' '}
-        {LEGAL_REGISTRY_CODE}, {LEGAL_ADDRESS}. Contact us at <SupportMailto />.
+        {LEGAL_REGISTRY_CODE}, {LEGAL_ADDRESS}. Contact us at <LegalContact />.
       </p>
       <p>
         For messages, documents, recordings, transcripts, integration records, and other content
@@ -83,8 +80,9 @@ function PrivacyOverviewSections() {
         </li>
         <li>
           <strong>Connection data:</strong> provider account identifiers, selected resources,
-          webhook metadata, OAuth tokens, API credentials, and custom MCP configuration. Secrets are
-          stored encrypted, not as readable plaintext.
+          webhook metadata, OAuth tokens, and API credentials. Earlier custom MCP configurations and
+          encrypted credentials may remain stored during retirement. Captured results retain their
+          original visibility.
         </li>
         <li>
           <strong>Authorized-app data:</strong> OAuth client identity and callback metadata, the
@@ -362,10 +360,9 @@ function PrivacyAiAndProviderSections() {
       <h2>8. Customer-directed integrations</h2>
       <p>
         A team may choose to connect services such as Slack, Telegram, GitHub, Google Drive, Linear,
-        Monday.com, Sentry, calendar providers, custom webhooks, and custom MCP servers. We exchange
-        data with them only when configured or invoked by the customer and according to the
-        permissions granted. Those providers act under their own terms and privacy notices for their
-        services.
+        Monday.com, Sentry, calendar providers, and custom webhooks. We exchange data with them only
+        when configured or invoked by the customer and according to the permissions granted. Those
+        providers act under their own terms and privacy notices for their services.
       </p>
       <p>Disconnecting access and deleting captured records are different actions:</p>
       <ul>
@@ -442,7 +439,7 @@ function PrivacyAiAndProviderSections() {
       </p>
       <p>
         To request deletion of captured Google Drive data, use our{' '}
-        <Link href="/help/support">support form</Link> or contact <SupportMailto />. We handle
+        <Link href="/help/support">support form</Link> or contact <LegalContact />. We handle
         requests manually after checking identity and workspace authority and confirming the scope.
         The review includes captured records and derived data such as search indexes. We explain
         applicable retention, backup expiry, or provider follow-up and confirm what has been
@@ -457,10 +454,9 @@ function PrivacyAiAndProviderSections() {
       </p>
       <p>
         The separate <strong>agent:ask</strong> scope can be approved only by a current team owner
-        or admin. It lets the client ask the Timeline agent using team-visible context, create
-        team-visible proposals for review, and use enabled team tools. Those tools may act on
-        third-party services and can have external side effects. This scope does not give the client
-        general team-administration access.
+        or admin. It lets the client ask the Timeline agent using team-visible context and create
+        team-visible proposals for review. This scope does not give the client general
+        team-administration access.
       </p>
       <p>
         The authorized app receives the content returned in response to its requests and may process
@@ -735,7 +731,7 @@ function PrivacyRightsAndClosingSections() {
       </p>
       <p>
         To request deletion of personal data or assistance with workspace Customer Content, email{' '}
-        <SupportMailto /> or use our <Link href="/help/support">private support form</Link>. Do not
+        <LegalContact /> or use our <Link href="/help/support">private support form</Link>. Do not
         put account details or a privacy request in a public GitHub issue. We will verify identity
         and authority before acting. Timeline does not currently provide a complete self-serve admin
         or support console that erases every store. After we process a valid request, copies can
@@ -780,7 +776,7 @@ function PrivacyRightsAndClosingSections() {
 
       <h2>19. Contact</h2>
       <p>
-        Privacy requests and questions: <SupportMailto />. Provider: {LEGAL_PROVIDER}, Estonian
+        Privacy requests and questions: <LegalContact />. Provider: {LEGAL_PROVIDER}, Estonian
         registry code {LEGAL_REGISTRY_CODE}, {LEGAL_ADDRESS}.
       </p>
     </>

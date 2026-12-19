@@ -2,7 +2,7 @@ import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 
-import { hasToolApprovalPreview } from '@/lib/chat-approval-previews';
+import { dedicatedMutationPreviews, workspaceMutationPreviews } from '@/lib/chat-approval-previews';
 // Test environment: happy-dom
 
 const fakes = vi.hoisted(() => ({
@@ -53,9 +53,9 @@ describe('ToolStep', () => {
   it('has a meaningful preview for every approval-required native mutation', async () => {
     const { buildAgentTools, userApprovalForTools } = await import('@timeline/shared/agent');
     const tools = buildAgentTools({} as Parameters<typeof buildAgentTools>[0]);
+    const previews = new Set<string>([...workspaceMutationPreviews, ...dedicatedMutationPreviews]);
     for (const name of Object.keys(userApprovalForTools(tools) ?? {}))
-      expect(hasToolApprovalPreview(name)).toBe(true);
-    expect(hasToolApprovalPreview('execute_unknown_mutation')).toBe(false);
+      expect(previews.has(name)).toBe(true);
   });
 
   it('shows approval execution as running only while its stream is active', () => {
@@ -233,7 +233,7 @@ describe('ToolStep', () => {
                 senderName: 'Casey',
                 senderHandle: '@cameron',
                 senderTimelineName: 'Cameron Vale',
-                conversationName: 'AuditAI founders',
+                conversationName: 'CedarAI founders',
               },
             ],
             items: [
@@ -251,7 +251,7 @@ describe('ToolStep', () => {
     );
 
     expect(
-      screen.getByText('Cameron Vale (Casey, @cameron) in AuditAI founders on Telegram'),
+      screen.getByText('Cameron Vale (Casey, @cameron) in CedarAI founders on Telegram'),
     ).toBeTruthy();
     expect(screen.getByText('Pending')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Change Taylor to register with PRH' }));
@@ -305,12 +305,12 @@ describe('ToolStep', () => {
         },
         output: {
           ok: true,
-          message: 'Updated Otto Silventola: status changed from active to done.',
+          message: 'Updated Remy Sampleton: status changed from active to done.',
         },
       }),
     );
 
-    expect(html).toContain('Updated Otto Silventola: status changed from active to done.');
+    expect(html).toContain('Updated Remy Sampleton: status changed from active to done.');
   });
 
   it('shows calendar tool server messages when output is available', () => {
@@ -341,7 +341,7 @@ describe('ToolStep', () => {
         state: 'approval-requested',
         input: {
           type: 'project',
-          canonicalName: 'AuditAI pilot',
+          canonicalName: 'CedarAI pilot',
           status: 'open',
           stage: 'planning',
           priority: 2,
@@ -357,7 +357,7 @@ describe('ToolStep', () => {
     expect(html).toContain('Type');
     expect(html).toContain('project');
     expect(html).toContain('Name');
-    expect(html).toContain('AuditAI pilot');
+    expect(html).toContain('CedarAI pilot');
     expect(html).toContain('Aliases');
     expect(html).toContain('Pilot');
   });

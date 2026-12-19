@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 import { integrations as integrationsTable } from '@timeline/db';
 import * as email from '@timeline/shared/email';
@@ -15,25 +15,8 @@ import { reportCaughtError, reportHandledEvent } from '@/lib/sentry-report';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-// Google Drive push notifications arrive as POST with empty body and a
-// set of `x-goog-*` headers identifying the channel + resource. The
-// channel token must be `<integration_id>.<HMAC-SHA256(secret, id)>`
-// so a leaked or guessed UUID alone isn't enough to trigger a sync. The
-// drive watch-registration code (out of scope for this webhook handler)
-// mints the token the same way.
-
-function verifyChannelToken(token: string, secret: string): string | null {
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [integrationId, sig] = parts;
-  if (!integrationId || !sig) return null;
-  const expected = createHmac('sha256', secret).update(integrationId).digest('hex');
-  const a = Buffer.from(expected, 'utf8');
-  const b = Buffer.from(sig, 'utf8');
-  if (a.length !== b.length) return null;
-  if (!timingSafeEqual(a, b)) return null;
-  return integrationId;
-}
+// Google Drive push notifications arrive as POST with an empty body and
+// `x-goog-*` headers identifying the channel and resource.
 
 function googleHeaderEnvelope(headers: Headers): Record<string, string | null> {
   return {
@@ -92,7 +75,7 @@ export async function POST(req: Request): Promise<Response> {
     });
     return NextResponse.json({ ok: false, reason: 'webhook_secret_unconfigured' }, { status: 200 });
   }
-  const integrationId = verifyChannelToken(channelToken, secret);
+  const integrationId = integrationsLib.verifyDriveChannelToken(channelToken, secret);
   if (!integrationId) {
     reportHandledEvent({
       message: 'google_drive_webhook_bad_signature',

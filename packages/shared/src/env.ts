@@ -1,11 +1,18 @@
+import { NATIVE_PROVIDER_IDS } from '@timeline/db/integration-providers';
 import { z } from 'zod';
 
+import { REVIEWED_POSTHOG_EU_ORIGIN, reviewedPostHogHost } from '#src/analytics/posthog-host.js';
 import {
-  isCurrentOpenRouterPrivacyAttestation,
+  OPENROUTER_OFFICIAL_BASE_URL,
+  isOfficialOpenRouterBaseUrl,
   isValidOpenRouterGuardrailId,
-} from '#src/llm/privacy-attestation.js';
-import { OPENROUTER_OFFICIAL_BASE_URL, isOfficialOpenRouterBaseUrl } from '#src/llm/privacy.js';
+} from '#src/llm/privacy.js';
 import { isValidRecallWebhookSecret } from '#src/meeting-bots/svix.js';
+
+// Deploy templates can render an unset reference as the literal string "undefined".
+function unsetPlaceholder(value: unknown): unknown {
+  return value === '' || value === 'undefined' ? undefined : value;
+}
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
@@ -22,6 +29,99 @@ function emptyStringAsUnset(value: unknown): unknown {
   return value === '' ? undefined : value;
 }
 
+const evidenceMode = z.enum(['off', 'shadow', 'enforced']).default('off');
+
+/** Production and default Firecrawl Cloud origin for website scans. */
+export const DEFAULT_FIRECRAWL_API_ORIGIN = 'https://api.firecrawl.dev';
+
+const FIRECRAWL_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/**
+ * True when `value` is exactly a loopback HTTP origin (no path/query/userinfo).
+ * Used to allow Firecrawl Local in non-production without a cloud API key.
+ */
+export function isFirecrawlLoopbackApiOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'http:' &&
+      FIRECRAWL_LOOPBACK_HOSTS.has(url.hostname) &&
+      !url.username &&
+      !url.password &&
+      (url.pathname === '/' || url.pathname === '') &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Normalize and validate a Firecrawl API origin candidate.
+ * Production may only use the cloud origin; elsewhere allow https origins or
+ * loopback http (Firecrawl Local).
+ */
+export function parseFirecrawlApiOrigin(
+  value: string,
+  nodeEnv: string,
+): { ok: true; origin: string } | { ok: false; message: string } {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return { ok: false, message: 'FIRECRAWL_API_ORIGIN must be a valid absolute URL' };
+  }
+  if (url.username || url.password) {
+    return { ok: false, message: 'FIRECRAWL_API_ORIGIN must not include credentials' };
+  }
+  if ((url.pathname !== '/' && url.pathname !== '') || url.search || url.hash) {
+    return {
+      ok: false,
+      message: 'FIRECRAWL_API_ORIGIN must be an origin only (no path, query, or hash)',
+    };
+  }
+  const origin = url.origin;
+  if (nodeEnv === 'production') {
+    if (origin !== DEFAULT_FIRECRAWL_API_ORIGIN) {
+      return {
+        ok: false,
+        message: `FIRECRAWL_API_ORIGIN must be ${DEFAULT_FIRECRAWL_API_ORIGIN} in production`,
+      };
+    }
+    return { ok: true, origin };
+  }
+  if (url.protocol === 'https:') return { ok: true, origin };
+  if (url.protocol === 'http:' && isFirecrawlLoopbackApiOrigin(origin)) {
+    return { ok: true, origin };
+  }
+  return {
+    ok: false,
+    message:
+      'FIRECRAWL_API_ORIGIN must be an https origin or a loopback http origin (localhost, 127.0.0.1, [::1]) outside production',
+  };
+}
+
+/**
+ * Cloud Firecrawl always needs a key. Loopback Firecrawl Local in non-production
+ * may omit it (or use a dummy). Safe against raw process.env before getEnv().
+ */
+export function allowsMissingFirecrawlApiKey(
+  env: {
+    NODE_ENV?: string | undefined;
+    FIRECRAWL_API_ORIGIN?: string | undefined;
+  } = process.env,
+): boolean {
+  if ((env.NODE_ENV ?? 'development') === 'production') return false;
+  const raw = env.FIRECRAWL_API_ORIGIN?.trim();
+  if (!raw) return false;
+  try {
+    return isFirecrawlLoopbackApiOrigin(new URL(raw).origin);
+  } catch {
+    return false;
+  }
+}
+
 const recallWebhookSecretSchema = z.preprocess(
   emptyStringAsUnset,
   z
@@ -33,17 +133,19 @@ const recallWebhookSecretSchema = z.preprocess(
     .optional(),
 );
 
-const reviewedPostHogServerHost = z.url().refine((value) => {
-  const url = new URL(value);
-  return !url.username && !url.password && url.origin === 'https://eu.i.posthog.com';
-}, 'POSTHOG_HOST must use the reviewed EU PostHog ingestion origin');
+const reviewedPostHogServerHost = z
+  .url()
+  .refine(
+    (value) => reviewedPostHogHost(value) !== undefined,
+    'POSTHOG_HOST must use the reviewed EU PostHog ingestion origin',
+  );
 
 const reviewedPostHogBrowserHost = z.url().refine((value) => {
   const url = new URL(value);
   return (
     !url.username &&
     !url.password &&
-    ['https://m.thetimeline.cc', 'https://eu.i.posthog.com'].includes(url.origin)
+    ['https://m.thetimeline.cc', REVIEWED_POSTHOG_EU_ORIGIN].includes(url.origin)
   );
 }, 'NEXT_PUBLIC_POSTHOG_HOST must use the managed proxy or reviewed EU PostHog ingestion origin');
 
@@ -95,7 +197,7 @@ function applyAuthAliases(raw: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 /**
  * Keys permitted non-empty on production `WORKER_MODE=document-extract`.
  * Enforced against raw `process.env` (not just parsed schema keys) so
- * undocumented secrets like `SLACK_CANARY_*` / `MCP_PREREGISTERED_*` cannot
+ * undocumented secrets like `SLACK_CANARY_*` cannot
  * hitch a ride on a copied Railway variable set (ADR 0013).
  */
 const DOCUMENT_EXTRACT_PROCESS_ENV_ALLOWLIST = new Set([
@@ -118,7 +220,6 @@ const DOCUMENT_EXTRACT_PROCESS_ENV_ALLOWLIST = new Set([
   'OPENROUTER_API_KEY',
   'OPENROUTER_BASE_URL',
   'OPENROUTER_GUARDRAIL_ID',
-  'OPENROUTER_PRIVACY_POLICY_ATTESTATION',
   'S3_ENDPOINT',
   'S3_PUBLIC_ENDPOINT',
   'S3_REGION',
@@ -281,12 +382,8 @@ const baseSchema = z.object({
 
   // Redis (optional in Phase 1; required from Phase 3)
   REDIS_URL: z.url().optional(),
-  INTEGRATION_REQUEST_GOVERNOR_PROVIDERS: z
-    .string()
-    .default('google_drive,linear,github,monday,slack,sentry'),
-  INTEGRATION_RECOVERY_PROVIDERS: z
-    .string()
-    .default('google_drive,linear,github,monday,slack,sentry'),
+  INTEGRATION_REQUEST_GOVERNOR_PROVIDERS: z.string().default(NATIVE_PROVIDER_IDS.join(',')),
+  INTEGRATION_RECOVERY_PROVIDERS: z.string().default(NATIVE_PROVIDER_IDS.join(',')),
 
   // Qdrant (Phase 5+)
   QDRANT_URL: z.url().optional(),
@@ -359,12 +456,6 @@ const baseSchema = z.object({
       .optional(),
   ),
   /**
-   * Generated non-secret drift token for the shared production inference key.
-   * It binds policy version, model-catalog digest, inference-key fingerprint,
-   * and guardrail id. It does not prove the provider-side guardrail assignment.
-   */
-  OPENROUTER_PRIVACY_POLICY_ATTESTATION: z.preprocess(emptyStringAsUnset, z.string().optional()),
-  /**
    * Emergency stop for task categories. When true, the env transform forces
    * classification, enqueue, the worker, backfill, and the UI off together.
    * Individual flags still work when this is false. Historical backfill stays
@@ -377,7 +468,10 @@ const baseSchema = z.object({
   TASK_CATEGORY_WORKER_ENABLED: z.preprocess(booleanString, z.boolean().default(true)),
   TASK_CATEGORY_BACKFILL_ENABLED: z.preprocess(booleanString, z.boolean().default(false)),
   TASK_CATEGORY_UI_ENABLED: z.preprocess(booleanString, z.boolean().default(true)),
-  CROSS_SOURCE_EVIDENCE_MODE: z.enum(['off', 'shadow', 'enforced']).default('off'),
+  CROSS_SOURCE_EVIDENCE_MODE: evidenceMode,
+  TELEGRAM_EVIDENCE_MODE: evidenceMode,
+  SLACK_EVIDENCE_MODE: evidenceMode,
+  MEETING_EVIDENCE_MODE: evidenceMode,
   E2E_DETERMINISTIC_EMBEDDINGS: z.preprocess(booleanString, z.boolean().default(false)),
 
   // LangSmith LLM observability (optional)
@@ -418,6 +512,18 @@ const baseSchema = z.object({
   WEBSITE_MAX_DAILY_PAGES: z.coerce.number().int().min(5).default(10_000),
   WEBSITE_COOLDOWN_MS: z.coerce.number().int().min(1).default(3_600_000),
   WEBSITE_GLOBAL_CONCURRENCY: z.coerce.number().int().min(1).default(2),
+  /**
+   * Parallel LLM jobs per worker process. Above 1, a redelivered event can be
+   * extracted twice before either run commits (facts stay deduplicated, but the
+   * model is called twice).
+   */
+  EXTRACT_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(1),
+  /**
+   * Above 1, suggestion jobs for one workspace still run one at a time within a
+   * process, but waiting jobs hold their slots, admission checks can reorder
+   * them, and separate worker processes do not coordinate.
+   */
+  SUGGESTION_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(1),
   WEBSITE_HOST_DELAY_MS: z.coerce.number().int().min(1).default(10_000),
   FIRECRAWL_COST_EUR_PER_CREDIT: z.preprocess(
     emptyStringAsUnset,
@@ -425,6 +531,14 @@ const baseSchema = z.object({
   ),
   WEBSITE_CRAWLS_DISABLED: z.preprocess(booleanString, z.boolean().default(false)),
   WEBSITE_SCHEDULES_ENABLED: z.preprocess(booleanString, z.boolean().default(false)),
+  /**
+   * Firecrawl API origin for website scans. Defaults to Firecrawl Cloud.
+   * Outside production, may point at Firecrawl Local on loopback HTTP
+   * (`http://localhost:3002`) or any https origin. Production may only use
+   * `https://api.firecrawl.dev`.
+   */
+  FIRECRAWL_API_ORIGIN: z.preprocess(emptyStringAsUnset, z.string().trim().optional()),
+  FIRECRAWL_WEBHOOK_SECRET: z.preprocess(emptyStringAsUnset, z.string().trim().min(1).optional()),
   FIRECRAWL_API_KEY: z.preprocess(emptyStringAsUnset, z.string().trim().min(1).optional()),
   // Cloudflare Turnstile (Phase 13 abuse controls). Only public/anonymous
   // forms use it: email/password registration and public support/contact.
@@ -461,12 +575,12 @@ const baseSchema = z.object({
 
   // PostHog product analytics. Server and browser keys are deliberately
   // separate so private product events never depend on a browser-visible key.
-  POSTHOG_PROJECT_KEY: z.preprocess(emptyStringAsUnset, z.string().optional()),
+  POSTHOG_PROJECT_KEY: z.preprocess(unsetPlaceholder, z.string().optional()),
   POSTHOG_HOST: z.preprocess(
-    emptyStringAsUnset,
-    reviewedPostHogServerHost.default('https://eu.i.posthog.com'),
+    unsetPlaceholder,
+    reviewedPostHogServerHost.default(REVIEWED_POSTHOG_EU_ORIGIN),
   ),
-  ANALYTICS_PSEUDONYMIZATION_KEY: z.preprocess(emptyStringAsUnset, z.string().min(32).optional()),
+  ANALYTICS_PSEUDONYMIZATION_KEY: z.preprocess(unsetPlaceholder, z.string().min(32).optional()),
   // These public values are used only by the affirmative-consent public-site
   // client. Authenticated routes must not import or initialize that client.
   NEXT_PUBLIC_POSTHOG_KEY: z.preprocess(emptyStringAsUnset, z.string().optional()),
@@ -527,9 +641,7 @@ const baseSchema = z.object({
   POLAR_ORGANIZATION_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
   POLAR_WEBHOOK_SECRET: z.string().optional(),
   POLAR_WEBHOOK_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
-  POLAR_PRODUCT_ID_PAYG: z.preprocess(emptyStringAsUnset, z.string().optional()),
   POLAR_PRODUCT_ID_TEAM: z.preprocess(emptyStringAsUnset, z.string().optional()),
-  POLAR_PRODUCT_ID_BUSINESS: z.preprocess(emptyStringAsUnset, z.string().optional()),
   /** Timeline Enterprise: custom platform fee plus the six metered prices. */
   POLAR_PRODUCT_ID_ENTERPRISE: z.preprocess(emptyStringAsUnset, z.string().optional()),
   /** When true, spend-cap gates block costly work. Default shadow = record only. */
@@ -540,13 +652,13 @@ const baseSchema = z.object({
    */
   PLATFORM_ADMIN_EMAILS: z.preprocess(emptyStringAsUnset, z.string().optional()),
 
-  // Phase 11 — Third-party integrations + custom MCPs.
+  // Phase 11 — Third-party integrations.
   //
   // AES-256-GCM key (32 bytes, base64) used by
   // `packages/shared/src/crypto/secrets.ts` to encrypt every integration
   // auth secret (OAuth refresh+access tokens, bearer tokens, header
-  // values, basic auth, MCP dynamic-client secrets) at rest. Required
-  // when ANY integration or MCP server is configured. The helper throws
+  // values, basic auth) at rest. Required
+  // when ANY integration is configured. The helper throws
   // on first encrypt/decrypt if unset.
   //
   // Generate with:
@@ -556,13 +668,18 @@ const baseSchema = z.object({
   // Per-team integrations. The catalog hides any native provider whose
   // OAuth credentials aren't set; provider-specific webhook secrets only
   // apply to providers that expose inbound webhooks.
-  // Blank values from `.env.example` must stay unset so providerBudgetAppKey
+  // Blank values from `.env.example` must stay unset so providerApplicationKey
   // (and catalog visibility) fall back to the provider name defaults.
   GOOGLE_CLIENT_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
   GOOGLE_CLIENT_SECRET: z.preprocess(emptyStringAsUnset, z.string().optional()),
   LINEAR_CLIENT_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
   LINEAR_CLIENT_SECRET: z.preprocess(emptyStringAsUnset, z.string().optional()),
   LINEAR_WEBHOOK_SECRET: z.preprocess(emptyStringAsUnset, z.string().optional()),
+  NOTION_CLIENT_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
+  NOTION_WEBHOOK_VERIFICATION_TOKEN: z.preprocess(emptyStringAsUnset, z.string().optional()),
+  NOTION_CLIENT_SECRET: z.preprocess(emptyStringAsUnset, z.string().optional()),
+  HUBSPOT_CLIENT_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
+  HUBSPOT_CLIENT_SECRET: z.preprocess(emptyStringAsUnset, z.string().optional()),
   GITHUB_APP_CLIENT_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
   GITHUB_APP_CLIENT_SECRET: z.preprocess(emptyStringAsUnset, z.string().optional()),
   GITHUB_APP_ID: z.preprocess(emptyStringAsUnset, z.string().optional()),
@@ -596,6 +713,16 @@ const baseSchema = z.object({
 
 const schema = baseSchema
   .superRefine((env, ctx) => {
+    if (env.FIRECRAWL_API_ORIGIN !== undefined) {
+      const parsedOrigin = parseFirecrawlApiOrigin(env.FIRECRAWL_API_ORIGIN, env.NODE_ENV);
+      if (!parsedOrigin.ok) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['FIRECRAWL_API_ORIGIN'],
+          message: parsedOrigin.message,
+        });
+      }
+    }
     if (env.LANGSMITH_TRACING && !env.LANGSMITH_API_KEY) {
       ctx.addIssue({
         code: 'custom',
@@ -622,28 +749,6 @@ const schema = baseSchema
           path: ['OPENROUTER_GUARDRAIL_ID'],
           message: 'OPENROUTER_GUARDRAIL_ID is required with OPENROUTER_API_KEY in production',
         });
-      } else {
-        let currentAttestation = false;
-        try {
-          currentAttestation = isCurrentOpenRouterPrivacyAttestation(
-            env.OPENROUTER_PRIVACY_POLICY_ATTESTATION,
-            {
-              apiKey: env.OPENROUTER_API_KEY,
-              guardrailId: env.OPENROUTER_GUARDRAIL_ID,
-            },
-          );
-        } catch {
-          // Keep validation errors generic so neither the key nor its fingerprint
-          // can be copied into process logs.
-        }
-        if (!currentAttestation) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['OPENROUTER_PRIVACY_POLICY_ATTESTATION'],
-            message:
-              'OPENROUTER_PRIVACY_POLICY_ATTESTATION must be regenerated for the current inference key, guardrail id, model catalog, and privacy policy',
-          });
-        }
       }
     }
     if (
@@ -756,6 +861,10 @@ const schema = baseSchema
   })
   .transform((env) => ({
     ...env,
+    FIRECRAWL_API_ORIGIN:
+      env.FIRECRAWL_API_ORIGIN === undefined
+        ? DEFAULT_FIRECRAWL_API_ORIGIN
+        : new URL(env.FIRECRAWL_API_ORIGIN).origin,
     LANGSMITH_PROJECT: env.LANGSMITH_PROJECT ?? `timeline-${env.NODE_ENV}`,
     ...(env.TASK_CATEGORY_DISABLED
       ? {
@@ -770,11 +879,24 @@ const schema = baseSchema
 
 export type Env = z.infer<typeof schema>;
 
+/** True when website scanning may run with the current Firecrawl key/origin. */
+export function isFirecrawlConfigured(
+  env: Pick<Env, 'FIRECRAWL_API_KEY' | 'FIRECRAWL_API_ORIGIN' | 'NODE_ENV'> = getEnv(),
+): boolean {
+  if (env.FIRECRAWL_API_KEY?.trim()) return true;
+  return allowsMissingFirecrawlApiKey({
+    NODE_ENV: env.NODE_ENV,
+    FIRECRAWL_API_ORIGIN: env.FIRECRAWL_API_ORIGIN,
+  });
+}
+
 let _env: Env | undefined;
+let _authUrlConfigured = false;
 
 export function getEnv(): Env {
   if (_env) return _env;
-  const parsed = schema.safeParse(applyAuthAliases(process.env));
+  const raw = applyAuthAliases(process.env);
+  const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((i) => `  - ${i.path.join('.')}: ${i.message}`)
@@ -782,6 +904,7 @@ export function getEnv(): Env {
     throw new Error(`Invalid environment variables:\n${issues}`);
   }
   _env = parsed.data;
+  _authUrlConfigured = raw.AUTH_URL !== undefined;
   return _env;
 }
 
@@ -791,6 +914,22 @@ export function getEnv(): Env {
  */
 export function resetEnvForTests(): void {
   _env = undefined;
+  _authUrlConfigured = false;
+}
+
+const HOSTED_APP_ORIGIN = 'https://thetimeline.cc';
+
+/**
+ * Absolute app URL for links leaving the request (emails, OAuth redirects,
+ * webhooks). AUTH_URL's schema default is a development origin, so a
+ * production process without AUTH_URL links to the hosted origin instead of
+ * localhost.
+ */
+export function appUrl(path = ''): string {
+  const env = getEnv();
+  const origin =
+    !_authUrlConfigured && env.NODE_ENV === 'production' ? HOSTED_APP_ORIGIN : env.AUTH_URL;
+  return `${origin.replace(/\/+$/u, '')}${path}`;
 }
 
 /**

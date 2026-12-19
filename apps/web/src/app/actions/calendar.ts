@@ -1,13 +1,16 @@
 'use server';
+import {
+  CALENDAR_AVAILABILITIES,
+  RECURRENCE_EDIT_SCOPES,
+  type CalendarRecurrenceEditMode,
+} from '@timeline/shared/calendar/contract';
+import { UUID_RE } from '@timeline/shared/identifiers';
 import { childLogger } from '@timeline/shared/logger';
-import { withTeam } from '@timeline/shared/team-scope';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
+import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
 import { publicActionError } from '@/lib/public-error';
 import { runSentryServerAction } from '@/lib/sentry-action';
 import { reportCaughtError } from '@/lib/sentry-report';
@@ -15,21 +18,10 @@ import { visibilitySchema } from '@/lib/visibility';
 
 const log = childLogger('web:actions:calendar');
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 interface Result {
   ok: boolean;
   error?: string;
   id?: string;
-}
-
-async function withScopeOrError() {
-  const session = await auth();
-  if (!session?.user) return { error: 'Not signed in' as const };
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return { error: 'No active team' as const };
-  const scope = withTeam(db, active.teamId, session.user.id);
-  return { scope, teamId: active.teamId, userId: session.user.id };
 }
 
 async function reconcileCanonicalChangeBestEffort(
@@ -55,7 +47,7 @@ const createSchema = z.object({
   timezone: z.string().max(100).default('UTC'),
   allDay: z.boolean().default(false),
   location: z.string().trim().max(500).optional(),
-  showAs: z.enum(['busy', 'free', 'tentative']).default('busy'),
+  showAs: z.enum(CALENDAR_AVAILABILITIES).default('busy'),
   rrule: z.string().trim().max(2000).nullable().optional(),
   visibility: visibilitySchema.default('team'),
   visibilityUserIds: z.array(z.string().regex(UUID_RE)).optional(),
@@ -74,8 +66,8 @@ export async function createCalendarEventAction(
     const end = new Date(parsed.data.endAt);
     if (end <= start) return { ok: false, error: 'End time must be after start time' };
 
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
 
     try {
       const event = await got.scope.calendar.createCalendarEvent({
@@ -122,9 +114,9 @@ const updateSchema = z.object({
   timezone: z.string().max(100).optional(),
   allDay: z.boolean().optional(),
   location: z.string().trim().max(500).optional(),
-  showAs: z.enum(['busy', 'free', 'tentative']).optional(),
+  showAs: z.enum(CALENDAR_AVAILABILITIES).optional(),
   rrule: z.string().trim().max(2000).nullable().optional(),
-  recurrenceEditMode: z.enum(['single', 'series', 'this_and_future']).optional(),
+  recurrenceEditMode: z.enum(RECURRENCE_EDIT_SCOPES).optional(),
   visibility: visibilitySchema.optional(),
   visibilityUserIds: z.array(z.string().regex(UUID_RE)).optional(),
   reminderMinutes: z.number().int().min(0).max(1440).optional(),
@@ -137,8 +129,8 @@ export async function updateCalendarEventAction(
     const parsed = updateSchema.safeParse(input);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message };
 
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
 
     try {
       const patch: Record<string, unknown> = {};
@@ -199,12 +191,12 @@ export async function updateCalendarEventAction(
 
 export async function deleteCalendarEventAction(
   id: string,
-  opts: { recurrenceEditMode?: 'single' | 'series' | 'this_and_future' } = {},
+  opts: { recurrenceEditMode?: CalendarRecurrenceEditMode } = {},
 ): Promise<Result> {
   return runSentryServerAction('delete_calendar_event', async () => {
     if (!UUID_RE.test(id)) return { ok: false, error: 'Invalid event id' };
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
 
     try {
       const deleted = opts.recurrenceEditMode

@@ -1,12 +1,11 @@
 import * as integrationsLib from '@timeline/shared/integrations';
 import { childLogger } from '@timeline/shared/logger';
-import { withTeam } from '@timeline/shared/team-scope';
+import type { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 
-import { resolveActiveTeam } from '@/lib/active-team';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { withRouteScope } from '@/lib/route-scope';
 import { reportCaughtError } from '@/lib/sentry-report';
 
 export const runtime = 'nodejs';
@@ -37,9 +36,10 @@ async function recordDisconnectAuditBestEffort(
 async function deprovisionWebhooksBestEffort(
   scope: TeamScope,
   integration: { id: string; provider: string },
-): Promise<void> {
+): Promise<boolean> {
   try {
     await integrationsLib.adminDeprovisionIntegrationWebhookSubscriptions(db, integration.id);
+    return false;
   } catch (err) {
     await recordDisconnectAuditBestEffort(
       scope,
@@ -50,6 +50,7 @@ async function deprovisionWebhooksBestEffort(
       },
       integration.id,
     );
+    return true;
   }
 }
 
@@ -57,21 +58,16 @@ export async function POST(
   _req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const [{ id }, { active }] = await Promise.all([ctx.params, resolveActiveTeam(session.user.id)]);
-  if (!active) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-  const scope = withTeam(db, active.teamId, session.user.id);
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
+  const [{ id }, got] = await Promise.all([ctx.params, withRouteScope({ role: 'admin' })]);
+  if (got instanceof Response) return got;
+  const { scope, teamId, userId } = got;
   const integration = await scope.integrations.getIntegration(id);
   if (!integration) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   try {
     // react-doctor-disable-next-line react-doctor/async-parallel -- Cleanup must run before deletion, and success audit only after the delete commits.
-    await deprovisionWebhooksBestEffort(scope, integration);
+    if (integration.provider === 'granola')
+      await scope.integrations.setIntegrationEnabled(integration.id, false);
+    const cleanupPending = await deprovisionWebhooksBestEffort(scope, integration);
     await scope.integrations.deleteIntegration(integration.id);
     await recordDisconnectAuditBestEffort(
       scope,
@@ -80,11 +76,14 @@ export async function POST(
       null,
     );
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'integration_management_action_completed',
       { action: 'disconnect', kind: 'native', provider: integration.provider },
     );
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({
+      ok: true,
+      ...(integration.provider === 'granola' && cleanupPending ? { cleanupPending: true } : {}),
+    });
   } catch (err) {
     log.warn(
       { err, integrationId: integration.id, provider: integration.provider },

@@ -41,10 +41,6 @@ export function googleSignInScopeList(scope: string | null | undefined): string[
   return (scope ?? '').split(/[\s+]/).filter(Boolean);
 }
 
-export function googleSignInRequestsDriveAccess(scope: string | null | undefined): boolean {
-  return googleSignInScopeList(scope).some((value) => value.toLowerCase().includes('drive'));
-}
-
 export function isGoogleEmailVerified(profile: unknown): boolean {
   if (!profile || typeof profile !== 'object') return false;
   return 'email_verified' in profile && profile.email_verified === true;
@@ -83,11 +79,9 @@ export async function readGitHubOAuthProfile(input: {
   accessToken: string;
   userUrl?: string;
   emailsUrl?: string;
-  fetchImpl?: (url: string, init?: { headers: Record<string, string> }) => Promise<Response>;
+  fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
 }): Promise<Record<string, unknown>> {
-  const fetchImpl =
-    input.fetchImpl ??
-    ((url: string, init?: { headers: Record<string, string> }) => fetch(url, init));
+  const fetchImpl = input.fetchImpl ?? ((url: string, init?: RequestInit) => fetch(url, init));
   const headers = {
     Authorization: `Bearer ${input.accessToken}`,
     Accept: 'application/vnd.github+json',
@@ -95,10 +89,30 @@ export async function readGitHubOAuthProfile(input: {
   };
   const profileResponse = await fetchImpl(input.userUrl ?? 'https://api.github.com/user', {
     headers,
+    signal: AbortSignal.timeout(10_000),
+    redirect: 'error',
+    cache: 'no-store',
   });
-  const profile = (await profileResponse.json()) as Record<string, unknown>;
+  if (!profileResponse.ok) throw new Error('GitHub identity lookup failed');
+  const value: unknown = await profileResponse.json();
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    !('id' in value) ||
+    !(
+      (typeof value.id === 'number' && Number.isSafeInteger(value.id) && value.id > 0) ||
+      (typeof value.id === 'string' && /^\d+$/.test(value.id))
+    )
+  ) {
+    throw new Error('GitHub identity response is invalid');
+  }
+  const profile = value as Record<string, unknown>;
   const emailsRes = await fetchImpl(input.emailsUrl ?? 'https://api.github.com/user/emails', {
     headers,
+    signal: AbortSignal.timeout(10_000),
+    redirect: 'error',
+    cache: 'no-store',
   });
   if (emailsRes.ok) {
     const selected = selectGitHubAccountEmail(await emailsRes.json());
@@ -202,7 +216,10 @@ export function authenticationMethod(
 
 export function oauthSignInErrorMessage(error: string | undefined): string | null {
   if (!error) return null;
-  if (error === 'OAuthAccountNotLinked' || error === 'AccessDenied') {
+  if (error === 'OAuthAccountNotLinked') {
+    return 'This sign-in method could not be linked. Sign in with your original sign-in method.';
+  }
+  if (error === 'AccessDenied') {
     return 'This sign-in method could not be linked. Use your existing email or GitHub login, verify that email, then try again. Unverified emails are never linked automatically.';
   }
   if (

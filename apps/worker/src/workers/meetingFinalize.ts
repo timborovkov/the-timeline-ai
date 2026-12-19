@@ -32,15 +32,13 @@ import { reconcileLinkArtifactsForRawEvent } from '@timeline/shared/conversation
 import { currentExtractionModelVersion } from '@timeline/shared/extraction-model-version';
 import { participantNames, normalizeMeetingSummaryOutput } from '@timeline/shared/meetings';
 import { inlineSourceSnapshotMetadata } from '@timeline/shared/reconciliation';
-import { normalizeRawEventsToEvidence } from '@timeline/shared/reconciliation/normalization';
-import { UnrecoverableError, Worker, type Job } from 'bullmq';
+import { normalizeRawEventsToEvidenceBestEffort } from '@timeline/shared/reconciliation/normalization';
+import { UnrecoverableError, type Worker } from 'bullmq';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { trackProductEventBestEffort } from '#src/analytics.js';
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
 
 const log = childLogger('worker:meeting-finalize');
 const MEETING_SOURCE_SNAPSHOT_VERSION = 'meeting-finalized-source-snapshot-2026-07';
@@ -140,16 +138,12 @@ async function normalizeMeetingRawEventEvidence(
   db: DbOrTx,
   args: { teamId: string; rawEventIds: string[] },
 ): Promise<void> {
-  const rawEventIds = [...new Set(args.rawEventIds.filter((id) => id.length > 0))];
-  if (rawEventIds.length === 0) return;
-  try {
-    await normalizeRawEventsToEvidence({ db, teamId: args.teamId, rawEventIds });
-  } catch (err) {
-    log.warn(
-      { err, teamId: args.teamId, rawEventIds },
-      'meeting reconciliation evidence normalization failed',
-    );
-  }
+  await normalizeRawEventsToEvidenceBestEffort({
+    db,
+    teamId: args.teamId,
+    rawEventIds: args.rawEventIds,
+    source: 'meeting',
+  });
 }
 
 async function findMeetingCalendarEventId(db: DbOrTx, meetingId: string, teamId: string) {
@@ -192,7 +186,6 @@ async function enqueueAdmittedMeetingEnrichment(input: {
   rawEventId: string;
   meetingChunkIds: string[];
   calendarEventId: string | null | undefined;
-  embedCalendar: boolean;
 }): Promise<void> {
   const admitted = await admitMeetingSourceEnrichment({
     db: input.db,
@@ -204,9 +197,8 @@ async function enqueueAdmittedMeetingEnrichment(input: {
   await Promise.all([
     enqueueRawEventPipeline(input.env, input.io, input.rawEventId, input.teamId),
     enqueueMeetingChunkEmbeds(input.env, input.io, input.meetingChunkIds, input.teamId),
-    input.embedCalendar
-      ? enqueueCalendarEventPipeline(input.env, input.io, input.calendarEventId, input.teamId)
-      : Promise.resolve(),
+    // Calendar mirrors are indexed for every audience; the payload carries it.
+    enqueueCalendarEventPipeline(input.env, input.io, input.calendarEventId, input.teamId),
   ]);
 }
 
@@ -670,15 +662,18 @@ async function summarizeTranscript(
 async function settleRecallForFinalizedMeeting(input: {
   db: Db;
   teamId: string;
-  meetingId: string;
+  meeting: Pick<typeof meetingsTable.$inferSelect, 'id' | 'startedAt' | 'endedAt' | 'metadata'>;
   minutes: number;
 }): Promise<void> {
   const billingScope = withTeam(input.db, input.teamId, BILLING_SYSTEM_USER_ID, {
     skipMembershipCheck: true,
   });
   await settleRecallMeetingMinutes(billingScope.billing, {
-    meetingId: input.meetingId,
+    meetingId: input.meeting.id,
     minutes: input.minutes,
+    startedAt: input.meeting.startedAt,
+    endedAt: input.meeting.endedAt,
+    metadata: input.meeting.metadata,
   });
 }
 
@@ -725,7 +720,6 @@ export async function processMeetingFinalizeJob(
         rawEventId,
         meetingChunkIds: chunks.map((c) => c.id),
         calendarEventId,
-        embedCalendar: meeting.defaultVisibility === 'team',
       });
     }
     const [usage] = await deps.db
@@ -736,7 +730,7 @@ export async function processMeetingFinalizeJob(
     await settleRecallForFinalizedMeeting({
       db: deps.db,
       teamId,
-      meetingId,
+      meeting,
       minutes: usage?.minutes ?? 0,
     });
     return { skipped: 'already_completed', meetingId };
@@ -1020,7 +1014,6 @@ export async function processMeetingFinalizeJob(
           rawEventId: finalized.rawEventId,
           meetingChunkIds: finalized.meetingChunkIds,
           calendarEventId: finalized.calendarEventId,
-          embedCalendar: meeting.defaultVisibility === 'team',
         });
       }
 
@@ -1036,11 +1029,10 @@ export async function processMeetingFinalizeJob(
       );
 
       try {
-        const billingScope = withTeam(deps.db, teamId, BILLING_SYSTEM_USER_ID, {
-          skipMembershipCheck: true,
-        });
-        await settleRecallMeetingMinutes(billingScope.billing, {
-          meetingId,
+        await settleRecallForFinalizedMeeting({
+          db: deps.db,
+          teamId,
+          meeting,
           minutes: finalized.minutes,
         });
       } catch (err) {
@@ -1065,33 +1057,12 @@ export async function processMeetingFinalizeJob(
 export function startMeetingFinalizeWorker(
   deps: MeetingFinalizeDeps,
 ): Worker<queue.MeetingFinalizeJobData> {
-  const worker = new Worker<queue.MeetingFinalizeJobData>(
-    queue.QUEUE_NAMES.meetingFinalize,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.MeetingFinalizeJobData>, token?: string) =>
-      withWorkerAiBilling(
-        deps.db,
-        job.data.teamId,
-        'meeting_finalize',
-        () => processMeetingFinalizeJob(deps, job.data),
-        workerBillingJobOptions(job, token),
-      ),
-    ),
-    {
-      connection: queue.getRedisConnection(),
-      // Single concurrency per process — meeting summarisation is rare
-      // (one per meeting end) and a big context call benefits from not
-      // contending with other workers' OpenRouter rate budget.
-      concurrency: 2,
-    },
-  );
-
-  worker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'meeting_finalize_failed');
-    captureWorkerJobFailure(err, job);
+  return startQueueWorker<queue.MeetingFinalizeJobData, unknown>({
+    queue: queue.QUEUE_NAMES.meetingFinalize,
+    db: deps.db,
+    concurrency: 2,
+    billing: { operationClass: 'meeting_finalize', teamId: (data) => data.teamId },
+    process: (job) => processMeetingFinalizeJob(deps, job.data),
+    logCompleted: true,
   });
-  worker.on('completed', (job) => {
-    log.info({ jobId: job.id }, 'meeting_finalize_completed');
-  });
-
-  return worker;
 }

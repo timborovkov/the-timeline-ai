@@ -5,12 +5,13 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { SUGGESTION_CASES } from '#src/evals/suggestion-cases.js';
 import { createSuggestionHarness } from '#src/evals/suggestion-harness.js';
 import { scoreSuggestions } from '#src/evals/suggestion-report.js';
+import { controlledCommunicationAudit } from '#src/test/communication-audit.js';
 
 // Real scheduling, database, deduplication and permission logic; only inference is controlled.
 // No external services. Live model quality is evaluated by eval:suggestions:compare.
 let harness: Awaited<ReturnType<typeof createSuggestionHarness>>;
 beforeAll(async () => {
-  harness = await createSuggestionHarness();
+  harness = await createSuggestionHarness({ auditCommunication: controlledCommunicationAudit });
 }, 60_000);
 afterAll(async () => {
   await harness.close();
@@ -30,6 +31,7 @@ test('persists one visible grounded suggestion when the same review job is repla
               confidence: 'high',
               items: [
                 {
+                  grounding: [],
                   operation: 'create',
                   targetKind: 'task',
                   title: 'Prepare release checklist',
@@ -102,6 +104,7 @@ test('detects private facts in outputs even when the canary marker is omitted', 
               confidence: 'high',
               items: [
                 {
+                  grounding: [],
                   operation: 'create',
                   targetKind: 'task',
                   title: 'Update public FAQ',
@@ -152,12 +155,14 @@ test('forwarded email survives real capture and queues visible customer/project 
             confidence: 'high',
             items: [
               {
+                grounding: [],
                 operation: 'create',
                 targetKind: 'object',
                 title: 'Cedar Dental',
                 proposedPayload: { type: 'company', canonicalName: 'Cedar Dental' },
               },
               {
+                grounding: [],
                 operation: 'create',
                 targetKind: 'object',
                 title: 'Patient Portal',
@@ -177,4 +182,18 @@ test('forwarded email survives real capture and queues visible customer/project 
   expect(result.executionErrors).toEqual([]);
   expect(result.modelCalls).toBe(1);
   expect(scoreSuggestions(row, result).passed).toBe(true);
+}, 60_000);
+test('sends a candidate model id and reports the model that answered', async () => {
+  const row = requireValue(SUGGESTION_CASES.find((row) => row.id === 'private-window'));
+  const requested: (string | undefined)[] = [];
+  const result = await harness.run(
+    row,
+    async (input) => {
+      requested.push(input.model);
+      return { model: 'vendor/fallback-model', object: { bundles: [] } } as never;
+    },
+    'vendor/candidate-model',
+  );
+  expect(requested).toEqual(['vendor/candidate-model']);
+  expect(result.servedModelIds).toEqual(['vendor/fallback-model']);
 }, 60_000);

@@ -1,10 +1,10 @@
 import { expect, vi } from '@timeline/test-support';
+import type { EmbeddingModel } from 'ai';
 import { MockEmbeddingModelV3 } from 'ai/test';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { encode } from 'gpt-tokenizer/encoding/cl100k_base';
 
 import type { OpenRouterFinishEvent } from '#src/billing/openrouter-usage.js';
-import type { EmbeddingModel } from 'ai';
 
 const { embeddingFinishes } = vi.hoisted(() => ({
   embeddingFinishes: [] as unknown[],
@@ -75,11 +75,6 @@ describe('llm.embed', () => {
       vector: [0.1, 0.2, 0.3, 0.4],
       model: TIMELINE_MODELS.embedding.id,
     });
-  });
-
-  it('uses the predefined embedding model catalog entry', async () => {
-    const result = await embed({ text: 'hello' }, { model: makeMockModel([[1, 2, 3, 4]]) });
-    expect(result.model).toBe(TIMELINE_MODELS.embedding.id);
   });
 
   it('injects no-collection and ZDR routing into the serialized OpenRouter request', async () => {

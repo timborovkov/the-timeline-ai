@@ -3,7 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { getEnv } from '@timeline/shared/env';
 import { childLogger } from '@timeline/shared/logger';
 
-import { reconcileOrphanedJobs } from '@/lib/reconcile-jobs';
+import { reconcileOrphanedJobs } from '@/app/api/cron/reconcile/reconcile-jobs';
 import { reportCaughtError, reportHandledEvent } from '@/lib/sentry-report';
 
 export const runtime = 'nodejs';

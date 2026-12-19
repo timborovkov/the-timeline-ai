@@ -44,7 +44,7 @@ describe('resolveSignalClass', () => {
       resolveSignalClass({
         objectMap: {
           type: 'incident',
-          canonicalName: 'FABA-APP-1: boom',
+          canonicalName: 'CLOVER-APP-1: boom',
           externalId: '1',
         },
       }),

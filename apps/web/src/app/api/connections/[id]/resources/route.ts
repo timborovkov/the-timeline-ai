@@ -1,17 +1,17 @@
 import * as integrationsLib from '@timeline/shared/integrations';
-import { withTeam } from '@timeline/shared/team-scope';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { publicApiErrorResponse } from '@/lib/public-error';
+import { withRouteScope } from '@/lib/route-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const resourcesSchema = z.object({
+  granolaConsent: z.boolean().optional(),
+  captureHistory: z.enum(['30_days', 'new_only']).optional(),
   resources: z.array(
     z.object({
       kind: z.string().min(1).max(64),
@@ -20,12 +20,6 @@ const resourcesSchema = z.object({
     }),
   ),
 });
-
-async function resolveScope(userId: string) {
-  const { active } = await resolveActiveTeam(userId);
-  if (!active) return null;
-  return { active, scope: withTeam(db, active.teamId, userId) };
-}
 
 function serializeConnection(connection: {
   id: string;
@@ -57,11 +51,9 @@ export async function GET(
   req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const [{ id }, resolved] = await Promise.all([ctx.params, resolveScope(session.user.id)]);
-  if (!resolved) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-  const { scope } = resolved;
+  const [{ id }, got] = await Promise.all([ctx.params, withRouteScope()]);
+  if (got instanceof Response) return got;
+  const { scope } = got;
   const connection = await scope.integrations.getOwnedProviderConnection(id);
   if (!connection) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   const tokens = await scope.integrations.getProviderConnectionTokens(id);
@@ -76,8 +68,7 @@ export async function GET(
       { id: connection.id, externalAccountId: connection.externalAccountId },
       tokens,
       {
-        persistTokens: (fresh) =>
-          integrationsLib.adminPersistProviderConnectionTokens(db, connection.id, fresh),
+        ...integrationsLib.adminProviderConnectionCredentialContext(db, connection.id),
         ...(parentId ? { parentId } : {}),
         ...(query ? { query } : {}),
       },
@@ -85,6 +76,12 @@ export async function GET(
   } catch (err) {
     return publicApiErrorResponse(err, {
       operation: 'list_owned_connection_resources',
+      expected: {
+        github_authorization_unavailable: {
+          message: 'Reconnect GitHub to list resources.',
+          status: 409,
+        },
+      },
       fallbackCode: 'list_resources_failed',
       fallbackStatus: 502,
     });
@@ -110,11 +107,9 @@ export async function PUT(
   req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const [{ id }, resolved] = await Promise.all([ctx.params, resolveScope(session.user.id)]);
-  if (!resolved) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-  const { scope } = resolved;
+  const [{ id }, got] = await Promise.all([ctx.params, withRouteScope()]);
+  if (got instanceof Response) return got;
+  const { scope } = got;
   const connection = await scope.integrations.getOwnedProviderConnection(id);
   if (!connection) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   const parsed = resourcesSchema.safeParse(await req.json());
@@ -132,21 +127,36 @@ export async function PUT(
     tokens,
     parsed.data.resources,
     {
-      persistTokens: (fresh) =>
-        integrationsLib.adminPersistProviderConnectionTokens(db, connection.id, fresh),
+      ...integrationsLib.adminProviderConnectionCredentialContext(db, connection.id),
     },
   );
   const allowed = new Set(available.map((r) => `${r.kind}\x00${r.externalId}`));
   const shares = await scope.integrations.listOwnedTeamResourceShares();
   for (const row of shares) {
     if (row.connection.id !== connection.id || row.share.revokedAt) continue;
-    if (connection.provider === 'monday' && row.share.resourceKind === 'monday.board') continue;
+    if (
+      connection.provider === 'granola' ||
+      (connection.provider === 'monday' && row.share.resourceKind === 'monday.board')
+    )
+      continue;
     allowed.add(`${row.share.resourceKind}\x00${row.share.externalId}`);
   }
   const invalid = parsed.data.resources.filter((r) => !allowed.has(`${r.kind}\x00${r.externalId}`));
   if (invalid.length > 0) {
     return NextResponse.json({ error: 'resource_not_in_scope', invalid }, { status: 400 });
   }
-  await scope.integrations.shareProviderResources(id, parsed.data.resources);
+  if (
+    connection.provider === 'granola' &&
+    parsed.data.resources.length &&
+    (!parsed.data.granolaConsent || !parsed.data.captureHistory)
+  )
+    return NextResponse.json({ error: 'granola_capture_consent_required' }, { status: 400 });
+  if (connection.provider === 'granola')
+    await scope.integrations.shareProviderResources(
+      id,
+      parsed.data.resources,
+      parsed.data.captureHistory,
+    );
+  else await scope.integrations.shareProviderResources(id, parsed.data.resources);
   return NextResponse.json({ ok: true });
 }

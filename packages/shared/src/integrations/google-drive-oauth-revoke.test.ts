@@ -14,6 +14,7 @@ describe('decideGoogleDriveTokenRevoke', () => {
     expect(
       decideGoogleDriveTokenRevoke({
         token: 'refresh-token',
+        googleCalendarConnected: false,
         googleSignInLinked: false,
         otherDriveConnectionsRemain: false,
       }),
@@ -24,6 +25,7 @@ describe('decideGoogleDriveTokenRevoke', () => {
     expect(
       decideGoogleDriveTokenRevoke({
         token: 'refresh-token',
+        googleCalendarConnected: false,
         googleSignInLinked: true,
         otherDriveConnectionsRemain: false,
       }),
@@ -34,16 +36,29 @@ describe('decideGoogleDriveTokenRevoke', () => {
     expect(
       decideGoogleDriveTokenRevoke({
         token: 'refresh-token',
+        googleCalendarConnected: false,
         googleSignInLinked: false,
         otherDriveConnectionsRemain: true,
       }),
     ).toEqual({ action: 'skip', reason: 'other_drive_connection' });
   });
 
+  it('preserves an active Calendar grant even without Google sign-in', () => {
+    expect(
+      decideGoogleDriveTokenRevoke({
+        token: 'refresh-token',
+        googleSignInLinked: false,
+        otherDriveConnectionsRemain: false,
+        googleCalendarConnected: true,
+      }),
+    ).toEqual({ action: 'skip', reason: 'google_calendar_connected' });
+  });
+
   it('skips when no token is available', () => {
     expect(
       decideGoogleDriveTokenRevoke({
         token: '  ',
+        googleCalendarConnected: false,
         googleSignInLinked: false,
         otherDriveConnectionsRemain: false,
       }),
@@ -73,6 +88,7 @@ describe('revokeGoogleOAuthToken', () => {
         typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
       ).toBe(GOOGLE_OAUTH_REVOKE_URL);
       expect(init?.method).toBe('POST');
+      expect(init?.redirect).toBe('error');
       expect(init?.headers).toEqual({ 'content-type': 'application/x-www-form-urlencoded' });
       expect(init?.body).toBe('token=refresh-token');
       return Promise.resolve(new Response(null, { status: 200 }));

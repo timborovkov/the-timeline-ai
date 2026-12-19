@@ -7,6 +7,7 @@ import {
   engineMaintenanceRuns,
   agentSuggestionEvidence,
   agentSuggestionItems,
+  entityRelationships,
   agentSuggestions,
   boardItems,
   boardItemChanges,
@@ -26,7 +27,18 @@ import {
   teamMembers,
   users,
   type Db,
+  teams,
 } from '@timeline/db';
+import {
+  IDENTITY_FACET_KINDS,
+  RELATIONSHIP_KINDS,
+  type RelationshipKind,
+} from '@timeline/db/contracts/object-kinds';
+import {
+  EVENT_VISIBILITIES,
+  type EventVisibility,
+  type TeamRole,
+} from '@timeline/db/contracts/workspace-access';
 import {
   and,
   asc,
@@ -38,6 +50,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  ne,
   or,
   sql,
 } from 'drizzle-orm';
@@ -52,18 +65,47 @@ import {
   type EvidenceStrength,
 } from '#src/artifacts/index.js';
 import { isBillingAdmissionError } from '#src/billing/errors.js';
+import type { BoardScope } from '#src/boards/index.js';
 import { assertBoardObjectType } from '#src/boards/qualification-policy.js';
 import { boardQualificationFacts } from '#src/boards/qualification.js';
+import { CALENDAR_AVAILABILITIES, RECURRENCE_EDIT_SCOPES } from '#src/calendar/contract.js';
+import type {
+  CalendarEventWithRedaction,
+  CalendarScope,
+  CreateCalendarEventInput,
+  UpdateCalendarEventInput,
+} from '#src/calendar/index.js';
 import {
   calendarEventMutationLockKey,
   calendarEventMutationTargetId,
   type CalendarRecurrenceEditMode,
 } from '#src/calendar/locking.js';
 import { documentProposalEvidenceIsCurrent } from '#src/documents/visibility.js';
+import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
+import {
+  verifyNativeTrackerCompletion,
+  verifyCompletedGithubTaskCreate,
+} from '#src/integrations/github-task-proposals.js';
+import { notionDateIsCurrent } from '#src/integrations/notion-project-dates.js';
 import { chatStructured as defaultChatStructured } from '#src/llm/chat.js';
 import { childLogger } from '#src/logger.js';
+import { isObjectNotFoundError, StaleWorkspaceStateError } from '#src/mutation-errors.js';
+import {
+  readRecordFieldProvenance,
+  type CreateObjectInput,
+  type IdentityFacetInput,
+  type ObjectPatch,
+  type ObjectScope,
+  type ObjectType,
+} from '#src/objects/index.js';
+import { recordFromUnknown } from '#src/objects/row.js';
 import { suggestedProjectIsUnusedCondition } from '#src/objects/suggested-projects.js';
-import { OBJECT_TYPES } from '#src/objects/types.js';
+import {
+  MAINTAINED_RECORD_FIELDS,
+  OBJECT_TYPES,
+  maintainedRecordFields,
+  type MaintainedRecordField,
+} from '#src/objects/types.js';
 import { decodeCursor } from '#src/pagination.js';
 import {
   buildOutputDedupeKey,
@@ -73,8 +115,13 @@ import {
 } from '#src/reconciliation/core.js';
 import { sourcePayloadRefFromMetadata } from '#src/reconciliation/source-snapshot.js';
 import { likePattern } from '#src/sql-like.js';
+import type { SuggestionAcceptanceUnitOfWork } from '#src/suggestions/acceptance-transaction.js';
 import { stableStringify, suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';
-import { identitiesConflict } from '#src/suggestions/identity-resolution.js';
+import {
+  explicitArchiveInstruction,
+  explicitArchiveRetraction,
+} from '#src/suggestions/hub-context.js';
+import { identitiesConflict, identityMatchReason } from '#src/suggestions/identity-resolution.js';
 import {
   canonicalProposalPayloadIssues,
   coerceMemberIdFields,
@@ -82,39 +129,37 @@ import {
   normalizeProposalPayload,
 } from '#src/suggestions/proposal-payload.js';
 import {
+  suggestionRejectionReason,
+  type SuggestionRejectionReason,
+} from '#src/suggestions/rejection.js';
+import { ACTIONABLE_ITEM_STATUSES, type SuggestionItemStatus } from '#src/suggestions/status.js';
+import {
   TASK_CATEGORY_TAXONOMY_VERSION,
   taskCategorySchema,
   type TaskCategory,
 } from '#src/task-categories/types.js';
 import { localDateFromInstant, localDateSpanToUtcRange } from '#src/time/index.js';
 import {
+  emailSenderAddress,
+  emailSenderLabel,
+  telegramHandle,
+} from '#src/timeline/sender-identity.js';
+import {
   intersectVisibilityEnvelopes,
   rawEventIsActive,
   rawEventVisibleToUser,
 } from '#src/visibility.js';
 
-import type { BoardScope } from '#src/boards/index.js';
-import type {
-  CalendarEventWithRedaction,
-  CalendarScope,
-  CreateCalendarEventInput,
-  UpdateCalendarEventInput,
-} from '#src/calendar/index.js';
-import type {
-  CreateObjectInput,
-  IdentityFacetInput,
-  ObjectPatch,
-  ObjectScope,
-  ObjectType,
-} from '#src/objects/index.js';
-import type { SuggestionAcceptanceUnitOfWork } from '#src/suggestions/acceptance-transaction.js';
-import type { TeamRole } from '#src/team-scope.js';
-
 export { suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';
 export {
   attachUniqueHubsToBundles,
+  chronologicalLifecycleEvidence,
+  explicitArchiveInstruction,
+  explicitArchiveRetraction,
+  explicitLifecycleState,
   hubEvidenceText,
   hubsChanged,
+  qualifyWorkspaceContainerHubs,
   qualifyWorkspaceHubs,
   recallRelatedOpenWork,
   selectPromptObjects,
@@ -133,9 +178,9 @@ export {
   uniqueWorkItemAliasesFromText,
 } from '#src/suggestions/work-item-aliases.js';
 
-type Visibility = 'private' | 'team' | 'specific_users';
+type Visibility = EventVisibility;
 type SuggestionStatus = 'pending' | 'partially_resolved' | 'accepted' | 'rejected' | 'superseded';
-type ItemStatus = 'pending' | 'accepted' | 'rejected' | 'failed' | 'superseded';
+type ItemStatus = SuggestionItemStatus;
 type Operation = 'create' | 'update' | 'archive_or_cancel' | 'merge';
 type TargetKind =
   | 'object'
@@ -252,12 +297,12 @@ class ProposalRevisionConflictError extends Error {
 
 class TransactionalSuggestionApplyFailure extends Error {
   readonly claimedItem: typeof agentSuggestionItems.$inferSelect;
-  readonly preClaimUpdatedAt: Date;
+  readonly preClaimUpdatedAt: string;
   readonly failureReason: string;
   readonly applyError: unknown;
   constructor(
     claimedItem: typeof agentSuggestionItems.$inferSelect,
-    preClaimUpdatedAt: Date,
+    preClaimUpdatedAt: string,
     failureReason: string,
     applyError: unknown,
   ) {
@@ -302,6 +347,10 @@ function reconciliationOutputIdsFromItem(item: typeof agentSuggestionItems.$infe
     : [];
   const ids = [metadata.reconciliation_output_id, ...outputIds];
   return normalizedStringSet(ids.filter((value): value is string => typeof value === 'string'));
+}
+
+function recordApprovalProof(item: typeof agentSuggestionItems.$inferSelect) {
+  return { itemId: item.id, outputIds: reconciliationOutputIdsFromItem(item) };
 }
 
 function normalizedStringSet(values: readonly string[]): string[] {
@@ -361,10 +410,15 @@ function isEntityCanonicalNameDuplicate(err: unknown): boolean {
 }
 
 function isExpectedApplyFailure(err: unknown): boolean {
-  return err instanceof z.ZodError || isEntityCanonicalNameDuplicate(err);
+  return (
+    err instanceof z.ZodError || isEntityCanonicalNameDuplicate(err) || isObjectNotFoundError(err)
+  );
 }
 
 function suggestionApplyFailureReason(err: unknown): string {
+  if (isObjectNotFoundError(err)) {
+    return 'The target workspace object no longer exists. Reject this proposal or recreate it against a current object.';
+  }
   if (isEntityCanonicalNameDuplicate(err)) {
     return 'A workspace object with this name already exists. Reject this proposal or update the existing object instead.';
   }
@@ -412,6 +466,27 @@ export interface SuggestionScopeDeps {
   /** Pauses acceptance for race tests before application, outside pack evidence locks. */
   beforeApplyItem?: (itemId: string) => Promise<void>;
   acceptance: SuggestionAcceptanceUnitOfWork;
+  recordMaintenanceWorker?: boolean;
+  /** Team-visible object reads by the system principal, for verifying native tracker proposals. */
+  systemObjects: () => Pick<ObjectScope, 'getObject' | 'listObjects'>;
+}
+
+interface VerifiedTaskClaim {
+  rawEventId: string;
+  contextRawEventId?: string;
+  identityRawEventId?: string;
+  assertedAt: string;
+  value: string | null;
+}
+
+interface AutomaticApproval {
+  revision: string;
+  nativeStatus?: { rawEventId: string; assertedAt: Date };
+  relationship?: {
+    fromEntityId: string;
+    toEntityId: string;
+    kind: 'related' | 'child';
+  };
 }
 
 export interface SuggestionItemInput {
@@ -423,6 +498,9 @@ export interface SuggestionItemInput {
   dedupeKey: string;
   proposedPayload: Record<string, unknown>;
   evidenceRawEventIds?: string[];
+  relationshipEvidence?: z.infer<typeof groundedRelationshipSchema>;
+  plannedDateEvidence?: VerifiedTaskClaim;
+  taskFieldEvidence?: Partial<Record<MaintainedRecordField, VerifiedTaskClaim>>;
 }
 
 function missingRequiredTargetReason(
@@ -501,6 +579,15 @@ export interface SuggestionItem {
   calendarResolutionHint?: CalendarResolutionHint | null;
   evidence?: SuggestionEvidence[];
   evidenceStatus?: 'legacy' | 'current' | 'stale';
+  evidenceChanges?: SuggestionEvidenceChange[];
+}
+
+export interface SuggestionEvidenceChange {
+  rawEventId: string;
+  source: string | null;
+  savedQuote: string | null;
+  currentText: string | null;
+  occurredAt: Date | null;
 }
 
 export type RevisedSuggestionItem = Pick<
@@ -557,7 +644,6 @@ export interface DuplicatePendingApprovalReconcileResult {
   pairs: DuplicatePendingApprovalPair[];
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const uuid = z.string().regex(UUID_RE);
 const blankStringAsNull = <T extends z.ZodType>(schema: T) =>
@@ -620,6 +706,7 @@ const objectPayloadFields = {
     z.string().trim().min(1).max(200).optional(),
   ),
   dueAt: blankStringAsNull(z.iso.datetime().nullable()).optional(),
+  plannedDate: z.iso.date().nullable().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 };
 
@@ -643,6 +730,7 @@ const objectCreatePayload = z.object({
 
 const objectUpdatePayload = z.object({
   ...objectPayloadFields,
+  parentObjectId: uuid.nullable().optional(),
   ownerUserId: blankStringAsUndefined(uuid.nullable()),
   assigneeUserId: blankStringAsUndefined(uuid.nullable()),
   dueAt: blankStringAsUndefined(z.iso.datetime().nullable()),
@@ -652,7 +740,7 @@ const objectUpdatePayload = z.object({
 const identityFacetPayload = z.object({
   entityId: uuid.optional(),
   entityRef: z.string().trim().min(1).max(120).optional(),
-  kind: z.enum(['email', 'phone', 'telegram', 'slack', 'github', 'timeline_user', 'other']),
+  kind: z.enum(IDENTITY_FACET_KINDS),
   value: z.string().trim().min(1).max(300),
   normalizedValue: z.string().trim().min(1).max(300).optional(),
   provider: z.string().trim().min(1).max(80).nullable().optional(),
@@ -670,6 +758,13 @@ const objectNotePayload = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
+const groundedRelationshipSchema = z.object({
+  rawEventIds: z.array(uuid).min(1),
+  fromName: z.string().min(1),
+  toName: z.string().min(1),
+  payload: z.record(z.string(), z.unknown()),
+});
+
 const objectRelationshipPayload = z
   .object({
     fromEntityId: uuid.optional(),
@@ -678,7 +773,7 @@ const objectRelationshipPayload = z
     toRef: localRef.optional(),
     fromName: z.string().trim().min(1).max(200).optional(),
     toName: z.string().trim().min(1).max(200).optional(),
-    kind: z.enum(['parent', 'child', 'related', 'blocks', 'blocked_by', 'duplicate_of']),
+    kind: z.enum(RELATIONSHIP_KINDS),
   })
   .superRefine((payload, ctx) => {
     const fromEndpoints = [payload.fromEntityId, payload.fromRef, payload.fromName].filter(Boolean);
@@ -756,10 +851,10 @@ const calendarCreatePayload = z.object({
   timezone: z.string().max(100).default('UTC'),
   allDay: z.boolean().default(false),
   location: z.string().trim().max(500).nullable().optional(),
-  showAs: z.enum(['busy', 'free', 'tentative']).optional(),
+  showAs: z.enum(CALENDAR_AVAILABILITIES).optional(),
   rrule: z.string().trim().max(2000).nullable().optional(),
-  recurrenceEditMode: z.enum(['single', 'series', 'this_and_future']).optional(),
-  visibility: z.enum(['team', 'private', 'specific_users']).default('team'),
+  recurrenceEditMode: z.enum(RECURRENCE_EDIT_SCOPES).optional(),
+  visibility: z.enum(EVENT_VISIBILITIES).default('team'),
   visibilityUserIds: z.array(uuid).nullable().optional(),
   reminderMinutes: z.number().int().min(0).max(1440).nullable().optional(),
   linkedEntityIds: z.array(uuid).max(20).optional(),
@@ -779,10 +874,10 @@ const calendarUpdatePayload = z.object({
   timezone: z.string().max(100).optional(),
   allDay: z.boolean().optional(),
   location: z.string().trim().max(500).nullable().optional(),
-  showAs: z.enum(['busy', 'free', 'tentative']).optional(),
+  showAs: z.enum(CALENDAR_AVAILABILITIES).optional(),
   rrule: z.string().trim().max(2000).nullable().optional(),
-  recurrenceEditMode: z.enum(['single', 'series', 'this_and_future']).optional(),
-  visibility: z.enum(['team', 'private', 'specific_users']).optional(),
+  recurrenceEditMode: z.enum(RECURRENCE_EDIT_SCOPES).optional(),
+  visibility: z.enum(EVENT_VISIBILITIES).optional(),
   visibilityUserIds: z.array(uuid).nullable().optional(),
   reminderMinutes: z.number().int().min(0).max(1440).nullable().optional(),
   linkedEntityIds: z.array(uuid).max(20).optional(),
@@ -852,7 +947,6 @@ function normalizeCalendarPayload(
   return normalized;
 }
 
-const ACTIONABLE_ITEM_STATUSES: ItemStatus[] = ['pending', 'failed'];
 const MAX_CALENDAR_DEDUPE_AI_ADJUDICATIONS = 25;
 const MAX_CALENDAR_ADJUDICATION_EVIDENCE_CHARS = 1200;
 
@@ -1014,6 +1108,7 @@ const CREATE_CONFLICT_KEYS = [
   'stage',
   'priority',
   'dueAt',
+  'plannedDate',
   'assigneeUserId',
   'assigneeName',
   'ownerUserId',
@@ -1180,12 +1275,6 @@ function memberRefKeys(value: string | null): string[] {
   return [...new Set(keys.filter(Boolean))];
 }
 
-function recordFromUnknown(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
 type ProposalRevisionSnapshot = Pick<
   typeof agentSuggestionItems.$inferSelect,
   'operation' | 'targetKind' | 'targetId' | 'title' | 'description' | 'proposedPayload'
@@ -1329,25 +1418,10 @@ function normalizedLocalRef(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim().toLowerCase() : null;
 }
 
-function approvalTextForItem(item: typeof agentSuggestionItems.$inferSelect): string {
-  const payload = normalizeLifecyclePayload(item);
-  return [
-    item.title,
-    item.description,
-    payload.canonicalName,
-    payload.title,
-    payload.name,
-    payload.description,
-  ]
-    .map(normalizedApprovalText)
-    .filter(Boolean)
-    .join(' ');
-}
-
 function distinctiveApprovalTokens(item: typeof agentSuggestionItems.$inferSelect): string[] {
   return [
     ...new Set(
-      approvalTextForItem(item)
+      normalizedPrimaryApprovalName(item)
         .split(/\s+/)
         .filter((token) => token.length >= 8 && !APPROVAL_TOKEN_STOPWORDS.has(token)),
     ),
@@ -1415,21 +1489,37 @@ function aliasesForPendingItem(item: typeof agentSuggestionItems.$inferSelect): 
 
 function createSubjectCandidates(item: typeof agentSuggestionItems.$inferSelect): string[] {
   const payload = normalizeLifecyclePayload(item);
+  const canonicalName = stringPayloadValue(payload, 'canonicalName');
+  // Approval headings describe actions (e.g. "Create company"), not object identity.
+  // Once a canonical name exists, only that name and explicit aliases can match.
+  if (canonicalName) return [canonicalName, ...aliasesForPendingItem(item)];
   return [
     normalizedPrimaryApprovalName(item),
     item.title,
-    item.description ?? '',
     stringPayloadValue(payload, 'name') ?? '',
     stringPayloadValue(payload, 'title') ?? '',
-    stringPayloadValue(payload, 'description') ?? '',
     ...aliasesForPendingItem(item),
   ].filter((value) => value.trim().length > 0);
+}
+
+function normalizedExactApprovalName(value: string): string {
+  return value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function sameExactCreateIdentity(
+  olderItem: typeof agentSuggestionItems.$inferSelect,
+  newerItem: typeof agentSuggestionItems.$inferSelect,
+): boolean {
+  const left = createSubjectCandidates(olderItem).map(normalizedExactApprovalName);
+  const right = new Set(createSubjectCandidates(newerItem).map(normalizedExactApprovalName));
+  return left.some((name) => name.length > 0 && right.has(name));
 }
 
 function sameCreateSubject(
   olderItem: typeof agentSuggestionItems.$inferSelect,
   newerItem: typeof agentSuggestionItems.$inferSelect,
 ): boolean {
+  if (sameExactCreateIdentity(olderItem, newerItem)) return true;
   const olderCandidates = createSubjectCandidates(olderItem);
   const newerCandidates = createSubjectCandidates(newerItem);
   return olderCandidates.some((older) =>
@@ -1483,6 +1573,12 @@ function samePendingCreateApprovalSubject(args: {
 }): boolean {
   const { olderItem, olderSuggestion, newerItem, newerSuggestion } = args;
   if (olderItem.operation !== 'create' || newerItem.operation !== 'create') return false;
+  // Relationship identity is its endpoints, never similar display titles.
+  if (
+    olderItem.targetKind === 'object_relationship' ||
+    newerItem.targetKind === 'object_relationship'
+  )
+    return false;
   if (olderItem.targetId || newerItem.targetId) return false;
   if (!sameConversationReview(olderSuggestion, newerSuggestion)) return false;
 
@@ -1782,6 +1878,24 @@ function sameConversationReview(
   );
 }
 
+/** Similar task text is recall, not identity, when both names add distinct terms. */
+function compatibleTaskNames(
+  left: typeof agentSuggestionItems.$inferSelect,
+  right: typeof agentSuggestionItems.$inferSelect,
+): boolean {
+  const leftName = normalizedPrimaryApprovalName(left);
+  const rightName = normalizedPrimaryApprovalName(right);
+  if (leftName && leftName === rightName) return true;
+  const a = [...approvalSubjectTokensFromText(leftName)];
+  const b = [...approvalSubjectTokensFromText(rightName)];
+  const matches = (x: string, y: string) => x === y || sameLongTokenFamily(x, y);
+  return (
+    a.length > 0 &&
+    b.length > 0 &&
+    (a.every((x) => b.some((y) => matches(x, y))) || b.every((y) => a.some((x) => matches(x, y))))
+  );
+}
+
 function shouldSupersedePendingItem(args: {
   olderItem: typeof agentSuggestionItems.$inferSelect;
   olderSuggestion: typeof agentSuggestions.$inferSelect;
@@ -1818,6 +1932,16 @@ function shouldSupersedePendingItem(args: {
 
   const olderExternalKey = artifactExternalKey(olderItem);
   if (olderExternalKey && olderExternalKey === artifactExternalKey(newerItem)) return true;
+
+  if (
+    isObjectTaskCreatePair &&
+    normalizedObjectCreateType(olderItem) === 'task' &&
+    normalizedObjectCreateType(newerItem) === 'task' &&
+    !compatibleTaskNames(olderItem, newerItem) &&
+    olderItem.dedupeKey !== newerItem.dedupeKey &&
+    !sameExactCreateIdentity(olderItem, newerItem)
+  )
+    return false;
 
   const newerArtifactIds = itemArtifactIds(newerItem);
   const sameArtifact = [...itemArtifactIds(olderItem)].some((id) => newerArtifactIds.has(id));
@@ -1867,13 +1991,13 @@ function rawEventVisibilityPredicate(teamId: string, userId: string) {
 
 function rawEventSupportsAudience(
   event: {
-    visibility: 'team' | 'private' | 'specific_users';
+    visibility: EventVisibility;
     authorUserId: string | null;
     visibilityOwnerUserId: string | null;
     visibilityUserIds: string[] | null;
   },
   audience: {
-    visibility: 'team' | 'private' | 'specific_users';
+    visibility: EventVisibility;
     visibilityOwnerUserId: string | null;
     visibilityUserIds: string[] | null;
   },
@@ -2134,6 +2258,7 @@ function toBundle(
     senderTimelineName?: string | null;
   })[],
   packEvidenceChanged = false,
+  inspectEvidence = false,
 ): SuggestionBundle {
   const hydratedEvidence: SuggestionEvidence[] = evidence.map((ev) => {
     const context = suggestionEvidenceSourceContext(ev.source ?? null, ev.sourceMetadata);
@@ -2198,6 +2323,29 @@ function toBundle(
           expectedFingerprints[id] &&
           expectedFingerprints[id] !== currentEvidenceFingerprintByRawEventId.get(id),
       );
+      const evidenceChanges = inspectEvidence
+        ? evidence.flatMap((event) => {
+            const expected = expectedFingerprints[event.rawEventId];
+            const packExpected = recordFromUnknown(event.metadata).evidence_content_fingerprint;
+            const current = currentEvidenceFingerprintByRawEventId.get(event.rawEventId);
+            const changed =
+              (evidenceIds.includes(event.rawEventId) &&
+                expected !== undefined &&
+                expected !== current) ||
+              (packEvidenceChanged && typeof packExpected === 'string' && packExpected !== current);
+            return changed
+              ? [
+                  {
+                    rawEventId: event.rawEventId,
+                    source: event.source ?? null,
+                    savedQuote: event.quote,
+                    currentText: event.contentText?.slice(0, 1200) ?? null,
+                    occurredAt: event.occurredAt ?? null,
+                  },
+                ]
+              : [];
+          })
+        : undefined;
       return {
         id: item.id,
         status: item.status,
@@ -2216,6 +2364,7 @@ function toBundle(
         supersededByItemId: item.supersededByItemId,
         supersededReason: item.supersededReason,
         evidence: itemEvidence,
+        ...(evidenceChanges ? { evidenceChanges } : {}),
         evidenceStatus: packEvidenceChanged
           ? ('stale' as const)
           : evidenceIds.length === 0
@@ -2244,7 +2393,7 @@ function suggestionEvidenceSourceContext(
     const username = text('tg_username');
     return {
       senderName: text('tg_sender_name'),
-      senderHandle: username ? `@${username.replace(/^@/, '')}` : null,
+      senderHandle: username ? telegramHandle(username) : null,
       conversationName: text('tg_chat_title'),
     };
   }
@@ -2256,25 +2405,8 @@ function suggestionEvidenceSourceContext(
     };
   }
   if (source === 'email') {
-    const person = (value: unknown): { name: string | null; email: string | null } => {
-      const record = recordFromUnknown(value);
-      const name = typeof record.name === 'string' ? record.name.trim() || null : null;
-      const email = typeof record.email === 'string' ? record.email.trim() || null : null;
-      return { name, email };
-    };
-    const forwarded = recordFromUnknown(metadata.forwarded_from);
-    const forwardedPerson = person(forwarded.from ?? metadata.forwarded_from);
-    const directPerson = person(metadata.from);
-    const name =
-      forwardedPerson.name ??
-      forwardedPerson.email ??
-      directPerson.name ??
-      directPerson.email ??
-      text('from_name') ??
-      text('from_email') ??
-      text('sender_email');
-    const email =
-      forwardedPerson.email ?? directPerson.email ?? text('from_email') ?? text('sender_email');
+    const name = emailSenderLabel(metadata);
+    const email = emailSenderAddress(metadata);
     return {
       senderName: name,
       senderHandle: email,
@@ -3065,6 +3197,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
 
   async function hydrateBundles(
     rows: (typeof agentSuggestions.$inferSelect)[],
+    inspectEvidence = false,
   ): Promise<SuggestionBundle[]> {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
@@ -3210,7 +3343,15 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
           );
       return hasUnavailableEvidence
         ? []
-        : [toBundle(row, suggestionItems, suggestionEvidence, packEvidenceChanged)];
+        : [
+            toBundle(
+              row,
+              suggestionItems,
+              suggestionEvidence,
+              packEvidenceChanged,
+              inspectEvidence,
+            ),
+          ];
     });
   }
 
@@ -3245,7 +3386,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
 
   async function refreshBundleStatus(
     suggestionId: string,
-    resolvedByUserId?: string,
+    resolvedByUserId?: string | null,
     client: DbOrTx = db,
   ) {
     const items = await client
@@ -3781,6 +3922,17 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       if (!candidateTargetKinds.includes('object')) candidateTargetKinds.push('object');
       if (!candidateTargetKinds.includes('task')) candidateTargetKinds.push('task');
     }
+    // Distinct GitHub PR identities already fail pendingCreateIdentitiesConflict.
+    // Leave unqualified and legacy proposals eligible for the full comparison.
+    const metadata = recordFromUnknown(recordFromUnknown(item.proposedPayload).metadata);
+    const externalId = metadata.integration_external_id;
+    const hasGithubIdentity =
+      item.operation === 'create' &&
+      item.targetKind === 'task' &&
+      metadata.integration_provider === 'github' &&
+      typeof externalId === 'string' &&
+      /^[a-z0-9_.-]+\/[a-z0-9_.-]+#\d+$/i.test(externalId);
+    const candidateId = sql`lower(${agentSuggestionItems.proposedPayload} #>> '{metadata,integration_external_id}')`;
     const candidateRows = await db
       .select({ item: agentSuggestionItems, suggestion: agentSuggestions })
       .from(agentSuggestionItems)
@@ -3790,6 +3942,14 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
           eq(agentSuggestionItems.teamId, teamId),
           inArray(agentSuggestionItems.status, ACTIONABLE_ITEM_STATUSES),
           inArray(agentSuggestionItems.targetKind, candidateTargetKinds),
+          hasGithubIdentity
+            ? sql`(
+                ${agentSuggestionItems.operation} = 'create'
+                AND ${agentSuggestionItems.proposedPayload} #>> '{metadata,integration_provider}' = 'github'
+                AND ${candidateId} ~ '^[a-z0-9_.-]+/[a-z0-9_.-]+#[0-9]+$'
+                AND ${candidateId} <> ${externalId.toLowerCase()}
+              ) IS NOT TRUE`
+            : undefined,
           inArray(agentSuggestions.status, ['pending', 'partially_resolved']),
         ),
       );
@@ -3865,6 +4025,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         id: calendarEvents.id,
         teamId: calendarEvents.teamId,
         deletedAt: calendarEvents.deletedAt,
+        source: calendarEvents.source,
       })
       .from(calendarEvents)
       .where(eq(calendarEvents.id, calendarEventId))
@@ -3872,6 +4033,9 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     if (!row) return null;
     if (row.teamId !== teamId) return null;
     if (row.deletedAt) return 'The target calendar event was deleted.';
+    if (row.source !== 'internal') {
+      return 'Imported calendar events are read-only. Change them in the source calendar instead.';
+    }
     return null;
   }
 
@@ -4003,10 +4167,89 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     }
   }
 
+  async function lockAcceptanceProject(projectId: unknown, client: DbOrTx = db): Promise<void> {
+    if (typeof projectId !== 'string' || !UUID_RE.test(projectId)) return;
+    // Project mutations and relationship creation lock project before linked tasks.
+    await client
+      .select({ id: entities.id })
+      .from(entities)
+      .where(
+        and(eq(entities.id, projectId), eq(entities.teamId, teamId), eq(entities.type, 'project')),
+      )
+      .for('update');
+  }
+
+  function lockRelationshipEntities(ids: string[]) {
+    return db
+      .select({ id: entities.id, type: entities.type, name: entities.canonicalName })
+      .from(entities)
+      .where(
+        and(
+          eq(entities.teamId, teamId),
+          inArray(entities.id, ids),
+          isNull(entities.archivedAt),
+          isNull(entities.mergedIntoId),
+        ),
+      )
+      .orderBy(
+        sql`CASE WHEN ${entities.type} = 'project' THEN 0 WHEN ${entities.type} = 'task' THEN 1 WHEN ${entities.type} = 'company' THEN 2 WHEN ${entities.type} = 'person' THEN 3 ELSE 4 END`,
+        asc(entities.id),
+      )
+      .for('update');
+  }
+
   async function lockAcceptanceMutationTarget(
     item: typeof agentSuggestionItems.$inferSelect,
   ): Promise<void> {
     if (deps.acceptance.kind !== 'transaction') return;
+
+    if (item.targetKind === 'object' || item.targetKind === 'task') {
+      const payload = recordFromUnknown(item.proposedPayload);
+      await lockAcceptanceProject(payload.parentObjectId);
+      if (
+        !deps.recordMaintenanceWorker &&
+        item.operation === 'create' &&
+        (item.targetKind === 'task' || payload.type === 'task') &&
+        typeof payload.createProjectName === 'string'
+      ) {
+        const name = payload.createProjectName.trim().toLowerCase();
+        await db
+          .select({ id: entities.id })
+          .from(entities)
+          .where(
+            and(
+              eq(entities.teamId, teamId),
+              eq(entities.type, 'project'),
+              isNull(entities.mergedIntoId),
+              or(
+                sql`lower(${entities.canonicalName}) = ${name}`,
+                sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(${entities.aliases}) AS alias(value)
+                  WHERE lower(alias.value) = ${name})`,
+              ),
+            ),
+          )
+          .orderBy(asc(entities.id))
+          .for('update');
+      }
+    }
+
+    if (item.targetKind === 'object_relationship' && !deps.recordMaintenanceWorker) {
+      const parsed = objectRelationshipPayload.safeParse(item.proposedPayload);
+      if (!parsed.success) return;
+      const { fromEntityId, fromRef, fromName, toEntityId, toRef, toName } = parsed.data;
+      const existingEndpoint = async (id?: string, ref?: string, name?: string) => {
+        if (id || ref) return acceptedRelationshipEndpoint(item.suggestionId, id, ref);
+        if (!name) return undefined;
+        const rows = await findRelationshipEndpointsByName(name.trim().toLowerCase());
+        return rows.length === 1 ? rows[0]?.id : undefined;
+      };
+      const ends = [
+        await existingEndpoint(fromEntityId, fromRef, fromName),
+        await existingEndpoint(toEntityId, toRef, toName),
+      ].filter((id): id is string => Boolean(id));
+      if (ends.length) await lockRelationshipEntities(ends);
+      return;
+    }
 
     if (
       item.operation !== 'create' &&
@@ -4018,6 +4261,18 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         .select({ id: entities.id })
         .from(entities)
         .where(and(eq(entities.id, item.targetId), eq(entities.teamId, teamId)))
+        .for('update');
+      return;
+    }
+
+    if (item.targetKind === 'object_merge') {
+      const parsed = objectMergePayload.safeParse(item.proposedPayload);
+      if (!parsed.success) return;
+      await db
+        .select({ id: entities.id })
+        .from(entities)
+        .where(and(eq(entities.teamId, teamId), inArray(entities.id, parsed.data.objectIds)))
+        .orderBy(asc(entities.id))
         .for('update');
       return;
     }
@@ -4064,10 +4319,69 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     }
   }
 
+  async function hasOnlyReplayedRecordEvidence(item: typeof agentSuggestionItems.$inferSelect) {
+    if (
+      item.operation !== 'update' ||
+      !item.targetId ||
+      (item.targetKind !== 'task' && item.targetKind !== 'object')
+    )
+      return false;
+    const metadata = recordFromUnknown(item.metadata);
+    if (Object.hasOwn(metadata, 'proposal_edited_by_user_id')) return false;
+    const claims: Record<string, unknown> = {
+      ...recordFromUnknown(metadata.task_field_evidence),
+      plannedDate: metadata.planned_date_evidence,
+    };
+    const payload = recordFromUnknown(item.proposedPayload);
+    const fields = Object.keys(payload);
+    if (!fields.some((field) => recordFromUnknown(claims[field]).assertedAt)) return false;
+    await lockAcceptanceMutationTarget(item);
+    const [target] = await db
+      .select({
+        canonicalName: entities.canonicalName,
+        plannedDateRevisionAt: entities.plannedDateRevisionAt,
+        plannedDateEvidenceId: entities.plannedDateEvidenceId,
+        revisions: entities.recordFieldRevisions,
+      })
+      .from(entities)
+      .where(and(eq(entities.teamId, teamId), eq(entities.id, item.targetId)))
+      .limit(1);
+    if (!target) return false;
+    const revisions = await readRecordFieldProvenance(db, teamId, item.targetId, target.revisions);
+    const evidenceFields = fields.filter(
+      (field) =>
+        field !== 'canonicalName' ||
+        Object.hasOwn(claims, field) ||
+        payload.canonicalName !== target.canonicalName,
+    );
+    return (
+      evidenceFields.length > 0 &&
+      evidenceFields.every((field) => {
+        const claim = recordFromUnknown(claims[field]);
+        const targetRevision =
+          field === 'plannedDate'
+            ? {
+                assertedAt: target.plannedDateRevisionAt?.toISOString(),
+                rawEventId: target.plannedDateEvidenceId,
+              }
+            : revisions[field];
+        return (
+          targetRevision?.assertedAt &&
+          typeof claim.assertedAt === 'string' &&
+          claim.value === payload[field] &&
+          (Date.parse(claim.assertedAt) <= Date.parse(targetRevision.assertedAt) ||
+            claim.rawEventId === targetRevision.rawEventId)
+        );
+      })
+    );
+  }
+
   async function staleActionableItemReason(
     item: typeof agentSuggestionItems.$inferSelect,
   ): Promise<string | null> {
     if (item.status !== 'pending' && item.status !== 'failed') return null;
+    if (await hasOnlyReplayedRecordEvidence(item))
+      return 'Newer record field changes superseded this evidence.';
     const [parentSuggestion] = await db
       .select({
         metadata: agentSuggestions.metadata,
@@ -4079,6 +4393,11 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       .where(and(eq(agentSuggestions.id, item.suggestionId), eq(agentSuggestions.teamId, teamId)))
       .limit(1);
     const documentMeta = recordFromUnknown(parentSuggestion?.metadata);
+    if (
+      documentMeta.kind === 'notion_launch_date' &&
+      !(await notionDateIsCurrent(db, teamId, item.targetId, documentMeta))
+    )
+      return 'The linked Notion launch date is no longer current.';
     if (typeof documentMeta.document_version_id === 'string') {
       const [current] = await db
         .select({ id: documents.id })
@@ -4135,7 +4454,8 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
             rawEventVisibilityPredicate(teamId, userId),
             rawEventIsActive(),
           ),
-        );
+        )
+        .orderBy(asc(rawEvents.id));
       const visiblePackEvidence =
         storedPackEvidenceIds.length === 0
           ? []
@@ -4182,11 +4502,16 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     if (requiredEvidenceIds.length > 0) {
       const expectedFingerprints = evidenceContentFingerprints(item.metadata);
       await lockAcceptanceMutationTarget(item);
+      await lockCalendarAcceptanceTargets(item, requiredEvidenceIds);
       const evidenceQuery = db
         .select({
           id: rawEvents.id,
           contentText: rawEvents.contentText,
           occurredAt: rawEvents.occurredAt,
+          authorUserId: rawEvents.authorUserId,
+          visibility: rawEvents.visibility,
+          visibilityOwnerUserId: rawEvents.visibilityOwnerUserId,
+          visibilityUserIds: rawEvents.visibilityUserIds,
         })
         .from(rawEvents)
         .where(
@@ -4195,13 +4520,20 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
             rawEventVisibilityPredicate(teamId, userId),
             rawEventIsActive(),
           ),
-        );
+        )
+        .orderBy(asc(rawEvents.id));
       const visibleEvidence =
         deps.acceptance.kind === 'transaction'
           ? await evidenceQuery.for('update')
           : await evidenceQuery;
       if (visibleEvidence.length !== requiredEvidenceIds.length) {
         return 'Required source evidence is no longer available to approve.';
+      }
+      if (
+        parentSuggestion &&
+        visibleEvidence.some((event) => !rawEventSupportsAudience(event, parentSuggestion))
+      ) {
+        return 'Required source evidence no longer supports this approval audience.';
       }
       if (
         visibleEvidence.some(
@@ -4898,9 +5230,39 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     return resolved.resultId;
   }
 
+  async function acceptedProjectSibling(suggestionId: string, name: string) {
+    const matches = await db
+      .select({ id: entities.id, name: entities.canonicalName })
+      .from(agentSuggestionItems)
+      .innerJoin(
+        entities,
+        and(
+          eq(entities.teamId, teamId),
+          eq(entities.id, agentSuggestionItems.resultId),
+          eq(entities.type, 'project'),
+          isNull(entities.mergedIntoId),
+          isNull(entities.archivedAt),
+        ),
+      )
+      .where(
+        and(
+          eq(agentSuggestionItems.teamId, teamId),
+          eq(agentSuggestionItems.suggestionId, suggestionId),
+          eq(agentSuggestionItems.operation, 'create'),
+          eq(agentSuggestionItems.status, 'accepted'),
+          sql`lower(${entities.canonicalName}) = lower(${name})`,
+        ),
+      )
+      .limit(2)
+      .for('update', { of: entities });
+    const match = matches.length === 1 ? matches[0] : undefined;
+    return match ? { ...match, createdForSuggestion: false } : null;
+  }
+
   async function applyObjectCreateItem(
     item: typeof agentSuggestionItems.$inferSelect,
     payload: Record<string, unknown>,
+    automatic: AutomaticApproval | null,
   ): Promise<string> {
     const parsed = objectCreatePayload.parse(
       await resolvePayloadMemberRefs(normalizeSuggestionSourceEventPayload(payload), {
@@ -4913,7 +5275,14 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         : item.title;
     const type =
       item.targetKind === 'task' ? 'task' : (objectTypeFromValue(parsed.type) ?? 'other');
-    const project = type === 'task' ? await resolveSuggestedTaskProject(item, parsed) : null;
+    const approvedProject =
+      deps.recordMaintenanceWorker && parsed.createProjectName
+        ? await acceptedProjectSibling(item.suggestionId, parsed.createProjectName)
+        : null;
+    if (deps.recordMaintenanceWorker && parsed.createProjectName && !approvedProject)
+      throw new StaleWorkspaceStateError();
+    const project =
+      approvedProject ?? (type === 'task' ? await resolveSuggestedTaskProject(item, parsed) : null);
     const legacyParentId =
       type === 'task' && parsed.parentObjectId && !project ? parsed.parentObjectId : null;
     const precomputedTaskCategory =
@@ -4940,16 +5309,26 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       type,
       canonicalName,
       actor: { kind: 'agent', userId: null },
+      approvalProof: recordApprovalProof(item),
     };
     if (parsed.aliases !== undefined) input.aliases = parsed.aliases;
     if (parsed.status !== undefined) input.status = parsed.status;
-    else if (type === 'task') input.status = 'todo';
+    else if (type === 'task' || type === 'follow_up') input.status = 'todo';
     else if (type === 'project') input.status = 'planning';
     if (parsed.stage !== undefined) input.stage = parsed.stage;
     if (parsed.priority !== undefined) input.priority = parsed.priority;
     if (parsed.ownerUserId !== undefined) input.ownerUserId = parsed.ownerUserId;
     if (parsed.assigneeUserId !== undefined) input.assigneeUserId = parsed.assigneeUserId;
     if (parsed.dueAt !== undefined) input.dueAt = parsed.dueAt ? new Date(parsed.dueAt) : null;
+    if (parsed.plannedDate !== undefined) {
+      input.plannedDate = parsed.plannedDate;
+      const evidence = await getPlannedDateEvidence(item, parsed.plannedDate);
+      if (evidence) input.plannedDateEvidence = evidence;
+    }
+    if (maintainedRecordFields(type).length)
+      input.taskFieldEvidence = automatic?.nativeStatus
+        ? { status: automatic.nativeStatus }
+        : await getTaskFieldEvidence(item, parsed);
     if (project) input.parentObjectId = project.id;
     if (precomputedTaskCategory) input.precomputedTaskCategory = precomputedTaskCategory;
     if (initialManualTaskCategory) input.initialManualTaskCategory = initialManualTaskCategory;
@@ -5016,6 +5395,9 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     if (!userOverrides.has('dueAt') && parsed.dueAt !== undefined) {
       patch.dueAt = parsed.dueAt ? new Date(parsed.dueAt) : null;
     }
+    if (!userOverrides.has('plannedDate') && parsed.plannedDate !== undefined) {
+      patch.plannedDate = parsed.plannedDate;
+    }
     if (!userOverrides.has('aliases') && parsed.aliases !== undefined) {
       patch.aliases = mergeAliases(stringArrayFromUnknown(existing.aliases), parsed.aliases);
     }
@@ -5027,7 +5409,24 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       };
     }
     try {
-      await objects.updateObject(existing.id, patch, { kind: 'agent', userId: null });
+      if (type === 'task') await lockAcceptanceProject(project?.id);
+      const plannedDateEvidence = await getPlannedDateEvidence(item, patch.plannedDate);
+      await objects.updateObject(
+        existing.id,
+        patch,
+        { kind: 'agent', userId: null },
+        {
+          approvalProof: recordApprovalProof(item),
+          ...(plannedDateEvidence ? { plannedDateEvidence } : {}),
+          taskFieldEvidence: await getTaskFieldEvidence(item, {
+            canonicalName: patch.canonicalName,
+            assigneeUserId: patch.assigneeUserId,
+            status: patch.status,
+            dueAt: patch.dueAt?.toISOString() ?? (patch.dueAt as null | undefined),
+          }),
+        },
+      );
+
       if (type === 'task') {
         await objects.setTaskProject(
           existing.id,
@@ -5071,6 +5470,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
             'ownerUserId',
             'assigneeUserId',
             'dueAt',
+            'plannedDate',
             'aliases',
             'metadata',
             'primaryProjectId',
@@ -5478,7 +5878,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
   ): Promise<{
     fromEntityId: string;
     toEntityId: string;
-    kind: 'parent' | 'child' | 'related' | 'blocks' | 'blocked_by' | 'duplicate_of';
+    kind: RelationshipKind;
   }> {
     const parsed = objectRelationshipPayload.parse(payload);
     return {
@@ -5496,14 +5896,8 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     };
   }
 
-  async function resolveRelationshipEndpointName(
-    name: string,
-    endpointLabel: 'source' | 'target',
-    item: typeof agentSuggestionItems.$inferSelect,
-  ): Promise<string> {
-    const normalized = name.trim().toLowerCase();
-    if (!normalized) throw new Error(`Relationship ${endpointLabel} endpoint object is required`);
-    const rows = await db
+  function findRelationshipEndpointsByName(normalized: string) {
+    return db
       .select({ id: entities.id })
       .from(entities)
       .where(
@@ -5522,6 +5916,16 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         ),
       )
       .limit(2);
+  }
+
+  async function resolveRelationshipEndpointName(
+    name: string,
+    endpointLabel: 'source' | 'target',
+    item: typeof agentSuggestionItems.$inferSelect,
+  ): Promise<string> {
+    const normalized = name.trim().toLowerCase();
+    if (!normalized) throw new Error(`Relationship ${endpointLabel} endpoint object is required`);
+    const rows = await findRelationshipEndpointsByName(normalized);
     const row = rows[0];
     if (rows.length === 1 && row) return row.id;
     if (rows.length > 1) {
@@ -5644,16 +6048,32 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     return events;
   }
 
-  async function applyItem(item: typeof agentSuggestionItems.$inferSelect): Promise<string | null> {
+  async function applyItem(
+    item: typeof agentSuggestionItems.$inferSelect,
+    automatic: AutomaticApproval | null = null,
+  ): Promise<string | null> {
     if (item.resultId) return item.resultId;
     if (item.targetKind === 'object_merge') {
-      throw new Error('Merge suggestions must be reviewed from the merge preview');
+      if (!deps.recordMaintenanceWorker)
+        throw new Error('Merge suggestions must be reviewed from the merge preview');
+      const merge = objectMergePayload.parse(item.proposedPayload);
+      const result = await objects.mergeObjects({
+        survivorId: merge.survivorId,
+        mergedIds: merge.objectIds.filter((id) => id !== merge.survivorId),
+        actor: { kind: 'agent', userId: null },
+      });
+      await reconcileObjectMerge({
+        survivorId: result.survivor.id,
+        mergedIds: result.mergedIds,
+        reason: 'Exact provider-identity records were merged under workspace policy.',
+      });
+      return result.survivor.id;
     }
     if (
       item.operation === 'create' &&
       (item.targetKind === 'task' || item.targetKind === 'object')
     ) {
-      return applyObjectCreateItem(item, normalizeLifecyclePayload(item));
+      return applyObjectCreateItem(item, normalizeLifecyclePayload(item), automatic);
     }
     const existingResultId = await existingResultForItem(item);
     if (existingResultId) return existingResultId;
@@ -5688,14 +6108,68 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         if (parsed.ownerUserId !== undefined) patch.ownerUserId = parsed.ownerUserId;
         if (parsed.assigneeUserId !== undefined) patch.assigneeUserId = parsed.assigneeUserId;
         if (parsed.dueAt !== undefined) patch.dueAt = parsed.dueAt ? new Date(parsed.dueAt) : null;
+        if (parsed.plannedDate !== undefined) patch.plannedDate = parsed.plannedDate;
         if (parsed.aliases !== undefined) patch.aliases = parsed.aliases;
         if (parsed.metadata !== undefined) patch.metadata = parsed.metadata;
-        await objects.updateObject(
+        await lockAcceptanceProject(parsed.parentObjectId);
+        const mutationOptions =
+          deps.acceptance.kind === 'transaction'
+            ? { postCommitEffects: deps.acceptance.postCommitEffects }
+            : {};
+        const applied = await objects.updateObject(
           targetId,
           patch,
           { kind: 'agent', userId: null },
-          { requireActive: true },
+          {
+            requireActive: true,
+            approvalProof: recordApprovalProof(item),
+            ...mutationOptions,
+            taskFieldEvidence: automatic?.nativeStatus
+              ? { status: automatic.nativeStatus }
+              : await getTaskFieldEvidence(item, parsed),
+            ...(!automatic?.nativeStatus &&
+            deps.recordMaintenanceWorker &&
+            (await objectTypeForTarget(targetId)) === 'task'
+              ? { taskFieldApprovalItemId: item.id }
+              : {}),
+            ...(parsed.plannedDate !== undefined
+              ? { plannedDateEvidence: await getPlannedDateEvidence(item, parsed.plannedDate) }
+              : {}),
+          },
         );
+        if (deps.recordMaintenanceWorker) {
+          const proposed = Object.keys(patch) as (keyof typeof patch)[];
+          const appliedFields = applied.changedFields;
+          const skippedFields = proposed.filter((field) => {
+            if (appliedFields.includes(field)) return false;
+            const requested = patch[field];
+            const current = applied.object[field as keyof typeof applied.object];
+            return requested instanceof Date && current instanceof Date
+              ? requested.getTime() !== current.getTime()
+              : requested !== current;
+          });
+          await db
+            .update(agentSuggestionItems)
+            .set({
+              metadata: sql`${agentSuggestionItems.metadata} || ${JSON.stringify({
+                applied_task_fields: appliedFields,
+                skipped_task_fields: skippedFields,
+              })}::jsonb`,
+            })
+            .where(
+              and(eq(agentSuggestionItems.teamId, teamId), eq(agentSuggestionItems.id, item.id)),
+            );
+        }
+        if (parsed.parentObjectId !== undefined)
+          await objects.setTaskProject(
+            targetId,
+            parsed.parentObjectId,
+            { kind: 'agent', userId: null },
+            {
+              ...mutationOptions,
+              preserveUserChangesAfter: taskProposalFieldRevisionBoundary(item, 'primaryProjectId'),
+            },
+          );
         return targetId;
       }
       await objects.archiveObject(targetId, { kind: 'agent', userId: null });
@@ -5772,7 +6246,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
 
     if (item.targetKind === 'object_relationship') {
       if (item.operation !== 'create') throw new Error('Object relationships only support create');
-      const parsed = await resolveRelationshipPayload(item, payload);
+      const parsed = automatic?.relationship ?? (await resolveRelationshipPayload(item, payload));
       const endpoints = await db
         .select({ id: entities.id, type: entities.type })
         .from(entities)
@@ -5934,17 +6408,996 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
           ...(parsed.proposalRole ? { proposalRole: parsed.proposalRole } : {}),
         };
       }
-      await calendar.updateCalendarEvent(targetId, patch);
-      return targetId;
+      const updated = await calendar.updateCalendarEvent(targetId, patch);
+      if (!updated) {
+        throw new Error(
+          'Imported calendar events are read-only. Change them in the source calendar instead.',
+        );
+      }
+      return updated.id;
     }
     const parsed = calendarUpdatePayload.parse(
       normalizeCalendarPayload(item, { fallbackTitle: false }),
     );
-    await calendar.deleteCalendarEvent(
+    const deleted = await calendar.deleteCalendarEvent(
       targetId,
       parsed.recurrenceEditMode ? { recurrenceEditMode: parsed.recurrenceEditMode } : {},
     );
+    if (!deleted) {
+      throw new Error(
+        'Imported calendar events are read-only. Change them in the source calendar instead.',
+      );
+    }
     return targetId;
+  }
+
+  async function acceptedConversationTaskEvidence(rawEventIds: readonly string[]) {
+    await ensureMember();
+    const ids = [...new Set(rawEventIds)].filter((id) => UUID_RE.test(id));
+    if (!ids.length) return { reports: [], plans: [] };
+    const activeTasks = and(
+      eq(entities.teamId, teamId),
+      eq(entities.type, 'task'),
+      isNull(entities.archivedAt),
+      isNull(entities.mergedIntoId),
+    );
+    const visibleSources = and(
+      eq(rawEvents.teamId, teamId),
+      eq(rawEvents.visibility, 'team'),
+      inArray(rawEvents.id, ids),
+      rawEventIsActive(),
+    );
+    const [reports, plans] = await Promise.all([
+      db
+        .selectDistinct({ taskId: entities.id, rawEventId: rawEvents.id })
+        .from(agentSuggestionEvidence)
+        .innerJoin(rawEvents, eq(rawEvents.id, agentSuggestionEvidence.rawEventId))
+        .innerJoin(agentSuggestions, eq(agentSuggestions.id, agentSuggestionEvidence.suggestionId))
+        .innerJoin(agentSuggestionItems, eq(agentSuggestionItems.suggestionId, agentSuggestions.id))
+        .innerJoin(entities, eq(entities.id, agentSuggestionItems.resultId))
+        .where(
+          and(
+            activeTasks,
+            visibleSources,
+            eq(agentSuggestionEvidence.teamId, teamId),
+            eq(agentSuggestions.teamId, teamId),
+            eq(agentSuggestions.visibility, 'team'),
+            eq(agentSuggestionItems.teamId, teamId),
+            eq(agentSuggestionItems.targetKind, 'task'),
+            eq(agentSuggestionItems.operation, 'create'),
+            eq(agentSuggestionItems.status, 'accepted'),
+            isNotNull(agentSuggestionItems.resolvedAt),
+            sql`(${agentSuggestionItems.metadata} -> 'evidence_raw_event_ids') ? (${rawEvents.id}::text)`,
+          ),
+        ),
+      db
+        .select({ taskId: entities.id, rawEventId: rawEvents.id })
+        .from(entities)
+        .innerJoin(rawEvents, eq(entities.plannedDateEvidenceId, rawEvents.id))
+        .where(and(activeTasks, visibleSources, isNotNull(entities.plannedDate))),
+    ]);
+    return { reports, plans };
+  }
+
+  async function getVerifiedTaskClaim(
+    item: typeof agentSuggestionItems.$inferSelect,
+    evidenceRecord: unknown,
+    value: string | null | undefined,
+    strict = true,
+  ) {
+    if (value === undefined) return undefined;
+    const evidence = recordFromUnknown(evidenceRecord);
+    if (Object.keys(evidence).length === 0) return undefined;
+    if (value !== evidence.value) return undefined;
+    const parsed = z
+      .object({
+        rawEventId: uuid,
+        contextRawEventId: uuid.optional(),
+        identityRawEventId: uuid.optional(),
+        assertedAt: z.iso.datetime(),
+      })
+      .parse(evidence);
+    const requiredIds = [
+      ...new Set([
+        parsed.rawEventId,
+        ...(parsed.contextRawEventId ? [parsed.contextRawEventId] : []),
+        ...(parsed.identityRawEventId ? [parsed.identityRawEventId] : []),
+      ]),
+    ];
+    const sourceRows = await db
+      .select({ id: rawEvents.id, occurredAt: rawEvents.occurredAt })
+      .from(rawEvents)
+      .innerJoin(agentSuggestionEvidence, eq(agentSuggestionEvidence.rawEventId, rawEvents.id))
+      .where(
+        and(
+          eq(agentSuggestionEvidence.teamId, teamId),
+          eq(agentSuggestionEvidence.suggestionId, item.suggestionId),
+          eq(rawEvents.teamId, teamId),
+          inArray(rawEvents.id, requiredIds),
+          eq(rawEvents.visibility, 'team'),
+          rawEventIsActive(),
+        ),
+      )
+      .for('share');
+    const source = sourceRows.find((entry) => entry.id === parsed.rawEventId);
+    const assertedAt = new Date(parsed.assertedAt);
+    if (
+      new Set(sourceRows.map((entry) => entry.id)).size !== requiredIds.length ||
+      !source ||
+      assertedAt > source.occurredAt
+    )
+      if (strict) throw new Error('Task field evidence is no longer available');
+      else return undefined;
+    return { rawEventId: parsed.rawEventId, assertedAt };
+  }
+
+  function getPlannedDateEvidence(
+    item: typeof agentSuggestionItems.$inferSelect,
+    value: string | null | undefined,
+    strict = true,
+  ) {
+    return getVerifiedTaskClaim(
+      item,
+      recordFromUnknown(item.metadata).planned_date_evidence,
+      value,
+      strict,
+    );
+  }
+
+  async function getTaskFieldEvidence(
+    item: typeof agentSuggestionItems.$inferSelect,
+    proposed: Pick<z.infer<typeof objectUpdatePayload>, MaintainedRecordField>,
+    strict = true,
+  ): Promise<NonNullable<CreateObjectInput['taskFieldEvidence']>> {
+    const evidence = recordFromUnknown(recordFromUnknown(item.metadata).task_field_evidence);
+    const verified: NonNullable<CreateObjectInput['taskFieldEvidence']> = {};
+    for (const field of MAINTAINED_RECORD_FIELDS) {
+      const claim = await getVerifiedTaskClaim(item, evidence[field], proposed[field], strict);
+      if (claim) verified[field] = claim;
+    }
+    return verified;
+  }
+
+  async function undoAutomaticTaskUpdate(itemId: string): Promise<boolean> {
+    await ensureMember();
+    if (!UUID_RE.test(itemId) || userId === NIL_UUID) return false;
+    const entries = await db
+      .select({
+        changeId: objectChanges.id,
+        entityId: objectChanges.entityId,
+        field: objectChanges.field,
+        previousValue: objectChanges.previousValue,
+      })
+      .from(agentSuggestionItems)
+      .innerJoin(agentSuggestions, eq(agentSuggestions.id, agentSuggestionItems.suggestionId))
+      .innerJoin(
+        objectChanges,
+        and(
+          eq(objectChanges.approvalItemId, agentSuggestionItems.id),
+          eq(objectChanges.teamId, teamId),
+          eq(objectChanges.entityId, agentSuggestionItems.resultId),
+        ),
+      )
+      .where(
+        and(
+          eq(agentSuggestionItems.teamId, teamId),
+          eq(agentSuggestionItems.id, itemId),
+          suggestionVisibilityPredicate(teamId, userId),
+          eq(agentSuggestionItems.status, 'accepted'),
+          eq(objectChanges.status, 'applied'),
+          sql`${agentSuggestionItems.metadata} ->> 'approval_decision' = 'automatic'`,
+        ),
+      )
+      .limit(6);
+    const entry = entries[0];
+    if (!entry || entries.length > 5 || entries.some((row) => row.entityId !== entry.entityId))
+      return false;
+    const patch: ObjectPatch = {};
+    const undoTaskFieldChanges: NonNullable<
+      Parameters<typeof objects.updateObject>[3]
+    >['undoTaskFieldChanges'] = {};
+    for (const row of entries) {
+      switch (row.field) {
+        case 'canonicalName':
+          patch.canonicalName = z.string().min(1).parse(row.previousValue);
+          undoTaskFieldChanges.canonicalName = row.changeId;
+          break;
+        case 'plannedDate':
+          patch.plannedDate = z.iso.date().nullable().parse(row.previousValue);
+          undoTaskFieldChanges.plannedDate = row.changeId;
+          break;
+        case 'assigneeUserId':
+          patch.assigneeUserId = uuid.nullable().parse(row.previousValue);
+          undoTaskFieldChanges.assigneeUserId = row.changeId;
+          break;
+        case 'dueAt': {
+          const previous = z.iso.datetime().nullable().parse(row.previousValue);
+          patch.dueAt = previous === null ? null : new Date(previous);
+          undoTaskFieldChanges.dueAt = row.changeId;
+          break;
+        }
+        case 'status':
+          patch.status = z.string().parse(row.previousValue);
+          undoTaskFieldChanges.status = row.changeId;
+          break;
+        default:
+          return false;
+      }
+    }
+    const postCommitEffects: (() => void | Promise<void>)[] = [];
+    await db.transaction(async (tx) => {
+      await objects.updateObject(
+        entry.entityId,
+        patch,
+        { kind: 'user', userId },
+        { requireActive: true, undoTaskFieldChanges, transactionClient: tx, postCommitEffects },
+      );
+      await tx
+        .update(agentSuggestionItems)
+        .set({
+          metadata: sql`${agentSuggestionItems.metadata} || '{"task_update_undo_available":false,"task_update_undone":true}'::jsonb`,
+        })
+        .where(and(eq(agentSuggestionItems.teamId, teamId), eq(agentSuggestionItems.id, itemId)));
+    });
+    for (const effect of postCommitEffects) await effect();
+    return true;
+  }
+
+  async function getRecordMaintenancePolicy() {
+    await ensureMember();
+    const [workspace] = await db
+      .select({ policy: teams.recordMaintenance })
+      .from(teams)
+      .where(eq(teams.id, teamId))
+      .limit(1);
+    if (!workspace) throw new Error('Workspace not found');
+    return workspace.policy;
+  }
+
+  async function setRecordMaintenancePolicy(input: {
+    reviewManualValues: boolean;
+    approveRemovals: boolean;
+    approveMerges: boolean;
+  }) {
+    if ((await ensureMember('admin')) === 'member') throw new Error('Admin access is required');
+    const policy = {
+      ...z
+        .object({
+          reviewManualValues: z.boolean(),
+          approveRemovals: z.boolean(),
+          approveMerges: z.boolean(),
+        })
+        .parse(input),
+      revision: randomUUID(),
+    };
+    await db.update(teams).set({ recordMaintenance: policy }).where(eq(teams.id, teamId));
+    return policy;
+  }
+
+  async function uniqueActiveObjectByName(name: string) {
+    await ensureMember();
+    const rows = await db
+      .select({ id: entities.id, name: entities.canonicalName, type: entities.type })
+      .from(entities)
+      .where(
+        and(
+          eq(entities.teamId, teamId),
+          isNull(entities.archivedAt),
+          isNull(entities.mergedIntoId),
+          sql`lower(${entities.canonicalName}) = lower(${name.trim()})`,
+        ),
+      )
+      .limit(2);
+    return rows.length === 1 ? (rows[0] ?? null) : null;
+  }
+
+  function exactMergeTrackerKey(row: typeof entities.$inferSelect) {
+    const metadata = recordFromUnknown(row.metadata);
+    const candidate = metadata.url ?? metadata.external_url;
+    if (typeof candidate !== 'string') return null;
+    try {
+      const url = new URL(candidate);
+      if (url.protocol !== 'https:' || url.port || url.username || url.password) return null;
+      if (
+        url.hostname === 'github.com' &&
+        (!metadata.integration_provider || metadata.integration_provider === 'github')
+      ) {
+        const item = /^\/([\w.-]+)\/([\w.-]+)\/(issues|pull)\/([1-9]\d*)\/?$/i.exec(url.pathname);
+        return item ? `github:${item.slice(1).join('/').toLowerCase()}` : null;
+      }
+      if (
+        url.hostname === 'linear.app' &&
+        (!metadata.integration_provider || metadata.integration_provider === 'linear')
+      ) {
+        const item = /^\/([\w-]+)\/issue\/([a-z][a-z\d]+-[1-9]\d*)(?:\/[\w-]+)?\/?$/i.exec(
+          url.pathname,
+        );
+        return item ? `linear:${item.slice(1).join('/').toLowerCase()}` : null;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  async function acceptedRelationshipEndpoint(suggestionId: string, id?: string, ref?: string) {
+    if (id) return id;
+    const localRef = normalizedLocalRef(ref);
+    if (!localRef) return undefined;
+    const siblings = await db
+      .select({ id: agentSuggestionItems.resultId })
+      .from(agentSuggestionItems)
+      .where(
+        and(
+          eq(agentSuggestionItems.teamId, teamId),
+          eq(agentSuggestionItems.suggestionId, suggestionId),
+          eq(agentSuggestionItems.operation, 'create'),
+          eq(agentSuggestionItems.status, 'accepted'),
+          isNotNull(agentSuggestionItems.resolvedAt),
+          isNotNull(agentSuggestionItems.resultId),
+          inArray(agentSuggestionItems.targetKind, ['object', 'task']),
+          sql`lower(${agentSuggestionItems.proposedPayload}->>'localRef') = ${localRef}`,
+        ),
+      )
+      .limit(2);
+    return siblings.length === 1 ? siblings[0]?.id : undefined;
+  }
+
+  async function approvedRelationship(
+    item: typeof agentSuggestionItems.$inferSelect,
+    payload: Record<string, unknown>,
+  ): Promise<AutomaticApproval['relationship']> {
+    const proof = groundedRelationshipSchema.safeParse(
+      recordFromUnknown(item.metadata).relationship_evidence,
+    );
+    const parsed = objectRelationshipPayload.safeParse(payload);
+    if (
+      !proof.success ||
+      !parsed.success ||
+      stableStringify(proof.data.payload) !== stableStringify(payload) ||
+      (parsed.data.kind !== 'related' && parsed.data.kind !== 'child')
+    )
+      return undefined;
+
+    const fromEntityId = await acceptedRelationshipEndpoint(
+      item.suggestionId,
+      parsed.data.fromEntityId,
+      parsed.data.fromRef,
+    );
+    const toEntityId = await acceptedRelationshipEndpoint(
+      item.suggestionId,
+      parsed.data.toEntityId,
+      parsed.data.toRef,
+    );
+    if (!fromEntityId || !toEntityId || fromEntityId === toEntityId) return undefined;
+    const endpoints = await lockRelationshipEntities([fromEntityId, toEntityId]);
+    const from = endpoints.find(({ id }) => id === fromEntityId);
+    const to = endpoints.find(({ id }) => id === toEntityId);
+    if (
+      !from ||
+      !to ||
+      from.name.toLowerCase() !== proof.data.fromName.toLowerCase() ||
+      to.name.toLowerCase() !== proof.data.toName.toLowerCase() ||
+      (await uniqueActiveObjectByName(from.name))?.id !== from.id ||
+      (await uniqueActiveObjectByName(to.name))?.id !== to.id
+    )
+      return undefined;
+
+    const replacesMembership =
+      (from.type === 'person' && to.type === 'company') ||
+      (from.type === 'company' && to.type === 'person') ||
+      (parsed.data.kind === 'child' && from.type === 'task' && to.type === 'project');
+    if (replacesMembership) {
+      // These setters replace an existing exclusive relationship. Leave replacements for review.
+      const member = from.type === 'company' ? to : from;
+      const destination = member === from ? to : from;
+      const prior = await db
+        .select({ id: entityRelationships.id })
+        .from(entityRelationships)
+        .innerJoin(
+          entities,
+          and(
+            eq(entities.teamId, teamId),
+            eq(entities.type, destination.type),
+            isNull(entities.mergedIntoId),
+            sql`${entities.id} = CASE WHEN ${entityRelationships.fromEntityId} = ${member.id}::uuid
+            THEN ${entityRelationships.toEntityId} ELSE ${entityRelationships.fromEntityId} END`,
+          ),
+        )
+        .where(
+          and(
+            eq(entityRelationships.teamId, teamId),
+            eq(entityRelationships.kind, parsed.data.kind),
+            or(
+              eq(entityRelationships.fromEntityId, member.id),
+              eq(entityRelationships.toEntityId, member.id),
+            ),
+            ne(entities.id, destination.id),
+          ),
+        )
+        .limit(1);
+      if (prior.length) return undefined;
+    }
+    return { fromEntityId, toEntityId, kind: parsed.data.kind };
+  }
+
+  async function automaticApprovalRevision(
+    item: typeof agentSuggestionItems.$inferSelect,
+    suggestion: typeof agentSuggestions.$inferSelect,
+  ): Promise<AutomaticApproval | null> {
+    const metadata = recordFromUnknown(suggestion.metadata);
+    const native =
+      metadata.kind === 'github_task_proposal' &&
+      item.targetKind === 'task' &&
+      item.operation === 'update' &&
+      item.targetId !== null;
+    const nativeCreate =
+      metadata.kind === 'github_completed_task' &&
+      suggestion.dedupeKey ===
+        suggestionDedupeKey({
+          kind: 'github_completed_task',
+          externalId: metadata.github_external_id,
+        }) &&
+      suggestion.confidence === 'high' &&
+      item.targetKind === 'task' &&
+      item.operation === 'create' &&
+      item.targetId === null;
+    const relationship = item.targetKind === 'object_relationship' && item.operation === 'create';
+    const merge = item.targetKind === 'object_merge' && item.operation === 'merge';
+    const auditedConversation = String(metadata.suggestion_model_version).includes(
+      '-communication-completeness-v',
+    );
+    if (
+      suggestion.source !== 'background' ||
+      suggestion.visibility !== 'team' ||
+      suggestion.confidence === 'low' ||
+      Object.hasOwn(metadata, 'unverified_grounding') ||
+      Object.hasOwn(recordFromUnknown(item.metadata), 'proposal_edited_by_user_id') ||
+      (merge
+        ? metadata.cleanup_kind !== 'merge' && !auditedConversation
+        : !native &&
+          !nativeCreate &&
+          (!auditedConversation ||
+            (!relationship && item.targetKind !== 'task' && item.targetKind !== 'object')))
+    )
+      return null;
+    const [workspace] = await db
+      .select({ policy: teams.recordMaintenance })
+      .from(teams)
+      .where(eq(teams.id, teamId))
+      .limit(1)
+      .for('share');
+    if (!workspace) return null;
+
+    const payload = recordFromUnknown(item.proposedPayload);
+    if (
+      item.operation === 'create' &&
+      payload.createProjectName !== undefined &&
+      (item.targetKind !== 'task' ||
+        payload.parentObjectId !== undefined ||
+        typeof payload.createProjectName !== 'string' ||
+        !(await acceptedProjectSibling(item.suggestionId, payload.createProjectName)))
+    )
+      return null;
+    const resolvedRelationship = relationship
+      ? await approvedRelationship(item, payload)
+      : undefined;
+    if (relationship && !resolvedRelationship) return null;
+    await lockAcceptanceMutationTarget(item);
+    const sources = await db
+      .select({
+        id: rawEvents.id,
+        source: rawEvents.source,
+        visibility: rawEvents.visibility,
+        metadata: rawEvents.sourceMetadata,
+        authorUserId: rawEvents.authorUserId,
+        occurredAt: rawEvents.occurredAt,
+        text: rawEvents.contentText,
+      })
+      .from(agentSuggestionEvidence)
+      .innerJoin(
+        rawEvents,
+        and(eq(rawEvents.id, agentSuggestionEvidence.rawEventId), eq(rawEvents.teamId, teamId)),
+      )
+      .where(
+        and(
+          eq(agentSuggestionEvidence.teamId, teamId),
+          eq(agentSuggestionEvidence.suggestionId, suggestion.id),
+          rawEventIsActive(),
+        ),
+      )
+      .orderBy(asc(rawEvents.id))
+      .for('update', { of: rawEvents });
+    const expectedEvidence = await db
+      .select({ id: agentSuggestionEvidence.id })
+      .from(agentSuggestionEvidence)
+      .where(
+        and(
+          eq(agentSuggestionEvidence.teamId, teamId),
+          eq(agentSuggestionEvidence.suggestionId, suggestion.id),
+        ),
+      );
+    if (
+      !sources.length ||
+      sources.length !== expectedEvidence.length ||
+      sources.some(
+        (source) =>
+          source.visibility !== 'team' ||
+          !(native || nativeCreate
+            ? source.source === 'integration'
+            : ['slack', 'telegram', 'email', 'meeting'].includes(source.source)) ||
+          recordFromUnknown(source.metadata).signal_class === 'pulse',
+      )
+    )
+      return null;
+    const requiredSources = itemEvidenceRawEventIds(item.metadata);
+    if (requiredSources.some((id) => !sources.some((source) => source.id === id))) return null;
+    if (!requiredSources.length) {
+      const siblings = await db
+        .select({ id: agentSuggestionItems.id })
+        .from(agentSuggestionItems)
+        .where(
+          and(
+            eq(agentSuggestionItems.teamId, teamId),
+            eq(agentSuggestionItems.suggestionId, suggestion.id),
+          ),
+        )
+        .limit(2);
+      if (siblings.length !== 1 || sources.length !== 1) return null;
+    }
+
+    const revision = workspace.policy.revision;
+    if (resolvedRelationship) {
+      const proof = groundedRelationshipSchema.parse(
+        recordFromUnknown(item.metadata).relationship_evidence,
+      );
+      if (proof.rawEventIds.some((id) => !requiredSources.includes(id))) return null;
+      const proofSources = sources.filter((source) => proof.rawEventIds.includes(source.id));
+      const assertedAt = new Date(
+        Math.min(...proofSources.map((source) => source.occurredAt.getTime())),
+      );
+      const { fromEntityId, toEntityId, kind } = resolvedRelationship;
+      const [laterRemoval] = await db
+        .select({ id: objectChanges.id })
+        .from(objectChanges)
+        .where(
+          and(
+            eq(objectChanges.teamId, teamId),
+            eq(objectChanges.status, 'applied'),
+            gt(objectChanges.changedAt, assertedAt),
+            or(
+              and(
+                eq(objectChanges.field, '__relationship_delete__'),
+                sql`${objectChanges.previousValue}->>'kind' = ${kind}`,
+                or(
+                  and(
+                    eq(objectChanges.entityId, fromEntityId),
+                    sql`COALESCE(${objectChanges.previousValue}->>'to', ${objectChanges.previousValue}->>'from') = ${toEntityId}`,
+                  ),
+                  and(
+                    eq(objectChanges.entityId, toEntityId),
+                    sql`COALESCE(${objectChanges.previousValue}->>'to', ${objectChanges.previousValue}->>'from') = ${fromEntityId}`,
+                  ),
+                ),
+              ),
+              and(
+                inArray(objectChanges.entityId, [fromEntityId, toEntityId]),
+                inArray(objectChanges.field, ['primaryProjectId', 'primaryCompanyId']),
+                sql`COALESCE(${objectChanges.newValue}, 'null'::jsonb) = 'null'::jsonb`,
+              ),
+            ),
+          ),
+        )
+        .limit(1);
+      if (laterRemoval) return null;
+      return { revision, relationship: resolvedRelationship };
+    }
+    if (nativeCreate) {
+      const [source] = sources;
+      if (!source || sources.length !== 1 || !requiredSources.includes(source.id)) return null;
+      if (
+        !(await verifyCompletedGithubTaskCreate(
+          db,
+          teamId,
+          { objects: deps.systemObjects() },
+          source,
+          payload,
+          metadata.github_external_id,
+        ))
+      )
+        return null;
+      return { revision, nativeStatus: { rawEventId: source.id, assertedAt: source.occurredAt } };
+    }
+    if (native) {
+      const cited = sources.filter((source) => requiredSources.includes(source.id));
+      const source = cited.length === 1 ? cited[0] : undefined;
+      if (
+        !source ||
+        !item.targetId ||
+        !(await verifyNativeTrackerCompletion(db, teamId, item.targetId, source, payload))
+      )
+        return null;
+      const [task] = await db
+        .select({ status: entities.status, revisions: entities.recordFieldRevisions })
+        .from(entities)
+        .where(and(eq(entities.teamId, teamId), eq(entities.id, item.targetId)))
+        .limit(1);
+      if (!task) return null;
+      const { status: latest } = await readRecordFieldProvenance(
+        db,
+        teamId,
+        item.targetId,
+        task.revisions,
+      );
+      if (
+        latest?.rawEventId === source.id ||
+        (latest?.assertedAt && Date.parse(latest.assertedAt) >= source.occurredAt.getTime())
+      )
+        return null;
+      if (
+        workspace.policy.reviewManualValues &&
+        latest?.rawEventId === null &&
+        task.status !== payload.status
+      )
+        return null;
+      return { revision, nativeStatus: { rawEventId: source.id, assertedAt: source.occurredAt } };
+    }
+
+    async function hasActiveSlackAuthor(since: Date, matches: (text: string) => boolean) {
+      const authors = sources.flatMap((source) =>
+        source.source === 'slack' &&
+        source.authorUserId &&
+        source.occurredAt >= since &&
+        source.text &&
+        matches(source.text)
+          ? [source.authorUserId]
+          : [],
+      );
+      if (authors.length === 0) return false;
+      const [author] = await db
+        .select({ id: teamMembers.userId })
+        .from(teamMembers)
+        .innerJoin(users, and(eq(users.id, teamMembers.userId), isNull(users.suspendedAt)))
+        .where(
+          and(
+            eq(teamMembers.teamId, teamId),
+            isNull(teamMembers.removedAt),
+            inArray(teamMembers.userId, authors),
+          ),
+        )
+        .limit(1)
+        .for('share');
+      return Boolean(author);
+    }
+    if (merge) {
+      if (!workspace.policy.approveMerges || suggestion.confidence !== 'high') return null;
+      const payload = objectMergePayload.safeParse(item.proposedPayload);
+      if (
+        !payload.success ||
+        new Set(payload.data.objectIds).size !== 2 ||
+        !payload.data.objectIds.includes(payload.data.survivorId) ||
+        item.targetId !== payload.data.survivorId
+      )
+        return null;
+      const candidates = await db
+        .select()
+        .from(entities)
+        .where(
+          and(
+            eq(entities.teamId, teamId),
+            inArray(entities.id, payload.data.objectIds),
+            isNull(entities.mergedIntoId),
+            isNull(entities.archivedAt),
+          ),
+        )
+        .orderBy(asc(entities.id))
+        .for('update');
+      const [left, right] = candidates;
+      if (!left || left.type !== right?.type || ['task', 'follow_up'].includes(left.type))
+        return null;
+      if (identityMatchReason(left, right) !== 'provider_identity') {
+        const key = exactMergeTrackerKey(left);
+        const leftMetadata = recordFromUnknown(left.metadata);
+        const rightMetadata = recordFromUnknown(right.metadata);
+        if (
+          !key ||
+          key !== exactMergeTrackerKey(right) ||
+          (!leftMetadata.integration_external_id && !rightMetadata.integration_external_id) ||
+          (leftMetadata.integration_external_id && rightMetadata.integration_external_id) ||
+          identitiesConflict(left, right)
+        )
+          return null;
+      }
+      const survivor = left.id === payload.data.survivorId ? left : right;
+      const duplicate = survivor.id === left.id ? right : left;
+      if (
+        (await uniqueActiveObjectByName(survivor.canonicalName))?.id !== survivor.id ||
+        (await uniqueActiveObjectByName(duplicate.canonicalName))?.id !== duplicate.id
+      )
+        return null;
+      const instruction =
+        `merge ${duplicate.canonicalName} into ${survivor.canonicalName}`.toLowerCase();
+      const since = new Date(Math.max(left.updatedAt.getTime(), right.updatedAt.getTime()));
+      if (
+        !(await hasActiveSlackAuthor(since, (text) => {
+          const command = text.trim().replace(/[.!]$/, '').toLowerCase();
+          return command === instruction || command === `please ${instruction}`;
+        }))
+      )
+        return null;
+      return { revision };
+    }
+    if (item.operation === 'create') {
+      const type = item.targetKind === 'task' ? 'task' : payload.type;
+      if (typeof type !== 'string' || !maintainedRecordFields(type).length) return null;
+      if (payload.metadata !== undefined) return null;
+      const proposed = objectCreatePayload.safeParse(payload);
+      if (!proposed.success) return null;
+      const allowed = [
+        'type',
+        'canonicalName',
+        'localRef',
+        'aliases',
+        ...maintainedRecordFields(type),
+      ];
+      if (type === 'task') {
+        if (
+          proposed.data.taskCategoryMode === 'manual' ||
+          (typeof proposed.data.ownerUserId === 'string' && requiredSources.length === 0) ||
+          (proposed.data.parentObjectId &&
+            (await objectTypeForTarget(proposed.data.parentObjectId)) !== 'project')
+        )
+          return null;
+        allowed.push(
+          'plannedDate',
+          'parentObjectId',
+          'projectName',
+          'createProjectName',
+          'taskCategory',
+          'taskCategoryConfidence',
+          'taskCategoryModel',
+          'taskCategoryMode',
+          'taskCategoryInputHash',
+          'taskCategoryTaxonomyVersion',
+          'ownerUserId',
+          'priority',
+        );
+        const date = proposed.data.plannedDate;
+        if (date !== undefined && !(await getPlannedDateEvidence(item, date, false))) return null;
+      }
+      if (Object.keys(payload).some((field) => !allowed.includes(field))) return null;
+      const defaultStatus =
+        type === 'task' || type === 'follow_up' ? 'todo' : type === 'project' ? 'planning' : 'open';
+      const claims = await getTaskFieldEvidence(item, proposed.data, false);
+      if (
+        type === 'task' &&
+        typeof proposed.data.priority === 'number' &&
+        !(proposed.data.priority === 2 && proposed.data.dueAt && claims.dueAt)
+      )
+        return null;
+      if (
+        MAINTAINED_RECORD_FIELDS.some(
+          (field) =>
+            field !== 'canonicalName' &&
+            proposed.data[field] !== undefined &&
+            !(field === 'status' && proposed.data.status === defaultStatus) &&
+            !claims[field],
+        )
+      )
+        return null;
+    } else if (item.operation === 'update') {
+      const fields = Object.keys(payload);
+      if (
+        !item.targetId ||
+        !fields.length ||
+        fields.some((field) => !['plannedDate', ...MAINTAINED_RECORD_FIELDS].includes(field))
+      )
+        return null;
+      const parsed = objectUpdatePayload.safeParse(payload);
+      if (!parsed.success) return null;
+      const date = parsed.data.plannedDate;
+      if (date !== undefined && !(await getPlannedDateEvidence(item, date, false))) return null;
+      const claims = await getTaskFieldEvidence(item, parsed.data, false);
+      const [target] = await db
+        .select({
+          type: entities.type,
+          plannedDate: entities.plannedDate,
+          revisionAt: entities.plannedDateRevisionAt,
+          evidenceId: entities.plannedDateEvidenceId,
+          revisions: entities.recordFieldRevisions,
+          canonicalName: entities.canonicalName,
+          assigneeUserId: entities.assigneeUserId,
+          dueAt: entities.dueAt,
+          status: entities.status,
+          stage: entities.stage,
+        })
+        .from(entities)
+        .where(
+          and(
+            eq(entities.teamId, teamId),
+            eq(entities.id, item.targetId),
+            isNull(entities.archivedAt),
+            isNull(entities.mergedIntoId),
+          ),
+        )
+        .limit(1)
+        .for('update');
+      if (!target) return null;
+      if (
+        MAINTAINED_RECORD_FIELDS.some(
+          (field) =>
+            fields.includes(field) &&
+            !claims[field] &&
+            !(field === 'canonicalName' && parsed.data.canonicalName === target.canonicalName),
+        )
+      )
+        return null;
+      if (
+        payload.status === 'cancelled' &&
+        sources.some(
+          (source) => source.text && explicitArchiveInstruction(source.text, target.canonicalName),
+        )
+      )
+        return null;
+      const supported = maintainedRecordFields(target.type);
+      if (
+        fields.some(
+          (field) =>
+            !supported.some((entry) => entry === field) &&
+            !(field === 'plannedDate' && target.type === 'task'),
+        )
+      )
+        return null;
+      if (workspace.policy.reviewManualValues) {
+        if (
+          date !== undefined &&
+          date !== target.plannedDate &&
+          target.revisionAt &&
+          !target.evidenceId
+        )
+          return null;
+        const revisions = await readRecordFieldProvenance(
+          db,
+          teamId,
+          item.targetId,
+          target.revisions,
+        );
+        if (
+          MAINTAINED_RECORD_FIELDS.some((field) => {
+            const current = target[field];
+            const value = current instanceof Date ? current.toISOString() : current;
+            return (
+              claims[field] && revisions[field]?.rawEventId === null && parsed.data[field] !== value
+            );
+          })
+        )
+          return null;
+      }
+    } else if (item.operation === 'archive_or_cancel') {
+      if (
+        !workspace.policy.approveRemovals ||
+        suggestion.confidence !== 'high' ||
+        !item.targetId ||
+        Object.keys(payload).some((field) => field !== 'status')
+      )
+        return null;
+    } else {
+      return null;
+    }
+
+    if (item.operation === 'archive_or_cancel') {
+      const targetId = item.targetId;
+      if (!targetId) return null;
+      const [target] = await db
+        .select({ name: entities.canonicalName, updatedAt: entities.updatedAt })
+        .from(entities)
+        .where(
+          and(
+            eq(entities.teamId, teamId),
+            eq(entities.id, targetId),
+            isNull(entities.mergedIntoId),
+            isNull(entities.archivedAt),
+          ),
+        )
+        .limit(1)
+        .for('update');
+      if (!target) return null;
+      if (
+        !(await hasActiveSlackAuthor(target.updatedAt, (text) =>
+          explicitArchiveInstruction(text, target.name),
+        ))
+      )
+        return null;
+      if (
+        sources.some(
+          (source) =>
+            source.text &&
+            source.occurredAt >= target.updatedAt &&
+            explicitArchiveRetraction(source.text, target.name),
+        )
+      )
+        return null;
+      if ((await uniqueActiveObjectByName(target.name))?.id !== item.targetId) return null;
+    }
+    return { revision };
+  }
+
+  async function applyPendingRecordMaintenance(
+    itemIds?: readonly string[],
+    trackerExternalId?: string,
+  ): Promise<number> {
+    if (!deps.recordMaintenanceWorker || deps.acceptance.kind !== 'root')
+      throw new Error('Record maintenance requires the scoped worker capability');
+    await ensureMember();
+    if (itemIds?.length === 0) return 0;
+    let count = 0;
+    const dependentTaskIds: string[] = [];
+    const relationshipIds: string[] = [];
+    async function apply(id: string) {
+      try {
+        if ((await acceptSuggestionItemWithOutcome(id)) === 'accepted') count++;
+      } catch (error) {
+        if (!(error instanceof ExpectedSuggestionApplyFailure)) throw error;
+      }
+    }
+    let cursor: string | undefined;
+    for (;;) {
+      const pending = await db
+        .select({
+          id: agentSuggestionItems.id,
+          targetKind: agentSuggestionItems.targetKind,
+          dependsOnProject: sql<boolean>`${agentSuggestionItems.operation} = 'create' AND ${agentSuggestionItems.proposedPayload} ? 'createProjectName'`,
+        })
+        .from(agentSuggestionItems)
+        .innerJoin(agentSuggestions, eq(agentSuggestions.id, agentSuggestionItems.suggestionId))
+        .where(
+          and(
+            eq(agentSuggestionItems.teamId, teamId),
+            eq(agentSuggestions.teamId, teamId),
+            eq(agentSuggestions.visibility, 'team'),
+            ne(agentSuggestions.confidence, 'low'),
+            // Proposals with claims the verifier could not substantiate wait for a person.
+            sql`NOT (${agentSuggestions.metadata} ? 'unverified_grounding')`,
+            ...(cursor ? [gt(agentSuggestionItems.id, cursor)] : []),
+            ...(itemIds ? [inArray(agentSuggestionItems.id, itemIds)] : []),
+            eq(agentSuggestions.source, 'background'),
+            eq(agentSuggestionItems.status, 'pending'),
+            isNull(agentSuggestionItems.resolvedAt),
+            inArray(agentSuggestionItems.targetKind, [
+              'task',
+              'object',
+              'object_merge',
+              'object_relationship',
+            ]),
+            inArray(agentSuggestionItems.operation, [
+              'create',
+              'update',
+              'archive_or_cancel',
+              'merge',
+            ]),
+            or(
+              sql`${agentSuggestions.metadata} ->> 'suggestion_model_version' LIKE '%-communication-completeness-v%'`,
+              sql`${agentSuggestions.metadata} ->> 'cleanup_kind' = 'merge'`,
+              sql`${agentSuggestions.metadata} ->> 'kind' IN ('github_task_proposal', 'github_completed_task')`,
+            ),
+            trackerExternalId
+              ? sql`${agentSuggestions.metadata} ->> 'github_external_id' = ${trackerExternalId}`
+              : undefined,
+          ),
+        )
+        .orderBy(asc(agentSuggestionItems.id))
+        .limit(30);
+      if (pending.length === 0) break;
+      cursor = pending.at(-1)?.id;
+      for (const item of pending) {
+        if (item.targetKind === 'object_relationship') relationshipIds.push(item.id);
+        else if (item.dependsOnProject) dependentTaskIds.push(item.id);
+        else await apply(item.id);
+      }
+    }
+    for (const id of dependentTaskIds) await apply(id);
+    for (const id of relationshipIds) await apply(id);
+    return count;
   }
 
   async function acceptSuggestionItemWithOutcome(
@@ -5953,7 +7406,12 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     await ensureMember();
     await recoverInterruptedTaskCreateAcceptances();
     const rows = await db
-      .select({ item: agentSuggestionItems, suggestion: agentSuggestions })
+      .select({
+        item: agentSuggestionItems,
+        suggestion: agentSuggestions,
+        // Rows written by PostgreSQL can have sub-millisecond precision.
+        updatedAtVersion: sql<string>`${agentSuggestionItems.updatedAt}::text`,
+      })
       .from(agentSuggestionItems)
       .innerJoin(agentSuggestions, eq(agentSuggestions.id, agentSuggestionItems.suggestionId))
       .where(
@@ -5970,6 +7428,13 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       typeof recordFromUnknown(row.suggestion.metadata).evidence_pack_fingerprint === 'string';
     const requiresTransactionalAcceptance =
       isPackBacked ||
+      deps.recordMaintenanceWorker === true ||
+      itemEvidenceRawEventIds(row.item.metadata).length > 0 ||
+      Object.hasOwn(recordFromUnknown(row.item.metadata), 'planned_date_evidence') ||
+      Object.hasOwn(recordFromUnknown(row.item.metadata), 'task_field_evidence') ||
+      (row.item.operation === 'update' &&
+        (row.item.targetKind === 'task' || row.item.targetKind === 'object') &&
+        recordFromUnknown(row.item.proposedPayload).parentObjectId !== undefined) ||
       typeof recordFromUnknown(row.suggestion.metadata).document_version_id === 'string' ||
       row.item.targetKind === 'board_membership';
     if (requiresTransactionalAcceptance && deps.acceptance.kind === 'root') {
@@ -5989,6 +7454,12 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         throw error.applyError;
       }
     }
+    const automatic = deps.recordMaintenanceWorker
+      ? await automaticApprovalRevision(row.item, row.suggestion)
+      : null;
+    const automaticRevision = automatic?.revision ?? null;
+    if (deps.recordMaintenanceWorker && automaticRevision === null) return null;
+    const resolutionActor = automaticRevision === null ? userId : null;
     const staleReason = await staleActionableItemReason(row.item);
     if (staleReason) {
       const superseded = await supersedeItem(itemId, null, staleReason);
@@ -6008,8 +7479,10 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       .set({
         status: 'accepted',
         resolvedAt: acceptanceStartedAt,
-        resolvedByUserId: userId,
+        resolvedByUserId: resolutionActor,
         metadata: sql`${agentSuggestionItems.metadata} || ${JSON.stringify({
+          approval_decision: automaticRevision === null ? 'human' : 'automatic',
+          ...(automaticRevision !== null ? { approval_policy_revision: automaticRevision } : {}),
           [ACCEPTANCE_ATTEMPT_METADATA_KEY]: acceptanceAttemptId,
           [ACCEPTANCE_STARTED_AT_METADATA_KEY]: acceptanceStartedAt.toISOString(),
         })}::jsonb`,
@@ -6021,6 +7494,9 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
           eq(agentSuggestionItems.id, itemId),
           isNull(agentSuggestionItems.resolvedAt),
           inArray(agentSuggestionItems.status, ['pending', 'failed']),
+          ...(deps.acceptance.kind === 'transaction'
+            ? [sql`${agentSuggestionItems.updatedAt}::text = ${row.updatedAtVersion}`]
+            : []),
         ),
       )
       .returning();
@@ -6029,13 +7505,13 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     const stopHeartbeat = startAcceptanceHeartbeat(itemId, acceptanceAttemptId);
     try {
       await deps.beforeApplyItem?.(itemId);
-      resultId = await applyItem(claimed);
+      resultId = await applyItem(claimed, automatic);
     } catch (err) {
       const failureReason = suggestionApplyFailureReason(err);
       if (deps.acceptance.kind === 'transaction') {
         throw new TransactionalSuggestionApplyFailure(
           claimed,
-          row.item.updatedAt,
+          row.updatedAtVersion,
           failureReason,
           err,
         );
@@ -6060,7 +7536,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         return true;
       });
       if (!recordedFailure) return null;
-      await refreshBundleStatus(row.suggestion.id, userId);
+      await refreshBundleStatus(row.suggestion.id, resolutionActor);
       const staleReason = await staleActionableItemReason({ ...claimed, status: 'failed' });
       if (staleReason && (await supersedeItem(itemId, null, staleReason))) {
         await reconcileStaleActionableItemsBestEffort({
@@ -6082,12 +7558,24 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     } finally {
       stopHeartbeat();
     }
+    const taskUpdateUndoAvailable =
+      automaticRevision !== null &&
+      row.item.operation === 'update' &&
+      Boolean(
+        (
+          await db
+            .select({ id: objectChanges.id })
+            .from(objectChanges)
+            .where(and(eq(objectChanges.teamId, teamId), eq(objectChanges.approvalItemId, itemId)))
+            .limit(1)
+        )[0],
+      );
     const finalized = await db.transaction(async (tx) => {
       const [updated] = await tx
         .update(agentSuggestionItems)
         .set({
           resultId,
-          metadata: sql`${agentSuggestionItems.metadata} - ${ACCEPTANCE_ATTEMPT_METADATA_KEY} - ${ACCEPTANCE_STARTED_AT_METADATA_KEY}`,
+          metadata: sql`(${agentSuggestionItems.metadata} - ${ACCEPTANCE_ATTEMPT_METADATA_KEY} - ${ACCEPTANCE_STARTED_AT_METADATA_KEY}) || ${JSON.stringify(taskUpdateUndoAvailable ? { task_update_undo_available: true } : {})}::jsonb`,
           updatedAt: new Date(),
           failureReason: null,
         })
@@ -6110,7 +7598,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       }
       return null;
     }
-    await refreshBundleStatus(row.suggestion.id, userId);
+    await refreshBundleStatus(row.suggestion.id, resolutionActor);
     await reconcileAcceptedItemBestEffort({ ...claimed, resultId });
     await reconcileStaleActionableItemsBestEffort({
       suggestionItemId: itemId,
@@ -6127,6 +7615,11 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
   async function recordRolledBackApplyFailure(
     failure: TransactionalSuggestionApplyFailure,
   ): Promise<'failed' | 'superseded' | 'lost_race'> {
+    const attempted = recordFromUnknown(failure.claimedItem.metadata);
+    const decision = {
+      approval_decision: attempted.approval_decision,
+      approval_policy_revision: attempted.approval_policy_revision,
+    };
     const failed = await db.transaction(async (tx) => {
       const [updated] = await tx
         .update(agentSuggestionItems)
@@ -6135,7 +7628,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
           failureReason: failure.failureReason,
           resolvedAt: null,
           resolvedByUserId: null,
-          metadata: sql`${agentSuggestionItems.metadata} - ${ACCEPTANCE_ATTEMPT_METADATA_KEY} - ${ACCEPTANCE_STARTED_AT_METADATA_KEY}`,
+          metadata: sql`(${agentSuggestionItems.metadata} - ${ACCEPTANCE_ATTEMPT_METADATA_KEY} - ${ACCEPTANCE_STARTED_AT_METADATA_KEY}) || ${JSON.stringify(decision)}::jsonb`,
           updatedAt: new Date(),
         })
         .where(
@@ -6144,7 +7637,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
             eq(agentSuggestionItems.teamId, teamId),
             isNull(agentSuggestionItems.resolvedAt),
             inArray(agentSuggestionItems.status, ['pending', 'failed']),
-            eq(agentSuggestionItems.updatedAt, failure.preClaimUpdatedAt),
+            sql`${agentSuggestionItems.updatedAt}::text = ${failure.preClaimUpdatedAt}`,
           ),
         )
         .returning();
@@ -6155,7 +7648,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       return updated;
     });
     if (!failed) return 'lost_race';
-    await refreshBundleStatus(failed.suggestionId, userId);
+    await refreshBundleStatus(failed.suggestionId, deps.recordMaintenanceWorker ? null : userId);
     const staleReason = await staleActionableItemReason(failed);
     if (staleReason && (await supersedeItem(failed.id, null, staleReason))) {
       await reconcileStaleActionableItemsBestEffort({
@@ -6345,6 +7838,8 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       limit?: number;
       cursor?: string | null;
       itemIds?: string[];
+      projectId?: string | undefined;
+      decisionOnly?: boolean | undefined;
     } = {},
   ): Promise<SuggestionBundle[]> {
     await ensureMember();
@@ -6352,6 +7847,66 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     const status = opts.status ?? 'pending';
     const conditions = [suggestionVisibilityPredicate(teamId, userId)];
     if (opts.itemIds) conditions.push(captureItemsPredicate(opts.itemIds));
+    const filteredItem =
+      opts.projectId || opts.decisionOnly
+        ? and(
+            eq(agentSuggestionItems.teamId, teamId),
+            status === 'pending'
+              ? eq(agentSuggestionItems.status, 'pending')
+              : status === 'failed'
+                ? eq(agentSuggestionItems.status, 'failed')
+                : status === 'resolved'
+                  ? sql`${agentSuggestionItems.status} NOT IN ('pending', 'failed')`
+                  : sql`${agentSuggestionItems.status} <> 'failed'`,
+            opts.boardId
+              ? sql`${agentSuggestionItems.proposedPayload}->>'boardId' = ${opts.boardId}`
+              : undefined,
+            opts.decisionOnly
+              ? sql`(
+            ${agentSuggestionItems.proposedPayload}->>'type' = 'decision'
+            OR ${agentSuggestionItems.proposedPayload}->>'objectType' = 'decision'
+            OR EXISTS (SELECT 1 FROM ${entities} WHERE ${entities.teamId} = ${teamId}
+              AND ${entities.id} = ${agentSuggestionItems.targetId} AND ${entities.type} = 'decision')
+          )`
+              : undefined,
+            opts.projectId
+              ? sql`(
+            ${agentSuggestionItems.targetId} = ${opts.projectId}::uuid
+            OR ${agentSuggestionItems.proposedPayload}->>'parentObjectId' = ${opts.projectId}
+            OR ${agentSuggestionItems.proposedPayload}->>'projectId' = ${opts.projectId}
+            OR EXISTS (
+              SELECT 1 FROM agent_suggestion_items AS sibling
+              WHERE sibling.team_id = ${teamId}::uuid AND sibling.suggestion_id = ${agentSuggestionItems.suggestionId}
+              AND sibling.target_kind = 'object_relationship'
+              AND sibling.status IN ('pending', 'accepted')
+              AND (
+                (sibling.proposed_payload->>'fromRef' = ${agentSuggestionItems.proposedPayload}->>'localRef'
+                  AND sibling.proposed_payload->>'toEntityId' = ${opts.projectId})
+                OR
+                (sibling.proposed_payload->>'toRef' = ${agentSuggestionItems.proposedPayload}->>'localRef'
+                  AND sibling.proposed_payload->>'fromEntityId' = ${opts.projectId})
+              )
+            )
+            OR ${agentSuggestionItems.proposedPayload}->>'primaryProjectId' = ${opts.projectId}
+            OR ${agentSuggestionItems.metadata}->>'project_id' = ${opts.projectId}
+            OR EXISTS (SELECT 1 FROM ${entityRelationships}
+              WHERE ${entityRelationships.teamId} = ${teamId}
+              AND ((${entityRelationships.fromEntityId} = ${agentSuggestionItems.targetId} AND ${entityRelationships.toEntityId} = ${opts.projectId}::uuid)
+                OR (${entityRelationships.toEntityId} = ${agentSuggestionItems.targetId} AND ${entityRelationships.fromEntityId} = ${opts.projectId}::uuid)))
+          )`
+              : undefined,
+          )
+        : undefined;
+    if (filteredItem) {
+      conditions.push(
+        exists(
+          db
+            .select({ id: agentSuggestionItems.id })
+            .from(agentSuggestionItems)
+            .where(and(eq(agentSuggestionItems.suggestionId, agentSuggestions.id), filteredItem)),
+        ),
+      );
+    }
     if (opts.boardId)
       conditions.push(
         exists(
@@ -6390,23 +7945,38 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     }
     const decoded = decodeCursor(opts.cursor);
     if (opts.cursor && !decoded) throw new Error('Invalid cursor');
+    // Cursors carry millisecond timestamps; bundles created in one statement differ only in
+    // microseconds, so order and compare at the cursor's precision.
+    const createdAtMs = sql`date_trunc('milliseconds', ${agentSuggestions.createdAt})`;
     const cursorSql = decoded
-      ? or(
-          lt(agentSuggestions.createdAt, new Date(decoded.at)),
-          and(
-            eq(agentSuggestions.createdAt, new Date(decoded.at)),
-            lt(agentSuggestions.id, decoded.id),
-          ),
-        )
+      ? sql`(${createdAtMs}, ${agentSuggestions.id}) < (${decoded.at}::timestamptz, ${decoded.id}::uuid)`
       : undefined;
     if (cursorSql) conditions.push(cursorSql);
     const rows = await db
       .select()
       .from(agentSuggestions)
       .where(and(...conditions))
-      .orderBy(desc(agentSuggestions.createdAt), desc(agentSuggestions.id))
+      .orderBy(desc(createdAtMs), desc(agentSuggestions.id))
       .limit(Math.min(Math.max(opts.limit ?? 100, 1), 200));
-    return hydrateBundles(rows);
+    const bundles = await hydrateBundles(rows);
+    if (!filteredItem || rows.length === 0) return bundles;
+    const matching = await db
+      .select({ id: agentSuggestionItems.id })
+      .from(agentSuggestionItems)
+      .where(
+        and(
+          filteredItem,
+          inArray(
+            agentSuggestionItems.suggestionId,
+            rows.map((row) => row.id),
+          ),
+        ),
+      );
+    const matches = new Set(matching.map((row) => row.id));
+    return bundles.map((bundle) => ({
+      ...bundle,
+      items: bundle.items.filter((item) => matches.has(item.id)),
+    }));
   }
 
   async function calendarResolutionHintForItem(
@@ -7612,6 +9182,24 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
 
           return { row: resolvedSuggestion, changed: false, supersededItems: [] };
         }
+        // A bundle held for unverified grounding is released only by a revision
+        // that carries a clean verdict and re-checked every pending item.
+        const groundingHoldLifted =
+          recordFromUnknown(suggestionValues.metadata).grounding_verified === true
+            ? sql`NOT EXISTS (
+                SELECT 1 FROM ${agentSuggestionItems}
+                WHERE ${agentSuggestionItems.suggestionId} = ${agentSuggestions.id}
+                  AND ${agentSuggestionItems.status} = 'pending'
+                  AND ${
+                    activeItems.length
+                      ? sql`${agentSuggestionItems.dedupeKey} NOT IN (${sql.join(
+                          activeItems.map((item) => sql`${item.dedupeKey}`),
+                          sql`, `,
+                        )})`
+                      : sql`TRUE`
+                  }
+              )`
+            : sql`FALSE`;
         const insertSuggestion = async (candidateDedupeKey: string) => {
           const [row] = await tx
             .insert(agentSuggestions)
@@ -7624,12 +9212,23 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
               set: {
                 title: input.title,
                 summary: input.summary ?? null,
-                reason: input.reason ?? null,
-                confidence: input.confidence ?? 'medium',
+                // While a hold remains, a revision without its own grounding
+                // note keeps the note that tells the reviewer what was left out.
+                reason: Object.hasOwn(
+                  recordFromUnknown(suggestionValues.metadata),
+                  'unverified_grounding',
+                )
+                  ? (input.reason ?? null)
+                  : sql`CASE WHEN ${agentSuggestions.metadata} ? 'unverified_grounding' AND NOT ${groundingHoldLifted} THEN ${agentSuggestions.reason} ELSE ${input.reason ?? null}::text END`,
+                // A retained hold also keeps confidence low, so consumers that
+                // predate the marker cannot auto-apply the bundle either.
+                confidence: sql`CASE WHEN ${agentSuggestions.metadata} ? 'unverified_grounding' AND NOT ${groundingHoldLifted} THEN 'low' ELSE ${input.confidence ?? 'medium'} END`,
                 visibility: suggestionValues.visibility,
                 visibilityOwnerUserId: suggestionValues.visibilityOwnerUserId,
                 visibilityUserIds: suggestionValues.visibilityUserIds,
-                metadata: sql`${agentSuggestions.metadata} || ${JSON.stringify(suggestionValues.metadata)}::jsonb`,
+                // Only an explicit clean grounding verdict that re-checked every
+                // pending item lifts an earlier hold; see groundingHoldLifted.
+                metadata: sql`(CASE WHEN ${groundingHoldLifted} THEN ${agentSuggestions.metadata} - 'unverified_grounding' ELSE ${agentSuggestions.metadata} END - 'grounding_verified') || ${JSON.stringify(suggestionValues.metadata)}::jsonb`,
                 updatedAt: new Date(),
               },
               setWhere: sql`${agentSuggestions.status} NOT IN ('accepted', 'rejected', 'superseded')`,
@@ -7736,6 +9335,15 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
                           ),
                         ),
                       }
+                    : {}),
+                  ...(item.relationshipEvidence
+                    ? { relationship_evidence: item.relationshipEvidence }
+                    : {}),
+                  ...(item.taskFieldEvidence
+                    ? { task_field_evidence: item.taskFieldEvidence }
+                    : {}),
+                  ...(item.plannedDateEvidence
+                    ? { planned_date_evidence: item.plannedDateEvidence }
                     : {}),
                   reconciliation_run_id: run.id,
                   reconciliation_output_id: outputIdByItemDedupeKey.get(item.dedupeKey) ?? null,
@@ -8036,6 +9644,12 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     acceptSuggestionItem,
 
     acceptSuggestionItemWithOutcome,
+    getRecordMaintenancePolicy,
+    acceptedConversationTaskEvidence,
+    setRecordMaintenancePolicy,
+    applyPendingRecordMaintenance,
+    uniqueActiveObjectByName,
+    undoAutomaticTaskUpdate,
 
     acceptObjectMergeSuggestionItem,
 
@@ -8045,8 +9659,31 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
 
     reconcileDuplicatePendingApprovals,
 
-    async rejectSuggestionItem(itemId: string): Promise<boolean> {
+    async inspectSuggestionEvidence(itemId: string): Promise<SuggestionEvidenceChange[] | null> {
       await ensureMember();
+      const [row] = await db
+        .select({ suggestion: agentSuggestions })
+        .from(agentSuggestionItems)
+        .innerJoin(agentSuggestions, eq(agentSuggestions.id, agentSuggestionItems.suggestionId))
+        .where(
+          and(
+            eq(agentSuggestionItems.id, itemId),
+            isNull(agentSuggestionItems.resolvedAt),
+            suggestionVisibilityPredicate(teamId, userId),
+          ),
+        )
+        .limit(1);
+      if (!row) return null;
+      const [bundle] = await hydrateBundles([row.suggestion], true);
+      return bundle?.items.find((item) => item.id === itemId)?.evidenceChanges ?? null;
+    },
+
+    async rejectSuggestionItem(
+      itemId: string,
+      reason?: SuggestionRejectionReason,
+    ): Promise<boolean> {
+      await ensureMember();
+      const rejectionReason = suggestionRejectionReason.optional().parse(reason);
       await recoverInterruptedTaskCreateAcceptances();
       const rows = await db
         .select({ item: agentSuggestionItems, suggestion: agentSuggestions })
@@ -8068,6 +9705,15 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
           .update(agentSuggestionItems)
           .set({
             status: 'rejected',
+            ...(rejectionReason
+              ? {
+                  metadata: sql`coalesce(${agentSuggestionItems.metadata}, '{}'::jsonb) || ${JSON.stringify(
+                    {
+                      rejection_reason: rejectionReason,
+                    },
+                  )}::jsonb`,
+                }
+              : {}),
             resolvedAt: new Date(),
             resolvedByUserId: userId,
             updatedAt: new Date(),

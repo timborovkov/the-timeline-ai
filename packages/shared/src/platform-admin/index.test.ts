@@ -2,6 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import {
   teams,
   auditLog,
+  integrations,
   platformAdminAudit,
   platformImpersonationSessions,
   users,
@@ -12,8 +13,10 @@ import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
+import { BillingOperatorError, requirePlatformAdmin } from '#src/billing/operator-store.js';
 import { resetEnvForTests } from '#src/env.js';
 import { OPERATOR_CAPABILITIES } from '#src/platform-admin/capabilities.js';
+import { checkPlatformAdmin } from '#src/platform-admin/identity.js';
 import {
   listPlatformTeams,
   readPlatformTeam,
@@ -25,6 +28,7 @@ import {
   resolveImpersonation,
   setPlatformSuspension,
   startImpersonation,
+  PlatformAccessError,
 } from '#src/platform-admin/index.js';
 import {
   placePlatformRetentionHold,
@@ -177,6 +181,36 @@ describe('platform administrator boundary', () => {
     resetEnvForTests();
     await expect(requirePlatformActor(db, actor)).rejects.toThrow();
   });
+  it('shares one identity check between platform and billing operator surfaces', async () => {
+    const BillingOperatorErrorMessage = async (candidate: typeof actor) =>
+      requirePlatformAdmin(db, candidate).then(
+        () => null,
+        (error: unknown) => (error instanceof BillingOperatorError ? error.message : 'other'),
+      );
+    expect(await checkPlatformAdmin(db, actor)).toMatchObject({ ok: true });
+    expect(await BillingOperatorErrorMessage(actor)).toBeNull();
+
+    expect(await checkPlatformAdmin(db, { ...actor, email: 'another@example.test' })).toEqual({
+      ok: false,
+      reason: 'identity_mismatch',
+    });
+    expect(await checkPlatformAdmin(db, { userId: MEMBER, email: 'member@example.test' })).toEqual({
+      ok: false,
+      reason: 'not_allowlisted',
+    });
+    expect(
+      await BillingOperatorErrorMessage({ userId: MEMBER, email: 'member@example.test' }),
+    ).toBe('Only platform admins can change billing overrides.');
+
+    await db.update(users).set({ emailVerified: null }).where(eq(users.id, ADMIN));
+    expect(await checkPlatformAdmin(db, actor)).toEqual({ ok: false, reason: 'unverified' });
+    expect(await BillingOperatorErrorMessage(actor)).toBe('Platform admin email must be verified.');
+
+    await db.update(users).set({ suspendedAt: new Date() }).where(eq(users.id, ADMIN));
+    expect(await checkPlatformAdmin(db, actor)).toEqual({ ok: false, reason: 'suspended' });
+    expect(await BillingOperatorErrorMessage(actor)).toBe('Platform admin account is suspended.');
+    await expect(requirePlatformActor(db, actor)).rejects.toBeInstanceOf(PlatformAccessError);
+  });
   it('searches literal wildcard characters and clamps invalid pages', async () => {
     expect(directoryPage('-1')).toBe(1);
     expect(directoryPage('2.5')).toBe(1);
@@ -239,12 +273,77 @@ describe('platform administrator boundary', () => {
     spy.mockRestore();
   });
 
-  it('rechecks suspension on each operation even when reusing a team scope', async () => {
+  it('reads principal status in one query', async () => {
+    const query = vi.spyOn(pg, 'query');
+    try {
+      await assertActivePrincipal(db, TEAM, MEMBER);
+      expect(query).toHaveBeenCalledTimes(1);
+    } finally {
+      query.mockRestore();
+    }
+    await pg.exec(
+      `INSERT INTO team_billing_accounts (team_id, security_state) VALUES ('${TEAM}', 'terminated') ON CONFLICT (team_id) DO UPDATE SET security_state = 'terminated'`,
+    );
+    await expect(assertActivePrincipal(db, TEAM, MEMBER)).rejects.toThrow(
+      /^Workspace is suspended$/,
+    );
+    await expect(
+      assertActivePrincipal(db, '00000000-0000-4000-8000-000000000000', MEMBER),
+    ).rejects.toThrow('Workspace is suspended (disabled)');
+  });
+  it('reuses one principal lookup across a scope and rechecks suspension after a short window', async () => {
     const { withTeam } = await import('#src/team-scope.js');
     const scope = withTeam(db, TEAM, MEMBER);
-    expect((await scope.timeline.team())?.id).toBe(TEAM);
-    await setPlatformSuspension(db, actor, 'user', MEMBER, true, 'suspend between operations');
-    await expect(scope.timeline.team()).rejects.toThrow('Account is suspended');
+    const query = vi.spyOn(pg, 'query');
+    const principalLookups = () =>
+      query.mock.calls.filter(([text]) => text.includes('"team_billing_accounts"')).length;
+    const realNow = Date.now.bind(Date);
+    let offset = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
+    try {
+      expect((await scope.timeline.team())?.id).toBe(TEAM);
+      await scope.objects.unreadNotificationCount();
+      expect((await scope.timeline.team())?.id).toBe(TEAM);
+      expect(principalLookups()).toBe(1);
+
+      await setPlatformSuspension(db, actor, 'user', MEMBER, true, 'suspend between operations');
+      // A new request builds a new scope and sees the suspension immediately.
+      await expect(withTeam(db, TEAM, MEMBER).timeline.team()).rejects.toThrow(
+        'Account is suspended',
+      );
+      offset = 60_000;
+      await expect(scope.timeline.team()).rejects.toThrow('Account is suspended');
+      // A refused admission is never reused as success.
+      await setPlatformSuspension(db, actor, 'user', MEMBER, false, 'restore within window');
+      expect((await scope.timeline.team())?.id).toBe(TEAM);
+    } finally {
+      clock.mockRestore();
+      query.mockRestore();
+    }
+  });
+  it('keeps impersonation audit per operation when admission is reused', async () => {
+    const { token } = await startImpersonation(db, actor, input);
+    const { session } = await resolveImpersonation(db, actor, token);
+    registerOperatorContextResolver(() =>
+      Promise.resolve({
+        actorUserId: ADMIN,
+        actorEmail: actor.email,
+        effectiveUserId: MEMBER,
+        teamId: TEAM,
+        sessionId: session.id,
+        readOnly: false,
+      }),
+    );
+    const { withTeam } = await import('#src/team-scope.js');
+    const scope = withTeam(db, TEAM, MEMBER);
+    await scope.timeline.team();
+    await scope.timeline.team();
+    const audits = await db
+      .select({ action: platformAdminAudit.action })
+      .from(platformAdminAudit)
+      .where(eq(platformAdminAudit.action, 'impersonation.timeline.team'));
+    expect(audits).toHaveLength(2);
+    await expect(withTeam(db, OTHER, MEMBER).timeline.team()).rejects.toThrow('restricted');
   });
   it('still checks suspension when the first scoped operation uses a transaction client', async () => {
     const { withTeam } = await import('#src/team-scope.js');
@@ -528,7 +627,12 @@ it('exposes workspace sharing permissions to verified platform admins', async ()
       },
     })
     .where(eq(teams.id, TEAM));
+  await db.insert(integrations).values([
+    { teamId: TEAM, provider: 'github', displayName: 'GitHub' },
+    { teamId: TEAM, provider: 'mcp', displayName: 'Legacy connection' },
+  ]);
   const detail = await readPlatformTeam(db, actor, TEAM);
+  expect(detail?.integrationCount).toBe(1);
   expect(detail?.diagnosticSharingEnabled).toBe(true);
   expect(detail?.evaluationTracing.sources).toEqual(['telegram']);
   const list = await listPlatformTeams(db, actor, TEAM, 1);

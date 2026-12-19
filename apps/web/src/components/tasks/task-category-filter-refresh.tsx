@@ -1,10 +1,9 @@
 'use client';
 
 import { useQuery, type Query } from '@tanstack/react-query';
+import type { WorkFilterState } from '@timeline/shared/work-filters';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-
-import type { WorkFilterState } from '@/lib/work-filters';
 
 import { loadTaskCategoryFilterStateAction } from '@/app/actions/objects';
 import { taskCategoryPollInterval } from '@/components/tasks/task-category-polling';

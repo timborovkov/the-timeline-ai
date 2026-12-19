@@ -69,6 +69,7 @@ async function seedMeeting(
     linkedCalendarEventId?: string | null;
     savedMeetingId?: string | null;
     metadata?: Record<string, unknown>;
+    defaultVisibility?: 'team' | 'private';
   } = {},
 ): Promise<void> {
   await db.insert(meetingsTable).values({
@@ -82,7 +83,7 @@ async function seedMeeting(
     title: 'title' in opts ? opts.title : 'Weekly planning',
     status: opts.status ?? 'processing',
     linkedCalendarEventId: opts.linkedCalendarEventId ?? null,
-    defaultVisibility: 'team',
+    defaultVisibility: opts.defaultVisibility ?? 'team',
     participants: [{ name: 'Alice' }, { name: 'Bob', email: 'bob@example.com' }],
     startedAt: 'startedAt' in opts ? opts.startedAt : new Date('2026-05-25T10:00:00Z'),
     endedAt: 'endedAt' in opts ? opts.endedAt : new Date('2026-05-25T10:30:00Z'),
@@ -319,6 +320,33 @@ describe('processMeetingFinalizeJob', () => {
       rawEventId: events[0]?.id,
       teamId: TEAM_ID,
     });
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'calendar_event',
+      calendarEventId: calendarRow?.id,
+      teamId: TEAM_ID,
+    });
+  });
+
+  it('indexes the calendar mirror of a private meeting for its audience', async () => {
+    await seedMeeting(db as never, { defaultVisibility: 'private' });
+    await seedChunk(db as never, 0, 'Private planning notes.', 'Alice');
+    const enqueueEmbedJob = vi.fn().mockResolvedValue(undefined);
+
+    await processMeetingFinalizeJob(
+      { db: db as never },
+      { meetingId: MEETING_ID, teamId: TEAM_ID },
+      {
+        chatStructured: makeChatStub() as never,
+        enqueueExtractJob: vi.fn().mockResolvedValue(undefined) as never,
+        enqueueEmbedJob: enqueueEmbedJob as never,
+      },
+    );
+
+    const [calendarRow] = await db
+      .select()
+      .from(calendarEvents)
+      .where(eq(calendarEvents.teamId, TEAM_ID));
+    expect(calendarRow?.visibility).toBe('private');
     expect(enqueueEmbedJob).toHaveBeenCalledWith({
       scope: 'calendar_event',
       calendarEventId: calendarRow?.id,

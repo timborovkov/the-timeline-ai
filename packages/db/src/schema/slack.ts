@@ -5,6 +5,7 @@ import {
   index,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -68,6 +69,20 @@ export const slackWorkspaceTeams = pgTable(
     uniqueIndex('slack_workspace_teams_unq').on(table.workspaceId, table.teamId),
     index('slack_workspace_teams_team_idx').on(table.teamId),
   ],
+);
+
+// Routing-only deletion receipts prevent delayed provider deliveries from
+// recapturing a message. No content or Timeline membership is stored here.
+export const slackMessageTombstones = pgTable(
+  'slack_message_tombstones',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => slackWorkspaces.id, { onDelete: 'cascade' }),
+    channelId: text('channel_id').notNull(),
+    messageTs: text('message_ts').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.channelId, table.messageTs] })],
 );
 
 export const slackUsers = pgTable(

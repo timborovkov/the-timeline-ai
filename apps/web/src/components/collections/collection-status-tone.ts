@@ -1,5 +1,4 @@
 import { Circle, CircleCheck, CircleDashed, CircleDot, CircleX } from 'lucide-react';
-
 import type { ComponentType, SVGProps } from 'react';
 
 export type StatusTone = 'neutral' | 'progress' | 'review' | 'success' | 'danger';
@@ -13,7 +12,15 @@ const PROGRESS = new Set([
   'stuck',
   'retrying',
 ]);
-const REVIEW = new Set(['proposed', 'pending', 'review', 'in_review', 'in review', 'suggested']);
+const REVIEW = new Set([
+  'proposed',
+  'pending',
+  'review',
+  'in_review',
+  'in review',
+  'suggested',
+  'needs_attention',
+]);
 const SUCCESS = new Set(['done', 'shipped', 'complete', 'completed', 'accepted', 'ready']);
 const DANGER = new Set(['blocked', 'failed', 'overdue', 'rejected']);
 

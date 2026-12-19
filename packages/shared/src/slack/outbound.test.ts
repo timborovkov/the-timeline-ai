@@ -68,6 +68,23 @@ describe('team Slack outbound delivery', () => {
       .set({ enabled: true })
       .where(eq(slackWorkspaceTeams.teamId, teamId));
   });
+  it.each([
+    'Slack rate limited',
+    'Slack delivery outcome unknown',
+    'Slack chat.postMessage failed: invalid_auth',
+  ])('does not resend a rejected or uncertain delivery: %s', async (message) => {
+    const error = new Error(message);
+    const post = vi.spyOn(SlackApi.prototype, 'postMessage').mockRejectedValue(error);
+    const open = vi
+      .spyOn(SlackApi.prototype, 'conversationsOpen')
+      .mockResolvedValue({ id: 'D_TEST' });
+    await expect(
+      sendTeamSlackDirectMessage({ db, teamId, slackUserId: 'U_TEST', text: 'message' }),
+    ).rejects.toBe(error);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it('opens a DM after direct user-id posting fails', async () => {
     const post = vi
       .spyOn(SlackApi.prototype, 'postMessage')

@@ -1,34 +1,52 @@
 import { teams, users } from '@timeline/db';
-import { latestDailyDigest, type DailyDigestPayload } from '@timeline/shared/messaging';
-import { GUIDED_SHELL_PHASES, type FirstRunState } from '@timeline/shared/onboarding/first-run';
-import { getAudioBucket, getS3PresignClient, getSignedGetObjectUrl } from '@timeline/shared/s3';
-import { withTeam } from '@timeline/shared/team-scope';
+import { isFullMemberRole } from '@timeline/db/contracts/workspace-access';
+import {
+  buildUpdateReport,
+  HOME_UPDATE_KEY,
+  getDigestPreference,
+  hasScheduledUpdateBillingHold,
+  presentUpdateReport,
+  type DailyDigestPayload,
+} from '@timeline/shared/messaging';
+import {
+  GUIDED_SHELL_PHASES,
+  isConnectorStarterPath,
+  type FirstRunState,
+} from '@timeline/shared/onboarding/first-run';
+import { type TeamScope } from '@timeline/shared/team-scope';
+import { toTimelineMomentHeader } from '@timeline/shared/timeline-moments/header';
 import { eq, inArray } from 'drizzle-orm';
 import { Boxes, CircleAlert, CircleCheckBig, ListTodo } from 'lucide-react';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { Suspense } from 'react';
 
-import type { Metadata } from 'next';
-
-import { BillingRestrictionNotice } from '@/components/billing-restriction-notice';
-import { BillingUpgradeNudge } from '@/components/billing-upgrade-nudge';
+import { BillingRestrictionNotice } from '@/components/billing/billing-restriction-notice';
+import { BillingStateBanner } from '@/components/billing/billing-state-banner';
+import { BillingUpgradeNudge } from '@/components/billing/billing-upgrade-nudge';
 import { CaptureForm } from '@/components/capture-form';
 import { ConnectAgentOnboardingCard } from '@/components/connect-agent/connect-agent-onboarding';
 import { CaptureDialog } from '@/components/home/capture-dialog';
-import { DailyDigestBlock } from '@/components/home/daily-digest-block';
 import { HomeAskComposer } from '@/components/home/home-ask-composer';
 import { HomeAttention } from '@/components/home/home-attention';
 import { HomeProcessingAttention } from '@/components/home/home-processing-attention';
 import { HomeTeamEmail } from '@/components/home/home-team-email';
+import { WorkspaceBrief } from '@/components/home/workspace-brief';
 import { FirstRunHomeCapture } from '@/components/onboarding/first-run-home-capture';
 import { OnboardingChecklist } from '@/components/onboarding-checklist';
-import { PaygValueNudge } from '@/components/payg-value-nudge';
 import { PinnedWorkspacePreview } from '@/components/pins/pinned-workspace-preview';
+import { TeamValueNudge } from '@/components/team/team-value-nudge';
 import { TimelineFeed } from '@/components/timeline-feed';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
+import { getRequestIdentity } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
+import {
+  firstRunCaptureHref,
+  firstRunCaptureKey,
+  firstRunCaptureUnavailable,
+} from '@/lib/first-run-links';
 import { loadFirstRunStatus } from '@/lib/first-run-status';
 import {
   displayInboundEmail,
@@ -39,8 +57,6 @@ import {
 } from '@/lib/hub-status';
 import { loadOnboardingChecklistView } from '@/lib/onboarding-checklist';
 import { reportCaughtError } from '@/lib/sentry-report';
-import { listTimelineCapturedFilesByEventId } from '@/lib/timeline-captured-files';
-import { buildTimelineMoments } from '@/lib/timeline-moments';
 
 export const metadata: Metadata = {
   title: 'Home',
@@ -50,31 +66,7 @@ export const metadata: Metadata = {
 const HOME_TIMELINE_EVENT_LIMIT = 16;
 const HOME_TIMELINE_MOMENT_LIMIT = 4;
 
-async function signAudio(events: { id: string; contentAudioUrl: string | null }[]) {
-  const audioEvents = events.filter((event) => event.contentAudioUrl);
-  const audioUrls = new Map<string, string>();
-  if (audioEvents.length === 0) return audioUrls;
-  try {
-    const s3 = getS3PresignClient();
-    const bucket = getAudioBucket();
-    const pairs = await Promise.all(
-      audioEvents.map(async (event) => {
-        try {
-          const url = await getSignedGetObjectUrl(s3, bucket, event.contentAudioUrl ?? '', 3600);
-          return [event.id, url] as const;
-        } catch {
-          return [event.id, ''] as const;
-        }
-      }),
-    );
-    for (const [id, url] of pairs) if (url) audioUrls.set(id, url);
-  } catch (error) {
-    console.error('[home] audio playback unavailable; S3 is not configured', error);
-  }
-  return audioUrls;
-}
-
-async function shouldShowPaygSuggestion(input: {
+async function shouldShowTeamSuggestion(input: {
   isAdmin: boolean;
   dashboard: {
     account?: { planId: string };
@@ -91,7 +83,7 @@ async function shouldShowPaygSuggestion(input: {
   )
     return false;
   return input.hasAnswer().catch((err: unknown) => {
-    reportCaughtError(err, { surface: 'render', operation: 'payg_suggestion' });
+    reportCaughtError(err, { surface: 'render', operation: 'team_suggestion' });
     return false;
   });
 }
@@ -110,312 +102,527 @@ function homeEmptyTimelineCopy(isEmpty: boolean): { label: string; actionBody: s
   };
 }
 
-async function resolveFirstRunHomeCapture(input: {
+function redirectToGuidedRecord(firstRun: FirstRunState): never {
+  const captureKey = firstRunCaptureKey(firstRun);
+  redirect(captureKey ? firstRunCaptureHref(captureKey, 'record') : '/app/onboarding/record');
+}
+
+async function FirstRunHomeBanner({
+  firstRun,
+  teamId,
+  userId,
+  teamSlug,
+  teamName,
+}: {
   firstRun: FirstRunState | null;
   teamId: string;
   userId: string;
   teamSlug: string;
-}): Promise<{ failed: boolean } | 'record' | null> {
-  if (input.firstRun?.phase === 'failed') return { failed: true };
-  if (input.firstRun?.phase !== 'processing') return null;
-  const status = await loadFirstRunStatus({
-    db,
-    teamId: input.teamId,
-    userId: input.userId,
-    teamSlug: input.teamSlug,
-    teamName: 'Your team',
-  });
-  const nextPhase = status.firstRun?.phase ?? input.firstRun.phase;
-  if (GUIDED_SHELL_PHASES.includes(nextPhase)) return 'record';
-  const stepsFailed = (status.record?.processingSteps ?? []).some(
-    (step) => step.status === 'failed',
-  );
-  return { failed: nextPhase === 'failed' || stepsFailed };
-}
-
-function firstRunStarterPath(row: FirstRunState | null) {
-  return row?.starterPath ?? null;
-}
-
-function homeTeamSlug(teamRow: { slug: string } | null, teamId: string) {
-  return teamRow?.slug ?? teamId;
-}
-
-async function FirstRunHomeBanner(input: {
-  firstRun: FirstRunState | null;
-  teamId: string;
-  userId: string;
-  teamSlug: string;
+  teamName: string;
 }) {
-  const result = await resolveFirstRunHomeCapture(input);
-  if (result === 'record') redirect('/app/onboarding/record');
-  if (!result) return null;
+  if (firstRun?.startedByUserId !== userId) return null;
+
+  if (firstRun.phase === 'failed') {
+    const captureKey = firstRunCaptureKey(firstRun);
+    if (!captureKey) return null;
+    return (
+      <FirstRunHomeCapture
+        ready={false}
+        failed
+        emailWaiting={false}
+        startedAt={firstRun.starterSelectedAt}
+        completed={0}
+        total={0}
+        href={firstRunCaptureHref(captureKey)}
+      />
+    );
+  }
+
+  // Match main (#524/#603): only the processing Home path upgrades into the guided
+  // shell redirect. Capture-link progress stays here until that transition.
+  if (firstRun.phase !== 'processing') return null;
+
+  const status = await loadHomePanel('home_first_run_status', () =>
+    loadFirstRunStatus({ db, teamId, userId, teamSlug, teamName }),
+  );
+  const current = status?.firstRun ?? firstRun;
+  if (GUIDED_SHELL_PHASES.includes(current.phase)) redirectToGuidedRecord(current);
+
+  const captureKey = firstRunCaptureKey(current);
+  if (!captureKey) return null;
+  const steps = status?.record?.processingSteps ?? [];
+  const unavailable = firstRunCaptureUnavailable(current, status?.record ?? null);
+  const failed =
+    unavailable || current.phase === 'failed' || steps.some((step) => step.status === 'failed');
+  const waitingPath = failed ? null : current.starterPath;
+
   return (
     <FirstRunHomeCapture
-      failed={result.failed}
-      emailWaiting={input.firstRun?.starterPath === 'email'}
+      ready={false}
+      failed={failed}
+      emailWaiting={waitingPath === 'email'}
+      connectorWaiting={isConnectorStarterPath(waitingPath) ? waitingPath : null}
+      startedAt={current.starterSelectedAt}
+      completed={steps.filter((step) => step.status === 'done').length}
+      total={steps.length}
+      href={firstRunCaptureHref(captureKey)}
     />
   );
 }
 
-export default async function HomeDashboardPage() {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+function HomePanelFallback() {
+  return <div aria-hidden="true" className="h-12 rounded-sm bg-surface-2" />;
+}
 
-  const scope = withTeam(db, active.teamId, session.user.id);
-  const [role, calendarSettings] = await Promise.all([
+function loadHomePanel<T>(operation: string, load: () => Promise<T>): Promise<T | null> {
+  return load().catch((err: unknown) => {
+    reportCaughtError(err, { surface: 'render', operation });
+    return null;
+  });
+}
+
+type HomeTimezone = ReturnType<TeamScope['calendar']['getCalendarSettings']>;
+
+async function HomeWork({
+  scope,
+  now,
+  calendar,
+}: {
+  scope: TeamScope;
+  now: Date;
+  calendar: HomeTimezone;
+}) {
+  const result = await loadHomePanel('home_work', () =>
+    Promise.all([
+      calendar.then(({ defaultTimezone }) => getWorkAttentionSummary(scope, now, defaultTimezone)),
+      getHomeOpenObjectCounts(scope),
+    ]),
+  );
+  if (!result) return null;
+  const [workAttention, openObjectCounts] = result;
+  const pendingApprovals = workAttention.pendingApprovals;
+  const urgentWorkCount = homeWorkNeedingAttentionCount(workAttention);
+  const openObjectTotal = homeOpenObjectTotal(openObjectCounts);
+  return (
+    <HomeAttention
+      title="Your work"
+      groups={[
+        {
+          href: '/app/approvals',
+          label: 'Pending approvals',
+          singularLabel: 'Pending approval',
+          count: pendingApprovals,
+          action: 'Review proposals',
+          icon: <CircleCheckBig aria-hidden="true" />,
+        },
+        {
+          href: '/app/work',
+          label: 'Items needing attention',
+          singularLabel: 'Item needing attention',
+          count: urgentWorkCount,
+          action: 'Open work queue',
+          icon: <CircleAlert aria-hidden="true" />,
+          danger: true,
+        },
+        {
+          href: '/app/tasks',
+          label: 'Open tasks',
+          singularLabel: 'Open task',
+          count: openObjectCounts.task,
+          action: 'Open tasks',
+          icon: <ListTodo aria-hidden="true" />,
+        },
+        {
+          href: '/app/objects',
+          label: 'Open objects',
+          singularLabel: 'Open object',
+          count: openObjectTotal,
+          action: 'Browse objects',
+          icon: <Boxes aria-hidden="true" />,
+        },
+      ]}
+    />
+  );
+}
+
+type HomeEvents = ReturnType<TeamScope['timeline']['listEventsPage']>;
+
+async function loadRecentActivity(
+  scope: TeamScope,
+  eventsPage: HomeEvents,
+  calendar: HomeTimezone,
+) {
+  const [{ items: events }, members, { defaultTimezone: timezone }, role, momentsPage] =
+    await Promise.all([
+      eventsPage,
+      scope.timeline.listMembers(),
+      calendar,
+      scope.requireMembership(),
+      scope.timeline.listMomentsPage({ to: new Date(), limit: HOME_TIMELINE_MOMENT_LIMIT }),
+    ]);
+  const isAdmin = role === 'owner' || role === 'admin';
+  const headers = momentsPage.items.map((row) => toTimelineMomentHeader(row, timezone));
+  const userIds = members.map((member) => member.userId);
+  const [userRows, pinState] = await Promise.all([
+    userIds.length > 0
+      ? db
+          .select({ id: users.id, name: users.name, email: users.email })
+          .from(users)
+          .where(inArray(users.id, userIds))
+      : Promise.resolve([]),
+    scope.pins.isPinnedMany(
+      headers.map((header) => ({ kind: 'timeline_moment' as const, key: header.id })),
+    ),
+  ]);
+  const userMap = new Map(userRows.map((row) => [row.id, row] as const));
+  return {
+    hasEvents: events.length > 0,
+    members,
+    timezone,
+    isAdmin,
+    userMap,
+    headers,
+    pinnedMomentIds: headers.flatMap((header) =>
+      pinState[`timeline_moment:${header.id}`] ? [header.id] : [],
+    ),
+  };
+}
+
+async function HomeRecentActivity({
+  scope,
+  eventsPage,
+  calendar,
+}: {
+  scope: TeamScope;
+  eventsPage: HomeEvents;
+  calendar: HomeTimezone;
+}) {
+  const result = await loadHomePanel('home_recent_activity', () =>
+    loadRecentActivity(scope, eventsPage, calendar),
+  );
+  if (!result) return null;
+  const { hasEvents, members, timezone, isAdmin, userMap, headers, pinnedMomentIds } = result;
+  const emptyTimeline = homeEmptyTimelineCopy(!hasEvents);
+  return (
+    <section className="space-y-4 border-t border-border pt-6" aria-label="Recent moments">
+      <div className="flex items-center justify-between">
+        <h2 className="text-base font-semibold">Recent activity</h2>
+        <Link
+          href="/app/timeline"
+          className="inline-flex min-h-9 items-center rounded-sm border border-border px-3 text-sm transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          View timeline →
+        </Link>
+      </div>
+      <TimelineFeed
+        initialPage={{
+          mode: 'moments',
+          headers,
+          items: [],
+          nextCursor: null,
+          pinnedMomentIds,
+          authors: {},
+          audioUrls: {},
+          impactItems: {},
+          artifactClusters: {},
+          capturedFiles: {},
+        }}
+        filters={{}}
+        currentUserId={scope.userId}
+        isAdmin={isAdmin}
+        members={members.map((member) => ({
+          id: member.userId,
+          label: displayMemberLabel(userMap.get(member.userId)),
+        }))}
+        compact
+        maxMoments={HOME_TIMELINE_MOMENT_LIMIT}
+        live={false}
+        timezone={timezone}
+        emptyLabel={emptyTimeline.label}
+        emptyAction={{
+          href: '/app/timeline',
+          label: 'Open timeline',
+          body: emptyTimeline.actionBody,
+        }}
+      />
+    </section>
+  );
+}
+
+type HomeConnections = Promise<Awaited<
+  ReturnType<TeamScope['integrations']['listConnectionAttention']>
+> | null>;
+
+async function HomeDigest({
+  scope,
+  connections,
+  billing,
+}: {
+  scope: TeamScope;
+  connections: HomeConnections;
+  billing: HomeBillingData;
+}) {
+  const identity = { db, teamId: scope.teamId, userId: scope.userId };
+  const digestPromise = loadHomePanel('home_digest', async () => {
+    const now = new Date();
+    const row = await scope.updates.latestHome();
+    const payload = row?.payload as DailyDigestPayload | undefined;
+    if (row && payload?.update && now.getTime() - row.windowEnd.getTime() < 36 * 60 * 60 * 1000) {
+      const report = await presentUpdateReport(scope, payload, now);
+      if (report.update?.groups.some((group) => group.section === 'activity')) return report;
+    }
+    const { schedule, timezone } = await scope.updates.current(HOME_UPDATE_KEY);
+    return schedule
+      ? buildUpdateReport({ scope, schedule, timezone, windowEnd: now, synthesize: false })
+      : undefined;
+  });
+  const holdPromise = loadHomePanel('home_update_billing_hold', async () =>
+    hasScheduledUpdateBillingHold({ ...identity, preference: await getDigestPreference(identity) }),
+  );
+  const [digest, issues, dashboard, held] = await Promise.all([
+    digestPromise,
+    connections,
+    billing,
+    holdPromise,
+  ]);
+  return (
+    <WorkspaceBrief
+      digest={digest ?? undefined}
+      sourcesNeedAttention={Boolean(issues?.length)}
+      billingPaused={held === true || dashboard?.costBearingPaused === true}
+    />
+  );
+}
+
+async function HomePins({ scope }: { scope: TeamScope }) {
+  const page = await loadHomePanel('home_pins', () => scope.pins.list({ limit: 3 }));
+  return page && <PinnedWorkspacePreview initialItems={page.items} />;
+}
+
+async function HomeEmail({ teamId }: { teamId: string }) {
+  const team = await loadHomePanel('home_email', async () => {
+    const [row] = await db
+      .select({ slug: teams.slug, inboundEmail: teams.inboundEmail })
+      .from(teams)
+      .where(eq(teams.id, teamId))
+      .limit(1);
+    return row ?? null;
+  });
+  return <HomeTeamEmail inboundEmail={displayInboundEmail(team)} />;
+}
+
+async function HomeProcessing({
+  scope,
+  isAdmin,
+  connections,
+}: {
+  scope: TeamScope;
+  isAdmin: boolean;
+  connections: HomeConnections;
+}) {
+  const [jobs, connectionIssues] = await Promise.all([
+    isAdmin
+      ? loadHomePanel('home_recoverable_jobs', () => scope.jobRecovery.listRecoverableJobs())
+      : null,
+    connections,
+  ]);
+  return (
+    <HomeProcessingAttention
+      isAdmin={isAdmin}
+      recoverableJobs={jobs?.length ?? 0}
+      connectionIssues={connectionIssues?.length ?? 0}
+    />
+  );
+}
+
+type HomeBillingData = Promise<Awaited<ReturnType<TeamScope['billing']['getDashboard']>> | null>;
+
+async function HomeBillingRestriction({
+  billing,
+  isAdmin,
+}: {
+  billing: HomeBillingData;
+  isAdmin: boolean;
+}) {
+  const dashboard = await billing;
+  if (dashboard?.restrictionReason)
+    return <BillingRestrictionNotice reason={dashboard.restrictionReason} />;
+  if (!dashboard?.costBearingPaused) return null;
+  // Present only on the plan the workspace is billed as; a blocked billing
+  // state pauses usage too, with allowance still left.
+  const included = dashboard.freeRemaining.includedUsageCents;
+  const free = included !== undefined;
+  const exhausted = free && included <= 0;
+  const action = !isAdmin
+    ? { href: '/app/usage', label: 'View usage' }
+    : free
+      ? { href: '/app/team?section=billing#change-plan', label: 'Upgrade to Team' }
+      : { href: '/app/team?section=billing', label: 'Review billing' };
+  return (
+    <BillingStateBanner
+      title={
+        exhausted
+          ? 'This workspace is out of Included usage. Briefs, digest emails and new AI processing are paused until it resets.'
+          : 'AI usage is paused for this workspace. Briefs, digest emails and new AI processing are on hold.'
+      }
+    >
+      <Link href={action.href} className="text-sm font-medium underline underline-offset-4">
+        {action.label}
+      </Link>
+    </BillingStateBanner>
+  );
+}
+
+async function HomeBillingNudges({
+  scope,
+  billing,
+  isAdmin,
+}: {
+  scope: TeamScope;
+  billing: HomeBillingData;
+  isAdmin: boolean;
+}) {
+  const dashboard = await billing;
+  const showTeamSuggestion = await shouldShowTeamSuggestion({
+    isAdmin,
+    dashboard,
+    hasAnswer: () => scope.objects.hasCompletedChatAnswer(),
+  });
+  return (
+    <>
+      {/* The pause banner above already says it; a second card would only repeat it. */}
+      {isAdmin && dashboard?.nudge && !dashboard.costBearingPaused ? (
+        <BillingUpgradeNudge nudge={dashboard.nudge} />
+      ) : null}
+      {showTeamSuggestion ? (
+        <TeamValueNudge storageKey={`tl-coachmark:team:${scope.userId}:${scope.teamId}`} />
+      ) : null}
+    </>
+  );
+}
+
+type HomeChecklistData = Promise<Awaited<ReturnType<typeof loadOnboardingChecklistView>> | null>;
+
+async function HomeChecklist({ data, agent }: { data: HomeChecklistData; agent?: boolean }) {
+  const initialData = await data;
+  return agent ? (
+    <ConnectAgentOnboardingCard initialData={initialData} />
+  ) : (
+    <OnboardingChecklist initialData={initialData} />
+  );
+}
+
+export default async function HomeDashboardPage() {
+  const [{ session, active, scope }, { impersonation }] = await Promise.all([
+    requirePageScope(),
+    getRequestIdentity(),
+  ]);
+
+  const [role, webDefault, firstRun] = await Promise.all([
     scope.requireMembership(),
-    scope.calendar.getCalendarSettings(),
+    scope.timeline.resolveVisibilityDefault('web'),
+    scope.onboarding.getFirstRun(),
   ]);
   const isAdmin = role === 'owner' || role === 'admin';
+  const quickCaptureVisibility = webDefault.visibility === 'private' ? 'private' : 'team';
   const now = new Date();
-  const firstRunRow = await scope.onboarding.getFirstRun();
-  const starterPath = firstRunStarterPath(firstRunRow);
-
-  const [
-    workAttention,
-    openObjectCounts,
-    eventPage,
-    members,
-    webDefault,
-    pinnedPage,
-    latestDigest,
-    connectionAttention,
-    initialChecklist,
-    recoverableJobs,
-    billingDashboard,
-    teamRow,
-    sourceDocuments,
-  ] = await Promise.all([
-    getWorkAttentionSummary(scope, now, calendarSettings.defaultTimezone),
-    getHomeOpenObjectCounts(scope),
-    scope.timeline.listEventsPage({ limit: HOME_TIMELINE_EVENT_LIMIT, to: now }),
-    scope.timeline.listMembers(),
-    scope.timeline.resolveVisibilityDefault('web'),
-    scope.pins.list({ limit: 6 }),
-    latestDailyDigest({ db, teamId: active.teamId, userId: session.user.id }),
+  const calendar = scope.calendar.getCalendarSettings();
+  const eventsPage = scope.timeline.listEventsPage({ limit: HOME_TIMELINE_EVENT_LIMIT, to: now });
+  const hasSources = eventsPage
+    .then(
+      ({ items }) =>
+        items.length > 0 ||
+        scope.documents.listDocuments({ limit: 1 }).then((docs) => docs.length > 0),
+    )
+    .catch((err: unknown) => {
+      reportCaughtError(err, { surface: 'render', operation: 'home_ask_sources' });
+      return true;
+    });
+  const billing = loadHomePanel('billing_dashboard', () =>
+    scope.billing.getDashboard({ canManageBilling: isAdmin }),
+  );
+  const connections = loadHomePanel('home_connections', () =>
     scope.integrations.listConnectionAttention(),
+  );
+  const checklist = loadHomePanel('onboarding_checklist', () =>
     loadOnboardingChecklistView({
       teamId: active.teamId,
       userId: session.user.id,
       getChecklistState: () => scope.onboarding.getChecklistState(),
-      starterPath,
-    }).catch((err: unknown) => {
-      reportCaughtError(err, { surface: 'render', operation: 'onboarding_checklist' });
-      return null;
+      starterPath: firstRun?.starterPath ?? null,
     }),
-    isAdmin ? scope.jobRecovery.listRecoverableJobs() : Promise.resolve([]),
-    scope.billing.getDashboard({ canManageBilling: isAdmin }).catch((err: unknown) => {
-      reportCaughtError(err, { surface: 'render', operation: 'billing_dashboard' });
-      return null;
-    }),
-    db
-      .select({ slug: teams.slug, inboundEmail: teams.inboundEmail })
-      .from(teams)
-      .where(eq(teams.id, active.teamId))
-      .limit(1)
-      .then((rows) => rows[0] ?? null),
-    scope.documents.listDocuments({ limit: 1 }),
-  ]);
-  const showPaygSuggestion = await shouldShowPaygSuggestion({
-    isAdmin,
-    dashboard: billingDashboard,
-    hasAnswer: () => scope.objects.hasCompletedChatAnswer(),
-  });
-  const inboundEmail = displayInboundEmail(teamRow);
-  const firstRunBanner = await FirstRunHomeBanner({
-    firstRun: firstRunRow,
-    teamId: active.teamId,
-    userId: session.user.id,
-    teamSlug: homeTeamSlug(teamRow, active.teamId),
-  });
-  const events = eventPage.items;
-  const pendingApprovals = workAttention.pendingApprovals;
-  const urgentWorkCount = homeWorkNeedingAttentionCount(workAttention);
-  const openObjectTotal = homeOpenObjectTotal(openObjectCounts);
-
-  const [impactItems, artifactClusters, audioUrlMap, capturedFiles] = await Promise.all([
-    scope.timeline.listImpactItems(events.map((event) => event.id)),
-    scope.timeline.listArtifactClusters(events.map((event) => event.id)),
-    signAudio(events),
-    listTimelineCapturedFilesByEventId({
-      db,
-      teamId: active.teamId,
-      userId: session.user.id,
-      eventIds: events.map((event) => event.id),
-    }),
-  ]);
-
-  const userIds = Array.from(
-    new Set([
-      ...events.map((event) => event.authorUserId).filter((id): id is string => id !== null),
-      ...members.map((member) => member.userId),
-    ]),
   );
-  const userRows =
-    userIds.length > 0
-      ? await db
-          .select({ id: users.id, name: users.name, email: users.email })
-          .from(users)
-          .where(inArray(users.id, userIds))
-      : [];
-  const userMap = new Map(userRows.map((row) => [row.id, row] as const));
-  const homeMoments = buildTimelineMoments(events, userMap, {
-    impactItemsByEventId: impactItems,
-    artifactClustersByEventId: artifactClusters,
-    timezone: calendarSettings.defaultTimezone,
-  });
-  const homeMomentPinState = await scope.pins.isPinnedMany(
-    homeMoments.map((moment) => ({ kind: 'timeline_moment' as const, key: moment.id })),
-  );
-  const quickCaptureVisibility = webDefault.visibility === 'private' ? 'private' : 'team';
-  const emptyTimeline = homeEmptyTimelineCopy(events.length === 0);
 
   return (
-    <div data-app-width="overview" className="home-overview space-y-8">
-      <header className="grid items-start gap-6 border-b border-border pb-6 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,1fr)]">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight [overflow-wrap:anywhere]">
-            {active.teamName}
-          </h1>
-          <p className="mt-2 text-sm text-fg-muted">
+    <div data-app-width="overview" className="home-overview space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0 grow">
+          <h1 className="text-3xl font-semibold tracking-tight wrap-anywhere">{active.teamName}</h1>
+          <p className="mt-1.5 text-sm text-fg-muted">
             Review what needs attention and catch up on recent work.
           </p>
-          <div className="mt-4 flex items-center gap-4">
-            <CaptureDialog>
-              <CaptureForm
-                initialVisibility={quickCaptureVisibility}
-                currentUser={{
-                  id: session.user.id,
-                  name: session.user.name ?? null,
-                  email: session.user.email ?? '',
-                }}
-                filters={{}}
-              />
-            </CaptureDialog>
-          </div>
         </div>
-        <HomeAskComposer
-          teamId={active.teamId}
-          hasSources={events.length > 0 || sourceDocuments.length > 0}
-        />
+        <CaptureDialog>
+          <CaptureForm
+            key={active.teamId}
+            initialVisibility={quickCaptureVisibility}
+            currentUser={{
+              id: session.user.id,
+              name: session.user.name ?? null,
+              email: session.user.email ?? '',
+            }}
+            filters={{}}
+          />
+        </CaptureDialog>
       </header>
-      {firstRunBanner}
-      {billingDashboard?.restrictionReason ? (
-        <BillingRestrictionNotice reason={billingDashboard.restrictionReason} />
-      ) : null}
+      <HomeAskComposer teamId={active.teamId} hasSources={hasSources} />
 
-      <OnboardingChecklist initialData={initialChecklist} />
+      <Suspense fallback={null}>
+        <FirstRunHomeBanner
+          firstRun={firstRun}
+          teamId={active.teamId}
+          userId={session.user.id}
+          teamSlug={active.teamSlug}
+          teamName={active.teamName}
+        />
+      </Suspense>
+      <Suspense fallback={null}>
+        <HomeBillingRestriction billing={billing} isAdmin={isAdmin} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <HomeChecklist data={checklist} />
+      </Suspense>
 
-      <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-8">
-          <HomeAttention
-            title="Your work"
-            groups={[
-              {
-                href: '/app/approvals',
-                label: 'Pending approvals',
-                singularLabel: 'Pending approval',
-                count: pendingApprovals,
-                action: 'Review proposals',
-                icon: <CircleCheckBig aria-hidden="true" />,
-              },
-              {
-                href: '/app/work',
-                label: 'Items needing attention',
-                singularLabel: 'Item needing attention',
-                count: urgentWorkCount,
-                action: 'Open work queue',
-                icon: <CircleAlert aria-hidden="true" />,
-                danger: true,
-              },
-              {
-                href: '/app/tasks',
-                label: 'Open tasks',
-                singularLabel: 'Open task',
-                count: openObjectCounts.task,
-                action: 'Open tasks',
-                icon: <ListTodo aria-hidden="true" />,
-              },
-              {
-                href: '/app/objects',
-                label: 'Open objects',
-                singularLabel: 'Open object',
-                count: openObjectTotal,
-                action: 'Browse objects',
-                icon: <Boxes aria-hidden="true" />,
-              },
-            ]}
-          />
-
-          <section className="space-y-4 border-t border-border pt-6" aria-label="Recent moments">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold">Recent activity</h2>
-              <Link
-                href="/app/timeline"
-                className="inline-flex min-h-9 items-center rounded-sm border border-border px-3 text-sm transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                View timeline →
-              </Link>
-            </div>
-            <TimelineFeed
-              initialPage={{
-                items: events.map((event) => ({
-                  ...event,
-                  occurredAt: event.occurredAt.toISOString(),
-                  createdAt: event.createdAt.toISOString(),
-                })),
-                nextCursor: null,
-                pinnedMomentIds: homeMoments.flatMap((moment) =>
-                  homeMomentPinState[`timeline_moment:${moment.id}`] ? [moment.id] : [],
-                ),
-                authors: Object.fromEntries(userRows.map((row) => [row.id, row])),
-                audioUrls: Object.fromEntries(audioUrlMap),
-                impactItems,
-                artifactClusters,
-                capturedFiles,
-              }}
-              filters={{}}
-              currentUserId={session.user.id}
-              isAdmin={isAdmin}
-              members={members.map((member) => ({
-                id: member.userId,
-                label: displayMemberLabel(userMap.get(member.userId)),
-              }))}
-              compact
-              maxMoments={HOME_TIMELINE_MOMENT_LIMIT}
-              live={false}
-              timezone={calendarSettings.defaultTimezone}
-              emptyLabel={emptyTimeline.label}
-              emptyAction={{
-                href: '/app/timeline',
-                label: 'Open timeline',
-                body: emptyTimeline.actionBody,
-              }}
-            />
-          </section>
-          <DailyDigestBlock digest={latestDigest?.payload as DailyDigestPayload | undefined} />
+          {!impersonation && isFullMemberRole(role) ? (
+            <Suspense fallback={null}>
+              <HomeDigest scope={scope} connections={connections} billing={billing} />
+            </Suspense>
+          ) : null}
+          <Suspense fallback={<HomePanelFallback />}>
+            <HomeWork scope={scope} now={now} calendar={calendar} />
+          </Suspense>
+          <Suspense fallback={<HomePanelFallback />}>
+            <HomeRecentActivity scope={scope} eventsPage={eventsPage} calendar={calendar} />
+          </Suspense>
         </div>
-        <aside
-          aria-label="Workspace context"
-          className="min-w-0 space-y-6 border-t border-border pt-6 xl:border-t-0 xl:border-l xl:pl-6 xl:pt-0"
-        >
-          <PinnedWorkspacePreview initialItems={pinnedPage.items.slice(0, 3)} />
-          <ConnectAgentOnboardingCard initialData={initialChecklist} />
-          <HomeTeamEmail inboundEmail={inboundEmail} />
-          <HomeProcessingAttention
-            isAdmin={isAdmin}
-            recoverableJobs={recoverableJobs.length}
-            connectionIssues={connectionAttention.length}
-          />
-          {isAdmin && billingDashboard?.nudge ? (
-            <BillingUpgradeNudge nudge={billingDashboard.nudge} />
-          ) : null}
-          {showPaygSuggestion ? (
-            <PaygValueNudge storageKey={`tl-coachmark:payg:${session.user.id}:${active.teamId}`} />
-          ) : null}
+        <aside aria-label="Workspace context" className="min-w-0 space-y-3">
+          <Suspense fallback={<HomePanelFallback />}>
+            <HomePins scope={scope} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <HomeChecklist data={checklist} agent />
+          </Suspense>
+          <Suspense fallback={null}>
+            <HomeEmail teamId={active.teamId} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <HomeProcessing scope={scope} isAdmin={isAdmin} connections={connections} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <HomeBillingNudges scope={scope} billing={billing} isAdmin={isAdmin} />
+          </Suspense>
         </aside>
       </div>
     </div>

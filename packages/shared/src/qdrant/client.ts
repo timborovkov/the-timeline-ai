@@ -1,3 +1,7 @@
+import type { ExtractedRepresentationKind } from '@timeline/db/contracts/document-kinds';
+import type { EventSource } from '@timeline/db/contracts/event-sources';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
+
 import { getEnv } from '#src/env.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import {
@@ -9,6 +13,7 @@ import {
 import { withQdrantOperation, type QdrantOperationContext } from '#src/qdrant/operation.js';
 import { buildPointId, type PointScope } from '#src/qdrant/point-id.js';
 import { qdrantRequest, type QdrantRequestKind } from '#src/qdrant/transport.js';
+import { teamOnlyVisibilityFilter, teamVisibilityFilter } from '#src/qdrant/visibility-filter.js';
 
 /**
  * Payload schema stored alongside every vector. Every field is used by the
@@ -81,18 +86,8 @@ export interface QdrantPayload {
   occurred_at: string;
   author_user_id: string | null;
   visibility_owner_user_id: string | null;
-  source:
-    | 'web'
-    | 'telegram'
-    | 'email'
-    | 'system'
-    | 'document'
-    | 'meeting'
-    | 'integration'
-    | 'calendar'
-    | 'slack'
-    | 'ingest_webhook';
-  visibility: 'team' | 'private' | 'specific_users';
+  source: EventSource;
+  visibility: EventVisibility;
   /**
    * Users explicitly granted visibility when `visibility === 'specific_users'`.
    * Null for `team` and `private` rows. Phase 5 only embeds `team`-visibility
@@ -126,8 +121,7 @@ export interface QdrantPayload {
   /** documents.fileKind. Set only for source_kind='doc_chunk'. */
   file_kind?: 'captured' | 'document' | null;
   /** document_chunks.representationKind. Set only for source_kind='doc_chunk'. */
-  representation_kind?:
-    'source_text' | 'transcript' | 'visual_description' | 'metadata_preview' | null;
+  representation_kind?: ExtractedRepresentationKind | null;
   /** documents.ownerUserId — surfaced for owner filters. */
   owner_user_id: string | null;
   /** document_versions.createdAt as ISO. Lets recency filters work on docs. */
@@ -143,11 +137,19 @@ export interface QdrantPayload {
 
 export interface SearchOpts {
   operation?: QdrantOperationContext;
+  /**
+   * Restrict to team-visible vectors regardless of the viewer. Required for
+   * background and team-output callers; private and specific_users vectors
+   * are only for the viewer's own interactive search.
+   */
+  teamVisibleOnly?: boolean;
   from?: Date;
   to?: Date;
   source?: QdrantPayload['source'];
   entityIds?: string[];
   eventIds?: string[];
+  /** Restrict object-note candidates to objects already filtered in SQL. */
+  objectIds?: string[];
   /** Superseded website captures: retain promoted drive-document chunks even
    * when their provenance still points to an older website event. */
   obsoleteWebsiteEventIds?: string[];
@@ -271,7 +273,15 @@ export interface QdrantClient {
    * paths — Qdrant's `exact: true` count walks the collection.
    */
   countPoints(teamId: string, opts?: { sourceKind?: SourceKind }): Promise<number>;
-  countDistinctSources(teamId: string, opts?: { sourceKind?: SourceKind }): Promise<number>;
+  countDistinctSources(
+    teamId: string,
+    opts?: { sourceKind?: SourceKind; visibility?: EventVisibility },
+  ): Promise<number>;
+  /** Distinct source ids for one team, optionally narrowed to a kind and audience. */
+  listDistinctSourceIds(
+    teamId: string,
+    opts?: { sourceKind?: SourceKind; visibility?: EventVisibility },
+  ): Promise<string[]>;
   /**
    * Exact collection-wide point count (no team filter). Used by operator
    * team discovery before a filtered copy; verify itself counts per team.
@@ -566,51 +576,9 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
     if (!userId) throw new Error('Qdrant search requires userId');
     await ensureCollection();
 
-    // Mirrors the visibility predicate from `withTeam` in team-scope.ts:
-    //   team_id == teamId AND (
-    //     visibility == 'team'
-    //     OR (visibility == 'private' AND (author_user_id == userId OR visibility_owner_user_id == userId))
-    //     OR (visibility == 'specific_users' AND userId ∈ visibility_user_ids)
-    //   )
-    // Qdrant doesn't support array-contains-by-payload on its `should` filters
-    // natively in the same boolean shape as Postgres; we use `must` for the
-    // team and `should` for the visibility branches. The 'specific_users'
-    // branch matches via a `match.any` on `visibility_user_ids` — only points
-    // that explicitly include the userId in that array slot will hit. Phase 5
-    // does not embed non-'team' events yet, so the OR branches are dormant
-    // but the filter shape is correct for the day we relax that.
-    const filter = {
-      must: [{ key: 'team_id', match: { value: teamId } }],
-      // When `must` and `should` are both present, Qdrant's documented
-      // semantics already require ALL must clauses AND AT LEAST ONE should
-      // clause to match. No explicit `min_should` needed — and the bare
-      // integer form (`min_should: 1`) is not valid per Qdrant's API spec
-      // (which expects `{conditions: [...], min_count: N}`); the integer
-      // was either being silently ignored or risked future rejection.
-      // Dropping it leaves the correct default semantic in place.
-      should: [
-        { key: 'visibility', match: { value: 'team' } },
-        {
-          must: [
-            { key: 'visibility', match: { value: 'private' } },
-            { key: 'author_user_id', match: { value: userId } },
-          ],
-        },
-        {
-          must: [
-            { key: 'visibility', match: { value: 'private' } },
-            { key: 'visibility_owner_user_id', match: { value: userId } },
-          ],
-        },
-        {
-          must: [
-            { key: 'visibility', match: { value: 'specific_users' } },
-            // Qdrant array payloads with `match.any` test set-membership.
-            { key: 'visibility_user_ids', match: { any: [userId] } },
-          ],
-        },
-      ],
-    } as Record<string, unknown>;
+    const filter = searchOpts.teamVisibleOnly
+      ? teamOnlyVisibilityFilter(teamId)
+      : teamVisibilityFilter(teamId, userId);
 
     const extraMust: unknown[] = [];
     if (searchOpts.from || searchOpts.to) {
@@ -642,6 +610,9 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
       });
     if (searchOpts.eventIds && searchOpts.eventIds.length > 0) {
       extraMust.push({ key: 'event_id', match: { any: searchOpts.eventIds } });
+    }
+    if (searchOpts.objectIds && searchOpts.objectIds.length > 0) {
+      extraMust.push({ key: 'object_id', match: { any: searchOpts.objectIds } });
     }
     if (searchOpts.sourceKind) {
       const kinds = Array.isArray(searchOpts.sourceKind)
@@ -777,6 +748,8 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
         filter: {
           must: [
             { key: 'team_id', match: { value: teamId } },
+            // Proposal ranking is team output: never read viewer-scoped vectors.
+            { key: 'visibility', match: { value: 'team' } },
             { key: 'embedding_model', match: { value: TIMELINE_MODELS.embedding.id } },
             { key: 'event_id', match: { any: uniqueQueryIds } },
             {
@@ -833,6 +806,7 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
         vectors.reduce((total, vector) => total + (vector[index] ?? 0), 0) / vectors.length,
     );
     return search(teamId, userId, centroid, {
+      teamVisibleOnly: true,
       eventIds: uniqueCandidateIds,
       sourceKind: STORED_EVENT_SOURCE_KINDS,
       limit: uniqueCandidateIds.length * STORED_EVENT_SOURCE_KINDS.length,
@@ -857,9 +831,15 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
   async function deletePoints(ids: string[], opts: DeletePointsOpts = {}): Promise<void> {
     if (ids.length === 0) return;
     await ensureCollection();
-    await request('write', 'POST', `/collections/${encodeURIComponent(collection)}/points/delete`, {
-      points: ids,
-    });
+    // Qdrant acknowledges a delete before applying it unless asked to wait;
+    // a verifying read right after an unapplied delete would still find the points.
+    const wait = opts.verifyDeleted ? '?wait=true' : '';
+    await request(
+      'write',
+      'POST',
+      `/collections/${encodeURIComponent(collection)}/points/delete${wait}`,
+      { points: ids },
+    );
     if (opts.verifyDeleted) {
       // The collection-wide 404 from `request` is treated as OK, which is
       // right for idempotent re-delete but wrong for redaction. Verify
@@ -901,9 +881,13 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
     verifyDeleted?: boolean;
   }): Promise<void> {
     await ensureCollection();
-    await request('write', 'POST', `/collections/${encodeURIComponent(collection)}/points/delete`, {
-      filter: sourceFilter(input),
-    });
+    const wait = input.verifyDeleted ? '?wait=true' : '';
+    await request(
+      'write',
+      'POST',
+      `/collections/${encodeURIComponent(collection)}/points/delete${wait}`,
+      { filter: sourceFilter(input) },
+    );
     if (input.verifyDeleted) {
       const remaining = await scrollPointPayloads(sourceFilter(input), ['source_id'], 1);
       if (remaining.length > 0) {
@@ -1169,13 +1153,21 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
 
   async function countDistinctSources(
     teamId: string,
-    opts: { sourceKind?: SourceKind } = {},
+    opts: { sourceKind?: SourceKind; visibility?: EventVisibility } = {},
   ): Promise<number> {
+    return (await listDistinctSourceIds(teamId, opts)).length;
+  }
+
+  async function listDistinctSourceIds(
+    teamId: string,
+    opts: { sourceKind?: SourceKind; visibility?: EventVisibility } = {},
+  ): Promise<string[]> {
     await ensureCollection();
     const must: unknown[] = [{ key: 'team_id', match: { value: teamId } }];
     if (opts.sourceKind) {
       must.push({ key: 'source_kind', match: { value: opts.sourceKind } });
     }
+    if (opts.visibility) must.push({ key: 'visibility', match: { value: opts.visibility } });
     const payloads = await scrollPointPayloads({ must }, [
       'source_id',
       'event_id',
@@ -1187,8 +1179,13 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
       'document_chunk_id',
       'meeting_chunk_id',
     ]);
-    return new Set(payloads.map((p) => sourceIdFromPayload(p, opts.sourceKind)).filter(Boolean))
-      .size;
+    return [
+      ...new Set(
+        payloads
+          .map((p) => sourceIdFromPayload(p, opts.sourceKind))
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
   }
 
   return {
@@ -1222,6 +1219,8 @@ export function createQdrantClient(opts: QdrantClientOptions = {}): QdrantClient
       withQdrantOperation({}, () => countPoints(...args), 'countPoints'),
     countDistinctSources: (...args: Parameters<typeof countDistinctSources>) =>
       withQdrantOperation({}, () => countDistinctSources(...args), 'countDistinctSources'),
+    listDistinctSourceIds: (...args: Parameters<typeof listDistinctSourceIds>) =>
+      withQdrantOperation({}, () => listDistinctSourceIds(...args), 'listDistinctSourceIds'),
     countAllPoints: (...args: Parameters<typeof countAllPoints>) =>
       withQdrantOperation({}, () => countAllPoints(...args), 'countAllPoints'),
     scrollPoints: (...args: Parameters<typeof scrollPoints>) =>

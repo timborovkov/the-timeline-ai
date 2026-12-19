@@ -10,8 +10,14 @@ node_modules/
 # ---- Build outputs ----
 dist/
 .next/
+.next-e2e/
 .turbo/
 outputs/
+
+# ---- Tool caches ----
+.eslintcache
+node_modules/.cache/
+__pycache__/
 
 # ---- Env files ----
 .env

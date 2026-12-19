@@ -37,21 +37,70 @@ repo-wide validation; do not routinely duplicate it locally.
 - Fix failures caused by the change, then rerun the affected checks. Report
   unrelated failures separately with evidence; do not automatically expand the
   task into repository-wide repairs. Required failures still block merging.
-- GitHub's static gate runs `bun run validate` (Prettier, TypeScript, ESLint,
-  Knip) and `bun run doctor`. React Doctor must show
-  `React Doctor score: 100` and `No issues found!`; an exit without a score
-  is not proof of 100. Diagnose failures locally only as needed.
+- GitHub's required `Static checks` job is a gate over parallel CI jobs that
+  still cover a gitleaks scan of every commit, `bun fmt --check`, `bun check`, `bun lint`, Knip, React Doctor,
+  runtime smoke, E2E environment contracts, and dist imports. Local
+  `bun run validate` keeps the same sequential format → typecheck → lint →
+  knip composition for developers; CI splits those steps across jobs and
+  persists Turbo caches. React Doctor must show `React Doctor score: 100` and
+  `No issues found!`; an exit without a score is not proof of 100. Diagnose
+  failures locally only as needed.
+
+## What a test must prove
+
+A test earns its place by failing when caller-visible behavior breaks, and only
+then. Couple tests to behavior, not to how the code is written. Reviewers reject
+tests that cannot meet that bar, however much coverage they add.
+
+Write tests for inputs and outputs, persisted state and constraints, HTTP
+status/body/headers, auth and permission outcomes, team isolation and
+visibility, emitted jobs and events, rendered branches (empty, error,
+role-gated, populated), user interaction, idempotency and retries, and failure
+paths.
+
+Do not write:
+
+- **Source-text tests.** Reading a `.ts`, `.tsx`, `.css`, `.md` or config file
+  and asserting it contains or omits a string. They pass while the behavior is
+  broken and fail on harmless refactors. Exercise the code instead.
+- **Styling pins.** Asserting Tailwind classes, CSS declarations or markup
+  structure. Visual and layout intent belongs in [design.md](../../design.md)
+  and review screenshots, not unit tests.
+- **Copy pins.** Asserting lists of marketing or UI strings with no branch
+  behind them. Pin wording only where the wording is the contract (legal and
+  trust claims, pricing, public over-claim guards), and say why in the title.
+- **Restated constants and config.** A constant equal to its literal, a
+  manifest, `railway.json`, `package.json` script or compose value repeated in
+  a test, or a type identity the compiler already enforces. The exception is a
+  deploy contract no behavioral test can reach, such as a start command's
+  worker mode and entrypoint; name the contract in the title.
+- **Mock echoes.** Mocking a dependency to return X and asserting X, or
+  asserting `toHaveBeenCalled` choreography that is not itself the contract.
+  A schema "accepting" the fixture it was written from is the same thing.
+- **Tests of test code.** Helpers defined in the test file or fakes from test
+  support.
+- **Duplicates.** A second test for a branch another test already covers.
+
+A repo-wide scan is acceptable only as a guard for a safety rule that types and
+lint cannot express, such as no direct provider SDK calls or every scoped query
+going through `withTeam`. Name the rule in the title.
+
+Do not export code only so a test can reach it; Knip treats test-only exports as
+dead code. When you remove a structural test, no replacement is needed. When you
+remove the only test for a behavior, add a behavioral one or record the gap in
+[the roadmap](../../todo.md).
 
 ## Branch and release CI
 
-- `main` is the development branch. PRs require `Static checks`: validation,
-  React Doctor, runtime smoke tests, E2E environment contracts, and dist imports.
+- `main` is the development branch. PRs require `Static checks`, which depends
+  on the parallel format, typecheck, lint+knip, and runtime-smoke/doctor jobs.
 - `production` is the release branch. PRs require both `Static checks` and
   `Full test suite` (offline unit/integration tests and reconciliation evals),
   with an up-to-date branch and resolved review threads. Direct pushes,
   force pushes, and deletion are blocked; release through a PR from `main`.
 - Full tests also run on production pushes and manual CI dispatches. Superseded
   PR runs are cancelled. Browser E2E remains a separate manual workflow.
+  Redis is only attached to jobs that need a live instance (runtime smoke).
 - Railway must follow `production` after the operator switches its source branch.
   Changing repository branch policy does not change Railway configuration.
 
@@ -116,10 +165,13 @@ Follow [local setup](../setup/local.md) for dependencies, disposable services an
 ## Live website scan
 
 Start local storage with `docker compose up -d rustfs rustfs-init`, then run
-`bun run test:website-scan:live` with `FIRECRAWL_API_KEY` and `OPENROUTER_API_KEY`
-exported. Optionally set `WEBSITE_SCAN_LIVE_ENV_FILE` to a private env file and
-`WEBSITE_SCAN_LIVE_URL` (default `https://thetimeline.cc`). This incurs real provider
-usage. The opt-in test uses a disposable migrated PGlite database and a unique local
+`bun run test:website-scan:live` with `OPENROUTER_API_KEY` and either
+`FIRECRAWL_API_KEY` (Firecrawl Cloud) or `FIRECRAWL_API_ORIGIN` pointing at
+[Firecrawl Local](../setup/local.md#firecrawl-local) on loopback
+(for example `http://localhost:3002`, no cloud key required). Optionally set
+`WEBSITE_SCAN_LIVE_ENV_FILE` to a private env file and
+`WEBSITE_SCAN_LIVE_URL` (default `https://thetimeline.cc`). Cloud Firecrawl incurs
+real provider usage. The opt-in test uses a disposable migrated PGlite database and a unique local
 S3 bucket, removed after the test; it refuses remote storage. It runs real Firecrawl,
 extraction, and suggestion generation and checks page snapshots, documents, cited
 pending Company proposals, and absence of canonical objects. Worker dispatch is
@@ -146,3 +198,5 @@ Browser verification covers approval evidence links, revision/acceptance and the
 subsequent answer, plus Help/FAQ navigation and responsive themes. Missing live
 prerequisites or a failed quality/latency gate remain unverified release evidence;
 offline tests and screenshots do not substitute for them.
+
+For native Notion capture, use the [synthetic workspace check](../setup/notion.md#verify-the-connection) to verify provider authorization and signed webhook delivery.

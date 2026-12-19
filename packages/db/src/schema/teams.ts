@@ -1,5 +1,8 @@
+import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
+  check,
   index,
   jsonb,
   pgEnum,
@@ -10,11 +13,11 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
+import { FULL_MEMBER_ROLES } from '#src/contracts/workspace-access.js';
+import type { AgentReportingPreference } from '#src/schema/agent-reporting.js';
 import { users } from '#src/schema/users.js';
 
-import type { AgentReportingPreference } from '#src/schema/agent-reporting.js';
-
-export const teamRole = pgEnum('team_role', ['owner', 'admin', 'member']);
+export const teamRole = pgEnum('team_role', FULL_MEMBER_ROLES);
 
 /** How the team mostly works — orders suggestions and the recommended go-live channel. Never team size. */
 export const teamWorkStyle = pgEnum('team_work_style', [
@@ -39,6 +42,8 @@ export const teamInviteSendStatus = pgEnum('team_invite_send_status', [
 export interface TeamLifecycleWork {
   disabledDateUnknown?: boolean;
   pendingCheckoutIds?: string[];
+  /** Exact paid subscription previously applied by a verified Polar event. */
+  appliedPolarSubscriptionId?: string;
   deletionActorUserId?: string;
   billingPending?: boolean;
   botsPending?: boolean;
@@ -64,6 +69,20 @@ export interface TeamLifecycleWork {
 
 export const teams = pgTable('teams', {
   id: uuid('id').defaultRandom().primaryKey(),
+  recordMaintenance: jsonb('record_maintenance')
+    .$type<{
+      revision: string;
+      reviewManualValues: boolean;
+      approveRemovals: boolean;
+      approveMerges: boolean;
+    }>()
+    .notNull()
+    .default({
+      revision: '0',
+      reviewManualValues: false,
+      approveRemovals: false,
+      approveMerges: false,
+    }),
   agentReporting: jsonb('agent_reporting')
     .$type<AgentReportingPreference>()
     .notNull()
@@ -108,6 +127,17 @@ export const teams = pgTable('teams', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+// Bumped in the same transaction as an audience change so cached timeline
+// source facets cannot outlive it, even when Redis is unreachable. Kept off
+// `teams`: writes there would upgrade the lifecycle trigger's shared lock and
+// deadlock concurrent visibility changes.
+export const timelineSourceFacetGenerations = pgTable('timeline_source_facet_generations', {
+  teamId: uuid('team_id')
+    .primaryKey()
+    .references(() => teams.id, { onDelete: 'cascade' }),
+  generation: bigint('generation', { mode: 'number' }).notNull().default(0),
+});
+
 export const teamMembers = pgTable(
   'team_members',
   {
@@ -145,7 +175,7 @@ export const teamInvites = pgTable(
       .references(() => teams.id, { onDelete: 'cascade' }),
     email: text('email').notNull(),
     role: teamRole('role').notNull().default('member'),
-    token: text('token').notNull().unique(),
+    tokenHash: text('token').notNull().unique(),
     invitedByUserId: uuid('invited_by_user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -164,6 +194,7 @@ export const teamInvites = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
+    check('team_invites_token_hash_chk', sql`${table.tokenHash} ~ '^[a-f0-9]{64}$'`),
     index('team_invites_team_created_idx').on(table.teamId, table.createdAt),
     index('team_invites_team_email_idx').on(table.teamId, table.email),
   ],

@@ -1,6 +1,7 @@
 export const GOOGLE_OAUTH_REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 
-type GoogleDriveRevokeSkipReason = 'no_token' | 'google_sign_in_linked' | 'other_drive_connection';
+type GoogleDriveRevokeSkipReason =
+  'no_token' | 'google_sign_in_linked' | 'other_drive_connection' | 'google_calendar_connected';
 
 export type GoogleDriveRevokeDecision =
   { action: 'revoke'; token: string } | { action: 'skip'; reason: GoogleDriveRevokeSkipReason };
@@ -19,10 +20,12 @@ export function decideGoogleDriveTokenRevoke(input: {
   token: string | null | undefined;
   googleSignInLinked: boolean;
   otherDriveConnectionsRemain: boolean;
+  googleCalendarConnected: boolean;
 }): GoogleDriveRevokeDecision {
   const token = input.token?.trim() ?? '';
   if (!token) return { action: 'skip', reason: 'no_token' };
   if (input.googleSignInLinked) return { action: 'skip', reason: 'google_sign_in_linked' };
+  if (input.googleCalendarConnected) return { action: 'skip', reason: 'google_calendar_connected' };
   if (input.otherDriveConnectionsRemain) {
     return { action: 'skip', reason: 'other_drive_connection' };
   }
@@ -54,6 +57,7 @@ export async function revokeGoogleOAuthToken(
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ token }).toString(),
       signal: AbortSignal.timeout(5_000),
+      redirect: 'error',
     });
     if (response.ok) return 'revoked';
     if (response.status === 400) return 'already_invalid';

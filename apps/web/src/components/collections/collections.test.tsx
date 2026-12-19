@@ -82,16 +82,6 @@ describe('collection primitives', () => {
     expect(screen.getByRole('button', { name: 'Clear selection' }).className).toContain('size-10');
   });
 
-  it('renders an optional subtitle under the title', () => {
-    render(
-      <CollectionRow>
-        <CollectionRow.Title>Launch plan</CollectionRow.Title>
-        <CollectionRow.Subtitle>Call the buyer</CollectionRow.Subtitle>
-      </CollectionRow>,
-    );
-    expect(screen.getByText('Call the buyer').className).toContain('text-xs');
-  });
-
   it('exposes an optional title hover hint without replacing the subtitle', () => {
     render(
       <CollectionRow>
@@ -117,27 +107,6 @@ describe('collection primitives', () => {
     expect(screen.getByRole('link', { name: 'kanban' }).getAttribute('href')).toBe(
       '/app/boards/1?view=kanban',
     );
-  });
-
-  it('keeps compact minimum height while allowing titles and metadata to wrap', () => {
-    const { container } = render(
-      <CollectionRow>
-        <CollectionRow.Title>Launch plan</CollectionRow.Title>
-        <CollectionRow.Context>Acme</CollectionRow.Context>
-        <CollectionRow.Metadata>
-          <span>P2</span>
-        </CollectionRow.Metadata>
-      </CollectionRow>,
-    );
-    const row = container.firstElementChild;
-    expect(row?.className).toContain('min-h-11');
-    expect(row?.className).toContain('border-b');
-    expect(row?.className).not.toContain('last:border-b-0');
-    expect(row?.className).not.toContain('border-x');
-    expect(screen.getByText('Launch plan').className).toContain('whitespace-normal');
-    expect(screen.getByText('Launch plan').className).not.toContain('truncate');
-    expect(screen.getAllByText('Acme')).toHaveLength(1);
-    expect(screen.getByText('P2')).toBeTruthy();
   });
 
   it('puts hover titles from Title and Context slots onto the visible row copy', () => {

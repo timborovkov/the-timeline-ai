@@ -14,25 +14,25 @@ import {
   type DragStartEvent,
   type ScreenReaderInstructions,
 } from '@dnd-kit/core';
+import type * as boards from '@timeline/shared/boards';
 import { GripVertical } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useId, useMemo, useOptimistic, useRef, useState, useTransition } from 'react';
 
+import { updateBoardItemAction } from '@/app/actions/boards';
 import type {
   BoardItemOptimisticPatch,
   BoardMemberOption,
 } from '@/components/boards/board-detail-client';
-import type * as boards from '@timeline/shared/boards';
-
-import { updateBoardItemAction } from '@/app/actions/boards';
 import { CollectionStatus } from '@/components/collections/collection-status';
 import { priorityTone } from '@/components/collections/collection-status-tone';
 import { EditableMetadata } from '@/components/collections/editable-metadata';
-import { MetadataDateEditor } from '@/components/collections/metadata-date-editor';
+import { MetadataDueDateEditor } from '@/components/collections/metadata-date-editor';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { LiveTaskCategoryBadge } from '@/components/tasks/task-category-badge';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { boardViewHref } from '@/lib/board-links';
 import { displayText } from '@/lib/display-dates';
 import { kanbanCollisionDetection } from '@/lib/kanban-collision';
@@ -40,8 +40,8 @@ import { kanbanKeyboardCoordinates } from '@/lib/kanban-keyboard';
 import { notifyAction } from '@/lib/notify';
 import { displayObjectTitle } from '@/lib/object-title';
 import { statusLabel } from '@/lib/status-labels';
-import { useReducedMotion } from '@/lib/use-reduced-motion';
 import { cn } from '@/lib/utils';
+import { EMPTY_FILTER_PARAMS } from '@/lib/work-href';
 
 interface Props {
   boardId: string;
@@ -52,7 +52,6 @@ interface Props {
   filterParams?: Record<string, string>;
 }
 
-const EMPTY_FILTER_PARAMS: Record<string, string> = {};
 const DRAG_INSTRUCTIONS: ScreenReaderInstructions = {
   draggable:
     'Press Space or Enter to pick up a card. Use the arrow keys to move it, then press Space or Enter again to drop it, or Escape to cancel. To change lane without dragging, open the card.',
@@ -158,7 +157,12 @@ export function CuratedKanbanBoard({
   function moveItem(id: string, laneId: string | null): void {
     if (savingRef.current.has(id)) return;
     const item = optimisticItems.find((candidate) => candidate.id === id);
-    if (!item || item.laneId === laneId) return;
+    if (
+      !item ||
+      item.laneId === laneId ||
+      (item.importSource?.field === 'lane' && item.importSource.state === 'active')
+    )
+      return;
     markSaving(id, true);
     startTransition(async () => {
       moveOptimistic({ id, patch: { laneId } });
@@ -358,6 +362,14 @@ function KanbanColumn({
   );
 }
 
+function cardDragState(item: boards.BoardItemRow, saving: boolean, optimistic: boolean) {
+  const controlled = item.importSource?.field === 'lane' && item.importSource.state === 'active';
+  return {
+    disabled: saving || optimistic || controlled,
+    reason: controlled ? 'Stage synced from HubSpot' : undefined,
+  };
+}
+
 function KanbanCard({
   boardId,
   item,
@@ -378,10 +390,11 @@ function KanbanCard({
   onUpdateItem: (id: string, patch: BoardItemOptimisticPatch) => void;
 }) {
   const optimistic = item.id.startsWith('optimistic-');
+  const drag = cardDragState(item, saving, optimistic);
   const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, isDragging } =
     useDraggable({
       id: item.id,
-      disabled: saving || optimistic,
+      disabled: drag.disabled,
     });
   const style = {
     contentVisibility: 'auto' as const,
@@ -431,8 +444,9 @@ function KanbanCard({
           type="button"
           {...attributes}
           {...listeners}
-          aria-label={dragLabel}
-          disabled={saving || optimistic}
+          aria-label={drag.reason ?? dragLabel}
+          title={drag.reason}
+          disabled={drag.disabled}
           className="inline-flex size-6 shrink-0 touch-none cursor-grab items-center justify-center rounded-sm text-fg-dim transition-colors hover:bg-surface-2 hover:text-fg active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/40 focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:cursor-progress disabled:opacity-60"
         >
           <GripVertical aria-hidden="true" className="size-3.5" />
@@ -519,12 +533,10 @@ function KanbanCardMetadata({
           <DueDateDisplay workStatus={item.object.status} value={item.dueAt} variant="compact" />
         </EditableMetadata.Value>
         <EditableMetadata.Editor>
-          <MetadataDateEditor
-            defaultValue={item.dueAt ? item.dueAt.toISOString().slice(0, 10) : ''}
-            onApply={(value) => {
-              onUpdateItem(item.id, {
-                dueAt: value ? new Date(`${value}T00:00:00.000Z`) : null,
-              });
+          <MetadataDueDateEditor
+            value={item.dueAt}
+            onApply={(dueAt) => {
+              onUpdateItem(item.id, { dueAt });
             }}
           />
         </EditableMetadata.Editor>

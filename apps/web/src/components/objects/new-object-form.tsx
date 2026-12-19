@@ -1,5 +1,6 @@
 'use client';
 
+import { OBJECT_TYPES as TYPES } from '@timeline/shared/objects/types';
 import { LoaderCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -10,7 +11,6 @@ import { DueDateDisplay } from '@/components/due-date-display';
 import { ProjectPicker } from '@/components/tasks/project-picker';
 import { isSchedulableObjectType } from '@/lib/due-dates';
 import { notifyAction } from '@/lib/notify';
-import { OBJECT_TYPES as TYPES } from '@/lib/object-types';
 
 const EMPTY_PROJECTS: { id: string; label: string }[] = [];
 
@@ -26,10 +26,12 @@ interface FormState {
 export function NewObjectForm({
   projects = EMPTY_PROJECTS,
   defaultProjectId = '',
+  defaultType = 'task',
   returnTo,
 }: {
   projects?: { id: string; label: string }[];
   defaultProjectId?: string;
+  defaultType?: FormState['type'];
   returnTo?: string;
 }) {
   const router = useRouter();
@@ -39,7 +41,7 @@ export function NewObjectForm({
     (state: FormState, patch: Partial<FormState>) => ({ ...state, ...patch }),
     {
       nameError: null,
-      type: 'task',
+      type: defaultType,
       name: '',
       dueAt: '',
       projectId: defaultProjectId,

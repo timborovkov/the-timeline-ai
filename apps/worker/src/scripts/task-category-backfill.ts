@@ -4,16 +4,15 @@ import { pathToFileURL } from 'node:url';
 import { closeDb, getDb } from '@timeline/db';
 import { queue } from '@timeline/shared';
 import { getEnv } from '@timeline/shared/env';
+import { NIL_UUID, UUID_RE } from '@timeline/shared/identifiers';
 import { closeAllRedisConnections } from '@timeline/shared/redis';
 import { withTeam } from '@timeline/shared/team-scope';
 
-const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ESTIMATED_INPUT_TOKENS_PER_TASK = 220;
 const ESTIMATED_OUTPUT_TOKENS_PER_TASK = 20;
-// Peak weekday OpenRouter rates for TIMELINE_MODELS.taskCategorization
-// (deepseek/deepseek-v4.1-flash-1017: $0.30/M input, $1.20/M output) land
-// near $0.00009 per task. Keep ~2x retry/pricing headroom.
+// Listed OpenRouter rates for TIMELINE_MODELS.taskCategorization
+// (qwen/qwen4-35b-a3b: $0.02/M input, $0.15/M output) land near
+// $0.000007 per task. Keep ~25x retry/routing/pricing headroom.
 const ESTIMATED_COST_USD_PER_TASK = 0.0002;
 const TASK_CATEGORY_BACKFILL_MAX_TASKS = 5_000;
 /** 5,000 tasks × $0.0002. Rejects a `--max-cost-usd` typo above one batch. */
@@ -120,7 +119,7 @@ export async function closeTaskCategoryBackfillResources(
   } = {},
 ): Promise<void> {
   await Promise.all([
-    (deps.closeQueue ?? queue.closeTaskCategoryQueue)(),
+    (deps.closeQueue ?? queue.closeTimelineQueues)(),
     (deps.closeRedis ?? closeAllRedisConnections)(),
     (deps.closeDatabase ?? closeDb)(),
   ]);
@@ -147,7 +146,7 @@ async function main(): Promise<void> {
     );
   }
   const db = getDb();
-  const scope = withTeam(db, teamId, ZERO_UUID, { skipMembershipCheck: true });
+  const scope = withTeam(db, teamId, NIL_UUID, { skipMembershipCheck: true });
   const [rows, projectAudit] = await Promise.all([
     scope.objects.listObjects({
       type: 'task',

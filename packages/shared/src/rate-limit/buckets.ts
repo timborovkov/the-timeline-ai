@@ -3,6 +3,7 @@
  * Tune here, not at call sites.
  */
 export const RATE_LIMITS = {
+  integrationConnect: { capacity: 5, refillPerSec: 5 / 60 },
   passwordResetEmail: { capacity: 5, refillPerSec: 5 / 3600 },
   passwordResetIp: { capacity: 20, refillPerSec: 20 / 3600 },
   passwordResetRedeem: { capacity: 20, refillPerSec: 20 / 900 },

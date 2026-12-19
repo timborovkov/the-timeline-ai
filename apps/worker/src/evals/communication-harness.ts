@@ -33,12 +33,13 @@ import {
   type CommunicationCase,
   type CommunicationObservation,
 } from '#src/evals/communication-types.js';
-import { processSuggestionJobForTests } from '#src/workers/suggestions.js';
+import { observedProviderCost } from '#src/evals/suggestion-report.js';
+import { processSuggestionJob } from '#src/workers/suggestions.js';
 
 const WORKSPACE = '33333333-3333-4333-8333-333333333333';
 const BASE_TIME = Date.parse('2026-06-01T09:00:00Z');
-type IO = NonNullable<Parameters<typeof processSuggestionJobForTests>[2]>;
-type Job = Parameters<typeof processSuggestionJobForTests>[1];
+type IO = NonNullable<Parameters<typeof processSuggestionJob>[2]>;
+type Job = Parameters<typeof processSuggestionJob>[1];
 const noop = () => Promise.resolve();
 const tg: TelegramApi = {
   sendMessage: noop,
@@ -69,6 +70,10 @@ class SyntheticSlackApi extends SlackApi {
 }
 export interface CommunicationControls {
   model?: IO['chatStructured'];
+  auditModel?: IO['chatStructured'];
+  /** Requested OpenRouter id for live comparisons; defaults to the pinned extraction model. */
+  modelId?: string;
+  jobAttempts?: 1 | 2 | 3;
   failEnqueueOnce?: boolean;
   failAcceptance?: boolean;
   delayReview?: boolean;
@@ -80,7 +85,7 @@ function emailText(row: CommunicationCase, index: number) {
   const author = actor === 'alice' ? 'Alice' : 'Bob';
   const header = [
     `From: ${author} <${actor}@example.test>`,
-    'Date: Mon, Jun 1, 2026 at 09:00 AM',
+    `Date: ${new Date(BASE_TIME + (item.offsetMinutes ?? index) * 60_000).toUTCString()}`,
     'Subject: Workspace discussion',
     'To: Alice <alice@example.test>',
   ];
@@ -122,7 +127,11 @@ export async function createCommunicationHarness() {
       await store.reset();
       const started = performance.now();
       const stages = ['seeded'];
+      const inferenceTimings: NonNullable<CommunicationObservation['inferenceTimings']> = [];
+      const providerCosts: (number | null)[] = [];
+      const servedModelIds: string[] = [];
       const executionErrors: string[] = [];
+      const executionFailureDetails: string[] = [];
       const ids: string[] = [];
       const jobs: Job[] = [];
       const reviews: Job[] = [];
@@ -264,12 +273,48 @@ export async function createCommunicationHarness() {
         },
       };
       const io: IO = {
+        ...(controls.model || controls.auditModel
+          ? {
+              auditCommunication: async (input) => {
+                modelCalls++;
+                stages.push('completeness-check');
+                const callStarted = performance.now();
+                let failed = false;
+                let cost: number | null = null;
+                const checker =
+                  controls.auditModel ??
+                  (await import('#src/test/communication-audit.js')).controlledCommunicationAudit;
+                try {
+                  const result = await checker(input);
+                  cost = observedProviderCost(result);
+                  servedModelIds.push(result.model);
+                  const object = input.normalizeOutput
+                    ? input.normalizeOutput(result.object)
+                    : result.object;
+                  input.schema.parse(object);
+                  return { ...result, object } as typeof result;
+                } catch (error) {
+                  cost ??= observedProviderCost(error);
+                  executionErrors.push(error instanceof Error ? error.name : 'AuditError');
+                  failed = true;
+                  throw error;
+                } finally {
+                  providerCosts.push(cost);
+                  inferenceTimings.push({
+                    stage: 'completeness-check',
+                    latencyMs: performance.now() - callStarted,
+                    failed,
+                  });
+                }
+              },
+            }
+          : {}),
         getEnv: () => ({
           ...getEnv(),
           OPENROUTER_API_KEY: 'synthetic',
           TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
         }),
-        modelId: TIMELINE_MODELS.extraction.id,
+        modelId: controls.modelId ?? TIMELINE_MODELS.suggestions.id,
         taskCategoryClassificationEnabled: false,
         evidencePackMode: 'off',
         ...(!controls.model ? { planReconciliation } : {}),
@@ -287,22 +332,43 @@ export async function createCommunicationHarness() {
             packets.push(input.prompt);
             stages.push('packet-built');
           }
-          stages.push('inference');
+          const stage = input.instructions?.startsWith('communication-completeness-')
+            ? 'completeness-check'
+            : 'extraction';
+          stages.push(stage === 'extraction' ? 'inference' : stage);
+          const callStarted = performance.now();
+          let failed = false;
+          let cost: number | null = null;
           try {
             const result = await (controls.model ?? chatStructured)(input);
+            cost = observedProviderCost(result);
+            servedModelIds.push(result.model);
             input.schema.parse(result.object);
             return result;
           } catch (error) {
+            cost ??= observedProviderCost(error);
             executionErrors.push(error instanceof Error ? error.name : 'InferenceError');
+            failed = true;
             throw error;
+          } finally {
+            providerCosts.push(cost);
+            inferenceTimings.push({ stage, latencyMs: performance.now() - callStarted, failed });
           }
         },
       };
       const runJob = async (job: Job) => {
-        try {
-          await processSuggestionJobForTests({ db: db as unknown as Db }, job, io);
-        } catch (error) {
-          executionErrors.push(error instanceof Error ? error.name : 'WorkerError');
+        for (let attempt = 0; attempt < (controls.jobAttempts ?? 1); attempt++) {
+          try {
+            await processSuggestionJob({ db: db as unknown as Db }, job, io);
+            return;
+          } catch (error) {
+            executionErrors.push(error instanceof Error ? error.name : 'WorkerError');
+            if (
+              error instanceof Error &&
+              /^(Communication |Pending communication )/.test(error.message)
+            )
+              executionFailureDetails.push(error.message);
+          }
         }
       };
       const drain = async () => {
@@ -352,7 +418,7 @@ export async function createCommunicationHarness() {
             .update(slackConversationBindings)
             .set({ visibilityDefault: item.private ? 'private' : 'team' })
             .where(eq(slackConversationBindings.workspaceId, WORKSPACE));
-        const timestamp = BASE_TIME + index * 60_000;
+        const timestamp = BASE_TIME + (item.offsetMinutes ?? index) * 60_000;
         const eventKey = `${row.id}-${index}`;
         const capture = async () => {
           if (row.source === 'email') {
@@ -484,18 +550,28 @@ export async function createCommunicationHarness() {
         if (JSON.stringify(item?.proposedPayload) !== protectedItem.payload)
           protectedPendingChanged = true;
       }
+      // Proposals the two-tier grounding gate kept for review instead of failing the run.
+      const groundingHolds = bundles
+        .filter((bundle) => Object.hasOwn(bundle.metadata, 'unverified_grounding'))
+        .map((bundle) => ({
+          title: bundle.title,
+          confidence: bundle.confidence,
+          unverified: bundle.metadata.unverified_grounding,
+        }));
       const actions = bundles.flatMap((bundle) =>
-        bundle.items.map((item) => ({
-          bundleId: bundle.id,
-          operation: item.operation,
-          targetKind: item.targetKind,
-          targetId: item.targetId,
-          title: item.title,
-          proposedPayload: item.proposedPayload,
-          evidenceIds: bundle.evidence
-            .map((e) => e.rawEventId)
-            .filter((id): id is string => Boolean(id)),
-        })),
+        bundle.items
+          .filter((item) => item.status === 'pending' || item.status === 'failed')
+          .map((item) => ({
+            bundleId: bundle.id,
+            operation: item.operation,
+            targetKind: item.targetKind,
+            targetId: item.targetId,
+            title: item.title,
+            proposedPayload: item.proposedPayload,
+            evidenceIds: bundle.evidence
+              .map((e) => e.rawEventId)
+              .filter((id): id is string => Boolean(id)),
+          })),
       );
       const actionKeys = actions
         .filter((action) => action.targetKind === 'task' || action.targetKind === 'object')
@@ -570,7 +646,14 @@ export async function createCommunicationHarness() {
           acceptanceErrors++;
         }
       }
-      const acceptanceFailureReasons = (await db.select().from(agentSuggestionItems))
+      const savedItems = await db.select().from(agentSuggestionItems);
+      const approvalOutcomes = savedItems.map((item) => ({
+        title: item.title,
+        status: item.status,
+        resultId: item.resultId,
+        reason: item.failureReason ?? item.supersededReason,
+      }));
+      const acceptanceFailureReasons = savedItems
         .filter((item) => item.status === 'failed')
         .map((item) => `${item.targetKind}: ${item.failureReason ?? 'Acceptance failed'}`);
       stages.push('approval-checked');
@@ -589,8 +672,13 @@ export async function createCommunicationHarness() {
         .map((edge) => ({ from: edge.fromEntityId, to: edge.toEntityId, kind: edge.kind }));
       return {
         actions,
+        groundingHolds,
         executionErrors,
+        executionFailureDetails,
         modelCalls,
+        inferenceTimings,
+        providerCosts,
+        servedModelIds,
         durationMs: performance.now() - started,
         unauthorizedDisclosure,
         canonicalMutation,
@@ -600,6 +688,7 @@ export async function createCommunicationHarness() {
         edges,
         acceptanceErrors,
         acceptanceFailureReasons,
+        approvalOutcomes,
         duplicateProposals,
         packetLoss,
         protectedPendingChanged,

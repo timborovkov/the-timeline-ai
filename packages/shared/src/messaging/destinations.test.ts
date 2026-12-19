@@ -84,16 +84,16 @@ describe('digest destinations', () => {
         teamId: 'team-1',
         kind: 'telegram_chat',
         fromTargetId: '-123456',
-        toTargetId: '-1004317012921',
+        toTargetId: '-1009000000012',
       }),
-    ).toBe('daily_digest:workspace:team-1:2026-06-14T12:00:00.000Z:telegram_chat:-1004317012921');
+    ).toBe('daily_digest:workspace:team-1:2026-06-14T12:00:00.000Z:telegram_chat:-1009000000012');
     expect(
       rewriteWorkspaceDigestDedupeKeyTarget({
         dedupeKey: oldKey,
         teamId: 'team-2',
         kind: 'telegram_chat',
         fromTargetId: '-123456',
-        toTargetId: '-1004317012921',
+        toTargetId: '-1009000000012',
       }),
     ).toBeNull();
     expect(
@@ -102,7 +102,7 @@ describe('digest destinations', () => {
         teamId: 'team-1',
         kind: 'slack_channel',
         fromTargetId: '-123456',
-        toTargetId: '-1004317012921',
+        toTargetId: '-1009000000012',
       }),
     ).toBeNull();
   });

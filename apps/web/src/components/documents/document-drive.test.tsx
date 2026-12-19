@@ -1,7 +1,6 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-
 import type { ReactNode } from 'react';
 // Test environment: happy-dom
 
@@ -44,11 +43,11 @@ await vi.mock(
   () => import('@/lib/notify'),
 );
 await vi.mock(
-  import.meta.resolve('@/lib/use-paginated-queries'),
+  import.meta.resolve('@/hooks/use-paginated-queries'),
   () => ({
     useDocumentListQuery: fakes.useDocumentListQuery,
   }),
-  () => import('@/lib/use-paginated-queries'),
+  () => import('@/hooks/use-paginated-queries'),
 );
 await vi.mock(
   import.meta.resolve('@/app/actions/documents'),
@@ -393,6 +392,7 @@ describe('DocumentDrive', () => {
     expect(url).toBe('/api/artifacts/preview');
     expect(JSON.parse(init.body)).toEqual({
       ref: { kind: 'timeline_event', id: EVENT_ID },
+      region: { locale: 'en-US', timezone: 'Europe/Helsinki' },
     });
     const fullPage = await screen.findByRole('link', { name: /Open on Timeline/ });
     expect(fullPage.getAttribute('href')).toBe(`/app/timeline?event=${EVENT_ID}#ev-${EVENT_ID}`);
@@ -403,7 +403,7 @@ describe('DocumentDrive', () => {
       documents: [
         {
           id: 'doc-generated',
-          name: 'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.jpg',
+          name: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg',
           metadata: { suggested_title: 'Whiteboard planning photo' },
           fileKind: 'document',
           visibility: 'team',
@@ -429,7 +429,7 @@ describe('DocumentDrive', () => {
           description: 'A photo of a whiteboard with planning notes.',
           presentation: {
             displayTitle: 'Whiteboard planning photo',
-            storedName: 'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.jpg',
+            storedName: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.jpg',
             suggestedTitle: 'Whiteboard planning photo',
             isGeneratedName: true,
             fallbackTitle: 'Image attachment',

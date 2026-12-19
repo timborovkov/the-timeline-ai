@@ -2,12 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 import {
-  OPENROUTER_MODEL_CATALOG_SHA256,
-  OPENROUTER_PRIVACY_ATTESTATION_FORMAT,
   TIMELINE_AI_PRIVACY_POLICY_VERSION,
   TIMELINE_MODELS,
   isValidOpenRouterGuardrailId,
-  type OpenRouterPrivacyAttestationPayload,
 } from '@timeline/shared/llm';
 
 import {
@@ -147,7 +144,7 @@ interface TranscriptionActualRouteVerification {
 }
 
 export interface TranscriptionQualityEvalReport {
-  schemaVersion: 'transcription-quality-eval-v1';
+  schemaVersion: 'transcription-quality-eval-v2';
   generatedAt: string;
   corpus: {
     manifestSha256: string;
@@ -163,14 +160,9 @@ export interface TranscriptionQualityEvalReport {
   baselineModelId: string;
   candidateModelIds: string[];
   languageHintMode: 'auto_detect';
-  privacyPolicyAttestation: {
-    format: typeof OPENROUTER_PRIVACY_ATTESTATION_FORMAT;
-    policyVersion: typeof TIMELINE_AI_PRIVACY_POLICY_VERSION;
-    catalogSha256: string;
-    inferenceKeyFingerprintSha256: string;
+  privacyPolicy: {
+    version: typeof TIMELINE_AI_PRIVACY_POLICY_VERSION;
     guardrailId: string;
-    evidenceKind: 'operator_attestation';
-    isProviderProof: false;
   };
   requestBudgetMs: number;
   thresholds: typeof TRANSCRIPTION_QUALITY_GATES;
@@ -186,7 +178,7 @@ export interface RunTranscriptionQualityEvalInput {
   loadedManifest: LoadedTranscriptionEvalManifest;
   baselineModelId: string;
   candidateModelIds: readonly string[];
-  privacyPolicyAttestation: OpenRouterPrivacyAttestationPayload;
+  guardrailId: string;
   requestBudgetMs: number;
   concurrency?: number;
 }
@@ -226,18 +218,9 @@ function validateInput(input: RunTranscriptionQualityEvalInput): void {
       `Baseline must match the production transcription model ${TIMELINE_MODELS.transcription.id}`,
     );
   }
-  const attestation = input.privacyPolicyAttestation as unknown as Record<string, unknown>;
-  if (
-    attestation.format !== OPENROUTER_PRIVACY_ATTESTATION_FORMAT ||
-    attestation.policyVersion !== TIMELINE_AI_PRIVACY_POLICY_VERSION ||
-    attestation.catalogSha256 !== OPENROUTER_MODEL_CATALOG_SHA256 ||
-    typeof attestation.inferenceKeyFingerprintSha256 !== 'string' ||
-    !/^[0-9a-f]{64}$/u.test(attestation.inferenceKeyFingerprintSha256) ||
-    typeof attestation.guardrailId !== 'string' ||
-    !isValidOpenRouterGuardrailId(attestation.guardrailId)
-  ) {
+  if (!isValidOpenRouterGuardrailId(input.guardrailId)) {
     throw new TranscriptionQualityEvalError(
-      'Privacy policy attestation must match the current model catalog and privacy policy',
+      'OPENROUTER_GUARDRAIL_ID must be a non-empty opaque id without surrounding whitespace or control characters',
     );
   }
   if (input.candidateModelIds.length === 0) {
@@ -828,20 +811,15 @@ export async function runTranscriptionQualityEval(
   for (const [index, model] of ranked.entries()) model.rank = index + 1;
 
   return {
-    schemaVersion: 'transcription-quality-eval-v1',
+    schemaVersion: 'transcription-quality-eval-v2',
     generatedAt: (deps.now ?? (() => new Date()))().toISOString(),
     corpus: reportCorpus(input, audioSha256),
     baselineModelId: input.baselineModelId,
     candidateModelIds: [...input.candidateModelIds],
     languageHintMode: 'auto_detect',
-    privacyPolicyAttestation: {
-      format: input.privacyPolicyAttestation.format,
-      policyVersion: input.privacyPolicyAttestation.policyVersion,
-      catalogSha256: input.privacyPolicyAttestation.catalogSha256,
-      inferenceKeyFingerprintSha256: input.privacyPolicyAttestation.inferenceKeyFingerprintSha256,
-      guardrailId: input.privacyPolicyAttestation.guardrailId,
-      evidenceKind: 'operator_attestation',
-      isProviderProof: false,
+    privacyPolicy: {
+      version: TIMELINE_AI_PRIVACY_POLICY_VERSION,
+      guardrailId: input.guardrailId,
     },
     requestBudgetMs: input.requestBudgetMs,
     thresholds: TRANSCRIPTION_QUALITY_GATES,

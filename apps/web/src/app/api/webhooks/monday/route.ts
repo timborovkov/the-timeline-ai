@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 import { integrationSelections, integrations as integrationsTable } from '@timeline/db';
 import * as email from '@timeline/shared/email';
@@ -98,13 +98,6 @@ function tokenFromRequest(req: Request): string | null {
   );
 }
 
-function verifyToken(actual: string | null, expected: string): boolean {
-  if (!actual) return false;
-  const actualBytes = Buffer.from(actual, 'utf8');
-  const expectedBytes = Buffer.from(expected, 'utf8');
-  return actualBytes.length === expectedBytes.length && timingSafeEqual(actualBytes, expectedBytes);
-}
-
 async function loadMondayTargets(
   boardId: string | null,
 ): Promise<(typeof integrationsTable.$inferSelect)[]> {
@@ -158,7 +151,7 @@ export async function POST(req: Request): Promise<Response> {
     });
     return NextResponse.json({ ok: false, reason: 'webhook_secret_unconfigured' }, { status: 200 });
   }
-  if (!verifyToken(tokenFromRequest(req), secret)) {
+  if (!integrationsLib.verifyMondayWebhookToken(tokenFromRequest(req), secret)) {
     reportHandledEvent({
       message: 'monday_webhook_bad_token',
       surface: 'api',

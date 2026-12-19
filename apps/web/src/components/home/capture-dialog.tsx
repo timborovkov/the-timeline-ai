@@ -2,7 +2,6 @@
 
 import { Plus } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
-
 import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -50,8 +49,9 @@ export function CaptureDialog({ children }: { children: ReactNode }) {
 
   return (
     <Dialog open={openFromTrigger || openFromHash} onOpenChange={setDialogOpen}>
+      {/* A fixed width keeps the title beside it still when Switzer replaces its fallback. */}
       <DialogTrigger asChild>
-        <Button id="capture" variant="outline">
+        <Button id="capture" variant="outline" className="min-w-30">
           <Plus aria-hidden="true" />
           Capture
         </Button>

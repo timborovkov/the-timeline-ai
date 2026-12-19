@@ -1,21 +1,16 @@
-import { withTeam } from '@timeline/shared/team-scope';
 import { Columns3 } from 'lucide-react';
-import Link from 'next/link';
-import { redirect } from 'next/navigation';
-
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { BoardCreateDialog } from '@/components/boards/board-create-form';
 import { CollectionRow } from '@/components/collections/collection-row';
 import { EmptyState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
+import { RegionalDate } from '@/components/regional-date';
 import { ItemActionGroup } from '@/components/ui/item-actions';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { visibleBoardDescription } from '@/lib/board-description';
-import { db } from '@/lib/db';
-import { formatDisplayDate } from '@/lib/display-dates';
 
 export const metadata: Metadata = {
   title: 'Boards',
@@ -26,16 +21,8 @@ const BOARD_CREATE_DIALOG = <BoardCreateDialog />;
 const EMPTY_BOARD_CREATE_DIALOG = <BoardCreateDialog appearance="empty" />;
 
 export default async function BoardsIndexPage() {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
-  const [boards, calendarSettings] = await Promise.all([
-    scope.boards.listBoards(),
-    scope.calendar.getCalendarSettings(),
-  ]);
+  const { scope } = await requirePageScope();
+  const boards = await scope.boards.listBoards();
 
   return (
     <div data-app-width="collection" className="space-y-6">
@@ -81,15 +68,9 @@ export default async function BoardsIndexPage() {
                           {board.templateKind.replaceAll('_', ' ')}
                         </span>
                       ) : null}
-                      <time
-                        className="text-xs text-fg-dim"
-                        dateTime={board.updatedAt.toISOString()}
-                      >
-                        Updated{' '}
-                        {formatDisplayDate(board.updatedAt, {
-                          timezone: calendarSettings.defaultTimezone,
-                        })}
-                      </time>
+                      <span className="text-xs text-fg-dim">
+                        Updated <RegionalDate value={board.updatedAt} />
+                      </span>
                       <span className="text-xs tabular-nums text-fg-dim">
                         {board.itemCount} {board.itemCount === 1 ? 'item' : 'items'}
                       </span>

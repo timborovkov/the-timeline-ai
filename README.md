@@ -5,7 +5,7 @@
 <h1 align="center">The Timeline</h1>
 
 <p align="center">
-  An auto-updating work record from Slack, Telegram, email and calls, with cited answers.
+  Shared work memory for small remote teams and their AI agents.
 </p>
 
 <p align="center">
@@ -18,14 +18,18 @@
   <a href="docs/README.md">Developer docs</a>
 </p>
 
-The Timeline keeps client, deal, task and decision records up to date from Slack,
-Telegram, email and calls. Every line has its source, and suggested durable
-workspace changes wait for human approval.
+The Timeline turns selected internal conversations, documents and tool activity
+into shared work memory. Teammates and connected agents can recover decisions,
+follow progress and continue the work with its source-linked history. Eligible
+updates apply under workspace policy; exceptions go to review.
+
+The [product brief](docs/product-brief.md) owns the audience, positioning and
+difference from connecting an agent directly to source tools.
 
 ## Features
 
 - Capture notes, messages, voice memos, files and meetings.
-- Connect Slack, GitHub, Linear, Google Drive, Monday.com, Sentry and custom MCP servers.
+- Connect Slack, GitHub, Linear, Google Drive, Monday.com, Sentry, Notion, and HubSpot.
 - Search across projects, people, tasks, documents and calendars.
 - Generate cited answers, project updates, daily digests and handoff briefs.
 - Keep access scoped to each team and its source visibility settings.
@@ -40,14 +44,14 @@ Use the hosted app at [thetimeline.cc](https://thetimeline.cc), or follow the
 Coding-agent workflows are bundled in [`.agents/skills`](.agents/skills/README.md),
 including cloud setup requirements and the repository-specific React Doctor gate.
 
-Local development requires **Bun 1.4.4** (pinned in `.bun-version`) and **Docker**.
+Local development requires **Bun canary** (pinned in `.bun-version` for `bun lint` / `bun fmt` / `bun check`) and **Docker**.
 The setup guide covers dependencies, environment variables, infrastructure,
 database migrations and starting the app at `http://localhost:3000`.
 
 For a populated workspace, see the [demo guide](docs/demo-corpus.md), including
 seed/reset commands and test logins. The verified demo requires a development
-OpenRouter API key for indexing. Existing PostgreSQL 16 installations must follow
-the [PostgreSQL 18 upgrade guide](docs/setup/postgres18.md) before updating.
+OpenRouter API key for indexing. For an existing PostgreSQL 16 or 18 Compose
+volume, follow the [PostgreSQL upgrade guide](docs/setup/postgres-upgrade.md).
 
 ## Repository layout
 

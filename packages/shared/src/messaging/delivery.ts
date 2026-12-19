@@ -5,12 +5,12 @@ import { z } from 'zod';
 
 import { emailRecipientCount } from '#src/billing/catalog.js';
 import { decryptJson, encryptJson } from '#src/crypto/secrets.js';
-import { resendRequest, ResendError, type EmailFetch } from '#src/email/resend-client.js';
+import { resendRequest, ResendError } from '#src/email/resend-client.js';
 import { getEnv } from '#src/env.js';
+import type { FetchRequest } from '#src/http/fetch.js';
 import { childLogger } from '#src/logger.js';
 import { claimDelivery, markDeliveryResult } from '#src/messaging/delivery-ledger.js';
 import { renderMessage } from '#src/messaging/templates.js';
-
 import type {
   MessageChannel,
   MessageInput,
@@ -38,7 +38,8 @@ export interface SendMessageOptions {
   userId?: string | null;
   dedupeKey?: string;
   metadata?: Record<string, unknown>;
-  fetch?: (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>;
+  requireCurrentEmailPayload?: boolean;
+  fetch?: FetchRequest;
 }
 
 function configuredSender(): string | null {
@@ -78,7 +79,7 @@ function resendPayload(message: RenderedMessage): SendPayload {
 }
 async function sendResendEmail(
   message: RenderedMessage,
-  fetchImpl: EmailFetch = globalThis.fetch,
+  fetchImpl: FetchRequest = globalThis.fetch,
   deliveryKey?: string,
   payload: SendPayload = resendPayload(message),
 ): Promise<ResendResult> {
@@ -247,7 +248,24 @@ export async function sendMessage<TIntent extends MessageIntent>(
     const existing = claim.previous;
 
     try {
-      payload = readPersistedEmailPayload(intent, existing.metadata);
+      const previous = readPersistedEmailPayload(intent, existing.metadata);
+      if (
+        options.requireCurrentEmailPayload &&
+        (payload.to.join(',') !== previous.to.join(',') ||
+          payload.subject !== previous.subject ||
+          payload.html !== previous.html ||
+          payload.text !== previous.text)
+      ) {
+        const error = 'Update content or recipient changed before email retry';
+        await markDeliveryResult({
+          db: options.db,
+          deliveryId: existing.id,
+          status: 'skipped',
+          error,
+        });
+        return { ok: false, deliveryId: existing.id, error, retryable: false };
+      }
+      payload = previous;
     } catch {
       await markDeliveryResult({
         db: options.db,

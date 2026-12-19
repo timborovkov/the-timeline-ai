@@ -25,10 +25,9 @@
 .index {
   padding-top: 0.15rem;
   color: var(--home-signal, var(--signal));
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--home-meta-size, 0.75rem);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .copy {

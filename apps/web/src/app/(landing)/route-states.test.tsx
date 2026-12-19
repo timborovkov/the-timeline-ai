@@ -13,7 +13,6 @@ await vi.mock(
 
 const { cleanup, render, screen, within } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
-const { renderToStaticMarkup } = await import('react-dom/server');
 const { default: LandingError } = await import('@/app/(landing)/error');
 
 afterEach(() => {
@@ -34,12 +33,18 @@ describe('Landing route states', () => {
     expect(screen.getByText('Evidence interrupted')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'The Timeline home' }).getAttribute('href')).toBe('/');
     const navigation = screen.getByRole('navigation', { name: 'Public navigation' });
-    expect(within(navigation).getByRole('link', { name: 'Product' }).getAttribute('href')).toBe(
-      '/',
-    );
-    expect(within(navigation).getByRole('link', { name: 'Agents' }).getAttribute('href')).toBe(
+    const product = within(navigation).getByText('Product', { selector: 'summary' });
+    product.focus();
+    await user.keyboard('{Enter}');
+    expect(within(navigation).getByRole('link', { name: 'AI agents' }).getAttribute('href')).toBe(
       '/agents',
     );
+    expect(
+      within(navigation).getByRole('link', { name: 'How it works' }).getAttribute('href'),
+    ).toBe('/how-it-works');
+    expect(
+      within(navigation).getByRole('link', { name: 'Integrations' }).getAttribute('href'),
+    ).toBe('/integrations');
     expect(within(navigation).getByRole('link', { name: 'Pricing' }).getAttribute('href')).toBe(
       '/pricing',
     );
@@ -83,30 +88,5 @@ describe('Landing route states', () => {
     expect(main.tabIndex).toBe(-1);
     expect(document.activeElement).toBe(main);
     expect(skipLink.className).toContain('focus:z-[90]');
-  });
-
-  it('ships responsive recovery navigation constraints and layers the skip link above the sticky header', () => {
-    const html = renderToStaticMarkup(
-      <LandingError error={new Error('offline')} reset={() => undefined} />,
-    );
-
-    expect(html).toContain('focus:z-[90]');
-    expect(html).toContain('>Product</a>');
-    expect(html).toContain('>Agents</a>');
-    expect(html).toContain('>Pricing</a>');
-    expect(html).toContain('>Help</a>');
-    expect(html).not.toContain('>Integrations</a>');
-    expect(html).not.toContain('>How it works</a>');
-    expect(html).toContain('href="/use-cases"');
-    expect(html).toContain('href="/integrations"');
-    expect(html).not.toContain('href="/compare"');
-    expect(html).toContain('aria-label="The Timeline source code on GitHub"');
-    expect(html).toContain('aria-label="Public navigation"');
-    expect(html).toContain('aria-label="Public navigation menu"');
-    expect(html).toContain('href="/help/support"');
-    expect(html).not.toContain('href="/sign-in"');
-    expect(html).not.toContain('href="/sign-up"');
-    expect(html).not.toContain('>Start free</a>');
-    expect(html).not.toContain('>Dashboard</a>');
   });
 });

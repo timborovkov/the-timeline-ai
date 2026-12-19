@@ -1,8 +1,7 @@
 import { expect, vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
-import { renderToStaticMarkup } from 'react-dom/server';
-
 import type { ReactNode } from 'react';
+import { renderToReadableStream } from 'react-dom/server';
 
 // Home must compose only actionable attention with deliberately bounded, static previews.
 const fakes = vi.hoisted(() => ({
@@ -21,6 +20,7 @@ const fakes = vi.hoisted(() => ({
   listArtifactClusters: vi.fn(),
   listConnectionAttention: vi.fn(),
   listEventsPage: vi.fn(),
+  listMomentsPage: vi.fn(),
   listImpactItems: vi.fn(),
   listMembers: vi.fn(),
   listPins: vi.fn(),
@@ -56,15 +56,15 @@ const fakes = vi.hoisted(() => ({
 }));
 
 await vi.mock(
-  import.meta.resolve('@/components/payg-value-nudge'),
-  () => ({ PaygValueNudge: () => <p>Optional PAYG suggestion</p> }),
-  () => import('@/components/payg-value-nudge'),
+  import.meta.resolve('@/components/team/team-value-nudge'),
+  () => ({ TeamValueNudge: () => <p>Optional Team suggestion</p> }),
+  () => import('@/components/team/team-value-nudge'),
 );
 
 await vi.mock(
-  import.meta.resolve('@/components/billing-restriction-notice'),
+  import.meta.resolve('@/components/billing/billing-restriction-notice'),
   () => ({ BillingRestrictionNotice: ({ reason }: { reason: string }) => <p>{reason}</p> }),
-  () => import('@/components/billing-restriction-notice'),
+  () => import('@/components/billing/billing-restriction-notice'),
 );
 await vi.mock(
   import.meta.resolve('next/navigation'),
@@ -84,7 +84,13 @@ await vi.mock(
 );
 await vi.mock(
   import.meta.resolve('@timeline/shared/messaging'),
-  () => ({ latestDailyDigest: fakes.latestDailyDigest }),
+  () => ({
+    latestDailyDigest: fakes.latestDailyDigest,
+    getDigestPreference: () => Promise.resolve({ enabled: true }),
+    hasScheduledUpdateBillingHold: () => Promise.resolve(false),
+    presentSavedViewDigest: (_scope: unknown, payload: unknown) =>
+      Promise.resolve({ payload, hasVisibleChanges: false }),
+  }),
   () => import('@timeline/shared/messaging'),
 );
 await vi.mock(
@@ -102,10 +108,15 @@ await vi.mock(
         getChecklistState: vi.fn(),
         getFirstRun: fakes.getFirstRun,
       },
+      updates: {
+        latestHome: () => Promise.resolve(null),
+        current: () => Promise.resolve({ schedule: undefined }),
+      },
       pins: { isPinnedMany: fakes.isPinnedMany, list: fakes.listPins },
       timeline: {
         listArtifactClusters: fakes.listArtifactClusters,
         listEventsPage: fakes.listEventsPage,
+        listMomentsPage: fakes.listMomentsPage,
         listImpactItems: fakes.listImpactItems,
         listMembers: fakes.listMembers,
         resolveVisibilityDefault: fakes.resolveVisibilityDefault,
@@ -132,9 +143,9 @@ await vi.mock(
   () => import('@/components/home/capture-dialog'),
 );
 await vi.mock(
-  import.meta.resolve('@/components/home/daily-digest-block'),
-  () => ({ DailyDigestBlock: () => null }),
-  () => import('@/components/home/daily-digest-block'),
+  import.meta.resolve('@/components/home/workspace-brief'),
+  () => ({ WorkspaceBrief: () => null }),
+  () => import('@/components/home/workspace-brief'),
 );
 await vi.mock(
   import.meta.resolve('@/components/home/home-ask-composer'),
@@ -201,7 +212,10 @@ await vi.mock(
 );
 await vi.mock(
   import.meta.resolve('@/lib/auth'),
-  () => ({ auth: fakes.auth }),
+  () => ({
+    auth: fakes.auth,
+    getRequestIdentity: () => Promise.resolve({ session: null, impersonation: null }),
+  }),
   () => import('@/lib/auth'),
 );
 await vi.mock(
@@ -245,8 +259,18 @@ await vi.mock(
 await vi.mock(
   import.meta.resolve('@/components/onboarding/first-run-home-capture'),
   () => ({
-    FirstRunHomeCapture: ({ failed }: { failed: boolean }) => (
-      <div data-testid="first-run-home-capture">{failed ? 'failed' : 'processing'}</div>
+    FirstRunHomeCapture: ({
+      failed,
+      ready,
+      href,
+    }: {
+      failed: boolean;
+      ready: boolean;
+      href: string;
+    }) => (
+      <a data-testid="first-run-home-capture" href={href}>
+        {ready ? 'record ready' : failed ? 'failed' : 'processing'}
+      </a>
     ),
   }),
   () => import('@/components/onboarding/first-run-home-capture'),
@@ -278,6 +302,18 @@ await vi.mock(
 
 const { default: HomeDashboardPage } = await import('@/app/app/page');
 
+async function renderHome() {
+  const errors: unknown[] = [];
+  const stream = await renderToReadableStream(await HomeDashboardPage(), {
+    onError: (error) => {
+      errors.push(error);
+    },
+  });
+  const html = await new Response(stream).text();
+  if (errors.length > 0) throw errors[0];
+  return html;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   fakes.captureVisibility = null;
@@ -304,6 +340,7 @@ beforeEach(() => {
     deal: 0,
   });
   fakes.listEventsPage.mockResolvedValue({ items: [], nextCursor: null });
+  fakes.listMomentsPage.mockResolvedValue({ items: [], nextCursor: null });
   fakes.listMembers.mockResolvedValue([]);
   fakes.resolveVisibilityDefault.mockResolvedValue({ visibility: 'team' });
   fakes.listPins.mockResolvedValue({ items: [], nextCursor: null });
@@ -328,7 +365,7 @@ beforeEach(() => {
 
 describe('HomeDashboardPage', () => {
   it('composes the caught-up state without zero-count attention links for a member', async () => {
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+    const html = await renderHome();
 
     expect(html).toContain('Acme Labs');
     expect(html).toContain('data-testid="home-onboarding"');
@@ -356,7 +393,7 @@ describe('HomeDashboardPage', () => {
     fakes.listRecoverableJobs.mockResolvedValue([{}, {}]);
     fakes.listConnectionAttention.mockResolvedValue([{}, {}]);
 
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+    const html = await renderHome();
 
     expect(html).toContain('href="/app/approvals"');
     expect(html).toContain('href="/app/work"');
@@ -379,7 +416,7 @@ describe('HomeDashboardPage', () => {
       deal: 0,
     });
 
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+    const html = await renderHome();
 
     expect(html).toContain('href="/app/tasks"');
     expect(html).toContain('open tasks');
@@ -395,13 +432,17 @@ describe('HomeDashboardPage', () => {
   });
 
   it('keeps Home previews bounded and its recent-moments feed static', async () => {
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+    const html = await renderHome();
 
-    expect(fakes.listPins).toHaveBeenCalledWith({ limit: 6 });
+    expect(fakes.listPins).toHaveBeenCalledWith({ limit: 3 });
     const eventFilters = fakes.listEventsPage.mock.calls[0]?.[0] as { limit: number; to: Date };
     expect(eventFilters.limit).toBe(16);
     expect(eventFilters.to).toBeInstanceOf(Date);
     expect(eventFilters.to.getTime()).toBeLessThanOrEqual(Date.now());
+    // Recent activity reads only the newest materialized moments it shows.
+    expect(fakes.listMomentsPage).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: 4, to: expect.any(Date) as Date }),
+    );
     expect(fakes.timelineFeedProps).toMatchObject({
       compact: true,
       live: false,
@@ -415,24 +456,20 @@ describe('HomeDashboardPage', () => {
     expect(html).toContain('View timeline');
   });
 
-  it('keeps email in workspace context after the primary work content', async () => {
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+  it('renders workspace email and primary activity in independently streamed sections', async () => {
+    const html = await renderHome();
 
     expect(fakes.homeTeamEmail).toBe('acme@inbound.timeline.dev');
     expect(html).toContain('data-testid="home-team-email"');
-    expect(html.indexOf('data-testid="home-pins"')).toBeLessThan(
-      html.indexOf('data-testid="home-team-email"'),
-    );
-    expect(html.indexOf('aria-label="Recent moments"')).toBeLessThan(
-      html.indexOf('data-testid="home-team-email"'),
-    );
+    expect(html).toContain('data-testid="home-pins"');
+    expect(html).toContain('aria-label="Recent moments"');
     expect(html).toContain('aria-label="Workspace context"');
   });
 
   it('still renders Home when the inbound address is not configured', async () => {
     fakes.teamRow = { slug: 'acme', inboundEmail: 'acme@inbound.invalid' };
 
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+    const html = await renderHome();
 
     expect(html).toContain('data-testid="home-team-email"');
     expect(fakes.homeTeamEmail).toBeNull();
@@ -445,7 +482,7 @@ describe('HomeDashboardPage', () => {
     };
     fakes.loadOnboardingChecklistView.mockResolvedValue(snapshot);
 
-    renderToStaticMarkup(await HomeDashboardPage());
+    await renderHome();
 
     expect(fakes.loadOnboardingChecklistView).toHaveBeenCalledOnce();
     const loadArgs = fakes.loadOnboardingChecklistView.mock.calls[0]?.[0];
@@ -459,7 +496,7 @@ describe('HomeDashboardPage', () => {
   it('still renders Home when the checklist snapshot fails to load', async () => {
     fakes.loadOnboardingChecklistView.mockRejectedValue(new Error('checklist unavailable'));
 
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+    const html = await renderHome();
 
     expect(html).toContain('data-testid="home-onboarding"');
     expect(fakes.onboardingInitialData).toBeNull();
@@ -480,7 +517,7 @@ describe('HomeDashboardPage', () => {
       },
     });
 
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+    const html = await renderHome();
 
     expect(html).not.toContain('data-billing-nudge');
     expect(html).not.toContain('You are close to the Free allowance');
@@ -499,7 +536,7 @@ describe('HomeDashboardPage', () => {
       },
     });
 
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+    const html = await renderHome();
 
     expect(html).toContain('data-billing-nudge="free_near_limit"');
     expect(html).toContain('You are close to the Free allowance');
@@ -510,10 +547,75 @@ describe('HomeDashboardPage', () => {
     expect(fakes.getDashboard).toHaveBeenCalledWith({ canManageBilling: true });
   });
 
+  it('tells an admin of a Free workspace that is out of usage what is paused and how to upgrade', async () => {
+    fakes.role = 'owner';
+    fakes.getDashboard.mockResolvedValue({
+      account: { planId: 'free' },
+      freeRemaining: { includedUsageCents: 0 },
+      costBearingPaused: true,
+      nudge: {
+        kind: 'free_exhausted',
+        title: 'Free allowance used up',
+        body: 'New AI processing can resume when Included usage resets.',
+        href: '/app/team?section=billing',
+        ctaLabel: 'View billing',
+      },
+    });
+
+    const html = await renderHome();
+
+    expect(html).toContain('data-billing-banner');
+    expect(html).toContain('Briefs, digest emails and new AI processing are paused');
+    expect(html).toContain('out of Included usage');
+    expect(html).toContain('href="/app/team?section=billing#change-plan"');
+    expect(html).not.toContain('data-billing-nudge');
+  });
+
+  it('does not claim usage ran out when billing paused a workspace with allowance left', async () => {
+    fakes.role = 'owner';
+    fakes.getDashboard.mockResolvedValue({
+      account: { planId: 'free' },
+      freeRemaining: { includedUsageCents: 120 },
+      costBearingPaused: true,
+      nudge: null,
+    });
+
+    const html = await renderHome();
+
+    expect(html).toContain('data-billing-banner');
+    expect(html).toContain('AI usage is paused for this workspace');
+    expect(html).not.toContain('out of Included usage');
+  });
+
+  it('sends a member of a paused workspace to usage, not to billing', async () => {
+    fakes.getDashboard.mockResolvedValue({
+      account: { planId: 'free' },
+      freeRemaining: { includedUsageCents: 0 },
+      costBearingPaused: true,
+      nudge: null,
+    });
+
+    const html = await renderHome();
+
+    expect(html).toContain('data-billing-banner');
+    expect(html).toContain('href="/app/usage"');
+    expect(html).not.toContain('change-plan');
+  });
+
+  it('shows no pause banner while a workspace still has usage left', async () => {
+    fakes.getDashboard.mockResolvedValue({
+      account: { planId: 'free' },
+      costBearingPaused: false,
+      nudge: null,
+    });
+
+    expect(await renderHome()).not.toContain('data-billing-banner');
+  });
+
   it('still renders Home when the billing dashboard fails to load', async () => {
     fakes.getDashboard.mockRejectedValue(new Error('billing unavailable'));
 
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+    const html = await renderHome();
 
     expect(html).toContain('Acme Labs');
     expect(html).not.toContain('data-billing-nudge');
@@ -523,13 +625,21 @@ describe('HomeDashboardPage', () => {
     });
   });
 
+  const capture = {
+    phase: 'processing',
+    starterPath: 'document',
+    teamId: 'team-1',
+    startedByUserId: 'user-1',
+    starterSelectedAt: new Date('2026-03-29T11:30:00Z'),
+  };
+
   it('keeps a processing first-run capture visible after the owner leaves setup', async () => {
-    fakes.getFirstRun.mockResolvedValue({ phase: 'processing', starterPath: 'document' });
+    fakes.getFirstRun.mockResolvedValue(capture);
     fakes.loadFirstRunStatus.mockResolvedValue({
-      firstRun: { phase: 'processing', starterPath: 'document' },
+      firstRun: capture,
     });
 
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+    const html = await renderHome();
 
     expect(html).toContain('data-testid="first-run-home-capture"');
     expect(html).toContain('processing');
@@ -539,39 +649,78 @@ describe('HomeDashboardPage', () => {
   });
 
   it('opens the cited record when capture lands after leaving setup', async () => {
-    fakes.getFirstRun.mockResolvedValue({ phase: 'processing', starterPath: 'document' });
+    fakes.getFirstRun.mockResolvedValue(capture);
     fakes.loadFirstRunStatus.mockResolvedValue({
-      firstRun: { phase: 'record', starterPath: 'document' },
+      firstRun: {
+        ...capture,
+        phase: 'record',
+        firstCaptureLandedAt: new Date('2026-03-29T11:35:00Z'),
+      },
+      record: { processingSteps: [], sources: [{ href: '/app/documents/example' }] },
     });
 
-    await expect(HomeDashboardPage()).rejects.toThrow('redirect:/app/onboarding/record');
+    await expect(renderHome()).rejects.toThrow(
+      'redirect:/app/onboarding/record?capture=' +
+        encodeURIComponent('team-1.document.' + String(capture.starterSelectedAt.getTime())),
+    );
   });
 
   it('shows a failed first-run capture on Home', async () => {
-    fakes.getFirstRun.mockResolvedValue({ phase: 'failed', starterPath: 'website' });
+    fakes.getFirstRun.mockResolvedValue({ ...capture, phase: 'failed', starterPath: 'website' });
 
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+    const html = await renderHome();
 
     expect(html).toContain('data-testid="first-run-home-capture"');
     expect(html).toContain('failed');
+    expect(html).toContain(
+      '/onboarding?capture=team-1.website.' + String(capture.starterSelectedAt.getTime()),
+    );
     expect(fakes.loadFirstRunStatus).not.toHaveBeenCalled();
   });
 
+  it.each(['document', 'email', 'slack', 'telegram', 'website'])(
+    'sends an unavailable %s capture to the record page with the same capture link',
+    async (starterPath) => {
+      const firstRun = {
+        ...capture,
+        phase: 'processing',
+        starterPath,
+      };
+      const landed = {
+        ...firstRun,
+        phase: 'record' as const,
+        firstCaptureLandedAt: new Date('2026-03-29T11:35:00Z'),
+      };
+      fakes.getFirstRun.mockResolvedValue(firstRun);
+      fakes.loadFirstRunStatus.mockResolvedValue({
+        firstRun: landed,
+        record: { processingSteps: [], sources: [] },
+      });
+
+      await expect(renderHome()).rejects.toThrow(
+        'redirect:/app/onboarding/record?capture=' +
+          encodeURIComponent(
+            `team-1.${starterPath}.${String(capture.starterSelectedAt.getTime())}`,
+          ),
+      );
+    },
+  );
+
   it('stops waiting on Home when document extract failed', async () => {
-    fakes.getFirstRun.mockResolvedValue({ phase: 'processing', starterPath: 'document' });
+    fakes.getFirstRun.mockResolvedValue(capture);
     fakes.loadFirstRunStatus.mockResolvedValue({
-      firstRun: { phase: 'processing', starterPath: 'document' },
+      firstRun: capture,
       record: { processingSteps: [{ id: 'extract', status: 'failed' }] },
     });
 
-    const html = renderToStaticMarkup(await HomeDashboardPage());
+    const html = await renderHome();
 
     expect(html).toContain('data-testid="first-run-home-capture"');
     expect(html).toContain('failed');
   });
 });
 
-it('keeps Home usable when optional PAYG eligibility cannot be loaded', async () => {
+it('keeps Home usable when optional Team eligibility cannot be loaded', async () => {
   fakes.role = 'owner';
   fakes.getDashboard.mockResolvedValue({
     account: { planId: 'free' },
@@ -579,16 +728,16 @@ it('keeps Home usable when optional PAYG eligibility cannot be loaded', async ()
     restrictionReason: null,
   });
   fakes.hasCompletedChatAnswer.mockRejectedValue(new Error('lookup unavailable'));
-  const html = renderToStaticMarkup(await HomeDashboardPage());
+  const html = await renderHome();
   expect(html).toContain('Acme Labs');
-  expect(html).not.toContain('Optional PAYG suggestion');
+  expect(html).not.toContain('Optional Team suggestion');
   expect(fakes.reportCaughtError).toHaveBeenCalledWith(expect.any(Error), {
     surface: 'render',
-    operation: 'payg_suggestion',
+    operation: 'team_suggestion',
   });
 });
 
-it('shows optional PAYG followup only for an unrestricted Free admin with an answer', async () => {
+it('shows optional Team followup only for an unrestricted Free admin with an answer', async () => {
   fakes.role = 'owner';
   fakes.getDashboard.mockResolvedValue({
     account: { planId: 'free' },
@@ -596,22 +745,22 @@ it('shows optional PAYG followup only for an unrestricted Free admin with an ans
     restrictionReason: null,
   });
   fakes.hasCompletedChatAnswer.mockResolvedValue(false);
-  expect(renderToStaticMarkup(await HomeDashboardPage())).not.toContain('Optional PAYG suggestion');
+  expect(await renderHome()).not.toContain('Optional Team suggestion');
   fakes.hasCompletedChatAnswer.mockResolvedValue(true);
-  expect(renderToStaticMarkup(await HomeDashboardPage())).toContain('Optional PAYG suggestion');
+  expect(await renderHome()).toContain('Optional Team suggestion');
   fakes.role = 'member';
-  expect(renderToStaticMarkup(await HomeDashboardPage())).not.toContain('Optional PAYG suggestion');
+  expect(await renderHome()).not.toContain('Optional Team suggestion');
   fakes.role = 'owner';
   fakes.getDashboard.mockResolvedValue({
     account: { planId: 'free' },
     nudge: null,
     restrictionReason: 'email_unverified',
   });
-  expect(renderToStaticMarkup(await HomeDashboardPage())).not.toContain('Optional PAYG suggestion');
+  expect(await renderHome()).not.toContain('Optional Team suggestion');
   fakes.getDashboard.mockResolvedValue({
-    account: { planId: 'payg' },
+    account: { planId: 'team' },
     nudge: null,
     restrictionReason: null,
   });
-  expect(renderToStaticMarkup(await HomeDashboardPage())).not.toContain('Optional PAYG suggestion');
+  expect(await renderHome()).not.toContain('Optional Team suggestion');
 });

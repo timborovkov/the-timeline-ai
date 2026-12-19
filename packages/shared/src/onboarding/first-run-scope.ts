@@ -7,8 +7,10 @@ import {
   rawEvents,
   teamFirstRun,
   teams,
+  websiteRuns,
 } from '@timeline/db';
-import { and, asc, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import type { TeamRole } from '@timeline/db/contracts/workspace-access';
+import { and, asc, desc, eq, gte, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 
 import { documentVisibleToUser } from '#src/documents/visibility.js';
 import {
@@ -29,10 +31,8 @@ import {
   suggestionTypeRank,
   websiteProcessingSteps,
 } from '#src/onboarding/first-run.js';
-import { rawEventVisibleToUser } from '#src/visibility.js';
-
 import type { SuggestionBundle } from '#src/suggestions/index.js';
-import type { TeamRole } from '#src/team-scope.js';
+import { rawEventIsActive, rawEventVisibleToUser } from '#src/visibility.js';
 
 interface FirstRunScopeDeps {
   db: Db;
@@ -111,11 +111,12 @@ export function createFirstRunHandlers({
 
   async function touch(
     patch: Partial<typeof teamFirstRun.$inferInsert>,
+    condition?: SQL,
   ): Promise<FirstRunState | null> {
     await db
       .update(teamFirstRun)
       .set({ ...patch, updatedAt: new Date() })
-      .where(eq(teamFirstRun.teamId, teamId));
+      .where(and(eq(teamFirstRun.teamId, teamId), condition));
     return loadState();
   }
 
@@ -213,7 +214,12 @@ export function createFirstRunHandlers({
       .select({ id: rawEvents.id })
       .from(rawEvents)
       .where(
-        and(eq(rawEvents.id, eventId), eq(rawEvents.teamId, teamId), rawEventVisibleToUser(userId)),
+        and(
+          eq(rawEvents.id, eventId),
+          eq(rawEvents.teamId, teamId),
+          rawEventVisibleToUser(userId),
+          rawEventIsActive(),
+        ),
       )
       .limit(1);
     return event ?? null;
@@ -285,6 +291,7 @@ export function createFirstRunHandlers({
     eventId?: string;
     landed?: boolean;
     requireStarterPath?: FirstRunPath;
+    expectedSelection?: FirstRunState;
     websiteScanId?: string;
   }): Promise<FirstRunState> {
     await ensureMember();
@@ -326,30 +333,47 @@ export function createFirstRunHandlers({
       if (!next) throw new Error('First-run state disappeared during capture');
       return next;
     }
-    const next = await touch({
-      captureDocumentId: input.documentId ?? current.captureDocumentId,
-      captureEventId: input.eventId ?? current.captureEventId,
-      firstCaptureLandedAt: landedAt,
-      phase,
-    });
+    const expected = input.expectedSelection;
+    const next = await touch(
+      {
+        captureDocumentId: input.documentId ?? current.captureDocumentId,
+        captureEventId: input.eventId ?? current.captureEventId,
+        firstCaptureLandedAt: landedAt,
+        phase,
+      },
+      expected
+        ? and(
+            eq(teamFirstRun.phase, expected.phase),
+            expected.starterPath
+              ? eq(teamFirstRun.starterPath, expected.starterPath)
+              : isNull(teamFirstRun.starterPath),
+            expected.starterSelectedAt
+              ? sql`date_trunc('milliseconds', ${teamFirstRun.starterSelectedAt}) = ${expected.starterSelectedAt.toISOString()}::timestamptz`
+              : isNull(teamFirstRun.starterSelectedAt),
+          )
+        : undefined,
+    );
     if (!next) throw new Error('Failed to attach capture');
     return next;
   }
 
-  async function detectEmailArrival(): Promise<{
+  async function detectSourceArrival(source: 'email' | 'slack' | 'telegram'): Promise<{
     arrived: boolean;
     eventId: string | null;
     firstRun: FirstRunState | null;
   }> {
     await ensureMember();
     const current = await loadState();
-    if (current?.starterPath !== 'email') {
+    if (current?.starterPath !== source) {
       return { arrived: false, eventId: null, firstRun: current };
     }
     if (current.captureEventId) {
       const visible = await visibleRawEvent(current.captureEventId);
-      if (!visible) return { arrived: false, eventId: null, firstRun: current };
-      return { arrived: true, eventId: current.captureEventId, firstRun: current };
+      if (visible) return { arrived: true, eventId: current.captureEventId, firstRun: current };
+      // Tombstoned or no-longer-visible capture: keep looking for an active event.
+    }
+    if (current.phase !== 'processing') {
+      return { arrived: false, eventId: null, firstRun: current };
     }
     const since = current.createdAt;
     const [event] = await db
@@ -358,16 +382,42 @@ export function createFirstRunHandlers({
       .where(
         and(
           eq(rawEvents.teamId, teamId),
-          eq(rawEvents.source, 'email'),
+          eq(rawEvents.source, source),
           gte(rawEvents.createdAt, since),
           rawEventVisibleToUser(userId),
+          rawEventIsActive(),
         ),
       )
       .orderBy(desc(rawEvents.createdAt))
       .limit(1);
     if (!event) return { arrived: false, eventId: null, firstRun: current };
-    const next = await attachCapture({ eventId: event.id, landed: true });
-    return { arrived: true, eventId: event.id, firstRun: next };
+    const next = await attachCapture({
+      eventId: event.id,
+      landed: true,
+      expectedSelection: current,
+    });
+    const landedEventId = next.starterPath === source ? next.captureEventId : null;
+    return { arrived: Boolean(landedEventId), eventId: landedEventId, firstRun: next };
+  }
+
+  async function detectEmailArrival(): Promise<{
+    arrived: boolean;
+    eventId: string | null;
+    firstRun: FirstRunState | null;
+  }> {
+    return detectSourceArrival('email');
+  }
+
+  async function detectConnectorArrival(): Promise<{
+    arrived: boolean;
+    eventId: string | null;
+    firstRun: FirstRunState | null;
+  }> {
+    const current = await loadState();
+    if (current?.starterPath === 'slack' || current?.starterPath === 'telegram') {
+      return detectSourceArrival(current.starterPath);
+    }
+    return { arrived: false, eventId: null, firstRun: current };
   }
 
   return {
@@ -457,6 +507,7 @@ export function createFirstRunHandlers({
     },
 
     detectEmailArrival,
+    detectConnectorArrival,
 
     async getFirstRunRecord(): Promise<FirstRunRecordView | null> {
       await ensureMember();
@@ -504,7 +555,11 @@ export function createFirstRunHandlers({
           .where(
             and(eq(documentVersions.documentId, document.id), eq(documentVersions.teamId, teamId)),
           )
-          .orderBy(desc(documentVersions.version))
+          .orderBy(
+            firstRun.starterSelectedAt
+              ? asc(documentVersions.version)
+              : desc(documentVersions.version),
+          )
           .limit(1);
         const eventId = version?.sourceEventId ?? firstRun.captureEventId;
         const visibleEventId = eventId && (await visibleRawEvent(eventId)) ? eventId : null;
@@ -527,12 +582,14 @@ export function createFirstRunHandlers({
               .limit(4)
           : [];
         const suggestions = await loadSuggestions(eventIds, firstRun.workStyle);
+        const href =
+          '/app/documents/' + document.id + (version ? '?version=' + String(version.version) : '');
         const sources: FirstRunSource[] = chunks.map((chunk, index) => ({
           n: index + 1,
           kind: 'Document',
           title: document.name,
           meta: `chunk ${String(chunk.chunkIndex + 1)}`,
-          href: `/app/documents/${document.id}`,
+          href,
         }));
         if (sources.length === 0 && visibleEventId) {
           sources.push({
@@ -540,7 +597,7 @@ export function createFirstRunHandlers({
             kind: 'Document',
             title: document.name,
             meta: 'uploaded',
-            href: `/app/documents/${document.id}`,
+            href,
           });
         }
         return {
@@ -556,6 +613,7 @@ export function createFirstRunHandlers({
           processingSteps: documentProcessingSteps(
             version?.processingStatus ?? 'pending',
             suggestions.length > 0,
+            Boolean(version?.sourceEventId),
           ),
           emailArrived: false,
         };
@@ -564,6 +622,7 @@ export function createFirstRunHandlers({
       if (firstRun.starterPath === 'email') {
         const arrival = await detectEmailArrival();
         const state = arrival.firstRun ?? firstRun;
+        if (state.starterPath !== 'email') return null;
         if (!arrival.eventId) {
           return {
             firstRun: state,
@@ -587,6 +646,7 @@ export function createFirstRunHandlers({
               eq(rawEvents.id, arrival.eventId),
               eq(rawEvents.teamId, teamId),
               rawEventVisibleToUser(userId),
+              rawEventIsActive(),
             ),
           )
           .limit(1);
@@ -629,28 +689,123 @@ export function createFirstRunHandlers({
         };
       }
 
+      if (firstRun.starterPath === 'slack' || firstRun.starterPath === 'telegram') {
+        const arrival = await detectSourceArrival(firstRun.starterPath);
+        const state = arrival.firstRun ?? firstRun;
+        if (state.starterPath !== firstRun.starterPath) return null;
+        const sourceLabel = firstRun.starterPath === 'slack' ? 'Slack' : 'Telegram';
+        if (!arrival.eventId) {
+          return {
+            firstRun: state,
+            teamName,
+            inboundEmail,
+            recordTitle: `Waiting for ${sourceLabel}`,
+            recordMeta: sourceLabel,
+            summary: null,
+            note:
+              firstRun.starterPath === 'slack'
+                ? 'Install Slack, bind one channel, then send a message. This screen opens the record as soon as it lands.'
+                : 'Link a Telegram group, then send a message. This screen opens the record as soon as it lands.',
+            sources: [],
+            suggestions: [],
+            processingSteps: [],
+            emailArrived: false,
+          };
+        }
+        const [event] = await db
+          .select()
+          .from(rawEvents)
+          .where(
+            and(
+              eq(rawEvents.id, arrival.eventId),
+              eq(rawEvents.teamId, teamId),
+              rawEventVisibleToUser(userId),
+              rawEventIsActive(),
+            ),
+          )
+          .limit(1);
+        if (!event) {
+          return {
+            firstRun: state,
+            teamName,
+            inboundEmail,
+            recordTitle: `Waiting for ${sourceLabel}`,
+            recordMeta: sourceLabel,
+            summary: null,
+            note:
+              firstRun.starterPath === 'slack'
+                ? 'Install Slack, bind one channel, then send a message. This screen opens the record as soon as it lands.'
+                : 'Link a Telegram group, then send a message. This screen opens the record as soon as it lands.',
+            sources: [],
+            suggestions: [],
+            processingSteps: [],
+            emailArrived: false,
+          };
+        }
+        const suggestions = await loadSuggestions([arrival.eventId], state.workStyle);
+        return {
+          firstRun: state,
+          teamName,
+          inboundEmail,
+          recordTitle: event.contentText?.split('\n')[0]?.slice(0, 120) ?? `${sourceLabel} message`,
+          recordMeta: `${sourceLabel} · arrived`,
+          summary: event.contentText?.slice(0, 600) ?? null,
+          note: 'One message is a start. Keep the channel linked and the work record updates itself from what lands next.',
+          sources: [
+            {
+              n: 1,
+              kind: sourceLabel,
+              title: `${sourceLabel} message`,
+              meta: event.occurredAt.toISOString().slice(0, 10),
+              href: `/app/timeline?event=${arrival.eventId}`,
+            },
+          ],
+          suggestions,
+          processingSteps: [],
+          emailArrived: true,
+        };
+      }
+
       if (firstRun.starterPath === 'website') {
         if (firstRun.starterSelectedAt) {
-          const pages = await db
-            .select({
-              id: rawEvents.id,
-              contentText: rawEvents.contentText,
-              occurredAt: rawEvents.occurredAt,
-            })
-            .from(rawEvents)
-            .where(
-              and(
-                eq(rawEvents.teamId, teamId),
-                eq(rawEvents.source, 'web'),
-                ...(firstRun.websiteScanId
-                  ? [sql`${rawEvents.sourceMetadata}->>'websiteScanId' = ${firstRun.websiteScanId}`]
-                  : [gte(rawEvents.createdAt, firstRun.starterSelectedAt)]),
-                rawEventVisibleToUser(userId),
-                sql`(${rawEvents.sourceMetadata} ->> 'firstRunWebsiteScan') = 'true'`,
-              ),
-            )
-            .orderBy(asc(rawEvents.createdAt))
-            .limit(5);
+          const [pages, runs] = await Promise.all([
+            db
+              .select({
+                id: rawEvents.id,
+                contentText: rawEvents.contentText,
+                occurredAt: rawEvents.occurredAt,
+              })
+              .from(rawEvents)
+              .where(
+                and(
+                  eq(rawEvents.teamId, teamId),
+                  eq(rawEvents.source, 'web'),
+                  ...(firstRun.websiteScanId
+                    ? [
+                        sql`${rawEvents.sourceMetadata}->>'websiteScanId' = ${firstRun.websiteScanId}`,
+                      ]
+                    : [gte(rawEvents.createdAt, firstRun.starterSelectedAt)]),
+                  rawEventVisibleToUser(userId),
+                  rawEventIsActive(),
+                  sql`(${rawEvents.sourceMetadata} ->> 'firstRunWebsiteScan') = 'true'`,
+                ),
+              )
+              .orderBy(asc(rawEvents.createdAt))
+              .limit(5),
+            firstRun.websiteScanId
+              ? db
+                  .select({
+                    status: websiteRuns.status,
+                    providerFinishedAt: websiteRuns.providerFinishedAt,
+                    handoffAt: websiteRuns.handoffAt,
+                  })
+                  .from(websiteRuns)
+                  .where(
+                    and(eq(websiteRuns.id, firstRun.websiteScanId), eq(websiteRuns.teamId, teamId)),
+                  )
+                  .limit(1)
+              : [],
+          ]);
           let extra: (typeof pages)[number] | null = null;
           if (
             firstRun.captureEventId &&
@@ -669,6 +824,7 @@ export function createFirstRunHandlers({
                   eq(rawEvents.teamId, teamId),
                   eq(rawEvents.source, 'web'),
                   rawEventVisibleToUser(userId),
+                  rawEventIsActive(),
                   sql`(${rawEvents.sourceMetadata} ->> 'firstRunWebsiteScan') = 'true'`,
                 ),
               )
@@ -705,6 +861,10 @@ export function createFirstRunHandlers({
               failureReason: firstRun.scanFailureReason,
               pageCount: listed.length,
               hasSuggestions: suggestions.length > 0,
+              queued: runs[0]?.status === 'queued',
+              saved: Boolean(runs[0]?.handoffAt ?? firstRun.firstCaptureLandedAt),
+              fetched:
+                Boolean(runs[0]?.providerFinishedAt) || Boolean(firstRun.firstCaptureLandedAt),
             }),
             emailArrived: false,
           };
@@ -729,7 +889,12 @@ export function createFirstRunHandlers({
     async refreshDocumentCapture(): Promise<FirstRunState | null> {
       await ensureMember();
       const current = await loadState();
-      if (!current?.captureDocumentId || current.starterPath !== 'document') return current;
+      if (
+        !current?.captureDocumentId ||
+        current.starterPath !== 'document' ||
+        current.phase !== 'processing'
+      )
+        return current;
       const [version] = await db
         .select({
           processingStatus: documentVersions.processingStatus,
@@ -742,7 +907,11 @@ export function createFirstRunHandlers({
             eq(documentVersions.teamId, teamId),
           ),
         )
-        .orderBy(desc(documentVersions.version))
+        .orderBy(
+          current.starterSelectedAt
+            ? asc(documentVersions.version)
+            : desc(documentVersions.version),
+        )
         .limit(1);
       if (version?.processingStatus === 'failed') return current;
       if (!version?.sourceEventId) return current;
@@ -752,10 +921,14 @@ export function createFirstRunHandlers({
         version.processingStatus === 'chunked' ||
         suggestionCount > 0;
       if (!ready && !current.captureEventId) {
-        return touch({ captureEventId: version.sourceEventId });
+        return attachCapture({ eventId: version.sourceEventId, expectedSelection: current });
       }
       if (ready) {
-        return attachCapture({ eventId: version.sourceEventId, landed: true });
+        return attachCapture({
+          eventId: version.sourceEventId,
+          landed: true,
+          expectedSelection: current,
+        });
       }
       return current;
     },

@@ -3,15 +3,50 @@ import { createHmac, randomUUID } from 'node:crypto';
 
 import { expect, type Page, test } from '@playwright/test';
 import { getDb, getDbClient } from '@timeline/db';
-import { closeEmbedQueue, getEmbedQueue } from '@timeline/shared/queue';
+import { closeTimelineQueue, getEmbedQueue, QUEUE_NAMES } from '@timeline/shared/queue';
 import { withTeam } from '@timeline/shared/team-scope';
 import { handleUpdate, type TelegramApi } from '@timeline/shared/telegram';
 
-import { processEmbedJobForTests } from '../apps/worker/src/workers/embed.js';
-import { processSuggestionJobForTests } from '../apps/worker/src/workers/suggestions.js';
-import { processTranscribeJobForTests } from '../apps/worker/src/workers/transcribe.js';
+import { controlledCommunicationAudit } from '../apps/worker/src/test/communication-audit.js';
+import { processEmbedJob } from '../apps/worker/src/workers/embed.js';
+import { processSuggestionJob } from '../apps/worker/src/workers/suggestions.js';
+import { processTranscribeJob } from '../apps/worker/src/workers/transcribe.js';
 import { newSignedInPage, signIn, signInFromCurrentPage, waitForPost } from './helpers.js';
 import { E2E_PREFIX, e2eOtherTeam, e2eSeedEvents, e2eTeam, e2eUsers } from './test-data.js';
+
+function commitmentTaskTitle(text: string): string {
+  return text
+    .replace(/^I'll\s+/i, '')
+    .replace(/\s+next \w+$/i, '')
+    .replace(/^./, (char) => char.toUpperCase());
+}
+
+async function openApprovalReview(page: Page, title: string) {
+  await page.getByRole('button', { name: `Preview ${title}`, exact: true }).click();
+  return page.getByRole('region', { name: 'Review proposal' });
+}
+
+async function acceptApprovalReview(page: Page, title: string) {
+  const review = await openApprovalReview(page, title);
+  await review.getByRole('button', { name: 'Accept', exact: true }).click();
+  return review;
+}
+
+/**
+ * Inbox auto-opens a Review proposal panel with its own Accept. Anchor on the
+ * selection-bar output label and click Accept in that bar only.
+ */
+async function clickBulkAccept(page: Page) {
+  await page
+    .getByLabel(/\d+ proposals? selected/)
+    .locator('xpath=..')
+    .getByRole('button', { name: 'Accept', exact: true })
+    .click();
+}
+
+async function expectTaskCreated(taskTitle: string) {
+  await expect.poll(() => countObjectsByName(taskTitle)).toBe(1);
+}
 
 /**
  * Core product E2E coverage. These tests intentionally cross the real browser,
@@ -57,13 +92,31 @@ async function openHomeCapture(page: Page) {
   return capture;
 }
 
+/**
+ * Posts from the home capture dialog. Home lists stored moments, and a read
+ * that finds the worker draining serves the last projection, so the note can
+ * miss the post-save refresh; a fresh load must show it once the drain lands.
+ */
+async function postHomeCapture(page: Page, text: string) {
+  const capture = await openHomeCapture(page);
+  await capture.getByPlaceholder('What happened?').fill(text);
+  await capture.getByRole('button', { name: 'Post' }).click();
+  await expect(capture.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await expect(async () => {
+    await page.goto('/app');
+    await expect(page.getByText(text).first()).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 async function createMemberInvite(page: Page, email: string): Promise<string> {
   await page.getByPlaceholder('teammate@example.com').fill(email);
   await page.getByLabel('Role', { exact: true }).selectOption('member');
   await page.getByRole('button', { name: 'Create invite' }).click();
-  const inviteRow = page.locator('li').filter({ hasText: email }).last();
-  await expect(inviteRow).toBeVisible();
-  const inviteCode = inviteRow.getByText(/^https?:\/\/.*\/accept-invite\/[^/]+$/);
+  await expect(teamMemberRow(page, email)).toBeVisible();
+  const inviteForm = page.locator('form').filter({
+    has: page.getByRole('button', { name: 'Create invite', exact: true }),
+  });
+  const inviteCode = inviteForm.getByText(/^https?:\/\/.*\/accept-invite\/[^/]+$/);
   await expect(inviteCode).toBeVisible();
   return (await inviteCode.innerText()).trim();
 }
@@ -198,7 +251,10 @@ async function seedReadyTeamExport(input: {
   `;
 }
 
-async function processCapturedSuggestion(text: string): Promise<string> {
+async function processCapturedSuggestion(
+  text: string,
+  taskPayload: Record<string, unknown> = {},
+): Promise<string> {
   const db = getDb();
   const sql = getDbClient();
   const deadline = Date.now() + 10_000;
@@ -218,12 +274,39 @@ async function processCapturedSuggestion(text: string): Promise<string> {
   }
   if (!rawEventId) throw new Error(`Captured raw event not found for "${text}"`);
 
-  await processSuggestionJobForTests(
+  const taskTitle = commitmentTaskTitle(text);
+  await processSuggestionJob(
     { db },
     { rawEventId, teamId: e2eTeam.id },
     {
       getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
-      chatStructured: async () => ({ object: { bundles: [] }, model: 'e2e' }) as never,
+      chatStructured: async () =>
+        ({
+          object: {
+            bundles: [
+              {
+                title: `Commitment: ${taskTitle}`,
+                summary: text,
+                reason: 'A captured note contains a clear commitment.',
+                confidence: 'medium',
+                quote: text,
+                items: [
+                  {
+                    operation: 'create',
+                    targetKind: 'task',
+                    title: taskTitle,
+                    proposedPayload: {
+                      canonicalName: taskTitle,
+                      ...taskPayload,
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          model: 'e2e-suggestion-model',
+        }) as never,
+      auditCommunication: controlledCommunicationAudit,
       modelId: 'e2e-suggestion-model',
     },
   );
@@ -238,7 +321,7 @@ async function processObjectUpdateSuggestion(input: {
 }): Promise<string> {
   const db = getDb();
   const rawEventId = await waitForRawEventIdByText(input.text);
-  await processSuggestionJobForTests(
+  await processSuggestionJob(
     { db },
     { rawEventId, teamId: e2eTeam.id },
     {
@@ -267,6 +350,7 @@ async function processObjectUpdateSuggestion(input: {
           },
           model: 'e2e-object-update',
         }) as never,
+      auditCommunication: controlledCommunicationAudit,
       modelId: 'e2e-object-update-model',
     },
   );
@@ -340,7 +424,7 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
   if (!job) throw new Error('Telegram voice did not enqueue a transcribe job');
   const scheduledSuggestionJobs: unknown[] = [];
 
-  await processTranscribeJobForTests({ db }, job, {
+  await processTranscribeJob({ db }, job, {
     headObject: async () => ({ contentLength: 18 }),
     getObjectBuffer: async () => ({ body: uploaded.get(job.audioKey) ?? Buffer.from('missing') }),
     splitAudio: async ({ audio }) => [audio],
@@ -351,12 +435,13 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
       scheduledSuggestionJobs.push(input);
     },
   });
-  await processSuggestionJobForTests(
+  await processSuggestionJob(
     { db },
     { rawEventId: job.rawEventId, teamId: e2eTeam.id },
     {
       getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
       chatStructured: async () => ({ object: { bundles: [] }, model: 'e2e' }) as never,
+      auditCommunication: controlledCommunicationAudit,
       enqueueSuggestionJob: async (input) => {
         scheduledSuggestionJobs.push(input);
         return undefined as never;
@@ -385,11 +470,8 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
     SET quiet_until = NOW() - INTERVAL '1 second'
     WHERE id = ${conversationJob.conversationReviewId}
   `;
-  const taskTitle = transcript
-    .replace(/^I'll\s+/i, '')
-    .replace(/\s+next Monday$/i, '')
-    .replace(/^./, (char) => char.toUpperCase());
-  await processSuggestionJobForTests({ db }, conversationJob, {
+  const taskTitle = commitmentTaskTitle(transcript);
+  await processSuggestionJob({ db }, conversationJob, {
     getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
     chatStructured: async () =>
       ({
@@ -408,7 +490,6 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
                   title: taskTitle,
                   proposedPayload: {
                     canonicalName: taskTitle,
-                    ownerUserId: e2eUsers.owner.id,
                     metadata: { extracted_from_telegram_voice_e2e: true },
                   },
                 },
@@ -418,6 +499,7 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
         },
         model: 'e2e-telegram-conversation-review',
       }) as never,
+    auditCommunication: controlledCommunicationAudit,
     enqueueSuggestionJob: async () => undefined as never,
     modelId: 'e2e-telegram-conversation-review-model',
   });
@@ -513,8 +595,8 @@ async function postInboundEmail(
     text: string;
   },
 ): Promise<{ inserted: number; ok: boolean }> {
-  const { getEmailInboundQueue, getRedisConnection, QUEUE_NAMES } =
-    await import('@timeline/shared/queue');
+  const { getEmailInboundQueue } = await import('@timeline/shared/queue');
+  const { getRedisConnection } = await import('@timeline/shared/redis');
   const { Worker, QueueEvents } = await import('bullmq');
   const { processEmailInboundJob, retrieveInboundEmailMetadata } =
     await import('@timeline/shared/email');
@@ -541,7 +623,9 @@ async function postInboundEmail(
   if (!job) throw new Error('Inbound job was not queued');
   // Execute the production worker processor with a synthetic provider transport.
   // No real Resend request or model-enrichment job is made by this browser fixture.
-  const events = new QueueEvents(QUEUE_NAMES.emailInbound, { connection: getRedisConnection() });
+  const events = new QueueEvents(QUEUE_NAMES.emailInbound, {
+    connection: getRedisConnection('queue'),
+  });
   await events.waitUntilReady();
   const worker = new Worker<{ emailId: string }>(
     QUEUE_NAMES.emailInbound,
@@ -572,7 +656,7 @@ async function postInboundEmail(
         },
         queued.data,
       ),
-    { connection: getRedisConnection(), concurrency: 2 },
+    { connection: getRedisConnection('queue'), concurrency: 2 },
   );
   try {
     await job.waitUntilFinished(events, 30_000);
@@ -622,7 +706,7 @@ async function removeQueuedEmbedJobsForRawEvents(rawEventIds: string[]): Promise
       }),
     );
   } finally {
-    await closeEmbedQueue();
+    await closeTimelineQueue(QUEUE_NAMES.embed);
   }
 }
 
@@ -942,7 +1026,7 @@ test('seeded owner can sign in, switch teams, and sign out', async ({ page }) =>
   await signIn(page, e2eUsers.owner.email);
 
   await page.goto('/app');
-  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: e2eTeam.name, exact: true })).toBeVisible();
   await expect(page.getByLabel('Question for Ask')).toBeVisible();
 
   await page.getByRole('button', { name: new RegExp(`Switch team.*${e2eTeam.name}`) }).click();
@@ -993,13 +1077,43 @@ test('mobile navigation keeps the team switcher visible, closable, and actionabl
   );
 });
 
+test('mobile Timeline presets and Team settings reveal focused and selected links', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await signIn(page, e2eUsers.owner.email);
+  await page.goto('/app/timeline');
+
+  const presets = page.getByRole('navigation', { name: 'Timeline presets' });
+  await expect(page.getByText('Swipe or scroll for more timeline filters.')).toBeVisible();
+  await presets.getByRole('link', { name: 'Documents', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  const calendar = presets.getByRole('link', { name: 'Calendar', exact: true });
+  await expect(calendar).toBeFocused();
+  await expect(calendar).toBeInViewport({ ratio: 0.99 });
+
+  await page.keyboard.press('Tab');
+  const integrations = presets.getByRole('link', { name: 'Integrations', exact: true });
+  await expect(integrations).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(integrations).toHaveAttribute('aria-current', 'page');
+  await expect(integrations).toBeInViewport({ ratio: 0.99 });
+
+  await page.goto('/app/team?section=exports');
+  const settings = page.getByRole('navigation', { name: 'Team settings' });
+  await expect(page.getByText('Swipe or scroll to see more settings.')).toBeVisible();
+  const exports = settings.getByRole('link', { name: 'Exports', exact: true });
+  await expect(exports).toHaveAttribute('aria-current', 'page');
+  await expect(exports).toBeInViewport({ ratio: 0.99 });
+});
+
 test.describe
   .serial('task categories and primary project stay distinct and filter together', () => {
   let ownerPage: Page;
   let sql: ReturnType<typeof getDbClient>;
 
   const stamp = Date.now();
-  const projectName = `Faba website redesign ${stamp}`;
+  const projectName = `Clover website redesign ${stamp}`;
   const taskName = `Prepare homepage wireframes ${stamp}`;
   let projectId: string | null = null;
   let taskId: string | null = null;
@@ -1084,7 +1198,15 @@ test.describe
       sql`SELECT 1 FROM entity_relationships WHERE from_entity_id = ${taskId}`,
     ).resolves.toHaveLength(0);
 
-    await ownerPage.getByLabel('Task category').selectOption('__automatic__');
+    await waitForPost(ownerPage, `/app/objects/${taskId}`, async () => {
+      await ownerPage.getByLabel('Task category').selectOption('__automatic__');
+    });
+    const categoryToast = ownerPage.getByRole('listitem').filter({
+      has: ownerPage.getByText('Category updated', { exact: true }),
+    });
+    // The persistent Undo toast can cover the project choices at this viewport.
+    await categoryToast.getByRole('button', { name: 'Close toast', exact: true }).click();
+    await expect(categoryToast).toBeHidden();
     const firstPendingHash = await expect
       .poll(async () => {
         const [row] = await sql<{ requestedHash: string | null }[]>`
@@ -1137,8 +1259,12 @@ test('onboarding checklist supports manual completion, dismissal, and reopening'
   const ownerPage = await newSignedInPage(browser, 'owner');
 
   await ownerPage.goto('/app');
-  await expect(ownerPage.getByRole('heading', { name: 'Team setup checklist' })).toBeVisible();
-  const markNextStep = ownerPage.getByRole('button', { name: /^Mark .+ complete$/ });
+  const checklist = ownerPage.getByRole('region', { name: 'Team setup checklist' });
+  await expect(checklist).toBeVisible();
+  await checklist
+    .getByText('Optional setup: sources, teammates and billing', { exact: true })
+    .click();
+  const markNextStep = checklist.getByRole('button', { name: /^Mark .+ complete$/ });
   await expect(markNextStep).toBeVisible();
   const completedStepLabel = await markNextStep.getAttribute('aria-label');
   if (!completedStepLabel) throw new Error('next setup step is missing an accessible label');
@@ -1174,10 +1300,7 @@ test.describe
     const ownerPage = await newSignedInPage(browser, 'owner');
     try {
       await ownerPage.goto('/app');
-      const capture = await openHomeCapture(ownerPage);
-      await capture.getByPlaceholder('What happened?').fill(teamNote);
-      await capture.getByRole('button', { name: 'Post' }).click();
-      await expect(ownerPage.getByText(teamNote).first()).toBeVisible();
+      await postHomeCapture(ownerPage, teamNote);
       await ownerPage.goto('/app/timeline');
       await expect(ownerPage.getByText(e2eSeedEvents.privateForOwner).first()).toBeVisible();
     } finally {
@@ -1218,23 +1341,24 @@ test('timeline filters source, author, and dates without leaving audit-trail mod
   const ownerPage = await newSignedInPage(browser, 'owner');
   const db = getDb();
   const sql = getDbClient();
+  const ownerScope = withTeam(db, e2eTeam.id, e2eUsers.owner.id);
+  const { defaultTimezone } = await ownerScope.calendar.getCalendarSettings();
   const occurredAt = new Date();
-  const filterDate = occurredAt.toISOString().slice(0, 10);
+  const filterDate = occurredAt.toLocaleDateString('en-CA', { timeZone: defaultTimezone });
   const stamp = String(occurredAt.getTime());
   const targetText = `${E2E_PREFIX} timeline filter email owner ${stamp}`;
   const sourceMismatchText = `${E2E_PREFIX} timeline filter web member ${stamp}`;
   const dateMismatchText = `${E2E_PREFIX} timeline filter old email owner ${stamp}`;
 
   try {
-    const ownerScope = withTeam(db, e2eTeam.id, e2eUsers.owner.id).timeline;
     const memberScope = withTeam(db, e2eTeam.id, e2eUsers.member.id).timeline;
-    await ownerScope.createEvent({
+    await ownerScope.timeline.createEvent({
       authorUserId: e2eUsers.owner.id,
       source: 'email',
       contentText: targetText,
       occurredAt: occurredAt,
       visibility: 'team',
-      sourceMetadata: { e2e: 'timeline-filter', stamp, subject: 'E2E filtered email' },
+      sourceMetadata: { e2e: 'timeline-filter', stamp, subject: targetText },
     });
     await memberScope.createEvent({
       authorUserId: e2eUsers.member.id,
@@ -1244,13 +1368,13 @@ test('timeline filters source, author, and dates without leaving audit-trail mod
       visibility: 'team',
       sourceMetadata: { e2e: 'timeline-filter', stamp },
     });
-    await ownerScope.createEvent({
+    await ownerScope.timeline.createEvent({
       authorUserId: e2eUsers.owner.id,
       source: 'email',
       contentText: dateMismatchText,
-      occurredAt: new Date(occurredAt.getTime() - 86_400_000),
+      occurredAt: new Date(occurredAt.getTime() - 2 * 86_400_000),
       visibility: 'team',
-      sourceMetadata: { e2e: 'timeline-filter', stamp, subject: 'E2E old filtered email' },
+      sourceMetadata: { e2e: 'timeline-filter', stamp, subject: dateMismatchText },
     });
 
     await ownerPage.goto('/app/timeline?mode=events');
@@ -1269,7 +1393,9 @@ test('timeline filters source, author, and dates without leaving audit-trail mod
     await ownerPage.keyboard.press('Escape');
     await ownerPage.locator('input[name="from"]').fill(filterDate);
     await ownerPage.locator('input[name="to"]').fill(filterDate);
-    await ownerPage.keyboard.press('Escape');
+    const filterTrigger = ownerPage.getByRole('button', { name: /^Filters(?: \d+)?$/ });
+    await filterTrigger.click();
+    await expect(filterTrigger).toHaveAttribute('aria-expanded', 'false');
 
     await expect(ownerPage).toHaveURL(/mode=events/);
     await expect(ownerPage).toHaveURL(/source=email/);
@@ -1281,10 +1407,16 @@ test('timeline filters source, author, and dates without leaving audit-trail mod
     await expect(ownerPage.getByText(dateMismatchText)).toHaveCount(0);
     await expect(ownerPage.getByRole('button', { name: /^Filters [1-9]\d*$/ })).toBeVisible();
 
-    await ownerPage
-      .getByRole('link', { name: 'Remove Timeline filters filter', exact: true })
-      .click();
+    // Keep an in-memory marker to catch a full document reload on the clear link.
+    await ownerPage.evaluate(() => {
+      document.documentElement.dataset.timelineNavigation = 'same-document';
+    });
+    await ownerPage.getByRole('link', { name: 'Remove timeline filters', exact: true }).click();
     await expect(ownerPage).toHaveURL(/\/app\/timeline\?mode=events$/);
+    await expect(ownerPage.locator('html')).toHaveAttribute(
+      'data-timeline-navigation',
+      'same-document',
+    );
     await expect(ownerPage.getByText(targetText).first()).toBeVisible();
     await expect(ownerPage.getByText(sourceMismatchText).first()).toBeVisible();
   } finally {
@@ -1332,7 +1464,9 @@ test('timeline inspector edits visibility and removes conversational events', as
     await ownerPage.goto(`/app/timeline?mode=events&event=${rawEvent.id}`);
     const inspector = ownerPage.locator('#inspector-pane');
     await expect(inspector).toBeVisible();
-    await expect(ownerPage.getByText(eventText).first()).toBeVisible();
+    await expect(
+      inspector.getByText(eventText, { exact: true }).filter({ visible: true }).first(),
+    ).toBeVisible();
 
     await inspector
       .locator('summary')
@@ -1436,8 +1570,15 @@ test('Resend inbound email lands as a cited team timeline event', async ({ page 
   });
 
   await signIn(page, e2eUsers.owner.email);
-  await page.goto('/app/timeline');
-  await expect(page.getByText(emailText).first()).toBeVisible();
+  await page.goto('/app/timeline?mode=events');
+  const capturedEmail = page.getByRole('button', { name: literalPattern(emailText) });
+  await expect(capturedEmail).toBeVisible();
+  await capturedEmail.click();
+  const inspector = page.locator('#inspector-pane');
+  await expect(
+    inspector.getByText(emailText, { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
+  await expect(inspector.getByRole('button', { name: /^Copy citation/ }).first()).toBeVisible();
 });
 
 test('inbound email sender whitelist blocks and allows Resend capture from the browser', async ({
@@ -1493,9 +1634,9 @@ test('inbound email sender whitelist blocks and allows Resend capture from the b
       subject: `E2E allowed sender ${stamp}`,
     });
 
-    await page.goto('/app/timeline');
-    await expect(page.getByText(allowedText).first()).toBeVisible();
-    await expect(page.getByText(blockedText)).toHaveCount(0);
+    await page.goto('/app/timeline?mode=events');
+    await expect(page.getByRole('button', { name: literalPattern(allowedText) })).toBeVisible();
+    await expect(page.getByRole('button', { name: literalPattern(blockedText) })).toHaveCount(0);
   } finally {
     await resetInboundEmailWhitelist();
     await page.context().close();
@@ -1577,37 +1718,44 @@ test.describe
     await page.goto('/app/meetings?tab=saved');
     await expect(page.getByRole('heading', { name: 'Meetings', exact: true })).toBeVisible();
 
-    await page
-      .locator('summary')
-      .filter({ hasText: /^Save a meeting$/ })
-      .click();
-    await page.getByLabel('Title').fill(title);
-    await page.getByLabel('Meeting URL').fill('https://meet.google.com/e2e-meet-final');
-    await page.getByLabel('Description').fill('Customer launch readiness sync');
-    await page.getByLabel('Aliases').fill(alias);
-    await page.getByRole('checkbox', { name: 'Add a recurring schedule' }).check();
-    await page.getByLabel('Start times').fill('09:30');
-    await page.getByRole('checkbox', { name: 'Auto-join scheduled occurrences' }).check();
-    await page.getByRole('checkbox', { name: /I confirm this team has permission/ }).check();
-    await page.getByRole('button', { name: 'Save meeting' }).click();
+    await page.getByRole('button', { name: 'Save a meeting', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Save a meeting' });
+    await dialog.getByLabel('Title').fill(title);
+    await dialog.getByLabel('Meeting URL').fill('https://meet.google.com/e2e-meet-final');
+    await dialog.getByLabel('Description').fill('Customer launch readiness sync');
+    await dialog.getByLabel('Aliases').fill(alias);
+    await dialog.getByRole('checkbox', { name: 'Add a recurring schedule' }).check();
+    await dialog.getByLabel('Start times').fill('09:30');
+    await dialog.getByRole('checkbox', { name: 'Auto-join scheduled occurrences' }).check();
+    await dialog.getByRole('checkbox', { name: /I confirm this team has permission/ }).check();
+    await dialog.getByRole('button', { name: 'Save meeting' }).click();
+    await expect(dialog).toBeHidden();
 
-    const savedMeeting = page
-      .locator('section')
-      .filter({ hasText: 'Saved meetings' })
-      .locator('li')
-      .filter({ hasText: title });
-    await expect(savedMeeting.getByText('Auto-join', { exact: true })).toBeVisible();
-    await savedMeeting
-      .locator('summary')
-      .filter({ hasText: /^Edit details$/ })
-      .click();
-    await expect(savedMeeting.getByLabel('Aliases')).toHaveValue(alias);
+    const clientErrors: string[] = [];
+    const recordClientError = (error: Error) => clientErrors.push(error.message);
+    page.on('pageerror', recordClientError);
+    try {
+      await page.reload();
+      const savedMeeting = page
+        .getByRole('list', { name: 'Saved meetings' })
+        .getByRole('listitem')
+        .filter({ hasText: title });
+      await expect(savedMeeting.getByText('Auto-join', { exact: true })).toBeVisible();
+      await savedMeeting
+        .locator('summary')
+        .filter({ hasText: /^Edit details$/ })
+        .click();
+      await expect(savedMeeting.getByLabel('Aliases')).toHaveValue(alias);
+      await expect(savedMeeting.getByRole('combobox', { name: 'Timezone' })).toBeVisible();
+      expect(clientErrors).toEqual([]);
+    } finally {
+      page.off('pageerror', recordClientError);
+    }
   });
   test('saved recurring meeting appears in scheduled captures', async () => {
     await page.goto('/app/meetings');
     const scheduledCapture = page
-      .locator('section')
-      .filter({ hasText: 'Recent captures' })
+      .getByRole('region', { name: 'Meeting captures' })
       .locator('[class~="group/collection-row"]')
       .filter({ hasText: title })
       .filter({ hasText: 'Scheduled' })
@@ -1623,18 +1771,14 @@ test.describe
       title,
     });
 
-    await page.goto('/app/meetings');
-    const completedCapture = page
-      .locator('[class~="group/collection-row"]')
-      .filter({ hasText: title })
-      .filter({
-        hasText: 'Completed',
-      });
-    await expect(completedCapture.first()).toBeVisible();
-    await completedCapture
-      .first()
-      .getByRole('link', { name: literalPattern(title) })
-      .click();
+    const filters = new URLSearchParams({ status: 'completed', q: title });
+    await page.goto(`/app/meetings?${filters.toString()}`);
+    // The status filter keeps only completed captures; Completed rows carry no status label.
+    const captureLink = page
+      .getByRole('region', { name: 'Meeting captures' })
+      .getByRole('link', { name: title, exact: true });
+    await expect(captureLink).toHaveAttribute('href', `/app/meetings/${meetingId}`);
+    await captureLink.click();
     await expect(page).toHaveURL(new RegExp(`/app/meetings/${meetingId}`));
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
     await expect(page.getByText(summary)).toBeVisible();
@@ -1647,16 +1791,14 @@ test.describe
       page.getByText('Decision: keep onboarding scope unchanged and ship the checklist.'),
     ).toBeVisible();
 
-    await page.goto('/app/timeline');
-    await expect(page.getByRole('link', { name: 'Open transcript' })).toHaveAttribute(
+    await page.goto('/app/timeline?source=meeting');
+    // Compact titles trim punctuation; opening the moment shows its full evidence.
+    const momentTitle = new RegExp(`^${literalPattern(summary.slice(0, -1)).source}`);
+    await page.locator('[data-moment-id]').getByRole('button', { name: momentTitle }).click();
+    await expect(page.getByRole('link', { name: 'Open transcript', exact: true })).toHaveAttribute(
       'href',
       `/app/meetings/${meetingId}`,
     );
-    // Compact titles trim punctuation; open the evidence to verify its full summary.
-    await page
-      .getByRole('button', { name: literalPattern(summary.slice(0, -1)) })
-      .first()
-      .click();
     await expect(page.getByText(summary).first()).toBeVisible();
   });
 });
@@ -1691,21 +1833,9 @@ test.describe.serial('agentic core capture-to-approval journey creates durable t
     await processCapturedSuggestion(commitment);
 
     await ownerPage.goto('/app/approvals');
-    await expect(
-      ownerPage.getByRole('button', { name: /Commitment:/, expanded: true }),
-    ).toBeVisible();
-    const approval = ownerPage.locator('article').filter({ hasText: expectedTask });
-    await approval
-      .locator('summary')
-      .filter({ hasText: /^Why this was suggested/ })
-      .first()
-      .click();
-    await expect(approval.getByText(commitment).filter({ visible: true }).first()).toBeVisible();
-    await expect(ownerPage.getByText(expectedTask).first()).toBeVisible();
-    await approval
-      .getByRole('checkbox', { name: `Select all Commitment: ${expectedTask} proposals` })
-      .check();
-    await ownerPage.getByRole('button', { name: 'Accept', exact: true }).click();
+    const review = await openApprovalReview(ownerPage, expectedTask);
+    await expect(review.getByText(commitment).filter({ visible: true }).first()).toBeVisible();
+    await review.getByRole('button', { name: 'Accept', exact: true }).click();
     await expect(ownerPage.getByText('No proposals to review')).toBeVisible();
   });
   test('owner can read the accepted task', async () => {
@@ -1727,19 +1857,10 @@ test('Telegram voice approval journey creates durable task state', async ({ brow
   await processTelegramVoiceSuggestion(transcript);
 
   await ownerPage.goto('/app/approvals');
-  await expect(
-    ownerPage.getByRole('button', { name: `Open ${expectedTask}`, exact: true }),
-  ).toBeVisible();
-  const approval = ownerPage.locator('article').filter({ hasText: expectedTask });
-  await approval
-    .locator('summary')
-    .filter({ hasText: /^Why this was suggested/ })
-    .first()
-    .click();
-  await expect(approval.getByText(transcript).filter({ visible: true }).first()).toBeVisible();
-  await expect(ownerPage.getByText(expectedTask).first()).toBeVisible();
+  const review = await openApprovalReview(ownerPage, expectedTask);
+  await expect(review.getByText(transcript).filter({ visible: true }).first()).toBeVisible();
   await waitForPost(ownerPage, '/app/approvals', () =>
-    approval.getByRole('button', { name: 'Accept' }).click(),
+    review.getByRole('button', { name: 'Accept', exact: true }).click(),
   );
   await expect(ownerPage.getByText('No proposals to review')).toBeVisible();
 
@@ -1789,12 +1910,13 @@ for (const view of ['failed', 'pending', 'work'] as const) {
     try {
       if (view === 'failed') {
         await ownerPage.goto('/app/approvals?status=failed');
-        const failedApproval = ownerPage.locator('article').filter({ hasText: taskTitle });
-        await expect(failedApproval).toBeVisible();
-        await expect(failedApproval.getByText('needs retry', { exact: true })).toBeVisible();
-        await expect(failedApproval.getByText('E2E approval retry failed')).toBeVisible();
-        await expect(failedApproval.getByRole('button', { name: 'Accept' })).toBeVisible();
-        await expect(failedApproval.getByRole('button', { name: 'Reject' })).toBeVisible();
+        await expect(
+          ownerPage.getByRole('button', { name: `Preview ${taskTitle}`, exact: true }),
+        ).toBeVisible();
+        await expect(ownerPage.getByText('E2E approval retry failed')).toBeVisible();
+        const review = await openApprovalReview(ownerPage, taskTitle);
+        await expect(review.getByRole('button', { name: 'Accept', exact: true })).toBeVisible();
+        await expect(review.getByRole('button', { name: 'Reject', exact: true })).toBeVisible();
         await expect(
           ownerPage.getByRole('link', { name: `pending ${countsBefore.pending}` }),
         ).toBeVisible();
@@ -1804,13 +1926,21 @@ for (const view of ['failed', 'pending', 'work'] as const) {
       }
       if (view === 'pending') {
         await ownerPage.goto('/app/approvals?status=pending');
-        await expect(ownerPage.locator('article').filter({ hasText: taskTitle })).toHaveCount(0);
+        await expect(
+          ownerPage.getByRole('button', { name: `Preview ${taskTitle}`, exact: true }),
+        ).toHaveCount(0);
       }
       if (view === 'work') {
         await ownerPage.goto('/app/work');
-        await expect(
-          ownerPage.getByRole('link', { name: `${countsBefore.pending} pending approvals` }),
-        ).toBeVisible();
+        if (countsBefore.pending > 0) {
+          await expect(
+            ownerPage.getByRole('link', { name: `${countsBefore.pending} pending approvals` }),
+          ).toBeVisible();
+        } else {
+          await expect(ownerPage.getByRole('link', { name: /\d+ pending approvals/ })).toHaveCount(
+            0,
+          );
+        }
         await expect(ownerPage.getByText(taskTitle)).toHaveCount(0);
       }
     } finally {
@@ -1819,6 +1949,57 @@ for (const view of ['failed', 'pending', 'work'] as const) {
     }
   });
 }
+
+test('approvals page bulk accept applies all 200 matching proposals across pages', async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const sql = getDbClient();
+  const scope = withTeam(getDb(), e2eTeam.id, e2eUsers.owner.id);
+  const project = await scope.objects.createObject({
+    type: 'project',
+    canonicalName: `Bulk approvals ${randomUUID()}`,
+    actor: { kind: 'user', userId: e2eUsers.owner.id },
+  });
+  const repo = `fixture/${project.id}`;
+  await sql`
+    WITH bundles AS (
+      INSERT INTO agent_suggestions (team_id, source, title, dedupe_key, visibility, confidence)
+      SELECT ${e2eTeam.id}, 'background', ${repo}::text || '#' || n, ${repo}::text || '#' || n, 'team', 'high'
+      FROM generate_series(1, 200) n
+      RETURNING id, team_id, title, dedupe_key
+    )
+    INSERT INTO agent_suggestion_items (team_id, suggestion_id, operation, target_kind, title, dedupe_key, proposed_payload)
+    SELECT team_id, id, 'create', 'task', title, dedupe_key,
+      jsonb_build_object('canonicalName', title, 'status', 'done', 'parentObjectId', ${project.id}::text,
+        'metadata', jsonb_build_object('integration_provider', 'github', 'integration_external_id', title))
+    FROM bundles
+  `;
+  const page = await newSignedInPage(browser, 'owner');
+  try {
+    await page.goto(`/app/approvals?project=${project.id}`);
+    await page.getByRole('button', { name: 'Select all matching' }).click();
+    await expect(page.getByLabel('200 proposals selected')).toBeVisible();
+    await clickBulkAccept(page);
+    await expect
+      .poll(
+        async () => {
+          const [row] = await sql`
+        SELECT count(*)::int AS completed
+        FROM agent_suggestion_items item
+        JOIN entities task ON task.id = item.result_id AND task.team_id = item.team_id
+        WHERE item.team_id = ${e2eTeam.id} AND item.proposed_payload->>'parentObjectId' = ${project.id}
+          AND item.status = 'accepted' AND task.status = 'done'
+      `;
+          return row?.completed;
+        },
+        { timeout: 120_000 },
+      )
+      .toBe(200);
+  } finally {
+    await page.context().close();
+  }
+});
 
 test('approvals page bulk accept leaves merge proposals for review', async ({ browser }) => {
   const ownerPage = await newSignedInPage(browser, 'owner');
@@ -1893,34 +2074,40 @@ test('approvals page bulk accept leaves merge proposals for review', async ({ br
   const mergeItemId = mergeBundle.items[0]?.id;
   if (!mergeItemId) throw new Error('merge approval fixture did not create an item');
 
+  const mergeTitle = `${E2E_PREFIX} review merge ${stamp}`;
   try {
     await ownerPage.goto('/app/approvals');
     await expect(ownerPage.getByText('1 merge proposal needs review')).toHaveCount(0);
     await expect(ownerPage.getByRole('button', { name: 'Accept 2 visible' })).toHaveCount(0);
     await expect(ownerPage.getByRole('button', { name: 'Accept all visible' })).toHaveCount(0);
-    await expect(ownerPage.locator('article').filter({ hasText: taskTitle })).toBeVisible();
-    await expect(ownerPage.locator('article').filter({ hasText: calendarTitle })).toBeVisible();
-    const mergeApproval = ownerPage
-      .locator('article')
-      .filter({ hasText: `${E2E_PREFIX} review merge ${stamp}` });
-    await expect(mergeApproval).toBeVisible();
-    await expect(mergeApproval.getByRole('link', { name: /Review merge/ })).toBeVisible();
+    await expect(
+      ownerPage.getByRole('button', { name: `Preview ${taskTitle}`, exact: true }),
+    ).toBeVisible();
+    await expect(
+      ownerPage.getByRole('button', { name: `Preview ${calendarTitle}`, exact: true }),
+    ).toBeVisible();
+    const mergeReview = await openApprovalReview(ownerPage, mergeTitle);
+    await expect(mergeReview.getByRole('link', { name: /Review merge/ })).toBeVisible();
 
     await ownerPage.getByRole('checkbox', { name: `Select ${taskTitle}` }).check();
     await ownerPage.getByRole('checkbox', { name: `Select ${calendarTitle}` }).check();
-    await waitForPost(ownerPage, '/app/approvals', () =>
-      ownerPage.getByRole('button', { name: 'Accept', exact: true }).click(),
-    );
+    await waitForPost(ownerPage, '/app/approvals', () => clickBulkAccept(ownerPage));
 
-    await expect(ownerPage.locator('article').filter({ hasText: actionBundle.title })).toHaveCount(
-      0,
-    );
-    await expect(mergeApproval).toBeVisible();
-    await expect(mergeApproval.getByRole('link', { name: /Review merge/ })).toBeVisible();
+    await expect(
+      ownerPage.getByRole('button', { name: `Preview ${taskTitle}`, exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      ownerPage.getByRole('button', { name: `Preview ${mergeTitle}`, exact: true }),
+    ).toBeVisible();
+    await openApprovalReview(ownerPage, mergeTitle);
+    await expect(
+      ownerPage.getByRole('region', { name: 'Review proposal' }).getByRole('link', {
+        name: /Review merge/,
+      }),
+    ).toBeVisible();
     expect(await scope.objects.getMergedObjectTarget(second.id)).toBeNull();
 
-    await ownerPage.goto('/app/tasks');
-    await expect(ownerPage.getByText(taskTitle).first()).toBeVisible();
+    await expectTaskCreated(taskTitle);
   } finally {
     await scope.suggestions.rejectSuggestionItem(mergeItemId);
     await ownerPage.context().close();
@@ -1965,30 +2152,31 @@ test('approvals page bulk accept recovers failed proposal rows', async ({ browse
     await ownerPage.goto('/app/approvals?status=all');
     await ownerPage.getByRole('checkbox', { name: `Select ${taskTitle}` }).check();
     await ownerPage.getByRole('checkbox', { name: `Select ${calendarTitle}` }).check();
-    await waitForPost(ownerPage, '/app/approvals', () =>
-      ownerPage.getByRole('button', { name: 'Accept', exact: true }).click(),
-    );
+    await waitForPost(ownerPage, '/app/approvals', () => clickBulkAccept(ownerPage));
 
     await expect(
       ownerPage
         .getByRole('region', { name: 'Notifications alt+T' })
         .getByText('1 item(s) failed to apply'),
     ).toBeVisible();
-    await expect(ownerPage.locator('article').filter({ hasText: calendarTitle })).toBeVisible();
+    await expect(
+      ownerPage.getByRole('button', { name: `Preview ${calendarTitle}`, exact: true }),
+    ).toBeVisible();
 
     await ownerPage.goto('/app/approvals?status=failed');
-    const failedApproval = ownerPage.locator('article').filter({ hasText: calendarTitle });
-    await expect(failedApproval).toBeVisible();
     await expect(
-      failedApproval.getByText(
+      ownerPage.getByRole('button', { name: `Preview ${calendarTitle}`, exact: true }),
+    ).toBeVisible();
+    await expect(
+      ownerPage.getByText(
         'Calendar proposal is missing a start or end time. Reject it or revise the source details before accepting.',
       ),
     ).toBeVisible();
-    await expect(failedApproval.getByRole('button', { name: 'Accept' })).toBeVisible();
-    await expect(failedApproval.getByRole('button', { name: 'Reject' })).toBeVisible();
+    const failedReview = await openApprovalReview(ownerPage, calendarTitle);
+    await expect(failedReview.getByRole('button', { name: 'Accept', exact: true })).toBeVisible();
+    await expect(failedReview.getByRole('button', { name: 'Reject', exact: true })).toBeVisible();
 
-    await ownerPage.goto('/app/tasks');
-    await expect(ownerPage.getByText(taskTitle).first()).toBeVisible();
+    await expectTaskCreated(taskTitle);
   } finally {
     await scope.suggestions.rejectSuggestionItem(calendarItemId);
     await ownerPage.context().close();
@@ -2029,10 +2217,7 @@ test.describe.serial('agentic core object update approval updates existing objec
   test('owner accepts the captured object update', async () => {
     if (!objectId) throw new Error('created object id missing');
     await ownerPage.goto('/app');
-    const capture = await openHomeCapture(ownerPage);
-    await capture.getByPlaceholder('What happened?').fill(sourceText);
-    await capture.getByRole('button', { name: 'Post' }).click();
-    await expect(ownerPage.getByText(sourceText).first()).toBeVisible();
+    await postHomeCapture(ownerPage, sourceText);
 
     await processObjectUpdateSuggestion({
       text: sourceText,
@@ -2042,20 +2227,16 @@ test.describe.serial('agentic core object update approval updates existing objec
     });
 
     await ownerPage.goto('/app/approvals');
-    const approval = ownerPage.locator('article').filter({ hasText: objectName });
-    await expect(approval).toBeVisible();
-    await approval
-      .locator('summary')
-      .filter({ hasText: /^Why this was suggested/ })
-      .first()
-      .click();
-    await expect(approval.getByText(sourceText).filter({ visible: true }).first()).toBeVisible();
-    await expect(approval.getByText('Status Active')).toBeVisible();
-    await expect(approval.getByText('Stage Proposal')).toBeVisible();
+    const review = await openApprovalReview(ownerPage, `Update ${objectName}`);
+    await expect(review.getByText(sourceText).filter({ visible: true }).first()).toBeVisible();
+    await expect(review.getByText('Open → Active')).toBeVisible();
+    await expect(review.getByText('None → Proposal')).toBeVisible();
     await waitForPost(ownerPage, '/app/approvals', () =>
-      approval.getByRole('button', { name: 'Accept' }).click(),
+      review.getByRole('button', { name: 'Accept', exact: true }).click(),
     );
-    await expect(approval).toHaveCount(0);
+    await expect(
+      ownerPage.getByRole('button', { name: `Preview Update ${objectName}`, exact: true }),
+    ).toHaveCount(0);
   });
   test('updated fields and history persist for owner and member', async () => {
     if (!objectId) throw new Error('created object id missing');
@@ -2064,19 +2245,13 @@ test.describe.serial('agentic core object update approval updates existing objec
     await expect(
       ownerPage.getByRole('button', { name: `Status for ${objectName}`, exact: true }),
     ).toHaveText('Active');
-    await expect(ownerPage.getByLabel('Stage')).toHaveValue('proposal');
-    const recentChanges = ownerPage.locator('section').filter({
-      has: ownerPage.getByRole('heading', { name: 'Recent changes' }),
-    });
     await expect(
-      recentChanges
-        .locator('li')
-        .filter({ hasText: 'status' })
-        .filter({ hasText: 'open → active' }),
-    ).toBeVisible();
-    await expect(
-      recentChanges.locator('li').filter({ hasText: 'stage' }).filter({ hasText: 'proposal' }),
-    ).toBeVisible();
+      ownerPage
+        .getByRole('complementary', { name: 'Object properties' })
+        .getByRole('textbox', { name: 'Stage' }),
+    ).toHaveValue('proposal');
+    await expect(ownerPage.getByText('The Timeline Bot updated status')).toBeVisible();
+    await expect(ownerPage.getByText('The Timeline Bot updated stage')).toBeVisible();
     await expect(await countObjectsByName(objectName)).toBe(1);
 
     await memberPage.goto(`/app/objects/${objectId}`);
@@ -2084,7 +2259,11 @@ test.describe.serial('agentic core object update approval updates existing objec
     await expect(
       memberPage.getByRole('button', { name: `Status for ${objectName}`, exact: true }),
     ).toHaveText('Active');
-    await expect(memberPage.getByLabel('Stage')).toHaveValue('proposal');
+    await expect(
+      memberPage
+        .getByRole('complementary', { name: 'Object properties' })
+        .getByRole('textbox', { name: 'Stage' }),
+    ).toHaveValue('proposal');
   });
 });
 
@@ -2110,10 +2289,13 @@ test.describe.serial('Home Ask creates a persisted chat session', () => {
     await ownerPage.getByPlaceholder('Ask the timeline…').fill(question);
     await ownerPage.getByRole('button', { name: 'Send', exact: true }).click();
 
-    sessionId = (await chatResponse).headers()['x-tl-session-id'];
+    const response = await chatResponse;
+    sessionId = response.headers()['x-tl-session-id'];
     expect(sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
     await expect(ownerPage).toHaveURL(new RegExp(`/app/chat\\?session=${sessionId}`));
     await expect(ownerPage.getByText(question, { exact: true })).toBeVisible();
+    // The turn is saved when the answer finishes; a reload mid-stream drops it.
+    await response.finished();
   });
   test('reloading preserves the session and prompt', async () => {
     await ownerPage.reload();
@@ -2130,16 +2312,20 @@ test('chat answers timeline questions with citations and reloadable tool history
   const chatFact = `E2E chat team fact ${stamp}`;
 
   await ownerPage.goto('/app');
-  const capture = await openHomeCapture(ownerPage);
-  await capture.getByPlaceholder('What happened?').fill(chatFact);
-  await capture.getByRole('button', { name: 'Post' }).click();
-  await expect(ownerPage.getByText(chatFact).first()).toBeVisible();
+  await postHomeCapture(ownerPage, chatFact);
   const rawEventId = await waitForRawEventIdByText(chatFact);
 
   await ownerPage.goto('/app/chat');
   const question = `What does the timeline say about ${chatFact}?`;
-  await ownerPage.getByPlaceholder('Ask the timeline…').fill(question);
-  await ownerPage.getByRole('button', { name: 'Send', exact: true }).click();
+  const composer = ownerPage.getByPlaceholder('Ask the timeline…');
+  const send = ownerPage.getByRole('button', { name: 'Send', exact: true });
+  // The server-rendered composer can appear before it handles input events.
+  await expect(async () => {
+    await composer.fill('');
+    await composer.fill(question);
+    await expect(send).toBeEnabled({ timeout: 750 });
+  }).toPass({ timeout: 15_000 });
+  await send.click();
   await expect(
     ownerPage.getByText(`Searched timeline for "${question}" — 1 result`).first(),
   ).toBeVisible();
@@ -2208,6 +2394,7 @@ test.describe.serial('chat answers from accepted durable task calendar and objec
   const objectName = `E2E durable object ${stamp}`;
   const sourceText = `The ${objectName} workspace object is now in review`;
   const question = `What durable task, calendar, and object state exists for ${stamp}?`;
+  const dueAt = new Date(stamp + 7 * 24 * 60 * 60 * 1000);
 
   test.beforeAll(async ({ browser }) => {
     ownerPage = await newSignedInPage(browser, 'owner');
@@ -2224,17 +2411,16 @@ test.describe.serial('chat answers from accepted durable task calendar and objec
     await waitForPost(ownerPage, '/app', () =>
       capture.getByRole('button', { name: 'Post' }).click(),
     );
-    await processCapturedSuggestion(commitment);
+    // The due date gives this spec its own calendar mirror to cite.
+    await processCapturedSuggestion(commitment, { dueAt: dueAt.toISOString() });
     await ownerPage.goto('/app/approvals');
-    const taskApproval = ownerPage.locator('article').filter({ hasText: expectedTask });
-    await expect(taskApproval).toBeVisible();
-    await taskApproval
-      .getByRole('checkbox', { name: `Select all Commitment: ${expectedTask} proposals` })
-      .check();
     await waitForPost(ownerPage, '/app/approvals', () =>
-      ownerPage.getByRole('button', { name: 'Accept', exact: true }).click(),
+      acceptApprovalReview(ownerPage, expectedTask),
     );
-    await expect(taskApproval).toHaveCount(0);
+    await expect(
+      ownerPage.getByRole('button', { name: `Preview ${expectedTask}`, exact: true }),
+    ).toHaveCount(0);
+    await expectTaskCreated(expectedTask);
   });
   test('owner accepts the captured object-state proposal', async () => {
     await ownerPage.goto('/app/objects/new');
@@ -2258,10 +2444,13 @@ test.describe.serial('chat answers from accepted durable task calendar and objec
       proposedPayload: { stage: 'review' },
     });
     await ownerPage.goto('/app/approvals');
-    const objectApproval = ownerPage.locator('article').filter({ hasText: objectName });
-    await expect(objectApproval).toBeVisible();
-    await objectApproval.getByRole('button', { name: 'Accept' }).click();
-    await expect(objectApproval).toHaveCount(0);
+    await acceptApprovalReview(ownerPage, `Move ${objectName} to review`);
+    await expect(
+      ownerPage.getByRole('button', {
+        name: `Preview Move ${objectName} to review`,
+        exact: true,
+      }),
+    ).toHaveCount(0);
   });
   test('owner answer cites durable state and survives reload', async () => {
     await ownerPage.goto('/app/chat');
@@ -2553,7 +2742,10 @@ test.describe.serial('team admin invite, role, and removal journeys enforce perm
     ).toBeVisible();
 
     await inviteePage.goto('/app');
-    await expect(inviteePage.getByRole('heading', { name: 'No team yet' })).toBeVisible();
+    // Removed members have zero memberships — app shell routes them to Welcome
+    // so they can name a new owned workspace (invite-only never left them one).
+    await expect(inviteePage).toHaveURL(/\/onboarding/);
+    await expect(inviteePage.getByRole('heading', { name: 'Name your team' })).toBeVisible();
     await expect(inviteePage.getByText(e2eTeam.name)).toHaveCount(0);
   });
 });
@@ -2620,7 +2812,9 @@ test('team export can be queued and ready archives redirect to signed downloads'
   expect(['queued', 'failed']).toContain(createdExport.status);
   if (createdExport.status === 'queued') {
     await ownerPage.reload();
-    await expect(ownerPage.locator('li').filter({ hasText: 'queued' }).first()).toBeVisible();
+    await expect(
+      ownerPage.getByRole('listitem').filter({ hasText: 'Queued' }).first(),
+    ).toBeVisible();
   } else {
     await expect(ownerPage.getByText('Export was created but could not be queued')).toBeVisible();
     expect(createdExport.error).toBeTruthy();
@@ -2633,7 +2827,7 @@ test('team export can be queued and ready archives redirect to signed downloads'
     teamId: e2eTeam.id,
   });
   await ownerPage.reload();
-  const readyRow = ownerPage.locator('li').filter({
+  const readyRow = ownerPage.getByRole('listitem').filter({
     has: ownerPage.locator(`input[value="${readyExportId}"]`),
   });
   await expect(readyRow.getByText('Ready', { exact: true })).toBeVisible();
@@ -2667,10 +2861,26 @@ test('owner can create an object, update it, add a note, and archive it', async 
   await expect(page).toHaveURL(/\/app\/objects\/[0-9a-f-]+/);
   await expect(page.getByRole('heading', { name: objectName })).toBeVisible();
 
-  await page.getByLabel('Stage').fill('discovery');
-  await page.getByLabel('Stage').blur();
+  const stage = page.getByRole('textbox', { name: 'Stage', exact: true });
+  await stage.fill('discovery');
+  const stageSaved = page.waitForResponse(
+    (response) =>
+      response.url() === page.url() &&
+      response.request().method() === 'POST' &&
+      response.request().postData()?.includes('discovery') &&
+      response.ok(),
+  );
+  await stage.blur();
+  expect(await (await stageSaved).finished()).toBeNull();
+  await page.reload();
+  await expect(stage).toHaveValue('discovery');
+  await page.getByText('Change history', { exact: true }).click();
   await expect(
-    page.locator('li').filter({ hasText: 'stage' }).filter({ hasText: 'discovery' }),
+    page
+      .getByRole('region', { name: 'Recent changes', exact: true })
+      .getByRole('listitem')
+      .filter({ hasText: 'stage' })
+      .filter({ hasText: 'discovery' }),
   ).toBeVisible();
 
   await page.getByRole('textbox', { name: 'New comment' }).fill(note);
@@ -2696,7 +2906,8 @@ test('owner can create a board and see matching objects on the board', async ({ 
   await page.getByRole('button', { name: 'Create board' }).click();
   const boardDialog = page.getByRole('dialog', { name: 'New board' });
   await expect(boardDialog).toBeVisible();
-  await boardDialog.getByRole('button', { name: /Task preset/ }).click();
+  await boardDialog.getByText('Task preset', { exact: true }).click();
+  await expect(boardDialog.getByRole('radio', { name: /Task preset/ })).toBeChecked();
   await boardDialog.getByRole('textbox', { name: 'Name', exact: true }).fill(boardName);
   await waitForPost(page, '/app/boards', () =>
     boardDialog.getByRole('button', { name: 'Create board' }).click(),
@@ -2759,16 +2970,22 @@ test.describe
     );
     // The link is optimistic; wait for the committed action before navigating.
     await expect(page.getByText('Relationship added', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: secondaryName })).toBeVisible();
-    await expect(page.getByText('Related · Task')).toBeVisible();
+    const related = page.getByRole('region', { name: 'Related', exact: true });
+    await expect(related.getByRole('link', { name: secondaryName, exact: true })).toBeVisible();
+    await expect(related.getByText('Related · Task', { exact: true })).toBeVisible();
+    await expect(related.getByRole('button', { name: 'Unlink', exact: true })).toBeEnabled();
   });
   test('the reciprocal link appears and owner can unlink it', async () => {
-    await page.goto(`/app/objects/${secondaryId}`);
+    const related = page.getByRole('region', { name: 'Related', exact: true });
+    await related.getByRole('link', { name: secondaryName, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/objects/${secondaryId}$`));
     await expect(page.getByRole('heading', { name: secondaryName })).toBeVisible();
-    await expect(page.getByRole('link', { name: primaryName })).toBeVisible();
-    await expect(page.getByText('Related · Task')).toBeVisible();
+    const reciprocal = related.getByRole('link', { name: primaryName, exact: true });
+    await expect(reciprocal).toBeVisible();
+    await expect(related.getByText('Related · Task', { exact: true })).toBeVisible();
 
-    await page.goto(`/app/objects/${primaryId}`);
+    await reciprocal.click();
+    await expect(page).toHaveURL(new RegExp(`/app/objects/${primaryId}$`));
     await waitForPost(
       page,
       `/app/objects/${primaryId}`,
@@ -2808,6 +3025,15 @@ test.describe
   const editedTitle = `E2E calendar edited ${stamp}`;
   const privateTitle = `E2E calendar private ${stamp}`;
   const scopedTimedTitle = `E2E calendar scoped timed ${stamp}`;
+  const recurrenceDay = (daysFromNow: number) =>
+    new Date(stamp + daysFromNow * 86_400_000).toISOString().slice(0, 10);
+  const seriesStartDay = recurrenceDay(7);
+  const seriesSplitDay = recurrenceDay(14);
+  const splitOccurrenceDay = recurrenceDay(21);
+  const calendarDayUrl = (day: string) => `/app/calendar?view=day&date=${day}`;
+  const calendarGrid = (page: Page) => page.getByRole('region', { name: /^Calendar for / });
+  const recurringEvent = (page: Page) =>
+    calendarGrid(page).getByRole('button', { name: literalPattern(scopedTimedTitle) });
 
   test.beforeAll(async ({ browser }) => {
     ownerPage = await newSignedInPage(browser, 'owner');
@@ -2830,10 +3056,17 @@ test.describe
     await expect(ownerPage).toHaveURL(/view=week&date=2026-06-02/);
     await ownerPage.getByRole('button', { name: 'Month', exact: true }).click();
     await expect(ownerPage).toHaveURL(/view=month&date=2026-06-02/);
-    const calendarTimezone = (await ownerPage.getByText(/ · ISO weeks$/).textContent())?.split(
-      ' · ',
-    )[0];
-    expect(calendarTimezone).toBeTruthy();
+    const { defaultTimezone: calendarTimezone } = await withTeam(
+      getDb(),
+      e2eTeam.id,
+      e2eUsers.owner.id,
+    ).calendar.getCalendarSettings();
+    await expect(
+      ownerPage
+        .getByRole('region')
+        .filter({ has: ownerPage.getByRole('group', { name: 'Calendar navigation' }) })
+        .getByText(calendarTimezone, { exact: true }),
+    ).toBeVisible();
     await ownerPage.getByRole('button', { name: 'Today', exact: true }).click();
     const workspaceToday = await ownerPage.evaluate((timezone) => {
       const parts = new Intl.DateTimeFormat('en-US', {
@@ -2845,7 +3078,7 @@ test.describe
       const part = (type: Intl.DateTimeFormatPartTypes) =>
         parts.find((value) => value.type === type)?.value;
       return `${part('year')}-${part('month')}-${part('day')}`;
-    }, calendarTimezone!);
+    }, calendarTimezone);
     await expect(ownerPage).toHaveURL(new RegExp(`view=month&date=${workspaceToday}`));
     await ownerPage.goto('/app/calendar?view=day&date=2026-06-02');
   });
@@ -2854,7 +3087,8 @@ test.describe
     await expect(ownerPage.getByRole('dialog', { name: 'New event' })).toBeVisible();
     await ownerPage.getByLabel('Title').fill(teamTitle);
     await ownerPage.getByLabel('Start date').fill('2026-06-02');
-    await ownerPage.getByLabel('End date (exclusive)').fill('2026-06-03');
+    await ownerPage.getByLabel('Last day (included)').fill('2026-06-02');
+    await ownerPage.getByText('Location and description', { exact: true }).click();
     await ownerPage.getByLabel('Location').fill('E2E room');
     await waitForPost(ownerPage, '/app/calendar', async () => {
       await ownerPage.getByRole('button', { name: 'Save' }).click();
@@ -2864,6 +3098,7 @@ test.describe
     await ownerPage.getByRole('button', { name: new RegExp(teamTitle) }).click();
     await expect(ownerPage.getByRole('dialog', { name: 'Edit event' })).toBeVisible();
     await ownerPage.getByLabel('Title').fill(editedTitle);
+    await ownerPage.getByText('Location and description', { exact: true }).click();
     await ownerPage.getByLabel('Location').fill('E2E edited room');
     await waitForPost(ownerPage, '/app/calendar', async () => {
       await ownerPage.getByRole('button', { name: 'Save' }).click();
@@ -2881,7 +3116,8 @@ test.describe
     await ownerPage.getByRole('button', { name: 'New' }).click();
     await ownerPage.getByLabel('Title').fill(privateTitle);
     await ownerPage.getByLabel('Start date').fill('2026-06-02');
-    await ownerPage.getByLabel('End date (exclusive)').fill('2026-06-03');
+    await ownerPage.getByLabel('Last day (included)').fill('2026-06-02');
+    await ownerPage.getByText('Event settings', { exact: true }).click();
     await ownerPage.getByLabel('Visibility').selectOption('private');
     await waitForPost(ownerPage, '/app/calendar', async () => {
       await ownerPage.getByRole('button', { name: 'Save' }).click();
@@ -2892,67 +3128,83 @@ test.describe
     await expect(memberPage.getByText(privateTitle)).toHaveCount(0);
   });
   test('recurring timed events respect specifically shared visibility', async () => {
-    await ownerPage.getByRole('button', { name: 'New' }).click();
+    await ownerPage.goto(calendarDayUrl(seriesStartDay));
+    await ownerPage.getByRole('button', { name: 'New event', exact: true }).click();
     await ownerPage.getByLabel('Title').fill(scopedTimedTitle);
     await ownerPage.getByLabel('All day').uncheck();
-    await ownerPage.getByLabel('Start', { exact: true }).fill('2026-06-02T14:00');
-    await ownerPage.getByLabel('End', { exact: true }).fill('2026-06-02T15:00');
+    await ownerPage.getByLabel('Start', { exact: true }).fill(`${seriesStartDay}T14:00`);
+    await ownerPage.getByLabel('End', { exact: true }).fill(`${seriesStartDay}T15:00`);
+    await ownerPage.getByText('Event settings', { exact: true }).click();
     await ownerPage.getByLabel('Visibility').selectOption('specific_users');
     await ownerPage.getByLabel(e2eUsers.member.name).check();
     await ownerPage.getByLabel('Show as').selectOption('tentative');
     await ownerPage.getByLabel('Repeats').selectOption('weekly');
-    await expect(ownerPage.getByLabel('RRULE')).toHaveValue('FREQ=WEEKLY');
+    await expect(ownerPage.getByLabel('Repeats')).toHaveValue('weekly');
+    await ownerPage.getByLabel('Repeats').selectOption('custom');
+    await expect(ownerPage.getByLabel('Recurrence rule (RRULE)')).toHaveValue('FREQ=WEEKLY');
     await waitForPost(ownerPage, '/app/calendar', async () => {
       await ownerPage.getByRole('button', { name: 'Save' }).click();
     });
-    const scopedTimedOwnerEvent = ownerPage
-      .getByRole('button', { name: new RegExp(scopedTimedTitle) })
-      .first();
-    await expect(scopedTimedOwnerEvent).toBeVisible();
-    await expect(scopedTimedOwnerEvent).toHaveAccessibleName(/^Tentative recurring /);
+    await expect(recurringEvent(ownerPage)).toHaveAccessibleName(/^Tentative recurring /);
+    await recurringEvent(ownerPage).click();
+    await expect(ownerPage.getByLabel('Repeats')).toHaveValue('weekly');
+    await ownerPage.getByLabel('Repeats').selectOption('custom');
+    await expect(ownerPage.getByLabel('Recurrence rule (RRULE)')).toHaveValue('RRULE:FREQ=WEEKLY');
+    await ownerPage.getByRole('button', { name: 'Cancel', exact: true }).click();
 
-    await memberPage.reload();
-    await expect(
-      memberPage.getByRole('button', { name: new RegExp(scopedTimedTitle) }).first(),
-    ).toBeVisible();
+    await memberPage.goto(calendarDayUrl(seriesStartDay));
+    await expect(recurringEvent(memberPage)).toBeVisible();
   });
   test('recurring edit scopes and deletion persist for both viewers', async () => {
-    const scopedTimedOwnerEvent = ownerPage
-      .getByRole('button', { name: new RegExp(scopedTimedTitle) })
-      .first();
-    await scopedTimedOwnerEvent.click();
+    await ownerPage.goto(calendarDayUrl(seriesSplitDay));
+    await recurringEvent(ownerPage).click();
     await expect(ownerPage.getByRole('dialog', { name: 'Edit event' })).toBeVisible();
     await expect(ownerPage.getByLabel('All day')).not.toBeChecked();
+    await ownerPage.getByText('Event settings', { exact: true }).click();
     await expect(ownerPage.getByLabel('Show as')).toHaveValue('tentative');
-    await expect(ownerPage.getByLabel('Repeats')).toHaveValue('weekly');
-    await expect(ownerPage.getByLabel('RRULE')).toHaveValue('RRULE:FREQ=WEEKLY');
     await ownerPage.getByLabel('Show as').selectOption('free');
+    await expect(ownerPage.getByLabel('Edit scope')).toHaveValue('single');
     await ownerPage.getByLabel('Edit scope').selectOption('this_and_future');
     await waitForPost(ownerPage, '/app/calendar', async () => {
       await ownerPage.getByRole('button', { name: 'Save' }).click();
     });
-    await ownerPage
-      .getByRole('button', { name: new RegExp(scopedTimedTitle) })
-      .first()
-      .click();
-    await expect(ownerPage.getByLabel('Show as')).toHaveValue('free');
-    await ownerPage.getByLabel('Edit scope').selectOption('series');
-    await waitForPost(ownerPage, '/app/calendar', async () => {
-      await ownerPage.getByRole('button', { name: 'Delete' }).click();
-    });
-    await expect(ownerPage.getByRole('button', { name: new RegExp(scopedTimedTitle) })).toHaveCount(
-      0,
-    );
-    await memberPage.reload();
     await expect(
-      memberPage.getByRole('button', { name: new RegExp(scopedTimedTitle) }),
-    ).toHaveCount(0);
+      ownerPage
+        .getByRole('region', { name: 'Notifications alt+T' })
+        .getByText('Event updated', { exact: true }),
+    ).toBeVisible();
 
+    await ownerPage.goto(calendarDayUrl(splitOccurrenceDay));
+    await recurringEvent(ownerPage).click();
+    await ownerPage.getByText('Event settings', { exact: true }).click();
+    await expect(ownerPage.getByLabel('Show as')).toHaveValue('free');
+    await memberPage.goto(calendarDayUrl(splitOccurrenceDay));
+    await expect(recurringEvent(memberPage)).toBeVisible();
+
+    await ownerPage.getByLabel('Edit scope').selectOption('series');
+    await ownerPage.getByRole('button', { name: 'Delete', exact: true }).click();
+    const deleteSeries = ownerPage.getByRole('dialog', { name: `Delete ${scopedTimedTitle}?` });
+    await waitForPost(ownerPage, '/app/calendar', () =>
+      deleteSeries.getByRole('button', { name: 'Delete event', exact: true }).click(),
+    );
+    await expect(recurringEvent(ownerPage)).toHaveCount(0);
+    await memberPage.reload();
+    await expect(calendarGrid(memberPage)).toBeVisible();
+    await expect(recurringEvent(memberPage)).toHaveCount(0);
+
+    await ownerPage.goto(calendarDayUrl(seriesStartDay));
+    await expect(recurringEvent(ownerPage)).toHaveAccessibleName(/^Tentative recurring /);
+    await memberPage.goto(calendarDayUrl(seriesStartDay));
+    await expect(recurringEvent(memberPage)).toBeVisible();
+
+    await ownerPage.goto(calendarDayUrl('2026-06-02'));
     await ownerPage.getByRole('button', { name: new RegExp(editedTitle) }).click();
     await expect(ownerPage.getByRole('dialog', { name: 'Edit event' })).toBeVisible();
-    await waitForPost(ownerPage, '/app/calendar', async () => {
-      await ownerPage.getByRole('button', { name: 'Delete' }).click();
-    });
+    await ownerPage.getByRole('button', { name: 'Delete', exact: true }).click();
+    const deleteEvent = ownerPage.getByRole('dialog', { name: `Delete ${editedTitle}?` });
+    await waitForPost(ownerPage, '/app/calendar', () =>
+      deleteEvent.getByRole('button', { name: 'Delete event', exact: true }).click(),
+    );
     await expect(ownerPage.getByRole('button', { name: new RegExp(editedTitle) })).toHaveCount(0);
   });
 });
@@ -2969,52 +3221,48 @@ test('calendar event list search, scope, and infinite scroll use real page data'
   const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 9));
   const month = nextMonth.toISOString().slice(0, 7);
 
-  for (let index = 1; index <= 13; index += 1) {
-    const day = String(index).padStart(2, '0');
-    const label = String(index).padStart(2, '0');
-    await scope.calendar.createCalendarEvent({
-      title: `${E2E_PREFIX} calendar list future ${label} ${stamp}`,
-      startAt: new Date(`${month}-${day}T09:00:00.000Z`),
-      endAt: new Date(`${month}-${day}T09:30:00.000Z`),
+  const futureTitle = (index: number) =>
+    `${E2E_PREFIX} calendar list future ${String(index).padStart(2, '0')} ${stamp}`;
+  const futureDays = Array.from({ length: 13 }, (_, index) => index + 1);
+  await Promise.all([
+    ...futureDays.map((index) => {
+      const day = String(index).padStart(2, '0');
+      return scope.calendar.createCalendarEvent({
+        title: futureTitle(index),
+        startAt: new Date(`${month}-${day}T09:00:00.000Z`),
+        endAt: new Date(`${month}-${day}T09:30:00.000Z`),
+        timezone: 'UTC',
+        allDay: false,
+        visibility: 'team',
+        metadata,
+      });
+    }),
+    scope.calendar.createCalendarEvent({
+      title: `${E2E_PREFIX} calendar list past ${stamp}`,
+      startAt: new Date(now.getTime() - 86_400_000),
+      endAt: new Date(now.getTime() - 86_400_000 + 1_800_000),
       timezone: 'UTC',
       allDay: false,
       visibility: 'team',
       metadata,
-    });
-  }
-  await scope.calendar.createCalendarEvent({
-    title: `${E2E_PREFIX} calendar list past ${stamp}`,
-    startAt: new Date(now.getTime() - 86_400_000),
-    endAt: new Date(now.getTime() - 86_400_000 + 1_800_000),
-    timezone: 'UTC',
-    allDay: false,
-    visibility: 'team',
-    metadata,
-  });
+    }),
+  ]);
 
   try {
     await ownerPage.goto(`/app/calendar?view=month&date=${month}-01&eventQ=${stamp}`);
-    const eventList = ownerPage.locator('section').filter({ hasText: 'Calendar events' });
+    const eventList = ownerPage.getByRole('region', { name: 'Calendar events', exact: true });
 
-    await expect(eventList.getByText('13', { exact: true })).toBeVisible();
+    await expect(eventList.getByRole('status', { name: '13', exact: true })).toBeVisible();
     await expect(eventList.getByRole('button', { name: 'Next events' })).toHaveCount(0);
     await expect(
-      eventList.getByRole('button', {
-        name: `${E2E_PREFIX} calendar list future 01 ${stamp}`,
-        exact: true,
-      }),
+      eventList.getByRole('button', { name: futureTitle(1), exact: true }),
     ).toBeVisible();
 
-    const oldest = `${E2E_PREFIX} calendar list future 13 ${stamp}`;
-    const main = ownerPage.locator('#main');
-    for (let attempt = 0; attempt < 12; attempt += 1) {
-      if ((await eventList.getByRole('button', { name: oldest, exact: true }).count()) > 0) break;
-      await main.evaluate((node) => {
-        node.scrollTo({ top: node.scrollHeight });
-      });
-      await ownerPage.waitForTimeout(400);
-    }
-    await expect(eventList.getByRole('button', { name: oldest, exact: true })).toBeVisible();
+    const lastEvent = eventList.getByRole('button', { name: futureTitle(13), exact: true });
+    const loadMore = eventList.getByRole('button', { name: 'Load more', exact: true });
+    // The observer can already have fetched the final event by the time we scroll.
+    await loadMore.or(lastEvent).first().scrollIntoViewIfNeeded();
+    await expect(lastEvent).toBeVisible();
     await expect(
       eventList.getByRole('status').filter({ hasText: /^No more matching events$/ }),
     ).toBeVisible();
@@ -3022,7 +3270,7 @@ test('calendar event list search, scope, and infinite scroll use real page data'
 
     await eventList.getByRole('button', { name: 'Past', exact: true }).click();
     await expect(ownerPage).toHaveURL(/eventScope=past/);
-    await expect(eventList.getByText('1', { exact: true })).toBeVisible();
+    await expect(eventList.getByRole('status', { name: '1', exact: true })).toBeVisible();
     await expect(
       eventList.getByRole('button', {
         name: `${E2E_PREFIX} calendar list past ${stamp}`,
@@ -3032,7 +3280,7 @@ test('calendar event list search, scope, and infinite scroll use real page data'
 
     await eventList.getByRole('button', { name: 'All', exact: true }).click();
     await expect(ownerPage).toHaveURL(/eventScope=all/);
-    await expect(eventList.getByText('14', { exact: true })).toBeVisible();
+    await expect(eventList.getByRole('status', { name: '14', exact: true })).toBeVisible();
   } finally {
     await sql`
       DELETE FROM calendar_events
@@ -3066,7 +3314,9 @@ test.describe
   });
   test('folder upload exposes document version history', async () => {
     await ownerPage.goto('/app/documents');
-    await expect(ownerPage.getByPlaceholder('Search document chunks')).toBeVisible();
+    await expect(
+      ownerPage.getByRole('searchbox', { name: 'Search document content' }),
+    ).toBeVisible();
 
     await ownerPage.getByRole('button', { name: 'New folder' }).click();
     const newFolderDialog = ownerPage.getByRole('dialog', { name: 'New folder' });
@@ -3205,13 +3455,13 @@ test('document search returns worker-embedded chunks and opens the cited chunk',
       WHERE id = ${created.version.id}
     `;
 
-    await processEmbedJobForTests(
+    await processEmbedJob(
       { db },
       { scope: 'doc_chunk', teamId: e2eTeam.id, documentChunkId: chunkId },
     );
 
     await ownerPage.goto('/app/documents');
-    await ownerPage.getByPlaceholder('Search document chunks').fill(chunkText);
+    await ownerPage.getByRole('searchbox', { name: 'Search document content' }).fill(chunkText);
     await waitForPost(ownerPage, '/api/documents/search', () =>
       ownerPage.getByRole('button', { name: 'Search', exact: true }).click(),
     );
@@ -3276,7 +3526,7 @@ test('document search stays pending during recovery and offers a retry after una
   });
   try {
     await page.goto('/app/documents');
-    const input = page.getByRole('searchbox', { name: 'Search document chunks' });
+    const input = page.getByRole('searchbox', { name: 'Search document content' });
     await input.fill('serverless recovery fixture');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Searching', exact: true })).toBeDisabled();
@@ -3354,7 +3604,7 @@ test('global search keeps lexical results when semantic sources are unavailable'
     await expect(page.getByText('GitHub integration')).toBeVisible();
     await expect(page.getByText('Timeline search is temporarily unavailable.')).toBeVisible();
     await expect(page.getByText('Document search is temporarily unavailable.')).toBeVisible();
-    await expect(page.getByText('1 result · some sources unavailable').first()).toBeVisible();
+    await expect(page.getByRole('status', { name: '1 result', exact: true })).toBeVisible();
     await expect(page.getByText('No matches found')).toHaveCount(0);
     await page.screenshot({
       path: test.info().outputPath('global-search-partial-desktop.png'),

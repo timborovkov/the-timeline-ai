@@ -1,3 +1,4 @@
+import { Temporal } from '@js-temporal/polyfill';
 import {
   calendarEventEntities,
   calendarEvents,
@@ -6,12 +7,19 @@ import {
   rawEvents,
   teamCalendarSettings,
 } from '@timeline/db';
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
+import type {
+  EventVisibility as Visibility,
+  TeamRole,
+} from '@timeline/db/contracts/workspace-access';
+import { DEFAULT_WORKSPACE_TIMEZONE } from '@timeline/db/contracts/workspace-time';
+import { type SQL, and, asc, desc, eq, gt, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 
+import type { CalendarShowAs } from '#src/calendar/contract.js';
+import { createGoogleCalendarScope } from '#src/calendar/google.js';
 import {
   calendarEventMutationLockKey,
   calendarEventMutationTargetId,
-  type CalendarRecurrenceEditMode,
+  type CalendarRecurrenceEditMode as RecurrenceEditMode,
 } from '#src/calendar/locking.js';
 import {
   buildCalendarSourcePayloadMetadata,
@@ -29,29 +37,26 @@ import {
   rruleUntil,
   validateRRule,
 } from '#src/calendar/recurrence.js';
+import { createCalendarReminderScope } from '#src/calendar/reminders.js';
 import { calendarEventDetailsVisibleToUser } from '#src/calendar/visibility.js';
 import { sourceMetadataWithConversationArtifacts } from '#src/conversational/contact-artifacts.js';
 import {
   refreshLinkArtifactsForRawEvent,
   reconcileLinkArtifactsForRawEvent,
 } from '#src/conversational/link-artifacts.js';
-import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
 import { displayObjectTitle } from '#src/objects/types.js';
 import { principalIsActive } from '#src/platform-admin/runtime.js';
-import { getQdrantClient } from '#src/qdrant/client.js';
-import { buildPointId } from '#src/qdrant/point-id.js';
+import { deleteSourcePoints } from '#src/qdrant/source-points.js';
 import { enqueueCalendarEventEmbedJob } from '#src/queue/queues.js';
-import { assertValidTimezone } from '#src/time/index.js';
+import { escapeLike } from '#src/sql-like.js';
+import { timezoneOrUtc } from '#src/time/index.js';
 import { validateVisibilityUserIds } from '#src/visibility.js';
 
-type Visibility = 'private' | 'team' | 'specific_users';
-type CalendarShowAs = 'busy' | 'free' | 'tentative';
 type CalendarEventSource = 'internal' | 'google' | 'caldav';
-type RecurrenceEditMode = CalendarRecurrenceEditMode;
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type DbOrTx = Db | DbTx;
-type CalendarQdrantAction = 'embed' | 'delete' | null;
+type CalendarQdrantAction = 'embed' | 'replace' | null;
 
 export interface CalendarLinkedObjectRow {
   calendarEventId: string;
@@ -121,7 +126,7 @@ export interface CalendarScopeDeps {
   db: Db;
   teamId: string;
   userId: string;
-  ensureMember: (role?: 'member' | 'admin' | 'owner') => Promise<unknown>;
+  ensureMember: (role?: TeamRole) => Promise<unknown>;
   requireTeamMember: (otherUserId: string) => Promise<void>;
   postCommitEffects?: (() => void | Promise<void>)[];
 }
@@ -206,6 +211,8 @@ export interface CalendarEventUpdateResult extends CalendarEventWithRedaction {
 export interface ListCalendarEventsInput {
   from?: Date;
   to?: Date;
+  /** Apply date-only bounds to the displayed dates of all-day events. */
+  allDayDates?: { from?: string; to?: string };
   limit?: number;
   includeDeleted?: boolean;
 }
@@ -229,8 +236,30 @@ export interface MaterializeRecurringEventsInput {
   parentId?: string;
 }
 
-function escapeSqlLike(value: string): string {
-  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+function calendarAllDayDate(
+  timestamp: typeof calendarEvents.startAt | typeof calendarEvents.endAt,
+): SQL {
+  const zone = sql`COALESCE(
+    substring(${calendarEvents.timezone} from '[[]!?([^]]+)[]]'),
+    ${calendarEvents.timezone}
+  )`;
+  return sql`(
+    CASE WHEN ${zone} ~ '^[+-]([01][0-9]|2[0-3])(:?[0-5][0-9])?$'
+      THEN timezone((CASE length(${zone})
+        WHEN 3 THEN ${zone} || ':00'
+        WHEN 5 THEN left(${zone}, 3) || ':' || right(${zone}, 2)
+        ELSE ${zone}
+      END)::interval, ${timestamp})
+      ELSE timezone(COALESCE(
+        (SELECT zones.name FROM pg_timezone_names zones WHERE lower(zones.name) = lower(${zone}) LIMIT 1),
+        'UTC'
+      ), ${timestamp})
+    END
+  )::date`;
+}
+
+function sqlAllDayOverlap(timed: SQL, allDay: SQL): SQL {
+  return sql`(CASE WHEN ${calendarEvents.allDay} THEN ${allDay} ELSE ${timed} END)`;
 }
 
 function uniqueIds(ids: string[]): string[] {
@@ -331,22 +360,13 @@ function mergeMetadata(
 
 async function deleteCalendarEventPoints(teamId: string, eventId: string): Promise<void> {
   try {
-    const client = getQdrantClient();
-    const activeModel = TIMELINE_MODELS.embedding.id;
-    const models = uniqueIds([activeModel, 'openai/text-embedding-3-small']);
-    for (const model of models) {
-      await client.deletePointsForSource({
-        teamId,
-        scope: 'calendar_event',
-        sourceId: eventId,
-        model,
-      });
-    }
-    await client.deletePoints(models.map((m) => buildPointId('calendar_event', eventId, m)));
-  } catch {
+    await deleteSourcePoints(teamId, [{ scope: 'calendar_event', sourceId: eventId }]);
+  } catch (err) {
     // Calendar deletion should not fail just because semantic search cleanup
-    // is temporarily unavailable. The embed coverage/reembed scripts can
-    // reconcile stale points later.
+    // is temporarily unavailable. An embed job for a deleted event removes its
+    // points, so queue one to retry the cleanup.
+    log.warn({ err, teamId, eventId }, 'calendar point cleanup failed; queueing retry');
+    await enqueueCalendarEventEmbedding(teamId, eventId);
   }
 }
 
@@ -575,13 +595,75 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
     return materializeParent(tx, parent, opts);
   }
 
+  function moveOccurrenceStart(
+    oldStart: Date,
+    before: Pick<CalendarEventRow, 'startAt' | 'timezone'>,
+    after: Pick<CalendarEventRow, 'startAt' | 'timezone'>,
+  ): number {
+    if (before.startAt.getTime() === after.startAt.getTime() && before.timezone === after.timezone)
+      return oldStart.getTime();
+    const local = (start: Date, timezone: string) =>
+      Temporal.Instant.fromEpochMilliseconds(start.getTime())
+        .toZonedDateTimeISO(timezone)
+        .toPlainDateTime();
+    const shift = local(before.startAt, before.timezone).until(
+      local(after.startAt, after.timezone),
+      { largestUnit: 'day' },
+    );
+    return local(oldStart, before.timezone).add(shift).toZonedDateTime(after.timezone)
+      .epochMilliseconds;
+  }
+
+  async function transferOccurrenceReminderSettings(
+    tx: DbOrTx,
+    children: { id: string; originalStartAt: Date | null }[],
+    replacements: { id: string; originalStartAt: Date | null }[],
+    before: Pick<CalendarEventRow, 'startAt' | 'timezone'>,
+    after: Pick<CalendarEventRow, 'startAt' | 'timezone'>,
+  ) {
+    const byStart = new Map(
+      replacements.map((event) => [event.originalStartAt?.getTime(), event.id]),
+    );
+    const pairs = children.flatMap((event) => {
+      if (!event.originalStartAt) return [];
+      const id = byStart.get(moveOccurrenceStart(event.originalStartAt, before, after));
+      return id && event.id !== id ? [{ old_id: event.id, new_id: id }] : [];
+    });
+    if (!pairs.length) return;
+    const mappings = sql`jsonb_to_recordset(${JSON.stringify(pairs)}::jsonb) AS mapping(old_id uuid, new_id uuid)`;
+    await tx.execute(sql`INSERT INTO calendar_reminder_preferences (team_id, event_id, user_id, lead_minutes)
+      SELECT settings.team_id, mapping.new_id, settings.user_id, settings.lead_minutes
+      FROM calendar_reminder_preferences AS settings
+      JOIN ${mappings} ON settings.event_id = mapping.old_id
+      WHERE settings.team_id = ${teamId}::uuid ON CONFLICT DO NOTHING`);
+    await tx.execute(sql`INSERT INTO calendar_reminder_blocks (team_id, event_id, series)
+      SELECT settings.team_id, mapping.new_id, false
+      FROM calendar_reminder_blocks AS settings
+      JOIN ${mappings} ON settings.event_id = mapping.old_id
+      WHERE settings.team_id = ${teamId}::uuid AND NOT settings.series ON CONFLICT DO NOTHING`);
+    await tx.execute(sql`UPDATE notifications AS item
+      SET payload = jsonb_set(item.payload, '{event_id}', to_jsonb(mapping.new_id::text))
+      FROM ${mappings}
+      WHERE item.team_id = ${teamId}::uuid AND item.kind = 'calendar_reminder'
+      AND item.payload->>'event_id' = mapping.old_id::text`);
+  }
+
+  async function reminderOccurrenceRows(tx: DbOrTx, ids: string[]) {
+    return ids.length
+      ? tx
+          .select({ id: calendarEvents.id, originalStartAt: calendarEvents.originalStartAt })
+          .from(calendarEvents)
+          .where(and(eq(calendarEvents.teamId, teamId), inArray(calendarEvents.id, ids)))
+      : [];
+  }
+
   async function rematerializeParent(
     tx: DbOrTx,
     parent: CalendarEventRow,
-    opts: { from?: Date; to?: Date } = {},
+    previous: CalendarEventRow,
   ): Promise<{ materializedIds: string[]; deletedIds: string[] }> {
     const children = await tx
-      .select({ id: calendarEvents.id })
+      .select({ id: calendarEvents.id, originalStartAt: calendarEvents.originalStartAt })
       .from(calendarEvents)
       .where(
         and(
@@ -602,7 +684,14 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
           isNull(calendarEvents.deletedAt),
         ),
       );
-    const materializedIds = await materializeParent(tx, parent, opts);
+    const materializedIds = await materializeParent(tx, parent);
+    await transferOccurrenceReminderSettings(
+      tx,
+      children,
+      await reminderOccurrenceRows(tx, materializedIds),
+      previous,
+      parent,
+    );
     return { materializedIds, deletedIds };
   }
 
@@ -656,6 +745,8 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
   }
 
   return {
+    google: createGoogleCalendarScope(deps),
+    reminders: createCalendarReminderScope(deps),
     async createCalendarEvent(
       input: CreateCalendarEventInput,
     ): Promise<CalendarEventWithRedaction> {
@@ -747,11 +838,11 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
         return { created: redactIfNeeded(updated), materializedIds };
       });
 
-      if (created.visibility === 'team') {
-        await runOrDeferPostCommit(() =>
-          enqueueCalendarEventEmbeddings(teamId, [created.id, ...materializedIds]),
-        );
-      }
+      // Every audience is embedded; the payload carries visibility and search
+      // filters by viewer.
+      await runOrDeferPostCommit(() =>
+        enqueueCalendarEventEmbeddings(teamId, [created.id, ...materializedIds]),
+      );
 
       return created;
     },
@@ -833,10 +924,26 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
         conditions.push(isNull(calendarEvents.deletedAt));
       }
       if (opts.from) {
-        conditions.push(gte(calendarEvents.endAt, opts.from));
+        const timedOverlap = gt(calendarEvents.endAt, opts.from);
+        conditions.push(
+          opts.allDayDates?.from
+            ? sqlAllDayOverlap(
+                timedOverlap,
+                sql`${calendarAllDayDate(calendarEvents.endAt)} > ${opts.allDayDates.from}::date`,
+              )
+            : timedOverlap,
+        );
       }
       if (opts.to) {
-        conditions.push(lt(calendarEvents.startAt, opts.to));
+        const timedOverlap = lt(calendarEvents.startAt, opts.to);
+        conditions.push(
+          opts.allDayDates?.to
+            ? sqlAllDayOverlap(
+                timedOverlap,
+                sql`${calendarAllDayDate(calendarEvents.startAt)} <= ${opts.allDayDates.to}::date`,
+              )
+            : timedOverlap,
+        );
       }
 
       const rows = await db
@@ -870,7 +977,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
       }
       const search = opts.search?.trim();
       if (search) {
-        const needle = `%${escapeSqlLike(search.toLowerCase())}%`;
+        const needle = `%${escapeLike(search.toLowerCase())}%`;
         conditions.push(sql`lower(
           CASE
             WHEN ${calendarEvents.visibility} = 'private'
@@ -922,7 +1029,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
           .limit(1);
 
         let row = existing[0];
-        if (!row) return null;
+        if (row?.source !== 'internal') return null;
         let current = row as CalendarEventRow;
         let targetId = id;
         let effectivePatch = patch;
@@ -956,7 +1063,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
             })
             .where(eq(calendarEvents.id, parentRow.id));
           const futureChildren = await tx
-            .select({ id: calendarEvents.id })
+            .select({ id: calendarEvents.id, originalStartAt: calendarEvents.originalStartAt })
             .from(calendarEvents)
             .where(
               and(
@@ -1039,6 +1146,20 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
             .returning();
           if (!hydrated) throw new Error('Failed to hydrate split recurring event');
           const materializedIds = await materializeParent(tx, hydrated as CalendarEventRow);
+          await tx.execute(sql`INSERT INTO calendar_reminder_blocks (event_id, team_id, series)
+            SELECT ${hydrated.id}::uuid, team_id, true FROM calendar_reminder_blocks
+            WHERE team_id = ${teamId}::uuid AND event_id = ${parentRow.id}::uuid AND series
+            ON CONFLICT DO NOTHING`);
+          await transferOccurrenceReminderSettings(
+            tx,
+            futureChildren,
+            [
+              { id: hydrated.id, originalStartAt: hydrated.startAt },
+              ...(await reminderOccurrenceRows(tx, materializedIds)),
+            ],
+            { startAt: splitAt, timezone: parentRow.timezone },
+            hydrated,
+          );
           return {
             event: redactIfNeeded(hydrated as CalendarEventRow),
             changedFields: [
@@ -1047,7 +1168,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
               'rrule',
               'recurrenceEditMode',
             ] as (keyof UpdateCalendarEventInput)[],
-            qdrantAction: hydrated.visibility === 'team' ? ('embed' as const) : null,
+            qdrantAction: 'embed' as const,
             deletedOccurrenceIds,
             materializedIds,
           };
@@ -1346,11 +1467,11 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
         );
 
         let qdrantAction: CalendarQdrantAction = null;
-        // If the event is still team-visible, re-embed with updated content.
-        // If it went non-team, delete the old Qdrant point so stale content
-        // doesn't surface in semantic search.
+        // Re-embed with updated content and audience. A non-team audience
+        // drops the old points first so a broader payload cannot outlive the
+        // change while the embed job is queued.
         if (hasEmbeddingChange) {
-          qdrantAction = newVis === 'team' ? 'embed' : 'delete';
+          qdrantAction = newVis === 'team' ? 'embed' : 'replace';
         }
 
         const rematerialized =
@@ -1367,7 +1488,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
             changedFields.has('visibilityUserIds') ||
             changedFields.has('showAs') ||
             changedFields.has('rrule'))
-            ? await rematerializeParent(tx, updated as CalendarEventRow)
+            ? await rematerializeParent(tx, updated as CalendarEventRow, row as CalendarEventRow)
             : null;
 
         return {
@@ -1387,19 +1508,18 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
       const cancelledProposalEventIds =
         'cancelledProposalEventIds' in result ? (result.cancelledProposalEventIds ?? []) : [];
       await runOrDeferPostCommit(async () => {
-        if (result.qdrantAction === 'embed') {
-          await enqueueCalendarEventEmbeddings(teamId, [result.event.id, ...materializedIds]);
-        } else if (result.qdrantAction === 'delete') {
+        if (result.qdrantAction === 'replace') {
           await deleteCalendarEventPointsForIds(teamId, [result.event.id, ...materializedIds]);
+        }
+        if (result.qdrantAction === 'embed' || result.qdrantAction === 'replace') {
+          await enqueueCalendarEventEmbeddings(teamId, [result.event.id, ...materializedIds]);
         }
         if (deletedOccurrenceIds.length > 0) {
           await deleteCalendarEventPointsForIds(teamId, deletedOccurrenceIds);
         }
         if (rematerialized) {
           await deleteCalendarEventPointsForIds(teamId, rematerialized.deletedIds);
-          if (result.event.visibility === 'team') {
-            await enqueueCalendarEventEmbeddings(teamId, rematerialized.materializedIds);
-          }
+          await enqueueCalendarEventEmbeddings(teamId, rematerialized.materializedIds);
         }
         if (cancelledProposalEventIds.length > 0) {
           await Promise.all(
@@ -1433,7 +1553,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
           .limit(1);
 
         const row = existing[0];
-        if (!row) return false;
+        if (row?.source !== 'internal') return false;
         const current = row as CalendarEventRow;
         const requestedRecurrenceMode =
           opts.recurrenceEditMode ?? (current.recurringParentId ? 'single' : 'series');
@@ -1802,22 +1922,15 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
       opts: Omit<MaterializeRecurringEventsInput, 'parentId'> = {},
     ): Promise<string[]> {
       await ensureMember();
-      const [parent] = await db
-        .select({ visibility: calendarEvents.visibility })
-        .from(calendarEvents)
-        .where(and(eq(calendarEvents.id, id), eq(calendarEvents.teamId, teamId)))
-        .limit(1);
       const ids = await db.transaction((tx) => materializeParentById(tx, id, opts));
-      if (parent?.visibility === 'team') {
-        await enqueueCalendarEventEmbeddings(teamId, ids);
-      }
+      await enqueueCalendarEventEmbeddings(teamId, ids);
       return ids;
     },
 
     async materializeRecurringEvents(opts: MaterializeRecurringEventsInput = {}): Promise<number> {
       await ensureMember();
       let count = 0;
-      const teamVisibleIds: string[] = [];
+      const materializedIds: string[] = [];
       let lastParentId: string | null = null;
 
       for (;;) {
@@ -1848,7 +1961,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
               continue;
             const ids = await materializeParent(tx, parent as CalendarEventRow, opts);
             count += ids.length;
-            if (parent.visibility === 'team') teamVisibleIds.push(...ids);
+            materializedIds.push(...ids);
           }
         });
 
@@ -1857,7 +1970,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
         if (!lastParentId) break;
       }
 
-      await enqueueCalendarEventEmbeddings(teamId, teamVisibleIds);
+      await enqueueCalendarEventEmbeddings(teamId, materializedIds);
       return count;
     },
 
@@ -1873,7 +1986,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
         teamId,
         defaultReminderMinutes: 15,
         defaultVisibility: 'team' as const,
-        defaultTimezone: 'Europe/Helsinki',
+        defaultTimezone: DEFAULT_WORKSPACE_TIMEZONE,
         updatedAt: new Date(),
       };
     },
@@ -1895,7 +2008,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
         insertValues.defaultVisibility = patch.defaultVisibility;
       }
       if (patch.defaultTimezone !== undefined) {
-        if (assertValidTimezone(patch.defaultTimezone) !== patch.defaultTimezone) {
+        if (timezoneOrUtc(patch.defaultTimezone) !== patch.defaultTimezone) {
           throw new Error(`Invalid calendar timezone: ${patch.defaultTimezone}`);
         }
         insertValues.defaultTimezone = patch.defaultTimezone;

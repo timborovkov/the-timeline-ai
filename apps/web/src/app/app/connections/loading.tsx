@@ -51,8 +51,8 @@ export default function SourcesLoading() {
         <h1 className="sr-only">Connections</h1>
         <div aria-hidden="true" inert className="space-y-4">
           <PageHeaderSkeleton variant="collection" />
-          <div className="flex flex-col gap-2 border-b border-border sm:flex-row sm:items-end sm:justify-between">
-            <div className="flex gap-1 py-1">
+          <div className="flex flex-col gap-2 sm:border-b sm:border-border sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex min-h-11 flex-wrap items-center gap-1 border-b border-border sm:border-0">
               <Skeleton className="h-8 w-16" />
               <Skeleton className="h-8 w-24" />
               <Skeleton className="h-8 w-20" />

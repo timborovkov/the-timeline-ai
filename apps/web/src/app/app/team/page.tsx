@@ -11,50 +11,49 @@ import {
   activePolarDiscountId,
   effectiveBillingPlanId,
   resolveTeamCommercialTerms,
-  isPlatformAdminEmail,
   isPolarBillingConfigured,
   PLAN_CATALOG,
 } from '@timeline/shared/billing';
 import { getEnv } from '@timeline/shared/env';
-import { listTeamDigestDestinations, getDigestPreference } from '@timeline/shared/messaging';
-import { hasSlackInstallForTeam, listSlackConversationsForTeam } from '@timeline/shared/slack';
-import { withTeam } from '@timeline/shared/team-scope';
-import { and, desc, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
-import Link from 'next/link';
-import { redirect } from 'next/navigation';
-
+import { listTeamDigestDestinations } from '@timeline/shared/messaging';
 import type { TeamDigestDestination } from '@timeline/shared/messaging';
 import type { TeamWorkStyle } from '@timeline/shared/onboarding';
+import { isPlatformAdminEmail } from '@timeline/shared/platform-admin/identity';
+import { hasSlackInstallForTeam, listSlackConversationsForTeam } from '@timeline/shared/slack';
+import { and, desc, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import type { ComponentProps } from 'react';
 
-import { BillingSettingsPanel } from '@/components/billing-settings-panel';
+import { BillingSettingsPanel } from '@/components/billing/billing-settings-panel';
 import { CopyableTextField } from '@/components/copyable-text-field';
 import {
   DigestDestinationsForm,
   type DigestDestinationOption,
 } from '@/components/digest-destinations';
+import { DisplayRegionForm } from '@/components/display-region-form';
 import { WorkStylePreference } from '@/components/onboarding/work-style-preference';
 import { PageHeader } from '@/components/page-header';
 import { SettingsSection } from '@/components/section-heading';
 import { SettingsNav } from '@/components/settings-nav';
-import { TeamDeletionForm } from '@/components/team-deletion-form';
+import { TeamDeletionForm } from '@/components/team/team-deletion-form';
 import {
   InboundEmailPlaceholderNotice,
   InboundEmailWhitelistForm,
-  DigestPreferenceForm,
   RenameTeamForm,
   TeamTimezoneForm,
   TeamExportPanel,
-} from '@/components/team-forms';
-import { TeamMembersSettings } from '@/components/team-members-settings';
-import { TeamSupportMetadata } from '@/components/team-support-metadata';
+} from '@/components/team/team-forms';
+import { TeamMembersSettings } from '@/components/team/team-members-settings';
+import { TeamSupportMetadata } from '@/components/team/team-support-metadata';
 import { VisibilityDefaultSettings } from '@/components/visibility-default-settings';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
 import { displayInboundEmail, shouldWarnPlaceholderInboundEmail } from '@/lib/hub-status';
+import { paidSignupPlan } from '@/lib/signup-plan';
+import { readSignupPlanIntent } from '@/lib/signup-plan-intent';
+import { timezoneOptions } from '@/lib/timezones';
 
 export const metadata: Metadata = {
   title: 'Team settings',
@@ -62,11 +61,11 @@ export const metadata: Metadata = {
 };
 
 type InboundEmailWhitelistSettings = ComponentProps<typeof InboundEmailWhitelistForm>;
-type TeamTimezoneSettings = ComponentProps<typeof TeamTimezoneForm>;
+type TeamTimezoneSettings = Pick<ComponentProps<typeof TeamTimezoneForm>, 'timezone'>;
 
 const SETTINGS_ITEMS = [
-  { value: 'members', label: 'Members' },
   { value: 'general', label: 'General' },
+  { value: 'members', label: 'Members' },
   { value: 'visibility', label: 'Visibility' },
   { value: 'email', label: 'Email' },
   { value: 'billing', label: 'Billing', adminOnly: true },
@@ -97,7 +96,6 @@ export default async function TeamSettingsPage({
     session,
     inviteRows,
     removedRows,
-    digestPreference,
     digestDestinations,
     destinationOptions,
     timezoneSettings,
@@ -108,6 +106,7 @@ export default async function TeamSettingsPage({
     placeholderInbound,
     billingDashboard,
     query,
+    selectedPlan,
     entitlementsPlanId,
     comp,
     showOperatorLink,
@@ -128,6 +127,11 @@ export default async function TeamSettingsPage({
           { label: 'Members', value: memberRows.length, mono: true },
         ]}
       />
+      {isAdmin && section === 'members' ? (
+        <Link href="/app/team/guests" className="text-sm underline">
+          Guest access
+        </Link>
+      ) : null}
       {
         <TeamSettingsSections
           section={section}
@@ -139,7 +143,6 @@ export default async function TeamSettingsPage({
           inviteRows={inviteRows}
           removedRows={removedRows}
           active={active}
-          digestPreference={digestPreference}
           digestDestinations={digestDestinations}
           destinationOptions={destinationOptions}
           timezoneSettings={timezoneSettings}
@@ -150,6 +153,7 @@ export default async function TeamSettingsPage({
           placeholderInbound={placeholderInbound}
           billingDashboard={billingDashboard}
           query={query}
+          selectedPlan={selectedPlan}
           entitlementsPlanId={entitlementsPlanId}
           comp={comp}
           showOperatorLink={showOperatorLink}
@@ -172,7 +176,6 @@ function TeamSettingsSections({
   inviteRows,
   removedRows,
   active,
-  digestPreference,
   digestDestinations,
   destinationOptions,
   timezoneSettings,
@@ -183,6 +186,7 @@ function TeamSettingsSections({
   placeholderInbound,
   billingDashboard,
   query,
+  selectedPlan,
   entitlementsPlanId,
   comp,
   showOperatorLink,
@@ -213,8 +217,10 @@ function TeamSettingsSections({
           <>
             <TeamIdentitySettings isAdmin={isAdmin} active={active} />
             <TeamQualitySettings />
+            <SettingsSection title="Your display preferences">
+              <DisplayRegionForm timezones={timezoneOptions('')} />
+            </SettingsSection>
             <TeamPreferencesSettings
-              digestPreference={digestPreference}
               isAdmin={isAdmin}
               digestDestinations={digestDestinations}
               destinationOptions={destinationOptions}
@@ -249,6 +255,7 @@ function TeamSettingsSections({
           <TeamBillingSettings
             billingDashboard={billingDashboard}
             query={query}
+            selectedPlan={selectedPlan}
             active={active}
             entitlementsPlanId={entitlementsPlanId}
             isAdmin={isAdmin}
@@ -269,6 +276,11 @@ function TeamSettingsSections({
         {section === 'advanced' && isAdmin ? (
           <>
             <AdminShortcuts isAdmin />
+            <SettingsSection title="Record maintenance">
+              <Link href="/app/team/record-maintenance" className="text-sm text-signal underline">
+                Configure automatic changes
+              </Link>
+            </SettingsSection>
             {isOwner && <TeamDeletionForm teamId={active.teamId} teamName={active.teamName} />}
           </>
         ) : null}
@@ -286,6 +298,10 @@ function TeamIdentitySettings({
   return (
     <SettingsSection title="Team identity">
       <div className="space-y-4">
+        <p className="text-sm text-fg-muted">
+          This is the display name for your workspace. Changing it does not update the team email or
+          slug.
+        </p>
         {isAdmin ? (
           <RenameTeamForm currentName={active.teamName} teamId={active.teamId} />
         ) : (
@@ -337,14 +353,12 @@ function TeamQualitySettings() {
   );
 }
 function TeamPreferencesSettings({
-  digestPreference,
   isAdmin,
   digestDestinations,
   destinationOptions,
   timezoneSettings,
   workStyle,
 }: {
-  digestPreference: { enabled: boolean; hour: number; timezone: string };
   isAdmin: boolean;
   digestDestinations: TeamDigestDestination[];
   destinationOptions: DigestDestinationOption[];
@@ -356,7 +370,7 @@ function TeamPreferencesSettings({
       <SettingsSection title="How the team works">
         <WorkStylePreference initialWorkStyle={workStyle} />
       </SettingsSection>
-      <MessagingPreferencesCard enabled={digestPreference.enabled} />
+      <MessagingPreferencesCard />
       {isAdmin ? (
         <SettingsSection title="Digest destinations">
           <DigestDestinationsForm destinations={digestDestinations} options={destinationOptions} />
@@ -364,7 +378,10 @@ function TeamPreferencesSettings({
       ) : null}
       {isAdmin ? (
         <SettingsSection title="Team timezone">
-          <TeamTimezoneForm {...timezoneSettings} />
+          <TeamTimezoneForm
+            {...timezoneSettings}
+            options={timezoneOptions(timezoneSettings.timezone)}
+          />
         </SettingsSection>
       ) : null}
     </>
@@ -415,6 +432,7 @@ function TeamEmailSettings({
 function TeamBillingSettings({
   billingDashboard,
   query,
+  selectedPlan,
   active,
   entitlementsPlanId,
   isAdmin,
@@ -423,7 +441,14 @@ function TeamBillingSettings({
   commercial,
 }: Pick<
   Awaited<ReturnType<typeof loadTeamSettingsPage>>,
-  'query' | 'active' | 'entitlementsPlanId' | 'isAdmin' | 'comp' | 'showOperatorLink' | 'commercial'
+  | 'query'
+  | 'selectedPlan'
+  | 'active'
+  | 'entitlementsPlanId'
+  | 'isAdmin'
+  | 'comp'
+  | 'showOperatorLink'
+  | 'commercial'
 > & {
   billingDashboard: NonNullable<
     Awaited<ReturnType<typeof loadTeamSettingsPage>>['billingDashboard']
@@ -437,7 +462,7 @@ function TeamBillingSettings({
         (!query.checkoutTeam || query.checkoutTeam === active.teamId)
       }
       checkoutPlan={query.checkoutPlan}
-      selectedPlan={query.plan}
+      selectedPlan={selectedPlan}
       planId={entitlementsPlanId}
       planName={PLAN_CATALOG[entitlementsPlanId].name}
       billingState={billingDashboard.account.billingState}
@@ -451,17 +476,19 @@ function TeamBillingSettings({
       hasActiveTeamDiscount={Boolean(activePolarDiscountId(billingDashboard.account))}
       hasPolarSubscription={Boolean(billingDashboard.account.polarSubscriptionId)}
       canManage={isAdmin}
-      planPreview={billingDashboard.planPreview}
       comp={comp}
       showOperatorLink={showOperatorLink}
       platformFeeCents={commercial?.platformFeeCents}
+      platformFeeCurrency={commercial?.platformFeeCurrency}
     />
   );
 }
-function MessagingPreferencesCard({ enabled }: { enabled: boolean }) {
+function MessagingPreferencesCard() {
   return (
     <SettingsSection title="Messaging">
-      <DigestPreferenceForm enabled={enabled} />
+      <Link href="/app/updates" className="underline underline-offset-4">
+        Customize updates
+      </Link>
     </SettingsSection>
   );
 }
@@ -563,32 +590,22 @@ async function loadTeamSettingsPage({
     plan?: string;
   }>;
 }) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { session, active, scope } = await requirePageScope();
   const role = await scope.requireMembership();
   const isAdmin = role === 'owner' || role === 'admin';
   const isOwner = role === 'owner';
   const query = await searchParams;
   // Preserve bookmarks to the former Preferences section.
   const requestedSection =
-    query.section === 'preferences' ? 'general' : (query.section ?? 'members');
+    query.section === 'preferences' ? 'general' : (query.section ?? 'general');
   const section = SETTINGS_ITEMS.some(
     (item) => item.value === requestedSection && (!('adminOnly' in item) || isAdmin),
   )
     ? requestedSection
     : 'members';
 
-  const [memberRows, digestPreference, digestDestinations] = await Promise.all([
+  const [memberRows, digestDestinations] = await Promise.all([
     scope.timeline.listMembers(),
-    getDigestPreference({
-      db,
-      teamId: active.teamId,
-      userId: session.user.id,
-    }),
     listTeamDigestDestinations(db, active.teamId),
   ]);
   const teamSettingsRow = (
@@ -666,7 +683,6 @@ async function loadTeamSettingsPage({
           id: teamInvites.id,
           email: teamInvites.email,
           role: teamInvites.role,
-          token: teamInvites.token,
           expiresAt: teamInvites.expiresAt,
           createdAt: teamInvites.createdAt,
           lastSentAt: teamInvites.lastSentAt,
@@ -726,7 +742,8 @@ async function loadTeamSettingsPage({
   const currentSettingsUser = userMap.get(session.user.id);
   const showOperatorLink =
     Boolean(currentSettingsUser?.emailVerified) &&
-    isPlatformAdminEmail(currentSettingsUser?.email ?? '', getEnv().PLATFORM_ADMIN_EMAILS);
+    isPlatformAdminEmail(currentSettingsUser?.email ?? '');
+  const selectedPlan = paidSignupPlan(query.plan) ?? (await readSignupPlanIntent());
 
   return {
     active,
@@ -739,7 +756,6 @@ async function loadTeamSettingsPage({
     session,
     inviteRows,
     removedRows,
-    digestPreference,
     digestDestinations,
     destinationOptions,
     timezoneSettings,
@@ -750,6 +766,7 @@ async function loadTeamSettingsPage({
     placeholderInbound,
     billingDashboard,
     query,
+    selectedPlan,
     entitlementsPlanId,
     comp,
     showOperatorLink,

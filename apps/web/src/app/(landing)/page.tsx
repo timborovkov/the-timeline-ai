@@ -1,6 +1,7 @@
 import {
   Building2,
   CheckSquare,
+  ChevronDown,
   FileText,
   Folder,
   Globe,
@@ -11,14 +12,14 @@ import {
   Video,
   Webhook,
 } from 'lucide-react';
+import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
-
-import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
 import { LandingSkipLink } from '@/app/(landing)/_landing-skip-link';
 import styles from '@/app/(landing)/home.module.css';
+import { Logo } from '@/components/brand/logo';
 import { GitHubSourceLink } from '@/components/github-source-link';
 import { AgentSetupCard } from '@/components/marketing/agents/agent-setup-card';
 import {
@@ -27,39 +28,41 @@ import {
   SEE_IT_FIRST_LABEL,
   START_FREE_LABEL,
 } from '@/components/marketing/copy';
+import { WORK_VIEWS } from '@/components/marketing/features-content';
 import { CitedAnswer } from '@/components/marketing/home/cited-answer';
 import { HomeMotion } from '@/components/marketing/home/home-motion';
-import {
-  HOME_ASK_SHOT,
-  HOME_CLIENT_SHOT,
-  HOME_DIGEST_SHOT,
-  HOME_TIMELINE_SHOT,
-  HOME_VOICE_SHOT,
-  type HomeProofShot,
-} from '@/components/marketing/home/proof';
+import { HOME_PROOF_SHOTS } from '@/components/marketing/home/proof';
+import { RolloutHistory } from '@/components/marketing/home/rollout-history';
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
 import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
 import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
+import { WORKS_WITH_TOOLS } from '@/components/marketing/integrations/works-with-content';
+import {
+  ContextRace,
+  MemoryLoop,
+  MemoryPoints,
+  MemoryVsSearch,
+} from '@/components/marketing/kit/explainers';
+import kit from '@/components/marketing/kit/kit.module.css';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
-import { PUBLIC_DEMO_STORY } from '@/components/marketing/public-demo-story';
+import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { TRUST_FLOW_CHIPS, TRUST_FLOW_STEPS } from '@/components/marketing/trust-flow-content';
-import { USE_CASES } from '@/components/marketing/use-cases/content';
+import { USE_CASE_ROLES } from '@/components/marketing/use-cases/content';
+import { ProviderLogo } from '@/components/provider-logo';
+import { PublicAnalyticsChoice } from '@/components/public-analytics';
+import { preloadPublicFonts } from '@/components/public-fonts';
 import { PublicFooter } from '@/components/public-footer';
 import { PublicHeader } from '@/components/public-header';
 import { PublicSessionBranch } from '@/components/public-session-branch';
-import { PRODUCT_POSITIONING } from '@/lib/product-positioning';
-import {
-  PUBLIC_DOCUMENT_REGISTRY,
-  buildPublicStructuredData,
-  metadataForPublicDocument,
-  stringifyJsonLdForHtml,
-} from '@/lib/public-site';
+import publicSite from '@/components/public-site.module.css';
+import { PRODUCT_POSITIONING, PUBLIC_SITE_NAME } from '@/lib/product-positioning';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
+import { buildPublicStructuredData, organizationNode } from '@/lib/public-site/structured-data';
 import { getSiteUrl } from '@/lib/site-url';
 import { DEFAULT_SUPPORT_EMAIL } from '@/lib/support-links';
 import { cn } from '@/lib/utils';
 
-const SITE_NAME = 'The Timeline';
-const HERO_INTRO = PRODUCT_POSITIONING.hero;
 const HOME_INTAKE_SURFACES = [
   ...CAPTURE_SURFACES.map((surface) => ({
     id: surface.id,
@@ -78,54 +81,35 @@ const HOME_INTAKE_SURFACES = [
     logo: undefined,
     href: '/help/documents',
   },
-  ...CONNECTORS.filter((connector) => connector.slug !== 'slack').map((connector) => ({
-    id: connector.slug,
-    name: connector.name,
-    icon: 'file' as const,
-    logo: connector.logo,
-    href: `/integrations/${connector.slug}`,
-  })),
+  ...[...CONNECTORS, ...WORKS_WITH_TOOLS]
+    .filter((connector) => connector.slug !== 'slack')
+    .map((connector) => ({
+      id: connector.slug,
+      name: connector.name,
+      icon: 'file' as const,
+      logo: connector.logo,
+      href: `/integrations/${connector.slug}`,
+    })),
 ];
-const HOME_DOCUMENT = getHomeDocument();
+const HOME_DOCUMENT = PUBLIC_DOCUMENT_REGISTRY.require('/');
 
 export const metadata: Metadata = {
   ...metadataForPublicDocument(HOME_DOCUMENT),
   keywords: [
     'work record',
-    'auto-updating work record',
     'team daily log',
     'linked answers',
     'Slack and Telegram work record',
     'meeting transcript search',
     'project status AI',
   ],
-  robots: {
-    index: true,
-    follow: true,
-    googleBot: { index: true, follow: true, 'max-snippet': -1, 'max-image-preview': 'large' },
-  },
 };
 
-function getHomeDocument() {
-  const document = PUBLIC_DOCUMENT_REGISTRY.get('/');
-  if (!document) throw new Error('The public document registry is missing the landing page');
-  return document;
-}
-
-const ACME_EVENTS = PUBLIC_DEMO_STORY.landing.events;
-
-const AUDIENCES = USE_CASES.map((useCase) => ({
-  name: useCase.cardTitle,
-  outcome:
-    useCase.slug === 'work-record'
-      ? 'Every decision, promise and handoff on one timeline, with where it was said.'
-      : useCase.cardBody,
-  href: useCase.route,
-}));
-
 export default function LandingPage() {
+  preloadPublicFonts();
+
   return (
-    <div className={styles.page} data-home-root>
+    <div className={cn(publicSite.canvas, styles.page)} data-home-root>
       <StructuredData />
       <HomeMotion />
       <div className={styles.skipLayer}>
@@ -135,14 +119,18 @@ export default function LandingPage() {
         <span />
       </div>
       <PublicHeader currentSection="product" />
+      <PublicAnalyticsChoice />
       <main id="main" tabIndex={-1}>
         <ClaimScene />
-        <IntakeScene />
-        <UseCaseOverview />
-        <TimelineScene />
-        <AnswerScene />
+        <LoopScene />
+        <ExampleScene />
+        <ComparisonScene />
+        <BrainScene />
+        <MemoryScene />
+        <UseScene />
         <OrganisedScene />
         <AudienceScene />
+        <UseCaseOverview />
         <CtaScene />
       </main>
       <PublicFooter currentSection="product" />
@@ -153,17 +141,14 @@ export default function LandingPage() {
 function StructuredData() {
   const siteUrl = getSiteUrl();
   const publicGraph = buildPublicStructuredData(HOME_DOCUMENT, siteUrl);
-  const orgId = new URL('/#organization', siteUrl).toString();
-  const siteId = new URL('/#website', siteUrl).toString();
-  const appId = new URL('/#software', siteUrl).toString();
-  const organization: Record<string, string> = {
-    '@type': 'Organization',
-    '@id': orgId,
-    name: SITE_NAME,
-    url: siteUrl,
+  const organization = {
+    ...organizationNode(siteUrl),
     logo: new URL('/icon.svg', siteUrl).toString(),
     email: DEFAULT_SUPPORT_EMAIL,
   };
+  const orgId = organization['@id'];
+  const siteId = new URL('/#website', siteUrl).toString();
+  const appId = new URL('/#software', siteUrl).toString();
 
   const graph = {
     '@context': 'https://schema.org',
@@ -173,7 +158,7 @@ function StructuredData() {
         '@type': 'WebSite',
         '@id': siteId,
         url: siteUrl,
-        name: SITE_NAME,
+        name: PUBLIC_SITE_NAME,
         description: HOME_DOCUMENT.description,
         publisher: { '@id': orgId },
       },
@@ -189,13 +174,7 @@ function StructuredData() {
     ],
   };
 
-  return (
-    // react-doctor-disable-next-line react-doctor/no-danger, react-doctor/dangerous-html-sink
-    <script
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: stringifyJsonLdForHtml(graph) }}
-    />
-  );
+  return <StructuredDataScript data={graph} />;
 }
 
 function ClaimScene() {
@@ -207,64 +186,61 @@ function ClaimScene() {
     >
       <div className={styles.heroOpening}>
         <div className={styles.heroCopy}>
+          <p className={styles.heroCategory}>Your team moves faster than its ticket board.</p>
           <h1 id="claim-title" className={styles.heroTitle}>
-            Know where the work stands.
+            {PRODUCT_POSITIONING.headline}
           </h1>
-          <div className={styles.heroSupporting}>
-            <p className={styles.heroIntro}>{HERO_INTRO}</p>
-            <div>
-              <div className={styles.heroActions}>
-                <PublicSessionBranch
-                  signedOut={
-                    <Link
-                      href="/sign-up"
-                      data-public-analytics-cta="start_free"
-                      className={styles.primaryCta}
-                    >
-                      {START_FREE_LABEL} <span aria-hidden>→</span>
-                    </Link>
-                  }
-                  signedIn={
-                    <Link
-                      href="/app"
-                      data-public-analytics-cta="open_dashboard"
-                      className={styles.primaryCta}
-                    >
-                      Go to dashboard <span aria-hidden>→</span>
-                    </Link>
-                  }
-                />
-                <Link href={SEE_IT_FIRST_HREF} className={styles.textLink}>
-                  {SEE_IT_FIRST_LABEL}
+          <p className={styles.heroIntro}>{PRODUCT_POSITIONING.hero}</p>
+          <div className={styles.heroActions}>
+            <PublicSessionBranch
+              signedOut={
+                <Link
+                  href="/sign-up"
+                  data-public-analytics-cta="start_free"
+                  className={styles.primaryCta}
+                >
+                  {START_FREE_LABEL} <span aria-hidden>→</span>
                 </Link>
-              </div>
-              <PublicSessionBranch
-                signedOut={
-                  <div className={styles.heroMeta}>
-                    <p className={styles.ctaFinePrint}>
-                      {CTA_MICROCOPY_LEAD}{' '}
-                      <Link href="/pricing" className={styles.textLink}>
-                        See pricing
-                      </Link>
-                    </p>
-                    <GitHubSourceLink appearance="inline" className={styles.heroGithubLink} />
-                  </div>
-                }
-                signedIn={
-                  <div className={styles.heroMeta}>
-                    <GitHubSourceLink appearance="inline" className={styles.heroGithubLink} />
-                  </div>
-                }
-              />
-              <AgentSetupCard compact className={styles.heroAgentSetup} />
-            </div>
+              }
+              signedIn={
+                <Link
+                  href="/app"
+                  data-public-analytics-cta="open_dashboard"
+                  className={styles.primaryCta}
+                >
+                  Go to dashboard <span aria-hidden>→</span>
+                </Link>
+              }
+            />
+            <Link href={SEE_IT_FIRST_HREF} className={styles.textLink}>
+              {SEE_IT_FIRST_LABEL}
+            </Link>
+          </div>
+          <AgentSetupCard variant="hero" className={styles.heroAgentPrompt} />
+          {/* Each session state is a complete row; the shared slot keeps the taller one's height. */}
+          <div className={styles.heroMetaSlot}>
+            <PublicSessionBranch
+              signedOut={
+                <span className={styles.heroMeta}>
+                  <p className={styles.ctaFinePrint}>
+                    {CTA_MICROCOPY_LEAD}{' '}
+                    <Link href="/pricing" className={styles.textLink}>
+                      See pricing
+                    </Link>
+                  </p>
+                  <GitHubSourceLink appearance="inline-icon" className={styles.heroGithubLink} />
+                </span>
+              }
+              signedIn={
+                <span className={styles.heroMeta}>
+                  <GitHubSourceLink appearance="inline-icon" className={styles.heroGithubLink} />
+                </span>
+              }
+            />
           </div>
         </div>
 
-        <TimelineFlowDiagram
-          variant="hero"
-          disclosure="Illustrative flow · Only sources your team selects or sends enter."
-        />
+        <TimelineFlowDiagram variant="hero" />
       </div>
     </section>
   );
@@ -277,39 +253,65 @@ function UseCaseOverview() {
       aria-labelledby="use-case-overview-title"
       data-use-case-overview
     >
-      <h2 id="use-case-overview-title" className={styles.chooserHeading}>
-        Your team’s work, in one shared record.
-      </h2>
-      <p className={styles.overviewIntro}>
-        The Timeline brings selected conversations, calls and documents into a shared work record.
-        Your team can find what was decided, follow up on promises and ask questions with sources to
-        check. Use that record to keep track of the work that matters to you.
-      </p>
-      <div className={styles.audienceRail} aria-label="Ways teams use The Timeline">
-        {AUDIENCES.map((audience) => (
-          <Link href={audience.href} key={audience.name}>
-            <h3>{audience.name}</h3>
-            <p>{audience.outcome}</p>
-            <span aria-hidden="true">→</span>
-          </Link>
+      <SceneHeading
+        id="use-case-overview-title"
+        title={<>See it for your role.</>}
+        copy="Each role starts from its own version of one question: where does this actually stand?"
+      />
+      <ul className={kit.cards}>
+        {USE_CASE_ROLES.map((useCase) => (
+          <li key={useCase.route}>
+            <Link href={useCase.route} className={kit.card}>
+              <span className={kit.kicker}>{useCase.cardTitle}</span>
+              <h3 className={kit.cardTitle}>{useCase.title}</h3>
+              <p className={kit.cardBody}>{useCase.cardBody}</p>
+              <span className={kit.cardMore}>
+                See this role <span aria-hidden="true">→</span>
+              </span>
+            </Link>
+          </li>
         ))}
-      </div>
+      </ul>
+      <p className={styles.comparisonNote}>
+        <Link href="/use-cases" className={styles.textLink}>
+          See every use case
+        </Link>
+      </p>
     </section>
   );
 }
 
-function IntakeScene() {
+const MAINTAINED_MEMORY = [
+  {
+    title: 'Maintained as work arrives',
+    items: [
+      'Project, task and decision records, with their relationships',
+      'Change history, attribution and links to the supporting sources',
+      'Background summaries of current state, open questions and conflicts',
+    ],
+  },
+  {
+    title: 'Selected when someone asks',
+    items: [
+      'The records relevant to the question or task',
+      'The events and document passages that support them',
+      'Only what that person or agent is allowed to see',
+    ],
+  },
+] as const;
+
+function MemoryScene() {
   return (
     <section
       id="sources"
       className={styles.scene}
-      aria-labelledby="intake-title"
-      data-scene="02-intake"
+      aria-labelledby="memory-title"
+      data-scene="06-sources"
     >
       <SceneHeading
-        id="intake-title"
-        title={<>Bring the work in. Keep the context.</>}
-        copy="Connect the tools you use, forward email, upload documents, or scan a public website."
+        id="memory-title"
+        title={<>Built from work already happening.</>}
+        copy="Nothing to migrate and no new habit to learn. Choose the channels and tools to connect; notes and agent handoffs add to the same memory."
       />
       <ul className={styles.intakeRow} aria-label="Ways to send work to Timeline">
         {HOME_INTAKE_SURFACES.map((surface) => (
@@ -321,8 +323,22 @@ function IntakeScene() {
           </li>
         ))}
       </ul>
-
-      <HomeProof shot={HOME_VOICE_SHOT} align="copy-first" />
+      <div className={styles.memoryGrid}>
+        {MAINTAINED_MEMORY.map((column) => (
+          <div key={column.title}>
+            <h3>{column.title}</h3>
+            <ul>
+              {column.items.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <p className={styles.memoryNote}>
+        Accepted state, pending changes and claims made in a source stay distinct, so a proposal is
+        never presented as a decision.
+      </p>
     </section>
   );
 }
@@ -358,153 +374,229 @@ function HomeCaptureSurfaceIcon({
   );
 }
 
-function TimelineScene() {
-  return (
-    <section className={styles.scene} aria-labelledby="timeline-title" data-scene="03-timeline">
-      <SceneHeading
-        id="timeline-title"
-        title={<>Everything lands on one timeline.</>}
-        copy="Jira and Pipedrive can miss what was said in conversation. Bring those decisions and promises into the same chronology."
-      />
-      <div className={styles.timelineStage} data-home-diagram>
-        <div className={styles.timelineHeader}>
-          <span>Acme rollout · Illustrative example / Last 7 days</span>
-          <span>5 items</span>
-        </div>
-        <ol className={styles.timelineList}>
-          {ACME_EVENTS.map((event) => (
-            <li key={event.id} id={`acme-source-${event.id}`}>
-              <time dateTime={event.dateTime}>
-                <span>{event.day.slice(0, 3)}</span>
-                {event.time}
-              </time>
-              <div className={styles.timelineNode} aria-hidden="true">
-                <span />
-              </div>
-              <article>
-                <div>
-                  <span className={styles.sourceId}>[{event.id}]</span>
-                  <span className={styles.sourceName}>{event.source}</span>
-                </div>
-                <h3>{event.title}</h3>
-                <p>{event.detail}</p>
-              </article>
-            </li>
-          ))}
-        </ol>
-      </div>
-      <HomeProof shot={HOME_TIMELINE_SHOT} align="shot-first" />
-    </section>
-  );
-}
-
-function AnswerScene() {
+function ExampleScene() {
   return (
     <section
-      id="answer"
+      id="example"
       className={styles.scene}
-      aria-labelledby="answer-title"
-      data-scene="04-ask"
+      aria-labelledby="example-title"
+      data-scene="03-example"
     >
-      <SceneHeading
-        id="answer-title"
-        title={<>Status should not require an investigation.</>}
-        copy="Get a status or handoff brief without retracing every conversation."
-      />
-      <CitedAnswer />
-      <HomeProof shot={HOME_ASK_SHOT} align="copy-first" />
-      <div className={styles.threadBlock} id="chat-to-answer">
-        <h2 className={styles.threadHeading}>One record for chat and agents.</h2>
-        <p className={styles.threadLead}>
-          Ask in a connected chat or through your agent. Both can find the answer and the sources
-          behind it.
-        </p>
-        <div className={styles.threadLayout} data-chat-to-answer>
-          {(['Chat', 'Agent'] as const).map((surface) => (
-            <article
-              key={surface}
-              className={styles.slackThread}
-              aria-label={`${surface} conversation`}
-            >
-              <header className={styles.slackBar}>
-                <strong>{surface}</strong>
-                <span>{surface === 'Chat' ? 'With your team' : 'With your assistant'}</span>
-              </header>
-              <div className={styles.slackMessage}>
-                <span className={styles.slackAvatar} aria-hidden="true">
-                  Y
-                </span>
-                <div>
-                  <p className={styles.slackMeta}>
-                    <strong>You</strong>
-                  </p>
-                  <p>What did we promise Northstar?</p>
-                </div>
-              </div>
-              <div className={styles.slackMessage}>
-                <span className={styles.slackBotAvatar} aria-hidden="true">
-                  {surface === 'Chat' ? 'T' : 'A'}
-                </span>
-                <div>
-                  <p className={styles.slackMeta}>
-                    <strong>{surface === 'Chat' ? 'The Timeline' : 'Your agent'}</strong>
-                  </p>
-                  <p>
-                    The final sample export is due July 8
-                    <ThreadCitation n={1} label="Email from Elena Park" />. Mika owns export
-                    validation, using the CSV fallback
-                    <ThreadCitation n={2} label="Call transcript" />.
-                  </p>
-                  <ol className={styles.threadSources} aria-label="Answer sources">
-                    <li>
-                      <span>[1]</span>
-                      <strong>Email from Elena Park</strong>
-                      <small>Export commitment</small>
-                    </li>
-                    <li>
-                      <span>[2]</span>
-                      <strong>Call transcript</strong>
-                      <small>Handoff and next steps</small>
-                    </li>
-                  </ol>
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
+      <div className={styles.timelineOpening}>
+        <SceneHeading
+          id="example-title"
+          title={<>“Where does the pilot stand, and what still needs to happen?”</>}
+          copy="The answer is spread across a customer call, a Slack thread and an email. Timeline follows them as they happen, so the decision, later changes and the open check are ready when someone asks."
+        />
+        <RolloutHistory />
+      </div>
+      <div id="answer" className={styles.exampleAnswer}>
+        <CitedAnswer />
       </div>
     </section>
   );
 }
 
-function ThreadCitation({ n, label }: { n: number; label: string }) {
+function LoopScene() {
   return (
-    <span className={styles.superCitation}>
-      <sup aria-hidden="true">[{n}]</sup>
-      <span className="sr-only">
-        Source {n}: {label}
-      </span>
-    </span>
+    <section id="how" className={styles.scene} aria-labelledby="loop-title" data-scene="02-loop">
+      <SceneHeading
+        id="loop-title"
+        title={<>It keeps track, so nobody has to write it up.</>}
+        copy="There is no new place to post updates. Timeline reads the work where it already happens and keeps one record of where things stand."
+      />
+      <MemoryLoop />
+    </section>
+  );
+}
+
+function ComparisonScene() {
+  return (
+    <section
+      id="connectors"
+      className={styles.scene}
+      aria-labelledby="comparison-title"
+      data-scene="04-connectors"
+    >
+      <SceneHeading
+        id="comparison-title"
+        title={<>Why not just connect Claude to Slack and GitHub?</>}
+        copy="You can, and it will answer. Connectors give your agent sources to investigate. Timeline maintains the decisions, progress and history it can reuse. Reading a source is cheap; finding the right ones and reconciling what changed is the work that delays the task."
+      />
+      <ContextRace />
+      <p className={styles.comparisonNote}>
+        The same goes for people: instead of asking around three tools, ask Timeline. The difference
+        is whether each session reconstructs the background or reuses it.{' '}
+        <Link href="/agents" className={styles.textLink}>
+          Connect your agent
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+function BrainScene() {
+  return (
+    <section
+      id="memory"
+      className={styles.scene}
+      aria-labelledby="brain-title"
+      data-scene="05-memory"
+    >
+      <SceneHeading
+        id="brain-title"
+        title={<>Isn’t this just another company brain?</>}
+        copy="A company brain built on search indexes what your company has written and hands back the closest matches. Timeline is built for work that is still moving: it keeps what was decided, what changed afterwards and what is still open."
+      />
+      <MemoryVsSearch />
+      <MemoryPoints />
+      <p className={styles.comparisonNote}>
+        <Link href="/guides/what-is-a-company-brain" className={styles.textLink}>
+          What a company brain is
+        </Link>{' '}
+        ·{' '}
+        <Link href="/compare" className={styles.textLink}>
+          How Timeline compares
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+const USE_ACTIONS = [
+  {
+    title: 'Understand why the plan changed',
+    body: 'Follow a decision through the discussions, meetings and code activity that came after it, in order.',
+  },
+  {
+    title: 'Check a decision’s sources',
+    body: 'Answers cite the messages, transcripts and changes behind them. Open one to see what it actually says.',
+  },
+  {
+    title: 'Get background for the next task',
+    body: 'Before you start, ask for the decisions, owners and open work around it, yourself or through a connected agent.',
+  },
+] as const;
+
+function UseScene() {
+  return (
+    <section id="use" className={styles.scene} aria-labelledby="use-title" data-scene="07-use">
+      <SceneHeading
+        id="use-title"
+        title={<>Start the next task with the background in hand.</>}
+        copy="People ask in Timeline, Slack or Telegram. Agents retrieve the same memory over MCP."
+      />
+      <ul className={styles.useActions}>
+        {USE_ACTIONS.map((action) => (
+          <li key={action.title}>
+            <h3>{action.title}</h3>
+            <p>{action.body}</p>
+          </li>
+        ))}
+      </ul>
+      <ProductShowcase />
+      <AgentRequests />
+    </section>
+  );
+}
+
+const AGENT_REQUESTS = [
+  {
+    prompt: 'Draft a reminder for the webinar team.',
+    reply:
+      'Avery, could you send your quote for the deck? We also need a cropped customer screenshot with the names changed.',
+    sources: [
+      {
+        logo: 'monday',
+        label: 'Monday.com · Launch board',
+        detail: 'Webinar blocked on Avery’s quote',
+      },
+      {
+        logo: 'telegram',
+        label: 'Telegram · Team chat',
+        detail: 'Crop the screenshot and change the names',
+      },
+    ],
+  },
+  {
+    prompt: 'Help me prep for Maya’s final design interview.',
+    reply:
+      'Sam is covering design craft. Ask Maya to walk through a product decision and explain why she made it.',
+    sources: [
+      {
+        logo: 'google-meet',
+        label: 'Meet · First interview',
+        detail: 'Maya flagged a gap in how she tells the story of her work',
+      },
+      { logo: 'slack', label: 'Slack · #hiring', detail: 'Sam is running the craft interview' },
+    ],
+  },
+];
+
+function AgentRequests() {
+  return (
+    <section className={styles.agentBlock} aria-labelledby="agent-title">
+      <div className={styles.agentLayout}>
+        <div className={styles.agentIntro}>
+          <h3 id="agent-title">Skip the recap in your next chat.</h3>
+          <p>
+            Ask a connected agent for help and it can retrieve the decisions and open work behind
+            the request, with the meetings, threads and boards they came from.
+          </p>
+          <Link href="/agents" className={styles.textLink}>
+            Connect your agent
+          </Link>
+        </div>
+        <div className={styles.agentRequests}>
+          {AGENT_REQUESTS.map((request, index) => (
+            <details key={request.prompt} name="agent-request" open={index === 0}>
+              <summary>
+                <ProviderLogo src="/connectors/claude.svg" title="Claude" />
+                <span>{request.prompt}</span>
+                <ChevronDown aria-hidden="true" size={18} />
+              </summary>
+              <div className={styles.agentResponse}>
+                <div className={styles.agentReply}>
+                  <div>
+                    <Logo ariaHidden className="size-5" />
+                    Claude with Timeline
+                  </div>
+                  <p>{request.reply}</p>
+                </div>
+                <ul aria-label="Sources behind this response" className={styles.agentSources}>
+                  {request.sources.map((source) => (
+                    <li key={source.logo}>
+                      <div>
+                        <ProviderLogo src={`/connectors/${source.logo}.svg`} size="xs" />
+                        {source.label}
+                      </div>
+                      <p>{source.detail}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 
 function OrganisedScene() {
   return (
-    <section className={styles.scene} aria-labelledby="organised-title" data-scene="05-organised">
+    <section className={styles.scene} aria-labelledby="organised-title" data-scene="08-organised">
       <SceneHeading
         id="organised-title"
-        title={<>Conversations become connected records.</>}
-        copy="Tasks, people, projects, companies and deals—with their history, relationships and next steps in one place."
+        title={<>Organise the memory around your work.</>}
+        copy="Projects, tasks, people and boards are ways to use the same memory. Each stays connected to the activity behind it."
       />
       <div className={styles.recordShowcase} aria-label="Connected work records">
-        <div className={styles.recordFlow}>
-          <span>Conversations</span>
-          <span aria-hidden="true">→</span>
-          <span>Suggested changes</span>
-          <span aria-hidden="true">→</span>
-          <span>Your approval</span>
-          <span aria-hidden="true">→</span>
-          <strong>Connected records</strong>
+        <div className={styles.recordFlow} aria-label="Illustrative task update">
+          <strong>Validate backfill</strong>
+          <span>Slack decision · Unassigned</span>
+          <span>Meeting note · Priya · Planned Friday</span>
+          <span>Linked PR merged · Validation open</span>
         </div>
         <ul className={styles.recordGrid}>
           {[
@@ -552,15 +644,16 @@ function OrganisedScene() {
             </li>
           ))}
         </ul>
-        <p className={styles.recordNote}>
-          Each record keeps the evidence behind it. Related work stays connected.
-        </p>
       </div>
-      <HomeProof shot={HOME_CLIENT_SHOT} align="shot-first">
-        <p className={styles.approvalLine}>
-          <strong>Suggested changes wait.</strong> A person approves each one.
-        </p>
-      </HomeProof>
+      <div className={styles.audienceRail}>
+        {WORK_VIEWS.map((view) => (
+          <Link key={view.href} href={view.href}>
+            <h3>{view.title}</h3>
+            <p>{view.body}</p>
+            <span aria-hidden="true">→</span>
+          </Link>
+        ))}
+      </div>
     </section>
   );
 }
@@ -571,48 +664,46 @@ function AudienceScene() {
       id="trust"
       className={styles.scene}
       aria-labelledby="trust-title"
-      data-scene="06-audience"
+      data-scene="09-trust"
     >
       <SceneHeading
         id="trust-title"
-        title={<>Built for teams that run their work through chat.</>}
-        copy="For client delivery, product and operations work that happens in conversation."
+        title={<>Every answer carries its evidence chain.</>}
+        copy="Access is checked when a source is retrieved, so an answer only uses evidence you can see. Eligible routine changes follow your workspace policy and show in the record’s history. Changes that need a decision wait in Approvals."
       />
-      <HomeProof shot={HOME_DIGEST_SHOT} align="copy-first" />
-      <div className={styles.trustFlowPanel} data-home-diagram aria-labelledby="trust-flow-title">
-        <header>
-          <h3 id="trust-flow-title">Every answer carries its evidence chain.</h3>
-          <div className={styles.trustIntro}>
-            <p>
-              Access is checked when a source is retrieved. The answer only uses evidence you can
-              see.
-            </p>
-            <Link href="/trust" className={styles.trustCta}>
-              Explore trust &amp; security <span aria-hidden="true">↗</span>
-            </Link>
-          </div>
-        </header>
-        <ol className={styles.trustFlow}>
+      <div className={styles.chain}>
+        <ol className={styles.chainSteps}>
           {TRUST_FLOW_STEPS.map((step, index) => {
             const Icon = [Mail, FileText, ShieldCheck, CheckSquare][index] ?? FileText;
             return (
               <li key={step.index}>
-                <div className={styles.trustCardTop}>
-                  <Icon size={24} aria-hidden="true" />
-                  <span>{step.index}</span>
-                </div>
+                <span className={styles.chainIcon}>
+                  <Icon size={18} aria-hidden="true" />
+                </span>
                 <strong>{step.title}</strong>
                 <small>{step.detail}</small>
               </li>
             );
           })}
         </ol>
-        <div className={styles.trustFlowProof} aria-label="Timeline evidence safeguards">
+        <ul className={styles.chainChips} aria-label="Timeline evidence safeguards">
           {TRUST_FLOW_CHIPS.map((chip) => (
-            <span key={chip}>{chip}</span>
+            <li key={chip}>{chip}</li>
           ))}
-        </div>
+        </ul>
       </div>
+      <p className={styles.comparisonNote}>
+        Hosted by us, self-hosted from the source-available GitHub repo, or a managed on-premise
+        deployment we run for you. See{' '}
+        <Link href="/trust#deployment" className={styles.textLink}>
+          deployment options
+        </Link>{' '}
+        or{' '}
+        <Link href="/trust" className={styles.textLink}>
+          explore trust &amp; security
+        </Link>
+        .
+      </p>
     </section>
   );
 }
@@ -622,14 +713,12 @@ function CtaScene() {
     <section
       className={cn(styles.scene, styles.ctaScene)}
       aria-labelledby="cta-title"
-      data-scene="07-start"
+      data-scene="10-start"
     >
       <div className={styles.ctaInner}>
         <div className={styles.ctaCopy}>
-          <h2 id="cta-title">Link one channel. Watch the record fill in.</h2>
-          <p>
-            Bring in your first source, then read the daily update or approve the suggested updates.
-          </p>
+          <h2 id="cta-title">Start with a decision your team keeps explaining.</h2>
+          <p>Connect a source and ask about the work happening there.</p>
         </div>
         <div className={styles.ctaActions}>
           <PublicSessionBranch
@@ -669,45 +758,53 @@ function CtaScene() {
             signedIn={null}
           />
         </div>
-        <div className={styles.ctaProof} aria-label="Timeline trust defaults">
-          <span>Captured</span>
-          <span>Chronological</span>
-          <span>Cited</span>
-          <span>Team-scoped</span>
-        </div>
       </div>
     </section>
   );
 }
 
-function HomeProof({
-  shot,
-  align,
-  children,
-}: {
-  shot: HomeProofShot;
-  align: 'copy-first' | 'shot-first';
-  children?: ReactNode;
-}) {
+function ProductShowcase() {
   return (
-    <div
-      className={cn(styles.proofStage, align === 'shot-first' && styles.proofShotFirst)}
-      data-home-proof={shot.file}
-    >
-      <div className={styles.proofCopy}>
-        <h3 className={styles.proofCaption}>{shot.caption}</h3>
-        <p className={styles.proofBody}>{shot.body}</p>
-        {children}
+    <fieldset className={styles.showcase}>
+      <legend className={styles.showcaseLegend}>See it in the product</legend>
+      <div className={styles.showcaseTabs}>
+        {HOME_PROOF_SHOTS.map((shot, index) => (
+          <label key={shot.file}>
+            <input
+              type="radio"
+              name="home-product-view"
+              value={shot.file}
+              defaultChecked={index === 0}
+            />
+            <span>{shot.kicker}</span>
+          </label>
+        ))}
       </div>
-      <div className={styles.proofMedia}>
-        <MarketingProductScreenshot
-          file={shot.file}
-          alt={shot.alt}
-          caption={shot.caption}
-          chrome="media"
-        />
+      <div className={styles.showcasePanels}>
+        {HOME_PROOF_SHOTS.map((shot) => (
+          <div key={shot.file} className={styles.showcasePanel} data-home-proof={shot.file}>
+            <div className={styles.proofCopy}>
+              <p className={styles.showcaseLabel}>{shot.kicker}</p>
+              <h3 className={styles.proofCaption}>{shot.caption}</h3>
+              <div className={styles.proofBody}>
+                {shot.body.map((paragraph) => (
+                  <p key={paragraph}>{paragraph}</p>
+                ))}
+              </div>
+            </div>
+            <div className={styles.proofMedia}>
+              <MarketingProductScreenshot
+                file={shot.file}
+                alt={shot.alt}
+                caption={shot.caption}
+                chrome="media"
+                sizes="(min-width: 1280px) 800px, (min-width: 960px) 62vw, calc(100vw - 3rem)"
+              />
+            </div>
+          </div>
+        ))}
       </div>
-    </div>
+    </fieldset>
   );
 }
 

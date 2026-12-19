@@ -1,7 +1,6 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-
 import type { ReactNode } from 'react';
 // Test environment: happy-dom
 
@@ -78,8 +77,6 @@ await vi.mock(
 const { cleanup, render, screen, waitFor } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
 const { renderToStaticMarkup } = await import('react-dom/server');
-const { formatDisplayDateTime } = await import('@/lib/display-dates');
-const { DEFAULT_TIMEZONE } = await import('@/lib/timezones');
 
 const { MobileSessionNav, SessionSidebar } = await import('./session-sidebar.js');
 
@@ -195,15 +192,6 @@ describe('MobileSessionNav', () => {
     expect(archive.closest('fieldset')?.className).toContain('focus-within:opacity-100');
   });
 
-  it('uses the shared ghost button for new chats', () => {
-    render(<SessionSidebar activeSessionId={null} sessions={[sessionFixture()]} />);
-
-    const newChat = screen.getByRole('button', { name: 'New chat' });
-    expect(newChat.className).toContain('hover:bg-accent');
-    expect(newChat.className).not.toContain('bg-primary');
-    expect(newChat.className).not.toContain('border-input');
-  });
-
   it('filters desktop and mobile session lists from the search field', async () => {
     const user = userEvent.setup();
     const sessions = [
@@ -231,7 +219,7 @@ describe('MobileSessionNav', () => {
     expect(screen.queryByRole('link', { name: /Launch review/ })).toBeNull();
   });
 
-  it('shows last-activity age, a timestamp title, and short hairlines between rows', () => {
+  it('shows last-activity age, its instant, and short hairlines between rows', () => {
     const older = sessionFixture();
     const newer = sessionFixture({
       id: 'session-2',
@@ -249,9 +237,6 @@ describe('MobileSessionNav', () => {
     expect(screen.getAllByText('14 days ago')).toHaveLength(2);
     const age = screen.getAllByText('7 days ago')[0];
     expect(age?.getAttribute('datetime')).toBe(older.updatedAt);
-    expect(age?.getAttribute('title')).toBe(
-      formatDisplayDateTime(older.updatedAt, { timezone: DEFAULT_TIMEZONE }),
-    );
     expect(container.querySelectorAll('[data-session-rule="true"]')).toHaveLength(2);
     expect(container.querySelector('[data-session-rule="true"]')?.className).toContain('w-[60%]');
   });

@@ -12,8 +12,6 @@ import {
   integrationSyncState,
   integrations,
   mcpOutboundKeys,
-  mcpOauthTokens,
-  mcpServers,
   meetingTranscriptChunks,
   meetings,
   objectChanges,
@@ -22,7 +20,7 @@ import {
   taskCategoryAssignments,
   type Db,
 } from '@timeline/db';
-import { and, asc, count, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import JSZip from 'jszip';
 
 import { rawEventHiddenFromUser, rawEventVisibleToUser } from '#src/visibility.js';
@@ -411,7 +409,7 @@ export async function buildTeamExportArchive(
   const integrationRows = await input.db
     .select()
     .from(integrations)
-    .where(eq(integrations.teamId, input.teamId))
+    .where(and(eq(integrations.teamId, input.teamId), ne(integrations.provider, 'mcp')))
     .orderBy(asc(integrations.createdAt), asc(integrations.id));
   const integrationIds = integrationRows.map((row) => row.id);
   const syncRows =
@@ -428,11 +426,6 @@ export async function buildTeamExportArchive(
           .from(integrationSelections)
           .where(inArray(integrationSelections.integrationId, integrationIds))
       : [];
-  const mcpRows = await input.db
-    .select()
-    .from(mcpServers)
-    .where(eq(mcpServers.teamId, input.teamId))
-    .orderBy(asc(mcpServers.createdAt), asc(mcpServers.id));
   const outboundKeyRows = await input.db
     .select()
     .from(mcpOutboundKeys)
@@ -446,11 +439,6 @@ export async function buildTeamExportArchive(
     })),
     ...syncRows.map((row) => ({ kind: 'integration_sync_state', ...row })),
     ...selectionRows.map((row) => ({ kind: 'integration_selection', ...row })),
-    ...mcpRows.map((row) => ({
-      kind: 'mcp_server',
-      ...omitKeys(row, ['authConfigCiphertext', 'authConfigIv', 'authConfigTag']),
-      secrets_omitted: Boolean(row.authConfigCiphertext),
-    })),
     ...outboundKeyRows.map((row) => ({
       kind: 'mcp_outbound_key',
       ...omitKeys(row, ['keyHash']),
@@ -560,10 +548,6 @@ export async function buildTeamExportArchive(
     .select({ value: count() })
     .from(calendarEvents)
     .where(hiddenCalendarEventFilter(input.teamId, input.requestedByUserId));
-  const oauthRows = await input.db
-    .select({ value: count() })
-    .from(mcpOauthTokens)
-    .where(eq(mcpOauthTokens.teamId, input.teamId));
   const hiddenFileCount =
     (hiddenDocVersionRows[0]?.value ?? 0) +
     hiddenEventFileRows.reduce(
@@ -580,10 +564,7 @@ export async function buildTeamExportArchive(
     calendar_events: hiddenCalendarRows[0]?.value ?? 0,
     files: hiddenFileCount,
     integration_secrets:
-      integrationRows.filter((row) => row.authSecretCiphertext).length +
-      mcpRows.filter((row) => row.authConfigCiphertext).length +
-      outboundKeyRows.length +
-      (oauthRows[0]?.value ?? 0),
+      integrationRows.filter((row) => row.authSecretCiphertext).length + outboundKeyRows.length,
   };
 
   const readme = [

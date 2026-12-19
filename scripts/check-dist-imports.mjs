@@ -280,10 +280,10 @@ const checks = [
             sourceMetadata: {
               provider: 'github',
               event_type: 'workflow_run.success',
-              external_object_id: 'timborovkov/audit-ai#workflow_run:1',
+              external_object_id: 'example-org/cedar-ai#workflow_run:1',
               github: {
                 type: 'workflow_run',
-                repo: 'timborovkov/audit-ai',
+                repo: 'example-org/cedar-ai',
                 head_branch: 'main',
               },
             },
@@ -293,7 +293,7 @@ const checks = [
         { now: new Date('2026-07-01T10:00:00.000Z'), timezone: 'UTC' },
       );
 
-      if (moments[0]?.title !== 'CI passed on timborovkov/audit-ai · main') {
+      if (moments[0]?.title !== 'CI passed on example-org/cedar-ai · main') {
         throw new Error(`Unexpected timeline moment title: ${moments[0]?.title ?? 'missing'}`);
       }
       if (moments[0]?.eventClass !== 'pulse' || moments[0]?.visualWeight !== 'pulse') {

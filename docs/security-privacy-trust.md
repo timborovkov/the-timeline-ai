@@ -6,11 +6,9 @@
 | Applies to | Hosted Timeline, public Timeline surfaces, development, support, and vendor operations |
 | Service operator | Nyxone OÜ, Estonian registry code 16172329 |
 | Control owner | **TBD: named security/privacy owner** |
-| Version | 2026-11-15 |
+| Version | 2026-11-28 |
 | Last evidence review | 2026-08-27 |
 | Next scheduled review | **TBD: no later than 2026-11-27** |
-| Evidence memo | [Provider privacy and data-handling research](evidence/provider-privacy-research.md) |
-| Legal research | [GDPR, cookies, and consent audit](evidence/gdpr-cookie-consent-audit-2026-08-21.md) |
 | Google OAuth readiness | [Drive and sign-in scopes, callbacks, APIs](./research/google-oauth-readiness.md) |
 | Analytics interface | [Privacy and analytics implementation interface](./privacy-analytics-interface.md) |
 | Public derivatives | Trust page, Privacy Policy, Cookies and similar technologies notice, Terms of Use, help, guides, sales and security answers |
@@ -52,7 +50,7 @@ Use these states in reviews and internal records:
 Repository code can establish **Enforced**, but it cannot by itself establish a
 production region, account retention setting, signed DPA, staff-access history,
 or successful deletion from backups. A checkbox or environment variable that
-attests to an external setting is a deployment gate, not independent proof that
+records an external setting is a deployment gate, not independent proof that
 the setting remains correct.
 
 ### Public-copy maintenance
@@ -75,7 +73,7 @@ This standard covers:
   membership;
 - workspace events, messages, files, voice notes, meetings, transcripts,
   documents, vectors, derived facts, AI prompts and outputs;
-- native integrations, chat surfaces, webhooks, MCP servers, and outbound MCP;
+- native integrations, chat surfaces, webhooks, and Timeline’s MCP endpoint;
 - hosted infrastructure, logs, product analytics, error monitoring, email, and
   anti-abuse services;
 - human access by Timeline personnel and provider support personnel; and
@@ -146,6 +144,10 @@ Timeline or third-party model, or assembled into a model-training dataset.
 Product improvement may use content-free aggregate metrics, synthetic data, or
 public data whose license permits that use; real customer content is excluded.
 
+Native Notion capture requires its own OAuth authorization, member-selected sources and team activation. The worker stores the selected page text, properties and open comments as immutable source evidence with the integration’s visibility. A project date proposal requires a team-visible observation and an explicit page link. Approval rechecks the link and latest observed date. Existing MCP credentials do not grant native capture. [Notion capture and verification](setup/notion.md)
+
+Granola capture requires an encrypted user-supplied API key, explicit folder sharing consent and team activation. Selected summaries and available transcripts enter the existing immutable evidence and inference path; separate private-note fields and attachments are excluded, but Granola summaries may incorporate private notes and the sharing confirmation discloses this. Granola-side deletion does not delete retained Timeline evidence. API availability and live webhook lifecycle remain provider-side verification requirements. [Granola capture and setup](setup/granola.md)
+
 Connections are opt-in and resource-scoped. Connecting an account does not
 authorize importing every resource. Disconnecting stops future access where the
 provider permits it, but it does not by itself prove deletion of copies already
@@ -192,13 +194,13 @@ Provider support access follows the same minimum-necessary principle and must be
 governed by the provider contract and account controls. [The security gap register](security-gaps.md) records the
 current gap in evidencing staff access, break-glass logging, and review.
 
-Current Terms/Privacy versions and renewed-acceptance requirements are owned by `packages/shared/src/legal-versions.ts`. Historical retention approval is recorded in [the dated decision](evidence/platform-retention-decision-2026-11-03.md); it does not override later publication changes.
+Current Terms/Privacy versions and renewed-acceptance requirements are owned by `packages/shared/src/legal-versions.ts`.
 
 ## 6. User, team, and agent permissions
 
 Every data path must enforce both boundaries:
 
-1. the authenticated actor is an active member of the requested team; and
+1. the authenticated actor is an active member of the requested team or has an active, explicit guest grant for the requested item; and
 2. the actor may see the item's `team`, `private`, or `specific_users`
    visibility.
 
@@ -217,9 +219,9 @@ Current repository hard rules include:
   `team`-visible evidence. Personal and `specific_users` evidence remains
   unavailable.
 - Synthetic team agents are proposal-only for Timeline state. They may create
-  team-visible proposals but cannot approve them or use personal pins. Enabled
-  third-party tools can still cause external side effects and must be disclosed
-  before connection.
+  team-visible proposals but cannot approve them or use personal pins.
+
+Guest invitations are bound to a verified email and are separate from full membership. The guest surface reads explicitly granted, team-visible text notes and active task or project records explicitly shared with the guest, including an optional admin-authored snapshot mode. Live views read the current title, status and due date only where the current field revision has a verified direct human write or an applied approval-backed write whose source events are all still team-visible. Older revisions with the same value cannot authorize a new write. Undo preserves the prior value in the workspace and withholds it from the guest projection pending independently authorized proof. Record IDs and type support the authorized view itself. Owner, assignee, relationship, private evidence and cached summaries are outside the live projection. A snapshot carries only the published title and text. Record properties, derived summaries, and linked evidence do not flow into the guest snapshot. A linked note requires its own grant. Guest search runs over the same authorized text. Questions send a bounded selection of granted excerpts and the current question to shared, workspace-metered inference. Permission is checked at read, before provider dispatch, and before answer delivery. Billing retains usage and actor attribution. Guest question and answer content is excluded from chat history and billing recovery metadata.
 
 New roles, admin endpoints, exports, caches, agents, background jobs, and search
 indices must demonstrate both boundaries with negative cross-team and
@@ -234,7 +236,11 @@ pair, with the user snapshot used as a fast current-state check. Direct updates
 and deletes are blocked while the user exists; privacy-driven deletion of the
 parent account may cascade the evidence. A team owner represents that they have
 authority to create and administer the team; a second mutable “team accepted”
-flag is not a substitute for each user's acceptance.
+flag is not a substitute for each user's acceptance. New acceptance records also
+carry SHA-256 digests for the rendered Terms and Privacy versions. The
+[versioned archive](../apps/web/src/lib/legal-archive/hashes.json) preserves the
+text and link destinations independently of site styling. Older records retain
+the version and request evidence captured when they were made.
 
 A material Terms update must bump its version and require renewed acceptance. A
 material Privacy Policy update must bump its version and require renewed
@@ -260,17 +266,22 @@ meeting transcription is the deliberate exception: it stays behind the shared
 meeting-bots provider boundary and is not a voice-note model route.
 
 `packages/shared/src/llm/models.ts` is the source of truth for each exact model
-pin and its privacy class. The shared privacy-policy module owns the attestation version. Each
-role must be classified as one of:
+pin, its privacy class, and `TIMELINE_AI_PRIVACY_POLICY_VERSION`. Each role must
+be classified as one of:
 
 - `zdr_required`: generation, structured extraction, summarization, task
-  classification, multimodal extraction, and embeddings. A request must use an
+  classification, multimodal extraction, embeddings, and non-meeting voice-note
+  transcription. A request must use an
   endpoint OpenRouter identifies as zero data retention or fail closed. It must
-  never downgrade to weaker retention during an outage.
-- `retained_no_training_exception`: the non-meeting voice-note transcription
-  role may retain its quality-proven model when no ZDR candidate passes the
-  documented multilingual non-inferiority gate. The exception must name the
-  exact model and retention terms publicly and must not weaken any other role.
+  never downgrade to weaker retention during an outage. Embedding input includes
+  `private` and `specific_users` events, meeting transcript chunks and calendar
+  text, so that each viewer can search their own items; it carries the same
+  ZDR requirement.
+- `retained_no_training_exception`: no role uses this class. It exists for a
+  voice-transcription model with no ZDR endpoint that is materially better than
+  every ZDR option. Using it is an owner decision, needs a key guardrail that
+  permits that provider's retention, must name the exact model and retention
+  terms publicly, and must not weaken any other role.
 
 The required hosted routing policy is:
 
@@ -281,9 +292,10 @@ The required hosted routing policy is:
 - OpenRouter may select any eligible ZDR upstream for a `zdr_required` model;
   Timeline does not pin an infrastructure provider;
 - the single production key is restricted to the exact code-owned model
-  catalog and production refuses to start unless its generated attestation
-  binds the current policy version, canonical model-catalog SHA-256, inference
-  key SHA-256 fingerprint, and configured OpenRouter guardrail id;
+  catalog and production refuses to start unless `OPENROUTER_GUARDRAIL_ID` is
+  set for that inference key. The env var is a startup gate only; Timeline does
+  not send it on OpenRouter requests. Enforcement happens because the matching
+  guardrail is assigned to the inference key in OpenRouter;
 - production prompt logging, input/output sharing for model improvement,
   Broadcast, and persistent response caching or presets remain disabled; and
 - General LangSmith prompt/output tracing remains prohibited in production. The sole scoped exception is [workspace-opted-in source extraction](workspace-evaluation-tracing.md), gated on processor review and current workspace permission. Development/evaluation runs otherwise use synthetic or specifically approved data.
@@ -295,20 +307,21 @@ caching may also be compatible with a provider's ZDR definition. Timeline stores
 the source records and generated results needed to provide the product.
 
 A model identifier is not a privacy control because OpenRouter can change or
-add endpoints. The following OpenRouter guardrail, official-origin, and local
-attestation requirements apply to Timeline-hosted production. A separately
-operated self-managed deployment owns and documents its provider/proxy policy
-and must not reuse Timeline-hosted provider assurances. Before changing a
-hosted model, fallback, privacy class, API surface, provider key, or guardrail,
-the change owner must:
+add endpoints. The following OpenRouter guardrail and official-origin
+requirements apply to Timeline-hosted production. A separately operated
+self-managed deployment owns and documents its provider/proxy policy and must
+not reuse Timeline-hosted provider assurances. Before changing a hosted model,
+fallback, privacy class, API surface, provider key, or guardrail, the change
+owner must:
 
 1. confirm the live endpoint appears in OpenRouter's ZDR registry and does not
    permit training;
-2. verify every `zdr_required` model group is covered by the production
-   key/account guardrail and every catalog model is on the key allowlist. This
-   is a separate management-key deployment check: record the returned guardrail
-   settings and key assignment/allowlist as dated evidence, and never place the
-   management key in a web or worker runtime environment;
+2. verify the production key/account guardrail requires ZDR for every provider
+   group that serves a `zdr_required` model. The key does not allowlist models;
+   the code-owned catalog decides which models are called. This is a separate
+   management-key deployment check: record the returned guardrail settings and
+   key assignment as dated evidence, and never place the management key in a web
+   or worker runtime environment;
 3. run boundary tests that inspect the outbound request and a synthetic live
    canary;
 4. verify prompt logging, data sharing, and response caching remain off;
@@ -316,25 +329,24 @@ the change owner must:
 6. run quality and cost evaluations because privacy-safe routing can change
    model behavior; and
 7. bump the privacy-policy version whenever the hosted model/privacy contract
-   changes, regenerate `OPENROUTER_PRIVACY_POLICY_ATTESTATION` with
-   `bun run openrouter:attestation`, then update deployment evidence and public
-   copy from the registry.
+   changes, then update deployment evidence and public copy from the registry.
 
-The generated attestation is a local drift detector, not proof that OpenRouter
-accepted the intended configuration. Provider-side guardrail assignment,
-`allowed_models`, ZDR enforcement, logging, sharing, Broadcast, and cache
-settings require the separate management-key canary/deployment check and dated
-evidence. OpenRouter management credentials are operator-only and must never be
-stored in application, web, worker, or document-extract runtime environments.
+Provider-side guardrail assignment, ZDR enforcement, logging,
+sharing, Broadcast, and cache settings require the separate management-key
+canary/deployment check and dated evidence. OpenRouter management credentials
+are operator-only and must never be stored in application, web, worker, or
+document-extract runtime environments.
 
 Dedicated voice-note transcription is separate from Recall meeting
-transcription. The current code keeps `openai/gpt-4o-transcribe` as the
-`retained_no_training_exception` quality baseline. OpenRouter currently lists
-OpenAI as not training on prompts but retaining them; OpenAI documents default
-API abuse-monitoring retention of up to 30 days. This is not ZDR and must never
-be described as such.
+transcription. It uses the open-weight `nvidia/nemotron-3.5-transcribe`, and
+every OpenRouter endpoint for it is ZDR-listed. It replaced
+`openai/gpt-4o-transcribe`, a retained route with no ZDR endpoint, once the
+hosted key's guardrail required ZDR for OpenAI and refused that route. The owner
+chose it from public English and European-language benchmarks. No
+corpus-gate evidence covers it yet, including Finnish and other languages
+outside those benchmarks.
 
-A ZDR transcription candidate may replace that baseline only after a
+Another ZDR transcription model may replace the current pin only after a
 reproducible, non-customer bake-off covers at least 24 representative languages,
 every accepted audio format, accents, background noise, silence, names,
 numbers, long low-bitrate recordings, and code-switching. It passes only when:
@@ -351,7 +363,7 @@ Among passing candidates, choose the lowest error rate, then entity accuracy,
 coverage, latency, availability, and finally cost. The live evaluation stores
 only aggregate quality, latency, route, and cost metrics—never audio or
 transcript content. Until a candidate passes and its evidence artifact is
-locked, changing the production transcription pin is prohibited.
+locked, changing the production transcription pin again is prohibited.
 
 ## 8. Infrastructure and storage
 
@@ -366,7 +378,7 @@ services and volumes, not Qdrant Cloud or RustFS Cloud subprocessors.
 | --- | --- | --- |
 | PostgreSQL | Accounts, membership, customer records, content, permissions, job state, audit data | Team-scoped queries, least-privileged credentials, migration review, backup/restore control |
 | Redis/BullMQ | Rate limits, caches, queues, transient job payloads | Minimized payloads, bounded lifetime, no unnecessary source content, private network |
-| Qdrant | Embeddings and visibility metadata | `team_id` plus visibility filters and derived-data deletion; application traffic uses private networking, while an API-key-protected public operator endpoint remains |
+| Qdrant | Embeddings, including `private` and `specific_users` content, with their audience metadata | `team_id` plus viewer visibility filters on interactive search, team-only filters for background, proposal and system callers, PostgreSQL revalidation before results return, stale vectors deleted when visibility narrows, and derived-data deletion; application traffic uses private networking, while an API-key-protected public operator endpoint remains |
 | RustFS | Voice notes, attachments, documents, and exports | Non-public buckets, team-authorized short-lived signed URLs, scoped object keys, deletion and backup controls |
 
 Internal service traffic should use Railway private networking. Public exposure
@@ -374,7 +386,7 @@ must be limited to the web entry point, necessary verified webhooks, and the
 RustFS endpoint needed to serve short-lived signed browser transfers. A public
 object endpoint does not make a bucket public.
 
-Integration and MCP OAuth/bearer secrets are encrypted at rest with AES-256-GCM
+Integration credentials and retained legacy remote MCP secrets are encrypted at rest with AES-256-GCM
 through the shared secrets helper. Hash one-time bearer credentials where the
 caller never needs plaintext again. Do not describe ordinary PostgreSQL rows,
 vectors, or RustFS object bytes as application-encrypted unless a verified
@@ -467,12 +479,12 @@ a soft-delete flag alone is not a complete deletion claim.
 | RustFS files and exports | Active objects have application deletion helpers and signed access; backup/version deletion is not yet end-to-end verified | Distinguish active object deletion from backup expiry |
 | Redis and BullMQ | Cache/job lifetimes vary by queue and configuration | Do not use Redis as a durable content archive; document each content-bearing queue |
 | OpenRouter ZDR-required endpoints | ZDR routes process content without endpoint persistence; OpenRouter may retain non-content operational metadata | Qualify content versus metadata and do not imply a fixed upstream |
-| OpenRouter voice transcription | Current `openai/gpt-4o-transcribe` quality exception is non-training but prompt-retaining; OpenAI documents default API abuse-monitoring retention up to 30 days | Name the exception and retention; never call hosted AI universally ZDR |
+| OpenRouter voice transcription | `nvidia/nemotron-3.5-transcribe` is `zdr_required` and fails closed without a ZDR endpoint; its quality rests on public benchmarks, not the multilingual corpus gate | Say voice transcription requires ZDR routing; do not claim measured quality for languages the benchmarks do not cover |
 | Recall.ai | Timeline-hosted mode requests one-hour meeting-media retention, which Recall documents as starting at recording `done`; an explicit self-managed deployment can choose another supported duration. Operational logs can remain seven days and meeting URLs fourteen days after termination; Timeline transcript persists | Never say call media is deleted or provider deletion is verified until deployed evidence exists |
 | Daytona | Ephemeral sandbox state is discarded/deleted; observability data may remain three days | Never equate ephemeral compute with zero provider retention |
 | Firecrawl | Firecrawl documents US processing and a 24-hour crawl-result API window. Privacy policy PII retention is until written deletion, with no recurring deletion schedule. Enterprise zero-data-retention is not enabled. | Cite the published 24-hour API window and US location. Say broader page-content retention is to be confirmed. Never claim zero-data retention. |
-| Resend | Domain `in.thetimeline.cc` sends from `eu-west-1`; inbound receiving enabled; open/click tracking currently enabled at domain level (no per-send flags in code). Resend states US storage regardless of sending region and 30-day email/log retention on Free/Pro/Scale while active, deletion within 90 days after termination. Timeline deletion does not itself delete Resend copies. | Cite Resend's published statements. Do not claim Timeline's plan name, a signed DPA on file, custom retention, API key scope, or that tracking is off |
-| PostHog | Current source enforces zero browser capture/identifier before valid consent or after rejection, public-route-only browser analytics after opt-in, fixed personless surface streams, and explicit minimized server/worker events. The EU account review verifies disabled automatic capture and IP discard. Pay-as-you-go documents seven-year product-event retention, which exceeds the 90-day target; production and deletion completion remain unverified. | Public copy may describe the source-enforced product design and the dated account review. Do not claim that it is deployed, that retention is 90 days, that queued deletion is complete, or that pseudonymous analytics is anonymous until G-10 closes. |
+| Resend | Resend states that email is stored in the US regardless of sending region, with 30-day email/log retention on Free/Pro/Scale while active and deletion within 90 days after termination. Timeline deletion does not itself delete Resend copies. | Verify tracking, retention and contract terms before making account-specific claims. |
+| PostHog | Source enforces consent and public-route checks for browser events, fixed personless surface streams, and minimized server/worker events. The retention target is 90 days. | Verify deployed controls, configured retention and deletion completion before making hosted assurances. Pseudonymous events may still be personal data. |
 | Sentry | Account retention is unverified | Describe minimized error monitoring, not a retention period |
 | LangSmith | General production tracing is rejected; scoped opt-in requires processor readiness | [Workspace evaluation](workspace-evaluation-tracing.md) schedules deletion within 30 days and on permission changes; provider review and backup evidence remain required |
 | Connected services | Source retention remains controlled by the customer's provider; Timeline retains captured copies separately | Disconnecting is not deletion from either system |
@@ -561,7 +573,7 @@ Every change must preserve these rules:
 - General automatic production tracing remains disabled. [Workspace evaluation tracing](workspace-evaluation-tracing.md) is a separately gated, source-limited opt-in. Explicitly submitted conversation reports follow the separate [diagnostic-report contract](conversation-diagnostics.md); report consent does not authorize background collection.
 - Credentials use the shared secret-encryption or one-way hashing path; no
   plaintext secret persistence.
-- External MCP/integration content is fenced as untrusted, and untrusted URLs
+- Historical MCP evidence and captured integration content are fenced as untrusted, and untrusted URLs
   pass the SSRF guard before network access.
 - Webhooks authenticate signatures or strong shared secrets before processing;
   logs never expose webhook URLs or tokens.
@@ -606,14 +618,11 @@ Public claims must be specific, time-bounded where needed, and tied to evidence.
   after the current production key, account settings, and recurring canary
   evidence are captured. OpenRouter and endpoints still process content
   transiently and may retain operational metadata.
-- Non-meeting voice transcription may be described as the explicit
-  `openai/gpt-4o-transcribe` no-training quality exception, including
-  OpenRouter's prompt-retaining classification and OpenAI's documented default
-  API abuse-monitoring retention of up to 30 days. Do not imply that exception
-  is ZDR.
+- Non-meeting voice transcription is `zdr_required`, on the same terms as the
+  other roles.
 - Qdrant and RustFS run as self-hosted software in the documented Railway
   topology.
-- Integration and MCP credentials use AES-256-GCM at rest in Timeline.
+- Integration credentials and retained legacy remote MCP secrets use AES-256-GCM at rest in Timeline.
 - Team admins do not receive a general product bypass for private or
   specific-user items.
 - Timeline does not copy Recall meeting audio/video into Timeline storage;
@@ -694,6 +703,34 @@ removed.
 
 Deferred Slack/Telegram command delivery stores an AES-256-GCM encrypted payload in the existing Redis queue infrastructure, including the credential needed to complete that authorized send. Successful jobs are removed immediately; failed jobs expire after 24 hours. Pending quota-delayed sends remain until eligible. Delivery logs contain job IDs, never message contents or credentials. Agent answers retain their existing conversation-turn delivery path.
 
+Signed Slack event callbacks are encrypted in Redis before acknowledgement, with
+an independent one-day key expiry; job receipts contain only opaque identifiers.
+The payload contains incoming event content, not the workspace bot credential.
+Slash commands and button callbacks use the same encrypted handoff, with a
+30-minute expiry for content and temporary Slack reply URLs. These actions have
+one processing attempt because replay can duplicate a paid operation or reply.
+Processing resolves current workspace bindings and actor authority and deletes
+the temporary content after success. Interrupted jobs that may have started a
+paid run or sent an answer require inspection instead of automatic replay.
+Content-free deletion receipts remain with the Slack installation so delayed
+events cannot restore messages deleted at the source.
+
+Calendar push callbacks persist only authenticated channel routing and a due marker;
+private event details are fetched under the current importer scope. Firecrawl
+completion callbacks use its account HMAC secret and resolve a previously recorded
+crawl ID. They do not authorize new crawls or import callback page content. These
+callbacks retain the source's existing visibility, consent and billing boundaries.
+
+## GitHub sign-in linking
+
+GitHub sign-in resolves a linked account by its stable GitHub user ID. An
+existing Timeline account can add that identity from Account settings after
+signing in. The callback requires the initiating account, the OAuth state, and
+a current session for the same active Timeline account. The write checks current
+legal acceptance and session revocation under the account lock. Linking stores
+the GitHub user ID and keeps the Timeline email and verification status intact.
+Each GitHub identity can belong to one Timeline account.
+
 ## Password recovery
 
 Password recovery stores SHA-256 digests of random 32-byte, single-use tokens,
@@ -709,7 +746,10 @@ Request responses do not disclose whether an email has a password account. Redis
 rate limits apply before account lookup and fail closed when Redis is unavailable.
 Reset email retry payloads use the existing AES-256-GCM encrypted delivery format;
 Resend receives the reset URL to deliver the email. Recovery routes have no browser
-analytics, no-index/no-store/no-referrer policies, and sanitized error events.
+analytics, no-index/no-store policies, origin-only referrers that omit URL paths
+and query tokens, and sanitized error events. Sensitive pages retain the browser
+origin for same-origin form submissions so Server Action CSRF validation stays
+enforced.
 Open/click tracking is disclosed as currently enabled. Signed DPA on file, custom
 retention, API key scope, and support access remain G-09; this feature makes no
 new claim for those items. Infrastructure access logs must not retain reset
@@ -722,6 +762,13 @@ See [agent coworkers](agent-coworkers.md) for the implemented authority boundari
 Consent reporting edits are restricted to current owners/admins and committed atomically with the OAuth grant, authorization code and reporting audit. Member consent exposes only that member/client’s preference. Raw project scope is excluded from redirect parameters and issuance exception telemetry. Inherited or retained ongoing settings never expand capture permission.
 
 ## Email and source recovery
+
+Opening an email verification link displays a confirmation form. Submitting the
+form claims the token and verifies the account in one transaction. Team
+invitation lookups use digests. Admins can copy a link immediately after creation
+or request a fresh link through resend. The
+[security rollout guide](setup/security-hardening-rollout.md) owns migration,
+ingress checks and dated evidence requirements.
 
 Signed email webhooks queue provider IDs; workers admit senders before downloading bounded content/attachments. Recovery requires the scoped internal ingest principal and fails closed for restricted parents. Retry payloads are encrypted; temporary URLs and credentials do not enter source snapshots. Provider delivery/retention evidence remains in the provider register.
 
@@ -751,3 +798,28 @@ Backups and content-free audits have separate retention; no total-erasure deadli
 claimed. Restore procedures must purge expired reports before serving requests.
 The privacy version advances for renewed acknowledgment. Repository changes are not
 counsel approval, deployment evidence, or evidence of completed backup deletion.
+
+## Calendar imports and workspace snapshots
+
+Google Calendar import requires affirmative OAuth consent for the read-only
+Calendar List and Events scopes. The refresh token is encrypted in the
+member's workspace connection. Imported event details are private to the
+importer. Teammates can see redacted busy time under the existing calendar
+contract. Disconnect removes the local credential and active derived mirrors.
+Live Google Cloud configuration and scope verification remain open. See
+[calendar import](calendar.md#google-calendar-import).
+
+Handoff snapshots and saved views follow workspace deletion. Handoff reads
+recheck the project, sources and commitments. Saved-view digests reevaluate
+matches for the recipient and use personal destinations. Configurable briefings
+recheck their sources in the archive. Their personal email and chat notices
+contain an authenticated archive link. Dispatch rechecks the recipient’s verified
+email or workspace chat link and the currently enabled workspace delivery
+destination. New team defaults also send a link. Members can opt in to including the selected content in a personally
+configured schedule. The worker checks the current schedule, membership, and source access
+before delivery. Archive views check access again. Shared channel delivery uses
+team-visible content.
+Preview and generation use the host workspace’s existing inference budget. Source-health
+counts apply source visibility before aggregation. OCR correction history retains
+earlier derived text subject to the source document's access and deletion
+policy.

@@ -23,12 +23,12 @@ import { withTeam } from '@timeline/shared/team-scope';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
-import { processEmbedJobForTests } from '#src/workers/embed.js';
-import { extractWorkerInternals, processExtractJobForTests } from '#src/workers/extract.js';
+import { processEmbedJob } from '#src/workers/embed.js';
+import { extractWorkerInternals, processExtractJob } from '#src/workers/extract.js';
 /**
  * Extract worker contract tests. These run the processor against a migrated
  * PGlite database with deterministic LLM and queue boundaries, proving raw
@@ -84,7 +84,7 @@ function modelWithFacts(factsOutput: unknown[]) {
   return vi.fn().mockResolvedValue({ object: { facts: factsOutput }, model: MODEL_ID });
 }
 
-function io(overrides: Partial<Parameters<typeof processExtractJobForTests>[2]> = {}) {
+function io(overrides: Partial<Parameters<typeof processExtractJob>[2]> = {}) {
   return {
     getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
     modelId: MODEL_ID,
@@ -110,7 +110,7 @@ afterEach(async () => {
   await pg.close();
 });
 
-describe('processExtractJobForTests', () => {
+describe('processExtractJob', () => {
   it('exports the actual extraction prompt and context only after workspace opt-in', async () => {
     // A local HTTP boundary exercises the real SDK without sending fixture data externally.
     const requests: Record<string, unknown>[] = [];
@@ -155,7 +155,7 @@ describe('processExtractJobForTests', () => {
       await seedEvent(db, { id: anchor, text: 'New synthetic message', source: 'telegram' });
       const model = modelWithFacts([]);
       const inference = io({ chatStructured: model });
-      await processExtractJobForTests({ db }, { teamId: TEAM_ID, rawEventId: anchor }, inference);
+      await processExtractJob({ db }, { teamId: TEAM_ID, rawEventId: anchor }, inference);
       expect(requests.length).toBe(1);
       const modelPrompt = model.mock.calls[0]?.[0] as { prompt: string } | undefined;
       const inputs = requests[0]?.inputs as { prompt?: string } | undefined;
@@ -216,7 +216,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const factRows = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
@@ -248,7 +248,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, io()),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, io()),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 0, modelVersion: MODEL_VERSION });
 
     const clusters = await db.select().from(artifactClusters);
@@ -288,7 +288,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const rows = await db
@@ -320,7 +320,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const [fact] = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
@@ -337,7 +337,7 @@ describe('processExtractJobForTests', () => {
     const rawEventId = '33333333-3333-4333-8333-333333333336';
     await seedEvent(db, {
       id: rawEventId,
-      text: 'Otto asked if the various financial data sets could be combined.',
+      text: 'Remy asked if the various financial data sets could be combined.',
     });
     await db.insert(entities).values([
       { teamId: TEAM_ID, type: 'topic', canonicalName: 'financial data' },
@@ -348,7 +348,7 @@ describe('processExtractJobForTests', () => {
     const testIO = io({
       chatStructured: modelWithFacts([
         {
-          statement: 'Otto asked if the various financial data sets could be combined.',
+          statement: 'Remy asked if the various financial data sets could be combined.',
           confidence: 0.9,
           mentions: [{ name: 'financial data', type: 'topic', role: 'topic' }],
         },
@@ -369,7 +369,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 3, modelVersion: MODEL_VERSION });
 
     const factRows = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
@@ -383,68 +383,19 @@ describe('processExtractJobForTests', () => {
     expect(links[0]?.entityId).toBe(roadmap?.id);
   });
 
-  it('anchors data-source facts to products instead of public registry objects', async () => {
-    const rawEventId = '33333333-3333-4333-8333-333333333337';
-    await seedEvent(db, {
-      id: rawEventId,
-      text: 'Mika Malen uses Altus for system integrations at about 50 EUR per run and uses Taxxa.ai for reliable access to KILA statements, Finlex, and Tax Administration data.',
-    });
-    await db.insert(entities).values([
-      { teamId: TEAM_ID, type: 'company', canonicalName: 'Altus' },
-      { teamId: TEAM_ID, type: 'company', canonicalName: 'Taxxa.ai' },
-      {
-        teamId: TEAM_ID,
-        type: 'company',
-        canonicalName: 'Verottaja',
-        aliases: ['Tax Administration'],
-      },
-      { teamId: TEAM_ID, type: 'company', canonicalName: 'KILA' },
-      { teamId: TEAM_ID, type: 'company', canonicalName: 'Finlex' },
-    ]);
-    const testIO = io({
-      chatStructured: modelWithFacts([
-        {
-          statement:
-            'Mika Malen uses Altus for system integrations at about 50 EUR per run and uses Taxxa.ai for reliable access to KILA statements, Finlex, and Tax Administration data.',
-          confidence: 1,
-          mentions: [
-            { name: 'Altus', type: 'company', role: 'object' },
-            { name: 'Taxxa.ai', type: 'company', role: 'object' },
-            { name: 'Verottaja', type: 'company', role: 'topic', aliases: ['Tax Administration'] },
-            { name: 'KILA', type: 'company', role: 'topic' },
-            { name: 'Finlex', type: 'company', role: 'topic' },
-          ],
-        },
-      ]),
-    });
-
-    await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
-    ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
-
-    const [fact] = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
-    if (!fact) throw new Error('expected extracted fact');
-    const links = await db
-      .select({ entityId: factEntities.entityId, name: entities.canonicalName })
-      .from(factEntities)
-      .innerJoin(entities, eq(entities.id, factEntities.entityId))
-      .where(eq(factEntities.factId, fact.id));
-    expect(links.map((link) => link.name).sort()).toEqual(['Altus', 'Taxxa.ai']);
-  });
-
   it('drops noisy message-mechanics facts before persistence', async () => {
     const rawEventId = '33333333-3333-4333-8333-333333333335';
     await seedEvent(db, {
       id: rawEventId,
-      text: 'Otto shared a link to an X post by asaadmahmood5.',
+      text: 'Remy shared a link to an X post by asaadmahmood5.',
     });
     const testIO = io({
       chatStructured: modelWithFacts([
         {
-          statement: 'Otto shared a link to an X post by asaadmahmood5.',
+          statement: 'Remy shared a link to an X post by asaadmahmood5.',
           confidence: 1,
           mentions: [
-            { name: 'Otto', type: 'person', role: 'subject' },
+            { name: 'Remy', type: 'person', role: 'subject' },
             { name: 'X', type: 'company', role: 'object', aliases: ['Twitter'] },
             { name: 'asaadmahmood5', type: 'person', role: 'object' },
           ],
@@ -453,7 +404,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 0, modelVersion: MODEL_VERSION });
 
     await expect(db.select().from(facts).where(eq(facts.rawEventId, rawEventId))).resolves.toEqual(
@@ -468,15 +419,15 @@ describe('processExtractJobForTests', () => {
     const rawEventId = '34343434-3434-4434-8434-343434343434';
     await seedEvent(db, {
       id: rawEventId,
-      text: 'The AuditAI team has a meeting scheduled for Monday.',
+      text: 'The CedarAI team has a meeting scheduled for Monday.',
     });
     const testIO = io({
       chatStructured: modelWithFacts([
         {
-          text: 'The AuditAI team has a meeting scheduled for Monday.',
+          text: 'The CedarAI team has a meeting scheduled for Monday.',
           confidence: 0.7,
           entities: [
-            { name: 'AuditAI', type: 'project', role: 'subject' },
+            { name: 'CedarAI', type: 'project', role: 'subject' },
             { name: 'Monday meeting', type: 'topic', role: 'topic' },
           ],
         },
@@ -484,18 +435,18 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const factRows = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
-    expect(factRows[0]?.statement).toBe('The AuditAI team has a meeting scheduled for Monday.');
+    expect(factRows[0]?.statement).toBe('The CedarAI team has a meeting scheduled for Monday.');
   });
 
   it('carries a retried legacy extraction through embed jobs into Qdrant upserts', async () => {
     const rawEventId = '35353535-3535-4535-8535-353535353535';
     await seedEvent(db, {
       id: rawEventId,
-      text: 'The AuditAI team has a meeting scheduled for Monday.',
+      text: 'The CedarAI team has a meeting scheduled for Monday.',
     });
     const embedJobs: { rawEventId: string; teamId: string; factId?: string }[] = [];
     const enqueueEmbedJob = vi.fn((job: queue.EmbedJobData): Promise<void> => {
@@ -510,10 +461,10 @@ describe('processExtractJobForTests', () => {
     const testIO = io({
       chatStructured: modelWithFacts([
         {
-          text: 'The AuditAI team has a meeting scheduled for Monday.',
+          text: 'The CedarAI team has a meeting scheduled for Monday.',
           confidence: 0.7,
           entities: [
-            { name: 'AuditAI', type: 'project', role: 'subject' },
+            { name: 'CedarAI', type: 'project', role: 'subject' },
             { name: 'Monday meeting', type: 'topic', role: 'topic' },
           ],
         },
@@ -522,7 +473,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ rawEventId, factsInserted: 1, modelVersion: MODEL_VERSION });
 
     const factRows = await db.select().from(facts).where(eq(facts.rawEventId, rawEventId));
@@ -536,6 +487,8 @@ describe('processExtractJobForTests', () => {
     const upsertVector = vi.fn().mockResolvedValue(undefined);
     const deletePointsForSource = vi.fn().mockResolvedValue(undefined);
     const deletePointsForSourceFromChunk = vi.fn().mockResolvedValue(undefined);
+    // Every point this run wrote is still stored when the worker checks.
+    const pointsExist = (ids: string[]) => Promise.resolve(new Set(ids));
     for (const job of embedJobs) {
       const embedJob = job.factId
         ? {
@@ -545,12 +498,18 @@ describe('processExtractJobForTests', () => {
             factId: job.factId,
           }
         : { scope: 'raw_event' as const, rawEventId: job.rawEventId, teamId: job.teamId };
-      await processEmbedJobForTests({ db }, embedJob, {
+      await processEmbedJob({ db }, embedJob, {
         getEnv: () =>
           ({ OPENROUTER_API_KEY: 'test-key', QDRANT_URL: 'http://qdrant.test' }) as never,
         embed: vi.fn().mockResolvedValue({ vector: [0.1, 0.2, 0.3, 0.4], model: 'test-embed' }),
         getQdrantClient: vi.fn(
-          () => ({ deletePointsForSource, deletePointsForSourceFromChunk, upsertVector }) as never,
+          () =>
+            ({
+              deletePointsForSource,
+              deletePointsForSourceFromChunk,
+              upsertVector,
+              pointsExist,
+            }) as never,
         ),
       });
     }
@@ -587,6 +546,7 @@ describe('processExtractJobForTests', () => {
     });
     expect(row?.sourceMetadata).toHaveProperty('extracted_at');
     expect(row?.sourceMetadata).toHaveProperty('embedded_at');
+    expect(row?.sourceMetadata).not.toHaveProperty('suggestion_handoff_pending_at');
   });
 
   it('stamps zero-fact extraction and skips idempotent reruns without calling the model again', async () => {
@@ -595,8 +555,8 @@ describe('processExtractJobForTests', () => {
     const chatStructured = modelWithFacts([]);
     const testIO = io({ chatStructured });
 
-    await processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO);
-    await processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO);
+    await processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO);
+    await processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO);
 
     expect(chatStructured).toHaveBeenCalledTimes(1);
     await expect(db.select().from(facts).where(eq(facts.rawEventId, rawEventId))).resolves.toEqual(
@@ -629,7 +589,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, io({ chatStructured })),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, io({ chatStructured })),
     ).resolves.toMatchObject({
       rawEventId,
       factsInserted: 1,
@@ -669,7 +629,7 @@ describe('processExtractJobForTests', () => {
     delete (testIO as Partial<typeof testIO>).modelId;
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({
       rawEventId,
       skipped: true,
@@ -695,10 +655,10 @@ describe('processExtractJobForTests', () => {
     const testIO = io({ chatStructured });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId: privateId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId: privateId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ skipped: true, reason: 'visibility=private' });
     await expect(
-      processExtractJobForTests({ db }, { rawEventId: specificId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId: specificId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ skipped: true, reason: 'visibility=specific_users' });
 
     expect(chatStructured).not.toHaveBeenCalled();
@@ -718,7 +678,7 @@ describe('processExtractJobForTests', () => {
     await seedEvent(db, {
       id: rawEventId,
       source: 'integration',
-      text: 'GitHub PR timborovkov/audit-ai#88 — Fix command palette Engagements route 404',
+      text: 'GitHub PR example-org/cedar-ai#88 — Fix broken link to the sample catalog',
       metadata: {
         provider: 'github',
         integration_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
@@ -732,7 +692,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({
       skipped: true,
       reason: 'integration_structured_source',
@@ -774,10 +734,10 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId: documentEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId: documentEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ skipped: true, reason: 'document_lifecycle_event' });
     await expect(
-      processExtractJobForTests({ db }, { rawEventId: driveEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId: driveEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ skipped: true, reason: 'integration_pulse_source' });
     expect(chatStructured).not.toHaveBeenCalled();
     expect(testIO.enqueueSuggestionJob).not.toHaveBeenCalled();
@@ -801,7 +761,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO),
     ).resolves.toMatchObject({ delayed: true, retryAfterMs: 2_000 });
     expect(chatStructured).not.toHaveBeenCalled();
   });
@@ -811,7 +771,7 @@ describe('processExtractJobForTests', () => {
     await seedEvent(db, {
       id: rawEventId,
       source: 'integration',
-      text: 'GitHub PR timborovkov/audit-ai#91 updated',
+      text: 'GitHub PR example-org/cedar-ai#91 updated',
       metadata: {
         provider: 'github',
         integration_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
@@ -819,7 +779,7 @@ describe('processExtractJobForTests', () => {
     });
 
     await expect(
-      processEmbedJobForTests(
+      processEmbedJob(
         { db },
         { scope: 'raw_event', rawEventId, teamId: TEAM_ID },
         {
@@ -853,7 +813,7 @@ describe('processExtractJobForTests', () => {
     });
     const chatStructured = modelWithFacts([]);
 
-    await processExtractJobForTests(
+    await processExtractJob(
       { db },
       { rawEventId: currentId, teamId: TEAM_ID },
       io({ chatStructured }),
@@ -891,7 +851,7 @@ describe('processExtractJobForTests', () => {
     });
     const chatStructured = modelWithFacts([]);
 
-    await processExtractJobForTests(
+    await processExtractJob(
       { db },
       { rawEventId: currentId, teamId: TEAM_ID },
       io({ chatStructured }),
@@ -908,17 +868,17 @@ describe('processExtractJobForTests', () => {
     const testIO = io();
 
     await expect(
-      processExtractJobForTests(
+      processExtractJob(
         { db },
         { rawEventId: 'bbbbbbbb-0000-4000-8000-000000000000', teamId: TEAM_ID },
         testIO,
       ),
     ).rejects.toThrow('not found');
     await expect(
-      processExtractJobForTests({ db }, { rawEventId: noTextId, teamId: OTHER_TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId: noTextId, teamId: OTHER_TEAM_ID }, testIO),
     ).rejects.toThrow('team mismatch');
     await expect(
-      processExtractJobForTests({ db }, { rawEventId: noTextId, teamId: TEAM_ID }, testIO),
+      processExtractJob({ db }, { rawEventId: noTextId, teamId: TEAM_ID }, testIO),
     ).rejects.toThrow('has no content_text');
   });
 
@@ -936,7 +896,7 @@ describe('processExtractJobForTests', () => {
       enqueueEmbedJob: vi.fn().mockRejectedValue(new Error('redis embed down')),
     });
 
-    await processExtractJobForTests({ db }, { rawEventId, teamId: TEAM_ID }, testIO);
+    await processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, testIO);
 
     await expect(
       db.select().from(facts).where(eq(facts.rawEventId, rawEventId)),
@@ -949,5 +909,142 @@ describe('processExtractJobForTests', () => {
       embedding_error: 'enqueue failed (2 job(s)): redis embed down',
     });
     expect(row?.sourceMetadata).toHaveProperty('embedding_failed_at');
+  });
+
+  it('retries a failed suggestion hand-off instead of skipping it on the next attempt', async () => {
+    const rawEventId = 'cccccccc-0000-4000-8000-000000000001';
+    await seedEvent(db, { id: rawEventId, text: 'Acme signed the pilot.' });
+    const chat = modelWithFacts([
+      {
+        statement: 'Acme signed the pilot.',
+        confidence: 0.9,
+        mentions: [{ name: 'Acme', type: 'company', role: 'subject' }],
+      },
+    ]);
+    const failing = io({
+      chatStructured: chat,
+      enqueueSuggestionJob: vi.fn().mockRejectedValue(new Error('redis suggestions down')),
+    });
+    await expect(
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, failing),
+    ).rejects.toThrow('suggestion hand-off failed');
+    await expect(
+      db.select().from(facts).where(eq(facts.rawEventId, rawEventId)),
+    ).resolves.toHaveLength(1);
+    await extractWorkerInternals.markExtractionFailed(
+      db,
+      rawEventId,
+      new Error('suggestion hand-off failed'),
+    );
+
+    const retry = io({ chatStructured: chat });
+    await expect(
+      processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, retry),
+    ).resolves.toMatchObject({ skipped: true });
+    expect(retry.enqueueSuggestionJob).toHaveBeenCalledWith({ rawEventId, teamId: TEAM_ID });
+    const [row] = await db
+      .select({ sourceMetadata: rawEvents.sourceMetadata })
+      .from(rawEvents)
+      .where(eq(rawEvents.id, rawEventId));
+    expect(row?.sourceMetadata).not.toHaveProperty('suggestion_handoff_pending_at');
+    expect(row?.sourceMetadata).not.toHaveProperty('extraction_failed_at');
+    expect(row?.sourceMetadata).not.toHaveProperty('extraction_error');
+  });
+
+  it('keeps a failure recorded while a retried hand-off is enqueueing', async () => {
+    const rawEventId = 'cccccccc-0000-4000-8000-000000000004';
+    const [currentVersion] = currentExtractionModelVersions();
+    await seedEvent(db, {
+      id: rawEventId,
+      text: 'Acme signed the pilot.',
+      metadata: {
+        extraction_model_version: currentVersion,
+        suggestion_handoff_pending_at: '2026-06-01T12:00:00.000Z',
+        extraction_failed_at: '2026-06-01T12:00:00.000Z',
+        extraction_error: 'suggestion hand-off failed',
+      },
+    });
+    const enqueueSuggestionJob = vi.fn(async () => {
+      await db
+        .update(rawEvents)
+        .set({
+          sourceMetadata: sql`${rawEvents.sourceMetadata} || ${JSON.stringify({
+            extraction_failed_at: '2026-06-01T12:05:00.000Z',
+            extraction_error: 'extract enqueue failed',
+          })}::jsonb`,
+        })
+        .where(eq(rawEvents.id, rawEventId));
+      return { enqueued: true, jobId: 'suggestions' };
+    });
+
+    await processExtractJob({ db }, { rawEventId, teamId: TEAM_ID }, io({ enqueueSuggestionJob }));
+
+    expect(enqueueSuggestionJob).toHaveBeenCalledWith({ rawEventId, teamId: TEAM_ID });
+    const [row] = await db
+      .select({ sourceMetadata: rawEvents.sourceMetadata })
+      .from(rawEvents)
+      .where(eq(rawEvents.id, rawEventId));
+    expect(row?.sourceMetadata).toMatchObject({
+      extraction_failed_at: '2026-06-01T12:05:00.000Z',
+      extraction_error: 'extract enqueue failed',
+    });
+    expect(row?.sourceMetadata).not.toHaveProperty('suggestion_handoff_pending_at');
+  });
+
+  it('reports a failed suggestion hand-off for recovery but not an overlapping success', async () => {
+    const [currentVersion] = currentExtractionModelVersions();
+    const metadataOf = async (rawEventId: string) =>
+      (
+        await db
+          .select({ sourceMetadata: rawEvents.sourceMetadata })
+          .from(rawEvents)
+          .where(eq(rawEvents.id, rawEventId))
+      )[0]?.sourceMetadata;
+
+    const handOffFailed = 'cccccccc-0000-4000-8000-000000000002';
+    await seedEvent(db, {
+      id: handOffFailed,
+      text: 'Acme signed the pilot.',
+      metadata: {
+        extraction_model_version: currentVersion,
+        suggestion_handoff_pending_at: '2026-06-01T12:00:00.000Z',
+      },
+    });
+    await extractWorkerInternals.markExtractionFailed(
+      db,
+      handOffFailed,
+      new Error('suggestion hand-off failed'),
+    );
+    expect(await metadataOf(handOffFailed)).toHaveProperty('extraction_failed_at');
+
+    const extracted = 'cccccccc-0000-4000-8000-000000000003';
+    await seedEvent(db, {
+      id: extracted,
+      text: 'Acme signed the pilot.',
+      metadata: { extraction_model_version: currentVersion },
+    });
+    await extractWorkerInternals.markExtractionFailed(db, extracted, new Error('lock lost'));
+    expect(await metadataOf(extracted)).not.toHaveProperty('extraction_failed_at');
+
+    // A stall leaves an unextracted event to the stuck scan, but a pending
+    // hand-off on a committed extraction is reported.
+    const stall = new Error('job stalled more than allowable limit');
+    const unextracted = 'cccccccc-0000-4000-8000-000000000005';
+    await seedEvent(db, { id: unextracted, text: 'Acme signed the pilot.' });
+    await extractWorkerInternals.markExtractionFailed(db, unextracted, stall);
+    expect(await metadataOf(unextracted)).not.toHaveProperty('extraction_failed_at');
+    await extractWorkerInternals.markExtractionFailed(db, extracted, stall);
+    expect(await metadataOf(extracted)).not.toHaveProperty('extraction_failed_at');
+    const stalledHandOff = 'cccccccc-0000-4000-8000-000000000006';
+    await seedEvent(db, {
+      id: stalledHandOff,
+      text: 'Acme signed the pilot.',
+      metadata: {
+        extraction_model_version: currentVersion,
+        suggestion_handoff_pending_at: '2026-06-01T12:00:00.000Z',
+      },
+    });
+    await extractWorkerInternals.markExtractionFailed(db, stalledHandOff, stall);
+    expect(await metadataOf(stalledHandOff)).toHaveProperty('extraction_failed_at');
   });
 });

@@ -7,6 +7,7 @@ import {
 } from '@timeline/db';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
+import { sha256Hex } from '#src/crypto/hmac.js';
 import type { IntegrationRow, NativeProviderId } from '#src/integrations/types.js';
 
 type WebhookDeliveryRow = typeof integrationWebhookDeliveries.$inferSelect;
@@ -17,6 +18,38 @@ type WebhookDeliveryStatus =
 
 type WebhookDeliveryTargetStatus =
   'pending' | 'processing' | 'processed' | 'ignored' | 'failed' | 'dead_lettered';
+
+/** Provider delivery ids dedupe retries; without one, identical bodies are the same delivery. */
+export function webhookDeliveryDedupKey(
+  provider: NativeProviderId,
+  body: string,
+  externalDeliveryId: string | null,
+): string {
+  if (externalDeliveryId) return `${provider}:delivery:${externalDeliveryId}`;
+  return `${provider}:body:${sha256Hex(body)}`;
+}
+
+/**
+ * Whether a delivery with this dedup key is already persisted. A provider
+ * redelivery of it adds no new work, so callers need not charge it quota.
+ */
+export async function webhookDeliveryRecorded(
+  db: Db,
+  provider: NativeProviderId,
+  dedupKey: string,
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: integrationWebhookDeliveries.id })
+    .from(integrationWebhookDeliveries)
+    .where(
+      and(
+        eq(integrationWebhookDeliveries.provider, provider),
+        eq(integrationWebhookDeliveries.dedupKey, dedupKey),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
 
 export interface WebhookDeliveryTargetInput {
   teamId: string;
@@ -158,7 +191,8 @@ export async function loadWebhookDeliveryWork(
       and(
         activeTargetTeam,
         eq(integrationWebhookDeliveryTargets.deliveryId, deliveryId),
-        inArray(integrationWebhookDeliveryTargets.status, ['pending', 'failed']),
+        // The stable BullMQ delivery job owns execution. Its stalled retry must resume a claimed target.
+        inArray(integrationWebhookDeliveryTargets.status, ['pending', 'failed', 'processing']),
       ),
     );
 
@@ -280,4 +314,29 @@ async function markWebhookDeliveryTargetDone(
       updatedAt: new Date(),
     })
     .where(and(eq(integrationWebhookDeliveryTargets.id, targetId), activeTargetTeam));
+}
+
+// A signed notification can cover several portals. Resolve each independently before enqueueing.
+export async function recordHubspotWakeup(db: Db, portal: string, key: string) {
+  const targets = await db
+    .select({
+      teamId: integrationsTable.teamId,
+      integrationId: integrationsTable.id,
+      providerConnectionId: integrationsTable.providerConnectionId,
+    })
+    .from(integrationsTable)
+    .where(
+      and(
+        eq(integrationsTable.provider, 'hubspot'),
+        eq(integrationsTable.externalAccountId, portal),
+        eq(integrationsTable.enabled, true),
+      ),
+    );
+  return recordWebhookDeliveryTargets(db, {
+    provider: 'hubspot',
+    externalAccountId: portal,
+    eventType: 'pipeline.refresh',
+    dedupKey: portal + ':' + key,
+    targets,
+  });
 }

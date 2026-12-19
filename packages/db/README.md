@@ -102,4 +102,4 @@ has room to finish.
 
 - Deploy/startup migration wiring: [docs/railway.html](../../docs/railway.md).
 - Team-scope contract: [packages/shared/README.md](../shared/README.md).
-- Data model overview: [docs/product-brief.html](../../docs/product-brief.md).
+- Product purpose and positioning: [product brief](../../docs/product-brief.md).

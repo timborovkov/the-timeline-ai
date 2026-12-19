@@ -15,6 +15,6 @@ Provider setup is in [Drive setup](../setup/google-drive.md); personal connectio
 - Required capture services are assembled at the provider boundary; missing persistence cannot become a successful no-op. Browsing is not selection authorization.
 - Processing/extract budgets schedule durable delayed continuations. File-only work must not claim the shared changes feed has recovered. Lock-blocked retries acknowledge only after enqueue succeeds.
 - Native Docs and Sheets capture all tabs through their APIs; suggested Docs inserts are not committed evidence. Preserve URLs, identifiers, signed values and negation during normalization.
-- Shared sign-in/Drive OAuth grants follow the revoke policy: disconnect must not silently invalidate unrelated sign-in authorization. OAuth registration metadata is scoped to its authentication attempt.
+- Shared Google OAuth grants follow the revoke policy: disconnect must not silently invalidate remaining sign-in, Drive or Calendar authorization. OAuth registration metadata is scoped to its authentication attempt.
 
 Implementation owners: `packages/shared/src/integrations`, worker integration/extraction lifecycle modules, and their scoped regression suites. Do not copy parser constants or every regression example into setup instructions.

@@ -19,6 +19,7 @@ describe('messaging templates', () => {
       teamRole: 'admin',
     });
 
+    expect(message.subject).toBe('[Timeline support] technical_support from Ada Lovelace');
     expect(message.textBody).toContain('Surface: board_detail');
     expect(message.textBody).toContain('Error reference: sentry-reference');
     expect(message.textBody).toContain('Release: release-sha');
@@ -29,6 +30,31 @@ describe('messaging templates', () => {
     expect(message.htmlBody).not.toContain('Acme Labs');
     expect(message.htmlBody).not.toContain('Current page:');
     expect(message.htmlBody).not.toContain('?');
+  });
+
+  it('tags enterprise enquiries in the support subject and metadata', () => {
+    const message = renderMessage('support_request', {
+      supportEmail: 'contact@thetimeline.cc',
+      requestId: 'enterprise-reference',
+      requestType: 'sales',
+      tag: 'enterprise',
+      name: 'Ada Lovelace',
+      email: 'ada@example.test',
+      message: 'Enterprise enquiry\nCompany: Acme',
+      surface: null,
+      errorReference: null,
+      release: 'release-sha',
+      userId: null,
+      teamId: null,
+      teamRole: null,
+    });
+
+    expect(message.subject).toBe('[Timeline support] enterprise from Ada Lovelace');
+    expect(message.textBody).toContain('Tag: enterprise');
+    expect(message.metadata).toMatchObject({
+      request_type: 'sales',
+      support_tag: 'enterprise',
+    });
   });
 
   it('renders invite HTML and text with escaped user content', () => {
@@ -53,7 +79,7 @@ describe('messaging templates', () => {
       to: 'taylor@example.test',
       digestUrl: 'https://timeline.test/app',
       payload: {
-        teamName: 'AuditAI',
+        teamName: 'CedarAI',
         userName: 'Taylor',
         timezone: 'Europe/Helsinki',
         windowStart: '2026-06-13T08:00:00.000Z',
@@ -145,8 +171,8 @@ describe('messaging templates', () => {
       },
     });
 
-    expect(message.subject).toBe('Daily digest for AuditAI');
-    expect(message.textBody).toMatch(/^Daily digest for AuditAI\nJun 14, 2026/);
+    expect(message.subject).toBe('Daily digest for CedarAI');
+    expect(message.textBody).toMatch(/^Daily digest for CedarAI\nJun 14, 2026/);
     expect(message.textBody).toContain('Covering');
     expect(message.textBody.indexOf('Open on the dashboard:')).toBeLessThan(
       message.textBody.indexOf('Covering'),
@@ -231,7 +257,7 @@ describe('messaging templates', () => {
       to: 'taylor@example.test',
       digestUrl: 'https://timeline.test/app',
       payload: {
-        teamName: 'AuditAI',
+        teamName: 'CedarAI',
         userName: 'Taylor',
         timezone: 'Europe/Helsinki',
         windowStart: '2026-06-13T08:00:00.000Z',
@@ -288,8 +314,8 @@ describe('messaging templates', () => {
       teamName: 'Acme & Co',
       kind: 'spend_cap_90',
       periodYm: '2026-08',
-      planName: 'Pay as you go',
-      detailLine: 'Metered this period: €90 of €100.',
+      planName: 'Team',
+      detailLine: 'Metered this period: $90 of $100.',
       usageUrl: 'https://timeline.test/app/usage',
       billingUrl: 'https://timeline.test/app/team?section=billing',
     });
@@ -309,6 +335,26 @@ describe('messaging templates', () => {
     });
   });
 
+  it('describes the shared Free allowance in approaching-limit emails', () => {
+    const message = renderMessage('billing_usage_alert', {
+      to: 'owner@example.test',
+      ownerName: 'Alex',
+      teamName: 'Free Workspace',
+      kind: 'free_near_limit',
+      periodYm: '2026-08',
+      planName: 'Free',
+      detailLine: 'Check Usage for the reset date.',
+      usageUrl: 'https://timeline.test/app/usage',
+      billingUrl: 'https://timeline.test/app/team?section=billing',
+    });
+
+    expect(message.textBody).toContain(
+      'AI processing and Timeline’s meeting bot share this allowance.',
+    );
+    expect(message.htmlBody).toContain('review Team for more Included usage');
+    expect(message.metadata).toMatchObject({ billing_alert_kind: 'free_near_limit' });
+  });
+
   it('routes Free exhaustion alerts to billing management', () => {
     const message = renderMessage('billing_usage_alert', {
       to: 'owner@example.test',
@@ -317,7 +363,7 @@ describe('messaging templates', () => {
       kind: 'free_exhausted',
       periodYm: '2026-08',
       planName: 'Free',
-      detailLine: 'Remaining Free floor — AI €0.',
+      detailLine: 'Check Usage for the reset date.',
       usageUrl: 'https://timeline.test/app/usage',
       billingUrl: 'https://timeline.test/app/team?section=billing',
     });
@@ -325,8 +371,10 @@ describe('messaging templates', () => {
     expect(message.subject).toBe('Free Workspace: Free allowance used up');
     expect(message.textBody).toContain('Hi there,');
     expect(message.textBody).toContain(
-      'Add payment method: https://timeline.test/app/team?section=billing',
+      'Review Team: https://timeline.test/app/team?section=billing',
     );
+    expect(message.textBody).toContain('New AI processing and Timeline’s meeting bot are paused.');
+    expect(message.htmlBody).toContain('Reading and export remain available.');
     expect(message.metadata).toMatchObject({ billing_alert_kind: 'free_exhausted' });
   });
 
@@ -337,7 +385,7 @@ describe('messaging templates', () => {
       teamName: 'Acme',
       kind: 'subscription_past_due',
       periodYm: '2026-08',
-      planName: 'Pay as you go',
+      planName: 'Team',
       detailLine: 'The subscription payment failed.',
       usageUrl: 'https://timeline.test/app/usage',
       billingUrl: 'https://timeline.test/app/team?section=billing',

@@ -1,7 +1,6 @@
+import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import Script from 'next/script';
-
-import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 
 import { PublicAnalyticsBoundary } from '@/components/public-analytics';
@@ -17,7 +16,8 @@ import './globals.css';
 
 const switzer = localFont({
   variable: '--font-switzer',
-  display: 'optional',
+  display: 'swap',
+  preload: true,
   src: [
     {
       path: '../../public/fonts/switzer/Switzer-Variable.woff2',
@@ -34,7 +34,8 @@ const switzer = localFont({
 
 const commitMono = localFont({
   variable: '--font-commit-mono',
-  display: 'optional',
+  display: 'swap',
+  preload: true,
   src: [
     {
       path: '../../public/fonts/commit-mono/CommitMono-400-Regular.woff2',
@@ -62,11 +63,11 @@ export const metadata: Metadata = {
   },
   description: PRODUCT_POSITIONING.description,
   keywords: [
-    'work record',
-    'auto-updating work record',
+    'shared work memory',
+    'team memory for AI agents',
     'team daily log',
     'communication trail',
-    'Slack and Telegram work record',
+    'internal project context',
     'cited answers',
     'meeting transcript search',
     'project status AI',
@@ -77,7 +78,6 @@ export const metadata: Metadata = {
   publisher: 'The Timeline',
   category: 'Business software',
   formatDetection: { telephone: false, email: false, address: false },
-  alternates: { canonical: '/' },
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [
@@ -90,7 +90,6 @@ export const metadata: Metadata = {
   openGraph: {
     title: `${PRODUCT_POSITIONING.title} · The Timeline`,
     description: PRODUCT_POSITIONING.description,
-    url: '/',
     siteName: 'The Timeline',
     images: [
       {
@@ -109,17 +108,6 @@ export const metadata: Metadata = {
     description: PRODUCT_POSITIONING.description,
     images: ['/twitter-image'],
   },
-  robots: {
-    index: true,
-    follow: true,
-    googleBot: {
-      index: true,
-      follow: true,
-      'max-video-preview': -1,
-      'max-image-preview': 'large',
-      'max-snippet': -1,
-    },
-  },
 };
 
 export const viewport: Viewport = pwaViewport;
@@ -131,6 +119,22 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       className={`${switzer.variable} ${commitMono.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        <link
+          rel="preload"
+          href="/fonts/switzer/Switzer-Variable.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="preload"
+          href="/fonts/switzer/Switzer-VariableItalic.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
+      </head>
       <body
         className="min-h-screen bg-background text-foreground antialiased"
         data-task-categories-enabled="true"

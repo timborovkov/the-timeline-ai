@@ -1,8 +1,8 @@
+import type * as jobRecovery from '@timeline/shared/job-recovery';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 
-import type * as jobRecovery from '@timeline/shared/job-recovery';
 // Test environment: happy-dom
 
 const fakes = vi.hoisted(() => ({
@@ -39,7 +39,7 @@ await vi.mock(
 );
 
 await vi.mock(
-  import.meta.resolve('@/lib/use-paginated-queries'),
+  import.meta.resolve('@/hooks/use-paginated-queries'),
   () => ({
     useFinishedJobsInfiniteQuery: fakes.useFinishedJobsInfiniteQuery,
     useJobDashboardQuery: () => ({
@@ -51,7 +51,7 @@ await vi.mock(
       refetch: vi.fn(),
     }),
   }),
-  () => import('@/lib/use-paginated-queries'),
+  () => import('@/hooks/use-paginated-queries'),
 );
 
 const { cleanup, fireEvent, render, screen, waitFor, within } =
@@ -72,7 +72,7 @@ function renderList(
   return render(
     <WorkspaceTimezoneProvider timezone="UTC">
       <JobRecoveryList
-        teamName="AuditAI"
+        teamName="CedarAI"
         items={items}
         olderCount={props.olderCount ?? 0}
         defaultFilter={props.defaultFilter}

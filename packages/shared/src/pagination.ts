@@ -1,9 +1,10 @@
+import { UUID_RE } from '#src/identifiers.js';
+
 export interface TimeIdCursor {
   at: string;
   id: string;
+  rank?: 0 | 1;
 }
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function encodeCursor(cursor: TimeIdCursor): string {
   return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
@@ -16,10 +17,12 @@ export function decodeCursor(input: string | undefined | null): TimeIdCursor | n
     if (!raw || typeof raw !== 'object') return null;
     const at = (raw as { at?: unknown }).at;
     const id = (raw as { id?: unknown }).id;
+    const rank = (raw as { rank?: unknown }).rank;
     if (typeof at !== 'string' || typeof id !== 'string') return null;
+    if (rank !== undefined && rank !== 0 && rank !== 1) return null;
     const d = new Date(at);
     if (Number.isNaN(d.getTime()) || !UUID_RE.test(id)) return null;
-    return { at: d.toISOString(), id };
+    return { at: d.toISOString(), id, ...(rank !== undefined ? { rank } : {}) };
   } catch {
     return null;
   }

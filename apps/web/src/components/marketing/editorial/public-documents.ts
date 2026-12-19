@@ -1,28 +1,32 @@
-import type { PublicDocument } from '@/lib/public-site/types';
-
 import {
   EVIDENCE_FRESHNESS_FAQS,
   EDITORIAL_GUIDES,
   EDITORIAL_PUBLICATION_NAME,
   HOW_IT_WORKS_ROUTE,
   GUIDES_ROUTE,
-  type GuideRoute,
 } from '@/components/marketing/editorial/content';
+import { moreLinkText } from '@/components/marketing/editorial-more';
+import { FEATURE_GROUPS } from '@/components/marketing/features-content';
 import { definePublicDocuments } from '@/lib/public-site/registry';
+import type { PublicDocument } from '@/lib/public-site/types';
 
-const GUIDE_REVIEW_DATE = '2026-11-14' as const;
-const HOW_IT_WORKS_REVIEW_DATE = '2026-11-11' as const;
+const GUIDE_REVIEW_DATE = '2026-12-08' as const;
+const HOW_IT_WORKS_REVIEW_DATE = '2026-12-08' as const;
+const GUIDES_INDEX_REVIEW_DATE = '2026-12-08' as const;
+
+const GUIDE_DATES = { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE } as const;
 
 const howItWorksDocument = {
   canonicalPath: HOW_IT_WORKS_ROUTE,
   kind: 'guide-index',
-  title: 'How it works: from conversation to current record',
+  title: 'How it works: from internal activity to shared memory',
   description:
-    'See how The Timeline retrieves cited evidence from conversations and documents, balances relevance with freshness, and distinguishes accepted records from pending changes. Newer evidence does not automatically overwrite the record.',
+    'See how selected internal activity contributes connected records, source-linked history and background summaries. Retrieve relevant evidence and inspect changes under workspace policy.',
   indexability: 'index',
   dates: { modified: HOW_IT_WORKS_REVIEW_DATE, reviewed: HOW_IT_WORKS_REVIEW_DATE },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'weekly', priority: 0.8 },
+  socialCard: { label: 'How it works' },
   structuredData: [
     { type: 'collection-page' },
     { type: 'faq', entries: EVIDENCE_FRESHNESS_FAQS },
@@ -39,18 +43,25 @@ const howItWorksDocument = {
     order: 0,
     label: EDITORIAL_PUBLICATION_NAME,
     summary:
-      'See how The Timeline retrieves cited evidence from conversations and documents, balances relevance with freshness, and distinguishes accepted records from pending changes. Newer evidence does not automatically overwrite the record.',
+      'See how selected internal activity contributes connected records, source-linked history and background summaries. Retrieve relevant evidence and inspect changes under workspace policy.',
     sections: [
+      {
+        title: 'Capture the work',
+        body: 'Connect a selected source or add a note, document or meeting. The record keeps the source and time so later answers can account for what changed.',
+      },
+      {
+        title: 'Follow connected records',
+        body: 'Captured activity connects to people, projects, tasks and decisions. Eligible routine changes apply under workspace policy and appear in history; changes that need a decision wait in Approvals.',
+      },
+      {
+        title: 'Ask or explore',
+        body: 'Ask why an internal decision was made, what changed and what remains open. Follow the answer to its sources, open the linked work or read an update. Connected agents retrieve the same permitted memory and can leave authorized notes.',
+      },
+      ...FEATURE_GROUPS.map((group) => ({
+        title: group.title,
+        body: group.items.map((item) => `${item.title}. ${item.body}`).join(' '),
+      })),
       ...EVIDENCE_FRESHNESS_FAQS.map((faq) => ({ title: faq.question, body: faq.answer })),
-      {
-        title: 'Questions covered',
-        body: 'Practical walkthroughs apply the same cited-answer method to common cross-tool questions.',
-        items: EDITORIAL_GUIDES.map((guide) => `${guide.title}: ${guide.machineSummary}`),
-      },
-      {
-        title: 'Method',
-        body: 'Choose what enters, preserve source, time, and visibility, ask a bounded question, inspect the cited evidence, and require human approval for suggested durable workspace changes.',
-      },
     ],
   },
 } satisfies PublicDocument;
@@ -61,9 +72,10 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
   title: guide.title,
   description: guide.summary,
   indexability: 'index',
-  dates: { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE },
+  dates: guide.dates ?? GUIDE_DATES,
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
+  socialCard: { label: 'Guide', ...guide.socialCard },
   structuredData: [
     { type: 'tech-article' },
     {
@@ -74,52 +86,89 @@ const guideDocuments = EDITORIAL_GUIDES.map((guide, index): PublicDocument => ({
         { name: guide.shortTitle, path: guide.route },
       ],
     },
-    { type: 'faq', entries: guide.faqs },
+    {
+      type: 'faq',
+      entries: guide.faqs.map((faq) => ({
+        question: faq.question,
+        answer: `${faq.answer}${moreLinkText(faq.more)}`,
+      })),
+    },
   ],
   llms: {
     section: 'how-it-works',
     order: (index + 1) * 10,
     summary: guide.machineSummary,
     sections: [
-      {
-        title: 'Direct answer',
-        body: guide.answer.body,
-        items: guide.answer.checklist,
-      },
-      {
-        title: 'Workflow',
-        body: 'Build the answer in inspectable stages and retain each stage as part of the review path.',
-        items: guide.workflow.map(
-          (step) => `${step.index}. ${step.title}: ${step.body} Output: ${step.output}`,
-        ),
-      },
-      {
-        title: 'Source boundaries',
-        body: 'Each provider contributes a distinct kind of evidence and keeps an explicit capability boundary.',
-        items: guide.boundaries.map(
-          (boundary) =>
-            `${boundary.provider}: ${boundary.role}. Includes: ${boundary.includes} Boundary: ${boundary.boundary}`,
-        ),
-      },
-      ...(guide.toolkit
+      ...(guide.fields
         ? [
             {
-              title: guide.toolkit.title,
-              body: guide.toolkit.introduction,
-              codeBlock: { content: guide.toolkit.template, language: 'text' },
+              title: guide.fields.heading,
+              body: guide.fields.intro,
+              items: guide.fields.items.map((item) => `${item.label}: ${item.body}`),
             },
+          ]
+        : []),
+      ...(guide.exampleTable
+        ? [
             {
-              title: 'Illustrative worked example',
-              body: 'Fictional example; replace source labels with your own evidence links.',
-              codeBlock: { content: guide.toolkit.example, language: 'text' },
-              links: guide.toolkit.links,
+              title: guide.exampleTable.heading,
+              body: `${guide.exampleTable.intro} ${guide.exampleTable.caption}`,
+              items: guide.exampleTable.rows.map(
+                (row) =>
+                  guide.exampleTable?.columns
+                    .map((column, index) => `${column}: ${row[index] ?? ''}`)
+                    .join('; ') ?? '',
+              ),
             },
           ]
         : []),
       {
-        title: 'Limitations',
-        body: 'These limitations remain visible when interpreting or sharing the answer.',
-        items: guide.limitations,
+        title: guide.contextHeading,
+        body: guide.context.join(' '),
+      },
+      ...(guide.figure ? [{ title: guide.figure.heading, body: guide.figure.intro }] : []),
+      {
+        title: guide.workflowHeading,
+        body: guide.workflowIntro,
+        items: guide.workflow.map(
+          (step) => `${step.index}. ${step.title}: ${step.body}${moreLinkText(step.more)}`,
+        ),
+      },
+      ...(guide.comparison
+        ? [
+            {
+              title: guide.comparison.title,
+              body: guide.comparison.intro,
+              items: guide.comparison.rows.map(
+                (row) =>
+                  `${row.feature}: ${(guide.comparison?.columns ?? []).map((column, index) => `${column}: ${row.cells[index] ?? ''}`).join('; ')}`,
+              ),
+            },
+          ]
+        : []),
+      {
+        title: guide.diagram.query,
+        body: `${guide.diagram.answerTitle}. ${guide.diagram.answerBody}`,
+        items: guide.diagram.sources.map(
+          (source) => `${source.provider} · ${source.stamp}: ${source.signal}`,
+        ),
+      },
+      ...(guide.limitations.length > 0
+        ? [
+            {
+              title: 'Limitations',
+              body: 'These limitations remain visible when interpreting or sharing the answer.',
+              items: guide.limitations,
+            },
+          ]
+        : []),
+      ...guide.faqs.map((faq) => ({
+        title: faq.question,
+        body: `${faq.answer}${moreLinkText(faq.more)}`,
+      })),
+      {
+        title: guide.cta.title,
+        body: guide.cta.body,
       },
     ],
   },
@@ -130,11 +179,12 @@ const guidesDocument = {
   kind: 'guide-index',
   title: 'Guides',
   description:
-    'Practical guides and templates for daily updates, action items, project handovers, Slack summaries, engineering reports and incident reviews.',
+    'Catch up on work, recover a decision, hand over a project, or give your agent the context to continue.',
   indexability: 'index',
-  dates: { modified: GUIDE_REVIEW_DATE, reviewed: GUIDE_REVIEW_DATE },
+  dates: { modified: GUIDES_INDEX_REVIEW_DATE, reviewed: GUIDES_INDEX_REVIEW_DATE },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
+  socialCard: { label: 'Guides' },
   structuredData: [
     { type: 'collection-page' },
     {
@@ -149,7 +199,7 @@ const guidesDocument = {
     section: 'how-it-works',
     order: 1,
     summary:
-      'Browse guides and reusable templates for daily updates, action items, project handovers, Slack summaries, engineering reports and incident reviews.',
+      'Catch up on work, recover a decision, hand over a project, or give your agent the context to continue.',
     sections: [
       {
         title: 'Available guides',
@@ -167,13 +217,3 @@ export const EDITORIAL_PUBLIC_DOCUMENTS = definePublicDocuments('how-it-works', 
   guidesDocument,
   ...guideDocuments,
 ]);
-
-export function findEditorialPublicDocument(
-  route: typeof HOW_IT_WORKS_ROUTE | typeof GUIDES_ROUTE | GuideRoute,
-): PublicDocument {
-  const document = EDITORIAL_PUBLIC_DOCUMENTS.documents.find(
-    (candidate) => candidate.canonicalPath === route,
-  );
-  if (!document) throw new Error(`Editorial public document not found for route: ${route}`);
-  return document;
-}

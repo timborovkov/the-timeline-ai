@@ -1,8 +1,7 @@
+import type * as objects from '@timeline/shared/objects/types';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-
-import type * as objects from '@timeline/shared/objects/types';
 import type { ReactNode } from 'react';
 // Test environment: happy-dom
 
@@ -172,7 +171,7 @@ describe('ObjectCleanupSuggestions', () => {
               [survivorId]: [
                 {
                   id: 'fact-a',
-                  statement: 'Trade register extract belongs to AuditAI.',
+                  statement: 'Trade register extract belongs to CedarAI.',
                   confidence: 0.9,
                   rawEventId: 'event-a',
                   extractedAt: new Date('2026-06-01T10:00:00.000Z'),

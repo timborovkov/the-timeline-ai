@@ -1,6 +1,8 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
+
+import { fakeListMomentsForEvents } from '#src/test/timeline-moments.js';
 const fakes = vi.hoisted(() => ({
   withTeam: vi.fn(),
 }));
@@ -28,6 +30,20 @@ function chainResult(rows: unknown[]) {
   return { from: vi.fn(() => chain) };
 }
 
+const windowEvents = [
+  {
+    id: 'event-1',
+    teamId: 'team-1',
+    authorUserId: null,
+    source: 'slack' as const,
+    occurredAt: new Date('2026-06-14T10:00:00Z'),
+    createdAt: new Date('2026-06-14T10:00:00Z'),
+    sourceMetadata: { slack_channel_name: 'general' },
+    contentText: 'We decided to ship the pilot invite flow.',
+    contentAudioUrl: null,
+  },
+];
+
 function insertConflict() {
   return {
     values: vi.fn(() => ({
@@ -43,22 +59,11 @@ describe('generateDailyDigest conflict handling', () => {
     vi.clearAllMocks();
     fakes.withTeam.mockReturnValue({
       requireMembership: vi.fn().mockResolvedValue('member'),
+      savedViews: { evaluate: vi.fn().mockResolvedValue([]) },
       timeline: {
-        team: vi.fn().mockResolvedValue({ name: 'AuditAI' }),
-        listAllEventsInWindow: vi.fn().mockResolvedValue([
-          {
-            id: 'event-1',
-            teamId: 'team-1',
-            authorUserId: null,
-            source: 'slack',
-            occurredAt: new Date('2026-06-14T10:00:00Z'),
-            createdAt: new Date('2026-06-14T10:00:00Z'),
-            sourceMetadata: { slack_channel_name: 'general' },
-            contentText: 'We decided to ship the pilot invite flow.',
-            contentAudioUrl: null,
-          },
-        ]),
-        listMomentPresentations: vi.fn().mockResolvedValue({}),
+        team: vi.fn().mockResolvedValue({ name: 'CedarAI' }),
+        listAllEventsInWindow: vi.fn().mockResolvedValue(windowEvents),
+        listMomentsForEvents: vi.fn(fakeListMomentsForEvents(windowEvents)),
       },
       suggestions: {
         getApprovalItemCounts: vi.fn().mockResolvedValue({ failed: 0, pending: 2 }),
@@ -108,7 +113,7 @@ describe('generateDailyDigest conflict handling', () => {
       digestId: 'digest-1',
       skipped: false,
       payload: {
-        teamName: 'AuditAI',
+        teamName: 'CedarAI',
         summary: 'Pilot invite flow moved toward launch.',
         sections: [],
         eventCount: 1,
@@ -126,7 +131,7 @@ describe('generateDailyDigest conflict handling', () => {
     expect(generatedUpdate).toBeDefined();
     expect(generatedUpdate?.summary).toBe('Pilot invite flow moved toward launch.');
     expect(generatedUpdate?.payload).toMatchObject({
-      teamName: 'AuditAI',
+      teamName: 'CedarAI',
       eventCount: 1,
       momentCount: 1,
       sections: [],
@@ -223,10 +228,11 @@ describe('generateDailyDigest conflict handling', () => {
       });
     fakes.withTeam.mockReturnValue({
       requireMembership: vi.fn().mockResolvedValue('member'),
+      savedViews: { evaluate: vi.fn().mockResolvedValue([]) },
       timeline: {
-        team: vi.fn().mockResolvedValue({ name: 'AuditAI' }),
+        team: vi.fn().mockResolvedValue({ name: 'CedarAI' }),
         listAllEventsInWindow: vi.fn().mockResolvedValue([]),
-        listMomentPresentations: vi.fn().mockResolvedValue({}),
+        listMomentsForEvents: vi.fn(fakeListMomentsForEvents([])),
       },
       suggestions: {
         getApprovalItemCounts: vi.fn().mockResolvedValue({ failed: 0, pending: 3 }),
@@ -346,7 +352,7 @@ describe('generateDailyDigest conflict handling', () => {
               id: 'digest-1',
               status: 'generated',
               payload: {
-                teamName: 'AuditAI',
+                teamName: 'CedarAI',
                 summary: 'Existing digest.',
                 windowStart: '2026-06-13T12:00:00.000Z',
                 windowEnd: '2026-06-14T12:00:00.000Z',

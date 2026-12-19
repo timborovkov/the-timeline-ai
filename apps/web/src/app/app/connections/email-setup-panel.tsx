@@ -1,9 +1,11 @@
 'use client';
 
 import type { InboundEmailSettings } from '@/app/app/connections/connection-directory';
-
 import { CopyableTextField } from '@/components/copyable-text-field';
-import { InboundEmailPlaceholderNotice, InboundEmailWhitelistForm } from '@/components/team-forms';
+import {
+  InboundEmailPlaceholderNotice,
+  InboundEmailWhitelistForm,
+} from '@/components/team/team-forms';
 
 export function EmailSetupBody({
   isAdmin,

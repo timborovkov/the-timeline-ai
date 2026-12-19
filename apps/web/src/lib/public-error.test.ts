@@ -58,8 +58,8 @@ describe('public errors', () => {
     });
     expect(
       publicApiError(err, {
-        operation: 'add_custom_mcp_server',
-        fallbackCode: 'add_failed',
+        operation: 'request_document_upload',
+        fallbackCode: 'upload_failed',
       }),
     ).toEqual({ error: 'Document limit reached for this plan', status: 402 });
     expect(fakes.reportCaughtError).not.toHaveBeenCalled();
@@ -68,7 +68,11 @@ describe('public errors', () => {
   it('serializes sanitized API failures with status, reference, and route context', async () => {
     const response = publicApiErrorResponse(
       new Error('postgres://internal'),
-      { operation: 'call_tool', fallbackCode: 'call_failed', fallbackStatus: 502 },
+      {
+        operation: 'list_integration_resources',
+        fallbackCode: 'list_resources_failed',
+        fallbackStatus: 502,
+      },
       { ok: false },
     );
     const body = (await response.json()) as {
@@ -78,7 +82,7 @@ describe('public errors', () => {
     };
 
     expect(response.status).toBe(502);
-    expect(body).toMatchObject({ ok: false, error: 'call_failed' });
+    expect(body).toMatchObject({ ok: false, error: 'list_resources_failed' });
     expect(body.reference).toMatch(/^[0-9a-f]{8}$/);
     expect(JSON.stringify(body)).not.toContain('postgres');
   });

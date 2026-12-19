@@ -1,7 +1,6 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-
 import type { ReactNode } from 'react';
 const fakes = vi.hoisted(() => ({
   auth: vi.fn((): Promise<{ user: { id: string; name: string; email: string } } | null> =>
@@ -66,7 +65,11 @@ await vi.mock(
         unreadNotificationCount: fakes.unreadNotificationCount,
       },
       billing: {
-        getDashboard: () => Promise.resolve({ sidebar: null }),
+        getDashboard: () =>
+          Promise.resolve({
+            sidebar: null,
+            account: { planId: 'free', polarSubscriptionId: null },
+          }),
       },
       onboarding: {
         getFirstRun: fakes.getFirstRun,
@@ -99,6 +102,11 @@ await vi.mock(
   import.meta.resolve('@/lib/active-team'),
   () => ({ resolveActiveTeam: fakes.resolveActiveTeam }),
   () => import('@/lib/active-team'),
+);
+await vi.mock(
+  import.meta.resolve('@/lib/app-region'),
+  () => ({ readAppRegion: () => Promise.resolve({ locale: 'en-US', timezone: 'UTC' }) }),
+  () => import('@/lib/app-region'),
 );
 await vi.mock(
   import.meta.resolve('@/lib/auth'),
@@ -165,8 +173,8 @@ beforeEach(() => {
   fakes.resolveActiveTeam.mockResolvedValue({
     active: {
       teamId: 'team-1',
-      teamName: 'AuditAI',
-      teamSlug: 'audit-ai',
+      teamName: 'CedarAI',
+      teamSlug: 'cedar-ai',
       role: 'owner',
     },
     memberships: [],

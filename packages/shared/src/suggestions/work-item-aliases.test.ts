@@ -28,9 +28,9 @@ describe('uniqueWorkItemAliasesFromText', () => {
   it('stamps a unique Monday item id from a pulse URL', () => {
     expect(
       uniqueWorkItemAliasesFromText(
-        'board https://acme.monday.com/boards/1/pulses/1771812728 looks done',
+        'board https://acme.monday.com/boards/1/pulses/9000000202 looks done',
       ),
-    ).toEqual([{ alias: '1771812728', kind: 'monday' }]);
+    ).toEqual([{ alias: '9000000202', kind: 'monday' }]);
   });
 
   it('refuses a GitHub id mixed with a Linear key', () => {
@@ -69,4 +69,22 @@ describe('stampUniqueWorkItemAliasesOntoBundles', () => {
     expect(aliases).toContain('PR-acme/app-88');
     expect(bundle?.items[1]?.proposedPayload).not.toHaveProperty('aliases');
   });
+});
+
+it('attaches a source tracker to the named task across bundles without stamping the separate follow-up', () => {
+  const task = (title: string) => ({
+    title,
+    operation: 'create',
+    targetKind: 'task',
+    proposedPayload: { canonicalName: title },
+  });
+  const bundles = stampUniqueWorkItemAliasesOntoBundles({
+    text: 'Can you take ENG-77 after QA? Please follow up on the failed export.',
+    bundles: [
+      { items: [task('Take ENG-77 after QA')] },
+      { items: [task('Follow up on the failed export')] },
+    ],
+  });
+  expect(bundles[0]?.items[0]?.proposedPayload).toHaveProperty('aliases', ['ENG-77']);
+  expect(bundles[1]?.items[0]?.proposedPayload).not.toHaveProperty('aliases');
 });

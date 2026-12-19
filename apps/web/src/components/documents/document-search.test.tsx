@@ -1,7 +1,6 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-
 import type { ReactNode } from 'react';
 // Test environment: happy-dom
 
@@ -12,11 +11,11 @@ const fakes = vi.hoisted(() => ({
 }));
 
 await vi.mock(
-  import.meta.resolve('@/lib/use-paginated-queries'),
+  import.meta.resolve('@/hooks/use-paginated-queries'),
   () => ({
     useDocumentSearchQuery: fakes.useDocumentSearchQuery,
   }),
-  () => import('@/lib/use-paginated-queries'),
+  () => import('@/hooks/use-paginated-queries'),
 );
 await vi.mock(
   import.meta.resolve('@/components/collections/virtual-list'),
@@ -45,6 +44,7 @@ const { cleanup, fireEvent, render, screen, waitFor } = await import('@testing-l
 const { default: userEvent } = await import('@testing-library/user-event');
 const { createElement } = await import('react');
 
+const { ApiResponseError } = await import('@/lib/api-response');
 const { DocumentSearch } = await import('./document-search.js');
 
 function documentHit(overrides: Record<string, unknown> = {}) {
@@ -198,9 +198,10 @@ describe('DocumentSearch', () => {
     'announces a failed initial search for %s and retries the submitted query',
     async (errorCode, expectedMessage) => {
       const user = userEvent.setup();
+      const error = new ApiResponseError(503, errorCode, null, null, 'Request failed (503)');
       fakes.useDocumentSearchQuery.mockImplementation((query: string) => ({
         data: undefined,
-        error: query === 'Acme security' ? new Error(errorCode) : null,
+        error: query === 'Acme security' ? error : null,
         isError: query === 'Acme security',
         isFetching: false,
         hasNextPage: false,

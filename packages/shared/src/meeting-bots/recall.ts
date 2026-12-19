@@ -1,6 +1,6 @@
 import { getEnv } from '#src/env.js';
+import type { FetchRequest } from '#src/http/fetch.js';
 import { childLogger } from '#src/logger.js';
-
 import type {
   JoinMeetingInput,
   JoinMeetingResult,
@@ -33,7 +33,7 @@ interface RecallProviderOptions {
   /** Display name for the bot in the participant list. */
   botName?: string;
   /** Inject fetch for tests. */
-  fetcher?: (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>;
+  fetcher?: FetchRequest;
 }
 
 interface RecallBotResponse {
@@ -101,6 +101,8 @@ export async function listRecallBotsForCanary(
   const fetcher = opts.fetcher ?? fetch;
   const res = await fetcher(url, {
     method: 'GET',
+    signal: AbortSignal.timeout(30_000),
+    redirect: 'error',
     headers: {
       Authorization: `Token ${apiKey}`,
       accept: 'application/json',
@@ -139,6 +141,8 @@ export function createRecallProvider(opts: RecallProviderOptions = {}): MeetingB
   async function request(method: string, path: string, body?: unknown): Promise<unknown> {
     const init: RequestInit = {
       method,
+      signal: AbortSignal.timeout(30_000),
+      redirect: 'error',
       headers: {
         // Recall uses Token-prefixed Authorization, NOT Bearer.
         Authorization: `Token ${apiKey}`,
@@ -158,7 +162,7 @@ export function createRecallProvider(opts: RecallProviderOptions = {}): MeetingB
     }
     // 404 on leaveMeeting is tolerated by the caller; bubble status so the
     // wrapper can decide. Anything else non-2xx throws.
-    if (!res.ok && res.status !== 404) {
+    if (!res.ok) {
       // Do not attach the response body. Provider errors can echo the meeting
       // URL or request fields, and callers persist a content-free error code.
       const err = new Error(`Recall ${method} ${path} failed with HTTP ${String(res.status)}`);
@@ -199,13 +203,6 @@ export function createRecallProvider(opts: RecallProviderOptions = {}): MeetingB
             ? { in_call_recording_timeout: input.maxRecordingDurationSeconds }
             : {}),
         },
-        realtime_endpoints: [
-          {
-            type: 'webhook',
-            url: input.transcriptWebhookUrl,
-            events: ['transcript.data', 'transcript.partial_data'],
-          },
-        ],
         recording_config: {
           retention,
           transcript: { provider: { recallai_streaming: recallStreamingProvider } },
@@ -218,7 +215,7 @@ export function createRecallProvider(opts: RecallProviderOptions = {}): MeetingB
           ],
         },
       };
-      const data = (await request('POST', '/bot', body)) as RecallBotResponse;
+      const data = (await request('POST', '/bot/', body)) as RecallBotResponse;
       if (!data.id) throw new Error('Recall joinMeeting: missing id in response');
       log.info(
         { meetingId: input.meetingId, botId: data.id, platform: input.platform },
@@ -229,7 +226,7 @@ export function createRecallProvider(opts: RecallProviderOptions = {}): MeetingB
 
     async leaveMeeting(botId: string): Promise<void> {
       try {
-        await request('POST', `/bot/${encodeURIComponent(botId)}/leave_call`);
+        await request('POST', `/bot/${encodeURIComponent(botId)}/leave_call/`);
       } catch (err: unknown) {
         const status = (err as { status?: number }).status;
         // 404 means the bot has already left or never joined; treat as
@@ -244,7 +241,7 @@ export function createRecallProvider(opts: RecallProviderOptions = {}): MeetingB
         'GET',
         `/bot/${encodeURIComponent(botId)}/`,
       )) as RecallBotResponse;
-      const code = data.status?.code;
+      const code = data.status_changes?.at(-1)?.code ?? data.status?.code;
       const status = mapStatus(code);
       const startedAt = data.status_changes?.find(
         (c) => mapStatus(c.code) === 'active',

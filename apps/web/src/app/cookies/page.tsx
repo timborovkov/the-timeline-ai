@@ -1,19 +1,16 @@
-import Link from 'next/link';
-
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { LegalPage } from '@/components/legal-page';
 import { CookieSettingsButton } from '@/components/public-analytics';
 import { SupportMailto } from '@/components/support-email-provider';
 import { COOKIES_REVIEW_DATE } from '@/lib/legal-versions';
-import { publicMetadata } from '@/lib/public-metadata';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 
-export const metadata: Metadata = publicMetadata({
-  title: 'Cookies and similar technologies',
-  description:
-    'The cookies, browser storage, analytics, and related technologies used by The Timeline.',
-  path: '/cookies',
-});
+export const metadata: Metadata = metadataForPublicDocument(
+  PUBLIC_DOCUMENT_REGISTRY.require('/cookies'),
+);
 
 function CurrentBrowserStorage() {
   return (
@@ -49,6 +46,15 @@ function CurrentBrowserStorage() {
           </tr>
           <tr>
             <td>
+              <strong>timeline.github-login-link</strong>, an encrypted, HTTP-only cookie lasting 15
+              minutes. On HTTPS it uses the <strong>__Host-</strong> prefix.
+            </td>
+            <td>
+              Match a GitHub linking request to the signed-in Timeline account that started it.
+            </td>
+          </tr>
+          <tr>
+            <td>
               <strong>tl_last_login_method</strong>, a host-only, HTTP-only, SameSite=Lax cookie
               lasting up to 180 days after a successful sign-in. It is Secure in production.
             </td>
@@ -63,6 +69,17 @@ function CurrentBrowserStorage() {
               <strong>pending_invite</strong>, a signed HTTP-only cookie lasting 15 minutes.
             </td>
             <td>Preserve an invitation while a user completes an external sign-in flow.</td>
+          </tr>
+          <tr>
+            <td>
+              <strong>tl_pricing_plan_intent</strong>, a host-only, HTTP-only, SameSite=Lax cookie
+              lasting up to 7 days. It is Secure in production.
+            </td>
+            <td>
+              Remember when you choose Team on Pricing or sign-up so we can highlight it in Team
+              settings → Billing. The cookie stores the selected plan. Your workspace stays on Free
+              until Polar confirms a paid subscription.
+            </td>
           </tr>
           <tr>
             <td>
@@ -93,6 +110,21 @@ function CurrentBrowserStorage() {
               reads the local-storage preference only in that route area.
             </td>
             <td>Remember whether the signed-in workspace sidebar is expanded.</td>
+          </tr>
+          <tr>
+            <td>
+              <strong>timeline-display-locale-&lt;hash&gt;</strong> and{' '}
+              <strong>timeline-display-timezone-&lt;hash&gt;</strong> on <strong>/app</strong>, and{' '}
+              <strong>timeline-display-guest-locale-&lt;hash&gt;</strong> and{' '}
+              <strong>timeline-display-guest-timezone-&lt;hash&gt;</strong> on{' '}
+              <strong>/guest</strong>. These per-account preference cookies are host-only, HTTP-only
+              and SameSite=Lax, Secure in production, and last up to 365 days.
+            </td>
+            <td>
+              Remember the display locale and time zone you choose for this account in this browser.
+              The cookies remain in this browser after sign-out. Choosing Automatic for a preference
+              clears its saved values in both areas. You can also clear them in your browser.
+            </td>
           </tr>
           <tr>
             <td>

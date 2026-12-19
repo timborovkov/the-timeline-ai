@@ -1,5 +1,5 @@
 import {
-  closeEmailInboundQueue,
+  closeTimelineQueues,
   enqueueEmailInboundJob,
   getEmailInboundQueue,
 } from '@timeline/shared/queue';
@@ -21,6 +21,6 @@ try {
   } else await enqueueEmailInboundJob({ emailId });
   console.log(`Queued Resend email ${emailId}`);
 } finally {
-  await closeEmailInboundQueue();
+  await closeTimelineQueues();
   await closeAllRedisConnections();
 }

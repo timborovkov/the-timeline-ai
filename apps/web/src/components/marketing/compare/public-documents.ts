@@ -1,14 +1,12 @@
-import type { PublicDocument } from '@/lib/public-site';
-
 import {
   COMPARE_HUB,
   COMPARE_HUB_ROUTE,
   COMPARE_PAGES,
   type ComparePageContent,
 } from '@/components/marketing/compare/content';
-import { definePublicDocuments } from '@/lib/public-site/registry';
-
-const REVIEW_DATE = '2026-11-06' as const;
+import { moreLinkText } from '@/components/marketing/editorial-more';
+import { definePublicDocuments, validatePublicDate } from '@/lib/public-site/registry';
+import type { PublicDocument } from '@/lib/public-site/types';
 
 function uniqueCitations(sources: readonly ComparePageContent['facts'][number]['source'][]) {
   const seen = new Set<string>();
@@ -19,6 +17,14 @@ function uniqueCitations(sources: readonly ComparePageContent['facts'][number]['
   });
 }
 
+function reviewedClaimItems(page: ComparePageContent): string[] {
+  validatePublicDate(page.factsReviewedOn, 'claims reviewed date', page.route);
+  return page.facts.map(({ claim, reviewedOn }) => {
+    if (reviewedOn) validatePublicDate(reviewedOn, 'claim check date', page.route);
+    return `${claim} (Source checked ${reviewedOn ?? page.factsReviewedOn}.)`;
+  });
+}
+
 export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
   {
     canonicalPath: COMPARE_HUB_ROUTE,
@@ -26,9 +32,10 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
     title: COMPARE_HUB.seoTitle,
     description: COMPARE_HUB.seoDescription,
     indexability: 'index',
-    dates: { modified: REVIEW_DATE, reviewed: REVIEW_DATE },
+    dates: COMPARE_HUB.dates,
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.8 },
+    socialCard: { label: 'Compare' },
     structuredData: [
       { type: 'collection-page' },
       {
@@ -47,7 +54,7 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
       sections: [
         {
           title: 'What Compare means here',
-          body: "Head-to-head pages compare The Timeline with Day AI, Folk, Glean, Geekbot, Suda, MemoryCrow and Achiral, including for people searching those alternatives. Every competitor fact cites that company's own site. Works-with pages live under /integrations and are labelled for native sync, MCP lookup, or coming soon.",
+          body: 'Compare tools for shared context, meeting notes and team updates. Each comparison includes dated first-party references. Setup pages for implemented connections live under /integrations, with availability limits stated explicitly.',
         },
       ],
     },
@@ -58,9 +65,10 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
     title: page.seoTitle,
     description: page.seoDescription,
     indexability: 'index',
-    dates: { modified: REVIEW_DATE, reviewed: REVIEW_DATE },
+    dates: page.dates,
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'monthly', priority: 0.7 },
+    socialCard: { label: 'Compare' },
     structuredData: [
       { type: 'web-page' },
       {
@@ -79,33 +87,24 @@ export const COMPARE_PUBLIC_DOCUMENTS = definePublicDocuments('compare', [
       summary: page.seoDescription,
       sections: [
         {
-          title: `What ${page.name} publishes`,
-          body: page.facts.map((fact) => fact.claim).join(' '),
+          title: 'Compare the workflow',
+          body: page.summary,
+          items: page.dimensions.map(
+            (row) => `${row.label} — ${page.name}: ${row.competitor} The Timeline: ${row.timeline}`,
+          ),
+        },
+        {
+          title: 'Sources and review dates',
+          body: `Comparison last reviewed ${page.dates.reviewed}.`,
+          items: reviewedClaimItems(page),
           links: uniqueCitations(page.facts.map((fact) => fact.source)),
         },
-        { title: 'What The Timeline is', body: page.timelineSide },
-        { title: `When ${page.name} is the better pick`, body: page.whenCompetitorBetter },
+        {
+          title: 'When The Timeline fits',
+          body: `${page.timelineSide}${moreLinkText(page.more)}`,
+        },
+        { title: `When ${page.name} fits`, body: page.whenCompetitorBetter },
       ],
     },
   })),
 ]);
-
-export function findComparePublicDocument(page: ComparePageContent): PublicDocument {
-  const document = COMPARE_PUBLIC_DOCUMENTS.documents.find(
-    (candidate) => candidate.canonicalPath === page.route,
-  );
-  if (!document) {
-    throw new Error(`The public document registry is missing ${page.route}`);
-  }
-  return document;
-}
-
-export function findCompareHubDocument(): PublicDocument {
-  const document = COMPARE_PUBLIC_DOCUMENTS.documents.find(
-    (candidate) => candidate.canonicalPath === COMPARE_HUB_ROUTE,
-  );
-  if (!document) {
-    throw new Error('The public document registry is missing the compare hub');
-  }
-  return document;
-}

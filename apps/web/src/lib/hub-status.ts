@@ -1,22 +1,14 @@
-import {
-  documents,
-  documentVersions,
-  type integrations,
-  type meetingStatus,
-  type mcpServers,
-} from '@timeline/db';
+import { documents, documentVersions, type integrations, type meetingStatus } from '@timeline/db';
+import type * as jobRecovery from '@timeline/shared/job-recovery';
+import { TASK_OPEN_STATUSES_EXCLUDED } from '@timeline/shared/task-statuses';
 import { withTeam } from '@timeline/shared/team-scope';
 import { workspaceDueDateBoundaries } from '@timeline/shared/time';
 import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 
-import type * as jobRecovery from '@timeline/shared/job-recovery';
-
 import { db } from '@/lib/db';
-import { TASK_OPEN_STATUSES_EXCLUDED } from '@/lib/task-board-config';
 
 type TeamScope = ReturnType<typeof withTeam>;
 type IntegrationRow = typeof integrations.$inferSelect;
-type McpServerRow = typeof mcpServers.$inferSelect;
 type MeetingStatus = (typeof meetingStatus.enumValues)[number];
 type JobRecoveryItem = jobRecovery.JobRecoveryItem;
 
@@ -40,8 +32,6 @@ export interface SourcesStatusSummary {
   meetingMinutesUsed: number;
   nativeIntegrations: number;
   integrationErrors: number;
-  mcpServers: number;
-  mcpErrors: number;
 }
 
 interface NavAttentionSummary {
@@ -114,7 +104,7 @@ export type HomeOpenObjectCounts = Record<HomeOpenObjectType, number>;
 const HOME_OPEN_OBJECT_EXCLUDED_STATUSES: Record<HomeOpenObjectType, readonly string[]> = {
   task: TASK_OPEN_STATUSES_EXCLUDED,
   follow_up: TASK_OPEN_STATUSES_EXCLUDED,
-  project: ['shipped', 'cancelled', 'canceled', 'done'],
+  project: TASK_OPEN_STATUSES_EXCLUDED,
   deal: ['won', 'lost', 'cancelled', 'canceled'],
   person: ['archived'],
   company: ['archived'],
@@ -143,10 +133,6 @@ export async function getHomeOpenObjectCounts(scope: TeamScope): Promise<HomeOpe
 }
 
 function countIntegrationErrors(rows: IntegrationRow[]): number {
-  return rows.filter((row) => row.lastError).length;
-}
-
-function countMcpErrors(rows: McpServerRow[]): number {
   return rows.filter((row) => row.lastError).length;
 }
 
@@ -283,7 +269,6 @@ export async function getSourcesStatusSummary(
     recoverableJobs,
     meetingMinutesUsed,
     integrations,
-    mcpServerRows,
   ] = await Promise.all([
     scope.onboarding.getChecklistState(),
     scope.timeline.team(),
@@ -293,7 +278,6 @@ export async function getSourcesStatusSummary(
     includeRecoverableJobs ? listAdminRecoverableJobs(scope) : Promise.resolve([]),
     scope.meetings.getCurrentMonthMinutes(),
     scope.integrations.listIntegrations(),
-    scope.mcp.listServers(),
   ]);
 
   const telegramConnections =
@@ -314,7 +298,6 @@ export async function getSourcesStatusSummary(
     'processing',
   ]);
   const integrationErrors = countIntegrationErrors(integrations);
-  const mcpErrors = countMcpErrors(mcpServerRows);
   const inboundEmail = displayInboundEmail(team);
   const emailAttention =
     inboundEmail &&
@@ -323,13 +306,7 @@ export async function getSourcesStatusSummary(
       : 0;
 
   return {
-    attention: attentionCount(
-      documentAttention,
-      meetingsFailed,
-      integrationErrors,
-      mcpErrors,
-      emailAttention,
-    ),
+    attention: attentionCount(documentAttention, meetingsFailed, integrationErrors, emailAttention),
     inboundEmail,
     emailForwarded: onboarding.steps.some(
       (step) => step.step === 'email_forwarding' && step.completed,
@@ -344,8 +321,6 @@ export async function getSourcesStatusSummary(
     meetingMinutesUsed,
     nativeIntegrations: onboarding.connectionCounts.nativeIntegrations,
     integrationErrors,
-    mcpServers: mcpServerRows.length,
-    mcpErrors,
   };
 }
 

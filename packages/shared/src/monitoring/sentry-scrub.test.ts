@@ -47,6 +47,30 @@ describe('Sentry scrubber', () => {
     );
   });
 
+  it('redacts guest invite credentials from request URLs and diagnostic text', () => {
+    const url = 'https://app.timeline.test/guest/host-workspace/invite/synthetic-token?next=/app';
+    const sanitized = 'https://app.timeline.test/guest/host-workspace/invite/[redacted]';
+    const event = scrubSentryRequestEvent({ request: { url }, message: `Invite failed at ${url}` });
+    expect(event.request.url).toBe(sanitized);
+    expect(event.message).toBe(`Invite failed at ${sanitized}`);
+  });
+
+  it('redacts calendar and webhook credentials from request and diagnostic fields', () => {
+    const url = 'https://app.timeline.test/api/calendar/feed/calendar-test.ics?key=query-test';
+    const message = 'Callback failed at /api/webhooks/ingest/ingest-test?token=query-test';
+    const event = scrubSentryRequestEvent({
+      request: { url, query_string: 'key=query-test' },
+      transaction: `GET ${url}`,
+      message,
+      exception: { values: [{ value: message }] },
+    });
+    expect(event.request.url).toBe('https://app.timeline.test/api/calendar/feed/[redacted]');
+    expect(event.transaction).toBe('GET https://app.timeline.test/api/calendar/feed/[redacted]');
+    expect(event.message).toBe('Callback failed at /api/webhooks/ingest/[redacted]');
+    expect(event.exception.values[0]?.value).toBe(event.message);
+    expect(event.request.query_string).toBeUndefined();
+  });
+
   it('redacts Telegram bot tokens embedded in Bot API URLs', () => {
     expect(
       redactTelegramBotTokenInUrl(

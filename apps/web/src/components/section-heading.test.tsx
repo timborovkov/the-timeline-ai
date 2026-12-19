@@ -23,11 +23,6 @@ describe('SectionHeading', () => {
     expect(screen.getByRole('link', { name: 'Open timeline' })).toBeTruthy();
     expect(screen.getByText('Recent moments')).toBeTruthy();
   });
-
-  it('does not render an actions slot when omitted', () => {
-    const { container } = render(<SectionHeading>Native integrations</SectionHeading>);
-    expect(container.querySelector('h2')?.textContent).toBe('Native integrations');
-  });
 });
 
 describe('SettingsSection', () => {

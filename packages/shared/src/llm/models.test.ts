@@ -6,12 +6,21 @@ import {
   TIMELINE_AI_PRIVACY_POLICY_VERSION,
   TIMELINE_MODELS,
   timelineModelEntries,
-  uniqueTimelineModelsByPrivacyMode,
 } from '#src/llm/models.js';
+import type { ModelPrivacyMode, TimelineModelConfig } from '#src/llm/models.js';
+
+function uniqueModelsByPrivacyMode(privacyMode: ModelPrivacyMode): TimelineModelConfig[] {
+  const models = new Map<string, TimelineModelConfig>();
+  for (const [, model] of timelineModelEntries()) {
+    if (model.privacyMode === privacyMode) models.set(model.id, model);
+  }
+  return [...models.values()];
+}
+
 describe('TIMELINE_MODELS', () => {
   it('matches OpenRouter metadata for OSS chat-capable roles', () => {
     expect(TIMELINE_MODELS.extraction).toMatchObject({
-      id: 'deepseek/deepseek-v4.1-flash-1017',
+      id: 'deepseek/deepseek-v4.1-flash',
       provider: 'openrouter',
       privacyMode: 'zdr_required',
       contextWindowTokens: 1_048_576,
@@ -32,14 +41,14 @@ describe('TIMELINE_MODELS', () => {
       capabilities: ['chat', 'structured', 'tools'],
     });
     expect(TIMELINE_MODELS.summarization).toMatchObject({
-      id: 'deepseek/deepseek-v4.1-flash-1017',
+      id: 'deepseek/deepseek-v4.1-flash',
       provider: 'openrouter',
       privacyMode: 'zdr_required',
       contextWindowTokens: 1_048_576,
       capabilities: ['chat', 'structured', 'tools'],
     });
     expect(TIMELINE_MODELS.taskCategorization).toMatchObject({
-      id: 'deepseek/deepseek-v4.1-flash-1017',
+      id: 'qwen/qwen4-35b-a3b',
       provider: 'openrouter',
       privacyMode: 'zdr_required',
       contextWindowTokens: 1_048_576,
@@ -67,36 +76,24 @@ describe('TIMELINE_MODELS', () => {
       capabilities: ['embedding'],
     });
     expect(TIMELINE_MODELS.transcription).toMatchObject({
-      id: 'openai/gpt-4o-transcribe',
+      id: 'nvidia/nemotron-3.5-transcribe',
       provider: 'openrouter',
-      privacyMode: 'retained_no_training_exception',
-      retainedNoTrainingDisclosure: {
-        openRouter: {
-          href: 'https://openrouter.ai/providers',
-          statement: 'lists OpenAI as not training on prompts but retaining them',
-        },
-        upstream: {
-          href: 'https://platform.openai.com/docs/models/default-usage-policies-by-endpoint',
-          statement:
-            'document default API abuse-monitoring retention of inputs and outputs for up to 30 days',
-        },
-      },
+      privacyMode: 'zdr_required',
       capabilities: ['transcription'],
     });
   });
 
   it('classifies every code-owned role under the current privacy policy', () => {
-    expect(TIMELINE_AI_PRIVACY_POLICY_VERSION).toBe('2026-08-21.1');
+    expect(TIMELINE_AI_PRIVACY_POLICY_VERSION).toBe('2026-12-18');
     expect(timelineModelEntries()).toHaveLength(Object.keys(TIMELINE_MODELS).length);
-    expect(uniqueTimelineModelsByPrivacyMode('retained_no_training_exception')).toEqual([
-      TIMELINE_MODELS.transcription,
-    ]);
-    expect(uniqueTimelineModelsByPrivacyMode('zdr_required').map((model) => model.id)).toEqual(
+    expect(uniqueModelsByPrivacyMode('retained_no_training_exception')).toEqual([]);
+    expect(uniqueModelsByPrivacyMode('zdr_required').map((model) => model.id)).toEqual(
       expect.arrayContaining([
         TIMELINE_MODELS.agent.id,
         TIMELINE_MODELS.structuredFallback.id,
         TIMELINE_MODELS.vision.id,
         TIMELINE_MODELS.embedding.id,
+        TIMELINE_MODELS.transcription.id,
       ]),
     );
     for (const [, model] of timelineModelEntries()) {

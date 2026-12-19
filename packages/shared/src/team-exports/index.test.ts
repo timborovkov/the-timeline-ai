@@ -124,6 +124,8 @@ async function seed(pg: PGlite): Promise<void> {
       '${TEAM_ID}', '${OWNER_ID}', 'github', 'GitHub', 'installation-1',
       decode('aaaa', 'hex'), decode('bbbbbbbbbbbbbbbbbbbbbbbb', 'hex'), decode('cccccccccccccccccccccccccccccccc', 'hex')
     );
+    INSERT INTO integrations (team_id, provider, display_name)
+    VALUES ('${TEAM_ID}', 'mcp', 'Retired integration');
     INSERT INTO mcp_servers (
       team_id, added_by_user_id, name, url, auth_type,
       auth_config_ciphertext, auth_config_iv, auth_config_tag
@@ -224,10 +226,13 @@ describe('team export archive', () => {
     expect(result.signedFileCount).toBe(3);
 
     const integrations = parseJsonl(await zipText(zip, 'integrations.jsonl'));
+    expect(integrations.some((row) => row.kind === 'mcp_server' || row.provider === 'mcp')).toBe(
+      false,
+    );
     const serializedIntegrations = JSON.stringify(integrations);
     expect(serializedIntegrations).not.toContain('authSecretCiphertext');
     expect(serializedIntegrations).not.toContain('authConfigCiphertext');
-    expect(integrations.filter((row) => row.secrets_omitted === true)).toHaveLength(2);
+    expect(integrations.filter((row) => row.secrets_omitted === true)).toHaveLength(1);
 
     const manifest = JSON.parse(await zipText(zip, 'manifest.json')) as {
       omissions: Record<string, number>;
@@ -240,6 +245,6 @@ describe('team export archive', () => {
     expect(manifest.omissions.meetings).toBe(1);
     expect(manifest.omissions.calendar_events).toBe(1);
     expect(manifest.omissions.files).toBe(3);
-    expect(manifest.omissions.integration_secrets).toBe(2);
+    expect(manifest.omissions.integration_secrets).toBe(1);
   });
 });
