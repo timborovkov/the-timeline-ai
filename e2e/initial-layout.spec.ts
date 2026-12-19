@@ -13,10 +13,14 @@ async function geometry(page: Page, selector: string) {
   );
 }
 
-function expectStable(before: Awaited<ReturnType<typeof geometry>>, after: typeof before) {
+function expectStable(
+  before: Awaited<ReturnType<typeof geometry>>,
+  after: typeof before,
+  keys: readonly ('x' | 'y' | 'width' | 'height')[] = ['x', 'y', 'width', 'height'],
+) {
   expect(after).toHaveLength(before.length);
   for (let i = 0; i < before.length; i++) {
-    for (const key of ['x', 'y', 'width', 'height'] as const) {
+    for (const key of keys) {
       expect(Math.abs(after[i]![key] - before[i]![key]), `element ${i}: ${key}`).toBeLessThan(1);
     }
   }
@@ -85,6 +89,19 @@ for (const path of ['/', '/pricing', '/app', '/app/timeline']) {
       : await browser.newContext();
     const page = await context.newPage();
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => {
+      const shifts = { value: 0 };
+      Object.assign(window, { fontSwapShifts: shifts });
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          shifts.value += (entry as PerformanceEntry & { value: number }).value;
+        }
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
+    const layoutShift = () =>
+      page.evaluate(
+        () => (window as unknown as { fontSwapShifts: { value: number } }).fontSwapShifts.value,
+      );
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -107,13 +124,36 @@ for (const path of ['/', '/pricing', '/app', '/app/timeline']) {
     );
     // Let font-display: swap paint the metric-adjusted fallback after first paint.
     await page.waitForTimeout(300);
-    const selector =
-      'h1, [data-public-header], main figure, aside[aria-label="Application sidebar"], main';
-    const before = await geometry(page, selector);
-    release();
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(100);
-    expectStable(before, await geometry(page, selector));
+    if (path.startsWith('/app')) {
+      const selector =
+        'h1, [data-public-header], main figure, aside[aria-label="Application sidebar"], main';
+      const before = await geometry(page, selector);
+      release();
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForTimeout(100);
+      expectStable(before, await geometry(page, selector));
+    } else {
+      // Fallback faces match the public fonts' metrics but not every glyph, so a
+      // line far down a long page can still rewrap. Visitors see the first
+      // screen, so that is what must not move. A shrink-to-fit text box's own
+      // width follows its glyphs; its position and line count must hold.
+      const firstScreen = await page.evaluate(() => {
+        const selector = 'h1, [data-public-header], main figure, main h2, main p';
+        const marked = [...document.querySelectorAll(selector)].filter(
+          (element) => element.getBoundingClientRect().top < window.innerHeight,
+        );
+        for (const element of marked) element.setAttribute('data-first-screen', '');
+        return marked.length;
+      });
+      expect(firstScreen).toBeGreaterThan(0);
+      const before = await geometry(page, '[data-first-screen]');
+      const shiftBefore = await layoutShift();
+      release();
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForTimeout(100);
+      expectStable(before, await geometry(page, '[data-first-screen]'), ['x', 'y', 'height']);
+      expect(await layoutShift()).toBeCloseTo(shiftBefore, 3);
+    }
     await context.close();
   });
 }

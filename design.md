@@ -144,7 +144,14 @@ declared with `font-display: swap` so the real face can apply on first paint.
 `next/font/local` still supplies metric-adjusted fallbacks. Do not use
 `display: optional`, which can leave a visit on the system fallback.
 
-- **Switzer:** display, interface, body, forms, and prose.
+Public pages set headings in Bricolage Grotesque and text in Inter, preloaded
+from the public canvas. Their fallbacks are hand-tuned per weight in
+`public-site.module.css`, with a separate scale for page titles because
+Bricolage narrows at display sizes. Size public measures in `em`, not `ch`: `ch`
+follows whichever face is showing. The first screen must not move when the
+faces arrive; a line further down can still rewrap.
+
+- **Switzer:** display, interface, body, forms, and prose in the signed-in app.
 - **Commit Mono:** timestamps, citations, counts, shortcuts, code, filenames,
   and public external keys.
 
