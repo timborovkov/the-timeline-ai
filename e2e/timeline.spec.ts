@@ -251,7 +251,10 @@ async function seedReadyTeamExport(input: {
   `;
 }
 
-async function processCapturedSuggestion(text: string): Promise<string> {
+async function processCapturedSuggestion(
+  text: string,
+  taskPayload: Record<string, unknown> = {},
+): Promise<string> {
   const db = getDb();
   const sql = getDbClient();
   const deadline = Date.now() + 10_000;
@@ -294,6 +297,7 @@ async function processCapturedSuggestion(text: string): Promise<string> {
                     title: taskTitle,
                     proposedPayload: {
                       canonicalName: taskTitle,
+                      ...taskPayload,
                     },
                   },
                 ],
@@ -2390,6 +2394,7 @@ test.describe.serial('chat answers from accepted durable task calendar and objec
   const objectName = `E2E durable object ${stamp}`;
   const sourceText = `The ${objectName} workspace object is now in review`;
   const question = `What durable task, calendar, and object state exists for ${stamp}?`;
+  const dueAt = new Date(stamp + 7 * 24 * 60 * 60 * 1000);
 
   test.beforeAll(async ({ browser }) => {
     ownerPage = await newSignedInPage(browser, 'owner');
@@ -2406,7 +2411,8 @@ test.describe.serial('chat answers from accepted durable task calendar and objec
     await waitForPost(ownerPage, '/app', () =>
       capture.getByRole('button', { name: 'Post' }).click(),
     );
-    await processCapturedSuggestion(commitment);
+    // The due date gives this spec its own calendar mirror to cite.
+    await processCapturedSuggestion(commitment, { dueAt: dueAt.toISOString() });
     await ownerPage.goto('/app/approvals');
     await waitForPost(ownerPage, '/app/approvals', () =>
       acceptApprovalReview(ownerPage, expectedTask),
@@ -2414,6 +2420,7 @@ test.describe.serial('chat answers from accepted durable task calendar and objec
     await expect(
       ownerPage.getByRole('button', { name: `Preview ${expectedTask}`, exact: true }),
     ).toHaveCount(0);
+    await expectTaskCreated(expectedTask);
   });
   test('owner accepts the captured object-state proposal', async () => {
     await ownerPage.goto('/app/objects/new');
