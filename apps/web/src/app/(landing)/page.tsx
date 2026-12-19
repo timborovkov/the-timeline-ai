@@ -33,7 +33,6 @@ import { CitedAnswer } from '@/components/marketing/home/cited-answer';
 import { HomeMotion } from '@/components/marketing/home/home-motion';
 import { HOME_PROOF_SHOTS } from '@/components/marketing/home/proof';
 import { RolloutHistory } from '@/components/marketing/home/rollout-history';
-import { RolloutReplay } from '@/components/marketing/home/rollout-replay';
 import { TimelineFlowDiagram } from '@/components/marketing/home/timeline-flow-diagram';
 import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
 import { CONNECTORS } from '@/components/marketing/integrations/connector-content';
@@ -46,7 +45,6 @@ import {
 } from '@/components/marketing/kit/explainers';
 import kit from '@/components/marketing/kit/kit.module.css';
 import { MarketingProductScreenshot } from '@/components/marketing/product-screenshot';
-import { PUBLIC_DEMO_STORY, rolloutSourceId } from '@/components/marketing/public-demo-story';
 import { StructuredDataScript } from '@/components/marketing/structured-data-script';
 import { TRUST_FLOW_CHIPS, TRUST_FLOW_STEPS } from '@/components/marketing/trust-flow-content';
 import { USE_CASE_ROLES } from '@/components/marketing/use-cases/content';
@@ -106,8 +104,6 @@ export const metadata: Metadata = {
     'project status AI',
   ],
 };
-
-const LOGIN_EVENTS = PUBLIC_DEMO_STORY.landing.events;
 
 export default function LandingPage() {
   preloadPublicFonts();
@@ -394,43 +390,9 @@ function ExampleScene() {
         />
         <RolloutHistory />
       </div>
-      <RolloutReplay>
-        <div className={styles.timelineStage} data-home-panel-motion>
-          <div className={styles.timelineHeader}>
-            <span>Pilot · Illustrative example</span>
-            <span>{LOGIN_EVENTS.length} sources</span>
-          </div>
-          <ol className={styles.timelineList}>
-            {LOGIN_EVENTS.map((event, index) => (
-              <li
-                key={event.id}
-                id={rolloutSourceId(event.id)}
-                data-rollout-event={index}
-                tabIndex={-1}
-              >
-                <time dateTime={event.dateTime}>
-                  <span>{event.day.slice(0, 3)}</span>
-                  {event.time}
-                </time>
-                <div className={styles.timelineNode} aria-hidden="true">
-                  <span />
-                </div>
-                <article>
-                  <div>
-                    <span className={styles.sourceId}>[{event.id}]</span>
-                    <span className={styles.sourceName}>{event.source}</span>
-                  </div>
-                  <h3>{event.title}</h3>
-                  <p>{event.detail}</p>
-                </article>
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div id="answer" className={styles.exampleAnswer}>
-          <CitedAnswer />
-        </div>
-      </RolloutReplay>
+      <div id="answer" className={styles.exampleAnswer}>
+        <CitedAnswer />
+      </div>
     </section>
   );
 }
