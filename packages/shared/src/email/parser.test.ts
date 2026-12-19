@@ -116,7 +116,7 @@ describe('stripQuotedReply', () => {
     const text = [
       'Sounds good — let me get back to you Thursday.',
       '',
-      'On Tue, May 19, 2026 at 11:14, John <john@apple.com> wrote:',
+      'On Tue, May 19, 2026 at 11:14, Jordan <jordan@vendor.example> wrote:',
       '> Hey Tim,',
       '> Wanted to chat about licensing.',
     ].join('\n');
@@ -145,10 +145,10 @@ describe('stripQuotedReply', () => {
 
 describe('parseForwardedFrom', () => {
   const gmail = [
-    "Here's the thread on the Apple licensing call.",
+    "Here's the thread on the vendor licensing call.",
     '',
     '---------- Forwarded message ---------',
-    'from: John Ternus <john.ternus@apple.com>',
+    'from: Jordan Reyes <jordan.reyes@vendor.example>',
     'Date: Tue, May 19, 2026 at 11:14',
     'subject: Re: SaaS licensing Q2',
     'to: Tim <tim@team.example>',
@@ -158,8 +158,8 @@ describe('parseForwardedFrom', () => {
 
   it('parses the Gmail forwarded-header variant', () => {
     expect(parseForwardedFrom({ subject: 'Fwd: SaaS licensing Q2', textBody: gmail })).toEqual({
-      email: 'john.ternus@apple.com',
-      name: 'John Ternus',
+      email: 'jordan.reyes@vendor.example',
+      name: 'Jordan Reyes',
     });
   });
 

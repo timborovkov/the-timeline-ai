@@ -22,6 +22,31 @@ env:
   NODE_OPTIONS: --max-old-space-size=6144
 
 jobs:
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.21.2
+      GITLEAKS_SHA256: 5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+
+      # Scans every commit; known synthetic fixtures are pinned in .gitleaksignore.
+      - name: Scan history
+        run: |
+          "$RUNNER_TEMP/gitleaks" git . --redact --no-banner --exit-code 1
+
   format:
     name: Format
     runs-on: ubuntu-latest
@@ -130,7 +155,7 @@ jobs:
   # Required status check name for branch protection. Gates on the parallel jobs.
   ci:
     name: Static checks
-    needs: [format, typecheck, lint, smoke]
+    needs: [secrets, format, typecheck, lint, smoke]
     runs-on: ubuntu-latest
     if: always()
     steps:
@@ -138,6 +163,7 @@ jobs:
         run: |
           set -euo pipefail
           for result in \
+            '${{ needs.secrets.result }}' \
             '${{ needs.format.result }}' \
             '${{ needs.typecheck.result }}' \
             '${{ needs.lint.result }}' \

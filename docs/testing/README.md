@@ -38,7 +38,7 @@ repo-wide validation; do not routinely duplicate it locally.
   unrelated failures separately with evidence; do not automatically expand the
   task into repository-wide repairs. Required failures still block merging.
 - GitHub's required `Static checks` job is a gate over parallel CI jobs that
-  still cover `bun fmt --check`, `bun check`, `bun lint`, Knip, React Doctor,
+  still cover a gitleaks scan of every commit, `bun fmt --check`, `bun check`, `bun lint`, Knip, React Doctor,
   runtime smoke, E2E environment contracts, and dist imports. Local
   `bun run validate` keeps the same sequential format → typecheck → lint →
   knip composition for developers; CI splits those steps across jobs and
