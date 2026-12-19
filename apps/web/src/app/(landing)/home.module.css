@@ -160,7 +160,7 @@
 }
 
 .heroTitle {
-  max-width: 11.31em; /* 19ch of Bricolage */
+  max-width: 19ch;
   margin: 0;
   font-size: clamp(2.4rem, 1.5rem + 2.6vw, 3.5rem);
   /* Slightly open tracking keeps letters from touching at display size. */
@@ -175,7 +175,7 @@
 }
 
 .heroIntro {
-  max-width: 30.05em; /* 49ch of Inter */
+  max-width: 49ch;
   margin: 1rem 0 0;
   color: var(--home-paper);
   font-size: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
@@ -460,7 +460,7 @@
 }
 
 .flowExplainerHeader h2 {
-  max-width: 17.26em; /* 29ch of Bricolage */
+  max-width: 29ch;
   font-size: clamp(1.55rem, 2.4cqi, 2.3rem);
   font-weight: 600;
   line-height: 1.02;
@@ -1031,7 +1031,7 @@
 }
 
 .sceneHeading h2 {
-  max-width: 16.66em; /* 28ch of Bricolage */
+  max-width: 28ch;
   margin: 0;
   font-size: clamp(1.875rem, 3vw, 3rem);
   font-weight: var(--public-h2-weight);
@@ -1057,7 +1057,7 @@
 
 .agentIntro h2,
 .agentIntro h3 {
-  max-width: 10.71em; /* 18ch of Bricolage */
+  max-width: 18ch;
   margin: 0;
   font-size: clamp(1.875rem, 3vw, 3rem);
   font-weight: var(--public-h2-weight);
@@ -1067,7 +1067,7 @@
 }
 
 .agentIntro p {
-  max-width: 27.6em; /* 45ch of Inter */
+  max-width: 45ch;
   margin: 0.75rem 0 0;
   color: var(--home-muted);
   line-height: 1.6;
@@ -1153,7 +1153,7 @@
 }
 
 .agentReply p {
-  max-width: 33.73em; /* 55ch of Inter */
+  max-width: 55ch;
   margin: 0.5rem 0 0;
   font-size: clamp(1.0625rem, 1.45vw, 1.25rem);
   line-height: 1.4;
@@ -1275,7 +1275,7 @@
 .proofBody {
   display: grid;
   gap: 0.75rem;
-  max-width: 28.21em; /* 46ch of Inter */
+  max-width: 46ch;
   margin-top: 0.9rem;
   color: var(--home-muted);
   font-size: clamp(1rem, 0.95rem + 0.25vw, 1.125rem);
@@ -1335,7 +1335,7 @@
 }
 
 .threadHeading {
-  max-width: 17.85em; /* 30ch of Bricolage */
+  max-width: 30ch;
   font-size: clamp(1.75rem, 3vw, 3rem);
   font-weight: 500;
   letter-spacing: -0.02em;
@@ -1606,7 +1606,7 @@
 }
 
 .answerBody h3 {
-  max-width: 11.91em; /* 20ch of Bricolage */
+  max-width: 20ch;
   margin-top: 0.8rem;
   font-size: clamp(1.8rem, 3.1vw, 3.4rem);
   font-weight: 600;
@@ -1918,7 +1918,7 @@
 }
 
 .connectorPanel > header h3 {
-  max-width: 10.71em; /* 18ch of Bricolage */
+  max-width: 18ch;
   font-size: clamp(2rem, 3vw, 3.25rem);
   font-weight: 600;
   line-height: 1.08;
@@ -2127,7 +2127,7 @@
   background: var(--home-panel);
 }
 .ctaInner h2 {
-  max-width: 14.88em; /* 25ch of Bricolage */
+  max-width: 25ch;
   margin-block: 0.75rem;
   font-size: clamp(2rem, 3.2vw, 3rem);
   line-height: 1.12;
@@ -2270,7 +2270,7 @@
 }
 
 .recoveryTitle {
-  max-width: 4.76em; /* 8ch of Bricolage */
+  max-width: 8ch;
   margin-block: 1.5rem 2rem;
   font-size: clamp(3.8rem, 7.5vw, 7.5rem);
   font-weight: 600;

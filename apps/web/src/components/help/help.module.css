@@ -129,7 +129,7 @@
 
 /* Help titles sit in a narrower column than a marketing hero. */
 .title.title {
-  max-width: 11.91em; /* 20ch of Bricolage */
+  max-width: 20ch;
   font-size: clamp(2.1rem, 1.5rem + 2.2vw, 3.25rem);
   line-height: 1.05;
 }
@@ -200,7 +200,7 @@
 }
 
 .searchHint {
-  max-width: 33.12em; /* 54ch of Inter */
+  max-width: 54ch;
   margin: 0.75rem 0 0;
   color: var(--fg-muted);
   font-size: 0.875rem;
@@ -228,7 +228,7 @@
 }
 
 .groupIntro {
-  max-width: 35.57em; /* 58ch of Inter */
+  max-width: 58ch;
   margin: 0;
   color: var(--fg-muted);
   font-size: 0.9375rem;
@@ -310,7 +310,7 @@
 
 .rowBody {
   display: block;
-  max-width: 38.02em; /* 62ch of Inter */
+  max-width: 62ch;
   margin-top: 0.2rem;
   color: var(--fg-muted);
   font-size: 0.875rem;
@@ -400,7 +400,7 @@
 }
 
 .articleLede {
-  max-width: 41.7em; /* 68ch of Inter */
+  max-width: 68ch;
   margin: 1rem 0 0;
   color: var(--fg-muted);
   font-size: 1.125rem;
@@ -482,7 +482,7 @@
 .sectionCopy {
   display: grid;
   min-width: 0;
-  max-width: 41.7em; /* 68ch of Inter */
+  max-width: 68ch;
   gap: 1rem;
 }
 

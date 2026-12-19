@@ -62,8 +62,12 @@
   content: '';
 }
 
+/* The title measures 17ch (20ch solo) of the loaded Bricolage. ch follows the
+   face on screen, so while the fallback shows it shrank and the title gained a
+   line. Bricolage's ch-per-em changes with optical size, so each measure is the
+   line through its loaded-font width at the two ends of the font-size clamp. */
 .heroTitle {
-  max-width: 10.12em; /* 17ch of Bricolage */
+  max-width: calc(9.971em + 35.21px);
   margin: 0;
   font-size: clamp(2.35rem, 1.55rem + 3.1vw, 4.25rem);
   font-weight: var(--public-h1-weight);
@@ -73,11 +77,11 @@
 }
 
 .heroSolo .heroTitle {
-  max-width: 11.91em; /* 20ch of Bricolage */
+  max-width: calc(11.731em + 41.42px);
 }
 
 .heroLede {
-  max-width: 33.12em; /* 54ch of Inter */
+  max-width: 54ch;
   margin: 1.25rem 0 0;
   color: var(--fg-muted);
   font-size: clamp(1.0625rem, 1rem + 0.3vw, 1.25rem);
@@ -86,7 +90,7 @@
 }
 
 .heroNote {
-  max-width: 33.12em; /* 54ch of Inter */
+  max-width: 54ch;
   margin: 0.9rem 0 0;
   color: var(--fg-muted);
   font-size: 0.9375rem;
@@ -201,7 +205,7 @@
 }
 
 .sectionTitle {
-  max-width: 14.28em; /* 24ch of Bricolage */
+  max-width: 24ch;
   margin: 0;
   font-size: clamp(1.875rem, 1.3rem + 2.1vw, 3rem);
   font-weight: var(--public-h2-weight);
@@ -211,7 +215,7 @@
 }
 
 .sectionLede {
-  max-width: 35.57em; /* 58ch of Inter */
+  max-width: 58ch;
   margin: 0.9rem 0 0;
   color: var(--fg-muted);
   font-size: 1.0625rem;
@@ -379,7 +383,7 @@ a.card:hover .cardMore svg {
 }
 
 .ctaTitle {
-  max-width: 13.09em; /* 22ch of Bricolage */
+  max-width: 22ch;
   margin: 0;
   font-size: clamp(1.75rem, 1.2rem + 2vw, 2.75rem);
   font-weight: var(--public-h2-weight);
@@ -389,7 +393,7 @@ a.card:hover .cardMore svg {
 }
 
 .ctaBody {
-  max-width: 31.89em; /* 52ch of Inter */
+  max-width: 52ch;
   margin: 0.9rem 0 0;
   color: var(--fg-muted);
   font-size: 1.0625rem;

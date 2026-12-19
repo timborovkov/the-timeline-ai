@@ -13,16 +13,29 @@ async function geometry(page: Page, selector: string) {
   );
 }
 
-function expectStable(
-  before: Awaited<ReturnType<typeof geometry>>,
-  after: typeof before,
-  keys: readonly ('x' | 'y' | 'width' | 'height')[] = ['x', 'y', 'width', 'height'],
-) {
+function expectStable(before: Awaited<ReturnType<typeof geometry>>, after: typeof before) {
   expect(after).toHaveLength(before.length);
   for (let i = 0; i < before.length; i++) {
-    for (const key of keys) {
+    for (const key of ['x', 'y', 'width', 'height'] as const) {
       expect(Math.abs(after[i]![key] - before[i]![key]), `element ${i}: ${key}`).toBeLessThan(1);
     }
+  }
+}
+
+// A text box's width follows its glyphs, so it may only grow or shrink from its
+// free edge: its top, height and the edge its alignment anchors must hold.
+function expectTextStable(before: Awaited<ReturnType<typeof geometry>>, after: typeof before) {
+  expect(after).toHaveLength(before.length);
+  for (let i = 0; i < before.length; i++) {
+    const was = before[i]!;
+    const now = after[i]!;
+    expect(Math.abs(now.y - was.y), `element ${i}: y`).toBeLessThan(1);
+    expect(Math.abs(now.height - was.height), `element ${i}: height`).toBeLessThan(1);
+    const edge = Math.min(
+      Math.abs(now.x - was.x),
+      Math.abs(now.x + now.width - (was.x + was.width)),
+    );
+    expect(edge, `element ${i}: anchored edge`).toBeLessThan(1);
   }
 }
 
@@ -135,8 +148,7 @@ for (const path of ['/', '/pricing', '/app', '/app/timeline']) {
     } else {
       // Fallback faces match the public fonts' metrics but not every glyph, so a
       // line far down a long page can still rewrap. Visitors see the first
-      // screen, so that is what must not move. A shrink-to-fit text box's own
-      // width follows its glyphs; its position and line count must hold.
+      // screen, so that is what must not move.
       const firstScreen = await page.evaluate(() => {
         const selector = 'h1, [data-public-header], main figure, main h2, main p';
         const marked = [...document.querySelectorAll(selector)].filter(
@@ -151,7 +163,7 @@ for (const path of ['/', '/pricing', '/app', '/app/timeline']) {
       release();
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(100);
-      expectStable(before, await geometry(page, '[data-first-screen]'), ['x', 'y', 'height']);
+      expectTextStable(before, await geometry(page, '[data-first-screen]'));
       expect(await layoutShift()).toBeCloseTo(shiftBefore, 3);
     }
     await context.close();

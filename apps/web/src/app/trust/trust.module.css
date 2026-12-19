@@ -9,7 +9,7 @@
 }
 
 .page p {
-  max-width: 42.93em; /* 70ch of Inter */
+  max-width: 70ch;
 }
 
 .page a:focus-visible,

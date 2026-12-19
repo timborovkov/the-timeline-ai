@@ -4,7 +4,7 @@
 
 /* Used by the product tour opening. */
 .displayTitle {
-  max-width: 10.72em; /* 18ch of Bricolage */
+  max-width: 18ch;
   text-wrap: balance;
   font-size: clamp(2.25rem, 4vw, 4rem);
   font-weight: var(--public-h1-weight);
@@ -13,9 +13,10 @@
 }
 
 /* Article and comparison titles are full sentences, so they step down from the
-   kit hero scale. The doubled selector keeps this ahead of the kit class. */
-.articleTitle.articleTitle {
-  max-width: 14.29em; /* 24ch of Bricolage */
+   kit hero scale. The tripled selector outranks the kit's `.heroSolo .heroTitle`;
+   at equal specificity the winner depended on stylesheet order. */
+.articleTitle.articleTitle.articleTitle {
+  max-width: 24ch;
   font-size: clamp(2rem, 1.45rem + 2.2vw, 3.25rem);
   line-height: 1.06;
 }
@@ -29,12 +30,12 @@
 }
 
 .readingMeasure {
-  max-width: 41.7em; /* 68ch of Inter */
+  max-width: 68ch;
 }
 
 .prose {
   display: grid;
-  max-width: 41.7em; /* 68ch of Inter */
+  max-width: 68ch;
   gap: 1.1rem;
   font-size: 1.0625rem;
   line-height: 1.75;
@@ -247,7 +248,7 @@
 }
 
 .stepBody {
-  max-width: 41.7em; /* 68ch of Inter */
+  max-width: 68ch;
   margin: 0.5rem 0 0;
   color: var(--fg-muted);
   font-size: 1rem;
@@ -407,7 +408,7 @@
 
 .disclosureBody {
   display: grid;
-  max-width: 41.7em; /* 68ch of Inter */
+  max-width: 68ch;
   gap: 0.6rem;
   padding: 0 1.25rem 1.25rem;
   color: var(--fg-muted);
@@ -751,7 +752,7 @@
 }
 
 .fitBody {
-  max-width: 41.7em; /* 68ch of Inter */
+  max-width: 68ch;
   margin: 0;
   color: var(--fg-muted);
   font-size: 1rem;
@@ -817,7 +818,7 @@
 }
 
 .afterNote {
-  max-width: 41.7em; /* 68ch of Inter */
+  max-width: 68ch;
   margin: 1.75rem 0 0;
   color: var(--fg-muted);
   font-size: 0.9375rem;

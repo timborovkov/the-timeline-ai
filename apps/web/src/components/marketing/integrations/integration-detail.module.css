@@ -206,7 +206,7 @@
 }
 .block > p,
 .prose p {
-  max-width: 39.25em; /* 64ch of Inter */
+  max-width: 64ch;
   margin: 0;
   color: var(--fg-muted);
   font-size: 1rem;
@@ -324,7 +324,7 @@
   font-weight: 600;
 }
 .outcome p {
-  max-width: 44.64em; /* 70ch of Inter */
+  max-width: 70ch;
   margin: 0;
   font-size: 1.0625rem;
   font-weight: 600;
@@ -433,7 +433,7 @@
   transform: rotate(45deg);
 }
 .faqList details > p {
-  max-width: 40.48em; /* 66ch of Inter */
+  max-width: 66ch;
   margin: 0;
   padding: 0 1.25rem 1.25rem;
   color: var(--fg-muted);
