@@ -70,8 +70,8 @@
    public canvas. */
 .canvas {
   --font-sans:
-    'Inter Public', 'Inter Public Metric Fallback', ui-sans-serif, system-ui, -apple-system,
-    'Segoe UI', sans-serif;
+    'Inter Public', 'Inter Public Metric Fallback', 'Switzer Metric Fallback', ui-sans-serif,
+    system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-display:
     'Bricolage Grotesque Public', 'Bricolage Grotesque Public Metric Fallback', var(--font-sans);
 
@@ -95,7 +95,7 @@
    Fallback". Vertical overrides follow next/font's capsize formula; each
    weight band's size-adjust matches rendered widths on the public pages, with
    bold clones for headings. Each covers only its font's subset, so glyphs the
-   subset lacks, such as arrows, still come from the system font as before. */
+   subset lacks, such as arrows, still come from "Switzer Metric Fallback". */
 @font-face {
   font-family: 'Inter Public Metric Fallback';
   src: local('Arial'), local('Liberation Sans'), local('Arimo');
