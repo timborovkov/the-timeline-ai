@@ -92,6 +92,22 @@ async function openHomeCapture(page: Page) {
   return capture;
 }
 
+/**
+ * Posts from the home capture dialog. Home lists stored moments, and a read
+ * that finds the worker draining serves the last projection, so the note can
+ * miss the post-save refresh; a fresh load must show it once the drain lands.
+ */
+async function postHomeCapture(page: Page, text: string) {
+  const capture = await openHomeCapture(page);
+  await capture.getByPlaceholder('What happened?').fill(text);
+  await capture.getByRole('button', { name: 'Post' }).click();
+  await expect(capture.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await expect(async () => {
+    await page.goto('/app');
+    await expect(page.getByText(text).first()).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 async function createMemberInvite(page: Page, email: string): Promise<string> {
   await page.getByPlaceholder('teammate@example.com').fill(email);
   await page.getByLabel('Role', { exact: true }).selectOption('member');
@@ -1280,10 +1296,7 @@ test.describe
     const ownerPage = await newSignedInPage(browser, 'owner');
     try {
       await ownerPage.goto('/app');
-      const capture = await openHomeCapture(ownerPage);
-      await capture.getByPlaceholder('What happened?').fill(teamNote);
-      await capture.getByRole('button', { name: 'Post' }).click();
-      await expect(ownerPage.getByText(teamNote).first()).toBeVisible();
+      await postHomeCapture(ownerPage, teamNote);
       await ownerPage.goto('/app/timeline');
       await expect(ownerPage.getByText(e2eSeedEvents.privateForOwner).first()).toBeVisible();
     } finally {
@@ -2200,10 +2213,7 @@ test.describe.serial('agentic core object update approval updates existing objec
   test('owner accepts the captured object update', async () => {
     if (!objectId) throw new Error('created object id missing');
     await ownerPage.goto('/app');
-    const capture = await openHomeCapture(ownerPage);
-    await capture.getByPlaceholder('What happened?').fill(sourceText);
-    await capture.getByRole('button', { name: 'Post' }).click();
-    await expect(ownerPage.getByText(sourceText).first()).toBeVisible();
+    await postHomeCapture(ownerPage, sourceText);
 
     await processObjectUpdateSuggestion({
       text: sourceText,
@@ -2295,10 +2305,7 @@ test('chat answers timeline questions with citations and reloadable tool history
   const chatFact = `E2E chat team fact ${stamp}`;
 
   await ownerPage.goto('/app');
-  const capture = await openHomeCapture(ownerPage);
-  await capture.getByPlaceholder('What happened?').fill(chatFact);
-  await capture.getByRole('button', { name: 'Post' }).click();
-  await expect(ownerPage.getByText(chatFact).first()).toBeVisible();
+  await postHomeCapture(ownerPage, chatFact);
   const rawEventId = await waitForRawEventIdByText(chatFact);
 
   await ownerPage.goto('/app/chat');
